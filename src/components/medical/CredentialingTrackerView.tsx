@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Shield, Plus, AlertTriangle } from "lucide-react";
@@ -40,14 +40,14 @@ export function CredentialingTrackerView() {
   const fetchCredentials = async () => {
     if (!user) return;
     setLoading(true);
-    const { data } = await supabase.from("provider_credentials").select("*").eq("physician_id", user.id).order("expiration_date");
+    const { data } = await api.from("provider_credentials").select("*").eq("physician_id", user.id).order("expiration_date");
     if (data) setCredentials(data);
     setLoading(false);
   };
 
   const handleAdd = async () => {
     if (!user || !form.credential_type || !form.credential_name) return;
-    const { error } = await supabase.from("provider_credentials").insert({
+    const { error } = await api.from("provider_credentials").insert({
       physician_id: user.id,
       credential_type: form.credential_type,
       credential_name: form.credential_name,

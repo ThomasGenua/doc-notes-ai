@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { format } from 'date-fns';
 import { Patient } from '@/types/medical';
@@ -72,7 +72,7 @@ export function ClaimFormView({ patients }: ClaimFormViewProps) {
     if (!user) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('claims')
       .select('*')
       .eq('physician_id', user.id)
@@ -164,7 +164,7 @@ export function ClaimFormView({ patients }: ClaimFormViewProps) {
     };
 
     if (editingClaim) {
-      const { error } = await supabase
+      const { error } = await api
         .from('claims')
         .update(claimData)
         .eq('id', editingClaim.id);
@@ -175,7 +175,7 @@ export function ClaimFormView({ patients }: ClaimFormViewProps) {
       }
       toast({ title: 'Claim Updated', description: 'Claim has been saved' });
     } else {
-      const { error } = await supabase
+      const { error } = await api
         .from('claims')
         .insert(claimData);
 
@@ -191,7 +191,7 @@ export function ClaimFormView({ patients }: ClaimFormViewProps) {
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from('claims')
       .delete()
       .eq('id', id);

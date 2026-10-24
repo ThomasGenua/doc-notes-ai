@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Share2, Download, Eye, FileJson, FileText, Loader2, ShieldCheck } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { exportPatientToFHIR, downloadFHIRBundle, generateCCDA, downloadCCDA } from '@/utils/fhirExport';
@@ -42,7 +42,7 @@ export function FHIRExportView() {
 
   const fetchPatients = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name, date_of_birth, gender, phone, email, address, allergies, medical_history, current_medications, created_at, updated_at')
       .eq('physician_id', user.id)
@@ -71,19 +71,19 @@ export function FHIRExportView() {
 
     const [prescRes, problemsRes, labsRes, vitalsRes, immRes] = await Promise.all([
       sections.medications
-        ? supabase.from('prescriptions').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId)
+        ? api.from('prescriptions').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId)
         : Promise.resolve({ data: [] }),
       sections.problems
-        ? supabase.from('patient_problems').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId)
+        ? api.from('patient_problems').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId)
         : Promise.resolve({ data: [] }),
       sections.labs
-        ? supabase.from('lab_results').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId).order('test_date', { ascending: false }).limit(50)
+        ? api.from('lab_results').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId).order('test_date', { ascending: false }).limit(50)
         : Promise.resolve({ data: [] }),
       sections.vitals
-        ? supabase.from('vitals').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId).order('recorded_at', { ascending: false }).limit(20)
+        ? api.from('vitals').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId).order('recorded_at', { ascending: false }).limit(20)
         : Promise.resolve({ data: [] }),
       sections.immunizations
-        ? supabase.from('immunizations').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId)
+        ? api.from('immunizations').select('*').eq('physician_id', user.id).eq('patient_id', selectedPatientId)
         : Promise.resolve({ data: [] }),
     ]);
 

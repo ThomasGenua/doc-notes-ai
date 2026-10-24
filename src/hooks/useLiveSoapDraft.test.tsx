@@ -9,8 +9,8 @@ import { act, renderHook } from '@testing-library/react';
  * stop working, the cost just shows up as gateway spend.
  */
 const invoke = vi.fn();
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { functions: { invoke: (...args: unknown[]) => invoke(...args) } },
+vi.mock('@/lib/api/client', () => ({
+  api: { functions: { invoke: (...args: unknown[]) => invoke(...args) } },
 }));
 
 const { useLiveSoapDraft } = await import('./useLiveSoapDraft');

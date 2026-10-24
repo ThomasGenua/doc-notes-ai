@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Activity, Search, Users, TrendingUp, AlertCircle, FileDown } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
 
@@ -53,7 +53,7 @@ export function ChronicDiseaseRegistryView() {
     if (!condition) return;
 
     // Fetch patients with the selected condition
-    const { data: problemsData } = await supabase
+    const { data: problemsData } = await api
       .from('patient_problems')
       .select(`
         id,
@@ -84,7 +84,7 @@ export function ChronicDiseaseRegistryView() {
     }
 
     // Fetch latest lab results for relevant metrics
-    const { data: labsData } = await supabase
+    const { data: labsData } = await api
       .from('lab_results')
       .select('*')
       .in('patient_id', patientIds)
@@ -92,21 +92,21 @@ export function ChronicDiseaseRegistryView() {
       .order('test_date', { ascending: false });
 
     // Fetch latest vitals
-    const { data: vitalsData } = await supabase
+    const { data: vitalsData } = await api
       .from('vitals')
       .select('*')
       .in('patient_id', patientIds)
       .order('recorded_at', { ascending: false });
 
     // Fetch risk scores
-    const { data: riskData } = await supabase
+    const { data: riskData } = await api
       .from('patient_risk_scores')
       .select('*')
       .in('patient_id', patientIds)
       .order('calculated_at', { ascending: false });
 
     // Fetch latest visits
-    const { data: visitsData } = await supabase
+    const { data: visitsData } = await api
       .from('appointments')
       .select('*')
       .in('patient_id', patientIds)

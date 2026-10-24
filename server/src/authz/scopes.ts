@@ -11,7 +11,7 @@ import type { Actor } from '../db.js';
  * array. Compiling to SQL makes the database the thing enforcing the boundary,
  * which is exactly the property RLS had and the property worth preserving.
  *
- * Every scope here corresponds to a policy in supabase/migrations. When you
+ * Every scope here corresponds to a policy in database/migrations. When you
  * change one, change the other, or delete the policy deliberately.
  */
 

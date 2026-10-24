@@ -109,7 +109,14 @@ interface VoiceNoteGeneratorProps {
   appointmentPatient?: string | null;
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
-  onAttached?: (noteId: string) => void;
+  onAttached?: (noteId: string) => void | boolean | Promise<boolean | void>;
+  onWorkspaceContext?: (ctx: {
+    transcript: string;
+    clinicalNote: string;
+    patientId: string | null;
+    patientName: string | null;
+  }) => void;
+  onRequestNewConsultation?: () => void;
   /** Opens a saved note, for a visit that was already attached. */
   onOpenNote?: (noteId: string) => void;
   /**

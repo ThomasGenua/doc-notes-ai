@@ -6,7 +6,7 @@
 --
 -- 0002_auth_server_tables.sql enabled RLS on login_attempts, refresh_tokens,
 -- and one_time_tokens with no policies at all, on the assumption that the
--- connecting role would be a true BYPASSRLS role, the way Supabase's
+-- connecting role would be a true BYPASSRLS role, the way previous hosted database platform's
 -- service_role literally is at the platform level. But the whole point of
 -- ENFORCE_DATABASE_RLS=true is that the API server connects as a normal,
 -- non-BYPASSRLS role (db.ts's withActor()/withoutActor() — see that file's

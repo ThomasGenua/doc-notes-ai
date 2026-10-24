@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, Mail, ArrowLeft, RefreshCw } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { AuthLogo } from './AuthLogo';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -19,7 +19,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
   const handleResendVerification = async () => {
     setIsResending(true);
     try {
-      const { error } = await supabase.auth.resend({
+      const { error } = await api.auth.resend({
         type: 'signup',
         email,
       });

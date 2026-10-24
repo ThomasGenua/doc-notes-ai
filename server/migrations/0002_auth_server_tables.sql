@@ -1,6 +1,6 @@
 -- Tables the API server owns. Applied to the standalone database (and to a
--- Supabase replica during phase 2 development). public.users itself is created
--- by supabase/migrations/20260729120000_decouple_from_supabase_auth.sql, which
+-- previous hosted database platform replica during phase 2 development). public.users itself is created
+-- by database/migrations/20260729120000_application-owned-auth.sql, which
 -- runs first and while the app is still live.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_refresh_tokens_expiry ON public.refresh_tokens(ex
 ALTER TABLE public.refresh_tokens ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
--- One-time tokens: email verification, password reset, magic link
+-- One-time tokens: email verification and password reset
 -- ---------------------------------------------------------------------------
 -- Same reasoning: hashed at rest, single use, short expiry. Kept in one table
 -- because the lifecycle is identical and the purpose is a discriminator rather
@@ -53,8 +53,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'one_time_token_purpose') THEN
     CREATE TYPE public.one_time_token_purpose AS ENUM (
       'email_verification',
-      'password_reset',
-      'magic_link'
+      'password_reset'
     );
   END IF;
 END $$;

@@ -7,8 +7,8 @@ import { CLINICAL_PDF_TEMPLATES } from '@/utils/pdfGenerator';
 const maybeSingle = vi.fn();
 const update = vi.fn();
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     from: () => ({
       select: () => ({ eq: () => ({ maybeSingle }) }),
       update: (row: unknown) => ({ eq: () => update(row) }),
@@ -53,7 +53,7 @@ describe('the migration and the generator agree on the format ids', () => {
     // save, which looks like "could not save" with no explanation the
     // clinician can act on. The two lists have to move together.
     const sql = readFileSync(
-      'supabase/migrations/20260828010000_pdf-template-preferences.sql',
+      'database/migrations/20260828010000_pdf-template-preferences.sql',
       'utf8',
     );
     expect(CLINICAL_PDF_TEMPLATES.length).toBe(7);

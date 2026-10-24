@@ -4,7 +4,7 @@ import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, Vitals } from "@/types/medical";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
-import { fetchPatients as fetchActivePatients, type PatientsClient } from '@/lib/patientRows';
+import { fetchPatients as fetchActivePatients, patientFromRow, type PatientRowShape, type PatientsClient } from '@/lib/patientRows';
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { PermissionsRefreshBanner } from "@/components/medical/PermissionsRefreshBanner";
 import { isViewEnabled } from "@/lib/viewReadiness";
@@ -59,6 +59,7 @@ const DrugInteractionView = lazy(() => import("@/components/medical/DrugInteract
 const ReferralLetterView = lazy(() => import("@/components/medical/ReferralLetterView").then(m => ({ default: m.ReferralLetterView })));
 const WorkNoteView = lazy(() => import("@/components/medical/WorkNoteView").then(m => ({ default: m.WorkNoteView })));
 const ProfileSettingsView = lazy(() => import("@/components/medical/ProfileSettingsView").then(m => ({ default: m.ProfileSettingsView })));
+const SubscriptionView = lazy(() => import("@/components/medical/SubscriptionView").then(m => ({ default: m.SubscriptionView })));
 const TasksView = lazy(() => import("@/components/medical/TasksView").then(m => ({ default: m.TasksView })));
 const TaskFormView = lazy(() => import("@/components/medical/TaskFormView").then(m => ({ default: m.TaskFormView })));
 const DocumentsView = lazy(() => import("@/components/medical/DocumentsView").then(m => ({ default: m.DocumentsView })));
@@ -656,20 +657,40 @@ export default function Index() {
   }, [setCurrentView]);
 
   const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
-    if (id) {
-      if (view === 'patient-detail') {
-        const patient = patients.find(p => p.id === id);
-        if (patient) handleSelectPatient(patient);
-      } else if (view === 'note-detail') {
-        const note = notes.find(n => n.id === id);
-        if (note) handleSelectNote(note);
-      } else {
-        setCurrentView(view);
+    if (id && view === 'patient-detail') {
+      const known = patients.find((p) => p.id === id);
+      if (known) {
+        handleSelectPatient(known);
+        return;
       }
-    } else {
-      setCurrentView(view);
+      void (async () => {
+        const { data, error } = await supabase
+          .from('patients')
+          .select('*')
+          .eq('id', id)
+          .is('archived_at', null)
+          .maybeSingle();
+        if (error || !data) {
+          toast({
+            title: ui('Chart not opened'),
+            description: error?.message ?? ui('That chart is not available.'),
+            variant: 'destructive',
+          });
+          return;
+        }
+        const patient = patientFromRow(data as PatientRowShape);
+        setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
+        handleSelectPatient(patient);
+      })();
+      return;
     }
-  }, [patients, notes, handleSelectPatient, handleSelectNote, setCurrentView]);
+    if (id && view === 'note-detail') {
+      const note = notes.find(n => n.id === id);
+      if (note) handleSelectNote(note);
+      return;
+    }
+    setCurrentView(view);
+  }, [patients, notes, handleSelectPatient, handleSelectNote, setCurrentView, toast, ui]);
 
   // Require a Lovable Cloud session at the root route. Demo mode is opt-in only.
   if (authLoading) {
@@ -816,6 +837,7 @@ export default function Index() {
           {currentView === "referral-letter" && <ReferralLetterView workbenchSeed={workbenchSeed?.kind==='referral'?workbenchSeed:undefined} />}
           {currentView === "work-note" && <WorkNoteView />}
           {currentView === "settings" && <ProfileSettingsView />}
+          {currentView === "subscription" && <SubscriptionView />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
           {currentView === "task-form" && <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />}
           {currentView === "documents" && <DocumentsView patients={patients} />}

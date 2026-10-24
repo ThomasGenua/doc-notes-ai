@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -55,7 +55,7 @@ export default function PatientPortalAppointments({ patientId }: PatientPortalAp
 
   const fetchAppointments = async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('appointments')
       .select('*')
       .eq('patient_id', patientId)
@@ -104,13 +104,13 @@ export default function PatientPortalAppointments({ patientId }: PatientPortalAp
       const appointmentType = appointmentTypes.find(t => t.value === bookingData.type);
 
       // Get patient name
-      const { data: patient } = await supabase
+      const { data: patient } = await api
         .from('patients')
         .select('first_name, last_name')
         .eq('id', patientId)
         .single();
 
-      const { error } = await supabase.from('appointments').insert({
+      const { error } = await api.from('appointments').insert({
         patient_id: patientId,
         patient_name: patient ? `${patient.first_name} ${patient.last_name}` : 'Unknown',
         physician_id: physicianId,

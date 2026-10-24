@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
@@ -42,11 +42,11 @@ export function QualityMeasuresView() {
 
     // Fetch patients and their data
     const [patientsRes, labsRes, problemsRes, vitalsRes, immunizationsRes] = await Promise.all([
-      supabase.from('patients').select('*').eq('physician_id', user.id),
-      supabase.from('lab_results').select('*').eq('physician_id', user.id),
-      supabase.from('patient_problems').select('*').eq('physician_id', user.id),
-      supabase.from('vitals').select('*').eq('physician_id', user.id),
-      supabase.from('immunizations').select('*').eq('physician_id', user.id),
+      api.from('patients').select('*').eq('physician_id', user.id),
+      api.from('lab_results').select('*').eq('physician_id', user.id),
+      api.from('patient_problems').select('*').eq('physician_id', user.id),
+      api.from('vitals').select('*').eq('physician_id', user.id),
+      api.from('immunizations').select('*').eq('physician_id', user.id),
     ]);
 
     const patients = patientsRes.data || [];

@@ -1,10 +1,10 @@
 import bcrypt from 'bcryptjs';
 
 /**
- * GoTrue (Supabase Auth) stores bcrypt hashes in auth.users.encrypted_password,
+ * GoTrue (previous hosted database platform Auth) stores bcrypt hashes in auth.users.encrypted_password,
  * emitted with the `$2a$` prefix. bcryptjs verifies `$2a$`, `$2b$` and `$2y$`
  * against the same algorithm, so hashes migrated by
- * 20260729120000_decouple_from_supabase_auth.sql verify here unchanged.
+ * 20260729120000_application-owned-auth.sql verify here unchanged.
  *
  * That compatibility is the assumption the whole cutover rests on: if it does
  * not hold, every clinician has to reset their password on switchover. Verify
@@ -22,7 +22,7 @@ export async function verifyPassword(
   plaintext: string,
   storedHash: string | null,
 ): Promise<boolean> {
-  // Users created via OAuth have no password. Comparing against a dummy hash
+  // Legacy accounts may have no password. Comparing against a dummy hash
   // rather than returning early keeps the response time indistinguishable from
   // a wrong password, so the endpoint does not disclose which accounts are
   // password-less.

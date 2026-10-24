@@ -1,4 +1,4 @@
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 
 /**
  * Which practice a clinician belongs to.
@@ -70,7 +70,7 @@ export function preferredMembership(rows: readonly MembershipRow[]): MembershipR
  * missing before.
  */
 export async function currentPracticeId(userId: string): Promise<string | null> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from('practice_members')
     .select('practice_id, role, is_active, joined_at')
     .eq('user_id', userId);

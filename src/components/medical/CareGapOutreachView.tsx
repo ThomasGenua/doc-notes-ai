@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Send, Users, Filter, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import {
   CARE_GAP_MEASURES,
   fetchCareGaps,
@@ -107,7 +107,7 @@ export function CareGapOutreachView() {
       return;
     }
 
-    const { error } = await supabase.from("portal_messages").insert(
+    const { error } = await api.from("portal_messages").insert(
       deliverable.map((r) => ({
         physician_id: userId,
         patient_id: r.patientId,

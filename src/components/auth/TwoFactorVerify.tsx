@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Stethoscope, Loader2, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Loader2, ArrowLeft } from 'lucide-react';
+import logoUrl from '@/assets/gptdoc-logo.png';
 
 interface TwoFactorVerifyProps {
   onVerify: (code: string) => Promise<{ success: boolean; error?: string }>;
@@ -44,9 +45,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md space-y-8 animate-fade-in">
         <div className="text-center">
-          <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <ShieldCheck className="w-8 h-8 text-primary-foreground" />
-          </div>
+          <img src={logoUrl} alt="GPTDoc" className="mx-auto mb-5 h-14 w-auto max-w-[220px] object-contain" />
           <h1 className="text-2xl font-bold text-foreground">Two-Factor Verification</h1>
           <p className="text-muted-foreground mt-2">
             {useBackupCode 

@@ -1,4 +1,4 @@
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 
 /**
  * Saved global-search queries, in Postgres rather than in the browser.
@@ -37,7 +37,7 @@ function toSavedSearch(row: { query: string; use_count: number; last_used_at: st
 }
 
 export async function loadSavedSearches(): Promise<SavedSearch[]> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from('saved_searches')
     .select('query, use_count, last_used_at')
     .order('last_used_at', { ascending: false });
@@ -58,7 +58,7 @@ export async function saveSearch(physicianId: string, query: string): Promise<vo
   const trimmed = query.trim();
   if (!trimmed) return;
 
-  const { data: existing } = await supabase
+  const { data: existing } = await api
     .from('saved_searches')
     .select('id, use_count')
     .eq('physician_id', physicianId)
@@ -66,14 +66,14 @@ export async function saveSearch(physicianId: string, query: string): Promise<vo
     .maybeSingle();
 
   if (existing) {
-    await supabase
+    await api
       .from('saved_searches')
       .update({ use_count: (existing.use_count ?? 0) + 1, last_used_at: new Date().toISOString() })
       .eq('id', existing.id);
     return;
   }
 
-  await supabase.from('saved_searches').insert({
+  await api.from('saved_searches').insert({
     physician_id: physicianId,
     query: trimmed,
     use_count: 1,
@@ -82,7 +82,7 @@ export async function saveSearch(physicianId: string, query: string): Promise<vo
 }
 
 export async function removeSavedSearch(physicianId: string, query: string): Promise<void> {
-  await supabase
+  await api
     .from('saved_searches')
     .delete()
     .eq('physician_id', physicianId)
@@ -153,7 +153,7 @@ export async function importLegacySavedSearches(physicianId: string): Promise<nu
     return 0;
   }
 
-  const { error } = await supabase.from('saved_searches').upsert(
+  const { error } = await api.from('saved_searches').upsert(
     legacy.map((s) => ({
       physician_id: physicianId,
       query: s.query,

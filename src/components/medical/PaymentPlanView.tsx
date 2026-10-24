@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { DollarSign, Plus, Calendar, CreditCard } from "lucide-react";
@@ -25,7 +25,7 @@ export function PaymentPlanView() {
 
   const fetchPlans = async () => {
     if (!user) return;
-    const { data } = await supabase.from("payment_plans").select("*")
+    const { data } = await api.from("payment_plans").select("*")
       .eq("physician_id", user.id).order("created_at", { ascending: false });
     setPlans(data || []);
     setLoading(false);
@@ -42,7 +42,7 @@ export function PaymentPlanView() {
     const monthly = Math.round((total / installments) * 100) / 100;
     const startDate = new Date(form.start_date);
 
-    const { error } = await supabase.from("payment_plans").insert({
+    const { error } = await api.from("payment_plans").insert({
       physician_id: user.id, patient_name: form.patient_name,
       total_amount: total, monthly_amount: monthly, remaining_balance: total,
       start_date: form.start_date, num_installments: installments,
@@ -63,7 +63,7 @@ export function PaymentPlanView() {
 
     // A payment the patient made. Reported as recorded while the balance stays
     // where it was, they get chased for money they have already paid.
-    const { error } = await supabase.from("payment_plans").update({
+    const { error } = await api.from("payment_plans").update({
       installments_paid: newPaid, remaining_balance: newBalance,
       next_payment_date: nextDate, status: isComplete ? "completed" : "active",
     }).eq("id", plan.id);

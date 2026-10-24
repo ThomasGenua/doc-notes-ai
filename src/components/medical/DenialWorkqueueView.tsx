@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { AlertCircle, DollarSign, FileX, RotateCcw, Send, Loader2 } from "lucide-react";
@@ -44,7 +44,7 @@ export function DenialWorkqueueView() {
 
   const load = async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from("claims")
       .select("id, claim_number, patient_name, service_date, total_billed, total_paid, patient_responsibility, status, denial_code, denial_reason, suggested_action, payer_name, patient_id")
       .eq("physician_id", user!.id)
@@ -56,7 +56,7 @@ export function DenialWorkqueueView() {
   };
 
   const updateAction = async (id: string, action: SuggestedAction) => {
-    const { error } = await supabase.from("claims").update({ suggested_action: action }).eq("id", id);
+    const { error } = await api.from("claims").update({ suggested_action: action }).eq("id", id);
     if (error) {
       toast.error(`Could not update this claim: ${error.message}`);
       return;
@@ -68,7 +68,7 @@ export function DenialWorkqueueView() {
     // Writing a claim off is a decision not to pursue money owed. Reported as
     // done while the claim stayed open, it drops out of the workqueue view the
     // biller is working from and nobody chases it.
-    const { error } = await supabase.from("claims").update({ status: "closed", suggested_action: "writeoff", notes: `Written off${row.denial_code ? ` — CARC ${row.denial_code}` : ""}` }).eq("id", row.id);
+    const { error } = await api.from("claims").update({ status: "closed", suggested_action: "writeoff", notes: `Written off${row.denial_code ? ` — CARC ${row.denial_code}` : ""}` }).eq("id", row.id);
     if (error) {
       toast.error(`Could not write off this claim: ${error.message}`);
       return;
@@ -87,7 +87,7 @@ export function DenialWorkqueueView() {
     // patient's own physician — and has neither payment_type nor payment_date.
     // Writing all three failed every one of these bills; `claim_id` and
     // `status` are the columns that actually record what this is.
-    const { error } = await supabase.from("patient_payments").insert({
+    const { error } = await api.from("patient_payments").insert({
       patient_id: row.patient_id,
       claim_id: row.id,
       amount,

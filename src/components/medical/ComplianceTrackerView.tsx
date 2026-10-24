@@ -20,7 +20,7 @@ import {
   Award,
   Upload
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { format, differenceInDays, addDays, isBefore } from "date-fns";
@@ -68,7 +68,7 @@ export function ComplianceTrackerView() {
     if (!user) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('compliance_records')
       .select('*')
       .eq('staff_id', user.id)
@@ -105,7 +105,7 @@ export function ComplianceTrackerView() {
       status: newRecord.completedAt ? 'completed' : 'pending',
     };
 
-    const { error } = await supabase.from('compliance_records').insert(recordData);
+    const { error } = await api.from('compliance_records').insert(recordData);
 
     if (error) {
       toast.error('Failed to add record');
@@ -123,7 +123,7 @@ export function ComplianceTrackerView() {
     const now = new Date();
     const expiresAt = addDays(now, recurrenceDays);
 
-    const { error } = await supabase
+    const { error } = await api
       .from('compliance_records')
       .update({
         status: 'completed',

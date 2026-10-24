@@ -67,7 +67,38 @@ export interface ViewReadiness {
   note: string;
 }
 
+/**
+ * The focused product surface doctors can enter in V1. Detail/form views are
+ * children of an enabled workflow rather than sidebar destinations. Legacy
+ * components stay in the repository for deliberate future reactivation.
+ */
+const V1_ENABLED_VIEWS = new Set([
+  'dashboard',
+  'appointment-calendar',
+  'daily-schedule',
+  'voice-notes',
+  'notes',
+  'note-detail',
+  'notifications',
+  'chat',
+  'reports',
+  'calculators',
+  'code-lookup',
+  'drug-interactions',
+  'referral-letter',
+  'patient-education',
+  'med-reconciliation',
+  'subscription',
+  'settings',
+  'security-settings',
+  'appointment-form',
+  'vitals',
+  'vitals-form',
+  'day-closeout',
+]);
+
 export const VIEW_READINESS: Record<string, ViewReadiness> = {
+  'subscription': { status: 'ready', component: 'SubscriptionView', note: "Reads the GPTDoc SaaS entitlement and usage projection. Checkout and Customer Portal are enabled only when Stripe server credentials and price IDs are configured." },
   'ai-observability': { status: 'unreviewed', component: 'AIObservabilityView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'analytics': { status: 'unreviewed', component: 'AnalyticsView', note: "Queries real tables (13 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'appointment-calendar': { status: 'unreviewed', component: 'AppointmentCalendarView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -178,7 +209,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'work-note': { status: 'pilot', component: 'WorkNoteView', note: "Work and school notes for a patient to hand an employer or a school: the day the patient was seen, optionally an absence between two calendar days with a return date and restrictions, English or French, edited before it leaves. Says nothing about the illness unless the clinician types it, names no pronoun, refuses a visit day that has not come, warns when the record shows no visit that day or the absence starts before the visit, and is signed by the profile or not written. Bound to its patient like the referral letter; Copy, Download, Print and Fax record the disclosure first. Covered end-to-end (e2e/work-note.spec.ts)." },
   'referral-tracking': { status: 'unreviewed', component: 'ReferralTrackingView', note: "New referrals must select a chart; the database rejects a row with no patient id and stores the chart's name. The screen is still unreviewed and is not in the pilot. e2e/referral-tracker-qualification.spec.ts creates a chart-bound referral, reloads, and checks sent_at stays null. That test does not put the screen in the pilot. Creating a referral from a saved letter, which does bind the patient, is available on the pilot referral-letter screen. Overdue items are listed on Finish my day and are not part of that screen's documentation claim." },
   'reminder-settings': { status: 'demo', component: 'ReminderSettingsView', note: "Saves to localStorage only. No reminder job reads these settings." },
-  'reports': { status: 'unreviewed', component: 'ReportsView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'reports': { status: 'pilot', component: 'ReportsView', note: "Consultation and note metrics scoped to the signed-in doctor." },
   'revenue-dashboard': { status: 'unreviewed', component: 'RevenueDashboardView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'risk-stratification': { status: 'unreviewed', component: 'RiskStratificationView', note: "Queries real tables (9 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'role-management': { status: 'unreviewed', component: 'RoleManagementView', note: "Queries real tables (7 call sites). Named explicitly on the clinical-record and access-control list in uncheckedWrites.test.ts, so its write paths are asserted clean rather than merely uninventoried — but nothing verifies the screen end to end." },
@@ -191,8 +222,8 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'superbills': { status: 'unreviewed', component: 'SuperbillView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'task-form': { status: 'unreviewed', component: 'TaskFormView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'tasks': { status: 'unreviewed', component: 'TasksView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'telehealth': { status: 'unreviewed', component: 'TelehealthView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'templates': { status: 'unreviewed', component: 'TemplateManagementView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'telehealth': { status: 'unreviewed', component: 'TelehealthView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'vaccine-lots': { status: 'unreviewed', component: 'VaccineLotTrackerView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'video-visit-room': { status: 'unreviewed', component: 'VideoVisitRoomView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'vitals': { status: 'pilot', component: 'VitalsView', note: "The vitals list. A recording that lands here is covered end-to-end and survives a reload." },
@@ -205,9 +236,8 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
 /**
  * Whether a view may be reached at all.
  *
- * Default is the pilot surface only. Everything else is off unless
- * VITE_ENABLE_ALL_VIEWS is set, which is how development and demos see the
- * whole tree.
+ * Default is the focused V1 surface only. Everything else is off unless
+ * VITE_ENABLE_LEGACY_VIEWS is deliberately enabled for development.
  *
  * This is enforced where views are DISPATCHED, not only where they are listed.
  * The sidebar already filtered its own links by permission, and that is not an
@@ -221,8 +251,15 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
  * This decides what the product presents as finished.
  */
 export function isViewEnabled(key: string): boolean {
-  if (import.meta.env.VITE_ENABLE_ALL_VIEWS) return true;
-  return VIEW_READINESS[key]?.status === 'pilot';
+  const status = VIEW_READINESS[key]?.status;
+  // Main opens the whole registry for development. Launch opens legacy views
+  // the same way. Either flag is enough.
+  if (import.meta.env.VITE_ENABLE_ALL_VIEWS) return Boolean(status);
+  if (!status || status === 'disabled' || status === 'demo') return false;
+  if (import.meta.env.VITE_ENABLE_LEGACY_VIEWS === 'true') return true;
+  // Pilot screens from main, plus the consultation tools the launch surface enables.
+  if (status === 'pilot') return true;
+  return V1_ENABLED_VIEWS.has(key);
 }
 
 /** Views the pilot ships, in workflow order. */

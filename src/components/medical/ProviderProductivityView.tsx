@@ -6,7 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { BarChart3, TrendingUp, Users, Clock, DollarSign, Download, Plus } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,7 +45,7 @@ export function ProviderProductivityView() {
   const fetchData = async () => {
     if (!user) return;
     const startDate = subDays(new Date(), dateRange).toISOString();
-    const { data: rows } = await supabase
+    const { data: rows } = await api
       .from("provider_productivity")
       .select("*")
       .eq("physician_id", user.id)
@@ -83,7 +83,7 @@ export function ProviderProductivityView() {
     const rvuPractice = cptInfo?.practice || 0;
     const rvuMalpractice = cptInfo?.malpractice || 0;
     
-    const { error } = await supabase.from("provider_productivity").insert({
+    const { error } = await api.from("provider_productivity").insert({
       physician_id: user.id,
       cpt_code: newEntry.cpt_code,
       patient_name: newEntry.patient_name || "Unknown",

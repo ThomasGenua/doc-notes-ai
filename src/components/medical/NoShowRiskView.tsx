@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, Calendar, TrendingUp, Bell } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, differenceInDays } from "date-fns";
 import { toast } from "sonner";
@@ -79,7 +79,7 @@ export function NoShowRiskView() {
       const now = new Date();
       const in30 = new Date(now.getTime() + 30 * 86400000);
       const [up, hist] = await Promise.all([
-        supabase
+        api
           .from("appointments")
           .select("id, patient_id, patient_name, scheduled_at, status, appointment_type, created_at")
           .eq("physician_id", user.id)
@@ -87,7 +87,7 @@ export function NoShowRiskView() {
           .lte("scheduled_at", in30.toISOString())
           .in("status", ["scheduled", "confirmed"])
           .order("scheduled_at", { ascending: true }),
-        supabase
+        api
           .from("appointments")
           .select("id, patient_id, patient_name, scheduled_at, status, appointment_type, created_at")
           .eq("physician_id", user.id)

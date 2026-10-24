@@ -36,7 +36,7 @@ test.describe('record integrity', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
     await writeNote(page, complaint, 'Signed-lock follow-up. Continue current management.');
 
     await page.getByText(complaint).first().click();
@@ -50,7 +50,7 @@ test.describe('record integrity', () => {
     await signDialog.getByRole('button', { name: 'Sign and lock', exact: true }).click();
     await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
 
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
     await page.getByText(complaint).first().click();
     await expect(page.getByText(/signed and cannot be edited/i)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Save Note' })).toHaveCount(0);

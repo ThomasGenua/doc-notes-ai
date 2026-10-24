@@ -1,0 +1,215 @@
+import { useEffect, useState } from "react";
+import { Bell, FilePlus2, LogOut, Menu, MessageSquarePlus, Search, UserRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { useAuth } from "@/hooks/useAuth";
+import { api } from "@/lib/api/client";
+import { Badge } from "@/components/ui/badge";
+import type { ViewType } from "@/types/medical";
+
+interface HeaderNotification {
+  id: string;
+  title: string;
+  message: string;
+  createdAt: Date;
+}
+
+interface AppHeaderProps {
+  onOpenNavigation: () => void;
+  onNewConsultation: () => void;
+  onNewNote: () => void;
+  onOpenSearch?: () => void;
+  onNavigate?: (view: ViewType) => void;
+}
+
+export function AppHeader({
+  onOpenNavigation,
+  onNewConsultation,
+  onNewNote,
+  onOpenSearch,
+  onNavigate,
+}: AppHeaderProps) {
+  const { user, signOut } = useAuth();
+  const fullName = user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Doctor";
+  const initial = fullName.charAt(0).toUpperCase();
+  const [recentNotifications, setRecentNotifications] = useState<HeaderNotification[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    void (async () => {
+      setNotifLoading(true);
+      try {
+        const { data, error } = await api
+          .from("clinical_alerts")
+          .select("id, title, message, created_at, is_dismissed")
+          .eq("physician_id", user.id)
+          .eq("is_dismissed", false)
+          .order("created_at", { ascending: false })
+          .limit(3);
+        if (cancelled || error) return;
+        setRecentNotifications(
+          (data ?? []).map((a) => ({
+            id: a.id,
+            title: a.title || "GPTDoc update",
+            message: a.message || "",
+            createdAt: new Date(a.created_at),
+          })),
+        );
+      } finally {
+        if (!cancelled) setNotifLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  return (
+    <header className="z-20 flex min-h-[68px] shrink-0 items-center gap-2 border-b border-border bg-card/95 px-3 backdrop-blur md:px-5">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="touch-target shrink-0 md:hidden"
+        onClick={onOpenNavigation}
+        aria-label="Open menu"
+      >
+        <Menu className="h-5 w-5" />
+      </Button>
+
+      <div className="flex min-w-0 items-center gap-2">
+        <Button variant="medical" className="min-h-11 gap-2 px-3 sm:px-4" onClick={onNewConsultation}>
+          <MessageSquarePlus className="h-4 w-4 shrink-0" />
+          <span className="hidden sm:inline">Start Consultation</span>
+          <span className="sm:hidden">Consult</span>
+        </Button>
+        <Button variant="outline" className="min-h-11 gap-2 px-3 sm:px-4" onClick={onNewNote}>
+          <FilePlus2 className="h-4 w-4 shrink-0" />
+          <span className="hidden sm:inline">New Note</span>
+          <span className="sm:hidden">Note</span>
+        </Button>
+      </div>
+
+      <div className="ml-2 hidden min-w-0 flex-1 md:block lg:ml-4">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 w-full max-w-md justify-start gap-2 text-muted-foreground"
+          onClick={() => onOpenSearch?.()}
+          aria-label="Search consultations, notes, and schedule"
+        >
+          <Search className="h-4 w-4 shrink-0" />
+          <span className="truncate">Search consultations, notes, schedule…</span>
+          <kbd className="ml-auto hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline">
+            Ctrl+K
+          </kbd>
+        </Button>
+      </div>
+
+      <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="touch-target shrink-0 md:hidden"
+          onClick={() => onOpenSearch?.()}
+          aria-label="Open search"
+        >
+          <Search className="h-5 w-5" />
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="touch-target relative shrink-0"
+              aria-label="Notifications"
+            >
+              <Bell className="h-5 w-5" />
+              {recentNotifications.length > 0 ? (
+                <Badge className="absolute -right-0.5 -top-0.5 h-4 min-w-4 justify-center rounded-full px-1 text-[10px]">
+                  {recentNotifications.length}
+                </Badge>
+              ) : null}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-80">
+            <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {notifLoading ? (
+              <div className="px-2 py-6 text-center text-sm text-muted-foreground">Loading…</div>
+            ) : recentNotifications.length === 0 ? (
+              <div className="px-2 py-6 text-center text-sm text-muted-foreground">You&apos;re all caught up</div>
+            ) : (
+              recentNotifications.map((item) => (
+                <DropdownMenuItem
+                  key={item.id}
+                  className="flex cursor-default flex-col items-start gap-0.5 py-2"
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  <span className="text-sm font-medium">{item.title}</span>
+                  {item.message ? (
+                    <span className="line-clamp-2 text-xs text-muted-foreground">{item.message}</span>
+                  ) : null}
+                  <span className="text-[10px] text-muted-foreground">{item.createdAt.toLocaleString()}</span>
+                </DropdownMenuItem>
+              ))
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="justify-center font-medium text-primary"
+              onSelect={() => onNavigate?.("notifications")}
+            >
+              View all
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <ThemeToggle className="touch-target shrink-0" />
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              className="h-11 min-w-11 gap-2 rounded-full px-1.5 sm:rounded-lg sm:pr-3"
+              aria-label={`Open profile menu for ${fullName}`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+                {initial}
+              </span>
+              <span className="hidden max-w-36 truncate text-sm font-medium lg:inline">{fullName}</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel className="font-normal">
+              <div className="flex items-center gap-3 py-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <UserRound className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-foreground">{fullName}</p>
+                  <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+                </div>
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => void signOut()} className="gap-2 text-destructive focus:text-destructive">
+              <LogOut className="h-4 w-4" />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </header>
+  );
+}

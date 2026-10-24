@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScanText, Upload, Loader2, FileImage } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 
 interface OCRResult {
@@ -44,7 +44,7 @@ export function OCRChartImportView() {
       setLoading(true);
       setResult(null);
       try {
-        const { data, error } = await supabase.functions.invoke(
+        const { data, error } = await api.functions.invoke(
           "ocr-chart-import",
           { body: { imageBase64: base64, mimeType: file.type } }
         );

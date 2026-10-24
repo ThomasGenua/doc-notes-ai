@@ -28,7 +28,7 @@ import {
   Clock,
   XCircle
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { AuditReviewStatus, useAuditReviews } from "@/hooks/useAuditReviews";
@@ -78,7 +78,7 @@ export function AuditLogView() {
     if (!user) return;
     setLoading(true);
 
-    let query = supabase
+    let query = api
       .from('audit_logs')
       .select('*')
       .eq('physician_id', user.id)

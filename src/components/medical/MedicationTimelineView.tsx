@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Clock, Pill, AlertTriangle, Search } from "lucide-react";
 import { format, differenceInDays, max, min, addDays, isAfter, isBefore } from "date-fns";
@@ -39,8 +39,8 @@ export function MedicationTimelineView() {
     if (!user) return;
     const fetch = async () => {
       const [{ data: rxData }, { data: patData }] = await Promise.all([
-        supabase.from("prescriptions").select("*").eq("physician_id", user.id).order("created_at", { ascending: false }),
-        supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id).order("last_name"),
+        api.from("prescriptions").select("*").eq("physician_id", user.id).order("created_at", { ascending: false }),
+        api.from("patients").select("id, first_name, last_name").eq("physician_id", user.id).order("last_name"),
       ]);
       setPrescriptions(rxData || []);
       setPatients(patData || []);

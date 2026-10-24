@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Activity, Plus, Loader2, AlertTriangle, CheckCircle, Clock, TrendingUp, User, Heart } from "lucide-react";
@@ -85,10 +85,10 @@ export function RpmDashboardView() {
     if (!user) return;
     setLoading(true);
     const [{ data: pats }, { data: enr }, { data: rdg }, { data: alr }] = await Promise.all([
-      supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
-      supabase.from("rpm_enrollments").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("enrollment_date", { ascending: false }),
-      supabase.from("rpm_readings").select("*, patients(first_name, last_name)").order("recorded_at", { ascending: false }).limit(200),
-      supabase.from("rpm_alerts").select("*, patients(first_name, last_name)").eq("status", "open").order("triggered_at", { ascending: false }),
+      api.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
+      api.from("rpm_enrollments").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("enrollment_date", { ascending: false }),
+      api.from("rpm_readings").select("*, patients(first_name, last_name)").order("recorded_at", { ascending: false }).limit(200),
+      api.from("rpm_alerts").select("*, patients(first_name, last_name)").eq("status", "open").order("triggered_at", { ascending: false }),
     ]);
 
     setPatients(pats || []);
@@ -124,7 +124,7 @@ export function RpmDashboardView() {
   const handleEnroll = async () => {
     if (!user || !selectedPatientId) return;
     setSaving(true);
-    const { error } = await supabase.from("rpm_enrollments").insert({
+    const { error } = await api.from("rpm_enrollments").insert({
       patient_id: selectedPatientId,
       physician_id: user.id,
       device_type: deviceType,

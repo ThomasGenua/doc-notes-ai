@@ -11,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { currentPracticeId } from '@/lib/practice';
 import {
   assessClaimReadiness,
@@ -86,7 +86,7 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
     setLoading(true);
 
     // Fetch data - using explicit typing to avoid TS2589
-    const { data: claimsData } = await supabase
+    const { data: claimsData } = await api
       .from('claims')
       .select('id, patient_id, patient_name, payer_name, service_date, total_billed, status, claim_data, insurance_id')
       .eq('physician_id', user.id)
@@ -99,19 +99,19 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
     // the input to the very validation that must refuse to invent one.
     const practiceId = await currentPracticeId(user.id);
     const { data: practiceData } = practiceId
-      ? await supabase
+      ? await api
           .from('practices')
           .select('name, npi, tax_id, address, phone')
           .eq('id', practiceId)
           .limit(1)
       : { data: null };
 
-    const { data: payersData } = await supabase
+    const { data: payersData } = await api
       .from('payers')
       .select('id, name, electronic_payer_id')
       .eq('physician_id', user.id);
     
-    const { data: insurancesData } = await supabase
+    const { data: insurancesData } = await api
       .from('patient_insurance')
       .select('id, patient_id, payer_id, member_id, group_number, is_primary, relationship_to_patient')
       .eq('physician_id', user.id);

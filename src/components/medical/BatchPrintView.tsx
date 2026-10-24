@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { toast } from "sonner";
@@ -38,27 +38,27 @@ export function BatchPrintView() {
     let query: any;
     switch (docType) {
       case "notes":
-        query = supabase.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
+        query = api.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
         if (dateFrom) query = query.gte("created_at", dateFrom);
         if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
         break;
       case "prescriptions":
-        query = supabase.from("prescriptions").select("id, patient_name, medication_name, dosage, created_at").eq("physician_id", user.id);
+        query = api.from("prescriptions").select("id, patient_name, medication_name, dosage, created_at").eq("physician_id", user.id);
         if (dateFrom) query = query.gte("created_at", dateFrom);
         if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
         break;
       case "lab_results":
-        query = supabase.from("lab_results").select("id, patient_name, test_name, test_date, value, unit").eq("physician_id", user.id);
+        query = api.from("lab_results").select("id, patient_name, test_name, test_date, value, unit").eq("physician_id", user.id);
         if (dateFrom) query = query.gte("test_date", dateFrom);
         if (dateTo) query = query.lte("test_date", dateTo);
         break;
       case "referrals":
-        query = supabase.from("referrals").select("id, patient_name, specialist_name, specialty, created_at").eq("physician_id", user.id);
+        query = api.from("referrals").select("id, patient_name, specialist_name, specialty, created_at").eq("physician_id", user.id);
         if (dateFrom) query = query.gte("created_at", dateFrom);
         if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
         break;
       default:
-        query = supabase.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
+        query = api.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
     }
 
     const { data } = await query.order("created_at", { ascending: false }).limit(100);

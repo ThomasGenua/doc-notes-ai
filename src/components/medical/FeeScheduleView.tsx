@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { format } from 'date-fns';
 
@@ -55,7 +55,7 @@ export function FeeScheduleView() {
   const fetchPayers = async () => {
     if (!user) return;
 
-    const { data } = await supabase
+    const { data } = await api
       .from('payers')
       .select('id, name')
       .eq('physician_id', user.id)
@@ -71,7 +71,7 @@ export function FeeScheduleView() {
     if (!user) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('fee_schedules')
       .select(`
         *,
@@ -88,7 +88,7 @@ export function FeeScheduleView() {
         payerId: f.payer_id || undefined,
         // The embedded payer is not in the generated row types: those describe
         // the table's own columns, and `select('*, payers(name)')` returns a
-        // nested object PostgREST synthesises per query. supabase-js recovered
+        // nested object PostgREST synthesises per query. api-js recovered
         // this with generics over the select string; the adapter does not, so
         // the shape is stated here instead of inferred.
         payerName: (f as unknown as { payers?: { name?: string } }).payers?.name || 'Default',
@@ -145,7 +145,7 @@ export function FeeScheduleView() {
     };
 
     if (editingFee) {
-      const { error } = await supabase
+      const { error } = await api
         .from('fee_schedules')
         .update(feeData)
         .eq('id', editingFee.id);
@@ -156,7 +156,7 @@ export function FeeScheduleView() {
       }
       toast({ title: 'Fee Updated', description: 'Fee schedule has been saved' });
     } else {
-      const { error } = await supabase
+      const { error } = await api
         .from('fee_schedules')
         .insert(feeData);
 
@@ -172,7 +172,7 @@ export function FeeScheduleView() {
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from('fee_schedules')
       .delete()
       .eq('id', id);

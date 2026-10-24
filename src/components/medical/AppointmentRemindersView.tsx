@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, addDays, isAfter } from "date-fns";
 
@@ -39,7 +39,7 @@ export function AppointmentRemindersView() {
   const fetchReminders = async () => {
     if (!user) return;
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from("appointment_reminders")
       .select("*")
       .eq("physician_id", user.id)
@@ -56,7 +56,7 @@ export function AppointmentRemindersView() {
       const now = new Date().toISOString();
       const weekFromNow = addDays(new Date(), 7).toISOString();
       
-      const { data: appointments } = await supabase
+      const { data: appointments } = await api
         .from("appointments")
         .select("id, patient_name, patient_id, scheduled_at")
         .eq("physician_id", user.id)
@@ -82,7 +82,7 @@ export function AppointmentRemindersView() {
 
       // Get patient emails
       const patientIds = [...new Set(newAppts.filter(a => a.patient_id).map(a => a.patient_id))];
-      const { data: patients } = await supabase
+      const { data: patients } = await api
         .from("patients")
         .select("id, email, phone")
         .in("id", patientIds);
@@ -107,7 +107,7 @@ export function AppointmentRemindersView() {
       // Reported a count of reminders created without checking that any were.
       // A clinic that believes reminders are going out and stops phoning is
       // worse off than one that knows they are not.
-      const { error } = await supabase.from("appointment_reminders").insert(remindersToInsert);
+      const { error } = await api.from("appointment_reminders").insert(remindersToInsert);
       if (error) {
         toast({ title: "Could not generate reminders", description: error.message, variant: "destructive" });
         setGenerating(false);
@@ -124,7 +124,7 @@ export function AppointmentRemindersView() {
   const sendReminder = async (reminderId: string) => {
     setSending(reminderId);
     try {
-      const { data, error } = await supabase.functions.invoke("send-reminder", {
+      const { data, error } = await api.functions.invoke("send-reminder", {
         body: { reminderId },
       });
       if (error) throw error;

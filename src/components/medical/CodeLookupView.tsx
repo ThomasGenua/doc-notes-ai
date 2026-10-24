@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Search, Copy, FileCode, Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { toast } from "sonner";
 
 interface CodeResult {
@@ -47,7 +47,7 @@ export function CodeLookupView() {
     
     setIsLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('icd-lookup', {
+      const { data, error } = await api.functions.invoke('icd-lookup', {
         body: { query: searchTerm, type: activeTab },
       });
 

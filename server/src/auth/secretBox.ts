@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 /**
  * AES-256-GCM at-rest encryption for the TOTP shared secret.
  *
- * The Supabase original stored `profiles.two_factor_secret` in plaintext — a
+ * The previous hosted database platform original stored `profiles.two_factor_secret` in plaintext — a
  * real weakness, since that column is a long-lived credential rather than a
  * one-time value: reading it once from a backup or a compromised replica is
  * enough to generate valid codes indefinitely. This encrypts it with a key

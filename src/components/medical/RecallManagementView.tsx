@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Phone, Plus, Search, Calendar, Clock, CheckCircle } from "lucide-react";
@@ -30,7 +30,7 @@ export function RecallManagementView() {
 
   const fetchRecalls = async () => {
     if (!user) return;
-    const { data } = await supabase.from("recall_list").select("*")
+    const { data } = await api.from("recall_list").select("*")
       .eq("physician_id", user.id).order("due_date", { ascending: true });
     setRecalls(data || []);
     setLoading(false);
@@ -40,7 +40,7 @@ export function RecallManagementView() {
 
   const handleCreate = async () => {
     if (!user || !form.patient_name || !form.due_date) { toast.error("Fill required fields"); return; }
-    await supabase.from("recall_list").insert({
+    await api.from("recall_list").insert({
       physician_id: user.id, patient_name: form.patient_name,
       recall_type: form.recall_type, due_date: form.due_date,
       last_visit_date: form.last_visit_date || null,
@@ -58,7 +58,7 @@ export function RecallManagementView() {
   // the list still said otherwise — or, worse, the reverse.
   const markContacted = async (id: string) => {
     const recall = recalls.find(r => r.id === id);
-    const { error } = await supabase.from("recall_list").update({
+    const { error } = await api.from("recall_list").update({
       attempts: (recall?.attempts || 0) + 1,
       last_contact_date: new Date().toISOString(),
       status: "contacted",
@@ -69,14 +69,14 @@ export function RecallManagementView() {
   };
 
   const markScheduled = async (id: string) => {
-    const { error } = await supabase.from("recall_list").update({ status: "scheduled" }).eq("id", id);
+    const { error } = await api.from("recall_list").update({ status: "scheduled" }).eq("id", id);
     if (error) { toast.error(`Could not mark this recall as scheduled: ${error.message}`); return; }
     toast.success("Marked as scheduled");
     fetchRecalls();
   };
 
   const dismiss = async (id: string) => {
-    const { error } = await supabase.from("recall_list").update({ status: "dismissed" }).eq("id", id);
+    const { error } = await api.from("recall_list").update({ status: "dismissed" }).eq("id", id);
     if (error) { toast.error(`Could not dismiss this recall: ${error.message}`); return; }
     fetchRecalls();
   };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Play, Pause, Save, Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 
 /**
@@ -58,7 +58,7 @@ export function TimeLogger({
     const addMinutes = Math.max(1, Math.round(elapsedSec / 60));
     setSaving(true);
     const newTotal = (currentMinutes || 0) + addMinutes;
-    const { error } = await supabase
+    const { error } = await api
       .from(table)
       .update({ [minutesColumn]: newTotal })
       .eq("id", rowId);

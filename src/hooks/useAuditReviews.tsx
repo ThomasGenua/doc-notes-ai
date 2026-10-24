@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 
 export type AuditReviewStatus = "reviewed" | "flagged" | "needs_follow_up";
@@ -40,7 +40,7 @@ export function useAuditReviews(auditLogIds: string[] = []) {
     }
 
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("audit_log_reviews")
       .select("*")
       .in("audit_log_id", stableIds)
@@ -78,7 +78,7 @@ export function useAuditReviews(auditLogIds: string[] = []) {
       reviewed_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("audit_log_reviews")
       .upsert(payload, { onConflict: "audit_log_id,reviewer_id" })
       .select("*")
@@ -95,7 +95,7 @@ export function useAuditReviews(auditLogIds: string[] = []) {
   const clearReview = useCallback(async (auditLogId: string) => {
     if (!user) return { error: new Error("Not signed in") };
 
-    const { error } = await supabase
+    const { error } = await api
       .from("audit_log_reviews")
       .delete()
       .eq("audit_log_id", auditLogId)

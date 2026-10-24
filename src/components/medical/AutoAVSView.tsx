@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { toast } from "sonner";
@@ -32,7 +32,7 @@ export function AutoAVSView() {
   const fetchNotes = async () => {
     if (!user) return;
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from("patient_notes")
       .select("*")
       .eq("physician_id", user.id)
@@ -48,7 +48,7 @@ export function AutoAVSView() {
     setGenerating(true);
 
     // Fetch related prescriptions
-    const { data: rxData } = await supabase
+    const { data: rxData } = await api
       .from("prescriptions")
       .select("medication_name, dosage, frequency, instructions")
       .eq("physician_id", user.id)
@@ -56,7 +56,7 @@ export function AutoAVSView() {
       .eq("status", "active");
 
     // Fetch recent lab orders
-    const { data: labData } = await supabase
+    const { data: labData } = await api
       .from("lab_orders")
       .select("test_name, status")
       .eq("physician_id", user.id)

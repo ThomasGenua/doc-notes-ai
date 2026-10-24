@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { FlaskConical, ExternalLink, Loader2, Search } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
@@ -91,7 +91,7 @@ export function ClinicalTrialMatchView() {
   useEffect(() => {
     (async () => {
       if (!user) return;
-      const { data } = await supabase
+      const { data } = await api
         .from("patients")
         .select("id, first_name, last_name, date_of_birth, gender")
         .eq("physician_id", user.id)
@@ -111,7 +111,7 @@ export function ClinicalTrialMatchView() {
     const p = patients.find(x => x.id === id);
     if (!p) return;
     setPatientMeta({ age: ageFromDob(p.dob), gender: p.gender || undefined });
-    const { data } = await supabase
+    const { data } = await api
       .from("patient_problems")
       .select("problem_name")
       .eq("patient_id", id)

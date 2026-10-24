@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { scrubError, scrubUrl } from './errorScrub';
+import { scrubError, scrubIdentifiers, scrubUrl } from './errorScrub';
 
 /**
  * These tests are the reason the reporting exists at all. Sending client errors
@@ -106,5 +106,19 @@ describe('scrubError', () => {
       url: 'https://app.example/app/search?q=Okonkwo&patient=3f2504e0-4f89-11d3-9a0c-0305e82c3301',
     });
     expect(out.url).toBe('/app/search');
+  });
+});
+
+
+describe('scrubIdentifiers', () => {
+  it('redacts uuids emails and known patient names before AI send', () => {
+    const out = scrubIdentifiers(
+      'Margaret Okonkwo (id 3f2504e0-4f89-11d3-9a0c-0305e82c3301) called jane@example.com',
+      ['Margaret Okonkwo'],
+    );
+    expect(out).not.toMatch(/Margaret/i);
+    expect(out).toContain('<uuid>');
+    expect(out).toContain('<email>');
+    expect(out).toContain('<name>');
   });
 });

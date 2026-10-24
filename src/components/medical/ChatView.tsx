@@ -1,45 +1,61 @@
 import { useState, useRef, useEffect } from "react";
-import { Send, Sparkles, User, Bot, Loader2, Mic, MicOff, AlertCircle } from "lucide-react";
+import { Send, Sparkles, User, Bot, Loader2, Mic, MicOff, AlertCircle, Paperclip, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ChatMessage, Patient } from "@/types/medical";
+import { ChatMessage, Patient, PatientNote } from "@/types/medical";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
-import type { ChatPatientContext } from "@/hooks/useMedicalChat";
+import type { ChatAttachment, ChatConsultationContext, ChatPatientContext } from "@/hooks/useMedicalChat";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import ReactMarkdown from "react-markdown";
 
 interface ChatViewProps {
   messages: ChatMessage[];
-  onSendMessage: (message: string, patientContext?: ChatPatientContext | null) => void;
+  onSendMessage: (
+    message: string,
+    patientContext?: ChatPatientContext | null,
+    consultationContext?: ChatConsultationContext | null,
+    attachments?: ChatAttachment[],
+  ) => void;
   isLoading: boolean;
   error?: string | null;
   patients?: Patient[];
+  notes?: PatientNote[];
+  consultationContext?: ChatConsultationContext | null;
 }
 
-/** Sentinel for the Select, which cannot hold an empty string value. */
 const NO_PATIENT = "__none__";
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
 
 const quickPrompts = [
-  "Differential diagnosis for chest pain",
-  "Drug interactions check",
-  "Treatment guidelines for hypertension",
-  "Lab result interpretation",
+  "What are the key clinical issues in this consultation?",
+  "Summarize the symptoms described.",
+  "What additional history might clarify the presentation?",
+  "Differential considerations based on the documented findings",
 ];
 
-export function ChatView({ messages, onSendMessage, isLoading, error, patients = [] }: ChatViewProps) {
+export function ChatView({
+  messages,
+  onSendMessage,
+  isLoading,
+  error,
+  patients = [],
+  notes = [],
+  consultationContext = null,
+}: ChatViewProps) {
   const [input, setInput] = useState("");
-  // Defaults to none, and is never inferred from a record open elsewhere in
-  // the app. Naming a patient here records a disclosure of their information
-  // to a third party, so it has to be a choice the clinician made.
   const [patientId, setPatientId] = useState<string>(NO_PATIENT);
+  const [pendingFiles, setPendingFiles] = useState<ChatAttachment[]>([]);
+  const [selectedNoteId, setSelectedNoteId] = useState<string>("__none__");
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  // Browser recognition is enough here and a round trip is not worth it: this
-  // dictates a question into a text box the clinician reads back before
-  // sending, and nothing it produces becomes part of a clinical record.
   const { isListening, fullTranscript, isSupported, toggleListening, clearTranscript } =
     useVoiceDictation({ authoritative: 'browser' });
+  const liveAvailable = Boolean(consultationContext);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -52,16 +68,81 @@ export function ChatView({ messages, onSendMessage, isLoading, error, patients =
     }
   }, [fullTranscript, clearTranscript]);
 
+  // Prefer an explicit consultation pick. Live encounter is only used when
+  // the clinician chooses "Current consultation" — never force-lock the menu.
+  useEffect(() => {
+    if (liveAvailable && selectedNoteId === "__none__") {
+      setSelectedNoteId("__live__");
+    }
+    if (!liveAvailable && selectedNoteId === "__live__") {
+      setSelectedNoteId("__none__");
+    }
+  }, [liveAvailable, selectedNoteId]);
+
+  const selectedNote = notes.find((n) => n.id === selectedNoteId) ?? null;
+  const effectiveContext: ChatConsultationContext | null =
+    selectedNoteId === "__live__" && consultationContext
+      ? consultationContext
+      : selectedNote
+        ? {
+            patientId: selectedNote.patientId,
+            patientName: selectedNote.patientName,
+            transcript: selectedNote.transcript,
+            clinicalNote: selectedNote.notes,
+            doctorNotes: selectedNote.diagnosis,
+          }
+        : null;
+  const activePrompts = effectiveContext
+    ? [
+        "What are the key clinical issues in this consultation?",
+        "Summarize the symptoms described.",
+        "What additional history might clarify the presentation?",
+        "Differential considerations based on the documented findings",
+      ]
+    : [
+        "How should I structure a focused history for a new consult?",
+        "What documentation should I include in a SOAP note?",
+        "What red-flag symptoms warrant urgent evaluation?",
+        "How can I phrase a clear assessment and plan?",
+      ];
+
+
+  const handleFiles = async (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+    setFileError(null);
+    const next: ChatAttachment[] = [...pendingFiles];
+    for (const file of Array.from(fileList)) {
+      if (next.length >= 4) {
+        setFileError("You can attach up to 4 files.");
+        break;
+      }
+      if (!ALLOWED_TYPES.has(file.type)) {
+        setFileError("Use JPEG, PNG, WebP, GIF, or PDF only.");
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        setFileError("Each file must be 4 MB or smaller.");
+        continue;
+      }
+      const dataBase64 = await readFileAsBase64(file);
+      next.push({ mediaType: file.type, dataBase64, name: file.name });
+    }
+    setPendingFiles(next);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (input.trim() && !isLoading) {
-      const patient = patients.find(p => p.id === patientId);
-      onSendMessage(
-        input.trim(),
-        patient ? { id: patient.id, name: `${patient.firstName} ${patient.lastName}` } : null,
-      );
-      setInput("");
-    }
+    if ((!input.trim() && pendingFiles.length === 0) || isLoading) return;
+    const patient = patients.find(p => p.id === patientId);
+    onSendMessage(
+      input.trim(),
+      patient ? { id: patient.id, name: `${patient.firstName} ${patient.lastName}` } : null,
+      effectiveContext,
+      pendingFiles.length ? pendingFiles : undefined,
+    );
+    setInput("");
+    setPendingFiles([]);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -73,17 +154,36 @@ export function ChatView({ messages, onSendMessage, isLoading, error, patients =
 
   return (
     <div className="flex flex-col h-full">
+      <div className="border-b border-border bg-muted/40 px-6 py-3 text-sm text-muted-foreground">
+        Medical guidance only. This assistant is not a care pathway and not an EMR. It does not record a decision or write to a chart.
+      </div>
       <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
+        {effectiveContext && (
+          <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
+            <p className="font-medium text-foreground">Asking about this consultation</p>
+            <p className="mt-1 text-muted-foreground">
+              {selectedNote
+                ? `Consultation - ${(selectedNote.chiefComplaint || "Clinical note").slice(0, 80)} - ${selectedNote.updatedAt.toLocaleDateString()}`
+                : ([effectiveContext.patientName, effectiveContext.patientReference]
+                    .filter(Boolean)
+                    .join(" - ") || "Current consultation")}
+              {effectiveContext.transcript ? " - transcript available" : ""}
+              {effectiveContext.clinicalNote ? " - clinical note available" : ""}
+            </p>
+          </div>
+        )}
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center animate-fade-in">
             <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-6">
               <Sparkles className="w-8 h-8 text-primary" />
             </div>
-            <h2 className="text-2xl font-semibold text-foreground mb-2">How can I assist you today?</h2>
-            <p className="text-muted-foreground max-w-md mb-8">Ask me about diagnoses, treatment options, drug interactions, or any clinical questions.</p>
+            <h2 className="text-2xl font-semibold text-foreground mb-2">GPTDoc clinical AI Assistant</h2>
+            <p className="text-muted-foreground max-w-md mb-8">
+              Medical guidance only — not a care pathway and not an EMR. Ask clinical questions. Non-clinical requests are declined. Inside a consultation, the assistant can use that encounter’s transcript and note.
+            </p>
             <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-              {quickPrompts.map((prompt) => (
-                <button key={prompt} onClick={() => onSendMessage(prompt)} className="px-4 py-2 text-sm bg-card border border-border rounded-full hover:bg-accent hover:border-primary/30 transition-all duration-200">
+              {activePrompts.map((prompt) => (
+                <button key={prompt} onClick={() => onSendMessage(prompt, null, effectiveContext)} className="px-4 py-2 text-sm bg-card border border-border rounded-full hover:bg-accent hover:border-primary/30 transition-all duration-200">
                   {prompt}
                 </button>
               ))}
@@ -96,7 +196,27 @@ export function ChatView({ messages, onSendMessage, isLoading, error, patients =
                 {message.role === "user" ? <User className="w-5 h-5" /> : <Bot className="w-5 h-5" />}
               </div>
               <div className={cn("flex-1 max-w-2xl px-5 py-4 rounded-2xl", message.role === "user" ? "bg-primary text-primary-foreground ml-auto" : "bg-card border border-border shadow-card")}>
-                <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
+                {message.role === "assistant" ? (
+                  <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:my-3 prose-headings:text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground prose-strong:font-semibold">
+                    <ReactMarkdown
+                      components={{
+                        a: ({ href, children }) => (
+                          href && /^(https?:|mailto:)/i.test(href) ? (
+                            <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline underline-offset-2">
+                              {children}
+                            </a>
+                          ) : (
+                            <span>{children}</span>
+                          )
+                        ),
+                      }}
+                    >
+                      {message.content}
+                    </ReactMarkdown>
+                  </div>
+                ) : (
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
+                )}
                 <p className={cn("text-xs mt-3", message.role === "user" ? "text-primary-foreground/70" : "text-muted-foreground")}>
                   {message.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </p>
@@ -128,46 +248,81 @@ export function ChatView({ messages, onSendMessage, isLoading, error, patients =
       </div>
 
       <div className="border-t border-border bg-card p-4">
-        {/* Chart content pasted into this box is transmitted to a third-party
-            model. Naming the patient it concerns is what lets that disclosure
-            be recorded against them; leaving it unset records the disclosure
-            with no patient rather than guessing at one. */}
-        {patients.length > 0 && (
-          <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
-            <label className="text-xs text-muted-foreground">About patient</label>
-            <Select value={patientId} onValueChange={setPatientId}>
-              <SelectTrigger className="w-64 h-8 text-xs">
-                <SelectValue placeholder="Not about a specific patient" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_PATIENT}>Not about a specific patient</SelectItem>
-                {patients.map(p => (
-                  <SelectItem key={p.id} value={p.id}>{p.firstName} {p.lastName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span className="text-xs text-muted-foreground">
-              Recorded in the disclosure log when set.
-            </span>
+        <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
+          <label className="text-xs text-muted-foreground">Ask about</label>
+          <Select
+            value={selectedNoteId}
+            onValueChange={(value) => setSelectedNoteId(value)}
+          >
+            <SelectTrigger className="w-80 h-8 text-xs">
+              <SelectValue placeholder="Choose a consultation" />
+            </SelectTrigger>
+            <SelectContent>
+              {liveAvailable && (
+                <SelectItem value="__live__">Current consultation</SelectItem>
+              )}
+              <SelectItem value="__none__">General clinical question</SelectItem>
+              {notes.length === 0 ? (
+                <SelectItem value="__empty__" disabled>
+                  No consultations yet
+                </SelectItem>
+              ) : (
+                notes.map((note) => (
+                  <SelectItem key={note.id} value={note.id}>
+                    {`Consultation - ${(note.chiefComplaint || "Clinical note").slice(0, 48)} - ${note.updatedAt.toLocaleDateString()}`}
+                  </SelectItem>
+                ))
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+        {pendingFiles.length > 0 && (
+          <div className="max-w-4xl mx-auto mb-2 flex flex-wrap gap-2">
+            {pendingFiles.map((file, index) => (
+              <span key={`${file.name}-${index}`} className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs">
+                {file.name || file.mediaType}
+                <button type="button" aria-label="Remove attachment" onClick={() => setPendingFiles((list) => list.filter((_, i) => i !== index))}>
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
           </div>
         )}
+        {(fileError) && <p className="max-w-4xl mx-auto mb-2 text-xs text-destructive">{fileError}</p>}
         <form onSubmit={handleSubmit} className="flex gap-3 items-end max-w-4xl mx-auto">
           <div className="flex-1 relative">
-            <Textarea ref={null} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder="Ask a clinical question..." className="min-h-[52px] max-h-32 resize-none pr-4 bg-background border-border focus:border-primary" rows={1} />
+            <Textarea value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder="Ask a clinical question..." className="min-h-[52px] max-h-32 resize-none pr-4 bg-background border-border focus:border-primary" rows={1} />
           </div>
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" className="hidden" multiple onChange={(e) => void handleFiles(e.target.files)} />
+          <Button type="button" variant="outline" size="icon" className="h-[52px] w-[52px] flex-shrink-0" onClick={() => fileInputRef.current?.click()} aria-label="Attach clinical image or PDF">
+            <Paperclip className="w-5 h-5" />
+          </Button>
           {isSupported && (
             <Button type="button" variant={isListening ? "destructive" : "outline"} size="icon" className="h-[52px] w-[52px] flex-shrink-0" onClick={toggleListening}>
               {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
             </Button>
           )}
-          <Button type="submit" variant="medical" size="icon" className="h-[52px] w-[52px] flex-shrink-0" disabled={!input.trim() || isLoading}>
+          <Button type="submit" variant="medical" size="icon" className="h-[52px] w-[52px] flex-shrink-0" disabled={(!input.trim() && pendingFiles.length === 0) || isLoading}>
             <Send className="w-5 h-5" />
           </Button>
         </form>
         <p className="text-xs text-muted-foreground text-center mt-3">
-          {isListening ? "Listening... Speak now" : "AI responses are for reference only. Always verify with clinical guidelines."}
+          {isListening ? "Listening... Speak now" : "Clinical decision support only. Verify against guidelines. Medical questions only."}
         </p>
       </div>
     </div>
   );
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const base64 = result.includes(",") ? result.split(",")[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
 }

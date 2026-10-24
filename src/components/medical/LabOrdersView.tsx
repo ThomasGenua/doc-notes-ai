@@ -20,7 +20,7 @@ import {
   Printer
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format } from "date-fns";
 import { toast } from "sonner";
 
@@ -92,7 +92,7 @@ export function LabOrdersView() {
     setLoading(true);
 
     try {
-      const { data } = await supabase
+      const { data } = await api
         .from('lab_orders')
         .select('*')
         .eq('physician_id', user.id)
@@ -124,7 +124,7 @@ export function LabOrdersView() {
   const fetchPatients = async () => {
     if (!user) return;
 
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name')
       .eq('physician_id', user.id)
@@ -150,7 +150,7 @@ export function LabOrdersView() {
 
     const requisitionNumber = `REQ-${Date.now().toString(36).toUpperCase()}`;
 
-    const { error } = await supabase
+    const { error } = await api
       .from('lab_orders')
       .insert({
         physician_id: user.id,
@@ -184,7 +184,7 @@ export function LabOrdersView() {
   };
 
   const sendPendingOrder = async (orderId: string) => {
-    const { data, error } = await supabase.sendLabOrder(orderId);
+    const { data, error } = await api.sendLabOrder(orderId);
     if (error) {
       if (error.status === 503) {
         toast.error('Lab interface is not configured', {

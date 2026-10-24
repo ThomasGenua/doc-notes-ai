@@ -5,7 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Download, FileJson, FileSpreadsheet, Shield, Loader2 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
@@ -63,42 +63,42 @@ export function DataExportView() {
         
         switch (typeId) {
           case 'patients': {
-            const res = await supabase.from('patients').select('*').eq('physician_id', user.id);
+            const res = await api.from('patients').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }
           case 'appointments': {
-            const res = await supabase.from('appointments').select('*').eq('physician_id', user.id);
+            const res = await api.from('appointments').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }
           case 'notes': {
-            const res = await supabase.from('patient_notes').select('*').eq('physician_id', user.id);
+            const res = await api.from('patient_notes').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }
           case 'prescriptions': {
-            const res = await supabase.from('prescriptions').select('*').eq('physician_id', user.id);
+            const res = await api.from('prescriptions').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }
           case 'labs': {
-            const res = await supabase.from('lab_results').select('*').eq('physician_id', user.id);
+            const res = await api.from('lab_results').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }
           case 'vitals': {
-            const res = await supabase.from('vitals').select('*').eq('physician_id', user.id);
+            const res = await api.from('vitals').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }
           case 'immunizations': {
-            const res = await supabase.from('immunizations').select('*').eq('physician_id', user.id);
+            const res = await api.from('immunizations').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }
           case 'tasks': {
-            const res = await supabase.from('tasks').select('*').eq('physician_id', user.id);
+            const res = await api.from('tasks').select('*').eq('physician_id', user.id);
             data = res.data;
             break;
           }

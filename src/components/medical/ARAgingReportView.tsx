@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, differenceInDays } from "date-fns";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
@@ -78,7 +78,7 @@ export function ARAgingReportView() {
 
     try {
       // Fetch claims that have outstanding balances
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('claims')
         .select('*')
         .eq('physician_id', user.id)

@@ -5,7 +5,7 @@
  * all: the clinician keeps typing on the strength of a "saved" they were never
  * entitled to.
  */
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import type { DraftFields, StoredDraft } from './noteDraft';
 
 type Result<T> = { data: T | null; error: { message: string } | null };
@@ -31,7 +31,7 @@ function toDraft(row: DraftRow): StoredDraft {
 }
 
 export async function fetchDraft(noteId: string): Promise<Result<StoredDraft | null>> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from('note_drafts')
     .select('note_id, chief_complaint, notes, transcript, base_version, updated_at')
     .eq('note_id', noteId)
@@ -53,7 +53,7 @@ export async function saveDraft(args: {
   baseVersion: number | null;
   fields: DraftFields;
 }): Promise<Result<true>> {
-  const { error } = await supabase.from('note_drafts').upsert(
+  const { error } = await api.from('note_drafts').upsert(
     {
       note_id: args.noteId,
       physician_id: args.physicianId,
@@ -76,7 +76,7 @@ export async function saveDraft(args: {
  * no longer unsaved work — and when the clinician discards it.
  */
 export async function deleteDraft(noteId: string): Promise<Result<true>> {
-  const { error } = await supabase.from('note_drafts').delete().eq('note_id', noteId);
+  const { error } = await api.from('note_drafts').delete().eq('note_id', noteId);
   if (error) return { data: null, error: { message: error.message } };
   return { data: true, error: null };
 }

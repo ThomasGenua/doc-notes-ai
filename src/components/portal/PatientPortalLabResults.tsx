@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,7 @@ export default function PatientPortalLabResults({ patientId }: PatientPortalLabR
 
   const fetchLabResults = async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from('lab_results')
       .select('*')
       .eq('patient_id', patientId)

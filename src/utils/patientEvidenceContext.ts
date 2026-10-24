@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 
 /**
  * Build a compact clinical context block for the Evidence search from a patient's chart.
@@ -6,24 +6,24 @@ import { supabase } from "@/integrations/supabase/client";
  */
 export async function buildPatientEvidenceContext(patientId: string): Promise<string> {
   const [patientRes, problemsRes, rxRes, labsRes] = await Promise.all([
-    supabase
+    api
       .from("patients")
       .select("first_name, last_name, date_of_birth, gender, allergies, medical_history")
       .eq("id", patientId)
       .maybeSingle(),
-    supabase
+    api
       .from("patient_problems")
       .select("problem_name, status, icd_code")
       .eq("patient_id", patientId)
       .eq("status", "active")
       .limit(20),
-    supabase
+    api
       .from("prescriptions")
       .select("medication_name, dosage, frequency, status")
       .eq("patient_id", patientId)
       .eq("status", "active")
       .limit(20),
-    supabase
+    api
       .from("lab_results")
       .select("test_name, value, unit, is_abnormal, test_date")
       .eq("patient_id", patientId)

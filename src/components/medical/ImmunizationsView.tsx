@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Search, Syringe, Calendar, User, FileDown, AlertCircle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Immunization } from "@/types/medical";
 import { format, isPast, addDays } from "date-fns";
@@ -34,7 +34,7 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
   const fetchImmunizations = async () => {
     if (!user) return;
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('immunizations')
       .select('*')
       .eq('physician_id', user.id)
@@ -79,7 +79,7 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
     }
 
     // Get physician name
-    const { data: profile } = await supabase
+    const { data: profile } = await api
       .from('profiles')
       .select('full_name')
       .eq('user_id', user?.id)

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import pg from 'pg';
+import { databaseTls } from '../databaseTls.js';
 import { config } from '../config.js';
 
 export interface ChangeNotification {
@@ -45,7 +46,7 @@ class ChangeListener extends EventEmitter {
   }
 
   private async connect(): Promise<void> {
-    const client = new pg.Client({ connectionString: config.DATABASE_URL });
+    const client = new pg.Client({ connectionString: config.DATABASE_URL, ssl: databaseTls() });
 
     client.on('notification', this.onNotification);
 

@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TrendingUp, TrendingDown, DollarSign, Clock, AlertTriangle, Target } from "lucide-react";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend } from "recharts";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 
 interface KPIs {
   totalAR: number;
@@ -34,8 +34,8 @@ export function RevenueDashboardView() {
       const since = new Date(Date.now() - days * 86400e3).toISOString();
 
       const [{ data: claims }, { data: payments }] = await Promise.all([
-        supabase.from("claims").select("*").gte("created_at", since),
-        supabase.from("claim_payments").select("*").gte("created_at", since),
+        api.from("claims").select("*").gte("created_at", since),
+        api.from("claim_payments").select("*").gte("created_at", since),
       ]);
 
       const claimsArr = claims || [];

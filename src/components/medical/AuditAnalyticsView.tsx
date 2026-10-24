@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { BarChart3, Activity, FileText, Clock, Download, CheckCircle2, AlertCircle } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
@@ -21,7 +21,7 @@ export function AuditAnalyticsView() {
   useEffect(() => {
     if (!user) return;
     const fetch = async () => {
-      const { data } = await supabase.from("audit_logs").select("*")
+      const { data } = await api.from("audit_logs").select("*")
         .eq("physician_id", user.id).order("created_at", { ascending: false }).limit(1000);
       setLogs(data || []);
       setLoading(false);

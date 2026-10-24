@@ -48,6 +48,16 @@ const FIRST_TICK_MS = 2 * 60_000;
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 
+/**
+ * Externally-run jobs stay overdue across every five-minute scheduler tick.
+ * Repeating the same warning on every tick floods PM2's error log without
+ * adding information, so each process reminds operators at most once daily.
+ * `/cron/status` remains continuously overdue and is the monitoring source of
+ * truth; this only limits duplicate prose in the process log.
+ */
+const EXTERNAL_JOB_WARNING_MS = 24 * 60 * 60_000;
+const externalJobWarnedAt = new Map<string, number>();
+
 interface LastRun {
   started_at: Date;
   outcome: string | null;
@@ -127,10 +137,16 @@ async function runIfDue(job: JobDefinition, log: Pick<Console, 'info' | 'warn' |
     // operator who has not wired it up finds out from the log rather than
     // from needing a restore.
     if (isOverdue(last, job)) {
+      const now = Date.now();
+      const warnedAt = externalJobWarnedAt.get(job.name);
+      if (warnedAt !== undefined && now - warnedAt < EXTERNAL_JOB_WARNING_MS) return;
+      externalJobWarnedAt.set(job.name, now);
       log.warn(
         `[scheduler] ${job.name} is overdue: ${describeAge(last)}. ` +
           `Nothing in this process runs it — see docs/backup-and-restore.md.`,
       );
+    } else {
+      externalJobWarnedAt.delete(job.name);
     }
     return;
   }
@@ -254,7 +270,12 @@ export async function schedulerStatus(): Promise<
       description: job.description,
       intervalHours: Math.round(job.intervalMs / 3_600_000),
       lastSuccessAt: last?.started_at.toISOString() ?? null,
-      ageHours: last ? Math.floor((Date.now() - last.started_at.getTime()) / 3_600_000) : null,
+      // PostgreSQL and the API host can differ by a few milliseconds (and a
+      // remote database can be fractionally ahead). A just-recorded success is
+      // still zero hours old, never negative one.
+      ageHours: last
+        ? Math.max(0, Math.floor((Date.now() - last.started_at.getTime()) / 3_600_000))
+        : null,
       overdue: isOverdue(last, job),
       runsInProcess: Boolean(job.run),
       lastFailureAt: failure?.started_at.toISOString() ?? null,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from './useAuth';
 import {
   CLINICAL_PDF_TEMPLATES,
@@ -95,7 +95,7 @@ export function usePdfTemplatePreferences() {
     let cancelled = false;
 
     void (async () => {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('profiles')
         .select('default_pdf_template, favorite_pdf_templates')
         .eq('user_id', userId)
@@ -122,7 +122,7 @@ export function usePdfTemplatePreferences() {
           importedFavorites.length > 0;
 
         if (hasLegacy) {
-          const { error: writeError } = await supabase
+          const { error: writeError } = await api
             .from('profiles')
             .update({
               default_pdf_template: importedDefault,
@@ -179,7 +179,7 @@ export function usePdfTemplatePreferences() {
         row.favorite_pdf_templates = patch.favorites;
       }
 
-      const { error } = await supabase.from('profiles').update(row).eq('user_id', userId);
+      const { error } = await api.from('profiles').update(row).eq('user_id', userId);
       if (error) return { error };
 
       setPreferences((p) => ({ ...p, ...patch }));

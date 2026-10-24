@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { Textarea } from "@/components/ui/textarea";
 import { Plus, Clock, User, Calendar as CalendarIcon, CheckCircle, X, Phone } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Patient } from "@/types/medical";
 import { format } from "date-fns";
@@ -68,7 +68,7 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
     if (!user) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('appointment_waitlist')
       .select('*')
       .eq('physician_id', user.id)
@@ -111,7 +111,7 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
     }
 
     try {
-      await supabase.from('appointment_waitlist').insert({
+      await api.from('appointment_waitlist').insert({
         physician_id: user.id,
         patient_id: formData.patientId || null,
         patient_name: formData.patientName.trim(),
@@ -140,14 +140,14 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
   };
 
   const handleUpdateStatus = async (id: string, status: WaitlistEntry['status']) => {
-    const { error } = await supabase.from('appointment_waitlist').update({ status }).eq('id', id);
+    const { error } = await api.from('appointment_waitlist').update({ status }).eq('id', id);
     if (error) { toast.error(`Could not update this entry: ${error.message}`); return; }
     toast.success(`Status updated to ${status}`);
     fetchWaitlist();
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase.from('appointment_waitlist').delete().eq('id', id);
+    const { error } = await api.from('appointment_waitlist').delete().eq('id', id);
     if (error) { toast.error(`Could not remove this entry: ${error.message}`); return; }
     toast.success("Removed from waitlist");
     fetchWaitlist();

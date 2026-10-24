@@ -1,5 +1,5 @@
 import { differenceInDays, differenceInYears, subYears } from 'date-fns';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 
 /**
  * Care gap analysis, over the physician's real patients.
@@ -149,7 +149,7 @@ export async function fetchPortalReachablePatientIds(
 ): Promise<{ reachable: Set<string>; error: Error | null }> {
   if (patientIds.length === 0) return { reachable: new Set(), error: null };
 
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from('patient_portal_accounts')
     .select('patient_id')
     .in('patient_id', patientIds)
@@ -162,21 +162,21 @@ export async function fetchPortalReachablePatientIds(
 export async function fetchCareGaps(physicianId: string): Promise<{ gaps: CareGap[]; error: Error | null }> {
   const now = new Date();
   const [patientsRes, immunizationsRes, vitalsRes, appointmentsRes] = await Promise.all([
-    supabase
+    api
       .from('patients')
       .select('id, first_name, last_name, date_of_birth')
       .eq('physician_id', physicianId),
-    supabase
+    api
       .from('immunizations')
       .select('patient_id, vaccine_name, administered_date')
       .eq('physician_id', physicianId)
       .gte('administered_date', subYears(now, 2).toISOString()),
-    supabase
+    api
       .from('vitals')
       .select('patient_id, blood_pressure_systolic, recorded_at')
       .eq('physician_id', physicianId)
       .gte('recorded_at', subYears(now, 1).toISOString()),
-    supabase
+    api
       .from('appointments')
       .select('patient_id')
       .eq('physician_id', physicianId)

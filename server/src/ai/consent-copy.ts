@@ -1,12 +1,12 @@
-export const AI_CONSENT_NOTICE_VERSION = '2026-08-24';
+export const AI_CONSENT_NOTICE_VERSION = '2026-09-28';
 
 export type ConsentKind = 'in-canada' | 'cross-border';
 
 export function consentNotice(kind: ConsentKind): string {
   if (kind === 'in-canada') {
     return (
-      "I have obtained the patient's consent to record this encounter and send " +
-      'the recording to an AI service hosted in Canada for transcription and note drafting.'
+      'I acknowledge that this encounter is processed by GPTDoc services hosted in Canada. ' +
+      'Audio is used for transcription and is deleted after transcription completes.'
     );
   }
   return (

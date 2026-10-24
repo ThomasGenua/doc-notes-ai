@@ -33,7 +33,7 @@ import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { EVAL_CASES } from '../src/ai/evals/cases.js';
 import { scoreCase, formatReport, summarizeRun, type CaseResult } from '../src/ai/evals/score.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = process.env.AI_GATEWAY_URL ?? '';
 const API_KEY = process.env.AI_GATEWAY_API_KEY;
 
 if (!API_KEY) {

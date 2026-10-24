@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Syringe, AlertTriangle, Plus, Minus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { LEGACY_KEY, LEGACY_HANDLED_KEY, readLegacyLots } from "@/lib/legacyVaccineLots";
 
@@ -79,7 +79,7 @@ export function VaccineLotTrackerView() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("vaccine_lots")
       .select("*")
       .order("expiry_date", { ascending: true });
@@ -107,7 +107,7 @@ export function VaccineLotTrackerView() {
   useEffect(() => {
     if (!user?.id) return;
     void (async () => {
-      const { data } = await supabase
+      const { data } = await api
         .from("practice_members")
         .select("practice_id")
         .eq("user_id", user.id)
@@ -131,7 +131,7 @@ export function VaccineLotTrackerView() {
     if (!user?.id || pendingLegacy.length === 0) return;
     setImporting(true);
 
-    const { error } = await supabase.from("vaccine_lots").upsert(
+    const { error } = await api.from("vaccine_lots").upsert(
       pendingLegacy.map((l) => ({
         physician_id: user.id,
         practice_id: practiceId,
@@ -189,7 +189,7 @@ export function VaccineLotTrackerView() {
 
     setSaving(true);
     const m = VACCINES.find((x) => x.v === vaccine)!;
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("vaccine_lots")
       .insert({
         physician_id: user?.id,
@@ -227,7 +227,7 @@ export function VaccineLotTrackerView() {
     // showing a number the database does not hold.
     setLots((prev) => prev.map((l) => (l.id === id ? { ...l, quantityOnHand: next } : l)));
 
-    const { error } = await supabase
+    const { error } = await api
       .from("vaccine_lots")
       .update({ quantity_on_hand: next })
       .eq("id", id);

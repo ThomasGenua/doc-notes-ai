@@ -1,15 +1,15 @@
--- Bootstrap for a standalone Postgres with no Supabase behind it.
+-- Bootstrap for a standalone Postgres with no previous hosted database platform behind it.
 --
--- The 64 migrations under supabase/migrations were written against a Supabase
+-- The 64 migrations under database/migrations were written against a previous hosted database platform
 -- database, so they assume objects the platform provides rather than the
 -- schema: an `auth` schema with `auth.uid()` and `auth.users`, the three
 -- PostgREST roles, and a handful of extensions. On a plain Postgres none of
 -- that exists and the very first migration fails.
 --
 -- This file supplies exactly those assumptions and nothing else. It must run
--- before any supabase/ migration — hence 0001. (server/migrations previously
+-- before any platform/ migration — hence 0001. (server/migrations previously
 -- started at 0002, because when it was written the schema was expected to
--- arrive by pg_dump from a live Supabase project. There is no such project, so
+-- arrive by pg_dump from a live previous hosted database platform project. There is no such project, so
 -- the schema is now built from the migrations themselves and this file is the
 -- missing floor beneath them.)
 
@@ -50,7 +50,7 @@ BEGIN
     CREATE ROLE authenticated NOLOGIN NOINHERIT;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    -- BYPASSRLS mirrors Supabase's service_role. It is what the server uses
+    -- BYPASSRLS mirrors previous hosted database platform's service_role. It is what the server uses
     -- for the operations that have no actor to scope by — login, registration,
     -- password reset, account deletion, cron — where there is no auth.uid()
     -- yet and every RLS policy would therefore deny.
@@ -61,7 +61,7 @@ END $$;
 -- ---------------------------------------------------------------------------
 -- 2. Extensions
 -- ---------------------------------------------------------------------------
--- Supabase installs extensions into a dedicated `extensions` schema and
+-- previous hosted database platform installs extensions into a dedicated `extensions` schema and
 -- 20260523015437 says `WITH SCHEMA extensions`, so the schema has to exist
 -- before that migration runs or it fails on a stock server where extensions
 -- default to public.
@@ -77,7 +77,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS citext;
 
 -- pg_cron and pg_net are referenced by 20260523015437 and by the purge
--- schedule in 20260811120000. Both are optional here: they ship with Supabase
+-- schedule in 20260811120000. Both are optional here: they ship with previous hosted database platform
 -- and with most managed Postgres providers, but not with a stock server, and
 -- the scheduling migration is the only thing that needs them. Created inside a
 -- DO block so a server without them still gets a complete schema rather than
@@ -88,7 +88,7 @@ DO $$
 BEGIN
   CREATE EXTENSION IF NOT EXISTS pg_cron;
 EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'pg_cron unavailable (%). The encounter-audio purge will not be scheduled; see supabase/migrations/20260811120000_schedule-cron-jobs.sql', SQLERRM;
+  RAISE WARNING 'pg_cron unavailable (%). The encounter-audio purge will not be scheduled; see database/migrations/20260811120000_schedule-cron-jobs.sql', SQLERRM;
 END $$;
 
 DO $$
@@ -103,7 +103,7 @@ END $$;
 -- ---------------------------------------------------------------------------
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
--- Table privileges. Supabase grants these at the platform level, outside the
+-- Table privileges. previous hosted database platform grants these at the platform level, outside the
 -- migrations, so every migration here assumes `authenticated` can already
 -- reach a table it creates and none of them says so. Without this, RLS is
 -- never consulted: the grant check runs first and every query dies on
@@ -115,7 +115,7 @@ GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 -- afterwards for anything created by a different role.
 --
 -- Deliberately NOT granted to `anon`, which is where this diverges from
--- Supabase. Supabase grants anon the same access and relies wholly on RLS to
+-- previous hosted database platform. previous hosted database platform grants anon the same access and relies wholly on RLS to
 -- hold it back. Zero of the 356 policies here name `anon`, and the standalone
 -- server never assumes that role — it connects as its own login role and
 -- assumes `authenticated`. An unauthenticated connection therefore has no path
@@ -153,7 +153,7 @@ GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 -- touches.
 --
 -- On a standalone deployment this starts empty and stays empty: the backfill
--- copies zero rows, which is correct, because there is no Supabase project to
+-- copies zero rows, which is correct, because there is no previous hosted database platform project to
 -- have accounts in. public.users is the system of record from the first
 -- registration onward.
 CREATE TABLE IF NOT EXISTS auth.users (
@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS auth.users (
 -- ---------------------------------------------------------------------------
 -- The single thing keeping all 356 RLS policies working once PostgREST is out
 -- of the picture. Definition taken verbatim from the reviewed one recorded in
--- supabase/migrations/20260729120000_decouple_from_supabase_auth.sql.
+-- database/migrations/20260729120000_application-owned-auth.sql.
 --
 -- It reads a per-transaction GUC. The server sets it inside withActor():
 --   SET LOCAL request.jwt.claims = '{"sub":"<user-id>","role":"authenticated"}'
@@ -200,7 +200,7 @@ $fn$;
 
 GRANT EXECUTE ON FUNCTION auth.role() TO anon, authenticated, service_role;
 
--- auth.email(), same shape. Present because policies elsewhere in the Supabase
+-- auth.email(), same shape. Present because policies elsewhere in the previous hosted database platform
 -- ecosystem commonly use it and its absence is a confusing runtime failure
 -- rather than a migration-time one.
 CREATE OR REPLACE FUNCTION auth.email() RETURNS text
@@ -213,12 +213,12 @@ GRANT EXECUTE ON FUNCTION auth.email() TO anon, authenticated, service_role;
 -- ---------------------------------------------------------------------------
 -- 5. The storage schema
 -- ---------------------------------------------------------------------------
--- Supabase Storage provides storage.buckets, storage.objects and
+-- previous hosted database platform Storage provides storage.buckets, storage.objects and
 -- storage.foldername(). One migration (20260102155727) inserts the
 -- patient-documents bucket and defines four RLS policies on storage.objects
 -- that scope access by the first path segment.
 --
--- The standalone server does not use Supabase Storage. server/src/storage
+-- The standalone server does not use previous hosted database platform Storage. server/src/storage
 -- issues presigned S3 URLs against a private bucket, and enforces the same rule
 -- in application code: ownsKey() at routes.ts:105 requires the first path
 -- segment of the key to equal the caller's user id exactly, rejects `..` and
@@ -227,7 +227,7 @@ GRANT EXECUTE ON FUNCTION auth.email() TO anon, authenticated, service_role;
 --
 -- These objects therefore exist only so the migration applies unmodified. They
 -- hold no rows and nothing reads them. They are kept rather than the migration
--- edited because the supabase/ migrations are the schema's source of truth and
+-- edited because the platform/ migrations are the schema's source of truth and
 -- rewriting history to suit the new host is how the two quietly diverge.
 CREATE SCHEMA IF NOT EXISTS storage;
 GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
@@ -249,7 +249,7 @@ CREATE TABLE IF NOT EXISTS storage.objects (
 
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 
--- Splits an object key on '/' the way Supabase's does, so the four policies in
+-- Splits an object key on '/' the way previous hosted database platform's does, so the four policies in
 -- 20260102155727 — which index [1] to get the owning user id — create and mean
 -- what they meant there.
 CREATE OR REPLACE FUNCTION storage.foldername(name text) RETURNS text[]
@@ -262,8 +262,8 @@ GRANT EXECUTE ON FUNCTION storage.foldername(text) TO anon, authenticated, servi
 -- ---------------------------------------------------------------------------
 -- 6. Realtime
 -- ---------------------------------------------------------------------------
--- Supabase Realtime works by logical replication: tables are added to the
--- `supabase_realtime` publication and a separate service tails the WAL. Four
+-- previous hosted database platform Realtime works by logical replication: tables are added to the
+-- `gptdoc_realtime` publication and a separate service tails the WAL. Four
 -- migrations add appointments, clinical_alerts, tasks and lab_orders to it, and
 -- one puts RLS on realtime.messages so a physician can only subscribe to their
 -- own topic.
@@ -278,11 +278,11 @@ GRANT EXECUTE ON FUNCTION storage.foldername(text) TO anon, authenticated, servi
 -- extra work when something actually connects for logical replication.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
-    CREATE PUBLICATION supabase_realtime;
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'gptdoc_realtime') THEN
+    CREATE PUBLICATION gptdoc_realtime;
   END IF;
 EXCEPTION WHEN insufficient_privilege THEN
-  RAISE WARNING 'Could not create publication supabase_realtime (%). Migrations that ALTER it will fail; run migrations as a superuser.', SQLERRM;
+  RAISE WARNING 'Could not create publication gptdoc_realtime (%). Migrations that ALTER it will fail; run migrations as a superuser.', SQLERRM;
 END $$;
 
 CREATE SCHEMA IF NOT EXISTS realtime;

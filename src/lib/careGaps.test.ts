@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Supabase client is constructed at module load and reads `localStorage`;
+// The api client is constructed at module load and reads `localStorage`;
 // the pure functions under test never touch it.
 import { describe, it, expect } from 'vitest';
 import { analyzeCareGaps, renderOutreachMessage, CARE_GAP_MEASURES, type CareGapInput } from './careGaps';
