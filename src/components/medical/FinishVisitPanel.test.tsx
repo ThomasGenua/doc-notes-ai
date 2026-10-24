@@ -6,7 +6,7 @@ vi.mock('@/lib/api/client',()=>({apiGet:mocks.get,api:{rpc:mocks.rpc}}));
 vi.mock('./ChartLetterHistory',()=>({ChartLetterHistory:({patientId,onOpenLetter}:{patientId:string;onOpenLetter?:(kind:'work_note')=>void})=><button onClick={()=>onOpenLetter?.('work_note')}>History {patientId}</button>}));
 import {FinishVisitPanel} from './FinishVisitPanel';
 const source={note:{id:'n',patientId:'p',signed:false},instructions:[{reviewed:false}],addenda:[],attachments:[]};
-const props=()=>({noteId:'n',patientId:'p',refreshKey:'1',hasUnsavedEdits:false,signed:false,onReviewNote:vi.fn(),onSign:vi.fn(),onInstructions:vi.fn(),onReferral:vi.fn(),onOpenLetter:vi.fn(),onFollowUp:vi.fn(),onTasks:vi.fn(),onPacket:vi.fn(),onHandoff:vi.fn()});
+const props=()=>({noteId:'n',patientId:'p',refreshKey:'1',hasUnsavedEdits:false,signed:false,onReviewNote:vi.fn(),onSign:vi.fn(),onInstructions:vi.fn(),onReferral:vi.fn(),onWorkNote:vi.fn(),onOpenLetter:vi.fn(),onFollowUp:vi.fn(),onTasks:vi.fn(),onPacket:vi.fn(),onHandoff:vi.fn()});
 beforeEach(()=>{mocks.get.mockReset().mockResolvedValue({data:source,error:null});mocks.rpc.mockReset().mockResolvedValue({data:[{source_changed:true}],error:null});});
 afterEach(cleanup);
 async function open(){fireEvent.click(screen.getByRole('button',{name:'Finish this visit'}));await screen.findByLabelText('Saved visit status');}
@@ -21,6 +21,7 @@ it('reads only the current saved visit; navigating never signs or completes it',
 it('opens existing review controls only on explicit clicks and preserves work-note navigation',async()=>{
   const p=props();render(<FinishVisitPanel {...p}/>);await open();fireEvent.click(screen.getByRole('button',{name:'Open signing review'}));expect(p.onSign).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button',{name:'3. Referral review'}));fireEvent.click(await screen.findByRole('button',{name:'History p'}));expect(p.onOpenLetter).toHaveBeenCalledWith('work_note');expect(p.onReferral).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'Prepare work or school note'}));expect(p.onWorkNote).toHaveBeenCalledOnce();
 });
 it('fails closed on missing/wrong-patient status and clears previous counts on refresh',async()=>{
   render(<FinishVisitPanel {...props()}/>);await open();mocks.get.mockResolvedValue({data:{...source,note:{...source.note,patientId:'other'}},error:null});

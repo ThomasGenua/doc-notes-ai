@@ -1606,7 +1606,8 @@ export function NoteDetailView({
         hasUnsavedEdits={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==(note.patientId??'')||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
         signed={isLocked} onReviewNote={()=>{document.getElementById('notes')?.scrollIntoView({block:'center'});document.getElementById('notes')?.focus();}}
         onSign={openSignDialog} onInstructions={()=>setInstructionVisit(note.id)}
-        onReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter'});onNavigate('referral-letter');});}:undefined}
+        onReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter',...(isLocked?{sourceNoteId:note.id}:{})});onNavigate('referral-letter');});}:undefined}
+        onWorkNote={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'work_note',...(isLocked?{sourceNoteId:note.id}:{})});onNavigate('work-note');});}:undefined}
         onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
         onFollowUp={()=>setShowFollowUpReview(true)} onTasks={()=>document.getElementById('finish-visit-tasks')?.scrollIntoView({block:'start'})}
         onPacket={()=>document.getElementById('finish-visit-packet')?.scrollIntoView({block:'start'})}

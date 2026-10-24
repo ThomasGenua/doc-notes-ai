@@ -100,6 +100,7 @@ export function WorkNoteView() {
   const [notesReady, setNotesReady] = useState(false);
   const [linkedNoteId, setLinkedNoteId] = useState<string | null>(null);
   const [pendingSourceId, setPendingSourceId] = useState<string | null>(null);
+  const [pendingSourceMode, setPendingSourceMode] = useState<'match' | 'apply'>('match');
   const [applySignature, setApplySignature] = useState(false);
   const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
@@ -163,6 +164,10 @@ export function WorkNoteView() {
     if (!handoff) return;
     pendingDraft.id = handoff.draftId ?? null;
     pendingDraft.letterId = handoff.letterId ?? null;
+    if (handoff.sourceNoteId && !handoff.draftId && !handoff.letterId) {
+      setPendingSourceMode('apply');
+      setPendingSourceId(handoff.sourceNoteId);
+    }
     setForm(current => ({ ...current, patientId: handoff.patientId }));
   }, [pendingDraft]);
   useEffect(() => {
@@ -195,6 +200,7 @@ export function WorkNoteView() {
           excusedTo: absence?.to ?? '',
           returnOn: absence?.returnOn ?? '',
         }));
+        setPendingSourceMode('match');
         setPendingSourceId(typeof result.data.source_note_id === 'string' ? result.data.source_note_id : null);
         setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient?.trim() ?? '', edited: true, seenOn, sourceNoteId: null, absence, purpose });
       });
@@ -281,12 +287,19 @@ export function WorkNoteView() {
       }
       if (cancelled) return;
       setPendingSourceId(null);
-      if (!found || clinicDayOfNote(found.createdAt) !== seenOn) return;
+      const day = found ? clinicDayOfNote(found.createdAt) : '';
+      if (!found || !day) return;
+      if (pendingSourceMode === 'apply') {
+        setForm((prev) => ({ ...prev, seenOn: day }));
+        setLinkedNoteId(id);
+        return;
+      }
+      if (day !== seenOn) return;
       setLinkedNoteId(id);
       setNote((current) => current ? { ...current, sourceNoteId: id } : current);
     })();
     return () => { cancelled = true; };
-  }, [pendingSourceId, notesReady, signedNotes, form.seenOn, form.patientId]);
+  }, [pendingSourceId, pendingSourceMode, notesReady, signedNotes, form.seenOn, form.patientId]);
 
   // Signed notes offer a visit day. They do not offer wording for an employer.
   useEffect(() => {
@@ -324,6 +337,7 @@ export function WorkNoteView() {
     setProblems([]);
     setLinkedNoteId(null);
     setPendingSourceId(null);
+    setPendingSourceMode('match');
     // Everything about the last patient goes with them; only the language stays.
     setForm({ ...emptyForm(form.language), patientId });
   };
