@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Prescription } from '@/types/medical';
-import { api } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { generatePrescriptionPdf } from '@/utils/pdfGenerator';
@@ -50,7 +50,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
   const fetchPrescriptions = async () => {
     if (!user) return;
     
-    const { data, error } = await api
+    const { data, error } = await supabase
       .from('prescriptions')
       .select('*')
       .eq('physician_id', user.id)
@@ -90,11 +90,16 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
     const newRefillsRemaining = (rx.refillsRemaining || 0) - 1;
     const newStatus = newRefillsRemaining <= 0 ? 'needs-refill' : 'active';
 
-    await api.from('prescriptions').update({
+    const { error } = await supabase.from('prescriptions').update({
       refills_remaining: newRefillsRemaining,
       last_refill_date: new Date().toISOString(),
       status: newStatus,
     }).eq('id', rx.id);
+
+    if (error) {
+      toast({ title: 'Refill Failed', description: 'Could not process the refill. Please try again.', variant: 'destructive' });
+      return;
+    }
 
     await logAction({
       action: 'update',

@@ -4,6 +4,7 @@ import { Loader2, Mail, ArrowLeft, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { AuthLogo } from './AuthLogo';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface EmailVerificationPendingProps {
   email: string;
@@ -13,6 +14,7 @@ interface EmailVerificationPendingProps {
 export function EmailVerificationPending({ email, onBack }: EmailVerificationPendingProps) {
   const [isResending, setIsResending] = useState(false);
   const { toast } = useToast();
+  const ui = useUiTranslation();
 
   const handleResendVerification = async () => {
     setIsResending(true);
@@ -24,14 +26,14 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
 
       if (error) {
         toast({
-          title: 'Error',
+          title: ui('Error'),
           description: error.message,
           variant: 'destructive',
         });
       } else {
         toast({
-          title: 'Email Sent',
-          description: 'A new verification email has been sent.',
+          title: ui('Email Sent'),
+          description: ui('A new verification email has been sent.'),
         });
       }
     } finally {
@@ -46,16 +48,14 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Mail className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Verify Your Email</h1>
-          <p className="text-muted-foreground mt-2">
-            We've sent a verification email to
-          </p>
-          <p className="font-medium text-foreground mt-1">{email}</p>
+          <h1 className="text-2xl font-bold text-foreground">{ui("Verify Your Email")}</h1>
+          <p className="text-muted-foreground mt-2">{ui("We've sent a verification email to")}</p>
+          <p className="font-medium text-foreground mt-1" translate="no">{email}</p>
         </div>
 
         <div className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
           <p className="text-sm text-muted-foreground text-center">
-            Click the link in the email to verify your account. If you don't see it, check your spam folder.
+            {ui("Click the link in the email to verify your account. If you don't see it, check your spam folder.")}
           </p>
 
           <Button
@@ -69,7 +69,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
             ) : (
               <RefreshCw className="w-4 h-4 mr-2" />
             )}
-            Resend Verification Email
+            {ui("Resend Verification Email")}
           </Button>
 
           <Button
@@ -78,7 +78,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
             onClick={onBack}
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to Sign In
+            {ui("Back to Sign In")}
           </Button>
         </div>
       </div>

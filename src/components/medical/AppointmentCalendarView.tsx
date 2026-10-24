@@ -1,489 +1,303 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
-import {
-  addDays, addMonths, addWeeks, endOfDay, endOfMonth, endOfWeek, format,
-  isSameMonth, isToday, setHours, setMinutes, startOfDay,
-  startOfMonth, startOfWeek, subMonths, subWeeks,
-} from "date-fns";
-import {
-  Activity, AlertCircle, ChevronLeft, ChevronRight, Clock3, Plus,
-  Stethoscope, UserRound, Video,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAuth } from "@/hooks/useAuth";
-import { api } from "@/lib/api/client";
-import { clinicDateTime, formatClinicTime } from "@/lib/clinicTime";
-import { cn } from "@/lib/utils";
-import type { Appointment } from "@/types/medical";
-import { BookAppointmentDialog } from "./BookAppointmentDialog";
+import { useState, useEffect } from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { 
+  ChevronLeft, 
+  ChevronRight, 
+  Plus, 
+  Calendar as CalendarIcon,
+  Video,
+  User,
+  AlertCircle,
+  Clock
+} from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/hooks/useAuth';
+import { 
+  format, 
+  startOfMonth, 
+  endOfMonth, 
+  startOfWeek, 
+  endOfWeek, 
+  addMonths, 
+  subMonths,
+  addDays,
+  isSameMonth,
+  isSameDay,
+  isToday
+} from 'date-fns';
+import { Appointment } from '@/types/medical';
+import { cn } from '@/lib/utils';
 
-type CalendarMode = "month" | "week" | "day";
-
-const TYPE_COLOURS: Record<Appointment["appointmentType"], string> = {
-  "new-patient": "#2563eb",
-  "follow-up": "#0f9f95",
-  urgent: "#dc2626",
-  telehealth: "#7c3aed",
-  "annual-physical": "#d97706",
-};
-
-const QUICK_APPOINTMENTS: Array<{
-  label: string;
-  description: string;
-  type: Appointment["appointmentType"];
-  color: string;
-  icon: typeof Stethoscope;
-}> = [
-  { label: "New patient", description: "Initial patient visit", type: "new-patient", color: "#2563eb", icon: UserRound },
-  { label: "Follow-up", description: "Review or ongoing care", type: "follow-up", color: "#0f9f95", icon: Stethoscope },
-  { label: "Urgent visit", description: "Time-sensitive clinical visit", type: "urgent", color: "#dc2626", icon: AlertCircle },
-  { label: "Telehealth", description: "Remote patient visit", type: "telehealth", color: "#7c3aed", icon: Video },
-  { label: "Annual physical", description: "Preventive health visit", type: "annual-physical", color: "#d97706", icon: Activity },
-];
-
-const TIME_SLOTS = Array.from({ length: 27 }, (_, index) => {
-  const hour = 7 + Math.floor(index / 2);
-  const minute = (index % 2) * 30;
-  return { hour, minute, label: format(setMinutes(setHours(new Date(), hour), minute), "h:mm a") };
-});
-
-function slotOn(date: Date, hour = 9, minute = 0): Date {
-  return setMinutes(setHours(new Date(date), hour), minute);
+interface AppointmentCalendarViewProps {
+  onNewAppointment: () => void;
+  onSelectAppointment: (appointment: Appointment) => void;
 }
 
-function clinicCalendarSlot(instant: Date): Date {
-  const [date, time] = formatClinicTime(instant, "yyyy-MM-dd HH:mm").split(" ");
-  return new Date(`${date}T${time}:00`);
-}
-
-function mapAppointment(row: Record<string, any>): Appointment {
-  return {
-    id: row.id,
-    patientId: row.patient_id || undefined,
-    patientName: row.patient_name,
-    appointmentType: row.appointment_type as Appointment["appointmentType"],
-    scheduledAt: new Date(row.scheduled_at),
-    durationMinutes: row.duration_minutes,
-    status: row.status as Appointment["status"],
-    notes: row.notes || undefined,
-    calendarColor: row.calendar_color || undefined,
-    isRecurring: row.is_recurring || false,
-    recurrencePattern: row.recurrence_pattern as Appointment["recurrencePattern"],
-    recurrenceEndDate: row.recurrence_end_date ? new Date(row.recurrence_end_date) : undefined,
-    overlapOverride: row.overlap_override || false,
-    createdAt: new Date(row.created_at),
-    updatedAt: new Date(row.updated_at),
-  };
-}
-
-function appointmentColour(appointment: Appointment): string {
-  return appointment.calendarColor || TYPE_COLOURS[appointment.appointmentType] || "#0f9f95";
-}
-
-export function AppointmentCalendarView({
-  onStartConsultation,
-}: {
-  onStartConsultation?: (appointment: Appointment) => void;
-} = {}) {
+export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment }: AppointmentCalendarViewProps) {
   const { user } = useAuth();
-  const [mode, setMode] = useState<CalendarMode>("month");
-  const [focusDate, setFocusDate] = useState(new Date());
-  const [selectedSlot, setSelectedSlot] = useState(slotOn(new Date()));
+  const [currentMonth, setCurrentMonth] = useState(new Date());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
-  const [defaultType, setDefaultType] = useState<Appointment["appointmentType"]>("follow-up");
-  const [defaultColor, setDefaultColor] = useState("#0f9f95");
-
-  const visibleRange = useMemo(() => {
-    if (mode === "month") {
-      return {
-        start: startOfWeek(startOfMonth(focusDate), { weekStartsOn: 1 }),
-        end: endOfWeek(endOfMonth(focusDate), { weekStartsOn: 1 }),
-      };
-    }
-    if (mode === "week") {
-      return {
-        start: startOfWeek(focusDate, { weekStartsOn: 1 }),
-        end: endOfWeek(focusDate, { weekStartsOn: 1 }),
-      };
-    }
-    return { start: startOfDay(focusDate), end: endOfDay(focusDate) };
-  }, [focusDate, mode]);
-
-  const fetchAppointments = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    const rangeStart = clinicDateTime(visibleRange.start, "00:00");
-    const rangeEnd = clinicDateTime(addDays(visibleRange.end, 1), "00:00");
-    const { data } = await api
-      .from("appointments")
-      .select("*")
-      .eq("physician_id", user.id)
-      .gte("scheduled_at", rangeStart.toISOString())
-      .lt("scheduled_at", rangeEnd.toISOString())
-      .order("scheduled_at", { ascending: true });
-    setAppointments(data ? data.map(mapAppointment) : []);
-    setLoading(false);
-  }, [user, visibleRange]);
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
 
   useEffect(() => {
-    void fetchAppointments();
-  }, [fetchAppointments]);
+    if (user) fetchMonthAppointments();
+  }, [user, currentMonth]);
 
-  const monthDays = useMemo(() => {
+  const fetchMonthAppointments = async () => {
+    if (!user) return;
+    
+    const start = startOfWeek(startOfMonth(currentMonth), { weekStartsOn: 0 });
+    const end = endOfWeek(endOfMonth(currentMonth), { weekStartsOn: 0 });
+
+    const { data } = await supabase
+      .from('appointments')
+      .select('*')
+      .eq('physician_id', user.id)
+      .gte('scheduled_at', start.toISOString())
+      .lte('scheduled_at', end.toISOString())
+      .order('scheduled_at', { ascending: true });
+
+    if (data) {
+      setAppointments(data.map(a => ({
+        id: a.id,
+        patientId: a.patient_id || undefined,
+        patientName: a.patient_name,
+        appointmentType: a.appointment_type as Appointment['appointmentType'],
+        scheduledAt: new Date(a.scheduled_at),
+        durationMinutes: a.duration_minutes,
+        status: a.status as Appointment['status'],
+        notes: a.notes || undefined,
+        isRecurring: a.is_recurring || false,
+        recurrencePattern: a.recurrence_pattern as Appointment['recurrencePattern'],
+        createdAt: new Date(a.created_at),
+        updatedAt: new Date(a.updated_at),
+      })));
+    }
+  };
+
+  const getTypeColor = (type: Appointment['appointmentType']) => {
+    switch (type) {
+      case 'new-patient': return 'bg-info';
+      case 'follow-up': return 'bg-success';
+      case 'urgent': return 'bg-destructive';
+      case 'telehealth': return 'bg-info';
+      case 'annual-physical': return 'bg-warning';
+      default: return 'bg-primary';
+    }
+  };
+
+  const getTypeIcon = (type: Appointment['appointmentType']) => {
+    switch (type) {
+      case 'telehealth': return Video;
+      case 'urgent': return AlertCircle;
+      case 'new-patient': return User;
+      default: return CalendarIcon;
+    }
+  };
+
+  const getDaysInMonth = () => {
+    const start = startOfWeek(startOfMonth(currentMonth), { weekStartsOn: 0 });
+    const end = endOfWeek(endOfMonth(currentMonth), { weekStartsOn: 0 });
     const days: Date[] = [];
-    for (let date = visibleRange.start; date <= visibleRange.end; date = addDays(date, 1)) {
-      days.push(date);
+    let day = start;
+    while (day <= end) {
+      days.push(day);
+      day = addDays(day, 1);
     }
     return days;
-  }, [visibleRange]);
-
-  const weekDays = useMemo(() => {
-    const start = startOfWeek(focusDate, { weekStartsOn: 1 });
-    return Array.from({ length: 7 }, (_, index) => addDays(start, index));
-  }, [focusDate]);
-
-  const appointmentsOn = (date: Date) =>
-    appointments.filter((appointment) =>
-      formatClinicTime(appointment.scheduledAt, "yyyy-MM-dd") === format(date, "yyyy-MM-dd"),
-    );
-
-  const appointmentsAt = (date: Date, hour: number, minute: number) =>
-    appointments.filter((appointment) =>
-      formatClinicTime(appointment.scheduledAt, "yyyy-MM-dd") === format(date, "yyyy-MM-dd")
-      && formatClinicTime(appointment.scheduledAt, "HH:mm")
-        === `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
-    );
-
-  const openNew = (
-    date: Date,
-    type: Appointment["appointmentType"] = "follow-up",
-    color = TYPE_COLOURS[type],
-  ) => {
-    setSelectedSlot(date);
-    setFocusDate(date);
-    setEditingAppointment(null);
-    setDefaultType(type);
-    setDefaultColor(color);
-    setDialogOpen(true);
   };
 
-  const openExisting = (appointment: Appointment) => {
-    const calendarSlot = clinicCalendarSlot(appointment.scheduledAt);
-    setSelectedSlot(calendarSlot);
-    setFocusDate(calendarSlot);
-    setEditingAppointment(appointment);
-    setDefaultType(appointment.appointmentType);
-    setDefaultColor(appointmentColour(appointment));
-    setDialogOpen(true);
+  const getAppointmentsForDay = (date: Date) => {
+    return appointments.filter(a => isSameDay(a.scheduledAt, date));
   };
 
-  const dropQuickAppointment = (event: DragEvent<HTMLElement>, date: Date) => {
-    event.preventDefault();
-    const type = event.dataTransfer.getData("application/x-gptdoc-appointment-type") as Appointment["appointmentType"];
-    if (!TYPE_COLOURS[type]) return;
-    const color = event.dataTransfer.getData("application/x-gptdoc-appointment-color") || TYPE_COLOURS[type];
-    openNew(date, type, color);
-  };
-
-  const movePrevious = () => {
-    const next = mode === "month"
-      ? subMonths(focusDate, 1)
-      : mode === "week"
-        ? subWeeks(focusDate, 1)
-        : addDays(focusDate, -1);
-    setFocusDate(next);
-    setSelectedSlot(slotOn(next));
-  };
-
-  const moveNext = () => {
-    const next = mode === "month"
-      ? addMonths(focusDate, 1)
-      : mode === "week"
-        ? addWeeks(focusDate, 1)
-        : addDays(focusDate, 1);
-    setFocusDate(next);
-    setSelectedSlot(slotOn(next));
-  };
-
-  const title = mode === "month"
-    ? format(focusDate, "MMMM yyyy")
-    : mode === "week"
-      ? `${format(weekDays[0], "MMM d")} – ${format(weekDays[6], "MMM d, yyyy")}`
-      : format(focusDate, "EEEE, MMMM d, yyyy");
-
-  const renderAppointment = (appointment: Appointment, compact = false) => (
-    <button
-      key={appointment.id}
-      type="button"
-      onClick={(event) => {
-        event.stopPropagation();
-        openExisting(appointment);
-      }}
-      className={cn(
-        "w-full rounded-md px-2 py-1 text-left text-white shadow-sm transition-opacity hover:opacity-90",
-        appointment.status === "cancelled" && "opacity-50 line-through",
-      )}
-      style={{ backgroundColor: appointmentColour(appointment) }}
-      title={`${appointment.patientName} · ${formatClinicTime(appointment.scheduledAt, "h:mm a")}`}
-    >
-      <span className="block truncate text-[11px] font-semibold">
-        {formatClinicTime(appointment.scheduledAt, "h:mm a")} {compact ? "" : `· ${appointment.patientName}`}
-      </span>
-      {!compact && <span className="block truncate text-[10px] text-white/85">{appointment.durationMinutes} min</span>}
-    </button>
-  );
-
-  const renderMonth = () => (
-    <div className="min-w-[760px]">
-      <div className="grid grid-cols-7 border-b border-l border-border">
-        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
-          <div key={day} className="border-r border-border bg-muted/40 px-2 py-2 text-center text-xs font-semibold text-muted-foreground">
-            {day}
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 border-l border-border">
-        {monthDays.map((day) => {
-          const dayAppointments = appointmentsOn(day);
-          return (
-            <div
-              key={day.toISOString()}
-              role="button"
-              tabIndex={0}
-              onClick={() => openNew(slotOn(day))}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => dropQuickAppointment(event, slotOn(day))}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === "Enter" || event.key === " ") openNew(slotOn(day));
-              }}
-              className={cn(
-                "min-h-28 cursor-pointer border-b border-r border-border p-2 transition-colors hover:bg-primary/5",
-                !isSameMonth(day, focusDate) && "bg-muted/25 text-muted-foreground",
-                isToday(day) && "bg-primary/5",
-              )}
-              aria-label={`Add appointment on ${format(day, "MMMM d, yyyy")}`}
-            >
-              <div className="mb-1 flex items-center justify-between">
-                <span className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium",
-                  isToday(day) && "bg-primary text-primary-foreground",
-                )}>
-                  {format(day, "d")}
-                </span>
-                {dayAppointments.length > 0 && <span className="text-[10px] text-muted-foreground">{dayAppointments.length}</span>}
-              </div>
-              <div className="space-y-1">
-                {dayAppointments.slice(0, 3).map((appointment) => renderAppointment(appointment, true))}
-                {dayAppointments.length > 3 && (
-                  <span className="block px-1 text-[11px] font-medium text-muted-foreground">+{dayAppointments.length - 3} more</span>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const renderWeek = () => (
-    <div className="min-w-[900px]">
-      <div className="grid grid-cols-[5rem_repeat(7,minmax(115px,1fr))] border-b border-l border-border">
-        <div className="border-r border-border bg-muted/40" />
-        {weekDays.map((day) => (
-          <button
-            key={day.toISOString()}
-            type="button"
-            onClick={() => {
-              setFocusDate(day);
-              setSelectedSlot(slotOn(day));
-              setMode("day");
-            }}
-            className={cn("border-r border-border bg-muted/40 px-2 py-3 text-center hover:bg-primary/10", isToday(day) && "text-primary")}
-          >
-            <span className="block text-xs font-medium uppercase">{format(day, "EEE")}</span>
-            <span className="mt-1 block text-lg font-semibold">{format(day, "d")}</span>
-          </button>
-        ))}
-      </div>
-      {TIME_SLOTS.map((slot) => (
-        <div key={`${slot.hour}:${slot.minute}`} className="grid grid-cols-[5rem_repeat(7,minmax(115px,1fr))] border-l border-border">
-          <div className="border-b border-r border-border px-2 py-3 text-right text-xs text-muted-foreground">{slot.label}</div>
-          {weekDays.map((day) => {
-            const slotAppointments = appointmentsAt(day, slot.hour, slot.minute);
-            return (
-              <div
-                key={day.toISOString()}
-                role="button"
-                tabIndex={0}
-                onClick={() => openNew(slotOn(day, slot.hour, slot.minute))}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => dropQuickAppointment(event, slotOn(day, slot.hour, slot.minute))}
-                onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget) return;
-                  if (event.key === "Enter" || event.key === " ") openNew(slotOn(day, slot.hour, slot.minute));
-                }}
-                className="min-h-14 cursor-pointer space-y-1 border-b border-r border-border p-1 hover:bg-primary/5"
-                aria-label={`Add appointment ${format(day, "EEEE MMMM d")} at ${slot.label}`}
-              >
-                {slotAppointments.map((appointment) => renderAppointment(appointment))}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
-
-  const renderDay = () => (
-    <div className="min-w-[620px]">
-      <div className="grid grid-cols-[6rem_minmax(0,1fr)] border-b border-l border-border">
-        <div className="border-r border-border bg-muted/40" />
-        <div className="border-r border-border bg-muted/40 px-4 py-3 text-center font-semibold">
-          {format(focusDate, "EEEE, MMMM d")}
-        </div>
-      </div>
-      {TIME_SLOTS.map((slot) => {
-        const slotAppointments = appointmentsAt(focusDate, slot.hour, slot.minute);
-        return (
-          <div key={`${slot.hour}:${slot.minute}`} className="grid grid-cols-[6rem_minmax(0,1fr)] border-l border-border">
-            <div className="border-b border-r border-border px-3 py-4 text-right text-sm text-muted-foreground">{slot.label}</div>
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => openNew(slotOn(focusDate, slot.hour, slot.minute))}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => dropQuickAppointment(event, slotOn(focusDate, slot.hour, slot.minute))}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === "Enter" || event.key === " ") openNew(slotOn(focusDate, slot.hour, slot.minute));
-              }}
-              className="min-h-16 cursor-pointer space-y-1 border-b border-r border-border p-1.5 hover:bg-primary/5"
-              aria-label={`Add appointment at ${slot.label}`}
-            >
-              {slotAppointments.map((appointment) => renderAppointment(appointment))}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
+  const selectedDayAppointments = selectedDate 
+    ? getAppointmentsForDay(selectedDate) 
+    : [];
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 md:p-6">
-      <div className="mb-5">
-        <h1 className="text-2xl font-semibold text-foreground">Calendar</h1>
-        <p className="text-muted-foreground">Click any date or time to schedule an appointment.</p>
+    <div className="flex-1 overflow-hidden flex flex-col p-6">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">Calendar</h1>
+          <p className="text-muted-foreground">View and manage appointments</p>
+        </div>
+        <Button onClick={onNewAppointment}>
+          <Plus className="w-4 h-4 mr-2" />
+          New Appointment
+        </Button>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <Card className="min-w-0 overflow-hidden">
-          <CardHeader className="space-y-4 pb-4">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="icon" onClick={movePrevious} aria-label="Previous period"><ChevronLeft className="h-4 w-4" /></Button>
-                <Button variant="outline" size="icon" onClick={moveNext} aria-label="Next period"><ChevronRight className="h-4 w-4" /></Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const today = new Date();
-                    setFocusDate(today);
-                    setSelectedSlot(slotOn(today));
-                  }}
-                >
-                  Today
-                </Button>
-              </div>
-              <CardTitle className="text-center text-xl">{title}</CardTitle>
-              <div className="flex rounded-lg border border-border bg-muted/30 p-1">
-                {(["month", "week", "day"] as CalendarMode[]).map((view) => (
-                  <Button
-                    key={view}
-                    type="button"
-                    size="sm"
-                    variant={mode === view ? "secondary" : "ghost"}
-                    className="capitalize"
-                    onClick={() => setMode(view)}
-                  >
-                    {view}
-                  </Button>
-                ))}
-              </div>
+      <div className="flex gap-6 flex-1 overflow-hidden">
+        {/* Calendar Grid */}
+        <Card className="flex-1">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between">
+              <Button variant="ghost" size="icon" onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}>
+                <ChevronLeft className="w-5 h-5" />
+              </Button>
+              <CardTitle className="text-lg">{format(currentMonth, 'MMMM yyyy')}</CardTitle>
+              <Button variant="ghost" size="icon" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}>
+                <ChevronRight className="w-5 h-5" />
+              </Button>
             </div>
           </CardHeader>
-          <CardContent className="p-0">
-            <div className="max-h-[68vh] overflow-auto">
-              {loading ? (
-                <div className="flex h-80 items-center justify-center text-sm text-muted-foreground">Loading appointments…</div>
-              ) : mode === "month" ? renderMonth() : mode === "week" ? renderWeek() : renderDay()}
+          <CardContent className="p-4">
+            {/* Day headers */}
+            <div className="grid grid-cols-7 gap-1 mb-2">
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
+                <div key={day} className="text-center text-xs font-medium text-muted-foreground py-2">
+                  {day}
+                </div>
+              ))}
+            </div>
+
+            {/* Calendar days */}
+            <div className="grid grid-cols-7 gap-1">
+              {getDaysInMonth().map((day, index) => {
+                const dayAppointments = getAppointmentsForDay(day);
+                const isCurrentMonth = isSameMonth(day, currentMonth);
+                const isSelected = selectedDate && isSameDay(day, selectedDate);
+                const today = isToday(day);
+
+                return (
+                  <button
+                    key={index}
+                    onClick={() => setSelectedDate(day)}
+                    className={cn(
+                      "min-h-[80px] p-1 rounded-lg text-left transition-all border",
+                      isCurrentMonth ? "bg-card" : "bg-muted/30",
+                      isSelected ? "ring-2 ring-primary border-primary" : "border-transparent hover:border-border",
+                      today && "bg-primary/5"
+                    )}
+                  >
+                    <span className={cn(
+                      "text-sm font-medium block mb-1",
+                      !isCurrentMonth && "text-muted-foreground/50",
+                      today && "text-primary"
+                    )}>
+                      {format(day, 'd')}
+                    </span>
+                    <div className="space-y-0.5">
+                      {dayAppointments.slice(0, 3).map((appt, i) => (
+                        <div 
+                          key={i} 
+                          className={cn(
+                            "text-xs px-1 py-0.5 rounded truncate text-primary-foreground",
+                            getTypeColor(appt.appointmentType)
+                          )}
+                        >
+                          {format(appt.scheduledAt, 'HH:mm')}
+                        </div>
+                      ))}
+                      {dayAppointments.length > 3 && (
+                        <div className="text-xs text-muted-foreground px-1">
+                          +{dayAppointments.length - 3} more
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Legend */}
+            <div className="flex gap-4 mt-4 pt-4 border-t border-border flex-wrap">
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded bg-info" />
+                <span className="text-xs text-muted-foreground">New Patient</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded bg-success" />
+                <span className="text-xs text-muted-foreground">Follow-up</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded bg-destructive" />
+                <span className="text-xs text-muted-foreground">Urgent</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded bg-info" />
+                <span className="text-xs text-muted-foreground">Telehealth</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded bg-warning" />
+                <span className="text-xs text-muted-foreground">Physical</span>
+              </div>
             </div>
           </CardContent>
         </Card>
 
-        <aside className="space-y-4">
-          <Button variant="medical" size="lg" className="w-full" onClick={() => openNew(selectedSlot)}>
-            <Plus className="mr-2 h-4 w-4" />
-            New Appointment
-          </Button>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Quick add</CardTitle>
-              <p className="text-sm text-muted-foreground">
-                Click one for {format(selectedSlot, "MMM d")}, or drag it onto a calendar date or time.
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {QUICK_APPOINTMENTS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.type}
-                    type="button"
-                    draggable
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData("application/x-gptdoc-appointment-type", item.type);
-                      event.dataTransfer.setData("application/x-gptdoc-appointment-color", item.color);
-                      event.dataTransfer.effectAllowed = "copy";
-                    }}
-                    onClick={() => openNew(selectedSlot, item.type, item.color)}
-                    className="flex w-full items-center gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:border-primary/30 hover:bg-muted/40"
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: item.color }}>
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium">{item.label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{item.description}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="flex items-start gap-3 p-4 text-sm text-muted-foreground">
-              <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <p>Week and day views use 30-minute slots from 7:00 AM to 8:00 PM.</p>
-            </CardContent>
-          </Card>
-        </aside>
+        {/* Selected Day Details */}
+        <Card className="w-80 flex flex-col">
+          <CardHeader>
+            <CardTitle className="text-lg">
+              {selectedDate ? format(selectedDate, 'EEEE, MMM d') : 'Select a day'}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex-1 overflow-y-auto">
+            {selectedDate ? (
+              selectedDayAppointments.length > 0 ? (
+                <div className="space-y-3">
+                  {selectedDayAppointments.map((appt) => {
+                    const TypeIcon = getTypeIcon(appt.appointmentType);
+                    return (
+                      <button
+                        key={appt.id}
+                        onClick={() => onSelectAppointment(appt)}
+                        className="w-full p-3 rounded-lg border border-border hover:border-primary/30 hover:shadow-sm transition-all text-left"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className={cn(
+                            "w-10 h-10 rounded-lg flex items-center justify-center text-primary-foreground",
+                            getTypeColor(appt.appointmentType)
+                          )}>
+                            <TypeIcon className="w-5 h-5" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-medium text-foreground truncate">{appt.patientName}</p>
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                              <Clock className="w-3 h-3" />
+                              {format(appt.scheduledAt, 'h:mm a')}
+                              <span>•</span>
+                              <span>{appt.durationMinutes}m</span>
+                            </div>
+                          </div>
+                        </div>
+                        <Badge 
+                          variant="outline" 
+                          className={cn(
+                            "mt-2 capitalize",
+                            appt.status === 'confirmed' && "border-success text-success",
+                            appt.status === 'cancelled' && "border-destructive text-destructive"
+                          )}
+                        >
+                          {appt.status}
+                        </Badge>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="text-center py-8 text-muted-foreground">
+                  <CalendarIcon className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                  <p>No appointments</p>
+                  <Button variant="link" size="sm" onClick={onNewAppointment}>
+                    Schedule one
+                  </Button>
+                </div>
+              )
+            ) : (
+              <div className="text-center py-8 text-muted-foreground">
+                <CalendarIcon className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                <p>Click a day to view appointments</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
-
-      <BookAppointmentDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        selectedDate={selectedSlot}
-        appointment={editingAppointment}
-        defaultType={defaultType}
-        defaultColor={defaultColor}
-        onBooked={() => void fetchAppointments()}
-        onStartConsultation={onStartConsultation}
-      />
     </div>
   );
 }

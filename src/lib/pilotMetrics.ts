@@ -1,4 +1,4 @@
-import { api } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 
 /**
  * PHI-free pilot measurement.
@@ -9,7 +9,7 @@ import { api } from '@/lib/api/client';
  * sessions, weekly retention. Every field an event carries is an enum, a
  * number or a uuid — the table it lands in has no free-text column at all, so
  * a transcript fragment structurally cannot end up in the metrics
- * (api/migrations/20260820190000_pilot-metric-events.sql).
+ * (supabase/migrations/20260820190000_pilot-metric-events.sql).
  */
 
 export type PilotMetricEvent =
@@ -26,7 +26,10 @@ export type PilotMetricEvent =
   | 'note_drafted'
   | 'note_attached'
   | 'note_approved'
-  | 'note_rejected';
+  | 'note_rejected'
+  | 'pdf_export_failed'
+  | 'pdf_save_failed'
+  | 'pdf_save_conflict';
 
 /** Closed set, mirrored by a CHECK constraint: a reason can never be a message. */
 export type PilotErrorCode =
@@ -41,11 +44,16 @@ export interface PilotMetricFields {
   sessionId?: string | null;
   noteId?: string | null;
   durationMs?: number | null;
+  /** note_approved only: distinct review-session rows (any tab/device) durationMs was merged from. */
+  durationSessions?: number | null;
   /** Character count of the text the event concerns. A length is not content. */
   chars?: number | null;
   /** note_approved only: share of the AI draft surviving review, from retainedRatio(). */
   retainedRatio?: number | null;
   errorCode?: PilotErrorCode | null;
+  editedSections?: number | null;
+  formatChange?: 'bullets' | 'prose' | null;
+  lengthChange?: 'shorter' | 'longer' | null;
 }
 
 export function newMetricSession(): string {
@@ -69,7 +77,8 @@ export function emitPilotMetric(
 ): void {
   if (!physicianId) return;
 
-  void api
+  // Transport failure must not interrupt a save or clinical approval.
+  try { void Promise.resolve(supabase
     .from('pilot_metric_events')
     .insert({
       physician_id: physicianId,
@@ -77,13 +86,18 @@ export function emitPilotMetric(
       session_id: fields.sessionId ?? null,
       note_id: fields.noteId ?? null,
       duration_ms: fields.durationMs ?? null,
+      duration_sessions: fields.durationSessions ?? null,
       chars: fields.chars ?? null,
       retained_ratio: fields.retainedRatio ?? null,
       error_code: fields.errorCode ?? null,
-    })
+      edited_sections: fields.editedSections ?? null,
+      format_change: fields.formatChange ?? null,
+      length_change: fields.lengthChange ?? null,
+    }))
     .then(({ error }) => {
-      if (error) console.error(`pilot metric ${event} not recorded:`, error.message);
-    });
+      if (error) console.error(`pilot metric ${event} not recorded`);
+    }).catch(() => console.error(`pilot metric ${event} not recorded`));
+  } catch { console.error(`pilot metric ${event} not recorded`); }
 }
 
 /**
@@ -135,7 +149,7 @@ export function retainedRatio(draft: string, approved: string): number {
 function tokens(text: string): string[] {
   return text
     .toLowerCase()
-    .split(/[^a-z0-9/.]+/)
+    .split(/[^\p{L}\p{N}/.]+/u)
     // "." and "/" are token characters so "2.5" and "120/80" survive as single
     // tokens — but a sentence-final period then sticks to its word, making
     // "lisinopril." differ from "lisinopril". Trimming the edges keeps the

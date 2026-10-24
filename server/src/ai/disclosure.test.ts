@@ -39,6 +39,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   let baseUrl = '';
   let token = '';
   let physicianId = '';
+  let consentingPatientId = '';
   let pool: typeof import('../db.js').pool;
 
   before(async () => {
@@ -91,11 +92,30 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       );
     });
     token = await issueAccessToken({ userId: physicianId, email: `disclosure-${physicianId}@test.local` });
+
+    // clinical-documentation sends the note, so it carries encounter consent
+    // and the route refuses it without a named patient whose grant is on
+    // file. Nothing about the disclosure-ordering property depends on that;
+    // the fixture exists so the request gets far enough to exercise it.
+    consentingPatientId = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name)
+         VALUES ($1, $2, 'Disclosure', 'Fixture')`,
+        [consentingPatientId, physicianId],
+      );
+      await tx.query(
+        `INSERT INTO public.patient_ai_consent_events
+           (physician_id, patient_id, recorded_by, action, consent_kind, notice_version, notice_text, gateway_host, boundary_acknowledged)
+         VALUES ($1, $2, $1, 'granted', 'cross-border', 'test', 'test notice', '127.0.0.1', true)`,
+        [physicianId, consentingPatientId],
+      );
+    });
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
-    await new Promise<void>((r) => gateway?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+    if (gateway) await new Promise<void>((r) => gateway.close(() => r()));
     // Undo the sabotage below even if a test failed part-way, so a failing run
     // does not leave the function broken for everything else on this database.
     await restoreDisclosureFunction();
@@ -117,14 +137,25 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   async function breakDisclosureFunction(): Promise<void> {
     const db = await import('../db.js');
     await db.withoutActor(async (tx) => {
-      await tx.query(`
+      // A text-typed overload that shadows the real (…, jsonb) function for
+      // the untyped parameters the routes send — but only for THIS suite's
+      // physician. Everyone else is delegated to the real function, because
+      // node:test runs files concurrently against one database and a global
+      // sabotage made clinical-boundary's legitimate AI calls fail 500
+      // whenever they landed inside this window.
+      await tx.query(
+        `
         CREATE OR REPLACE FUNCTION public.log_phi_disclosure(
           p_physician_id uuid, p_patient_id uuid, p_action text, p_detail text
-        ) RETURNS void LANGUAGE plpgsql AS $$
+        ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
         BEGIN
-          RAISE EXCEPTION 'simulated audit failure';
+          IF COALESCE(auth.uid(), p_physician_id) = '${physicianId}'::uuid THEN
+            RAISE EXCEPTION 'simulated audit failure';
+          END IF;
+          PERFORM public.log_phi_disclosure(p_physician_id, p_patient_id, p_action, p_detail::jsonb);
         END $$;
-      `);
+      `,
+      );
     });
   }
 
@@ -145,11 +176,11 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   // buildUserMessage reads a single field. The property under test is the
   // ordering of the disclosure against the outbound request, which is identical
   // for every function in the registry.
-  const callAi = (body: unknown) =>
+  const callAi = (body: Record<string, unknown>) =>
     fetch(`${baseUrl}/ai/clinical-documentation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ patientId: consentingPatientId, aiConsent: true, ...body }),
     });
 
   it('records the disclosure and only then transmits', async () => {
@@ -240,11 +271,12 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
     return wav;
   })();
 
-  const callTranscribe = (patientId?: string) => {
+  const callTranscribe = (patientId?: string, language?: string) => {
     const form = new FormData();
     form.append('file', new Blob([WAV], { type: 'audio/wav' }), 'recording.wav');
     form.append('aiConsent', 'true');
     if (patientId) form.append('patientId', patientId);
+    if (language) form.append('language', language);
     return fetch(`${baseUrl}/transcribe-audio`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -266,6 +298,51 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       before + 1,
       'a disclosure row should exist for the audio transmission',
     );
+  });
+
+  it('mixed-language mode reaches transcription without forcing a single upstream language', async () => {
+    received = [];
+    const res = await callTranscribe(undefined, 'mul');
+    assert.equal(res.status, 200);
+    assert.equal(received.length, 1);
+    assert.doesNotMatch(received[0]!, /name="language"/);
+    received = [];
+    const single = await callTranscribe(undefined, 'es');
+    assert.equal(single.status, 200);
+    assert.match(received[0]!, /name="language"/);
+  });
+
+  it('instruction translation enforces consent, validates language, and audits before transmitting', async () => {
+    const db = await import('../db.js');
+    const patientId = randomUUID();
+    await db.withoutActor(async tx => {
+      await tx.query("INSERT INTO public.patients (id,physician_id,first_name,last_name) VALUES ($1,$2,'Fictional','Handout')", [patientId, physicianId]);
+      await tx.query(`INSERT INTO public.patient_ai_consent_events (physician_id,patient_id,recorded_by,action,consent_kind,notice_version,notice_text,gateway_host,boundary_acknowledged)
+        VALUES ($1,$2,$1,'granted','cross-border','test','test notice','127.0.0.1',true)`, [physicianId, patientId]);
+    });
+    const translate = (body: unknown, authenticated = true) => fetch(baseUrl + '/ai/translate-patient-instructions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(authenticated ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body),
+    });
+    const body = { patientId, sourceText: 'FICTIONAL-HANDOUT 5 mg.', targetLanguage: 'ja', aiConsent: true };
+    received = [];
+    assert.equal((await translate(body, false)).status, 401);
+    assert.equal((await translate({ ...body, aiConsent: false })).status, 403);
+    assert.equal((await translate({ ...body, patientId: randomUUID() })).status, 403);
+    assert.equal((await translate({ ...body, targetLanguage: 'mul' })).status, 400);
+    assert.equal(received.length, 0);
+    const before = await disclosureCount();
+    const result = await translate(body);
+    assert.equal(result.status, 200);
+    assert.equal(received.length, 1);
+    assert.match(received[0]!, /Japanese/);
+    assert.match(received[0]!, /FICTIONAL-HANDOUT/);
+    assert.equal(await disclosureCount(), before + 1);
+    received = [];
+    await breakDisclosureFunction();
+    try {
+      assert.equal((await translate(body)).status, 500);
+      assert.equal(received.length, 0);
+    } finally { await restoreDisclosureFunction(); }
   });
 
   it('sends no audio when the disclosure cannot be recorded', async () => {
@@ -365,5 +442,134 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
 
     assert.equal(res.status, 400);
     assert.equal(received.length, 0);
+  });
+
+  /**
+   * The same guarantee for outbound fax.
+   *
+   * A fax is the third egress path (gateway text, gateway audio, fax wire) and
+   * has its own copy of the record-then-transmit sequence in fax/routes.ts.
+   * All three fax cases that touch disclosure recording live HERE — not beside
+   * their route — because the sabotage below breaks log_phi_disclosure for the
+   * whole database and node:test runs files concurrently; a disclosure-
+   * recording test in fax/routes.test.ts flaked exactly that way. The
+   * pre-disclosure refusals (no provider, bad number, no auth) stay in
+   * fax/routes.test.ts.
+   */
+  const sendFax = (contentText: string) =>
+    fetch(`${baseUrl}/fax/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        recipientName: 'Dr. Specialist',
+        recipientFax: '4165550000',
+        subject: 'Referral',
+        contentText,
+        documentKind: 'referral',
+      }),
+    });
+
+  async function faxJobRow(id: string): Promise<{
+    status: string;
+    provider_job_id: string | null;
+    failure_detail: string | null;
+  }> {
+    const db = await import('../db.js');
+    return db.withoutActor(async (tx) => {
+      const { rows } = await tx.query<{
+        status: string;
+        provider_job_id: string | null;
+        failure_detail: string | null;
+      }>(
+        `SELECT status, provider_job_id, failure_detail FROM public.fax_jobs WHERE id = $1`,
+        [id],
+      );
+      return rows[0]!;
+    });
+  }
+
+  it('records the disclosure before the fax provider sees the document', async () => {
+    const faxRoutes = await import('../fax/routes.js');
+    // The assertion that matters is taken at the exact moment of egress: a
+    // route that transmitted first and audited after would be caught here.
+    const seenAtSendTime: number[] = [];
+    faxRoutes.setFaxProviderForTests({
+      name: 'test-wire',
+      send: async () => {
+        seenAtSendTime.push(await disclosureCount());
+        return { ok: true, providerJobId: 'JOB-1' };
+      },
+    });
+    const before = await disclosureCount();
+
+    try {
+      const res = await sendFax('Dear colleague, please assess.');
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { ok: boolean; jobId: string; providerJobId: string };
+      assert.equal(body.ok, true);
+      assert.equal(body.providerJobId, 'JOB-1');
+
+      assert.equal(seenAtSendTime.length, 1, 'the wire should have been called exactly once');
+      assert.equal(
+        seenAtSendTime[0],
+        before + 1,
+        'the disclosure row must exist BEFORE the provider is called',
+      );
+
+      const row = await faxJobRow(body.jobId);
+      assert.equal(row.status, 'sent');
+      assert.equal(row.provider_job_id, 'JOB-1');
+    } finally {
+      faxRoutes.setFaxProviderForTests(undefined);
+    }
+  });
+
+  it('reports a fax provider failure as failed, never sent', async () => {
+    const faxRoutes = await import('../fax/routes.js');
+    faxRoutes.setFaxProviderForTests({
+      name: 'test-wire',
+      send: async () => ({ ok: false, error: 'line busy' }),
+    });
+
+    try {
+      const res = await sendFax('Dear colleague, please assess.');
+      assert.equal(res.status, 502);
+      const body = (await res.json()) as { jobId: string; status: string };
+      assert.equal(body.status, 'failed');
+
+      const row = await faxJobRow(body.jobId);
+      assert.equal(row.status, 'failed');
+      assert.match(row.failure_detail ?? '', /line busy/);
+    } finally {
+      faxRoutes.setFaxProviderForTests(undefined);
+    }
+  });
+
+  it('sends no fax when the disclosure cannot be recorded', async () => {
+    const faxRoutes = await import('../fax/routes.js');
+    const wireCalls: string[] = [];
+    faxRoutes.setFaxProviderForTests({
+      name: 'test-wire',
+      send: async (request) => {
+        wireCalls.push(request.contentText);
+        return { ok: true, providerJobId: 'X' };
+      },
+    });
+    await breakDisclosureFunction();
+
+    try {
+      const res = await sendFax('SECRET-DO-NOT-FAX');
+
+      assert.equal(res.status, 500);
+      assert.match(((await res.json()) as { error: string }).error, /disclosure/i);
+      assert.equal(
+        wireCalls.length,
+        0,
+        'NOTHING may reach the fax provider when the disclosure could not be recorded',
+      );
+    } finally {
+      faxRoutes.setFaxProviderForTests(undefined);
+      await restoreDisclosureFunction();
+    }
   });
 });

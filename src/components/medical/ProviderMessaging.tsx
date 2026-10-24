@@ -12,7 +12,7 @@ import {
   MessageSquare, Send, Mail, MailOpen, AlertCircle, 
   User, Clock, Reply, Trash2, Plus, Search, Filter 
 } from 'lucide-react';
-import { api } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -62,7 +62,7 @@ export function ProviderMessaging() {
     if (!user) return;
     setIsLoading(true);
     try {
-      const { data, error } = await api
+      const { data, error } = await supabase
         .from('provider_messages')
         .select('*')
         .or(`sender_id.eq.${user.id},recipient_id.eq.${user.id}`)
@@ -79,7 +79,7 @@ export function ProviderMessaging() {
 
   const fetchProviders = async () => {
     try {
-      const { data, error } = await api
+      const { data, error } = await supabase
         .from('profiles')
         .select('user_id, full_name');
 
@@ -101,7 +101,7 @@ export function ProviderMessaging() {
     }
 
     try {
-      const { error } = await api
+      const { error } = await supabase
         .from('provider_messages')
         .insert({
           sender_id: user.id,
@@ -130,7 +130,8 @@ export function ProviderMessaging() {
     if (message.is_read || message.recipient_id !== user?.id) return;
 
     try {
-      await api
+      // fire-and-forget: a read receipt; if it fails the message stays unread, which is the safe way round.
+      await supabase
         .from('provider_messages')
         .update({ is_read: true, read_at: new Date().toISOString() })
         .eq('id', message.id);
@@ -145,7 +146,7 @@ export function ProviderMessaging() {
 
   const deleteMessage = async (id: string) => {
     try {
-      const { error } = await api
+      const { error } = await supabase
         .from('provider_messages')
         .delete()
         .eq('id', id);

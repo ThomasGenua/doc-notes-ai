@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, PATIENTS, listName, openApp } from './fixtures';
+import { test, expect, PATIENTS, listName, openApp, openTool } from './fixtures';
 
 /**
  * The drug-allergy prescribing gate, driven through the browser rather than
@@ -21,7 +21,9 @@ import { test, expect, PATIENTS, listName, openApp } from './fixtures';
  */
 
 async function openNewPrescription(page: Page) {
-  await page.getByRole('button', { name: 'Prescriptions' }).first().click();
+  // Under Tools, which starts collapsed. Clicking the name directly only ever
+  // worked when an earlier test had left Tools open in the same context.
+  await openTool(page, 'Prescriptions');
   await page.getByRole('button', { name: 'New Prescription' }).first().waitFor({ timeout: 15_000 });
   await page.getByRole('button', { name: 'New Prescription' }).first().click();
   await expect(page.getByRole('heading', { name: 'New Prescription' })).toBeVisible({ timeout: 10_000 });

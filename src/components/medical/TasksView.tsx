@@ -3,15 +3,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
+import { TaskLifecycleControls } from "./TaskLifecycleControls";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock, Filter, CheckCheck } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task } from "@/types/medical";
-import { format, isPast, isToday } from "date-fns";
-import { toast } from "sonner";
+import { formatDocumentCalendarDate } from "@/lib/clinicTime";
+import { isOverdueDate, isTodayDate } from "@/lib/followUpDates";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { EmptyState } from "@/components/EmptyState";
 
@@ -22,14 +21,22 @@ interface TasksViewProps {
 
 export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const { user } = useAuth();
-  const { logAction } = useAuditLog();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
+  /**
+   * Why the list is empty, when it is empty because the read failed.
+   *
+   * Without this the failure path and the happy path render identically: the
+   * fetch logged to the console, left `tasks` at [], and the screen said "No
+   * tasks. You're all caught up." to a clinician whose follow-ups had simply
+   * not loaded. That is the one thing a task list must never say when it does
+   * not know.
+   */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (user) fetchTasks();
@@ -38,61 +45,44 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const fetchTasks = async () => {
     if (!user) return;
     setLoading(true);
-    const { data, error } = await api
+    const { data, error } = await supabase
       .from('tasks')
       .select('*')
       .eq('physician_id', user.id)
       .order('due_date', { ascending: true, nullsFirst: false });
 
     if (error) {
-      console.error('Error fetching tasks:', error);
-    } else if (data) {
-      setTasks(data.map(t => ({
-        id: t.id,
-        patientId: t.patient_id || undefined,
-        patientName: t.patient_name || undefined,
-        title: t.title,
-        description: t.description || undefined,
-        taskType: t.task_type as Task['taskType'],
-        priority: t.priority as Task['priority'],
-        status: t.status as Task['status'],
-        dueDate: t.due_date ? new Date(t.due_date) : undefined,
-        completedAt: t.completed_at ? new Date(t.completed_at) : undefined,
-        createdAt: new Date(t.created_at),
-        updatedAt: new Date(t.updated_at),
-      })));
+      // Surfaced, and the previous list is left alone. Replacing it with an
+      // empty one would turn a failed read into a screen that says there is
+      // nothing to do.
+      setLoadError(error.message || 'Tasks could not be loaded.');
+      setLoading(false);
+      return;
     }
+
+    setLoadError(null);
+    setTasks((data ?? []).map(t => ({
+      id: t.id,
+      patientId: t.patient_id || undefined,
+      patientName: t.patient_name || undefined,
+      title: t.title,
+      description: t.description || undefined,
+      taskType: t.task_type as Task['taskType'],
+      priority: t.priority as Task['priority'],
+      status: t.status as Task['status'],
+      // A `date` column, kept as the 'YYYY-MM-DD' string the API sends.
+      // `new Date('2026-09-10')` is UTC midnight, which is the evening of the
+      // 9th everywhere in Canada — so every due date printed a day early.
+      dueDate: t.due_date ? String(t.due_date).slice(0, 10) : undefined,
+      completedAt: t.completed_at ? new Date(t.completed_at) : undefined,
+      createdAt: new Date(t.created_at),
+      updatedAt: new Date(t.updated_at),
+      updatedAtToken: t.updated_at,
+      sourceNoteId: t.source_note_id || undefined,
+      sourceNoteVersion: t.source_note_version ?? undefined,
+      origin: (t.origin as Task['origin']) ?? 'manual',
+    })));
     setLoading(false);
-  };
-
-  const handleQuickComplete = async (task: Task, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!user) return;
-
-    const newStatus = task.status === 'completed' ? 'pending' : 'completed';
-    const { error } = await api
-      .from('tasks')
-      .update({
-        status: newStatus,
-        completed_at: newStatus === 'completed' ? new Date().toISOString() : null,
-      })
-      .eq('id', task.id);
-
-    if (error) {
-      toast.error('Failed to update task');
-    } else {
-      await logAction({
-        action: 'update',
-        tableName: 'tasks',
-        recordId: task.id,
-        patientId: task.patientId,
-        patientName: task.patientName,
-        oldValues: { status: task.status },
-        newValues: { status: newStatus },
-      });
-      toast.success(newStatus === 'completed' ? 'Task completed!' : 'Task reopened');
-      fetchTasks();
-    }
   };
 
   const getPriorityColor = (priority: Task['priority']) => {
@@ -134,48 +124,9 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   });
 
   const pendingCount = tasks.filter(t => t.status === 'pending' || t.status === 'in-progress').length;
-  const overdueCount = tasks.filter(t => 
-    t.dueDate && isPast(t.dueDate) && !isToday(t.dueDate) && t.status !== 'completed' && t.status !== 'cancelled'
+  const overdueCount = tasks.filter(t =>
+    t.dueDate && isOverdueDate(t.dueDate) && t.status !== 'completed' && t.status !== 'cancelled'
   ).length;
-
-  const toggleSelection = (taskId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(taskId)) {
-        next.delete(taskId);
-      } else {
-        next.add(taskId);
-      }
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    if (selectedIds.size === filteredTasks.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filteredTasks.map(t => t.id)));
-    }
-  };
-
-  const handleBatchComplete = async () => {
-    if (!user) return;
-    
-    const idsToComplete = Array.from(selectedIds);
-    await Promise.all(
-      idsToComplete.map(id => 
-        api.from('tasks').update({
-          status: 'completed', 
-          completed_at: new Date().toISOString() 
-        }).eq('id', id)
-      )
-    );
-    
-    toast.success(`${idsToComplete.length} task(s) marked complete`);
-    setSelectedIds(new Set());
-    fetchTasks();
-  };
 
   return (
     <div className="flex-1 flex flex-col p-6 overflow-hidden">
@@ -188,12 +139,6 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
           </p>
         </div>
         <div className="flex gap-2">
-          {selectedIds.size > 0 && (
-            <Button variant="outline" onClick={handleBatchComplete}>
-              <CheckCheck className="w-4 h-4 mr-2" />
-              Complete ({selectedIds.size})
-            </Button>
-          )}
           <Button variant="medical" onClick={onNewTask}>
             <Plus className="w-4 h-4 mr-2" />
             New Task
@@ -219,7 +164,6 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
             <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="in-progress">In Progress</SelectItem>
             <SelectItem value="completed">Completed</SelectItem>
             <SelectItem value="cancelled">Cancelled</SelectItem>
           </SelectContent>
@@ -254,19 +198,26 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
 
       {/* Task List */}
       <div className="flex-1 overflow-y-auto space-y-2">
-        {/* Select All */}
-        {filteredTasks.length > 0 && (
-          <div className="flex items-center gap-2 px-1 mb-2">
-            <Checkbox
-              checked={selectedIds.size === filteredTasks.length && filteredTasks.length > 0}
-              onCheckedChange={toggleSelectAll}
-            />
-            <span className="text-sm text-muted-foreground">Select all</span>
-          </div>
-        )}
-        
         {loading ? (
           <TableSkeleton rows={5} />
+        ) : loadError ? (
+          /* Before the empty state, not beside it. "You're all caught up" is
+             the one sentence a task list must never say when it does not know
+             what is on it, and reaching the empty state at all would say it. */
+          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+            <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <div className="space-y-2">
+              <p className="font-medium">Your tasks could not be loaded.</p>
+              <p className="text-xs">{loadError}</p>
+              <p className="text-xs">
+                This is not an empty task list. Nothing here reflects what is outstanding until it
+                loads.
+              </p>
+              <Button variant="outline" size="sm" onClick={fetchTasks}>
+                Try again
+              </Button>
+            </div>
+          </div>
         ) : filteredTasks.length === 0 ? (
           <EmptyState
             icon={CheckCircle2}
@@ -280,7 +231,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
           />
         ) : (
           filteredTasks.map((task) => {
-            const isOverdue = task.dueDate && isPast(task.dueDate) && !isToday(task.dueDate) && 
+            const isOverdue = task.dueDate && isOverdueDate(task.dueDate) &&
               task.status !== 'completed' && task.status !== 'cancelled';
             
             return (
@@ -289,29 +240,9 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
                 onClick={() => onSelectTask(task)}
                 className={`p-4 cursor-pointer hover:bg-accent/50 transition-colors ${
                   isOverdue ? 'border-destructive/50 bg-destructive/5' : ''
-                } ${task.status === 'completed' ? 'opacity-60' : ''} ${
-                  selectedIds.has(task.id) ? 'ring-2 ring-primary' : ''
-                }`}
+                } ${task.status === 'completed' ? 'opacity-60' : ''}`}
               >
                 <div className="flex items-start gap-3">
-                  <div 
-                    onClick={(e) => toggleSelection(task.id, e)}
-                    className="mt-1"
-                  >
-                    <Checkbox
-                      checked={selectedIds.has(task.id)}
-                      className="pointer-events-none"
-                    />
-                  </div>
-                  <div
-                    onClick={(e) => handleQuickComplete(task, e)}
-                    className="mt-1 cursor-pointer"
-                  >
-                    <Checkbox
-                      checked={task.status === 'completed'}
-                      className="pointer-events-none"
-                    />
-                  </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <h3 className={`font-medium ${task.status === 'completed' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
@@ -324,6 +255,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
                         {task.priority}
                       </Badge>
                     </div>
+                    <TaskLifecycleControls key={`${task.id}:${task.updatedAtToken}`} task={{ id: task.id, title: task.title, status: task.status, due_date: task.dueDate ?? null, updated_at: task.updatedAtToken ?? "" }} onChanged={() => void fetchTasks()} />
                     {task.description && (
                       <p className="text-sm text-muted-foreground line-clamp-1 mb-1">
                         {task.description}
@@ -339,7 +271,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
                       {task.dueDate && (
                         <span className={`flex items-center gap-1 ${isOverdue ? 'text-destructive font-medium' : ''}`}>
                           <Calendar className="w-3 h-3" />
-                          {isToday(task.dueDate) ? 'Today' : format(task.dueDate, 'MMM d, yyyy')}
+                          {isTodayDate(task.dueDate) ? 'Today' : formatDocumentCalendarDate(task.dueDate)}
                           {isOverdue && ' (Overdue)'}
                         </span>
                       )}

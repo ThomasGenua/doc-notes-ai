@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Package, Plus, Search, AlertTriangle, Calendar, Trash2, ArrowDown, ArrowUp } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { format, differenceInDays } from "date-fns";
@@ -50,7 +50,7 @@ export function InventoryManagementView() {
 
   const fetchItems = async () => {
     if (!user) return;
-    const { data } = await api
+    const { data } = await supabase
       .from("inventory_items")
       .select("*")
       .eq("physician_id", user.id)
@@ -72,7 +72,7 @@ export function InventoryManagementView() {
 
   const handleAddItem = async () => {
     if (!user || !newItem.item_name) return;
-    const { error } = await api.from("inventory_items").insert({
+    const { error } = await supabase.from("inventory_items").insert({
       physician_id: user.id,
       item_name: newItem.item_name,
       category: newItem.category,
@@ -100,20 +100,26 @@ export function InventoryManagementView() {
     const qty = parseInt(usageQty) || 0;
     if (qty <= 0) return;
 
-    // Insert transaction
-    await api.from("inventory_transactions").insert({
+    // Insert transaction. Checked before the count moves: the inverse of the
+    // case below — a lost usage row with a successful count update — is stock
+    // that drops with no record of why.
+    const { error: usageError } = await supabase.from("inventory_transactions").insert({
       physician_id: user.id,
       item_id: selectedItem.id,
       transaction_type: "usage",
       quantity: qty,
       notes: usageNotes || null,
     });
+    if (usageError) {
+      toast.error(`Could not record usage: ${usageError.message}`);
+      return;
+    }
 
     // Update quantity. The usage row above is already written, so a failure
     // here leaves stock counted higher than it is — which is how a clinic runs
     // out of something the screen says it has.
     const newQty = Math.max(0, selectedItem.current_quantity - qty);
-    const { error } = await api.from("inventory_items").update({ current_quantity: newQty }).eq("id", selectedItem.id);
+    const { error } = await supabase.from("inventory_items").update({ current_quantity: newQty }).eq("id", selectedItem.id);
     if (error) {
       toast.error(`Usage recorded, but the stock count did not update: ${error.message}`);
       setUsageDialogOpen(false);
@@ -129,7 +135,7 @@ export function InventoryManagementView() {
   };
 
   const handleDeleteItem = async (id: string) => {
-    const { error } = await api.from("inventory_items").delete().eq("id", id);
+    const { error } = await supabase.from("inventory_items").delete().eq("id", id);
     if (error) { toast.error(`Could not delete this item: ${error.message}`); return; }
     toast.success("Item deleted");
     fetchItems();

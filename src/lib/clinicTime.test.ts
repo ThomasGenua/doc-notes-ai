@@ -45,6 +45,14 @@ describe('dates on documents that leave the clinic', () => {
     expect(formatDocumentDate(new Date('1980-03-04'))).toBe('March 3, 1980');
   });
 
+  it('reads a Date held at local midnight, as parseCalendarDate builds them, by its local day', () => {
+    // Toronto local midnight is 04:00 or 05:00 UTC: the same day either way,
+    // but a zone east of Greenwich would put it on the day before in UTC.
+    expect(formatDocumentCalendarDate(new Date(1980, 2, 4))).toBe('March 4, 1980');
+    expect(formatDocumentCalendarDate(new Date(2026, 6, 1))).toBe('July 1, 2026');
+    expect(formatDocumentCalendarDate(new Date(2026, 11, 31, 23, 30))).toBe('December 31, 2026');
+  });
+
   it('takes a calendar date straight from its stored string', () => {
     expect(formatDocumentCalendarDate('1980-03-04')).toBe('March 4, 1980');
     expect(formatDocumentCalendarDate('2026-12-31')).toBe('December 31, 2026');

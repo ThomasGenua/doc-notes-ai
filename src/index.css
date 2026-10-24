@@ -1,4 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap');
+/* DM Sans, served from this site. It came from fonts.googleapis.com, which gave
+   Google the address of every visitor to a health-care application — including
+   every clinician, on every page load — for a typeface. The same axes as before:
+   optical size and weight, upright and italic. */
+@import '@fontsource-variable/dm-sans/opsz.css';
+@import '@fontsource-variable/dm-sans/opsz-italic.css';
 
 @tailwind base;
 @tailwind components;
@@ -15,39 +20,48 @@
     --popover: 0 0% 100%;
     --popover-foreground: 210 25% 15%;
 
-    --primary: 174 62% 40%;
+    /* 29% lightness, not 40%: white on the old teal was 3.0:1 and failed WCAG AA
+       (4.5:1) on every button. Now 5.3:1, and the teal as text on its own 10% tint
+       4.6:1. Checked by e2e/accessibility.spec.ts. */
+    --primary: 174 62% 29%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 210 20% 96%;
     --secondary-foreground: 210 25% 25%;
 
     --muted: 210 15% 94%;
-    --muted-foreground: 210 15% 45%;
+    /* 4.8:1 on the muted surface (tab lists, secondary badges); 45% was 4.3. */
+    --muted-foreground: 210 15% 42%;
 
     --accent: 174 45% 95%;
     --accent-foreground: 174 62% 30%;
 
-    --destructive: 0 72% 51%;
+    /* The status colours are dark enough to carry white text, and to be text on
+       their own 10% tint, at WCAG AA (4.5:1). At their old lightness white on
+       success, warning and info was under 3:1 ("Approved", "Checked In", "In
+       Room"), warning as text was 2:1, and red allergy chips were 4.1:1. */
+    --destructive: 0 72% 45%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 152 60% 42%;
+    /* 4.9:1 as text on its own 10% tint (the Approved badge); 30% was 4.4. */
+    --success: 152 60% 28%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
+    --warning: 38 92% 30%;
     --warning-foreground: 0 0% 100%;
 
-    --info: 199 89% 48%;
+    --info: 199 89% 33%;
     --info-foreground: 0 0% 100%;
 
     --border: 210 20% 90%;
     --input: 210 20% 90%;
-    --ring: 174 62% 40%;
+    --ring: 174 62% 29%;
 
     --radius: 0.75rem;
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 210 25% 25%;
-    --sidebar-primary: 174 62% 40%;
+    --sidebar-primary: 174 62% 29%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 174 45% 95%;
     --sidebar-accent-foreground: 174 62% 30%;
@@ -84,11 +98,16 @@
     --accent: 174 40% 18%;
     --accent-foreground: 174 55% 70%;
 
-    --destructive: 0 62% 45%;
-    --destructive-foreground: 0 0% 100%;
+    /* Light enough to read as text on the dark background and on its own tint
+       (allergy chips, the emergency notice), with dark text on it as a fill, the
+       way dark-theme primary already works. It was 3:1 as text. */
+    --destructive: 0 72% 65%;
+    --destructive-foreground: 210 25% 8%;
 
-    --success: 152 50% 40%;
-    --success-foreground: 0 0% 100%;
+    /* As destructive above: light enough to read on its own tint (5.3:1), with
+       dark text on it as a fill. At 40% it was 4.2 as text, and white on it 3.6. */
+    --success: 152 50% 46%;
+    --success-foreground: 210 25% 8%;
 
     --warning: 38 80% 45%;
     --warning-foreground: 0 0% 100%;
@@ -122,7 +141,7 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: 'DM Sans', system-ui, sans-serif;
+    font-family: 'DM Sans Variable', 'DM Sans', system-ui, sans-serif;
   }
 }
 

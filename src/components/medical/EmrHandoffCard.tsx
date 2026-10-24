@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Upload } from 'lucide-react';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,12 +13,60 @@ import {
   type EmrExportMethod,
   type EmrHandoff,
 } from '@/lib/emrHandoff';
+import {
+  EMR_EXPORT_PROFILES,
+  loadPreferredProfileId,
+  profileById,
+  savePreferredProfileId,
+  type EmrExportNote,
+  type EmrExportProfile,
+} from '@/lib/emrExportProfiles';
 import { useToast } from '@/hooks/use-toast';
+import { ADDENDA_CARRYING_LABELS, filedCopyState, type NoteAddendum } from '@/lib/addenda';
+import { splitByHeadings } from '@/lib/noteTemplate';
 
 /**
  * Approval completes the visit. It is not proof the note reached the clinic's
  * certified EMR, which remains the system of record during the pilot. This
  * panel is the ledger for that handoff.
+ *
+ * When the caller passes the note's content, the panel also formats it for
+ * the practice's EMR (OSCAR Pro, PS Suite, Accuro, Med Access, or plain
+ * text): copy or download, with that EMR's filing steps beside it. Formatting
+ * is not an interface — the attempt/confirm ledger stays the record.
+ *
+ * AND IT HAS TO NOTICE WHEN THE FILED COPY GOES OUT OF DATE
+ *
+ * Signing is irreversible, so every correction afterwards is an addendum. This
+ * panel used to hide its own controls the moment a handoff was confirmed —
+ * which meant a clinician who filed a note and then corrected it had a chart
+ * entry the EMR did not have, no way to record having re-filed it, and a
+ * heading that still read "Filed in clinic EMR". The most consequential
+ * documentation in the product went invisible at exactly the point it mattered
+ * most.
+ *
+ * A confirmed handoff with a later addendum is now its own state: it says the
+ * filed copy predates the corrections, lists them, and re-opens the controls.
+ * The ledger's refusal to re-open a confirmed handoff is unchanged for every
+ * other case — the server checks the addendum itself, so this screen cannot
+ * talk its way past it.
+ *
+ * AND IT HAS TO PUT THE CORRECTIONS IN THE COPY IT HANDS OVER
+ *
+ * The copy and download used to format the signed note alone, so a note
+ * amended before it was first filed could be recorded as exported, confirmed,
+ * and still carry the uncorrected text into the EMR. The formatted output now
+ * ends with the addenda, dated and with their reasons, and Confirm stays
+ * disabled while any addendum was written after the last export attempt — that
+ * attempt's copy cannot have contained it.
+ *
+ * SECTION BY SECTION, FOR AN EMR WITH A FIELD PER SECTION
+ *
+ * Each of the note's own sections can be copied on its own, so it can be pasted
+ * into the matching field. The first section copied records one export attempt
+ * for the pass; recording one per section would show four "retries" for one
+ * filing. A corrected note offers only the whole-note copy, because a section
+ * copied on its own cannot carry the addenda.
  */
 
 const METHODS: { value: EmrExportMethod; label: string }[] = [
@@ -32,16 +81,30 @@ export function EmrHandoffCard({
   noteId,
   documentHash,
   refreshKey = 0,
+  exportNote,
+  addenda = [],
+  headings = [],
 }: {
   noteId: string;
   documentHash?: string | null;
   refreshKey?: number;
+  /** The signed note's content; enables per-EMR formatted copy/download. */
+  exportNote?: EmrExportNote | null;
+  /** Corrections written after signing, so a filed copy can be told it is stale. */
+  addenda?: readonly NoteAddendum[];
+  /** The note's own section headings, for copying one section at a time. */
+  headings?: readonly string[];
 }) {
+  const ui = useUiTranslation();
   const { toast } = useToast();
   const [handoff, setHandoff] = useState<EmrHandoff | null>(null);
   const [destination, setDestination] = useState(DEFAULT_EMR_DESTINATION);
   const [method, setMethod] = useState<EmrExportMethod>('download');
   const [busy, setBusy] = useState(false);
+  const [profileId, setProfileId] = useState<EmrExportProfile['id']>(loadPreferredProfileId);
+  const [showSteps, setShowSteps] = useState(false);
+  const [copiedSections, setCopiedSections] = useState<string[]>([]);
+  const sectionAttemptRecorded = useRef(false);
 
   const load = useCallback(async () => {
     const { data } = await fetchEmrHandoff(noteId);
@@ -67,14 +130,14 @@ export function EmrHandoffCard({
     setBusy(false);
     if (error || !data) {
       toast({
-        title: 'Could not record the export attempt',
-        description: error?.message ?? 'The ledger did not accept this write.',
+        title: ui('Could not record the export attempt'),
+        description: error?.message ?? ui('The ledger did not accept this write.'),
         variant: 'destructive',
       });
       return;
     }
     setHandoff(data);
-    toast({ title: 'Export attempt recorded', description: handoffLabel(data.status) });
+    toast({ title: ui('Export attempt recorded'), description: ui(handoffLabel(data.status)) });
   };
 
   const confirm = async () => {
@@ -88,63 +151,284 @@ export function EmrHandoffCard({
     setBusy(false);
     if (error || !data) {
       toast({
-        title: 'Could not confirm the EMR handoff',
-        description: error?.message ?? 'Record an export attempt first.',
+        title: ui('Could not confirm the EMR handoff'),
+        description: ui(error?.message ?? 'Record an export attempt first.'),
         variant: 'destructive',
       });
       return;
     }
     setHandoff(data);
-    toast({ title: 'Handoff confirmed', description: 'The clinic EMR remains the system of record.' });
+    toast({ title: ui('Handoff confirmed'), description: ui('The clinic EMR remains the system of record.') });
   };
 
-  const confirmed = handoff?.status === 'export_confirmed';
+  const profile = profileById(profileId);
+  /** What actually leaves: the note plus every correction on it, whatever the caller assembled. */
+  const outgoing = useMemo(
+    () => (exportNote ? { ...exportNote, addenda: exportNote.addenda ?? addenda } : null),
+    [exportNote, addenda],
+  );
+
+  /** True once the ledger holds the attempt. */
+  const recordAttemptFor = async (via: EmrExportMethod, dest: string): Promise<boolean> => {
+    const { data, error } = await recordEmrExportAttempt({
+      noteId,
+      destination: dest,
+      method: via,
+      documentHash: documentHash ?? handoff?.document_hash ?? null,
+    });
+    if (error || !data) {
+      toast({
+        title: ui('Export done, but the ledger write failed'),
+        description: error?.message ?? ui('Record the attempt manually before confirming.'),
+        variant: 'destructive',
+      });
+      return false;
+    }
+    setHandoff(data);
+    setDestination(data.destination || dest);
+    setMethod(via);
+    return true;
+  };
+
+  const copyForEmr = async () => {
+    if (!outgoing) return;
+    try {
+      await navigator.clipboard.writeText(profile.format(outgoing));
+    } catch {
+      toast({ title: ui('Clipboard unavailable'), description: ui('Use Download instead.'), variant: 'destructive' });
+      return;
+    }
+    toast({ title: ui('Copied in {profile} format', { profile: profile.label }), description: ui('Paste into the EMR, then confirm below.') });
+    await recordAttemptFor('clipboard', profile.destination);
+  };
+
+  /** The note's sections in its own order, each with text; empty when its headings are not found. */
+  const sections = useMemo(() => {
+    if (!outgoing || headings.length === 0) return [];
+    const split = splitByHeadings(outgoing.noteText, headings);
+    return headings
+      .filter((heading) => split.sections[heading]?.trim())
+      .map((heading) => ({ heading, text: split.sections[heading]!.trim() }));
+  }, [outgoing, headings]);
+  const hasCorrections = (outgoing?.addenda?.length ?? 0) > 0;
+
+  const copySection = async (heading: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      toast({ title: ui('Clipboard unavailable'), description: ui('Use Download instead.'), variant: 'destructive' });
+      return;
+    }
+    setCopiedSections((previous) => (previous.includes(heading) ? previous : [...previous, heading]));
+    toast({
+      title: ui('Copied {section}', { section: heading }),
+      description: ui('Paste it into the matching field in {profile}.', { profile: profile.label }),
+    });
+    if (!sectionAttemptRecorded.current) {
+      sectionAttemptRecorded.current = true;
+      // A failed ledger write leaves the pass unrecorded, so the next section copied tries again.
+      if (!(await recordAttemptFor('clipboard', profile.destination))) sectionAttemptRecorded.current = false;
+    }
+  };
+
+  const downloadForEmr = async () => {
+    if (!outgoing) return;
+    const blob = new Blob([profile.format(outgoing)], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = profile.fileName(outgoing);
+    anchor.click();
+    URL.revokeObjectURL(url);
+    await recordAttemptFor('download', profile.destination);
+  };
+
+  const filed = useMemo(
+    () => filedCopyState(handoff?.confirmed_at ? new Date(handoff.confirmed_at) : null, addenda),
+    [handoff?.confirmed_at, addenda],
+  );
+  // Corrections the last export attempt cannot have carried. Ties count as
+  // written after, as in filedCopyState: a stale copy reported as current
+  // leaves a wrong document in the system of record.
+  const notInLastAttempt = useMemo(() => {
+    const attemptedAt = handoff?.attempted_at ? new Date(handoff.attempted_at) : null;
+    if (handoff?.status !== 'export_attempted' || !attemptedAt || Number.isNaN(attemptedAt.getTime())) return [];
+    return addenda
+      .filter((a) => a.createdAt.getTime() >= attemptedAt.getTime())
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }, [handoff?.status, handoff?.attempted_at, addenda]);
+  const amended = filed.status === 'amended';
+  /** Done means filed AND current. A stale copy is not a finished handoff. */
+  const settled = filed.status === 'current';
 
   return (
     <div className="mx-4 md:mx-6 mt-4 rounded-lg border border-border bg-muted/30 p-4 space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-foreground">{handoffLabel(handoff?.status)}</h2>
+          <h2 className="text-sm font-semibold text-foreground">
+            {ui(amended ? 'Filed in clinic EMR — amended since' : handoffLabel(handoff?.status))}
+          </h2>
           <p className="text-xs text-muted-foreground mt-1">
-            The clinic&apos;s certified EMR is the system of record. Approving this note
-            completed the visit; it did not file the document in the EMR.
+            {ui('The clinic’s certified EMR is the system of record. Approving this note completed the visit; it did not file the document in the EMR.')}
           </p>
         </div>
-        {confirmed && <CheckCircle2 className="w-5 h-5 text-success shrink-0" />}
+        {settled && <CheckCircle2 className="w-5 h-5 text-success shrink-0" />}
+        {amended && <AlertTriangle className="w-5 h-5 text-warning shrink-0" />}
       </div>
 
       {handoff?.attempted_at && (
         <p className="text-xs text-muted-foreground">
-          Last attempt {new Date(handoff.attempted_at).toLocaleString()}
-          {handoff.method ? ` via ${handoff.method}` : ''}
-          {handoff.retry_count > 0 ? ` · ${handoff.retry_count} retr${handoff.retry_count === 1 ? 'y' : 'ies'}` : ''}
-          {handoff.failure_code ? ` · last failure: ${handoff.failure_code}` : ''}
+          {ui('Last attempt {date}{method}{retries}{failure}', {
+            date: new Date(handoff.attempted_at).toLocaleString(),
+            method: handoff.method ? ' ' + ui('via {method}', { method: ui(METHODS.find(item => item.value === handoff.method)?.label ?? handoff.method) }) : '',
+            retries: handoff.retry_count > 0 ? ' · ' + ui('{count} retries', { count: handoff.retry_count }) : '',
+            failure: handoff.failure_code ? ' · ' + ui('last failure: {code}', { code: handoff.failure_code }) : '',
+          })}
         </p>
       )}
       {handoff?.confirmed_at && (
-        <p className="text-xs text-muted-foreground">
-          Confirmed {new Date(handoff.confirmed_at).toLocaleString()} at {handoff.destination}
+        <p className="text-xs text-muted-foreground">{ui('Confirmed {date} at {destination}', { date: new Date(handoff.confirmed_at).toLocaleString(), destination: handoff.destination })}
         </p>
       )}
+      {filed.status === 'amended' && (
+        <div className="rounded-md border border-warning/40 bg-warning/10 p-3 space-y-2 text-sm">
+          <p>
+            {filed.since.length === 1
+              ? ui('This note was corrected after filing. The copy in the EMR predates 1 addendum. File it again to update the system of record.')
+              : ui('This note was corrected after filing. The EMR copy predates {count} addenda. File it again to update the system of record.', { count: filed.since.length })}
+          </p>
+          <ul className="space-y-1">
+            {filed.since.map((a) => (
+              <li key={a.id} className="text-xs text-muted-foreground break-words">
+                <span className="font-medium text-foreground">
+                  {new Date(a.createdAt).toLocaleString()}
+                </span>{' '}
+                — {a.reason}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            {/* Which documents actually carry the corrections. A patient
+                handout and a work note deliberately do not, and discovering
+                that from a filed document would be the wrong moment. */}
+            {ui('Corrections are included in the {exports} exports.', { exports: ADDENDA_CARRYING_LABELS.map(label => ui(label)).join(', ') })}
+          </p>
+        </div>
+      )}
+
+      {notInLastAttempt.length > 0 && (
+        <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3 space-y-2 text-sm" data-testid="emr-addendum-after-attempt">
+          <p>
+            {ui('A correction was written after your last export attempt, so the copy you exported does not include it. Copy or download the note again, then confirm.')}
+          </p>
+          <ul className="space-y-1">
+            {notInLastAttempt.map((a) => (
+              <li key={a.id} className="text-xs text-muted-foreground break-words">
+                <span className="font-medium text-foreground">{new Date(a.createdAt).toLocaleString()}</span> — {a.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {handoff?.document_hash && (
         <p className="text-xs font-mono text-muted-foreground break-all">
-          Document hash {handoff.document_hash}
+          {ui('Document hash {hash}', { hash: handoff.document_hash })}
         </p>
       )}
 
-      {!confirmed && (
+      {/* The export panel follows the same gate as the manual controls: it
+          re-opens when the filed copy is stale, so re-filing uses the same
+          per-EMR formatting the first filing did. */}
+      {!settled && exportNote && (
+        <div className="rounded-md border border-border bg-background/60 p-3 space-y-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="emr-profile">{ui('Practice EMR')}</Label>
+              <select
+                id="emr-profile"
+                className="flex h-10 rounded-md border border-input bg-background px-3 text-sm"
+                value={profileId}
+                onChange={(e) => {
+                  const next = e.target.value as EmrExportProfile['id'];
+                  setProfileId(next);
+                  savePreferredProfileId(next);
+                }}
+              >
+                {EMR_EXPORT_PROFILES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button variant="outline" size="sm" className="min-h-11" onClick={() => void copyForEmr()}>
+              <ClipboardCopy className="w-4 h-4 mr-2" />
+              {ui('Copy for {profile}', { profile: profile.label })}
+            </Button>
+            <Button variant="outline" size="sm" className="min-h-11" onClick={() => void downloadForEmr()}>
+              <Download className="w-4 h-4 mr-2" />
+              {ui('Download .txt')}
+            </Button>
+            <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setShowSteps((s) => !s)}>
+              {ui(showSteps ? 'Hide filing steps' : 'Filing steps')}
+            </Button>
+          </div>
+          {sections.length > 1 && !hasCorrections && (
+            <div className="space-y-1" data-testid="emr-section-copy">
+              <p className="text-xs text-muted-foreground">
+                {ui('Or copy one section at a time, for an EMR with a field for each:')}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {sections.map(({ heading, text }) => {
+                  const copied = copiedSections.includes(heading);
+                  return (
+                    <Button
+                      key={heading}
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      onClick={() => void copySection(heading, text)}
+                    >
+                      {copied ? <Check className="w-4 h-4 mr-2" /> : <ClipboardCopy className="w-4 h-4 mr-2" />}
+                      {ui(copied ? 'Copied {section}' : 'Copy {section}', { section: heading })}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {sections.length > 1 && hasCorrections && (
+            <p className="text-xs text-muted-foreground">
+              {ui('This note has corrections, so copy the whole note: a single section would leave them out.')}
+            </p>
+          )}
+          {showSteps && (
+            <ol className="text-xs text-muted-foreground list-decimal pl-4 space-y-0.5">
+              {profile.instructions.map((step) => (
+                <li key={step}>{ui(step)}</li>
+              ))}
+            </ol>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {ui('Copy or download records an export attempt automatically. Confirm below only after you can see the note filed in {profile}.', { profile: profile.label })}
+          </p>
+        </div>
+      )}
+
+      {!settled && (
         <div className="grid sm:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <Label htmlFor="emr-destination">Destination</Label>
+            <Label htmlFor="emr-destination">{ui('Destination')}</Label>
             <Input
               id="emr-destination"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
-              placeholder="clinic EMR"
+              placeholder={ui('clinic EMR')}
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="emr-method">Method</Label>
+            <Label htmlFor="emr-method">{ui('Method')}</Label>
             <select
               id="emr-method"
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
@@ -153,7 +437,7 @@ export function EmrHandoffCard({
             >
               {METHODS.map((m) => (
                 <option key={m.value} value={m.value}>
-                  {m.label}
+                  {ui(m.label)}
                 </option>
               ))}
             </select>
@@ -161,19 +445,19 @@ export function EmrHandoffCard({
         </div>
       )}
 
-      {!confirmed && (
+      {!settled && (
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="min-h-11" onClick={attempt} disabled={busy}>
             <Upload className="w-4 h-4 mr-2" />
-            Record export attempt
+            {ui('Record export attempt')}
           </Button>
           <Button
             size="sm"
             className="min-h-11"
             onClick={confirm}
-            disabled={busy || handoff?.status !== 'export_attempted'}
+            disabled={busy || handoff?.status !== 'export_attempted' || notInLastAttempt.length > 0}
           >
-            Confirm received in EMR
+            {ui('Confirm received in EMR')}
           </Button>
         </div>
       )}

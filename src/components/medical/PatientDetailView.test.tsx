@@ -1,0 +1,252 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Patient } from '@/types/medical';
+
+const mocks = vi.hoisted(() => ({
+  user: { id: 'doc' },
+  ai: null as boolean | null,
+  evidenceEnabled: false,
+  toast: vi.fn(),
+  logAction: vi.fn(),
+  generatePdf: vi.fn(),
+  events: [] as string[],
+  queries: [] as Array<{ table: string; filters: string[]; head: boolean }>,
+  updates: [] as Array<Record<string, unknown>>,
+  failTable: null as string | null,
+  draftCount: 0,
+  alertsState: { alerts: [], loading: false, loadFailed: false, criticalCount: 2, warningCount: 1, fetchAlerts: vi.fn(), generateAlerts: vi.fn(), dismissAlert: vi.fn() },
+  widgetProps: null as null | Record<string, unknown>,
+  photoProps: null as null | Record<string, unknown>,
+}));
+
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: mocks.user }) }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
+vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: mocks.logAction }) }));
+vi.mock('@/hooks/useAiClinicalFunctions', () => ({ useAiClinicalFunctions: () => mocks.ai }));
+vi.mock('@/hooks/useClinicalAlerts', () => ({ useClinicalAlerts: () => mocks.alertsState }));
+vi.mock('@/lib/viewReadiness', () => ({ isViewEnabled: (key: string) => (key === 'evidence' ? mocks.evidenceEnabled : true) }));
+vi.mock('@/utils/pdfGenerator', () => ({ generatePatientSummaryPdf: (...args: unknown[]) => { mocks.events.push('generate'); mocks.generatePdf(...args); } }));
+vi.mock('@/utils/patientAccessExport', () => ({ buildPatientAccessBundle: vi.fn(), downloadAccessBundle: vi.fn() }));
+vi.mock('./PreChartBriefDialog', () => ({ PreChartBriefDialog: () => null }));
+vi.mock('./PatientTimeline', () => ({ PatientTimeline: () => null }));
+vi.mock('./PatientCommunicationLog', () => ({ PatientCommunicationLog: () => null }));
+vi.mock('./PatientInsuranceView', () => ({ PatientInsuranceView: () => null }));
+vi.mock('./PatientAiConsent', () => ({ PatientAiConsent: () => null }));
+vi.mock('./AIInsightsPanel', () => ({ AIInsightsPanel: () => <div>ai panel</div> }));
+vi.mock('./ClinicalAlertsWidget', () => ({ ClinicalAlertsWidget: (props: Record<string, unknown>) => { mocks.widgetProps = props; return <div>alerts list</div>; } }));
+vi.mock('./PatientPhotoUpload', () => ({ PatientPhotoUpload: (props: Record<string, unknown>) => { mocks.photoProps = props; return <div>photo upload</div>; } }));
+vi.mock('@/integrations/supabase/client', () => ({
+  supabase: {
+    rpc: vi.fn(),
+    from: (table: string) => {
+      let head = false;
+      let isUpdate = false;
+      let values: Record<string, unknown> = {};
+      const filters: string[] = [];
+      const chain: Record<string, unknown> = {};
+      chain.select = (_c?: string, options?: { head?: boolean }) => { head = Boolean(options?.head); return chain; };
+      chain.eq = (c: string, v: unknown) => { filters.push(`${c}=${v}`); return chain; };
+      chain.neq = (c: string, v: unknown) => { filters.push(`${c}<>${v}`); return chain; };
+      for (const m of ['order', 'gte', 'lte', 'limit']) chain[m] = () => chain;
+      chain.maybeSingle = () => chain;
+      chain.update = (v: Record<string, unknown>) => { isUpdate = true; values = v; return chain; };
+      chain.then = (resolve: (value: unknown) => unknown) => {
+        if (isUpdate) { mocks.updates.push(values); return resolve({ data: null, error: null }); }
+        mocks.events.push(`query ${table}`);
+        mocks.queries.push({ table, filters: [...filters], head });
+        if (mocks.failTable === table) return resolve({ data: null, count: null, error: { message: 'boom' } });
+        if (head) return resolve({ data: null, count: mocks.draftCount, error: null });
+        const data = table === 'patient_notes'
+          ? [{ id: 'n1', patient_id: 'p1', patient_name: 'Ada Okoye', chief_complaint: 'Cough', notes: 'Signed text', diagnosis: 'AI', treatment_plan: 'AI', follow_up_date: '2026-07-01', created_at: '2026-05-01T10:00:00Z', updated_at: '2026-05-01T10:00:00Z', status: 'approved' }]
+          : table === 'profiles' ? { full_name: 'Dr. Who' } : [];
+        return resolve({ data, error: null });
+      };
+      return chain;
+    },
+  },
+}));
+
+import { PatientDetailView } from './PatientDetailView';
+
+const chart = (over: Partial<Patient> = {}): Patient => ({
+  id: 'p1', firstName: 'Ada', lastName: 'Okoye', dateOfBirth: new Date(1962, 3, 11), allergies: [], medicalHistory: [], currentMedications: [],
+  createdAt: new Date(), updatedAt: new Date(), photoUrl: 'doc/photo.jpg', retentionUntil: new Date(2033, 11, 31), ...over,
+});
+
+let printWindow: { closed: boolean; close: ReturnType<typeof vi.fn>; document: { write: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> } };
+
+beforeEach(() => {
+  mocks.ai = null;
+  mocks.evidenceEnabled = false;
+  mocks.toast.mockReset();
+  mocks.logAction.mockReset();
+  mocks.logAction.mockImplementation(async () => { mocks.events.push('audit'); return true; });
+  mocks.generatePdf.mockReset();
+  mocks.events = [];
+  mocks.queries = [];
+  mocks.updates = [];
+  mocks.failTable = null;
+  mocks.draftCount = 0;
+  mocks.widgetProps = null;
+  mocks.photoProps = null;
+  printWindow = { closed: false, close: vi.fn(), document: { write: vi.fn(), close: vi.fn() } };
+  vi.stubGlobal('open', vi.fn(() => { mocks.events.push('open'); return printWindow; }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const show = (props: Partial<React.ComponentProps<typeof PatientDetailView>> = {}) =>
+  render(<PatientDetailView patient={chart()} onBack={() => {}} {...props} />);
+
+describe('entry points that only fail in the pilot', () => {
+  it('hides "Evidence for this patient" unless the evidence screen is enabled', () => {
+    show({ onOpenEvidence: vi.fn() });
+    expect(screen.queryByRole('button', { name: /Evidence for this patient/ })).toBeNull();
+    cleanup();
+    mocks.evidenceEnabled = true;
+    show({ onOpenEvidence: vi.fn() });
+    expect(screen.getByRole('button', { name: /Evidence for this patient/ })).toBeTruthy();
+  });
+
+  it.each([[null], [false]])('hides the AI Insights tab when clinical-decision functions are %s', (value) => {
+    mocks.ai = value;
+    show();
+    expect(screen.queryByRole('tab', { name: /AI Insights/ })).toBeNull();
+  });
+
+  it('shows the AI Insights tab when the server says the functions run', () => {
+    mocks.ai = true;
+    show();
+    expect(screen.getByRole('tab', { name: /AI Insights/ })).toBeTruthy();
+  });
+});
+
+describe('the alerts tab', () => {
+  it('counts and lists from one shared set of alerts', () => {
+    show();
+    expect(screen.getByRole('tab', { name: /Alerts/ }).textContent).toContain('3');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Alerts/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Alerts/ }));
+    expect(mocks.widgetProps?.alertsState).toBe(mocks.alertsState);
+  });
+});
+
+describe('the legal-hold banner', () => {
+  it('says what the hold blocks on an active chart', () => {
+    show({ patient: chart({ legalHold: true }) });
+    expect(screen.getByText('Legal hold is on. This chart cannot be archived or merged until the hold is released.')).toBeTruthy();
+  });
+
+  it('does not say "cannot be archived" of a chart that is already archived', () => {
+    show({ patient: chart({ legalHold: true, archivedAt: new Date() }) });
+    expect(screen.getByText('Legal hold is on. This chart cannot be reactivated or merged until the hold is released.')).toBeTruthy();
+    expect(screen.queryByText(/cannot be archived/)).toBeNull();
+  });
+});
+
+describe('saving the chart', () => {
+  it('leaves the photo alone when it was not touched, and keeps the date of birth on its day', async () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.updates).toHaveLength(1));
+    expect('photo_url' in mocks.updates[0]!).toBe(false);
+    expect('retention_until' in mocks.updates[0]!).toBe(false);
+    expect(mocks.updates[0]!.date_of_birth).toBe('1962-04-11');
+  });
+
+  it('opens the form with the chart’s photo and retention date', () => {
+    show();
+    expect(mocks.photoProps).toMatchObject({ currentPhotoUrl: 'doc/photo.jpg', savedPhotoUrl: 'doc/photo.jpg' });
+    expect((screen.getByLabelText('Retain until') as HTMLInputElement).value).toBe('2033-12-31');
+    expect((screen.getByLabelText('Date of Birth') as HTMLInputElement).value).toBe('1962-04-11');
+  });
+
+  it('saves a retention date typed into the form when Save is pressed', async () => {
+    show();
+    fireEvent.change(screen.getByLabelText('Retain until'), { target: { value: '2040-06-30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.updates).toHaveLength(1));
+    expect(mocks.updates[0]!.retention_until).toBe('2040-06-30');
+  });
+});
+
+describe('exporting the chart summary', () => {
+  const clickExport = () => fireEvent.click(screen.getByRole('button', { name: /Export PDF/ }));
+
+  it('opens the window inside the click, before any data is fetched', async () => {
+    show();
+    clickExport();
+    await waitFor(() => expect(mocks.generatePdf).toHaveBeenCalled());
+    expect(mocks.events[0]).toBe('open');
+    expect(mocks.events.indexOf('open')).toBeLessThan(mocks.events.indexOf('query patient_notes'));
+  });
+
+  it('exports signed notes only, and says how many drafts were left out', async () => {
+    mocks.draftCount = 3;
+    show();
+    clickExport();
+    await waitFor(() => expect(mocks.generatePdf).toHaveBeenCalled());
+    const signedQuery = mocks.queries.find((q) => q.table === 'patient_notes' && !q.head)!;
+    expect(signedQuery.filters).toContain('status=approved');
+    const draftQuery = mocks.queries.find((q) => q.table === 'patient_notes' && q.head)!;
+    expect(draftQuery.filters).toContain('status<>approved');
+    const [data, target] = mocks.generatePdf.mock.calls[0]!;
+    expect(data.omittedDraftCount).toBe(3);
+    expect(data.notes.map((n: { notes: string }) => n.notes)).toEqual(['Signed text']);
+    // The AI draft fields are not carried into the summary.
+    expect(data.notes[0].diagnosis).toBeUndefined();
+    expect(target).toBe(printWindow);
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('3 unsigned or rejected draft note(s) were left out') }));
+  });
+
+  it('records the export only once it is going ahead, and before the window is filled', async () => {
+    show();
+    clickExport();
+    await waitFor(() => expect(mocks.generatePdf).toHaveBeenCalled());
+    expect(mocks.logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'export', patientId: 'p1' }));
+    expect(mocks.events.indexOf('audit')).toBeLessThan(mocks.events.indexOf('generate'));
+  });
+
+  it('with the pop-up blocked: says so, fetches nothing, logs nothing', async () => {
+    vi.stubGlobal('open', vi.fn(() => null));
+    show();
+    clickExport();
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'PDF not generated', variant: 'destructive' }));
+    // (The chart's own look-ahead for an upcoming visit is not part of the export.)
+    expect(mocks.queries.filter((q) => q.table !== 'appointments')).toHaveLength(0);
+    expect(mocks.logAction).not.toHaveBeenCalled();
+    expect(mocks.generatePdf).not.toHaveBeenCalled();
+  });
+
+  it('when a query fails: closes the window, shows an error, writes no audit entry and no success', async () => {
+    mocks.failTable = 'lab_results';
+    show();
+    clickExport();
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'PDF not generated', variant: 'destructive' }));
+    expect(mocks.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'PDF Generated' }));
+    expect(printWindow.close).toHaveBeenCalled();
+    expect(mocks.logAction).not.toHaveBeenCalled();
+    expect(mocks.generatePdf).not.toHaveBeenCalled();
+  });
+
+  it('when the tab was closed while loading: no audit entry and no success toast', async () => {
+    show();
+    printWindow.closed = true;
+    clickExport();
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+    expect(mocks.logAction).not.toHaveBeenCalled();
+    expect(mocks.generatePdf).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'PDF Generated' }));
+  });
+
+  it('when the export cannot be recorded: it is not made', async () => {
+    mocks.logAction.mockResolvedValue(false);
+    show();
+    clickExport();
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+    expect(mocks.generatePdf).not.toHaveBeenCalled();
+    expect(printWindow.close).toHaveBeenCalled();
+  });
+});

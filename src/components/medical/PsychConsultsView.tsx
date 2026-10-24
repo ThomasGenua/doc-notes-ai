@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Stethoscope, User, Loader2, CheckCircle, FileText } from "lucide-react";
@@ -39,7 +39,7 @@ export function PsychConsultsView() {
   async function fetchData() {
     if (!user) return;
     setLoading(true);
-    const { data } = await api
+    const { data } = await supabase
       .from("psych_consult_reviews")
       .select("*, patients(first_name, last_name)")
       .eq("physician_id", user.id)
@@ -55,7 +55,12 @@ export function PsychConsultsView() {
 
   async function complete(row: Row) {
     const d = draft[row.id] || { rec: row.recommendation || "", med: "", plan: "" };
-    await api
+    // This is the review itself — recommendation, medication adjustment,
+    // follow-up plan. It was written unchecked while the caseload flag below
+    // was checked, so a failure here followed by a success there cleared the
+    // patient from the escalation queue with no review on record and
+    // reported "saved".
+    const { error: reviewError } = await supabase
       .from("psych_consult_reviews")
       .update({
         status: "completed",
@@ -65,11 +70,19 @@ export function PsychConsultsView() {
         follow_up_plan: d.plan || null,
       })
       .eq("id", row.id);
+    if (reviewError) {
+      toast({
+        title: "Consult review not saved",
+        description: reviewError.message,
+        variant: "destructive",
+      });
+      return;
+    }
     if (row.caseload_id) {
       // Clears the "awaiting consult" flag the caseload view sorts on. Silently
       // failing leaves a reviewed patient sitting in the escalation queue, which
       // is the safer direction but still wrong to report as saved.
-      const { error } = await api
+      const { error } = await supabase
         .from("bhm_caseload")
         .update({ psychiatric_consult_needed: false })
         .eq("id", row.caseload_id);

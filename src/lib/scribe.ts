@@ -9,7 +9,7 @@ import type { TranscriptTurn, TranscriptSpeaker } from '@/types/medical';
  * here.
  */
 
-const SPEAKERS: readonly TranscriptSpeaker[] = ['clinician', 'patient', 'other'];
+const SPEAKERS: readonly TranscriptSpeaker[] = ['clinician', 'patient', 'interpreter', 'other'];
 
 /**
  * The generic `/ai/:name` route on the standalone server wraps free-text
@@ -47,7 +47,8 @@ export function normalizeTurns(raw: unknown): TranscriptTurn[] {
   const turns: TranscriptTurn[] = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
-    const { speaker, text } = item as { speaker?: unknown; text?: unknown };
+    const { speaker, text, participant: rawParticipant } = item as { speaker?: unknown; text?: unknown; participant?: unknown };
+    const participant = typeof rawParticipant === 'string' ? rawParticipant.replace(/[\r\n\t]/g, ' ').trim().slice(0, 80) || undefined : undefined;
     if (typeof text !== 'string' || !text.trim()) continue;
     const label = SPEAKERS.includes(speaker as TranscriptSpeaker)
       ? (speaker as TranscriptSpeaker)
@@ -56,10 +57,10 @@ export function normalizeTurns(raw: unknown): TranscriptTurn[] {
     // Consecutive same-speaker turns are merged so the transcript reads as
     // conversation rather than as a list of fragments.
     const previous = turns[turns.length - 1];
-    if (previous && previous.speaker === label) {
+    if (previous && previous.speaker === label && previous.participant === participant) {
       previous.text = `${previous.text} ${text.trim()}`;
     } else {
-      turns.push({ speaker: label, text: text.trim() });
+      turns.push({ speaker: label, text: text.trim(), ...(participant ? { participant } : {}) });
     }
   }
   return turns;
@@ -80,6 +81,7 @@ export function turnsToJson(turns: TranscriptTurn[]): Json {
 export const SPEAKER_LABELS: Record<TranscriptSpeaker, string> = {
   clinician: 'Doctor',
   patient: 'Patient',
+  interpreter: 'Interpreter',
   other: 'Other',
 };
 
@@ -90,7 +92,7 @@ export const SPEAKER_LABELS: Record<TranscriptSpeaker, string> = {
  * flat transcript leaves the model to guess.
  */
 export function turnsToPrompt(turns: TranscriptTurn[]): string {
-  return turns.map((t) => `${SPEAKER_LABELS[t.speaker]}: ${t.text}`).join('\n');
+  return turns.map((t) => `${SPEAKER_LABELS[t.speaker]}${t.participant ? ` (${t.participant.replace(/[\r\n\t]/g, ' ')})` : ''}: ${t.text}`).join('\n');
 }
 
 /** mm:ss for a recording length. Hours are not expected in a clinic encounter. */
@@ -99,4 +101,23 @@ export function formatDuration(seconds: number): string {
   const mins = Math.floor(whole / 60);
   const secs = whole % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * The reason an AI call failed, in the words the caller gave.
+ *
+ * `e instanceof Error` is not enough. The API client resolves to
+ * `{ data, error }` where `error` is a plain object, so every call site that
+ * threw it and then tested for Error reported its own generic fallback and
+ * discarded the one line that said why — including the server's validation
+ * messages, which are written to be read by a clinician ("no section titled
+ * ...", "noteLength must be one of ...").
+ */
+export function gatewayErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message.trim()) return message;
+  }
+  return fallback;
 }

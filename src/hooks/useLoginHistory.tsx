@@ -1,74 +1,61 @@
 import { useState, useEffect, useCallback } from 'react';
-import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useDemoMode } from '@/hooks/useDemoMode';
+import { fetchSignInHistory, type SignInAttempt } from '@/lib/api/client';
 
-export interface LoginHistoryEntry {
-  id: string;
-  event_type: string;
-  ip_address: string | null;
-  user_agent: string | null;
-  location: string | null;
-  created_at: string;
-}
+export type { SignInAttempt } from '@/lib/api/client';
 
+/**
+ * The account's recent sign-in attempts, as the server recorded them.
+ *
+ * This used to read a login_history table that only the browser wrote to, and
+ * only from the security screen: a sign-in never produced a row, and the one
+ * sign-out row it tried to write was written after its own session had been
+ * revoked. The list the screen called "the only record of who has signed in"
+ * showed none of them. The server records every attempt it judges; this is
+ * that record, failures included.
+ */
 export function useLoginHistory() {
   const { user } = useAuth();
-  const [history, setHistory] = useState<LoginHistoryEntry[]>([]);
+  const { isDemoMode } = useDemoMode();
+  const userId = user?.id;
+  const [attempts, setAttempts] = useState<SignInAttempt[]>([]);
+  const [successfulSignIns, setSuccessfulSignIns] = useState<number | null>(null);
+  const [windowDays, setWindowDays] = useState(30);
   const [isLoading, setIsLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const fetchHistory = useCallback(async () => {
-    if (!user) return;
-    
-    setIsLoading(true);
-    try {
-      const { data, error } = await api
-        .from('login_history')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(20);
+    // Demo mode has no account on the server to ask about.
+    if (!userId || isDemoMode) return;
 
-      if (error) {
-        console.error('Error fetching login history:', error);
-      } else {
-        setHistory(data || []);
-      }
-    } finally {
-      setIsLoading(false);
+    setIsLoading(true);
+    const { data, error } = await fetchSignInHistory();
+    setIsLoading(false);
+
+    if (error || !data) {
+      console.error('Error fetching sign-in history:', error);
+      setFailed(true);
+      return;
     }
-  }, [user]);
+    setFailed(false);
+    setAttempts(data.attempts);
+    setSuccessfulSignIns(data.successfulSignIns);
+    setWindowDays(data.windowDays);
+  }, [userId, isDemoMode]);
 
   useEffect(() => {
-    fetchHistory();
+    void fetchHistory();
   }, [fetchHistory]);
 
-  const logEvent = useCallback(async (
-    eventType: 'login_success' | 'login_failed' | 'logout' | 'password_reset' | 'password_change',
-    additionalInfo?: { ip_address?: string; user_agent?: string; location?: string }
-  ) => {
-    if (!user) return;
-
-    try {
-      const { error } = await api
-        .from('login_history')
-        .insert({
-          user_id: user.id,
-          event_type: eventType,
-          ip_address: additionalInfo?.ip_address || null,
-          user_agent: additionalInfo?.user_agent || navigator.userAgent,
-          location: additionalInfo?.location || null,
-        });
-
-      if (error) {
-        console.error('Error logging event:', error);
-      } else {
-        // Refresh history after logging
-        fetchHistory();
-      }
-    } catch (err) {
-      console.error('Failed to log event:', err);
-    }
-  }, [user, fetchHistory]);
-
-  return { history, isLoading, logEvent, refetch: fetchHistory };
+  return {
+    attempts,
+    /** Completed sign-ins in the last `windowDays` days; null until known. */
+    successfulSignIns,
+    windowDays,
+    isLoading,
+    /** The history could not be read — not the same as there being none. */
+    failed,
+    refetch: fetchHistory,
+  };
 }

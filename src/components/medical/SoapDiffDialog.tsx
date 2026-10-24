@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -13,9 +14,13 @@ interface SoapDiffDialogProps {
   next: string;
   onKeepNew: () => void;
   onRevert: () => void;
+  title?: string;
+  keepLabel?: string;
 }
 
-export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, onRevert }: SoapDiffDialogProps) {
+export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, onRevert,
+  title = 'SOAP diff', keepLabel = 'Keep regenerated' }: SoapDiffDialogProps) {
+  const ui = useUiTranslation();
   const ops = diffLines(previous || "", next || "");
   const { added, removed } = diffStat(ops);
 
@@ -24,17 +29,16 @@ export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, 
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-3 flex-wrap">
-            <span>SOAP diff</span>
+            <span>{title}</span>
             <span className="text-xs font-normal text-muted-foreground">
               <span className="text-success dark:text-success">+{added}</span>{" "}
-              <span className="text-destructive">-{removed}</span> lines changed
-            </span>
+              <span className="text-destructive">-{removed}</span>{ui("lines changed")}</span>
           </DialogTitle>
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto rounded-lg border border-border bg-muted/30 font-mono text-xs">
           {ops.length === 0 ? (
-            <div className="p-6 text-center text-muted-foreground">No changes.</div>
+            <div className="p-6 text-center text-muted-foreground">{ui("No changes.")}</div>
           ) : (
             ops.map((op, idx) => (
               <div
@@ -55,11 +59,9 @@ export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, 
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onRevert}>
-            Revert to previous
-          </Button>
+          <Button variant="ghost" onClick={onRevert}>{ui("Revert to previous")}</Button>
           <Button variant="medical" onClick={onKeepNew}>
-            Keep regenerated
+            {ui(keepLabel)}
           </Button>
         </div>
       </DialogContent>

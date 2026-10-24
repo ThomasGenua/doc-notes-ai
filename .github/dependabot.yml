@@ -18,8 +18,22 @@ updates:
       frontend-minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
-    # Majors are left ungrouped: this tree pins React, Vite and Tailwind, and a
-    # major on any of them is a piece of work rather than a merge.
+    # No major versions from the bot, for any package.
+    #
+    # Majors used to be ignored by name, after react-dom 19, Tailwind 4,
+    # @types/node 26 and date-fns 4 were merged in one day with no test run.
+    # The list could only ever name the last breakage: the next week brought
+    # TypeScript 7 (typescript-eslint refuses to load under it, and the
+    # translation gates use the compiler API it no longer ships), @eslint/js 10
+    # (needs eslint 10, so `npm ci` fails and the frontend image cannot build)
+    # and tailwind-merge 3 (written for Tailwind 4; it reads Tailwind 3's
+    # bg-gradient-to-* as a background colour and drops the colour beside it).
+    # A major is a migration, not a merge. Upgrade one deliberately, on its own
+    # branch, with the whole local check suite run. Security alerts still
+    # appear for a package whose fix needs a major.
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
     labels: [dependencies]
 
   - package-ecosystem: npm
@@ -32,6 +46,10 @@ updates:
       server-minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
+    # Same rule as the frontend, for the same reason.
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
     labels: [dependencies]
 
   - package-ecosystem: github-actions

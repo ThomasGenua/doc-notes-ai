@@ -51,6 +51,15 @@ export function boundaryPublicState(): {
   consentKind: ConsentKind;
   consentNotice: string;
   consentNoticeVersion: string;
+  /**
+   * Whether this deployment lets the clinical-decision AI functions run
+   * (AI_CLINICAL_FUNCTIONS_ENABLED). The server refuses those with 403 when it
+   * is off, so a screen that offers one is offering a button that can only
+   * fail; the client hides them instead (useAiClinicalFunctions).
+   */
+  clinicalFunctionsEnabled: boolean;
+  careDraftsEnabled: boolean;
+  workbenchDraftsEnabled: boolean;
 } {
   const host = gatewayHost();
   const consentKind: ConsentKind = gatewayResidesInCanada() ? 'in-canada' : 'cross-border';
@@ -63,5 +72,8 @@ export function boundaryPublicState(): {
     consentKind,
     consentNotice: consentNotice(consentKind),
     consentNoticeVersion: AI_CONSENT_NOTICE_VERSION,
+    clinicalFunctionsEnabled: config.AI_CLINICAL_FUNCTIONS_ENABLED,
+    careDraftsEnabled: config.AI_CARE_DRAFTS_ENABLED,
+    workbenchDraftsEnabled: config.AI_WORKBENCH_DRAFTS_ENABLED,
   };
 }

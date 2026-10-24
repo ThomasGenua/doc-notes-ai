@@ -47,6 +47,24 @@ export function mergeLetter(
   );
 }
 
+/**
+ * Preview a template without turning a missing value into a blank that looks filled in.
+ * Unknown or empty tokens stay visible. Nothing here supplies a normal finding.
+ */
+export function previewTemplateInsertion(
+  template: string,
+  patient: Patient | null,
+  extras: Record<string, string> = {},
+): { text: string; missing: string[] } {
+  const missing: string[] = [];
+  const text = template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, key: string) => {
+    const filled = mergeLetter(`{{${key}}}`, patient, extras);
+    if (!filled || filled === `{{${key}}}`) { missing.push(key); return match; }
+    return filled;
+  });
+  return { text, missing: [...new Set(missing)] };
+}
+
 export const AVAILABLE_TOKENS = [
   "patient.firstName",
   "patient.lastName",

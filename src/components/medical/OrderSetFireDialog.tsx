@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Zap, Loader2 } from 'lucide-react';
-import { api } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
@@ -64,67 +64,89 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
     let labCount = 0, medCount = 0, taskCount = 0;
     const fireRows: any[] = [];
 
-    for (const set of matches) {
-      const appliedItems: OrderItem[] = [];
-      for (let i = 0; i < set.orders.length; i++) {
-        if (!selected[`${set.id}:${i}`]) continue;
-        const item = set.orders[i];
-        appliedItems.push(item);
+    // Every write here is a clinical order — a lab, a prescription, a task —
+    // and every one was unchecked, with "Applied: …" reported regardless. An
+    // item is only counted, and only recorded in applied_items, once its row
+    // actually exists.
+    try {
+      for (const set of matches) {
+        const appliedItems: OrderItem[] = [];
+        for (let i = 0; i < set.orders.length; i++) {
+          if (!selected[`${set.id}:${i}`]) continue;
+          const item = set.orders[i];
 
-        if (item.type === 'lab') {
-          await api.from('lab_orders').insert({
-            physician_id: user.id,
-            patient_id: patientId,
-            patient_name: patientName,
-            test_name: item.name,
-            priority: item.urgency || 'routine',
-            ordering_diagnosis: set.diagnosis || null,
-            status: 'pending',
-          });
-          labCount++;
-        } else if (item.type === 'medication') {
-          await api.from('prescriptions').insert({
-            physician_id: user.id,
-            patient_id: patientId,
-            patient_name: patientName,
-            medication_name: item.name,
-            dosage: item.dosage || item.details || '',
-            frequency: item.frequency || '',
-            refills: 0,
-            warnings: [],
-          });
-          medCount++;
-        } else if (item.type === 'task' || item.type === 'referral') {
-          await api.from('tasks').insert({
-            physician_id: user.id,
-            patient_id: patientId,
-            patient_name: patientName,
-            title: item.type === 'referral' ? `Referral: ${item.name}` : item.name,
-            description: item.details || null,
-            task_type: item.type === 'referral' ? 'referral' : 'general',
-            priority: 'medium',
-            status: 'pending',
-          });
-          taskCount++;
+          if (item.type === 'lab') {
+            const { error } = await supabase.from('lab_orders').insert({
+              physician_id: user.id,
+              patient_id: patientId,
+              patient_name: patientName,
+              test_name: item.name,
+              priority: item.urgency || 'routine',
+              ordering_diagnosis: set.diagnosis || null,
+              status: 'pending',
+            });
+            if (error) throw error;
+            labCount++;
+          } else if (item.type === 'medication') {
+            const { error } = await supabase.from('prescriptions').insert({
+              physician_id: user.id,
+              patient_id: patientId,
+              patient_name: patientName,
+              medication_name: item.name,
+              dosage: item.dosage || item.details || '',
+              frequency: item.frequency || '',
+              refills: 0,
+              warnings: [],
+            });
+            if (error) throw error;
+            medCount++;
+          } else if (item.type === 'task' || item.type === 'referral') {
+            const { error } = await supabase.from('tasks').insert({
+              physician_id: user.id,
+              patient_id: patientId,
+              patient_name: patientName,
+              title: item.type === 'referral' ? `Referral: ${item.name}` : item.name,
+              description: item.details || null,
+              task_type: item.type === 'referral' ? 'referral' : 'general',
+              priority: 'medium',
+              status: 'pending',
+            });
+            if (error) throw error;
+            taskCount++;
+          }
+          appliedItems.push(item);
         }
+
+        fireRows.push({
+          physician_id: user.id,
+          patient_id: patientId,
+          patient_name: patientName,
+          order_set_id: set.id,
+          problem_id: problemId || null,
+          trigger_reason: triggerReason,
+          status: 'applied',
+          applied_items: appliedItems,
+          resolved_at: new Date().toISOString(),
+        });
       }
 
-      fireRows.push({
-        physician_id: user.id,
-        patient_id: patientId,
-        patient_name: patientName,
-        order_set_id: set.id,
-        problem_id: problemId || null,
-        trigger_reason: triggerReason,
-        status: 'applied',
-        applied_items: appliedItems,
-        resolved_at: new Date().toISOString(),
-      });
+      if (fireRows.length) {
+        const { error } = await supabase.from('order_set_fires').insert(fireRows);
+        if (error) throw error;
+      }
+    } catch (err) {
+      const applied = labCount + medCount + taskCount;
+      const message = (err as { message?: string })?.message ?? 'unknown error';
+      toast.error(
+        applied
+          ? `Order set only partly applied — ${applied} item${applied === 1 ? ' was' : 's were'} written before it failed; check the chart. ${message}`
+          : `Could not apply the order set: ${message}`,
+      );
+      return;
+    } finally {
+      setSubmitting(false);
     }
 
-    if (fireRows.length) await api.from('order_set_fires').insert(fireRows);
-
-    setSubmitting(false);
     const parts = [];
     if (labCount) parts.push(`${labCount} lab${labCount > 1 ? 's' : ''}`);
     if (medCount) parts.push(`${medCount} medication${medCount > 1 ? 's' : ''}`);
@@ -136,7 +158,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
   const dismissAll = async () => {
     if (!user) return;
     setSubmitting(true);
-    await api.from('order_set_fires').insert(
+    const { error } = await supabase.from('order_set_fires').insert(
       matches.map(set => ({
         physician_id: user.id,
         patient_id: patientId,
@@ -150,6 +172,10 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
       }))
     );
     setSubmitting(false);
+    if (error) {
+      toast.error(`Could not record the dismissal: ${error.message}`);
+      return;
+    }
     onOpenChange(false);
   };
 

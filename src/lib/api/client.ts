@@ -1,7 +1,7 @@
 /**
- * Compatibility layer replacing api-js.
+ * Compatibility layer replacing supabase-js.
  *
- * It reproduces the slice of the api-js surface this app actually uses —
+ * It reproduces the slice of the supabase-js surface this app actually uses —
  * measured, not guessed: 228 `.from()` calls, 15 `.auth.*` calls, 36
  * `functions.invoke`, 5 storage calls, 4 `.upsert()`, 4 realtime channels.
  * Keeping the shape means all 82 files that import the client keep compiling,
@@ -14,9 +14,9 @@
  * dozens of components.
  */
 
-import type { Database } from '@/lib/api/database.types';
+import type { Database } from '@/integrations/supabase/types';
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 const WS_URL = API_URL.replace(/^http/, 'ws');
 
 type Tables = Database['public']['Tables'];
@@ -43,10 +43,9 @@ const FUNCTION_ROUTES: Record<string, string> = {
   'risk-calculator': '/clinical/risk-calculator',
   'verify-eligibility': '/clinical/verify-eligibility',
   'pre-chart-brief': '/clinical/pre-chart-brief',
+  'form-draft-answers': '/forms/draft-answers',
   'triage-message': '/clinical/triage-messages',
   'verify-citations': '/clinical/verify-citations',
-  'send-referral-letter': '/clinical/referral-letter/email',
-  'health-canada-drug-search': '/clinical/health-canada-drugs/search',
 };
 
 export interface ApiError {
@@ -60,22 +59,40 @@ export interface Result<T> {
   error: ApiError | null;
   /**
    * Total matching rows, present only when the caller asked for it with
-   * `.select(cols, { count: 'exact' })`. Null otherwise, matching api-js.
+   * `.select(cols, { count: 'exact' })`. Null otherwise, matching supabase-js.
    */
   count?: number | null;
 }
 
-export interface AccessContext {
-  roles: string[];
-  permissions: string[];
-  practiceId: string | null;
-  practiceCountry: string | null;
-  platformRole: 'doctor' | 'superadmin';
-  verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
-  verificationDeadline: string | null;
-  hasActiveSubscription: boolean;
-  subscriptionStatus: string;
-  subscriptionPlanKey: 'pro_monthly' | 'pro_yearly' | null;
+// --- session -----------------------------------------------------------------
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  /**
+   * The server hands back the users.user_metadata jsonb column as it is, so the
+   * contents are genuinely open-ended. `full_name` and `country` are named
+   * because the app itself writes them at sign-up (useAuth's signUp passes them
+   * as `options.data`) and four views read `full_name` straight into JSX;
+   * typing those two as strings keeps those reads checked. Everything else
+   * stays `unknown` and has to be narrowed where it is used, which is honest —
+   * nothing validates what else ends up in that column.
+   */
+  user_metadata: { full_name?: string; country?: string; [key: string]: unknown };
+  /**
+   * Only /auth/me returns these (see fetchAccount()); /auth/login and
+   * /auth/refresh send id, email and userMetadata. Optional, then, rather than
+   * supabase-js's promise that both were always there.
+   */
+  created_at?: string;
+  last_sign_in_at?: string | null;
+  /** Present after login/refresh when the account is a platform Superadmin. */
+  platformRole?: 'doctor' | 'superadmin';
+}
+
+export interface Session {
+  access_token: string;
+  user: SessionUser;
 }
 
 export interface BillingPlan {
@@ -306,46 +323,12 @@ export interface OscarNoteSyncSummary {
   };
 }
 
-// --- session -----------------------------------------------------------------
-
-export interface SessionUser {
-  id: string;
-  email: string;
-  /** Present after login/refresh when the account is a platform Superadmin. */
-  platformRole?: 'doctor' | 'superadmin';
-  /**
-   * The server hands back the users.user_metadata jsonb column as it is, so the
-   * contents are genuinely open-ended. `full_name` and `country` are named
-   * because the app itself writes them at sign-up (useAuth's signUp passes them
-   * as `options.data`) and four views read `full_name` straight into JSX;
-   * typing those two as strings keeps those reads checked. Everything else
-   * stays `unknown` and has to be narrowed where it is used, which is honest —
-   * nothing validates what else ends up in that column.
-   */
-  user_metadata: { full_name?: string; country?: string; [key: string]: unknown };
-  /**
-   * Both timestamps are optional because nothing populates them today:
-   * /auth/login, /auth/refresh and /auth/me all return id, email and
-   * userMetadata and nothing else. ProfileSettingsView reads them and renders
-   * an em dash when they are missing, which is what it will do. They are
-   * declared here so that call site keeps compiling against a type that admits
-   * they may be absent, instead of against api-js's User, which promised
-   * both were always there.
-   */
-  created_at?: string;
-  last_sign_in_at?: string;
-}
-
-export interface Session {
-  access_token: string;
-  user: SessionUser;
-}
 
 type AuthEvent = 'SIGNED_IN' | 'SIGNED_OUT' | 'TOKEN_REFRESHED' | 'PASSWORD_RECOVERY';
 type AuthListener = (event: AuthEvent, session: Session | null) => void;
 
 /**
- * The access token is held in memory only. api-js persisted the whole
+ * The access token is held in memory only. supabase-js persisted the whole
  * session to localStorage; the refresh token now lives in an httpOnly cookie
  * instead, so script cannot read the long-lived credential. Losing the access
  * token on reload is fine — `restore()` exchanges the cookie for a new one.
@@ -361,43 +344,22 @@ function emit(event: AuthEvent): void {
  * Normalises the user object the server returns into the shape the app reads.
  *
  * The server sends `userMetadata`; every call site here reads `user_metadata`,
- * which is both the column's real name and what api-js exposed. Without
+ * which is both the column's real name and what supabase-js exposed. Without
  * this the field was simply `undefined` after sign-in, so the physician's own
  * name — written at registration and read straight into JSX in the profile and
  * the sidebar — rendered as nothing. It type-checked perfectly, because the
  * declared type said the key was there.
  */
 function toSessionUser(raw: any): SessionUser {
-  const platformRole = raw?.platformRole ?? raw?.platform_role;
   return {
     ...raw,
     user_metadata: raw?.user_metadata ?? raw?.userMetadata ?? {},
-    platformRole: platformRole === 'superadmin' || platformRole === 'doctor' ? platformRole : undefined,
   };
 }
 
 function setSessionState(next: Session | null, event: AuthEvent): void {
   session = next;
   emit(event);
-}
-
-const TERMINAL_ACCOUNT_CODES = new Set([
-  'account_inactive',
-  'professional_verification_rejected',
-  'professional_verification_required',
-]);
-
-/** Ends the browser session when the server says this account may no longer act. */
-function handleTerminalAccountRefusal(body: unknown): void {
-  const refusal = body as { code?: unknown; error?: unknown } | null;
-  if (typeof refusal?.code !== 'string' || !TERMINAL_ACCOUNT_CODES.has(refusal.code)) return;
-  try {
-    if (typeof refusal.error === 'string') sessionStorage.setItem('gptdoc_auth_notice', refusal.error);
-  } catch {
-    // Storage can be blocked; ending the session is still mandatory.
-  }
-  setSessionState(null, 'SIGNED_OUT');
-  authBus()?.postMessage({ type: 'signed_out' });
 }
 
 /** Deduplicates concurrent refreshes so a burst of 401s triggers one exchange. */
@@ -492,7 +454,7 @@ export async function restoreSession(): Promise<Session | null> {
  *
  * This exists because of how a 429 fails on this app rather than because of the
  * status code itself. Almost every call site destructures `{ data }` and
- * ignores `error` — `const { count } = await api.from('patients')...` —
+ * ignores `error` — `const { count } = await supabase.from('patients')...` —
  * so a refused request renders as an empty list, a zero tile, a chart with no
  * medications on it. Nothing on screen says the data is missing rather than
  * absent, which in a clinical record is the difference between "this patient
@@ -533,10 +495,35 @@ function announceRateLimit(response: Response, body: unknown, path: string): voi
   }
 }
 
+/**
+ * Codes an access-token failure may carry. The server's authenticate
+ * middleware sends none today — a bare `{ error }` — so a 401 with no code is
+ * read as one too. Every other 401 the server sends names what was wrong with
+ * the request itself (invalid_credentials, invalid_2fa_code, bad_password…),
+ * and a new token would not change that answer.
+ */
+const ACCESS_TOKEN_CODES = new Set(['invalid_access_token', 'missing_access_token']);
+
+function isAccessTokenRejection(body: unknown): boolean {
+  const code = (body as { code?: unknown } | null)?.code;
+  return typeof code !== 'string' || ACCESS_TOKEN_CODES.has(code);
+}
+
+/**
+ * A 429 that means the server is shedding requests, as opposed to one account
+ * having given too many wrong answers. A 429 with no code at all is most
+ * likely a proxy in front of the server doing the same thing.
+ */
+function isRequestLimit(body: unknown): boolean {
+  const code = (body as { code?: unknown } | null)?.code;
+  return code === undefined || code === 'rate_limited';
+}
+
 async function request<T>(
   path: string,
   init: RequestInit = {},
   retryOn401 = true,
+  responseFormat: 'json' | 'image' = 'json',
 ): Promise<Result<T>> {
   try {
     const headers = new Headers(init.headers);
@@ -551,8 +538,15 @@ async function request<T>(
 
     // A 401 usually means the short-lived access token expired mid-session.
     // Refresh once and replay; if that fails the user is genuinely signed out.
+    // Only then, though: a 401 that answers the credentials in the body — a
+    // wrong password at sign-in, a wrong code, account deletion's password
+    // check — was replayed as well, so every mistake counted twice toward the
+    // lockout it was being measured against.
     if (response.status === 401 && retryOn401) {
-      if (await refreshSession()) return request<T>(path, init, false);
+      const rejected = await response.clone().json().catch(() => null);
+      if (isAccessTokenRejection(rejected) && (await refreshSession())) {
+        return request<T>(path, init, false, responseFormat);
+      }
     }
 
     // PostgREST's Content-Range carries the total when a count was requested:
@@ -565,13 +559,27 @@ async function request<T>(
 
     if (response.status === 204) return { data: null, error: null, count };
 
+    if (response.ok && responseFormat === 'image') {
+      const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim();
+      if (contentType !== 'image/png' && contentType !== 'image/jpeg') {
+        return { data: null, error: { message: 'The original page preview was not an image.', status: 502 } };
+      }
+      const image = await response.blob();
+      if (!image.size || image.size > 10 * 1024 * 1024) {
+        return { data: null, error: { message: 'The original page preview exceeded its limit.', status: 502 } };
+      }
+      return { data: image as T, error: null, count };
+    }
+
     const body = await response.json().catch(() => null);
 
     if (!response.ok) {
       // Announced before returning, so the notice appears even though the
       // caller is about to discard this error — which almost all of them do.
-      if (response.status === 429) announceRateLimit(response, body, path);
-      if (response.status === 403) handleTerminalAccountRefusal(body);
+      // Not for a sign-in or two-factor lockout ('too_many_attempts'): that is
+      // one account's wrong answers, the screen that asked already says so,
+      // and "some information on screen may be missing" is not true of it.
+      if (response.status === 429 && isRequestLimit(body)) announceRateLimit(response, body, path);
 
       return {
         data: null,
@@ -598,8 +606,8 @@ async function request<T>(
  *
  * `functions.invoke` above cannot do this: it goes through `request`, which
  * awaits the whole body. That is why the medical chat hook had its own fetch —
- * and why it was still pointed at a platform-specific function endpoint,
- * authenticated with the anonymous publishable key rather than the
+ * and why it was still pointed at `${VITE_SUPABASE_URL}/functions/v1/
+ * medical-chat`, authenticated with the anon publishable key rather than the
  * clinician's session, long after everything else had moved. Sending a
  * clinical question to a third-party model under a shared anonymous key means
  * the server-side disclosure record cannot name who asked, which is the one
@@ -631,7 +639,6 @@ export async function streamAi(
 
     if (!response.ok) {
       const parsed = await response.json().catch(() => null);
-      if (response.status === 403) handleTerminalAccountRefusal(parsed);
       return {
         response: null,
         error: {
@@ -655,9 +662,9 @@ export async function streamAi(
  *
  * This lives here, next to `request`, rather than in the hooks that call it,
  * because the three call sites that needed it had each built the URL by hand —
- * a platform-specific `/functions/v1/transcribe-audio` endpoint — and so were
- * the only calls in the app that the cutover's single switch did not move.
- * They kept pointing at the old backend after everything
+ * `https://${VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/
+ * transcribe-audio` — and so were the only calls in the app that the cutover's
+ * single switch did not move. They kept pointing at Supabase after everything
  * else stopped. Routing them through this module puts them back under the one
  * definition of where the backend is.
  *
@@ -675,6 +682,11 @@ export type AiBoundary = {
   consentKind: 'in-canada' | 'cross-border';
   consentNotice: string;
   consentNoticeVersion: string;
+  /** False in the pilot: the server refuses the clinical-decision AI functions. */
+  clinicalFunctionsEnabled: boolean;
+  /** Missing on older servers is treated as disabled. */
+  careDraftsEnabled?: boolean;
+  workbenchDraftsEnabled?: boolean;
 };
 
 /** Where inference actually goes — the scribe uses this to name the transfer. */
@@ -760,7 +772,6 @@ export async function transcribeAudio(
 
     const body = await response.json().catch(() => null);
     if (!response.ok) {
-      if (response.status === 403) handleTerminalAccountRefusal(body);
       return {
         data: null,
         error: {
@@ -813,6 +824,40 @@ export async function recordTelehealthDisclosure(
   }
 }
 
+/**
+ * Authenticated POST to one of the server's non-PostgREST routes (billing,
+ * fax). Same session, refresh-and-replay and error shape as every table
+ * query, so callers keep the `{ data, error }` habit instead of growing a
+ * private fetch with its own auth handling — the drift streamAi's comment
+ * above documents the cost of.
+ */
+export function apiGet<T>(path: string): Promise<Result<T>> {
+  return request<T>(path, { method: 'GET' });
+}
+
+export function apiDelete<T = null>(path: string): Promise<Result<T>> {
+  return request<T>(path, { method: 'DELETE' });
+}
+
+export function apiPost<T>(path: string, body: unknown): Promise<Result<T>> {
+  return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Same authentication, refresh and rate-limit handling; only safe raster bytes. */
+export function apiPostImage(path: string, body: unknown, signal?: AbortSignal): Promise<Result<Blob>> {
+  return request<Blob>(path, { method: 'POST', body: JSON.stringify(body), signal }, true, 'image');
+}
+
+/**
+ * Like `apiPost`, plus a caller-supplied `RequestInit` override — the one
+ * caller that needs this is a `pagehide` handler that must set `keepalive:
+ * true` so the request survives the page being torn down before the promise
+ * it returns would ever resolve (src/lib/reviewSession.ts).
+ */
+export function apiPatch<T>(path: string, body: unknown, init?: Partial<RequestInit>): Promise<Result<T>> {
+  return request<T>(path, { method: 'PATCH', body: JSON.stringify(body), ...init });
+}
+
 // --- query builder -----------------------------------------------------------
 
 type Row = Record<string, any>;
@@ -827,12 +872,12 @@ class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
   constructor(private readonly table: string) {}
 
   /**
-   * `options` mirrors api-js. `count` asks the server for the total number
+   * `options` mirrors supabase-js. `count` asks the server for the total number
    * of matching rows regardless of any limit, and `head` says the caller wants
    * only that total and no rows at all.
    *
    * These were previously accepted and dropped, because the exported client is
-   * cast to api-js's type and the compiler checked call sites against that
+   * cast to supabase-js's type and the compiler checked call sites against that
    * rather than against this class. AnalyticsView, DashboardView and
    * ReportsView all pass them, so every stat tile they render was reading an
    * undefined count off a full page of rows.
@@ -1085,7 +1130,7 @@ class RealtimeChannel {
 
   /**
    * Synchronous, like the real subscribe(): callers assign its return value
-   * directly (`const ch = api.channel(...).on(...).subscribe()`) and
+   * directly (`const ch = supabase.channel(...).on(...).subscribe()`) and
    * pass that same reference to removeChannel() later. Returning a Promise
    * here instead would hand callers a Promise where they store — and later
    * try to unsubscribe — a channel, which is exactly the kind of change that
@@ -1155,13 +1200,22 @@ class RealtimeChannel {
 
 // --- public client -----------------------------------------------------------
 
+/**
+ * How long one object PUT may take: a 30 s floor plus the time the body needs at
+ * 32 KB/s (a very poor uplink), never more than ten minutes. A 30-second scribe
+ * segment (~1 MB) gets about a minute; an 8-minute piece (~15 MB) about eight.
+ */
+export function uploadTimeoutMs(bytes: number): number {
+  return Math.min(10 * 60_000, 30_000 + Math.ceil(bytes / 32_768) * 1000);
+}
+
 export const api = {
   /**
    * Typed against the generated Database types for tables the schema knows
    * about, so most call sites — which use the default `select('*')` shape —
    * get real row types instead of `any`. Precision is lost wherever a call
    * narrows columns (`.select('id,name')`) or embeds a resource
-   * (`.select('*, patients(...)')`); api-js itself only recovers that
+   * (`.select('*, patients(...)')`); supabase-js itself only recovers that
    * with an explicit type argument, which existing call sites don't provide
    * either, so this is not a regression so much as an honest reflection of
    * what was already unchecked.
@@ -1383,7 +1437,7 @@ export const api = {
 
   functions: {
     /**
-     * `headers` is part of api-js's invoke options and is forwarded to the
+     * `headers` is part of supabase-js's invoke options and is forwarded to the
      * request, so a call site that attaches its own header gets it on the wire
      * rather than having it silently dropped.
      *
@@ -1415,7 +1469,7 @@ export const api = {
          * `file` is a Blob rather than a File because the voice recorder uploads
          * the WAV it encodes in memory, which never was a File.
          *
-         * Of api-js's upload options only `contentType` is honoured: it is
+         * Of supabase-js's upload options only `contentType` is honoured: it is
          * what /storage/upload-url signs the PUT with, and it is the only way an
          * in-memory Blob whose own `type` is unset can land in S3 as anything
          * other than a generic octet-stream.
@@ -1443,7 +1497,12 @@ export const api = {
             headers?: Record<string, string>;
           }>('/storage/upload-url', {
             method: 'POST',
-            body: JSON.stringify({ fileName: path, contentType }),
+            // The size is part of what gets signed, so it has to be declared
+            // up front and has to be true: S3 compares it against the body's
+            // own Content-Length and refuses the PUT if they differ. Declaring
+            // it is not a courtesy — the route requires it, because a
+            // signature with no length in it is an unbounded write.
+            body: JSON.stringify({ fileName: path, contentType, contentLength: file.size }),
           });
           if (signed.error || !signed.data) return { data: null, error: signed.error };
 
@@ -1454,13 +1513,35 @@ export const api = {
           // has always signed, was never sent and every clinical upload was
           // refused. No test had ever put an object through this route, so the
           // note simply saved without its audio and said nothing.
-          const put = await fetch(signed.data.url, {
-            method: 'PUT',
-            body: file,
-            headers: signed.data.headers ?? { 'Content-Type': contentType },
-          });
-          if (!put.ok) {
-            return { data: null, error: { message: 'Upload failed', status: put.status } };
+          // A PUT with no deadline can stall forever on a dropped connection,
+          // and Finish waits on the last segment's upload — so the clinician
+          // sits behind a spinner with the consultation's audio in memory.
+          // Bounded by size (a slow clinic uplink still gets to finish), then
+          // reported like any other failed upload so the retry path takes it.
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), uploadTimeoutMs(file.size));
+          try {
+            const put = await fetch(signed.data.url, {
+              method: 'PUT',
+              body: file,
+              headers: signed.data.headers ?? { 'Content-Type': contentType },
+              signal: controller.signal,
+            });
+            if (!put.ok) {
+              return { data: null, error: { message: 'Upload failed', status: put.status } };
+            }
+          } catch {
+            return {
+              data: null,
+              error: {
+                message: controller.signal.aborted
+                  ? 'The upload timed out. Check the connection and try again.'
+                  : 'The upload could not be completed. Check the connection and try again.',
+                status: controller.signal.aborted ? 408 : undefined,
+              },
+            };
+          } finally {
+            clearTimeout(timer);
           }
           return { data: { path: signed.data.key }, error: null };
         },
@@ -1487,7 +1568,7 @@ export const api = {
         /*
          * There is deliberately no getPublicUrl().
          *
-         * api Storage had public buckets, where an object had a stable URL
+         * Supabase Storage had public buckets, where an object had a stable URL
          * that could be computed synchronously from its path and handed to an
          * <img src> forever. This server has no such bucket: it keeps one
          * private, encrypted, ca-central-1 bucket and hands out short-lived
@@ -1505,11 +1586,35 @@ export const api = {
          * PatientPhotoUpload.tsx is the worked example.
          */
 
+        /**
+         * Reports failure instead of always claiming success.
+         *
+         * This used to discard each request's Result and return
+         * `{ error: null }` unconditionally, which silently defeated every
+         * caller that reasons about a failed delete — and all of them do,
+         * because an undeleted object here is consultation audio left in
+         * storage. closeRecording() leaves the encounter_recordings row open
+         * so the abandoned-audio purge can collect the segments on a later
+         * pass; swallowing the error let it mark the row claimed and clear
+         * segment_keys, after which nothing knew the objects existed.
+         * handleReleaseEncounter() refuses to point the session at another
+         * chart while the previous patient's audio is still stored, and that
+         * refusal could never fire.
+         *
+         * Every key is attempted even after one fails, so a single bad key
+         * does not strand the rest: S3 deletes are idempotent, so the retry
+         * path costs nothing, and deleting what can be deleted is the point.
+         * The first error is what comes back.
+         */
         async remove(keys: string[]) {
+          let failure: ApiError | null = null;
           for (const key of keys) {
-            await request(`/storage/object?key=${encodeURIComponent(key)}`, { method: 'DELETE' });
+            const result = await request(`/storage/object?key=${encodeURIComponent(key)}`, {
+              method: 'DELETE',
+            });
+            if (result.error && !failure) failure = result.error;
           }
-          return { data: null, error: null };
+          return { data: null, error: failure };
         },
       };
     },
@@ -1526,23 +1631,52 @@ export const api = {
       return { data: { user: session?.user ?? null }, error: null };
     },
 
-    async accessContext(): Promise<Result<AccessContext>> {
-      return request<AccessContext>('/auth/access-context');
+    async signInWithPassword({ email, password }: { email: string; password: string }): Promise<{
+      data: { session: Session | null; requiresTwoFactor?: boolean; pendingToken?: string };
+      error: ApiError | null;
+    }> {
+      const result = await request<
+        | { accessToken: string; user: SessionUser }
+        | { requiresTwoFactor: true; pendingToken: string }
+      >('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      if (result.error || !result.data) return { data: { session: null }, error: result.error };
+
+      // The password was correct, but a second factor is still owed — no
+      // session exists yet, so nothing is set here. verifyTwoFactor() below is
+      // the only thing that can turn this into one. This is not an error: the
+      // credentials were right, which is exactly what callers like
+      // SecuritySettingsView's re-authentication check care about.
+      if ('requiresTwoFactor' in result.data) {
+        return {
+          data: { session: null, requiresTwoFactor: true, pendingToken: result.data.pendingToken },
+          error: null,
+        };
+      }
+
+      setSessionState({ access_token: result.data.accessToken, user: toSessionUser(result.data.user) }, 'SIGNED_IN');
+      return { data: { session }, error: null };
     },
 
-    async signInWithPassword({
-      email,
-      password,
-      remember,
-    }: {
-      email: string;
-      password: string;
-      /** When true, the refresh cookie persists for 30 days; otherwise it is a browser-session cookie. */
-      remember?: boolean;
-    }) {
-      const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login', {
+    /**
+     * The second half of a 2FA sign-in: exchanges the pending token
+     * signInWithPassword() returned, plus a TOTP or backup code, for a real
+     * session. Mirrors signInWithPassword()'s shape rather than supabase-js
+     * (which had no equivalent) since it is only ever called from the same
+     * sign-in flow.
+     */
+    async verifyTwoFactor({ pendingToken, code }: { pendingToken?: string | null; code: string }): Promise<{
+      data: { session: Session | null };
+      error: ApiError | null;
+    }> {
+      const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login/verify-2fa', {
         method: 'POST',
-        body: JSON.stringify({ email, password, remember: remember === true }),
+        // Omitted entirely when absent: the OAuth callback cannot hand the
+        // token to the browser, so it leaves it in an httpOnly cookie and the
+        // server reads it from there. request() already sends credentials.
+        body: JSON.stringify(pendingToken ? { pendingToken, code } : { code }),
       });
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 
@@ -1580,13 +1714,13 @@ export const api = {
     },
 
     /**
-     * `scope` mirrors api-js, and the two scopes that differ take
+     * `scope` mirrors supabase-js, and the two scopes that differ take
      * different routes because the server distinguishes them.
      *
      * 'local' posts /auth/logout, which revokes the whole token family of the
      * refresh cookie it is handed (logout() in server/src/auth/service.ts). A
      * family is one device's session lineage rather than the account: login()
-     * mints a fresh family_id per sign-in and refresh()
+     * and createSessionFor() mint a fresh family_id per sign-in and refresh()
      * rotates within one. So this ends the current device and leaves the others
      * alone, which is what 'local' means.
      *
@@ -1629,6 +1763,10 @@ export const api = {
       // is still returned so a caller that promised "all devices" can say the
       // revoke did not go through.
       setSessionState(null, 'SIGNED_OUT');
+      // Other tabs hold their own copy of the access token in memory and
+      // would keep using it until it expired. The refresh cookie they share
+      // is gone, so they are signed out here too, now.
+      authBus()?.postMessage({ type: 'signed_out' });
       return { error: result.error };
     },
 
@@ -1637,6 +1775,10 @@ export const api = {
       email?: string;
       data?: Record<string, unknown>;
     }): Promise<{ data: { user: SessionUser | null }; error: ApiError | null }> {
+      // A password sent from here has no current password with it, and the
+      // server refuses it (current_password_required); changePassword() below
+      // is the call that can change one.
+      //
       // PATCH /auth/user reads `password` and `data` and nothing else (see
       // server/src/auth/routes.ts). There is no email-change path on the server
       // at all: no re-verification mail, no write to public.users.email. Sending
@@ -1672,6 +1814,32 @@ export const api = {
       return { data: {}, error: result.error };
     },
 
+    async signInWithOtp({
+      email,
+      options,
+    }: {
+      email: string;
+      options?: {
+        /**
+         * Accepted and dropped, for the same reason as signUp's: the magic-link
+         * mail is composed by server/src/email/mailer.ts and always points at
+         * the server's own APP_URL + /auth?mode=magic, and POST /auth/magic-link
+         * takes an email and nothing else. MagicLinkButton passes
+         * `${origin}/app`; the link in the mail will land on /auth instead,
+         * which then consumes the token and routes onward. Naming the option
+         * here documents that it has no effect rather than implying the caller
+         * chose the destination.
+         */
+        emailRedirectTo?: string;
+      };
+    }) {
+      const result = await request('/auth/magic-link', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
+      return { data: {}, error: result.error };
+    },
+
     async resend({ email }: { type?: string; email: string }) {
       const result = await request('/auth/resend-verification', {
         method: 'POST',
@@ -1693,7 +1861,7 @@ export const api = {
 
     onAuthStateChange(callback: AuthListener) {
       listeners.add(callback);
-      // api-js fires the current state asynchronously on subscribe; several
+      // supabase-js fires the current state asynchronously on subscribe; several
       // components rely on that to initialise.
       queueMicrotask(() => callback(session ? 'SIGNED_IN' : 'SIGNED_OUT', session));
 
@@ -1709,3 +1877,79 @@ export const api = {
 };
 
 export type ApiClient = typeof api;
+
+// --- account -----------------------------------------------------------------
+//
+// Account calls with no supabase-js equivalent. Standalone exports rather than
+// methods on `api.auth`, because every call site reaches `api` through the
+// SupabaseClient-typed `supabase` export and could not see a method it lacks.
+
+/** The authenticated transport, for modules with a route of their own to call. */
+export function authenticatedRequest<T>(path: string, init: RequestInit = {}): Promise<Result<T>> {
+  return request<T>(path, init);
+}
+
+/**
+ * Changes the signed-in clinician's password. The server checks
+ * `currentPassword`, and `code` when two-factor is on, and answers a wrong one
+ * with a 403 (`invalid_current_password` / `invalid_code`), so it is never
+ * replayed after a token refresh.
+ *
+ * Success revokes every session on every device and returns a new one for
+ * this device, which is adopted here and handed to this browser's other tabs.
+ */
+export async function changePassword(change: {
+  currentPassword: string;
+  newPassword: string;
+  code?: string;
+}): Promise<{ error: ApiError | null }> {
+  const result = await request<{ accessToken: string; user: SessionUser }>('/auth/user', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      password: change.newPassword,
+      currentPassword: change.currentPassword,
+      ...(change.code ? { code: change.code } : {}),
+    }),
+  });
+  if (result.error || !result.data?.accessToken) {
+    return { error: result.error ?? { message: 'Could not update password' } };
+  }
+  const next = { access_token: result.data.accessToken, user: toSessionUser(result.data.user) };
+  setSessionState(next, 'TOKEN_REFRESHED');
+  authBus()?.postMessage({ type: 'session', accessToken: next.access_token, user: next.user });
+  return { error: null };
+}
+
+export interface SignInAttempt {
+  id: string;
+  createdAt: string;
+  succeeded: boolean;
+  /** login_attempts.failure_reason; null on a completed sign-in. */
+  reason: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+export interface SignInHistory {
+  attempts: SignInAttempt[];
+  /** Completed sign-ins in the last `windowDays` days. */
+  successfulSignIns: number;
+  windowDays: number;
+}
+
+/** The caller's own recent sign-in attempts, as the server recorded them. */
+export function fetchSignInHistory(): Promise<Result<SignInHistory>> {
+  return request<SignInHistory>('/auth/sign-in-history');
+}
+
+/** Which sign-in methods this deployment can complete. Public. */
+export function fetchAuthProviders(): Promise<Result<{ google: boolean }>> {
+  return request<{ google: boolean }>('/auth/providers');
+}
+
+/** The account as the server holds it, including when it was created. */
+export async function fetchAccount(): Promise<Result<SessionUser>> {
+  const result = await request<{ user: SessionUser }>('/auth/me');
+  if (result.error || !result.data) return { data: null, error: result.error };
+  return { data: toSessionUser(result.data.user), error: null };
+}

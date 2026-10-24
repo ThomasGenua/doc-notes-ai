@@ -15,6 +15,7 @@ import { format } from "date-fns";
 import { generateClinicalNotePdf, ClinicalNotePdfFormat, CLINICAL_PDF_TEMPLATES } from "@/utils/pdfGenerator";
 import { PatientNote } from "@/types/medical";
 import { TableSkeleton } from "@/components/TableSkeleton";
+import { escapeHtml } from "@/lib/htmlEscape";
 
 type DocType = "notes" | "prescriptions" | "lab_results" | "referrals";
 
@@ -97,7 +98,7 @@ export function BatchPrintView() {
         createdAt: new Date(doc.created_at || Date.now()),
         updatedAt: new Date(doc.updated_at || doc.created_at || Date.now()),
       };
-      const record = generateClinicalNotePdf({ note, format: pdfTemplate });
+      const record = await generateClinicalNotePdf({ note, format: pdfTemplate });
       await logAction({
         action: "export",
         tableName: "patient_notes",
@@ -128,7 +129,13 @@ export function BatchPrintView() {
     selectedDocs.forEach(doc => {
       html += `<div class="doc"><h2>${docType.replace("_", " ").toUpperCase()}</h2><table>`;
       Object.entries(doc).forEach(([k, v]) => {
-        if (k !== "id") html += `<tr><th>${k.replace(/_/g, " ")}</th><td>${v || "—"}</td></tr>`;
+        // `v` is a row value, not a column name — for lab_results in
+        // particular it can be a test name, unit or reference range that
+        // arrived through the HL7 interop route with no character
+        // restriction (server/src/interop/routes.ts). Written into a
+        // same-origin popup via document.write below, so unescaped it is
+        // stored XSS on the app's own origin.
+        if (k !== "id") html += `<tr><th>${k.replace(/_/g, " ")}</th><td>${v ? escapeHtml(v) : "—"}</td></tr>`;
       });
       html += `</table></div>`;
     });

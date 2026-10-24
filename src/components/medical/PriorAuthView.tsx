@@ -9,9 +9,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FileText, Plus, Search, Clock, CheckCircle, XCircle, AlertCircle, Brain, Copy } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { api } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
+import { ScribeConsent } from './ScribeConsent';
 import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface PriorAuth {
@@ -38,7 +39,10 @@ export function PriorAuthView() {
   const [generating, setGenerating] = useState(false);
   const [selectedAuth, setSelectedAuth] = useState<PriorAuth | null>(null);
 
+  const [patients, setPatients] = useState<Array<{ id: string; first_name: string; last_name: string }>>([]);
+  const [aiConsented, setAiConsented] = useState(false);
   const [newAuth, setNewAuth] = useState({
+    patientId: '',
     patientName: '',
     medicationName: '',
     diagnosisCode: '',
@@ -49,14 +53,20 @@ export function PriorAuthView() {
   });
 
   useEffect(() => {
-    if (user) fetchPriorAuths();
+    if (user) {
+      void fetchPriorAuths();
+      void supabase.from('patients').select('id,first_name,last_name').eq('physician_id', user.id).is('archived_at', null).order('last_name').then(({ data, error }) => {
+        if (error) toast({ title: 'Could not load patients', variant: 'destructive' });
+        setPatients(data ?? []);
+      });
+    }
   }, [user]);
 
   const fetchPriorAuths = async () => {
     if (!user) return;
     setLoading(true);
 
-    const { data } = await api
+    const { data } = await supabase
       .from('prior_authorizations')
       .select('*')
       .eq('physician_id', user.id)
@@ -67,41 +77,48 @@ export function PriorAuthView() {
   };
 
   const generateAILetter = async () => {
+    if (!newAuth.patientId || !aiConsented || generating) return;
     setGenerating(true);
 
-    const prompt = `Generate a prior authorization letter for the following:
-Patient: ${newAuth.patientName}
-Medication: ${newAuth.medicationName}
-Diagnosis: ${newAuth.diagnosisDescription} (ICD-10: ${newAuth.diagnosisCode})
-Insurance: ${newAuth.insuranceName}
-Policy: ${newAuth.policyNumber}
-
-Clinical Justification: ${newAuth.justification}
-
-Generate a professional prior authorization letter that includes medical necessity justification.`;
-
     try {
-      const { data, error } = await api.functions.invoke('medical-chat', {
-        body: { 
-          messages: [{ role: 'user', content: prompt }],
-          systemPrompt: 'You are a medical professional writing prior authorization letters. Be concise, professional, and focus on medical necessity.'
-        }
+      // A dedicated, non-streaming function — not 'medical-chat', which
+      // expects a single `message` string and streams its answer as
+      // server-sent events rather than the JSON `{ content }` this reads.
+      // Drafting a letter from fields already filled in on this form is
+      // documentation, not decision support, so it carries none of
+      // medical-chat's clinical gate either.
+      const { data, error } = await supabase.functions.invoke('prior-auth-letter', {
+        body: {
+          patientId: newAuth.patientId,
+          aiConsent: true,
+          patientName: newAuth.patientName,
+          medicationName: newAuth.medicationName,
+          diagnosisCode: newAuth.diagnosisCode,
+          diagnosisDescription: newAuth.diagnosisDescription,
+          insuranceName: newAuth.insuranceName,
+          policyNumber: newAuth.policyNumber,
+          justification: newAuth.justification,
+        },
       });
 
       if (error) throw error;
+      if (!data?.content) throw new Error('AI returned nothing to use');
 
-      const letter = data?.response || data?.message || 'Failed to generate letter';
-      setNewAuth({ ...newAuth, justification: letter });
+      setNewAuth({ ...newAuth, justification: data.content });
       toast({ title: 'Letter Generated', description: 'AI-generated prior auth letter is ready.' });
     } catch (error) {
-      toast({ title: 'Error', description: 'Failed to generate letter.', variant: 'destructive' });
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to generate letter.',
+        variant: 'destructive',
+      });
     }
 
     setGenerating(false);
   };
 
   const handleCreateAuth = async () => {
-    if (!user || !newAuth.patientName || !newAuth.medicationName) return;
+    if (!user || !newAuth.patientId || !newAuth.medicationName || generating) return;
 
     // The form's diagnosis, insurance and justification fields were being
     // written to columns `prior_authorizations` does not have, so the whole
@@ -117,9 +134,9 @@ Generate a professional prior authorization letter that includes medical necessi
       .filter(Boolean)
       .join('\n');
 
-    const { error } = await api.from('prior_authorizations').insert({
+    const { error } = await supabase.from('prior_authorizations').insert({
       physician_id: user.id,
-      patient_id: null,
+      patient_id: newAuth.patientId,
       patient_name: newAuth.patientName,
       medication_name: newAuth.medicationName,
       notes: notes || null,
@@ -131,7 +148,8 @@ Generate a professional prior authorization letter that includes medical necessi
     } else {
       toast({ title: 'Created', description: 'Prior authorization request created.' });
       setShowNewDialog(false);
-      setNewAuth({ patientName: '', medicationName: '', diagnosisCode: '', diagnosisDescription: '', insuranceName: '', policyNumber: '', justification: '' });
+      setAiConsented(false);
+      setNewAuth({ patientId: '', patientName: '', medicationName: '', diagnosisCode: '', diagnosisDescription: '', insuranceName: '', policyNumber: '', justification: '' });
       fetchPriorAuths();
     }
   };
@@ -139,7 +157,7 @@ Generate a professional prior authorization letter that includes medical necessi
   const updateStatus = async (id: string, status: string) => {
     // `decision_at` does not exist; `response_at` is the column, and the one
     // this screen renders as "Response:".
-    const { error } = await api.from('prior_authorizations').update({
+    const { error } = await supabase.from('prior_authorizations').update({
       status,
       submitted_at: status === 'submitted' ? new Date().toISOString() : undefined,
       response_at: ['approved', 'denied'].includes(status) ? new Date().toISOString() : undefined,
@@ -203,19 +221,26 @@ Generate a professional prior authorization letter that includes medical necessi
               <DialogTitle>New Prior Authorization Request</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
+              <p className="text-sm text-muted-foreground">AI drafting sends the selected patient's medication, diagnosis, insurer and justification to the configured AI service. Obtain consent for this purpose. Review the draft; nothing is sent to an insurer automatically.</p>
+              <ScribeConsent key={newAuth.patientId} id="prior-auth-consent" patientId={newAuth.patientId || null} consented={aiConsented} onConsented={value => setAiConsented(value)} disabled={generating || !newAuth.patientId} />
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label>Patient Name *</Label>
-                  <Input
-                    value={newAuth.patientName}
-                    onChange={(e) => setNewAuth({ ...newAuth, patientName: e.target.value })}
-                    placeholder="Patient name"
-                  />
+                  <Label htmlFor="prior-auth-patient">Patient *</Label>
+                  <select id="prior-auth-patient" className="w-full rounded border bg-background p-2" value={newAuth.patientId} disabled={generating}
+                    onChange={event => {
+                      const patient = patients.find(p => p.id === event.target.value);
+                      setAiConsented(false);
+                      setNewAuth({ patientId: patient?.id ?? '', patientName: patient ? patient.first_name + ' ' + patient.last_name : '', medicationName: '', diagnosisCode: '', diagnosisDescription: '', insuranceName: '', policyNumber: '', justification: '' });
+                    }}>
+                    <option value="">Select patient</option>
+                    {patients.map(patient => <option key={patient.id} value={patient.id}>{patient.last_name}, {patient.first_name}</option>)}
+                  </select>
                 </div>
                 <div className="space-y-2">
                   <Label>Medication Name *</Label>
                   <Input
                     value={newAuth.medicationName}
+                    disabled={generating}
                     onChange={(e) => setNewAuth({ ...newAuth, medicationName: e.target.value })}
                     placeholder="Medication name"
                   />
@@ -224,6 +249,7 @@ Generate a professional prior authorization letter that includes medical necessi
                   <Label>Diagnosis Code (ICD-10)</Label>
                   <Input
                     value={newAuth.diagnosisCode}
+                    disabled={generating}
                     onChange={(e) => setNewAuth({ ...newAuth, diagnosisCode: e.target.value })}
                     placeholder="E11.9"
                   />
@@ -232,6 +258,7 @@ Generate a professional prior authorization letter that includes medical necessi
                   <Label>Diagnosis Description</Label>
                   <Input
                     value={newAuth.diagnosisDescription}
+                    disabled={generating}
                     onChange={(e) => setNewAuth({ ...newAuth, diagnosisDescription: e.target.value })}
                     placeholder="Type 2 Diabetes Mellitus"
                   />
@@ -240,6 +267,7 @@ Generate a professional prior authorization letter that includes medical necessi
                   <Label>Insurance Name</Label>
                   <Input
                     value={newAuth.insuranceName}
+                    disabled={generating}
                     onChange={(e) => setNewAuth({ ...newAuth, insuranceName: e.target.value })}
                     placeholder="Blue Cross Blue Shield"
                   />
@@ -248,6 +276,7 @@ Generate a professional prior authorization letter that includes medical necessi
                   <Label>Policy Number</Label>
                   <Input
                     value={newAuth.policyNumber}
+                    disabled={generating}
                     onChange={(e) => setNewAuth({ ...newAuth, policyNumber: e.target.value })}
                     placeholder="ABC123456"
                   />
@@ -261,7 +290,7 @@ Generate a professional prior authorization letter that includes medical necessi
                     variant="outline"
                     size="sm"
                     onClick={generateAILetter}
-                    disabled={generating || !newAuth.patientName || !newAuth.medicationName}
+                    disabled={generating || !aiConsented || !newAuth.patientId || !newAuth.medicationName}
                   >
                     <Brain className={`w-4 h-4 mr-2 ${generating ? 'animate-pulse' : ''}`} />
                     {generating ? 'Generating...' : 'Generate with AI'}
@@ -269,6 +298,7 @@ Generate a professional prior authorization letter that includes medical necessi
                 </div>
                 <Textarea
                   value={newAuth.justification}
+                  disabled={generating}
                   onChange={(e) => setNewAuth({ ...newAuth, justification: e.target.value })}
                   placeholder="Enter medical necessity justification or use AI to generate..."
                   className="min-h-[200px]"
@@ -276,7 +306,7 @@ Generate a professional prior authorization letter that includes medical necessi
               </div>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setShowNewDialog(false)}>Cancel</Button>
-                <Button onClick={handleCreateAuth} disabled={!newAuth.patientName || !newAuth.medicationName}>
+                <Button onClick={handleCreateAuth} disabled={generating || !newAuth.patientId || !newAuth.medicationName}>
                   Create Request
                 </Button>
               </div>

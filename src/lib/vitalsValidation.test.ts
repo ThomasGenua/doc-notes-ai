@@ -52,6 +52,6 @@ describe('vitals validation', () => {
         temperature: 36.8,
         oxygenSaturation: 98,
       }),
-    ).toEqual({ errors: [], warnings: [] });
+    ).toEqual({ errors: [], warnings: [], critical: [] });
   });
 });

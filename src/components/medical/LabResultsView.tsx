@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,9 +19,10 @@ import {
   Download,
   Printer,
   Eye,
-  EyeOff
+  EyeOff,
+  RefreshCw,
 } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
 import { LabResult } from "@/types/medical";
@@ -54,19 +55,67 @@ const labCategories = [
 
 export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   const { user } = useAuth();
-  const [labs, setLabs] = useState<LabResult[]>([]);
+  const owner = user?.id ?? null;
+  const [result, setResult] = useState<{ owner: string | null; labs: LabResult[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadEpoch, setReloadEpoch] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [groupedLabs, setGroupedLabs] = useState<Record<string, LabResult[]>>({});
   const [showTrendChart, setShowTrendChart] = useState(false);
   const [editingNote, setEditingNote] = useState<string | null>(null);
   const [noteText, setNoteText] = useState('');
+  const labs = useMemo(() => result?.owner === owner ? result.labs : [], [owner, result]);
 
   useEffect(() => {
-    if (user) {
-      fetchLabs();
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(false);
+    if (!owner) {
+      setResult({ owner: null, labs: [] });
+      setLoading(false);
+      return;
     }
-  }, [user]);
+
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from('lab_results')
+          .select('*')
+          .eq('physician_id', owner)
+          .order('test_date', { ascending: false });
+        if (cancelled) return;
+        if (error) {
+          setLoadError(true);
+          return;
+        }
+        setResult({ owner, labs: (data ?? []).map(l => ({
+          id: l.id,
+          patientId: l.patient_id || undefined,
+          patientName: l.patient_name,
+          testName: l.test_name,
+          testCategory: l.test_category || undefined,
+          value: l.value == null ? undefined : parseFloat(l.value.toString()),
+          unit: l.unit || undefined,
+          referenceRange: l.reference_range || undefined,
+          isAbnormal: l.is_abnormal,
+          testDate: new Date(l.test_date),
+          notes: l.notes || undefined,
+          physicianNotes: l.physician_notes || undefined,
+          releasedToPatient: l.released_to_patient ?? false,
+          releasedAt: l.released_at ? new Date(l.released_at) : undefined,
+          createdAt: new Date(l.created_at),
+        })) });
+      } catch {
+        if (!cancelled) setLoadError(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [owner, reloadEpoch]);
 
   useEffect(() => {
     // Group labs by patient
@@ -80,39 +129,9 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
     setGroupedLabs(grouped);
   }, [labs]);
 
-  const fetchLabs = async () => {
-    if (!user) return;
-
-    const { data } = await api
-      .from('lab_results')
-      .select('*')
-      .eq('physician_id', user.id)
-      .order('test_date', { ascending: false });
-
-    if (data) {
-      setLabs(data.map(l => ({
-        id: l.id,
-        patientId: l.patient_id || undefined,
-        patientName: l.patient_name,
-        testName: l.test_name,
-        testCategory: l.test_category || undefined,
-        value: l.value ? parseFloat(l.value.toString()) : undefined,
-        unit: l.unit || undefined,
-        referenceRange: l.reference_range || undefined,
-        isAbnormal: l.is_abnormal,
-        testDate: new Date(l.test_date),
-        notes: l.notes || undefined,
-        physicianNotes: (l).physician_notes || undefined,
-        releasedToPatient: l.released_to_patient ?? false,
-        releasedAt: l.released_at ? new Date(l.released_at) : undefined,
-        createdAt: new Date(l.created_at),
-      })));
-    }
-  };
-
   const handleToggleRelease = async (lab: LabResult) => {
     const next = !lab.releasedToPatient;
-    const { error } = await api
+    const { error } = await supabase
       .from('lab_results')
       .update({
         released_to_patient: next,
@@ -125,7 +144,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
       return;
     }
     toast.success(next ? 'Released to patient portal' : 'Withdrawn from patient portal');
-    fetchLabs();
+    setReloadEpoch(value => value + 1);
   };
 
   const filteredLabs = labs.filter(lab => {
@@ -144,7 +163,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   }).length;
 
   const handleSaveNote = async (labId: string) => {
-    const { error } = await api.from('lab_results').update({ physician_notes: noteText }).eq('id', labId);
+    const { error } = await supabase.from('lab_results').update({ physician_notes: noteText }).eq('id', labId);
     if (error) {
       // The editor stays open and the text stays on screen, so the note is not
       // lost along with the confirmation that it was saved.
@@ -154,7 +173,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
     toast.success('Note saved');
     setEditingNote(null);
     setNoteText('');
-    fetchLabs();
+    setReloadEpoch(value => value + 1);
   };
 
   const startEditingNote = (lab: LabResult) => {
@@ -170,6 +189,12 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
           <div>
             <h1 className="text-2xl font-semibold text-foreground">Lab Results</h1>
             <p className="text-muted-foreground">Track and monitor patient lab values</p>
+          </div>
+          <div className="flex justify-end mb-4">
+            <Button variant="outline" size="sm" onClick={() => setReloadEpoch(value => value + 1)} disabled={loading}>
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Refresh lab results
+            </Button>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setShowTrendChart(!showTrendChart)}>
@@ -272,7 +297,20 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
       <div className="flex-1 overflow-auto p-6">
         {showTrendChart && <LabTrendChart labs={labs} onClose={() => setShowTrendChart(false)} />}
 
-        {filteredLabs.length === 0 ? (
+        {loading && labs.length === 0 && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading lab results…</p>}
+        {loadError && (
+          <Card className="mb-4 border-destructive/40">
+            <CardContent className="p-4 space-y-2">
+              <p role="alert" className="text-sm text-destructive">
+                {labs.length ? 'Lab results could not be refreshed. The results shown may be out of date.' : 'Lab results could not be loaded. Do not treat this as an empty list.'}
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setReloadEpoch(value => value + 1)}>
+                Retry
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+        {!loading && !loadError && filteredLabs.length === 0 ? (
           <Card>
             <CardContent className="p-12 text-center">
               <FlaskConical className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
@@ -286,7 +324,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
               </Button>
             </CardContent>
           </Card>
-        ) : (
+        ) : filteredLabs.length > 0 ? (
           <div className="space-y-4">
             {Object.entries(groupedLabs).map(([patientName, patientLabs]) => {
               const filteredPatientLabs = patientLabs.filter(lab => 
@@ -402,7 +440,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
               );
             })}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

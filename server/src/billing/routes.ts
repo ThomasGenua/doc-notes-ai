@@ -1,331 +1,244 @@
-import express, { Router, type Express, type Request, type Response } from 'express';
-import Stripe from 'stripe';
-import { config } from '../config.js';
-import { adminPool } from '../db.js';
-import { authenticate, limiter } from '../middleware.js';
-import { checkoutIsConfigured, isManageableSubscriptionStatus, planKeyForStripePrice } from './plans.js';
-import { notifyAdminsOfVerificationSubmission } from '../platform/notifyAdmins.js';
+import { createHash } from 'node:crypto';
+import type { Express } from 'express';
+import { authenticate } from '../middleware.js';
+import { withActor } from '../db.js';
+import {
+  batchFileName,
+  buildBatchFile,
+  totalFeeCents,
+  validateBatch,
+  validateClaim,
+  type OhipBatchInput,
+  type OhipClaimInput,
+  type OhipServiceItem,
+} from './ohip.js';
 
-let stripeInstance: Stripe | null = null;
+/**
+ * The wire for OHIP claims. Everything here runs inside withActor so the
+ * row-level policies stay underneath the registry checks, and the file never
+ * contains a claim the actor could not read.
+ *
+ * Generating a file is not submitting it. MC EDT has no API this deployment
+ * can call; the clinician downloads the file, uploads it through GO Secure,
+ * and attests that upload on the batch — the same two-step honesty as the
+ * EMR handoff ledger.
+ */
 
-function stripe(): Stripe | null {
-  if (!config.STRIPE_SECRET_KEY) return null;
-  stripeInstance ??= new Stripe(config.STRIPE_SECRET_KEY);
-  return stripeInstance;
+interface ClaimRow {
+  id: string;
+  health_number: string;
+  version_code: string;
+  patient_dob: string;
+  payment_program: 'HCP' | 'RMB';
+  payee: 'P' | 'S';
+  referring_provider_number: string;
+  facility_number: string;
+  admission_date: string | null;
+  service_location: string;
+  items: OhipServiceItem[];
+  status: string;
 }
 
-function monthlyPriceId(): string | undefined {
-  return config.STRIPE_PRO_MONTHLY_PRICE_ID || config.STRIPE_PRO_PRICE_ID;
-}
-
-function yearlyPriceId(): string | undefined {
-  return config.STRIPE_PRO_YEARLY_PRICE_ID;
-}
-
-export function stripeCheckoutConfigured(): boolean {
-  return checkoutIsConfigured(
-    config.STRIPE_SECRET_KEY,
-    config.STRIPE_WEBHOOK_SECRET,
-    monthlyPriceId(),
-    yearlyPriceId(),
-  );
-}
-
-export function planKeyForPrice(priceId: string | null | undefined) {
-  const mapped = planKeyForStripePrice(priceId, monthlyPriceId(), yearlyPriceId());
-  if (!mapped) throw new Error('Stripe price is not a configured GPTDoc plan');
-  return mapped;
-}
-
-function timestamp(value: number | null | undefined): Date | null {
-  return value ? new Date(value * 1000) : null;
-}
-
-function isMissingStripeResource(error: unknown): boolean {
-  return typeof error === 'object'
-    && error !== null
-    && 'code' in error
-    && error.code === 'resource_missing';
-}
-
-async function syncSubscription(subscription: Stripe.Subscription): Promise<void> {
-  const item = subscription.items.data[0];
-  const priceId = item?.price.id ?? null;
-  const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id;
-  let userId = subscription.metadata.gptdoc_user_id;
-  if (!userId) {
-    const existing = await adminPool.query<{ user_id: string }>(
-      `SELECT user_id FROM public.gptdoc_subscriptions
-        WHERE stripe_customer_id = $1 OR stripe_subscription_id = $2 LIMIT 1`,
-      [customerId, subscription.id],
-    );
-    userId = existing.rows[0]?.user_id;
-  }
-  if (!userId) throw new Error('Stripe subscription is not linked to a GPTDoc account');
-
-  await adminPool.query(
-    `INSERT INTO public.gptdoc_subscriptions (
-       user_id, plan_key, stripe_customer_id, stripe_subscription_id,
-       stripe_price_id, status, current_period_start, current_period_end,
-       cancel_at_period_end, canceled_at, updated_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
-     ON CONFLICT (user_id) DO UPDATE SET
-       plan_key = EXCLUDED.plan_key, stripe_customer_id = EXCLUDED.stripe_customer_id,
-       stripe_subscription_id = EXCLUDED.stripe_subscription_id, stripe_price_id = EXCLUDED.stripe_price_id,
-       status = EXCLUDED.status, current_period_start = EXCLUDED.current_period_start,
-       current_period_end = EXCLUDED.current_period_end, cancel_at_period_end = EXCLUDED.cancel_at_period_end,
-       canceled_at = EXCLUDED.canceled_at, updated_at = now()`,
-    [userId, planKeyForPrice(priceId), customerId, subscription.id, priceId, subscription.status,
-      timestamp(item?.current_period_start), timestamp(item?.current_period_end),
-      subscription.cancel_at_period_end, timestamp(subscription.canceled_at)],
-  );
-}
-
-async function processStripeEvent(event: Stripe.Event): Promise<void> {
-  switch (event.type) {
-    case 'checkout.session.completed': {
-      const session = event.data.object;
-      if (session.mode !== 'subscription' || !session.subscription) return;
-      const client = stripe();
-      if (!client) throw new Error('Stripe is not configured');
-      const id = typeof session.subscription === 'string' ? session.subscription : session.subscription.id;
-      await syncSubscription(await client.subscriptions.retrieve(id));
-      const userId = session.metadata?.gptdoc_user_id
-        || (typeof session.client_reference_id === 'string' ? session.client_reference_id : undefined);
-      if (userId) {
-        // Credentials are collected at signup; notify admins once payment is active.
-        await notifyAdminsOfVerificationSubmission(userId).catch(() => undefined);
-      }
-      return;
-    }
-    case 'customer.subscription.created':
-    case 'customer.subscription.updated':
-    case 'customer.subscription.deleted':
-      await syncSubscription(event.data.object);
-      return;
-    case 'invoice.payment_failed': {
-      const invoice = event.data.object;
-      const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
-      if (customerId) {
-        await adminPool.query(
-          `UPDATE public.gptdoc_subscriptions SET status = 'past_due', updated_at = now()
-            WHERE stripe_customer_id = $1`, [customerId],
-        );
-      }
-      return;
-    }
-    default:
-      return;
-  }
-}
-
-/** Register before express.json(); Stripe signatures require the original bytes. */
-export function billingWebhookRoutes(app: Express): void {
-  app.post('/billing/webhook', express.raw({ type: 'application/json', limit: '1mb' }), async (req: Request, res: Response) => {
-    const client = stripe();
-    if (!client || !config.STRIPE_WEBHOOK_SECRET) {
-      res.status(503).json({ error: 'Billing webhook is not configured' });
-      return;
-    }
-    const signature = req.headers['stripe-signature'];
-    if (typeof signature !== 'string' || !Buffer.isBuffer(req.body)) {
-      res.status(400).json({ error: 'Invalid Stripe webhook request' });
-      return;
-    }
-    let event: Stripe.Event;
-    try {
-      event = client.webhooks.constructEvent(req.body, signature, config.STRIPE_WEBHOOK_SECRET);
-    } catch {
-      res.status(400).json({ error: 'Invalid Stripe webhook signature' });
-      return;
-    }
-
-    const claimed = await adminPool.query<{ event_id: string }>(
-      `INSERT INTO public.stripe_webhook_events (event_id, event_type, status)
-       VALUES ($1, $2, 'processing')
-       ON CONFLICT (event_id) DO UPDATE SET status = 'processing', last_error = NULL
-         WHERE public.stripe_webhook_events.status = 'failed'
-       RETURNING event_id`, [event.id, event.type],
-    );
-    if (!claimed.rows[0]) {
-      res.json({ received: true, duplicate: true });
-      return;
-    }
-    try {
-      await processStripeEvent(event);
-      await adminPool.query(
-        `UPDATE public.stripe_webhook_events SET status = 'processed', processed_at = now(), last_error = NULL
-          WHERE event_id = $1`, [event.id],
-      );
-      res.json({ received: true });
-    } catch (error) {
-      req.log.error({ err: error, stripeEventId: event.id, stripeEventType: event.type }, 'Stripe webhook processing failed');
-      await adminPool.query(
-        `UPDATE public.stripe_webhook_events SET status = 'failed', last_error = 'Processing failed'
-          WHERE event_id = $1`, [event.id],
-      );
-      res.status(500).json({ error: 'Stripe webhook processing failed' });
-    }
-  });
+function toClaimInput(row: ClaimRow): OhipClaimInput {
+  return {
+    healthNumber: row.health_number,
+    versionCode: row.version_code,
+    patientDob: row.patient_dob,
+    paymentProgram: row.payment_program,
+    payee: row.payee,
+    referringProviderNumber: row.referring_provider_number || undefined,
+    facilityNumber: row.facility_number || undefined,
+    admissionDate: row.admission_date,
+    serviceLocation: row.service_location || undefined,
+    items: Array.isArray(row.items) ? row.items : [],
+  };
 }
 
 export function billingRoutes(app: Express): void {
-  const router = Router();
-  router.use(authenticate);
-
-  router.get('/status', async (req, res) => {
-    const [plansResult, subscriptionResult, usageResult] = await Promise.all([
-      adminPool.query(
-        `SELECT key, name, amount_cents, currency, billing_interval,
-                monthly_note_limit, monthly_audio_minutes, features
-           FROM public.gptdoc_plans WHERE is_active = true
-          ORDER BY amount_cents, billing_interval NULLS FIRST`,
-      ),
-      adminPool.query(
-        `SELECT plan_key, status, current_period_start, current_period_end,
-                cancel_at_period_end, stripe_customer_id, stripe_subscription_id
-           FROM public.gptdoc_subscriptions WHERE user_id = $1`, [req.actor.userId],
-      ),
-      adminPool.query<{ notes_used: number; audio_seconds_used: number }>(
-        `SELECT
-           COALESCE(sum(units) FILTER (WHERE usage_type='ai_note'),0)::int AS notes_used,
-           COALESCE(sum(units) FILTER (WHERE usage_type='transcription_second'),0)::int AS audio_seconds_used
-         FROM public.gptdoc_usage_events
-        WHERE user_id=$1 AND status='consumed'
-          AND created_at >= date_trunc('month',now())`,
-        [req.actor.userId],
-      ),
-    ]);
-    const subscriptionRow = subscriptionResult.rows[0];
-    const subscription = subscriptionRow ? {
-      plan_key: subscriptionRow.plan_key,
-      status: subscriptionRow.status,
-      current_period_start: subscriptionRow.current_period_start,
-      current_period_end: subscriptionRow.current_period_end,
-      cancel_at_period_end: subscriptionRow.cancel_at_period_end,
-      stripe_customer_id: subscriptionRow.stripe_customer_id,
-    } : {
-      plan_key: null, status: 'inactive', current_period_start: null,
-      current_period_end: null, cancel_at_period_end: false, stripe_customer_id: null,
-    };
-    res.json({
-      plans: plansResult.rows.map((plan) => ({
-        key: plan.key, name: plan.name, amount: plan.amount_cents / 100,
-        currency: String(plan.currency).toUpperCase(), interval: plan.billing_interval,
-        monthlyNoteLimit: plan.monthly_note_limit, monthlyAudioMinutes: plan.monthly_audio_minutes,
-        features: plan.features,
-      })),
-      subscription,
-      usage: {
-        notesUsed: usageResult.rows[0]?.notes_used ?? 0,
-        audioSecondsUsed: usageResult.rows[0]?.audio_seconds_used ?? 0,
-      },
-      checkoutAvailable: stripeCheckoutConfigured(),
-      portalAvailable: Boolean(
-        stripe()
-        && subscriptionRow?.stripe_customer_id
-        && subscriptionRow?.stripe_subscription_id
-        && isManageableSubscriptionStatus(subscriptionRow?.status),
-      ),
-    });
+  // Pre-flight a claim the screen is editing. Validation only — nothing is
+  // written, so a draft can be checked as it is typed.
+  app.post('/billing/ohip/validate', authenticate, (req, res) => {
+    const body = (req.body ?? {}) as { claim?: OhipClaimInput };
+    if (!body.claim || typeof body.claim !== 'object') {
+      return void res.status(400).json({ error: 'claim is required' });
+    }
+    res.json({ issues: validateClaim(body.claim) });
   });
 
-  router.post('/checkout', limiter(10, 60_000), async (req, res) => {
-    const client = stripe();
-    const plan = typeof req.body?.plan === 'string' ? req.body.plan : 'pro_monthly';
-    const priceId = plan === 'pro_yearly' ? yearlyPriceId() : monthlyPriceId();
-    if (!client || !priceId || !stripeCheckoutConfigured()) {
-      res.status(503).json({ error: 'Subscription checkout is not configured yet' });
-      return;
-    }
-    if (plan !== 'pro_monthly' && plan !== 'pro_yearly') {
-      res.status(400).json({ error: 'Choose the monthly or annual GPTDoc plan' });
-      return;
-    }
-    const existing = await adminPool.query<{ stripe_customer_id: string | null; stripe_subscription_id: string | null; status: string }>(
-      `SELECT stripe_customer_id, stripe_subscription_id, status
-         FROM public.gptdoc_subscriptions WHERE user_id = $1`, [req.actor.userId],
-    );
-    const current = existing.rows[0];
-    let customerId = current?.stripe_customer_id ?? null;
-    if (customerId) {
-      try {
-        const customer = await client.customers.retrieve(customerId);
-        if (customer.deleted) customerId = null;
-      } catch (error) {
-        if (!isMissingStripeResource(error)) throw error;
-        // This commonly happens when a test-mode customer ID remains after a
-        // deployment switches to live Stripe keys. The live account is the
-        // authority: discard the stale linkage and create a live customer.
-        customerId = null;
-        req.log.warn({ userId: req.actor.userId }, 'Replacing stale Stripe customer linkage');
+  // Build the MC EDT file for a set of ready claims and open a batch ledger
+  // row. The claims move ready → batched atomically with the ledger insert.
+  app.post('/billing/ohip/batch', authenticate, async (req, res, next) => {
+    try {
+      const body = (req.body ?? {}) as {
+        claimIds?: string[];
+        provider?: Omit<OhipBatchInput, 'batchDate' | 'batchSequence'>;
+      };
+      const claimIds = Array.isArray(body.claimIds) ? body.claimIds : [];
+      if (claimIds.length === 0) {
+        return void res.status(400).json({ error: 'claimIds is required' });
       }
+      if (claimIds.length > 500) {
+        // The ministry caps batches; long before that, a 500-claim solo batch
+        // is a symptom of something wrong, not a workload.
+        return void res.status(400).json({ error: 'Too many claims for one batch (max 500)' });
+      }
+      const provider = body.provider;
+      if (!provider) {
+        return void res.status(400).json({ error: 'provider is required' });
+      }
+
+      // Provider fields are checked up front with a placeholder date; the real
+      // batch date is the DATABASE's, read inside the transaction, so the file
+      // header, the filename and the ledger row can never disagree across a
+      // timezone boundary the way Node-local and Postgres CURRENT_DATE can.
+      const providerIssues = validateBatch({ ...provider, batchDate: '20000101', batchSequence: 1 });
+      if (providerIssues.length) {
+        return void res.status(400).json({ error: providerIssues.join('; ') });
+      }
+
+      const result = await withActor(req.actor, async (tx) => {
+        // One batch generation at a time per physician. Two overlapping calls
+        // otherwise both read the same claims as ready and both file them —
+        // a double bill — and both allocate the same batch sequence. The lock
+        // is transaction-scoped and physician-scoped, so a busy multi-user
+        // deployment serializes only within one clinician's own billing.
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1 || ':ohip-batch'))`, [
+          req.actor.userId,
+        ]);
+
+        const { rows } = await tx.query<ClaimRow>(
+          `SELECT id, health_number, version_code, patient_dob::text AS patient_dob,
+                  payment_program, payee, referring_provider_number, facility_number,
+                  admission_date::text AS admission_date, service_location, items, status
+             FROM public.ohip_claims
+            WHERE id = ANY($1) AND physician_id = $2
+            ORDER BY created_at
+              FOR UPDATE`,
+          [claimIds, req.actor.userId],
+        );
+        if (rows.length !== claimIds.length) {
+          return { status: 400 as const, error: 'One or more claims were not found' };
+        }
+        const notReady = rows.filter((r) => r.status !== 'ready');
+        if (notReady.length) {
+          return {
+            status: 400 as const,
+            error: `Only ready claims can be batched; ${notReady.length} are not`,
+          };
+        }
+
+        const inputs = rows.map(toClaimInput);
+        const claimIssues = inputs.flatMap((claim, i) =>
+          validateClaim(claim).map((issue) => `Claim ${i + 1}: ${issue}`),
+        );
+        if (claimIssues.length) {
+          return { status: 400 as const, error: claimIssues.join('; ') };
+        }
+
+        // Date and sequence from the same clock in the same statement.
+        const { rows: seqRows } = await tx.query<{ next: number; batch_date: string }>(
+          `SELECT COALESCE(MAX(batch_sequence), 0) + 1 AS next,
+                  to_char(CURRENT_DATE, 'YYYYMMDD') AS batch_date
+             FROM public.ohip_claim_batches
+            WHERE physician_id = $1 AND batch_date = CURRENT_DATE`,
+          [req.actor.userId],
+        );
+        const batchSequence = Number(seqRows[0]?.next ?? 1);
+        const batchDate = seqRows[0]!.batch_date;
+        const batch: OhipBatchInput = { ...provider, batchDate, batchSequence };
+
+        const content = buildBatchFile(batch, inputs);
+        const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
+        const fileName = batchFileName(batch);
+
+        const { rows: batchRows } = await tx.query<{ id: string }>(
+          `INSERT INTO public.ohip_claim_batches
+             (physician_id, batch_date, batch_sequence, group_number, provider_number,
+              specialty_code, moh_office_code, file_name, file_sha256, claim_count,
+              total_fee_cents)
+           VALUES ($1, CURRENT_DATE, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           RETURNING id`,
+          [
+            req.actor.userId,
+            batchSequence,
+            batch.groupNumber,
+            batch.providerNumber,
+            batch.specialtyCode,
+            batch.mohOfficeCode,
+            fileName,
+            sha256,
+            rows.length,
+            totalFeeCents(inputs),
+          ],
+        );
+        const batchId = batchRows[0]!.id;
+
+        // status = 'ready' repeated here even though every row was just read
+        // as ready under FOR UPDATE: if this ever moves fewer rows than the
+        // file names, the whole transaction — ledger row included — aborts
+        // rather than leave a file on record that disagrees with the claims.
+        const { rowCount } = await tx.query(
+          `UPDATE public.ohip_claims
+              SET status = 'batched', batch_id = $1
+            WHERE id = ANY($2) AND physician_id = $3 AND status = 'ready'`,
+          [batchId, claimIds, req.actor.userId],
+        );
+        if (rowCount !== claimIds.length) {
+          throw new Error(
+            `ohip batch ${batchId}: expected to move ${claimIds.length} claims, moved ${rowCount ?? 0}`,
+          );
+        }
+
+        return {
+          status: 200 as const,
+          payload: {
+            batchId,
+            fileName,
+            fileSha256: sha256,
+            content,
+            claimCount: rows.length,
+            totalFeeCents: totalFeeCents(inputs),
+          },
+        };
+      });
+
+      if (result.status !== 200) {
+        return void res.status(result.status).json({ error: result.error });
+      }
+      res.json(result.payload);
+    } catch (err) {
+      next(err);
     }
-    if (customerId && current?.stripe_subscription_id && isManageableSubscriptionStatus(current.status)) {
-      res.status(409).json({ error: 'Manage your existing plan through Billing settings' });
-      return;
-    }
-    if (!customerId) {
-      const customer = await client.customers.create({ email: req.actor.email, metadata: { gptdoc_user_id: req.actor.userId } });
-      customerId = customer.id;
-      await adminPool.query(
-        `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status, stripe_customer_id)
-         VALUES ($1, $2, 'incomplete', $3)
-         ON CONFLICT (user_id) DO UPDATE SET
-           plan_key = EXCLUDED.plan_key,
-           status = 'incomplete',
-           stripe_customer_id = EXCLUDED.stripe_customer_id,
-           stripe_subscription_id = NULL,
-           stripe_price_id = NULL,
-           current_period_start = NULL,
-           current_period_end = NULL,
-           cancel_at_period_end = false,
-           canceled_at = NULL,
-           updated_at = now()`,
-        [req.actor.userId, plan, customerId],
-      );
-    } else {
-      await adminPool.query(
-        `UPDATE public.gptdoc_subscriptions
-            SET plan_key = $2, status = 'incomplete', stripe_subscription_id = NULL,
-                stripe_price_id = NULL, current_period_start = NULL,
-                current_period_end = NULL, cancel_at_period_end = false,
-                canceled_at = NULL, updated_at = now()
-          WHERE user_id = $1`,
-        [req.actor.userId, plan],
-      );
-    }
-    const checkout = await client.checkout.sessions.create({
-      mode: 'subscription', customer: customerId, client_reference_id: req.actor.userId,
-      line_items: [{ price: priceId, quantity: 1 }], allow_promotion_codes: true,
-      success_url: `${config.APP_URL}/app?view=subscription&billing=success`,
-      cancel_url: `${config.APP_URL}/app?view=subscription&billing=cancelled`,
-      metadata: { gptdoc_user_id: req.actor.userId, gptdoc_plan: plan },
-      subscription_data: { metadata: { gptdoc_user_id: req.actor.userId, gptdoc_plan: plan } },
-    });
-    if (!checkout.url) {
-      res.status(502).json({ error: 'Stripe did not return a Checkout URL' });
-      return;
-    }
-    res.json({ url: checkout.url });
   });
 
-  router.post('/portal', limiter(10, 60_000), async (req, res) => {
-    const client = stripe();
-    if (!client) {
-      res.status(503).json({ error: 'Billing management is not configured yet' });
-      return;
+  // The clinician's attestation that the file was uploaded through GO Secure.
+  app.post('/billing/ohip/batch/:id/submitted', authenticate, async (req, res, next) => {
+    try {
+      const batchId = req.params.id;
+      const done = await withActor(req.actor, async (tx) => {
+        const { rowCount } = await tx.query(
+          `UPDATE public.ohip_claim_batches
+              SET status = 'submitted', submitted_at = now()
+            WHERE id = $1 AND physician_id = $2 AND status = 'generated'`,
+          [batchId, req.actor.userId],
+        );
+        if (!rowCount) return false;
+        await tx.query(
+          `UPDATE public.ohip_claims
+              SET status = 'submitted'
+            WHERE batch_id = $1 AND physician_id = $2 AND status = 'batched'`,
+          [batchId, req.actor.userId],
+        );
+        return true;
+      });
+      if (!done) {
+        return void res
+          .status(404)
+          .json({ error: 'Batch not found, not yours, or already submitted' });
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
     }
-    const result = await adminPool.query<{ stripe_customer_id: string | null }>(
-      `SELECT stripe_customer_id FROM public.gptdoc_subscriptions WHERE user_id = $1`, [req.actor.userId],
-    );
-    const customerId = result.rows[0]?.stripe_customer_id;
-    if (!customerId) {
-      res.status(409).json({ error: 'No paid billing account exists yet' });
-      return;
-    }
-    const portal = await client.billingPortal.sessions.create({ customer: customerId, return_url: `${config.APP_URL}/app?view=subscription` });
-    res.json({ url: portal.url });
   });
-  app.use('/billing', router);
 }

@@ -37,8 +37,9 @@ clinic signs, which is why it is the first question rather than a footnote.
 
 Established by querying the applied schema, not from documentation.
 
-- **55 tables** carry a `patient_id` or `patient_name` column, across
-  **84 columns**.
+- **90 tables** carry a `patient_id` or `patient_name` column, across
+  **120 columns** (re-counted on the migrated schema, 2026-10-14; it was 55
+  and 84 when this draft was written).
 - The `patients` table itself holds: name, date of birth, gender, address,
   phone, email, emergency contact name and phone, language preference,
   preferred contact method, allergies, current medications, medical history,
@@ -51,6 +52,24 @@ Established by querying the applied schema, not from documentation.
 - **Encounter transcripts**: `patient_notes.transcript` and
   `transcript_turns`, retained deliberately so a drafted note can be checked
   against what was said.
+
+- **Patient-authored intake**: pre-visit questionnaire answers, and
+  corrections to them, submitted through the portal in the patient's own
+  words and chosen language (`visit_intakes`, `visit_intake_amendments`).
+- **Letters, forms and extracted text**: referral and work/school letters
+  with their drafts (`chart_letters`, `chart_letter_drafts`), PDF form
+  templates, answers and drafts (`clinic_pdf_*`), and text read from uploaded
+  documents by local OCR and reviewed by the clinician
+  (`document_text_reviews`).
+- **Shared within a practice**: a task hand-off's title and instructions
+  written for a colleague (`task_handoffs`), away dates and the named backup
+  (`clinic_work_coverage`), and blank forms published to the practice
+  (`clinic_pdf_publications`). Colleagues see these, never the chart.
+  Membership in a practice is granted by an operator, not from inside the app
+  (migration `0047`), so nobody can be made a colleague without consent.
+- **Clinician working material**: scribe workspaces and dictation
+  supplements, pre-visit briefs, results follow-up, medication-comparison
+  reviews, and speaker-labelled transcript indexes.
 
 Encounter audio and transcripts deserve separate treatment in the finished PIA.
 A recording of a consultation is a richer disclosure than a note about it — it
@@ -135,7 +154,7 @@ the DPA or the Canadian-resident inference option — those remain procurement.
 | Control | State |
 |---|---|
 | Row-level security | Enforced in the database. The API connects as a non-BYPASSRLS role when `ENFORCE_DATABASE_RLS=true`, so policies apply to application queries. Cross-clinician isolation is covered by end-to-end tests. |
-| Authentication | Password plus optional TOTP two-factor. Rate limits on login, with a per-address failure ceiling. |
+| Authentication | Password plus optional TOTP two-factor. Rate limits on login, with a per-address failure ceiling. A TOTP code is accepted once (RFC 6238 section 5.2: the last accepted time step is stored per account, so a code seen within its ~90-second window cannot be replayed). The two-factor columns of `profiles` can be changed only by the two-factor routes; a signed-in caller writing them directly through the data API is refused by a row-level guard (migration 0031). Authenticator secrets are 160 bits (32 base32 characters) and are encrypted at rest. |
 | Audit | Database triggers record create/update/delete on PHI tables regardless of how the write arrived. Views, exports and disclosures are recorded from the application, since PostgreSQL cannot trigger on `SELECT`. |
 | Audit integrity | Hash-chained (`server/src/authz/audit-chain.test.ts`). |
 | Object storage | Pre-signed URLs only; objects are never proxied through the server. Keys are prefixed with the owning physician's id and refused otherwise. |
@@ -161,6 +180,21 @@ Two residual states, both deliberate and both visible in the settings screen:
   indefinite choice, and resolving that ambiguity in the delete direction is
   not acceptable for clinical audio. A deployment with pre-migration accounts
   should have those clinicians confirm their setting once.
+
+### Deletion on account closure
+
+`server/src/account/delete.ts` lists every table an account deletion empties,
+and `delete-coverage.test.ts` fails when a table with a physician's rows is in
+neither that list nor the retained list, so the question cannot go unasked for
+a new table. Removed: the charts and everything filed in them, including
+letters, referrals, pre-visit briefs, tasks and hand-offs, intake reports,
+forms, documents and recordings, and the clinician's uploaded files. Kept on
+purpose: the audit log, sign-in records, and the append-only AI-consent and
+chart-merge history, none of which holds chart content. Not removed
+automatically, and said so in the deletion dialog and the privacy policy:
+records from tools the pilot does not ship (billing claims and remittances,
+care plans, flowsheets, medication reconciliations, risk scores, recall lists,
+AI request logs). Deciding each of those is a one-line change per table.
 
 **NEEDS INPUT:** confirmation that 30 days suits the practice's own retention
 policy, and retention schedules for the record generally — PHIPA expectations

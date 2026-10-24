@@ -1,11 +1,11 @@
 import { Router, type Express } from 'express';
-import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
+import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 
 /**
  * A narrow, allowlisted RPC surface.
  *
- * The client has always exposed `platform.rpc(name, args)` — it POSTs to
+ * The client has always exposed `supabase.rpc(name, args)` — it POSTs to
  * `/rpc/<name>` — and the server had no such route, so every call would have
  * 404'd. Nothing called it, which is the only reason that went unnoticed.
  *
@@ -43,11 +43,16 @@ interface RpcSpec {
 }
 
 /**
- * Exported so scripts/check-queries.ts can hold the frontend's `platform.rpc()`
+ * Exported so scripts/check-queries.ts can hold the frontend's `supabase.rpc()`
  * call sites to this list — a call to a function absent from it is a 404, and
  * that should be a build failure rather than a runtime one.
  */
 export const FUNCTIONS: Record<string, RpcSpec> = {
+  complete_scribe_setup: {
+    params: ['p_skip', 'p_full_name', 'p_specialty', 'p_license', 'p_country',
+      'p_practice_name', 'p_npi', 'p_note_length', 'p_note_format',
+      'p_note_organization', 'p_clinic_time_zone'],
+  },
   create_practice: {
     params: ['p_name', 'p_country', 'p_subdivision', 'p_address', 'p_phone', 'p_email', 'p_npi'],
     required: ['p_name'],
@@ -100,14 +105,84 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_note_id', 'p_destination', 'p_method', 'p_document_hash'],
     required: ['p_note_id'],
   },
+  // The reviewed selection, created in one transaction. p_note_version is the
+  // staleness gate rather than an optional extra: without it a selection
+  // reviewed against text that has since been rewritten still applies.
+  create_note_follow_up_tasks: {
+    params: ['p_note_id', 'p_note_version', 'p_tasks', 'p_idempotency_key'],
+    required: ['p_note_id', 'p_tasks'],
+  },
+  note_follow_up_tasks: {
+    params: ['p_note_id'],
+    required: ['p_note_id'],
+  },
+  reconcile_task_source: {
+    params: ['p_task_id'],
+    required: ['p_task_id'],
+  },
+  // Completing, reopening, rescheduling or withdrawing a follow-up commitment.
+  // p_expected_updated_at is required for the same reason p_note_version is on
+  // creation: it is the state the clinician was looking at, and a task that
+  // moved in another tab since then must be refused rather than overwritten.
+  act_on_follow_up_task: {
+    params: [
+      'p_task_id',
+      'p_action',
+      'p_expected_updated_at',
+      'p_outcome',
+      'p_due_date',
+      'p_note',
+      'p_idempotency_key',
+    ],
+    required: ['p_task_id', 'p_action', 'p_expected_updated_at'],
+  },
+  follow_up_task_history: {
+    params: ['p_task_id'],
+    required: ['p_task_id'],
+  },
+  set_task_reminder: {
+    params: ['p_task_id', 'p_expected_updated_at', 'p_action', 'p_until', 'p_idempotency_key'],
+    required: ['p_task_id', 'p_expected_updated_at', 'p_action'],
+  },
+  clinic_today: { params: [] },
+  due_task_reminders: { params: ['p_limit'] },
+  // Closes this physician's own review sessions abandoned without a clean
+  // pagehide (crash, killed process, OS sleep). Called opportunistically by
+  // the client on every note visit; no required params, the SQL default
+  // (300s) applies when omitted.
+  close_stale_review_sessions: {
+    params: ['p_timeout_seconds'],
+  },
+  // The one SECURITY DEFINER function on this list, on purpose: the portal
+  // booking screen has to know which slots its physician already has taken,
+  // and the portal row policy — correctly — shows a patient only their own
+  // appointments, so reading the table made every slot look free. The
+  // function returns times and durations only, for the caller's own physician
+  // (private.current_portal_physician_id(), keyed on auth.uid()), over at most
+  // two days. A non-portal caller gets no rows.
+  portal_booked_slots: {
+    params: ['p_from', 'p_to'],
+    required: ['p_from', 'p_to'],
+  },
 };
 
 export function rpcRoutes(app: Express): void {
   const router = Router();
 
-  router.post('/rpc/:function', authenticate, requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
+  // Per clinician, and sized for one: this route carries every function above,
+  // and the note screen alone calls several of them per visit (its follow-up
+  // list, review sessions, each action on a commitment). At 60 the follow-up
+  // end-to-end spec, one clinician on its own, came within five of the limit,
+  // and the full suite crossed it. Still well under the global per-clinician
+  // limit in app.ts.
+  router.post('/rpc/:function', authenticate, limiter(120, 60_000), async (request, response) => {
     const { function: name } = request.params as { function: string };
-    const spec = FUNCTIONS[name];
+    // Object.hasOwn, not a plain index — `FUNCTIONS['constructor']` or
+    // `FUNCTIONS['toString']` resolves through the prototype chain to a real
+    // function object, which passes a bare `!spec` check and then throws
+    // trying to read `.params` off it. Not an injection (the query never
+    // runs), but an unhandled exception where a clean 404 belongs.
+    const spec = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined;
     if (!spec) {
       // Same answer whether the function is unknown or merely not exposed, so
       // the API does not confirm what exists in the schema.

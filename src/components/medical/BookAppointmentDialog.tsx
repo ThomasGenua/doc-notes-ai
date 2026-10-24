@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from "react";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -8,16 +9,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { format, setHours, setMinutes } from "date-fns";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
+import { Patient } from "@/types/medical";
 import { toast } from "sonner";
 import {
   browserTimeZone,
@@ -26,70 +27,63 @@ import {
   formatClinicTime,
 } from "@/lib/clinicTime";
 import type { Appointment } from "@/types/medical";
+import {
+  canCancelVisit,
+  canMarkNoShow,
+  classifyScheduleRefusal,
+  patientChangeLocked,
+  refusalNeedsRefresh,
+  scheduleRefusalMessage,
+  type ScheduleWriteFailure,
+} from "@/lib/scheduleDay";
 
 interface BookAppointmentDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Kept for call-site compatibility; GPTDoc appointments no longer select patients. */
-  patients?: unknown[];
+  patients: Patient[];
   selectedDate: Date;
   appointment?: Appointment | null;
-  defaultType?: Appointment["appointmentType"];
-  defaultColor?: string;
   onBooked: () => void;
-  onStartConsultation?: (appointment: Appointment) => void;
 }
 
-const APPOINTMENT_COLORS = [
-  { value: "#0f9f95", label: "Teal" },
-  { value: "#2563eb", label: "Blue" },
-  { value: "#7c3aed", label: "Purple" },
-  { value: "#d97706", label: "Amber" },
-  { value: "#dc2626", label: "Red" },
-  { value: "#475569", label: "Slate" },
-] as const;
-
-const VISIT_TYPE_LABELS: Record<Appointment["appointmentType"], string> = {
-  "new-patient": "New patient",
-  "follow-up": "Follow-up",
-  urgent: "Urgent",
-  telehealth: "Telehealth",
-  "annual-physical": "Annual physical",
-};
-
-const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
+const TIME_SLOTS = Array.from({ length: 24 }, (_, i) => {
   const hour = Math.floor(i / 2) + 7;
   const minutes = (i % 2) * 30;
-  if (hour > 20) return null;
+  if (hour >= 19) return null;
   const value = `${String(hour).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
   const label = format(setMinutes(setHours(new Date(), hour), minutes), "h:mm a");
   return { value, label };
 }).filter((slot): slot is { value: string; label: string } => slot !== null);
 
 /**
- * Schedule booking dialog. Appointments are time blocks — GPTDoc does not
- * collect patient names here. An optional label can help identify the slot.
+ * The booking path the daily schedule actually uses.
+ *
+ * The full appointment form is still unreviewed and is not in the pilot.
+ * Sending "New Appointment" there from the schedule would be a dead end
+ * behind the view gate. This dialog writes the same appointments row the
+ * form would, checks the error, and stays on the day it booked.
  */
 export function BookAppointmentDialog({
   open,
   onOpenChange,
+  patients,
   selectedDate,
   appointment,
-  defaultType,
-  defaultColor,
   onBooked,
-  onStartConsultation,
 }: BookAppointmentDialogProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { logAction } = useAuditLog();
-  const [visitLabel, setVisitLabel] = useState("");
+  const [patientId, setPatientId] = useState("");
   const [time, setTime] = useState("10:00");
   const [appointmentType, setAppointmentType] = useState<Appointment["appointmentType"]>("follow-up");
   const [durationMinutes, setDurationMinutes] = useState("30");
-  const [calendarColor, setCalendarColor] = useState("#0f9f95");
   const [overlapAcknowledged, setOverlapAcknowledged] = useState(false);
   const [hasConflict, setHasConflict] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState<"cancel" | "no-show" | null>(null);
+  // Whether a note or recording is filed against the visit; null until read.
+  const [filedAgainst, setFiledAgainst] = useState<boolean | null>(null);
   const [events, setEvents] = useState<Array<{
     id: string;
     event_type: string;
@@ -97,71 +91,114 @@ export function BookAppointmentDialog({
     created_at: string;
   }>>([]);
 
+  const patient = patients.find((p) => p.id === patientId);
+  const patientName = patient
+    ? `${patient.firstName} ${patient.lastName}`
+    : appointment?.patientName ?? "";
+  // The database refuses a change of patient once the visit has started or
+  // something is filed against it; the picker says so up front.
+  const patientLocked = appointment ? patientChangeLocked(appointment, filedAgainst) : false;
+
   useEffect(() => {
     if (!open) return;
-    setVisitLabel(appointment?.patientName ?? "");
-    setTime(appointment ? formatClinicTime(appointment.scheduledAt, "HH:mm") : format(selectedDate, "HH:mm"));
-    setAppointmentType(appointment?.appointmentType ?? defaultType ?? "follow-up");
+    setPatientId(appointment?.patientId ?? "");
+    setTime(appointment ? formatClinicTime(appointment.scheduledAt, "HH:mm") : "10:00");
+    setAppointmentType(appointment?.appointmentType ?? "follow-up");
     setDurationMinutes(String(appointment?.durationMinutes ?? 30));
-    setCalendarColor(appointment?.calendarColor ?? defaultColor ?? "#0f9f95");
     setOverlapAcknowledged(Boolean((appointment as Appointment & { overlapOverride?: boolean } | null)?.overlapOverride));
     setHasConflict(false);
+    setConfirming(null);
     setEvents([]);
+    setFiledAgainst(null);
     if (!appointment) return;
-    void api
+    let current = true;
+    void supabase
       .from("appointment_events")
       .select("id, event_type, reason, created_at")
       .eq("appointment_id", appointment.id)
       .order("created_at", { ascending: true })
       .then(({ data }) => {
-        if (data) setEvents(data);
+        if (current && data) setEvents(data as { id: string; event_type: string; reason: string; created_at: string }[]);
       });
-  }, [open, appointment, defaultType, defaultColor, selectedDate]);
+    // A note or recording of any status counts, as it does for the database.
+    void Promise.all([
+      supabase.from("patient_notes").select("id").eq("appointment_id", appointment.id).limit(1),
+      supabase.from("encounter_recordings").select("id").eq("appointment_id", appointment.id).limit(1),
+    ]).then(([notes, recordings]) => {
+      if (!current) return;
+      // An unreadable answer leaves the picker locked rather than guessing.
+      if (notes.error || recordings.error) return;
+      setFiledAgainst((notes.data ?? []).length > 0 || (recordings.data ?? []).length > 0);
+    });
+    return () => {
+      current = false;
+    };
+  }, [open, appointment]);
 
   const reset = () => {
-    setVisitLabel("");
+    setPatientId("");
     setTime("10:00");
     setAppointmentType("follow-up");
     setDurationMinutes("30");
-    setCalendarColor("#0f9f95");
     setOverlapAcknowledged(false);
     setHasConflict(false);
+    setConfirming(null);
+    setFiledAgainst(null);
     setEvents([]);
   };
 
   const handleBook = async () => {
     if (!user) return;
-    const displayLabel = visitLabel.trim() || VISIT_TYPE_LABELS[appointmentType] || "Appointment";
+    if (!patientName || (!appointment && !patient)) {
+      toast.error(ui("Select a patient"));
+      return;
+    }
+    const effectivePatientId = patientLocked ? appointment?.patientId : patient?.id ?? appointment?.patientId;
+
     const scheduledAt = clinicDateTime(selectedDate, time);
 
     setSaving(true);
-    const appointmentData = {
-      physician_id: user.id,
-      patient_id: appointment?.patientId ?? null,
-      patient_name: displayLabel,
+    const schedule = {
       appointment_type: appointmentType,
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: Number(durationMinutes),
-      calendar_color: calendarColor,
-      status: appointment?.status ?? "scheduled",
       overlap_override: overlapAcknowledged,
       last_event_reason: appointment ? "Rescheduled" : "Booked",
     };
+    // An edit writes what the dialog changes and nothing else. It used to send
+    // back the status it was opened with, which — if the visit had moved on in
+    // the meantime — asked the database to put it back.
+    const patientChanged = Boolean(appointment && !patientLocked && patient && patient.id !== appointment.patientId);
+    const appointmentData = appointment
+      ? { ...schedule, ...(patientChanged ? { patient_id: patient?.id ?? null, patient_name: patientName } : {}) }
+      : {
+          ...schedule,
+          physician_id: user.id,
+          patient_id: effectivePatientId ?? null,
+          patient_name: patientName,
+          status: "scheduled",
+        };
 
     const query = appointment
-      ? api.from("appointments").update(appointmentData).eq("id", appointment.id).select().single()
-      : api.from("appointments").insert(appointmentData).select().single();
+      ? supabase.from("appointments").update(appointmentData).eq("id", appointment.id).select().single()
+      : supabase.from("appointments").insert(appointmentData).select().single();
     const { data, error } = await query;
     setSaving(false);
 
     if (error) {
-      if (error.status === 409) {
+      const refusal = classifyScheduleRefusal(error as ScheduleWriteFailure);
+      if (refusal === "overlap") {
         setHasConflict(true);
-        toast.error("This time overlaps another appointment");
-        return;
       }
-      toast.error(appointment ? "Failed to reschedule appointment" : "Failed to book appointment");
-      console.error(error);
+      toast.error(scheduleRefusalMessage(refusal, appointment ? "save" : "book", ui));
+      if (refusalNeedsRefresh(refusal)) {
+        // What this dialog shows is no longer what the visit is.
+        reset();
+        onOpenChange(false);
+        onBooked();
+      } else if (refusal === "other") {
+        console.error(error);
+      }
       return;
     }
 
@@ -169,36 +206,49 @@ export function BookAppointmentDialog({
       action: appointment ? "update" : "create",
       tableName: "appointments",
       recordId: data?.id,
-      patientId: appointment?.patientId,
-      patientName: displayLabel,
+      patientId: effectivePatientId,
+      patientName,
       newValues: appointmentData,
     });
 
     toast.success(
-      `${appointment ? "Rescheduled" : "Booked"} ${displayLabel} at ${formatClinicTime(scheduledAt, "h:mm a")}`,
+      ui(appointment ? 'Rescheduled {name} at {time}' : 'Booked {name} at {time}', { name: patientName, time: formatClinicTime(scheduledAt, 'HH:mm') }),
     );
     reset();
     onOpenChange(false);
     onBooked();
   };
 
-  const cancelAppointment = async () => {
+  /** Cancel or record a no-show: one confirmed status change. */
+  const changeVisitStatus = async (status: "cancelled" | "no-show") => {
     if (!appointment) return;
     setSaving(true);
-    const { error } = await api
+    const { error } = await supabase
       .from("appointments")
       .update({
-        status: "cancelled",
-        check_in_status: "cancelled",
-        last_event_reason: "Cancelled",
+        status,
+        check_in_status: status,
+        last_event_reason: status === "cancelled" ? "Cancelled" : "No show",
       })
       .eq("id", appointment.id);
     setSaving(false);
     if (error) {
-      toast.error("Failed to cancel appointment");
+      const refusal = classifyScheduleRefusal(error as ScheduleWriteFailure);
+      toast.error(scheduleRefusalMessage(refusal, status === "cancelled" ? "cancel" : "no-show", ui));
+      if (refusal === "other") console.error(error);
+      setConfirming(null);
+      if (refusalNeedsRefresh(refusal)) {
+        reset();
+        onOpenChange(false);
+        onBooked();
+      }
       return;
     }
-    toast.success(`Cancelled ${appointment.patientName}`);
+    toast.success(
+      status === "cancelled"
+        ? ui('Cancelled appointment for {name}', { name: appointment.patientName })
+        : ui('Recorded a no-show for {name}', { name: appointment.patientName }),
+    );
     reset();
     onOpenChange(false);
     onBooked();
@@ -212,50 +262,58 @@ export function BookAppointmentDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-lg flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)]">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12 sm:px-6">
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CalendarIcon className="w-5 h-5 text-primary" />
-            {appointment ? "Manage Appointment" : "New Appointment"}
+            {appointment ? ui("Manage Appointment") : ui("New Appointment")}
           </DialogTitle>
           <DialogDescription>
-            {appointment ? "Reschedule or cancel" : "Book onto"}{" "}
-            {format(selectedDate, "EEEE, MMMM d, yyyy")}. Times use {CLINIC_TIME_ZONE}.
+            {ui(appointment ? 'Reschedule or cancel on {date}. Times use {timezone}.' : 'Book on {date}. Times use {timezone}.', { date: format(selectedDate, 'yyyy-MM-dd'), timezone: CLINIC_TIME_ZONE })}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+        <div className="space-y-4 py-2">
           {browserTimeZone() !== CLINIC_TIME_ZONE && (
             <Alert>
-              <AlertTitle>Clinic time</AlertTitle>
+              <AlertTitle>{ui("Clinic time")}</AlertTitle>
               <AlertDescription>
-                Your device is set to {browserTimeZone()}; appointments are stored and shown in{" "}
-                {CLINIC_TIME_ZONE}.
+                {ui('Your device uses {device}. Appointments are stored and shown in {clinic}.', { device: browserTimeZone(), clinic: CLINIC_TIME_ZONE })}
               </AlertDescription>
             </Alert>
           )}
           <div className="space-y-2">
-            <Label htmlFor="book-label">Label (optional)</Label>
-            <Input
-              id="book-label"
-              placeholder="e.g. Room 3 or chart #"
-              value={visitLabel}
-              onChange={(e) => setVisitLabel(e.target.value)}
-            />
-            <p className="text-xs text-muted-foreground">
-              GPTDoc does not collect patient names for appointments. Leave blank to use the visit type.
-            </p>
+            <Label htmlFor="book-patient">{ui("Patient")}</Label>
+            <Select value={patientId} onValueChange={setPatientId} disabled={patientLocked}>
+              <SelectTrigger id="book-patient" aria-describedby={patientLocked ? "book-patient-locked" : undefined}>
+                <SelectValue placeholder={ui("Choose a patient...")}>
+                  {patientLocked ? patientName : undefined}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {patients.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.lastName}, {p.firstName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {patientLocked && (
+              <p id="book-patient-locked" className="text-xs text-muted-foreground">
+                {ui("The patient cannot be changed once the visit has started or a note or recording is filed against it.")}
+              </p>
+            )}
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label htmlFor="book-time">Time</Label>
+              <Label htmlFor="book-time">{ui("Time")}</Label>
               <Select value={time} onValueChange={(value) => {
                 setTime(value);
                 setHasConflict(false);
                 setOverlapAcknowledged(false);
               }}>
                 <SelectTrigger id="book-time">
-                  <SelectValue placeholder="Choose a time..." />
+                  <SelectValue placeholder={ui("Choose a time...")} />
                 </SelectTrigger>
                 <SelectContent>
                   {TIME_SLOTS.map((slot) => (
@@ -267,7 +325,7 @@ export function BookAppointmentDialog({
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="book-duration">Duration</Label>
+              <Label htmlFor="book-duration">{ui("Duration")}</Label>
               <Select value={durationMinutes} onValueChange={(value) => {
                 setDurationMinutes(value);
                 setHasConflict(false);
@@ -276,54 +334,32 @@ export function BookAppointmentDialog({
                 <SelectTrigger id="book-duration"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {[15, 30, 45, 60, 90].map((minutes) => (
-                    <SelectItem key={minutes} value={String(minutes)}>{minutes} minutes</SelectItem>
+                    <SelectItem key={minutes} value={String(minutes)}>{ui('{count} minutes', { count: minutes })}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="book-type">Visit type</Label>
+            <Label htmlFor="book-type">{ui("Visit type")}</Label>
             <Select value={appointmentType} onValueChange={(value) => setAppointmentType(value as Appointment["appointmentType"])}>
               <SelectTrigger id="book-type"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="new-patient">New patient</SelectItem>
-                <SelectItem value="follow-up">Follow-up</SelectItem>
-                <SelectItem value="urgent">Urgent</SelectItem>
-                <SelectItem value="telehealth">Telehealth</SelectItem>
-                <SelectItem value="annual-physical">Annual physical</SelectItem>
+                <SelectItem value="new-patient">{ui("New patient")}</SelectItem>
+                <SelectItem value="follow-up">{ui("Follow-up")}</SelectItem>
+                <SelectItem value="urgent">{ui("Urgent")}</SelectItem>
+                <SelectItem value="telehealth">{ui("Telehealth")}</SelectItem>
+                <SelectItem value="annual-physical">{ui("Annual physical")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label>Calendar colour</Label>
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Calendar colour">
-              {APPOINTMENT_COLORS.map((colour) => (
-                <button
-                  key={colour.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={calendarColor === colour.value}
-                  aria-label={colour.label}
-                  title={colour.label}
-                  onClick={() => setCalendarColor(colour.value)}
-                  className={`h-8 w-8 rounded-full border-2 transition-transform hover:scale-105 ${
-                    calendarColor === colour.value
-                      ? "border-foreground ring-2 ring-ring ring-offset-2"
-                      : "border-transparent"
-                  }`}
-                  style={{ backgroundColor: colour.value }}
-                />
-              ))}
-            </div>
-          </div>
           {appointment && events.length > 0 && (
             <div className="space-y-2">
-              <Label>History</Label>
+              <Label>{ui("History")}</Label>
               <ul className="text-sm text-muted-foreground space-y-1 max-h-32 overflow-y-auto">
                 {events.map((event) => (
                   <li key={event.id}>
-                    {format(new Date(event.created_at), "MMM d, h:mm a")} · {event.event_type.replace(/_/g, " ")}
+                    {formatClinicTime(new Date(event.created_at), "MMM d, h:mm a")} · {event.event_type.replace(/_/g, " ")}
                     {event.reason ? ` — ${event.reason}` : ""}
                   </li>
                 ))}
@@ -332,56 +368,62 @@ export function BookAppointmentDialog({
           )}
           {hasConflict && (
             <Alert variant="destructive">
-              <AlertTitle>Scheduling conflict</AlertTitle>
-              <AlertDescription className="space-y-3">
-                This visit overlaps another active appointment. Choose another time, or confirm
-                that this is an intentional overbook.
-                <div className="flex items-start gap-2">
+              <AlertTitle>{ui("Scheduling conflict")}</AlertTitle>
+              <AlertDescription className="space-y-3">{ui("This visit overlaps another active appointment. Choose another time, or confirm that this is an intentional overbook.")}<div className="flex items-start gap-2">
                   <Checkbox
                     id="allow-overlap"
                     checked={overlapAcknowledged}
                     onCheckedChange={(value) => setOverlapAcknowledged(value === true)}
                   />
-                  <Label htmlFor="allow-overlap" className="font-normal">
-                    Allow this intentional overlap
-                  </Label>
+                  <Label htmlFor="allow-overlap" className="font-normal">{ui("Allow this intentional overlap")}</Label>
                 </div>
               </AlertDescription>
             </Alert>
           )}
         </div>
 
-        <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-4 sm:flex-wrap sm:px-6 sm:space-x-0">
-          {appointment?.id && onStartConsultation && (
+        {confirming && appointment ? (
+          <DialogFooter className="flex-col gap-3 sm:flex-col sm:space-x-0">
+            <div role="alertdialog" aria-labelledby="visit-confirm-title" className="space-y-1">
+              <p id="visit-confirm-title" className="text-sm font-medium">
+                {confirming === "cancel" ? ui("Cancel this appointment?") : ui("Record a no-show?")}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {confirming === "cancel"
+                  ? ui("The appointment for {name} will be marked cancelled and removed from the schedule.", { name: appointment.patientName })
+                  : ui("The appointment for {name} will be marked as a no-show. This cannot be undone.", { name: appointment.patientName })}
+              </p>
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={() => setConfirming(null)} disabled={saving}>
+                {ui("Keep appointment")}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => void changeVisitStatus(confirming === "cancel" ? "cancelled" : "no-show")}
+                disabled={saving}
+              >
+                {confirming === "cancel" ? ui("Yes, cancel appointment") : ui("Record no-show")}
+              </Button>
+            </div>
+          </DialogFooter>
+        ) : (
+          <DialogFooter>
+            {appointment && canMarkNoShow(appointment, new Date()) && (
+              <Button variant="outline" onClick={() => setConfirming("no-show")} disabled={saving}>{ui("No Show")}</Button>
+            )}
+            {appointment && canCancelVisit(appointment.status) && (
+              <Button variant="destructive" onClick={() => setConfirming("cancel")} disabled={saving}>{ui("Cancel Appointment")}</Button>
+            )}
+            <Button variant="outline" onClick={() => onOpenChange(false)}>{ui("Close")}</Button>
             <Button
-              className="w-full sm:w-auto sm:mr-auto"
-              variant="medical"
-              onClick={() => {
-                if (!appointment?.id) return;
-                onStartConsultation(appointment);
-                onOpenChange(false);
-              }}
-              disabled={saving}
+              onClick={() => void handleBook()}
+              disabled={saving || (!patientId && !appointment?.patientId) || (hasConflict && !overlapAcknowledged)}
             >
-              Start consultation
+              {appointment ? ui("Save Changes") : ui("Book Appointment")}
             </Button>
-          )}
-          {appointment && (
-            <Button className="w-full sm:w-auto" variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>
-              Cancel Appointment
-            </Button>
-          )}
-          <Button className="w-full sm:w-auto" variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-          <Button
-            className="w-full sm:w-auto"
-            onClick={() => void handleBook()}
-            disabled={saving || (hasConflict && !overlapAcknowledged)}
-          >
-            {appointment ? "Save Changes" : "Book Appointment"}
-          </Button>
-        </DialogFooter>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

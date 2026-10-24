@@ -2,11 +2,26 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, globSync } from 'node:fs';
 
 /**
- * Writes that report success without checking whether they succeeded.
+ * Writes that never check whether they succeeded.
  *
- * The pattern is `await api.from(X).update(…)` with no error check,
- * followed by `toast.success(…)`. The write fails, the clinician is told it
- * worked, and the chart says something different from what they believe.
+ * The pattern is `await supabase.from(X).update(…)` with no `{ error }`
+ * destructured. Supabase does not throw on a failed query, so a try/catch
+ * around it is dead code: the write fails, nothing says so, and the chart says
+ * something different from what the clinician believes.
+ *
+ * This used to count only writes followed by a success toast within 300
+ * characters — "claims success without checking". That window let two whole
+ * classes through. Six writes that simply refetched afterwards, so the screen
+ * snapped back to the old value with no message at all (an appointment
+ * status, a psych-consult completion, a primary-insurance flag, a care-plan
+ * goal, an incident status, an inventory usage row). And two that did claim
+ * success, with a `logAction()` call or a second checked write sitting between
+ * the write and the toast, pushing the toast past the window. So now any
+ * unchecked write counts. Where silent failure is genuinely acceptable — a
+ * read-receipt, a use counter, a derived alert that will be recomputed on the
+ * next check — the call site says so with a `fire-and-forget:` comment and a
+ * reason, and this scanner accepts that marker. Intent lives next to the
+ * write rather than in a list here.
  *
  * It is not hypothetical. Fixed while this test was written:
  *
@@ -23,6 +38,10 @@ import { readFileSync, globSync } from 'node:fs';
  *   * MedicationReconciliationView wrote the reconciled medication list
  *     unchecked, so a failure left the old medications on the chart.
  *   * LabFormView, LabResultsView, ReferralTrackingView.
+ *   * TemplateManagementView saved, deleted and re-defaulted templates without
+ *     checking any of the four. A failed save reported "Template created" and
+ *     the clinician found the template — and the AI sections they had just
+ *     built — missing on their next visit, with nothing saying why.
  *
  * The allowlist below is now EMPTY: every write in the tree checks its error.
  * It is kept rather than deleted because the two tests it feeds are what hold
@@ -58,18 +77,18 @@ const KNOWN_UNCHECKED: Readonly<Record<string, number>> = {
   // that never moved.
 };
 
-const WRITE = /await api\s*\n?\s*\.from\([^)]*\)\s*\n?\s*\.(update|insert|delete|upsert)\(/g;
+const WRITE = /await supabase\s*\n?\s*\.from\([^)]*\)\s*\n?\s*\.(update|insert|delete|upsert)\(/g;
 
 function uncheckedWrites(source: string): number {
   let count = 0;
   for (const match of source.matchAll(WRITE)) {
     const before = source.slice(Math.max(0, match.index! - 140), match.index!);
-    const after = source.slice(match.index! + match[0].length, match.index! + match[0].length + 400);
 
     // Destructured an error on this statement — checked.
-    if (before.slice(-140).includes('error')) continue;
-    // Followed by a success toast with no error handling in between.
-    if (/toast[.(]/.test(after.slice(0, 300)) && !after.slice(0, 120).includes('error')) count++;
+    if (before.includes('error')) continue;
+    // Declared, with a reason, as a write whose failure is acceptable.
+    if (before.includes('fire-and-forget')) continue;
+    count++;
   }
   return count;
 }

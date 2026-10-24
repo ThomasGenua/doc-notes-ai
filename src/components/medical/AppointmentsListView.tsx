@@ -20,7 +20,7 @@ import {
   UserCheck,
   Sparkles
 } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, isSameDay, parseISO } from "date-fns";
@@ -34,9 +34,11 @@ import { toast } from "sonner";
 interface AppointmentsListViewProps {
   onNewAppointment: () => void;
   onSelectAppointment: (appointment: Appointment) => void;
+  /** Opens a clinical note the pre-visit brief points at. */
+  onOpenNote?: (noteId: string) => void;
 }
 
-export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: AppointmentsListViewProps) {
+export function AppointmentsListView({ onNewAppointment, onSelectAppointment, onOpenNote }: AppointmentsListViewProps) {
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -58,7 +60,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
     const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 });
     const weekEnd = endOfWeek(currentWeek, { weekStartsOn: 1 });
 
-    const { data } = await api
+    const { data } = await supabase
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)
@@ -88,11 +90,18 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
 
   const handleStatusChange = async (appointmentId: string, newStatus: Appointment['status']) => {
     const appt = appointments.find(a => a.id === appointmentId);
-    await api
+    const { error } = await supabase
       .from('appointments')
       .update({ status: newStatus })
       .eq('id', appointmentId);
-    
+
+    // Unchecked, this fell through to logAction below and recorded an audit
+    // entry for a status change that never happened.
+    if (error) {
+      toast.error('Failed to update appointment status');
+      return;
+    }
+
     if (appt) {
       await logAction({
         action: 'update',
@@ -115,13 +124,18 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
       ? `${checkInAppointment.notes || ''}\n\nCheck-in: ${notes}`.trim()
       : checkInAppointment.notes;
 
-    await api
+    const { error } = await supabase
       .from('appointments')
-      .update({ 
+      .update({
         status: 'confirmed',
-        notes: updatedNotes 
+        notes: updatedNotes
       })
       .eq('id', checkInAppointment.id);
+
+    if (error) {
+      toast.error('Failed to check in patient');
+      return;
+    }
 
     await logAction({
       action: 'update',
@@ -177,7 +191,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
     const status = action === 'confirm' ? 'confirmed' : 'cancelled';
     await Promise.all(
       Array.from(selectedIds).map(id =>
-        api.from('appointments').update({ status }).eq('id', id)
+        supabase.from('appointments').update({ status }).eq('id', id)
       )
     );
     toast.success(`${selectedIds.size} appointment(s) ${action}ed`);
@@ -260,7 +274,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-4 md:p-6">
+      <div className="flex-1 overflow-auto p-6">
         {/* Week Navigation */}
         <Card className="mb-6">
           <CardContent className="p-4">
@@ -276,7 +290,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
               </Button>
             </div>
 
-            <div className="overflow-x-auto"><div className="grid min-w-[560px] grid-cols-7 gap-2 md:min-w-0">
+            <div className="grid grid-cols-7 gap-2">
               {weekDays.map((day) => {
                 const count = getAppointmentCountForDay(day);
                 const isSelected = selectedDate && isSameDay(day, selectedDate);
@@ -308,7 +322,6 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
                   </button>
                 );
               })}
-            </div>
             </div>
           </CardContent>
         </Card>
@@ -458,6 +471,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
           onOpenChange={(open) => !open && setBriefAppointment(null)}
           appointmentId={briefAppointment.id}
           patientName={briefAppointment.patientName}
+          onOpenNote={onOpenNote}
         />
       )}
     </div>

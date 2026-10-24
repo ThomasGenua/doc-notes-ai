@@ -3,6 +3,10 @@ import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 const MAIL_CAPTURE_DIR = path.resolve('e2e/.mail-capture');
+// Let a local run coexist with another project's preview. CI stays on 4173.
+const previewPort = Number(process.env.E2E_PREVIEW_PORT ?? 4173);
+if (!Number.isInteger(previewPort) || previewPort < 1024 || previewPort > 65535) throw new Error('Invalid E2E_PREVIEW_PORT');
+const previewOrigin = `http://localhost:${previewPort}`;
 
 /**
  * Where to find Chromium.
@@ -25,6 +29,9 @@ const executablePath =
 const launchOptions = {
   ...(executablePath ? { executablePath } : {}),
   args: [
+    // Local Docker qualification may sign storage URLs for the container host.
+    // Keep this optional and test-only; ordinary CI/deployment needs no mapping.
+    ...(process.env.E2E_HOST_RESOLVER_RULES ? [`--host-resolver-rules=${process.env.E2E_HOST_RESOLVER_RULES}`] : []),
     '--no-sandbox',
     '--disable-dev-shm-usage',
     // A synthetic microphone, so the scribe's recording path can be exercised
@@ -100,7 +107,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
 
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4173',
+    baseURL: process.env.E2E_BASE_URL ?? previewOrigin,
     // Granted rather than clicked: the fake-device flag stops Chromium
     // prompting, and this stops it refusing.
     permissions: ['microphone'],
@@ -156,7 +163,7 @@ export default defineConfig({
       env: {
         ...process.env,
         MAIL_CAPTURE_DIR,
-        APP_URL: 'http://localhost:4173',
+        APP_URL: previewOrigin,
       },
       // The API logs a JSON line per request, which buries the test output it
       // is interleaved with. E2E_SERVER_LOGS=1 brings it back, which is how you
@@ -165,8 +172,8 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: 'npx vite preview --port 4173 --strictPort --host localhost',
-      url: 'http://localhost:4173',
+      command: `npx vite preview --port ${previewPort} --strictPort --host localhost`,
+      url: previewOrigin,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },

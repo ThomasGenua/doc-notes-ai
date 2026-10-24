@@ -9,7 +9,7 @@ export default tseslint.config(
   // walking them races Playwright deleting trace scratch files and dies on
   // ENOENT, which then reads as "lint is broken" rather than "don't lint
   // build output".
-  { ignores: ["dist", "test-results", "playwright-report", "server/dist"] },
+  { ignores: ["dist", "test-results", "playwright-report", "server/dist", "tmp", "output"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
@@ -47,6 +47,26 @@ export default tseslint.config(
     rules: {
       "react-hooks/rules-of-hooks": "off",
       "react-refresh/only-export-components": "off",
+    },
+  },
+  {
+    // `await new Promise((r) => api?.close(() => r()))` never settles when
+    // setup failed before `api` was assigned: the optional call skips close(),
+    // so nothing calls r(). The after() hook hangs, and a hung hook holds the
+    // whole test job until CI's timeout kills it, hiding the setup error that
+    // caused it behind "the job timed out". Check first instead:
+    // `if (api) await new Promise((r) => api.close(() => r()))`.
+    files: ["**/*.test.{ts,tsx}", "e2e/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "NewExpression[callee.name='Promise'] ChainExpression > CallExpression[callee.property.name='close']",
+          message:
+            "An optional close() inside a Promise never resolves when the server was never assigned, and the hook hangs. Use `if (server) await new Promise(...)`.",
+        },
+      ],
     },
   },
 );

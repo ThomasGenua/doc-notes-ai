@@ -10,7 +10,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ArrowLeft, Calendar as CalendarIcon, Clock, Save, Repeat, AlertTriangle } from "lucide-react";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { format, isSameDay } from "date-fns";
@@ -111,7 +111,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     const dayEnd = new Date(selectedDate);
     dayEnd.setHours(23, 59, 59, 999);
 
-    const { data } = await api
+    const { data } = await supabase
       .from('appointments')
       .select('id, patient_name, scheduled_at, duration_minutes, appointment_type')
       .eq('physician_id', user.id)
@@ -144,9 +144,20 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     }
   };
 
+  const handlePatientSelect = (patientId: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (patient) {
+      setFormData({
+        ...formData,
+        patientId,
+        patientName: `${patient.firstName} ${patient.lastName}`,
+      });
+    }
+  };
+
   const handleSave = async () => {
-    if (!user || !selectedDate) {
-      toast.error('Please choose a date and time');
+    if (!user || !selectedDate || !formData.patientName) {
+      toast.error('Please fill in all required fields');
       return;
     }
 
@@ -161,12 +172,10 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     const scheduledAt = new Date(selectedDate);
     scheduledAt.setHours(hours, minutes, 0, 0);
 
-    const typeLabels = Object.fromEntries(appointmentTypes.map((t) => [t.value, t.label]));
-    const displayLabel = formData.patientName.trim() || typeLabels[formData.appointmentType] || 'Appointment';
     const appointmentData = {
       physician_id: user.id,
-      patient_id: null,
-      patient_name: displayLabel,
+      patient_id: formData.patientId || null,
+      patient_name: formData.patientName,
       appointment_type: formData.appointmentType,
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: formData.durationMinutes,
@@ -178,24 +187,26 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
     try {
       if (isNew) {
-        const { data } = await api.from('appointments').insert(appointmentData).select().single();
+        const { data, error } = await supabase.from('appointments').insert(appointmentData).select().single();
+        if (error || !data) throw error ?? new Error('Appointment not saved');
         await logAction({
           action: 'create',
           tableName: 'appointments',
-          recordId: data?.id,
+          recordId: data.id,
           patientId: formData.patientId || undefined,
-          patientName: displayLabel,
+          patientName: formData.patientName,
           newValues: appointmentData,
         });
         toast.success('Appointment scheduled');
       } else if (appointment) {
-        await api.from('appointments').update(appointmentData).eq('id', appointment.id);
+        const { error } = await supabase.from('appointments').update(appointmentData).eq('id', appointment.id);
+        if (error) throw error;
         await logAction({
           action: 'update',
           tableName: 'appointments',
           recordId: appointment.id,
           patientId: formData.patientId || undefined,
-          patientName: displayLabel,
+          patientName: formData.patientName,
           newValues: appointmentData,
         });
         toast.success('Appointment updated');
@@ -219,7 +230,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
             <h1 className="text-2xl font-semibold text-foreground">
               {isNew ? 'New Appointment' : 'Edit Appointment'}
             </h1>
-            <p className="text-muted-foreground">Schedule a visit on your day</p>
+            <p className="text-muted-foreground">Schedule a patient visit</p>
           </div>
         </div>
       </div>
@@ -256,15 +267,29 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
         )}
         <Card>
           <CardContent className="p-6 space-y-6">
-            {/* Optional visit label — product does not collect patient names */}
+            {/* Patient Selection */}
             <div className="space-y-2">
-              <Label>Label (optional)</Label>
-              <Input
-                placeholder="e.g. Room 3 or chart #"
-                value={formData.patientName}
-                onChange={(e) => setFormData({ ...formData, patientName: e.target.value, patientId: '' })}
-              />
-              <p className="text-xs text-muted-foreground">Leave blank to use the appointment type. GPTDoc does not save patient names on appointments.</p>
+              <Label>Patient</Label>
+              {patients.length > 0 ? (
+                <Select value={formData.patientId} onValueChange={handlePatientSelect}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a patient" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {patients.map((patient) => (
+                      <SelectItem key={patient.id} value={patient.id}>
+                        {patient.firstName} {patient.lastName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  placeholder="Patient name"
+                  value={formData.patientName}
+                  onChange={(e) => setFormData({ ...formData, patientName: e.target.value })}
+                />
+              )}
             </div>
 
             {/* Date Selection */}

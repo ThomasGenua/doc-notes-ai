@@ -79,11 +79,20 @@ export function parseHL7(raw: string): HL7Message | null {
   }
 }
 
+/**
+ * YYYYMMDD[…] to YYYY-MM-DD, or '' for anything that is not a real date.
+ *
+ * Used to be a blind slice: any eight characters became a "date", the route
+ * then cast it with ::date, and Postgres answered 22007 — a 500, with the
+ * driver's message (which quotes the value, and for PID-7 that is a date of
+ * birth) in the logs. An empty string here means "no date", which the route
+ * already handles.
+ */
 function formatHL7Date(d: string): string {
-  if (d.length >= 8) {
-    return `${d.substring(0, 4)}-${d.substring(4, 6)}-${d.substring(6, 8)}`;
-  }
-  return d;
+  if (!/^\d{8}/.test(d)) return '';
+  const iso = `${d.substring(0, 4)}-${d.substring(4, 6)}-${d.substring(6, 8)}`;
+  const t = Date.parse(iso);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === iso ? iso : '';
 }
 
 function hl7Now(): string {

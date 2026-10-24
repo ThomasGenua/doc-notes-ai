@@ -1,0 +1,125 @@
+# First-boot sequence, verified by building the images in CI:
+#
+#   1. postgres starts and passes its healthcheck
+#   2. migrate applies every migration as gptdoc_admin, grants role membership, exits 0
+#   3. the API starts as gptdoc_api (NOT BYPASSRLS); /ready holds it out until SELECT 1 works
+#   4. the frontend nginx serves the Vite build
+#
+# Generate .env first: ./deploy/bootstrap-env.sh
+#
+# The role split is load-bearing: run the API as a BYPASSRLS role and every
+# row-level policy silently stops applying. See docs/deployment.md.
+
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: 20m
+    max-file: '10'
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+      GPTDOC_ADMIN_PASSWORD: ${GPTDOC_ADMIN_PASSWORD:?set in .env}
+      GPTDOC_API_PASSWORD: ${GPTDOC_API_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *default-logging
+
+  migrate:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      DATABASE_URL: postgres://gptdoc_api:${GPTDOC_API_PASSWORD:?set in .env}@postgres:5432/gptdoc
+      DATABASE_ADMIN_URL: postgres://gptdoc_admin:${GPTDOC_ADMIN_PASSWORD:?set in .env}@postgres:5432/gptdoc
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set in .env}
+      SERVER_ROOT: /app
+      REPO_ROOT: /app
+    command: ['/app/scripts/docker-migrate.sh']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    logging: *default-logging
+
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment: &api-env
+      DATABASE_URL: postgres://gptdoc_api:${GPTDOC_API_PASSWORD:?set in .env}@postgres:5432/gptdoc
+      DATABASE_ADMIN_URL: postgres://gptdoc_admin:${GPTDOC_ADMIN_PASSWORD:?set in .env}@postgres:5432/gptdoc
+      ENFORCE_DATABASE_RLS: 'true'
+      CLINIC_TIME_ZONE: ${CLINIC_TIME_ZONE:-America/Toronto}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set in .env}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?set in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set in .env}
+      CRON_SECRET: ${CRON_SECRET:-}
+      AI_GATEWAY_URL: ${AI_GATEWAY_URL:-}
+      AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
+      AI_DATA_BOUNDARY_ACKNOWLEDGED: ${AI_DATA_BOUNDARY_ACKNOWLEDGED:-false}
+      AI_GATEWAY_RESIDES_IN_CANADA: ${AI_GATEWAY_RESIDES_IN_CANADA:-false}
+      AI_CLINICAL_FUNCTIONS_ENABLED: 'false'
+      PUBLIC_SYMPTOM_CHECKER_ENABLED: 'false'
+      PILOT_TENANCY_MODE: ${PILOT_TENANCY_MODE:-solo-clinician}
+      BACKUP_DIR: /var/backups/gptdoc
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_S3_DEST: ${BACKUP_S3_DEST:-}
+      BACKUP_S3_EXPECTED_BUCKET_OWNER: ${BACKUP_S3_EXPECTED_BUCKET_OWNER:-}
+      BACKUP_REQUIRE_OBJECT_LOCK: ${BACKUP_REQUIRE_OBJECT_LOCK:-true}
+      BACKUP_ALLOW_PLAINTEXT: ${BACKUP_ALLOW_PLAINTEXT:-false}
+      AWS_REGION: ${AWS_REGION:-ca-central-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: ${APP_URL:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_EXPECTED_BUCKET_OWNER: ${S3_EXPECTED_BUCKET_OWNER:-}
+      PILOT_METRICS_RETENTION_DAYS: ${PILOT_METRICS_RETENTION_DAYS:-}
+      NODE_ENV: production
+    volumes:
+      - backups:/var/backups/gptdoc
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD-SHELL', 'node -e "fetch(''http://localhost:8080/health'').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:?set in .env}
+        VITE_PRIVACY_CONTACT: ${VITE_PRIVACY_CONTACT:-}
+        VITE_CLINIC_TIME_ZONE: ${CLINIC_TIME_ZONE:-America/Toronto}
+        VITE_PUBLIC_SITE_URL: ${VITE_PUBLIC_SITE_URL:-https://gptdoc.ca}
+    ports:
+      - '127.0.0.1:8081:80'
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *default-logging
+
+volumes:
+  pgdata:
+  backups:

@@ -1,14 +1,40 @@
-# Issue tracker (release candidate)
+# Release tracker and GitHub issue mapping
 
-GitHub/Origin issue numbers from the original hardening tracker. This file is the in-repo source of truth for **what is done vs what is operational/legal**.
+Use the actual GitHub issue titles, not numbers from an older internal checklist.
+An issue remaining open is not proof that its original code defect still exists;
+inspect current behavior and operator evidence before changing its disposition.
+This documentation does not close or edit issues.
 
-| # | Topic | Status |
-| --- | --- | --- |
-| 10 | Record integrity (append-only versions, legal hold, hash chain) | **Resolved** — shipped on `main` |
-| 12 | Clinical AI / treatment suggestions | **Stay disabled** outside the approved Ontario pilot. No new clinical AI surfaces. |
-| 16 | Production deploy | **Checklist** — [ops/deployment-checklist.md](./ops/deployment-checklist.md). Qualify on a Canadian host; do not treat a merged workflow as “deployed”. |
-| 17 | Cron / scheduled jobs | **Checklist** — [ops/cron-jobs.md](./ops/cron-jobs.md). Wire jobs in the host scheduler; the repo only defines the commands. |
-| 20 | CodeQL | Workflow runs; **enable upload + Security tab**. Set `GPTDOC_CODEQL_UPLOAD=true` after GHAS. |
-| 36 | Encounter continuity (schedule, vitals, SOAP, close, reopen) | **Resolved** — shipped on `main` |
+- [#10](https://github.com/ThomasGenua/doc-notes-ai/issues/10) concerns **US billing
+  code sets and Canadian jurisdiction**, not record integrity. Canada is now the
+  default jurisdiction and US billing screens are gated. This is not evidence
+  of OHIP conformance or approval to expand the scribe pilot.
+- [#12](https://github.com/ThomasGenua/doc-notes-ai/issues/12) concerns the
+  **public video bridge**, not the clinical-AI scope decision. Public-bridge
+  visits are refused by default; a private/contracted provider remains external
+  work. Telehealth is outside the scribe pilot.
+- [#16](https://github.com/ThomasGenua/doc-notes-ai/issues/16) concerns
+  **backup encryption and off-machine storage**. Code support does not prove
+  keys, a second-account target or a separate-host restore drill exist.
+  Follow [backup-and-restore.md](./backup-and-restore.md).
+- [#20](https://github.com/ThomasGenua/doc-notes-ai/issues/20) concerns
+  **code-scanning results in the Security tab**. The owner must confirm
+  entitlement/configuration, successful analysis and result upload. An unstarted
+  budget-blocked run is not a successful analysis.
+- [#36](https://github.com/ThomasGenua/doc-notes-ai/issues/36) concerns
+  **shared-IP authentication rate limits**, not encounter continuity. Current
+  `server/src/auth/routes.ts` separates request budgets from the account/source
+  failure controls. Verify the present behavior and maintainer disposition
+  rather than reimplementing the original ten-sign-in limit fix.
 
-Open until humans complete them: operational qualification (#16 path), legal sign-off, branch protection, CodeQL Security tab, ten synthetic encounters, design-partner recruitment.
+Other release requirements have their own evidence, not assumed issue numbers:
+working hosted CI and [main protection](./protect-main.md);
+[production qualification](./ops/deployment-checklist.md);
+[scheduled jobs](./ops/cron-jobs.md);
+[legal/privacy decisions](./legal-signoff.md);
+and the [synthetic pilot exercise](./pilot-acceptance.md) before live partners.
+
+The [pilot release report](./pilot-release-report.md) records these distinctions
+for an exact candidate. Local software, external operations and human approval
+are separate gates. Clinical-decision AI and unreviewed screens remain outside
+the agreed pilot boundary.

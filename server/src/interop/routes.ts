@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
+import { emrReadiness, requireEmrAdapter } from './emr-adapter.js';
+
+/** Result segments accepted in one ORU message; each becomes one insert. */
+const MAX_OBX_PER_MESSAGE = 500;
 
 /**
  * Real lab transport. Referral "sent" is still a human status; lab orders
@@ -10,19 +15,40 @@ import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
  * and an inbound ORU is stored as lab_results with an MSA acknowledgement.
  */
 
-function labKeyActor(req: Request): Actor | null {
-  const key = config.LAB_INTERFACE_KEY;
-  if (!key) return null;
+function hashLabKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+/**
+ * Identity comes from WHICH key was presented, never from anything the
+ * caller asserts. Before this, any holder of one deployment-wide shared
+ * secret could file lab results under an arbitrary X-Physician-Id header,
+ * checked only for UUID shape — a shared secret proved a caller belonged to
+ * some integration, never whose chart it was for. This follows the same
+ * shape refresh_tokens already uses: hash the presented secret, look up the
+ * matching row, and the row names the identity.
+ */
+async function labKeyActor(req: Request): Promise<Actor | null> {
   const provided = req.headers['x-lab-interface-key'];
-  if (provided !== key) return null;
-  const physicianId = String(req.headers['x-physician-id'] ?? '');
-  if (!/^[0-9a-f-]{36}$/i.test(physicianId)) return null;
+  if (typeof provided !== 'string' || !provided) return null;
+
+  const keyHash = hashLabKey(provided);
+  const { rows } = await withoutActor((tx) =>
+    tx.query<{ physician_id: string }>(
+      `SELECT physician_id FROM public.lab_integration_keys
+        WHERE key_hash = $1 AND revoked_at IS NULL`,
+      [keyHash],
+    ),
+  );
+  const physicianId = rows[0]?.physician_id;
+  if (!physicianId) return null;
   return { userId: physicianId, email: 'lab-interface@local' };
 }
 
-function authenticateOrLabKey(req: Request, res: Response, next: NextFunction): void {
-  if (labKeyActor(req)) {
-    req.actor = labKeyActor(req)!;
+async function authenticateOrLabKey(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const labActor = await labKeyActor(req);
+  if (labActor) {
+    req.actor = labActor;
     next();
     return;
   }
@@ -34,6 +60,9 @@ function isUuid(value: string): boolean {
 }
 
 export function interopRoutes(app: Express): void {
+  app.get('/interop/emr/readiness', authenticate, (_req, res) => res.json(emrReadiness()));
+  // Fail closed; accepting a URL or credentials here would invent an integration.
+  app.post('/interop/emr/file', authenticate, (_req, _res) => requireEmrAdapter(null));
   app.post('/interop/hl7/oru', authenticateOrLabKey, limiter(30, 60_000), async (req, res) => {
     const raw = typeof req.body?.payload === 'string'
       ? req.body.payload
@@ -61,29 +90,41 @@ export function interopRoutes(app: Express): void {
         };
       }
 
-      let patientId: string | null = null;
+      // One message, one transaction: a feed that sends thousands of OBX
+      // segments in a single 10 MB message would otherwise become thousands
+      // of inserts under one lock at the rate limiter's 30/min.
+      if (parsed.obx.length > MAX_OBX_PER_MESSAGE) {
+        return {
+          status: 400 as const,
+          body: { error: `Too many result segments in one message (max ${MAX_OBX_PER_MESSAGE})` },
+        };
+      }
+
+      type PatientRow = { id: string; first_name: string; last_name: string };
+      let patient: PatientRow | null = null;
       if (isUuid(parsed.pid.patientId)) {
-        const { rows } = await tx.query<{ id: string }>(
-          `SELECT id FROM public.patients
+        const { rows } = await tx.query<PatientRow>(
+          `SELECT id, first_name, last_name FROM public.patients
             WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL`,
           [parsed.pid.patientId, req.actor.userId],
         );
-        patientId = rows[0]?.id ?? null;
+        patient = rows[0] ?? null;
       }
-      if (!patientId && parsed.pid.patientName && parsed.pid.dateOfBirth) {
+      if (!patient && parsed.pid.patientName && parsed.pid.dateOfBirth) {
         const parts = parsed.pid.patientName.trim().split(/\s+/);
         const first = parts[0] ?? '';
         const last = parts.slice(1).join(' ') || parts[0] || '';
-        const { rows } = await tx.query<{ id: string }>(
-          `SELECT id FROM public.patients
+        const { rows } = await tx.query<PatientRow>(
+          `SELECT id, first_name, last_name FROM public.patients
             WHERE physician_id = $1 AND archived_at IS NULL
               AND lower(first_name) = lower($2) AND lower(last_name) = lower($3)
               AND date_of_birth = $4::date
             LIMIT 1`,
           [req.actor.userId, first, last, parsed.pid.dateOfBirth],
         );
-        patientId = rows[0]?.id ?? null;
+        patient = rows[0] ?? null;
       }
+      const patientId = patient?.id ?? null;
 
       if (!patientId) {
         const ack = buildMsaAck(controlId, 'AR', 'Patient not found');
@@ -96,7 +137,9 @@ export function interopRoutes(app: Express): void {
         return { status: 409 as const, body: { ack, error: 'Patient not found' } };
       }
 
-      const patientName = parsed.pid.patientName || 'Unknown';
+      // The name on the chart, not the one in the feed: the row was matched to
+      // this patient, and the feed's spelling of the name is not the record's.
+      const patientName = patient ? `${patient.first_name} ${patient.last_name}`.trim() : 'Unknown';
       const resultDate = parsed.obr.resultDate || parsed.obx[0]?.resultDate || new Date().toISOString().slice(0, 10);
       for (const obx of parsed.obx) {
         const numeric = Number(obx.value);
@@ -221,6 +264,7 @@ export function interopRoutes(app: Express): void {
     try {
       const response = await fetch(destination, {
         method: 'POST',
+        signal: AbortSignal.timeout(60_000),
         headers: {
           'Content-Type': 'application/hl7-v2',
           ...(config.LAB_INTERFACE_KEY ? { 'X-Lab-Interface-Key': config.LAB_INTERFACE_KEY } : {}),

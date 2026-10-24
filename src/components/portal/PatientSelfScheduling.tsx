@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { format, addDays, setHours, setMinutes, isAfter, isBefore, isSameDay } from "date-fns";
 
 interface PatientSelfSchedulingProps {
@@ -52,14 +52,20 @@ export default function PatientSelfScheduling({ patientId, patientName }: Patien
     const dayEnd = new Date(date);
     dayEnd.setHours(23, 59, 59, 999);
 
-    const { data } = await api
-      .from("appointments")
-      .select("scheduled_at, duration_minutes")
-      .gte("scheduled_at", dayStart.toISOString())
-      .lte("scheduled_at", dayEnd.toISOString())
-      .neq("status", "cancelled");
+    // Through an RPC rather than the table: the portal's row policy shows a
+    // patient only their own appointments, so reading the table here made
+    // every slot look free and left the collision to the conflict trigger's
+    // raw error after the fact. The function returns times for the patient's
+    // own physician — no names, no reasons.
+    const { data, error } = await supabase.rpc("portal_booked_slots", {
+      p_from: dayStart.toISOString(),
+      p_to: dayEnd.toISOString(),
+    });
+    if (error) {
+      toast({ title: "Could not load availability", description: error.message, variant: "destructive" });
+    }
 
-    const taken = (data || []).map(a => format(new Date(a.scheduled_at), "HH:mm"));
+    const taken = ((data || []) as { scheduled_at: string }[]).map(a => format(new Date(a.scheduled_at), "HH:mm"));
     setBookedSlots(taken);
     setLoadingSlots(false);
   };
@@ -77,7 +83,7 @@ export default function PatientSelfScheduling({ patientId, patientName }: Patien
     const typeInfo = APPOINTMENT_TYPES.find(t => t.value === appointmentType);
 
     // Find the physician_id for this patient
-    const { data: patient } = await api
+    const { data: patient } = await supabase
       .from("patients")
       .select("physician_id")
       .eq("id", patientId)
@@ -89,7 +95,7 @@ export default function PatientSelfScheduling({ patientId, patientName }: Patien
       return;
     }
 
-    const { error } = await api.from("appointments").insert({
+    const { error } = await supabase.from("appointments").insert({
       physician_id: patient.physician_id,
       patient_id: patientId,
       patient_name: patientName,

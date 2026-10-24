@@ -153,10 +153,56 @@ export const PHI_BROWSER_STORES: readonly PhiStore[] = [
  * writes.
  */
 export const NON_PHI_BROWSER_KEYS: readonly string[] = [
+  // Tab-session rehearsal flags only; no text, chart IDs or clinician state.
+  'gptdoc.practice-encounter.v1',
   'selected_country',
   'gptdoc-lang',
   'reminder_settings',
   'vaccine_lots_v1', // clinic inventory: lot numbers and counts, no patient
+  'vaccine_lots_v1_handled', // a timestamp: the legacy lot store was imported or dismissed
+  // Which note template and which languages the scribe is set to. A template
+  // id and two language codes — no patient, and nothing said in the room.
+  'scribe_preferences_v1',
+  // The clinician's own OHIP billing particulars: provider number, group,
+  // specialty, MOH office. Practice identity, not patient data — the same
+  // numbers printed on every claim envelope the clinic mails.
+  'gptdoc.ohipProviderParticulars',
+  // Which EMR the practice files notes into. A product name.
+  'gptdoc.emrExportProfile',
+  // Which microphone the scribe records from on this workstation. An opaque
+  // device id the browser re-randomises when site data is cleared — it names a
+  // piece of hardware in the room, never a patient or a clinician.
+  //
+  // Deliberately survives sign-out. It describes the workstation, not the
+  // person sitting at it, so clearing it would make every clinician on a shared
+  // machine re-pick the headset that is plugged into it — the exact chore the
+  // setting exists to remove.
+  'gptdoc_preferred_microphone',
+  // A random token minted by this app to tell two browsers apart for review-
+  // time dedup (src/lib/reviewDeviceId.ts) — never derived from hardware or
+  // browser characteristics, and names no patient or clinician.
+  //
+  // Deliberately survives sign-out, for the same reason the microphone
+  // preference above does: it describes the browser, not the person signed
+  // into it, so clearing it would only cost dedup precision on the next
+  // login's first note, never patient data.
+  'gptdoc.review-device-id',
+  // sessionStorage: this tab dismissed the two-factor setup reminder. A flag.
+  '2fa_nudge_dismissed',
+] as const;
+
+/**
+ * sessionStorage keys holding clinical text, deleted at sign-out.
+ *
+ * The Evidence → CDS/treatment snippet bus (src/utils/evidenceSnippetBus.ts)
+ * keeps the clinician's question and the excerpt they attached here. A tab's
+ * sessionStorage survives sign-out for the life of the tab — on a shared
+ * workstation, the next person's tab — and localStorage.removeItem never
+ * reaches it.
+ */
+export const PURGED_SESSION_KEYS: readonly string[] = [
+  'lovable.evidenceSnippet.cds',
+  'lovable.evidenceSnippet.treatment',
 ] as const;
 
 /**
@@ -172,6 +218,14 @@ export function clearPhiBrowserStorage(): void {
     } catch {
       // Storage disabled or full. Nothing useful to do, and throwing here
       // would abort a sign-out.
+    }
+  }
+
+  for (const key of PURGED_SESSION_KEYS) {
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      // As above.
     }
   }
 }

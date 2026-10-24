@@ -8,8 +8,21 @@ A cloud-agent VM is **not** that host. Operational qualification has to run on
 a real Canadian deployment (`deploy/qualify-production.sh --run`). Legal
 decisions are in [legal-signoff.md](./legal-signoff.md).
 
-Numeric gates for recruiting the next clinician live in
-`src/lib/pilotAcceptance.ts` and are printed by `npx tsx server/scripts/pilot-report.ts`.
+Numeric gates for recruiting the next clinician are defined once in
+`server/src/release/pilot-acceptance.ts`, re-exported to the frontend by
+`src/lib/pilotAcceptance.ts`, and printed by `npx tsx server/scripts/pilot-report.ts`.
+
+The [candidate-bound release report](./pilot-release-report.md) combines local
+software results, scoped synthetic metrics and recorded external evidence. It
+does not perform the physical-device, production or clinical approval exercises
+below. Missing evidence is blocking, including hosted jobs that never started.
+For the pre-live packet, week-over-week retention is explicitly a later
+partner-expansion gate, not a fabricated pass from synthetic accounts.
+
+The [document and scribe review pilot exercise](./scribe-review-pilot.md) adds
+synthetic document extraction, long-recording review, explicit speaker roles
+and approved documentation preferences, plus device, language and EMR gates.
+Those operator exercises remain **NOT RUN** until evidence is recorded.
 
 | Metric | Pass |
 | --- | --- |
@@ -24,6 +37,16 @@ Numeric gates for recruiting the next clinician live in
 
 Do not recruit live partners until the ten synthetic encounters pass **and**
 the operational and legal rows below are signed.
+
+**Problem reports.** The scribe and note screens have a "Report a problem"
+button. The clinician picks what went wrong from a fixed list (the draft said
+something that was not said, left something out, put it in the wrong place; the
+transcript misheard; the recording failed; too slow; hard to use; other). The
+report is a PHI-free metric event holding that kind, the screen and the note or
+scribe-session id; there is no free-text field, so no clinical detail can be
+sent with it. `npm run pilot:report` counts them by week and lists the most
+recent twenty with their note ids, for the operator to follow up with the
+clinician, who has the chart.
 
 ## Ten-encounter dry run
 
@@ -59,6 +82,13 @@ Include:
 - a second clinician account proving cross-clinician isolation;
 - a 2FA recovery-code exercise.
 
+Automated coverage, which the human run does not replace: `e2e/time-zone.spec.ts`
+(a browser in Pacific/Honolulu against a Toronto clinic), `e2e/api-restart.spec.ts`
+(a real API process stopped and cold-started mid-visit, which is also the failed
+and retried request), `e2e/two-factor.spec.ts` (authenticator and backup-code
+sign-in, a spent code refused) and the isolation assertions in
+`e2e/patients.spec.ts` and `e2e/sign-in.spec.ts`.
+
 ## Operational acceptance
 
 Must run on a **real Canadian host**, not this repository's CI VM.
@@ -72,6 +102,11 @@ Must run on a **real Canadian host**, not this repository's CI VM.
 - `deploy/qualify-production.sh --run` passes, including production mail
   (`RESEND_API_KEY`, `MAIL_FROM`, `APP_URL=https://APP_DOMAIN`) and a clinical
   `S3_BUCKET` that is not the backup bucket.
+- The clinical bucket has a CORS rule for `APP_DOMAIN`, and the preflight check
+  in [deployment.md](./deployment.md#the-clinical-bucket-needs-a-cors-rule)
+  returns the origin. Without it every browser recording upload fails and the
+  server logs nothing; a clinician then completes a real recording, finishes it
+  and confirms the audio is playable from the saved note.
 - A clinician can complete the password-reset mail loop (capture in CI,
   Resend on the host) and sign in with the new password.
 - External `deploy/monitor.sh` is scheduled and a forced failure pages the named

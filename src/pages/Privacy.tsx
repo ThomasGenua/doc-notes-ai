@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { Helmet } from "react-helmet-async";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
@@ -17,7 +18,7 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-08-22T00:00:00Z");
+const LAST_UPDATED = new Date("2026-10-14T00:00:00Z");
 
 /**
  * Where data-subject requests go.
@@ -34,6 +35,14 @@ const PRIVACY_CONTACT =
 const Privacy = () => {
   const { language } = useLanguage();
   const isFr = language === "fr";
+  const { hash } = useLocation();
+
+  // A link from another page to /privacy#contact: the router does not scroll
+  // to a fragment on a client-side navigation, and this page is lazy-loaded, so
+  // the heading exists by the time this runs.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash]);
 
   return (
     <>
@@ -44,7 +53,7 @@ const Privacy = () => {
         <meta property="og:title" content="Privacy Policy — GPTDoc" />
         <meta property="og:url" content={publicSiteUrl('/privacy')} />
       </Helmet>
-      <div className="min-h-screen bg-background">
+      <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <Button variant="ghost" size="sm" asChild>
@@ -67,7 +76,9 @@ const Privacy = () => {
             <h2>1. Données que nous collectons</h2>
             <ul>
               <li><strong>Données de compte :</strong> nom, email, numéro NPI, spécialité, informations de facturation.</li>
-              <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, transcriptions, résultats de laboratoire, prescriptions.</li>
+              <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, enregistrements audio et transcriptions des consultations, documents téléversés et le texte qui en est extrait, résultats de laboratoire, prescriptions, lettres et formulaires.</li>
+              <li><strong>Données transmises par les patients :</strong> réponses à un questionnaire avant la visite, et leurs corrections, envoyées par le portail patient.</li>
+              <li><strong>Au sein d'un cabinet :</strong> lorsqu'une clinicienne ou un clinicien confie une tâche à un collègue, ce collègue voit les consignes écrites pour lui, pas le dossier. Les dates d'absence et le remplaçant choisi, ainsi que les formulaires vierges publiés, sont visibles par les membres du même cabinet.</li>
               <li><strong>Données d'utilisation :</strong> journaux d'accès, adresses IP, appareil et navigateur, à des fins de sécurité et d'audit.</li>
             </ul>
 
@@ -77,7 +88,7 @@ const Privacy = () => {
               <li>Assurer la sécurité, la détection des fraudes et la conformité réglementaire.</li>
               <li>Fournir un support client.</li>
             </ul>
-            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. La passerelle par défaut envoie toutefois le contenu de la consultation — y compris l'enregistrement audio — à un sous-traitant d'inférence à l'extérieur du Canada. Un déploiement peut pointer <code>AI_GATEWAY_URL</code> vers un service résidant au Canada; jusqu'à ce que ce soit le cas, le transfert transfrontalier est le comportement réel, et le scribe exige un consentement exprès avant d'enregistrer.</p>
+            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. La passerelle par défaut envoie toutefois le contenu de la consultation — y compris l'enregistrement audio — à un sous-traitant d'inférence à l'extérieur du Canada. Un déploiement peut pointer <code>AI_GATEWAY_URL</code> vers un service résidant au Canada; jusqu'à ce que ce soit le cas, le transfert transfrontalier est le comportement réel, et le scribe exige un consentement exprès avant d'enregistrer. Les outils du dossier (poser une question au dossier, comparer la liste de médicaments d'un document, préremplir un formulaire) envoient au même service les notes et documents que le clinicien sélectionne, et seulement une fois le consentement du patient à ce traitement par l'IA enregistré.</p>
 
             <h2>3. Base légale (RGPD)</h2>
             <p>Nous traitons les données personnelles sur les bases légales suivantes : exécution du contrat, obligations légales, intérêts légitimes (sécurité), et consentement lorsque requis.</p>
@@ -103,7 +114,7 @@ const Privacy = () => {
             <p>Vous disposez des droits d'accès, de rectification, d'effacement, de portabilité et d'opposition. Les personnes au Canada peuvent également demander l'accès à leurs renseignements personnels et leur correction en vertu de la LPRPDE et des lois provinciales applicables. Contactez {PRIVACY_CONTACT} pour exercer ces droits.</p>
 
             <h2>8. Conservation</h2>
-            <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, les dossiers cliniques associés sont supprimés de façon permanente de nos systèmes; il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
+            <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, vos dossiers et tout ce qui y est classé — notes, lettres, demandes de consultation, résumés pré-visite, signes vitaux, ordonnances, demandes et résultats de laboratoire, vaccins, rendez-vous, tâches et relais, rapports d'admission des patients, formulaires, documents et enregistrements — sont supprimés de façon permanente de nos systèmes, ainsi que vos fichiers téléversés. Nous conservons le journal d'audit (qui a consulté ou modifié un dossier), les enregistrements de connexion et l'historique des consentements à l'IA et des fusions de dossiers, dont aucun ne contient le contenu des dossiers. Les données des outils hors pilote (demandes de paiement, plans de soins, feuilles de suivi) ne sont pas supprimées automatiquement; communiquez avec nous pour les faire supprimer. Il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
 
             <h2>9. Transferts internationaux de données</h2>
             <p>Il n'y a pas de service multi-régions dans ce dépôt. La base et le stockage d'objets sont là où l'exploitant les place; pour une clinique canadienne, l'évaluation de la vie privée exige le Canada. Indépendamment de cela, le chemin IA par défaut envoie le contenu identifiable de la consultation — y compris l'audio — à une passerelle hors du Canada. En production, ce transfert est refusé jusqu'à ce que l'exploitant consigne une évaluation de la frontière des données, et le scribe n'enregistre pas tant que le clinicien n'a pas confirmé le consentement du patient.</p>
@@ -111,7 +122,7 @@ const Privacy = () => {
             <h2>10. Avis en cas d'atteinte</h2>
             <p>En cas d'atteinte aux mesures de sécurité touchant des renseignements personnels et présentant un risque réel de préjudice grave, nous aviserons les personnes touchées ainsi que le Commissariat à la protection de la vie privée du Canada (et tout autre organisme de réglementation requis), conformément à la LPRPDE et aux lois provinciales applicables, et conserverons un registre de ces atteintes pendant la période exigée par la loi.</p>
 
-            <h2>11. Contact</h2>
+            <h2 id="contact">11. Contact</h2>
             <p>Pour toute question : <strong>{PRIVACY_CONTACT}</strong></p>
           </>
         ) : (
@@ -121,7 +132,9 @@ const Privacy = () => {
             <h2>1. Information we collect</h2>
             <ul>
               <li><strong>Account data:</strong> name, email, NPI number, specialty, billing information.</li>
-              <li><strong>Clinical data (PHI):</strong> patient records, notes, transcripts, lab results, prescriptions.</li>
+              <li><strong>Clinical data (PHI):</strong> patient records, notes, encounter audio and transcripts, uploaded documents and the text read from them, lab results, prescriptions, letters and forms.</li>
+              <li><strong>Information patients send:</strong> answers to a pre-visit questionnaire, and corrections to it, submitted through the patient portal.</li>
+              <li><strong>Within a practice:</strong> when a clinician hands a task to a colleague, the colleague sees the instructions written for them, not the chart. Away dates and the chosen backup, and blank forms published to the practice, are visible to members of the same practice.</li>
               <li><strong>Usage data:</strong> access logs, IP addresses, device and browser metadata for security and audit purposes.</li>
             </ul>
 
@@ -131,7 +144,7 @@ const Privacy = () => {
               <li>To ensure security, fraud detection, and regulatory compliance.</li>
               <li>To provide customer support.</li>
             </ul>
-            <p>We <strong>never</strong> train AI models on your patient data. The default gateway does send encounter content — including the audio recording — to an inference subprocessor outside Canada. A deployment can point <code>AI_GATEWAY_URL</code> at a Canadian-resident service; until it does, the cross-border transfer is what actually happens, and the scribe requires express consent before recording.</p>
+            <p>We <strong>never</strong> train AI models on your patient data. The default gateway does send encounter content — including the audio recording — to an inference subprocessor outside Canada. A deployment can point <code>AI_GATEWAY_URL</code> at a Canadian-resident service; until it does, the cross-border transfer is what actually happens, and the scribe requires express consent before recording. The chart tools (asking a question of the chart, comparing a document's medication list, drafting a form) send the notes and documents the clinician selects to the same service, and only once the patient's consent to that AI processing is recorded.</p>
 
             <h2>3. Legal basis (GDPR)</h2>
             <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
@@ -157,7 +170,7 @@ const Privacy = () => {
             <p>You have the right to access, rectify, erase, port, and object to processing of your personal data. Individuals in Canada may also request access to and correction of their personal information under PIPEDA and applicable provincial law. Contact {PRIVACY_CONTACT} to exercise these rights.</p>
 
             <h2>8. Data retention</h2>
-            <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, associated clinical records are permanently deleted from our systems; account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
+            <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, your charts and everything filed in them — notes, letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, tasks and handoffs, patient intake reports, forms, documents and recordings — are permanently deleted from our systems, along with your uploaded files. We keep the audit log (who opened or changed a record), sign-in records and the AI-consent and chart-merge history, none of which contains chart content. Records from tools outside the pilot (billing claims, care plans, flowsheets) are not removed automatically; contact us to have them removed. Account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
 
             <h2>9. International data transfers</h2>
             <p>There is no hosted multi-region service in this repository. The database and object store are wherever the operator puts them; the privacy assessment requires those to be in Canada for a Canadian clinic. Independently of that, the default AI path sends identifiable encounter content — including the consultation audio — to a gateway outside Canada. The scribe will not record until the clinician confirms the patient's consent. Pointing <code>AI_GATEWAY_URL</code> at a Canadian-resident service, and setting <code>AI_GATEWAY_RESIDES_IN_CANADA=true</code>, is how inference stays in Canada.</p>
@@ -165,7 +178,7 @@ const Privacy = () => {
             <h2>10. Breach notification</h2>
             <p>In the event of a breach of security safeguards involving personal information that creates a real risk of significant harm, we will notify affected individuals and the Office of the Privacy Commissioner of Canada (and any other required regulator) as required by PIPEDA and applicable provincial law, and will maintain records of all such breaches for the legally required period.</p>
 
-            <h2>11. Contact</h2>
+            <h2 id="contact">11. Contact</h2>
             <p>Questions? Email <strong>{PRIVACY_CONTACT}</strong>.</p>
           </>
         )}

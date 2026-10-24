@@ -7,6 +7,7 @@ import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, addDays, isBefore } from "date-fns";
 import { isViewEnabled } from "@/lib/viewReadiness";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface RenewalItem {
   id: string;
@@ -23,6 +24,7 @@ interface PrescriptionRenewalQueueProps {
 }
 
 export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueueProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [renewalItems, setRenewalItems] = useState<RenewalItem[]>([]);
 
@@ -98,7 +100,7 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-lg flex items-center gap-2">
           <RefreshCw className="w-5 h-5 text-warning" />
-          Prescription Renewals
+          {ui("Prescription Renewals")}
         </CardTitle>
         <Badge variant="secondary">{renewalItems.length}</Badge>
       </CardHeader>
@@ -126,9 +128,9 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
                 </p>
               </div>
               <Badge variant="outline" className="text-warning border-warning text-xs">
-                {item.reason === 'no-refills' 
-                  ? 'No refills' 
-                  : item.expirationDate && `Exp ${format(item.expirationDate, 'MMM d')}`}
+                {item.reason === 'no-refills'
+                  ? ui('No refills')
+                  : item.expirationDate && ui('Exp {date}', { date: format(item.expirationDate, 'MMM d') })}
               </Badge>
             </div>
           ))}
@@ -139,7 +141,7 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
           className="w-full mt-2" 
           onClick={() => onNavigate('prescriptions')}
         >
-          View all prescriptions
+          {ui("View all prescriptions")}
         </Button>
       </CardContent>
     </Card>

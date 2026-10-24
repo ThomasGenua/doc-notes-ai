@@ -1,0 +1,65 @@
+import { before, after, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+
+describe('patient export HTTP and database boundaries', { skip: !process.env.DATABASE_URL }, () => {
+  let db: typeof import('../db.js'), app: Server, base: string, token: string, otherToken: string;
+  const actor = { userId: randomUUID(), email: `export-${randomUUID()}@example.test` };
+  const other = { userId: randomUUID(), email: `export-${randomUUID()}@example.test` };
+  const patient = randomUUID();
+  before(async () => {
+    db = await import('../db.js');
+    const { issueAccessToken } = await import('../auth/tokens.js');
+    const { buildApp } = await import('../app.js');
+    await db.withoutActor(async tx => {
+      for (const user of [actor, other]) await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES ($1,$2,now())', [user.userId, user.email]);
+      await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name,allergies) VALUES ($1,$2,'Synthetic','Export',ARRAY['latex'])", [patient, actor.userId]);
+    });
+    await db.withActor(actor, async tx => {
+      await tx.query("INSERT INTO public.patient_notes(physician_id,patient_id,patient_name,notes) SELECT $1,$2,'Synthetic Export','Synthetic note' FROM generate_series(1,251)", [actor.userId, patient]);
+      await tx.query("INSERT INTO public.patient_instructions(patient_id,physician_id,title,source_text,language) VALUES ($1,$2,'Synthetic instructions','Synthetic content','fr')", [patient, actor.userId]);
+    });
+    token = await issueAccessToken(actor); otherToken = await issueAccessToken(other);
+    app = createServer(buildApp()); await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
+  });
+  after(async () => { if (app) await new Promise<void>(r => app.close(() => r())); await db?.pool.end(); if (db?.adminPool !== db?.pool) await db?.adminPool.end(); });
+  const call = (id: string, auth?: string) => fetch(`${base}/patients/${id}/access-export`, { method: 'POST', headers: auth ? { Authorization: `Bearer ${auth}` } : {} });
+  it('requires authentication and valid identifiers', async () => {
+    assert.equal((await call(patient)).status, 401);
+    assert.equal((await call('invalid', token)).status, 400);
+  });
+  it('refuses a different physician and nonexistent records identically', async () => {
+    assert.equal((await call(patient, otherToken)).status, 404);
+    assert.equal((await call(randomUUID(), token)).status, 404);
+  });
+  it('includes all pages and instruction snapshots and records an audited export', async () => {
+    const response = await call(patient, token);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const bundle = await response.json() as { notes: unknown[]; instructions: unknown[]; instruction_versions: unknown[]; allergies: string[]; manifest: { counts: Record<string, number> } };
+    assert.equal(bundle.notes.length, 251);
+    assert.equal(bundle.instructions.length, 1);
+    assert.equal(bundle.instruction_versions.length, 1);
+    assert.deepEqual(bundle.allergies, ['latex']);
+    assert.equal(bundle.manifest.counts.notes, 251);
+    const audit = await db.withActor(actor, tx => tx.query("SELECT new_values FROM public.audit_logs WHERE patient_id=$1 AND action='export'", [patient]));
+    assert.equal(audit.rows.length, 1);
+    assert.equal(audit.rows[0].new_values.export_type, 'patient_access_bundle_prepared');
+  });
+  it('holds one snapshot when another session edits the chart', async () => {
+    const { collectPatientExport } = await import('./patient-export-data.js');
+    await db.withActor(actor, async tx => {
+      await tx.query('SELECT id FROM public.patients WHERE id=$1', [patient]);
+      await db.withActor(actor, otherTx => otherTx.query("UPDATE public.patients SET first_name='Changed' WHERE id=$1", [patient]));
+      const bundle = await collectPatientExport(tx, actor.userId, patient);
+      assert.equal(bundle.patient.first_name, 'Synthetic');
+    }, { repeatableRead: true });
+  });
+  it('stores only bounded review summaries and refuses invalid enum values', async () => {
+    await db.withActor(actor, tx => tx.query("INSERT INTO public.pilot_metric_events(physician_id,event,edited_sections,format_change,length_change,duration_ms) VALUES ($1,'note_approved',8,'bullets','shorter',1250)", [actor.userId]));
+    await assert.rejects(db.withActor(actor, tx => tx.query("INSERT INTO public.pilot_metric_events(physician_id,event,format_change) VALUES ($1,'note_approved','free text')", [actor.userId])), { code: '23514' });
+    await assert.rejects(db.withActor(actor, tx => tx.query("INSERT INTO public.pilot_metric_events(physician_id,event,edited_sections) VALUES ($1,'note_approved',32)", [actor.userId])), { code: '23514' });
+  });
+});

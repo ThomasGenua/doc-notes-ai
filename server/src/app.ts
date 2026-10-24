@@ -2,35 +2,47 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import { pinoHttp } from 'pino-http';
+import pino from 'pino';
 import { config, isProduction } from './config.js';
 import { authRoutes } from './auth/routes.js';
+import { oauthRoutes } from './auth/oauth.js';
 import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
 import { rpcRoutes } from './data/rpc.js';
 import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
+import { instructionRoutes } from './instructions/routes.js';
+import { scribeRoutes } from './scribe/routes.js';
+import { letterRoutes } from './letters/routes.js';
+import { patientExportRoutes } from './clinical/patient-export.js';
+import { terminologyRoutes } from './terminology/routes.js';
 import { aiConsentRoutes } from './ai/consent-routes.js';
 import { transcribeRoutes } from './ai/transcribe.js';
+import { audioIndexRoutes } from './ai/audio-index.js';
+import { visitPacketRoutes } from './clinical/visit-packet-routes.js';
 import { preChartBriefRoutes } from './clinical/pre-chart-brief.js';
 import { telehealthRoutes } from './clinical/telehealth.js';
 import { triageMessageRoutes } from './clinical/triage-message.js';
 import { riskCalculatorRoutes } from './clinical/risk-calculator.js';
 import { eligibilityRoutes } from './clinical/eligibility.js';
-import { noteEmailRoutes } from './clinical/note-email.js';
-import { referralEmailRoutes } from './clinical/referral-email.js';
-import { healthCanadaDrugRoutes } from './clinical/health-canada-drugs.js';
 import { reminderRoutes } from './clinical/reminders.js';
 import { accountRoutes } from './account/delete.js';
+import { directoryListingRoutes } from './account/directoryListing.js';
+import { directorySearchRoutes } from './public/directorySearch.js';
+import { publicSymptomCheckerRoutes } from './public/symptomChecker.js';
 import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
+import { billingRoutes } from './billing/routes.js';
+import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
+import { formDraftingRoutes } from './forms/routes.js';
+import { documentTextRoutes } from './documents/routes.js';
+import { taskHandoffRoutes } from './clinical/task-handoffs.js';
+import { connectedWorkflowRoutes } from './clinical/connected/routes.js';
+import { documentationPreferenceRoutes } from './documentation/preferences.js';
 import { observabilityRoutes } from './observability/routes.js';
-import { billingRoutes, billingWebhookRoutes } from './billing/routes.js';
-import { oscarRoutes } from './oscar/routes.js';
-import { platformAdminRoutes } from './platform/routes.js';
-import { limiter } from './middleware.js';
+import { globalLimiters } from './middleware.js';
 import { pool } from './db.js';
-import { getBuildInfo } from './build-info.js';
 
 export function buildApp(): Express {
   const app = express();
@@ -55,6 +67,22 @@ export function buildApp(): Express {
   app.use(
     pinoHttp({
       level: isProduction ? 'info' : 'debug',
+      serializers: {
+        // The default serializer copies every enumerable property of an error.
+        // A Postgres error's `detail` quotes the offending value — "Key
+        // (email)=(dr@clinic.ca) already exists", a check violation's row —
+        // and `where`/`internalQuery` carry the statement. The HTTP response
+        // is scrubbed elsewhere; this scrubs the log line, which is the copy
+        // that persists. `message` and `code` stay: they name the failure
+        // without repeating the data.
+        err: (err: unknown) => {
+          const out = pino.stdSerializers.err(err as Error) as Record<string, unknown>;
+          for (const key of ['detail', 'hint', 'where', 'internalQuery', 'internalPosition']) {
+            delete out[key];
+          }
+          return out;
+        },
+      },
       // Request bodies on this API routinely contain PHI. Never let the
       // framework log them, and keep credentials out of the log even in dev.
       redact: {
@@ -88,22 +116,14 @@ export function buildApp(): Express {
   // 10MB matches the previous bodyLimit. Uploads do not pass through here —
   // storage issues presigned S3 URLs and the file goes straight to the bucket —
   // so this bounds JSON payloads only.
-  // Stripe signs the exact request bytes, so its webhook must run before the
-  // global JSON parser replaces those bytes with a JavaScript object.
-  billingWebhookRoutes(app);
-
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10mb' }));
   app.use(cookieParser());
 
-  // Global floor. Individual routes tighten this considerably; see the
-  // per-route limiters in auth/routes.ts.
-  //
-  // Keyed on IP, so the number is really "requests per minute per internet
-  // connection". The end-to-end suite reaches it on a fast CI runner while
-  // passing on a slower machine, which is a useful demonstration of how little
-  // headroom 300 leaves: the suite is one browser, and a clinic is twenty.
-  app.use(limiter(config.RATE_LIMIT_MAX_PER_MINUTE, 60_000));
+  // Global floor: per signed-in clinician, per address for everything else,
+  // and a ceiling per address over both (see globalLimiters). Individual routes
+  // tighten this considerably; see the per-route limiters in auth/routes.ts.
+  app.use(...globalLimiters(config.RATE_LIMIT_MAX_PER_MINUTE, 60_000));
 
   /**
    * Nothing this API returns may be cached by the browser.
@@ -148,13 +168,6 @@ export function buildApp(): Express {
     res.json({ status: 'ok' });
   });
 
-  // Public deployment fingerprint. It contains no host, credentials or user
-  // data; operators use it to prove that the running API matches the frontend
-  // and the checked-out commit after a deployment.
-  app.get('/version', (_req, res) => {
-    res.json(getBuildInfo());
-  });
-
   // Readiness: can this instance actually serve a request that needs data?
   //
   // Separate from /health because they answer different questions and a load
@@ -177,30 +190,45 @@ export function buildApp(): Express {
   });
 
   authRoutes(app);
+  oauthRoutes(app);
   twoFactorRoutes(app);
   dataRoutes(app);
   rpcRoutes(app);
   storageRoutes(app);
   aiConsentRoutes(app);
   aiRoutes(app);
+  instructionRoutes(app);
+  scribeRoutes(app);
+  letterRoutes(app);
+  patientExportRoutes(app);
+  terminologyRoutes(app);
   transcribeRoutes(app);
+  audioIndexRoutes(app);
+  visitPacketRoutes(app);
   preChartBriefRoutes(app);
+  formDraftingRoutes(app);
+  documentTextRoutes(app);
+  taskHandoffRoutes(app);
+  connectedWorkflowRoutes(app);
+  documentationPreferenceRoutes(app);
   telehealthRoutes(app);
   triageMessageRoutes(app);
   riskCalculatorRoutes(app);
   eligibilityRoutes(app);
-  noteEmailRoutes(app);
-  referralEmailRoutes(app);
-  healthCanadaDrugRoutes(app);
   reminderRoutes(app);
   interopRoutes(app);
+  billingRoutes(app);
+  faxRoutes(app);
   accountRoutes(app);
+  directoryListingRoutes(app);
+  // Unauthenticated: no actor, no consent flow, nothing PHI-shaped. See
+  // public/symptomChecker.ts and public/directorySearch.ts for why that is
+  // safe here in a way it is not for every other route in this file.
+  directorySearchRoutes(app);
+  publicSymptomCheckerRoutes(app);
   cronRoutes(app);
   citationRoutes(app);
   observabilityRoutes(app);
-  billingRoutes(app);
-  oscarRoutes(app);
-  platformAdminRoutes(app);
 
   // Unmatched routes, before the error handler.
   app.use((_req, res) => {
@@ -218,42 +246,63 @@ export function buildApp(): Express {
   //    unique constraint \"profiles_user_id_key\""}
   // leaking table, column and constraint names off a PHI system. Same failure,
   // opposite placement rule, so it is worth stating rather than assuming.
-  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
-    req.log?.error({ err: error }, 'unhandled error');
-
-    // Never surface internals: stack traces and driver errors on a PHI system
-    // routinely leak schema and, via constraint messages, row contents.
-    //
-    // Both `status` and `statusCode` are read because this codebase's own error
-    // classes (Forbidden and BadRequest in data/, AuthError in auth/) carry
-    // `status`, while http-errors-style middleware carries `statusCode`.
-    const err = error as {
-      status?: number;
-      statusCode?: number;
-      message?: string;
-      code?: string;
-    };
-    const status = err.status ?? err.statusCode ?? pgStatus(err.code) ?? 500;
-
-    // A malformed JSON body reaches here from express.json() as a SyntaxError
-    // with status 400. Reporting that as an internal error would be a lie and
-    // would send a client retrying a request that can never succeed.
-    // Driver errors carry the raw constraint text, which is exactly what must
-    // not reach a client on a PHI system. When the status came from a Postgres
-    // code rather than one of this codebase's own error classes, the message is
-    // replaced with a fixed one.
-    const message =
-      status >= 500
-        ? 'Internal server error'
-        : err.status || err.statusCode
-          ? (err.message ?? 'Bad request')
-          : (PG_MESSAGES[err.code ?? ''] ?? 'Bad request');
-
-    if (res.headersSent) return;
-    res.status(status).json({ error: message });
-  });
+  app.use(handleError);
 
   return app;
+}
+
+/**
+ * The last word on any error a route or middleware passes on.
+ *
+ * Registered by buildApp after every route; exported so its logging can be
+ * tested without a database.
+ */
+export function handleError(error: unknown, req: Request, res: Response, _next: NextFunction): void {
+  // Never surface internals: stack traces and driver errors on a PHI system
+  // routinely leak schema and, via constraint messages, row contents.
+  //
+  // Both `status` and `statusCode` are read because this codebase's own error
+  // classes (Forbidden and BadRequest in data/, AuthError in auth/) carry
+  // `status`, while http-errors-style middleware carries `statusCode`.
+  const err = error as {
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    code?: string;
+  };
+  const status = err.status ?? err.statusCode ?? pgStatus(err.code) ?? 500;
+
+  // Only a 5xx is a failure. A 4xx is the server refusing on purpose — no
+  // token, another physician's patient, an RLS policy saying no, a malformed
+  // body — and logging every one as an "unhandled error" buried the real
+  // failures under the refusals and made an alert on error-level lines
+  // useless. Refusals are still logged, with their cause, at info.
+  if (status >= 500) req.log?.error({ err: error }, 'unhandled error');
+  else req.log?.info({ err: error, status }, 'request refused');
+
+  // A malformed JSON body reaches here from express.json() as a SyntaxError
+  // with status 400. Reporting that as an internal error would be a lie and
+  // would send a client retrying a request that can never succeed.
+  // Driver errors carry the raw constraint text, which is exactly what must
+  // not reach a client on a PHI system. When the status came from a Postgres
+  // code rather than one of this codebase's own error classes, the message is
+  // replaced with a fixed one.
+  const message =
+    status >= 500
+      ? 'Internal server error'
+      : err.status || err.statusCode
+        ? (err.message ?? 'Bad request')
+        : (PG_MESSAGES[err.code ?? ''] ?? 'Bad request');
+
+  if (res.headersSent) return;
+  // The code travels with the message, but only for codes this file already
+  // classifies — never the driver's raw code for something unmapped, which
+  // would leak which constraint or which internal failure was hit. A mapped
+  // SQLSTATE says no more than the status already does, and it is the
+  // difference between "reload and try again" and telling a clinician
+  // whether somebody else moved the record or it was never in that state.
+  const code = PG_MESSAGES[err.code ?? ''] !== undefined ? err.code : undefined;
+  res.status(status).json(code ? { error: message, code } : { error: message });
 }
 
 /**
@@ -278,6 +327,14 @@ function pgStatus(code: string | undefined): number | undefined {
     case '23P01': // exclusion_violation — used by the appointment conflict trigger
       return 409;
     case '40001': // serialization_failure — note optimistic-concurrency conflict
+      return 409;
+    case '55000':
+      // object_not_in_prerequisite_state — raised by the allowlisted functions
+      // when the row is real and the caller is entitled to it, but it is not in
+      // a state the action fits: completing a reminder that is already closed,
+      // reopening one that was never closed. Without this it reported as a 500,
+      // which tells a clinician the server is broken about a decision the
+      // server made on purpose.
       return 409;
     case '23503': // foreign_key_violation
       return 409;
@@ -305,6 +362,7 @@ const PG_MESSAGES: Record<string, string> = {
   '23505': 'That record already exists',
   '23P01': 'That time overlaps another active appointment',
   '40001': 'That record was changed by someone else — reload and try again',
+  '55000': 'That record is no longer in a state where this is allowed — reload and try again',
   '23503': 'That change references a record that does not exist',
   '23502': 'A required field is missing',
   '23514': 'That value is not allowed',

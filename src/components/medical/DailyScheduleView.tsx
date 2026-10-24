@@ -1,4 +1,5 @@
-import { useCallback, useState, useEffect, useRef } from "react";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useCallback, useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,11 +17,10 @@ import {
   Stethoscope,
   DoorOpen,
   ClipboardCheck,
-  LogOut,
-  Upload,
+  LogOut
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { format, addDays, subDays, isSameDay, setHours, setMinutes } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Appointment, Patient } from "@/types/medical";
@@ -29,7 +29,26 @@ import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
-import { parseAppointmentsFromICS } from "@/utils/exportUtils";
+import {
+  canMarkNoShow,
+  classifyScheduleRefusal,
+  isNotCheckedIn,
+  refusalNeedsRefresh,
+  scheduleCounts,
+  scheduleRefusalMessage,
+  type ScheduleAction,
+  type ScheduleWriteFailure,
+} from "@/lib/scheduleDay";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
@@ -37,6 +56,7 @@ interface DailyScheduleViewProps {
 }
 
 export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
@@ -46,17 +66,23 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
   const [selectedAppointmentForManage, setSelectedAppointmentForManage] = useState<Appointment | null>(null);
-  const [icsImporting, setIcsImporting] = useState(false);
-  const icsInputRef = useRef<HTMLInputElement>(null);
+  const [noShowTarget, setNoShowTarget] = useState<Appointment | null>(null);
+  // "Upcoming" and "Not checked in" depend on the time of day, so the counts
+  // are recomputed every minute rather than only when the data changes.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  // Generate time slots from 7 AM to 8 PM
-  const timeSlots = Array.from({ length: 27 }, (_, i) => {
+  // Generate time slots from 7 AM to 7 PM
+  const timeSlots = Array.from({ length: 24 }, (_, i) => {
     const hour = Math.floor(i / 2) + 7;
     const minutes = (i % 2) * 30;
     return setMinutes(setHours(new Date(), hour), minutes);
   }).filter(time => {
     const hour = time.getHours();
-    return hour >= 7 && hour <= 20;
+    return hour >= 7 && hour < 19;
   });
 
   const fetchAppointments = useCallback(async () => {
@@ -66,7 +92,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     try {
       const { start: dayStart, end: dayEnd } = clinicDayRange(selectedDate);
 
-      const { data, error } = await api
+      const { data, error } = await supabase
         .from('appointments')
         .select('*')
         .eq('physician_id', user.id)
@@ -78,8 +104,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       if (error) {
         console.error('Error fetching appointments:', error);
         toast({
-          title: "Error",
-          description: "Failed to load today's appointments.",
+          title: ui("Error"),
+          description: ui("Failed to load today's appointments."),
           variant: "destructive",
         });
         return;
@@ -108,13 +134,13 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, toast, user]);
+  }, [selectedDate, toast, user, ui]);
 
   useEffect(() => {
     if (!user) return;
     void fetchAppointments();
 
-    const channel = api
+    const channel = supabase
       .channel('appointments-realtime')
       .on(
         'postgres_changes',
@@ -131,9 +157,21 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       .subscribe();
 
     return () => {
-      void api.removeChannel(channel);
+      void supabase.removeChannel(channel);
     };
   }, [fetchAppointments, user]);
+
+  /** Says why a write was refused and, when the screen was out of date, brings it up to date. */
+  const reportRefusal = async (error: unknown, action: ScheduleAction) => {
+    const refusal = classifyScheduleRefusal(error as ScheduleWriteFailure);
+    if (refusal === "other") console.error(`Schedule ${action} error:`, error);
+    toast({
+      title: ui("Error"),
+      description: scheduleRefusalMessage(refusal, action, ui),
+      variant: "destructive",
+    });
+    if (refusalNeedsRefresh(refusal)) await fetchAppointments();
+  };
 
   const handleCheckIn = (appointment: Appointment) => {
     setSelectedAppointmentForCheckIn(appointment);
@@ -143,45 +181,52 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const confirmCheckIn = async (notes?: string) => {
     if (!selectedAppointmentForCheckIn) return;
 
-    try {
-      const { error } = await api
-        .from('appointments')
-        .update({ 
-          check_in_status: 'checked-in',
-          status: 'checked-in',
-          last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
-          notes: notes ? `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() : selectedAppointmentForCheckIn.notes
-        })
-        .eq('id', selectedAppointmentForCheckIn.id);
+    // `notes` is written only when the front desk typed one: sending the copy
+    // this screen loaded would overwrite an edit made since.
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        check_in_status: 'checked-in',
+        status: 'checked-in',
+        last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
+        ...(notes ? { notes: `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() } : {}),
+      })
+      .eq('id', selectedAppointmentForCheckIn.id);
 
-      if (error) throw error;
-
-      toast({
-        title: "Patient Checked In",
-        description: `${selectedAppointmentForCheckIn.patientName} has been checked in.`,
-      });
-      await fetchAppointments();
-    } catch (error) {
-      console.error('Check-in error:', error);
-      toast({
-        title: "Error",
-        description: "Failed to check in patient.",
-        variant: "destructive",
-      });
+    if (error) {
+      await reportRefusal(error, 'check-in');
+      return;
     }
+
+    toast({
+      title: ui("Patient Checked In"),
+      description: ui('{name} has been checked in.', { name: selectedAppointmentForCheckIn.patientName }),
+    });
+    await fetchAppointments();
   };
 
   const startEncounter = async (appointment: Appointment) => {
     if (!appointment.patientId) {
       toast({
-        title: "Patient record required",
-        description: "This visit is not linked to a patient chart.",
+        title: ui("Patient record required"),
+        description: ui("This visit is not linked to a patient chart."),
+        variant: "destructive",
+      });
+      return;
+    }
+    // The encounter opens only for a chart in the loaded list (an archived
+    // patient is not in it). Writing "with provider" first would mark the
+    // patient as being seen while nothing opened.
+    if (!patients.some((p) => p.id === appointment.patientId)) {
+      toast({
+        title: ui("Patient record required"),
+        description: ui("This patient’s chart is not in your active patient list, so the encounter cannot open. The visit has not been changed."),
         variant: "destructive",
       });
       return;
     }
     if (appointment.status === 'checked-in' || appointment.status === 'in-room') {
-      const { error } = await api
+      const { error } = await supabase
         .from('appointments')
         .update({
           status: 'with-provider',
@@ -190,91 +235,50 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         })
         .eq('id', appointment.id);
       if (error) {
-        toast({
-          title: "Error",
-          description: "Could not start the encounter.",
-          variant: "destructive",
-        });
+        await reportRefusal(error, 'start');
         return;
       }
     }
     onStartEncounter?.(appointment);
   };
 
-  const handleIcsUpload = async (file: File) => {
-    if (!user) return;
-    setIcsImporting(true);
-    try {
-      const text = await file.text();
-      const parsed = parseAppointmentsFromICS(text);
-      if (parsed.length === 0) {
-        toast({
-          title: "No events found",
-          description: "That .ics file did not contain usable appointments.",
-          variant: "destructive",
-        });
-        return;
-      }
-      let created = 0;
-      let failed = 0;
-      for (const event of parsed) {
-        const matched = patients.find((p) => {
-          const full = `${p.firstName} ${p.lastName}`.trim().toLowerCase();
-          return full && event.patientName.toLowerCase().includes(full);
-        });
-        const { error } = await api.from('appointments').insert({
-          physician_id: user.id,
-          patient_id: matched?.id ?? null,
-          patient_name: event.patientName,
-          appointment_type: 'follow-up',
-          scheduled_at: event.scheduledAt.toISOString(),
-          duration_minutes: event.durationMinutes,
-          status: 'scheduled',
-          notes: event.notes ? `Imported from ICS (uid: ${event.uid}). ${event.notes}` : `Imported from ICS (uid: ${event.uid})`,
-        });
-        if (error) failed += 1;
-        else created += 1;
-      }
-      toast({
-        title: "ICS import finished",
-        description: `Created ${created} appointment${created === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}.`,
-        variant: failed && !created ? "destructive" : undefined,
-      });
-      await fetchAppointments();
-    } catch (error) {
-      console.error('ICS import failed', error);
-      toast({
-        title: "ICS import failed",
-        description: error instanceof Error ? error.message : "Could not read that calendar file.",
-        variant: "destructive",
-      });
-    } finally {
-      setIcsImporting(false);
-      if (icsInputRef.current) icsInputRef.current.value = '';
+  const updateStatus = async (appointmentId: string, newStatus: string) => {
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        status: newStatus,
+        check_in_status: newStatus,
+        last_event_reason: `Status changed to ${newStatus}`,
+      })
+      .eq('id', appointmentId);
+
+    if (error) {
+      await reportRefusal(error, 'status');
+      return;
     }
+
+    toast({
+      title: ui("Status Updated"),
+      description: ui('Appointment status changed to {status}.', { status: getStatusLabel(newStatus) }),
+    });
+    await fetchAppointments();
   };
 
-  const updateStatus = async (appointmentId: string, newStatus: string) => {
-    try {
-      const { error } = await api
-        .from('appointments')
-        .update({ 
-          status: newStatus,
-          check_in_status: newStatus,
-          last_event_reason: `Status changed to ${newStatus}`,
-        })
-        .eq('id', appointmentId);
-
-      if (error) throw error;
-
-      toast({
-        title: "Status Updated",
-        description: `Appointment status changed to ${newStatus}.`,
-      });
-      await fetchAppointments();
-    } catch (error) {
-      console.error('Status update error:', error);
+  const recordNoShow = async (appointment: Appointment) => {
+    setNoShowTarget(null);
+    const { error } = await supabase
+      .from('appointments')
+      .update({ status: 'no-show', check_in_status: 'no-show', last_event_reason: 'No show' })
+      .eq('id', appointment.id);
+    if (error) {
+      await reportRefusal(error, 'no-show');
+      return;
     }
+    toast({
+      title: ui("Status Updated"),
+      description: ui('Recorded a no-show for {name}', { name: appointment.patientName }),
+    });
+    await fetchAppointments();
   };
 
   const getAppointmentsForSlot = (slotTime: Date) => {
@@ -284,50 +288,32 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     });
   };
 
-  const DAY_START_HOUR = 7;
-  const DAY_END_HOUR = 19;
-  const PX_PER_MINUTE = 1.35;
-  const dayMinutes = (DAY_END_HOUR - DAY_START_HOUR) * 60;
-  const gridHeight = dayMinutes * PX_PER_MINUTE;
-  const hourMarks = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR + 1 }, (_, i) => DAY_START_HOUR + i);
-
-  const minutesFromDayStart = (date: Date) => {
-    const hours = Number(formatClinicTime(date, 'H'));
-    const mins = Number(formatClinicTime(date, 'm'));
-    return (hours - DAY_START_HOUR) * 60 + mins;
-  };
-
-  const nowLineTop = (() => {
-    if (!isSameDay(selectedDate, clinicToday())) return null;
-    const top = minutesFromDayStart(new Date()) * PX_PER_MINUTE;
-    if (top < 0 || top > gridHeight) return null;
-    return top;
-  })();
-
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'confirmed': return 'bg-success';
       case 'scheduled': return 'bg-info';
-      case 'completed': return 'bg-muted';
+      // White text on the muted background was unreadable: "Completed" all but
+      // vanished. The muted badges carry their own text colour.
+      case 'completed': return 'bg-muted text-muted-foreground border border-border';
       case 'checked-in': return 'bg-info';
       case 'in-room': return 'bg-warning';
       case 'with-provider': return 'bg-primary';
       case 'checkout': return 'bg-success';
       case 'no-show': return 'bg-destructive';
-      default: return 'bg-muted';
+      default: return 'bg-muted text-muted-foreground border border-border';
     }
   };
 
   const getStatusLabel = (status: string) => {
     switch (status) {
-      case 'scheduled': return 'Scheduled';
-      case 'confirmed': return 'Confirmed';
-      case 'checked-in': return 'Checked In';
-      case 'in-room': return 'In Room';
-      case 'with-provider': return 'With Provider';
-      case 'checkout': return 'Checkout';
-      case 'completed': return 'Completed';
-      case 'no-show': return 'No Show';
+      case 'scheduled': return ui('Scheduled');
+      case 'confirmed': return ui('Confirmed');
+      case 'checked-in': return ui('Checked In');
+      case 'in-room': return ui('In Room');
+      case 'with-provider': return ui('With Provider');
+      case 'checkout': return ui('Checkout');
+      case 'completed': return ui('Completed');
+      case 'no-show': return ui('No Show');
       default: return status;
     }
   };
@@ -342,11 +328,11 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
 
   const getTypeLabel = (type: string) => {
     switch (type) {
-      case 'new-patient': return 'New Patient';
-      case 'follow-up': return 'Follow-up';
-      case 'urgent': return 'Urgent';
-      case 'telehealth': return 'Telehealth';
-      case 'annual-physical': return 'Annual';
+      case 'new-patient': return ui('New Patient');
+      case 'follow-up': return ui('Follow-up');
+      case 'urgent': return ui('Urgent');
+      case 'telehealth': return ui('Telehealth');
+      case 'annual-physical': return ui('Annual');
       default: return type;
     }
   };
@@ -368,27 +354,20 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     }
   };
 
-  const todayStats = {
-    total: appointments.length,
-    completed: appointments.filter(a => a.status === 'completed').length,
-    upcoming: appointments.filter(a => a.status === 'scheduled' || a.status === 'confirmed').length,
-    checkedIn: appointments.filter(a => (a.status as string) === 'checked-in').length,
-  };
+  const todayStats = scheduleCounts(appointments, now);
 
   return (
     <div className="flex-1 min-h-0 p-4 md:p-6 space-y-4 md:space-y-6 overflow-auto">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <CalendarIcon className="w-6 h-6 text-primary" />
-            Daily Schedule
-          </h1>
+            <CalendarIcon className="w-6 h-6 text-primary" />{ui("Daily Schedule")}</h1>
           <p className="text-muted-foreground mt-1">
             {format(selectedDate, 'EEEE, MMMM d, yyyy')} · {CLINIC_TIME_ZONE}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <Button variant="outline" size="icon" className="touch-target" aria-label="Previous day" onClick={() => setSelectedDate(subDays(selectedDate, 1))}>
+          <Button variant="outline" size="icon" className="touch-target" aria-label={ui("Previous day")} onClick={() => setSelectedDate(subDays(selectedDate, 1))}>
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <Popover>
@@ -411,31 +390,9 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
             variant="outline" 
             onClick={() => setSelectedDate(clinicToday())}
             className={cn(isSameDay(selectedDate, clinicToday()) && "bg-primary text-primary-foreground")}
-          >
-            Today
-          </Button>
-          <Button variant="outline" size="icon" className="touch-target" aria-label="Next day" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
+          >{ui("Today")}</Button>
+          <Button variant="outline" size="icon" className="touch-target" aria-label={ui("Next day")} onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
             <ChevronRight className="w-4 h-4" />
-          </Button>
-          <input
-            ref={icsInputRef}
-            type="file"
-            accept=".ics,text/calendar"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void handleIcsUpload(file);
-            }}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full sm:w-auto min-h-11 gap-2"
-            disabled={icsImporting}
-            onClick={() => icsInputRef.current?.click()}
-          >
-            <Upload className="w-4 h-4" />
-            {icsImporting ? 'Importing...' : 'Import ICS'}
           </Button>
           <Button
             onClick={() => {
@@ -443,15 +400,12 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               setBookDialogOpen(true);
             }}
             className="w-full sm:w-auto min-h-11"
-          >
-            New Appointment
-          </Button>
+          >{ui("New Appointment")}</Button>
         </div>
       </div>
-      {/* OSCAR schedule panel removed from V1 launch surface. */}
 
       {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+      <div className={cn("grid grid-cols-2 gap-3 md:gap-4", todayStats.notCheckedIn > 0 ? "md:grid-cols-5" : "md:grid-cols-4")}>
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -460,7 +414,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.total}</p>
-                <p className="text-sm text-muted-foreground">Total</p>
+                <p className="text-sm text-muted-foreground">{ui("Total")}</p>
               </div>
             </div>
           </CardContent>
@@ -473,7 +427,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.checkedIn}</p>
-                <p className="text-sm text-muted-foreground">Checked In</p>
+                <p className="text-sm text-muted-foreground">{ui("Checked In")}</p>
               </div>
             </div>
           </CardContent>
@@ -486,11 +440,26 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.upcoming}</p>
-                <p className="text-sm text-muted-foreground">Upcoming</p>
+                <p className="text-sm text-muted-foreground">{ui("Upcoming")}</p>
               </div>
             </div>
           </CardContent>
         </Card>
+        {todayStats.notCheckedIn > 0 && (
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+                  <Clock className="w-5 h-5 text-warning" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold">{todayStats.notCheckedIn}</p>
+                  <p className="text-sm text-muted-foreground">{ui("Not checked in")}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -499,218 +468,164 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.completed}</p>
-                <p className="text-sm text-muted-foreground">Completed</p>
+                <p className="text-sm text-muted-foreground">{ui("Completed")}</p>
               </div>
             </div>
           </CardContent>
         </Card>
       </div>
 
-﻿      {/* Day-at-a-glance time grid */}
-      <Card className="overflow-hidden">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base font-semibold">Day at a glance</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            {appointments.length} visit{appointments.length === 1 ? "" : "s"} · {format(selectedDate, "EEEE, MMM d")}
-          </p>
-        </CardHeader>
+      {/* Schedule Grid */}
+      <Card>
         <CardContent className="p-0">
-          <ScrollArea className="h-[min(36rem,calc(100dvh-16rem))] md:h-[calc(100vh-360px)]">
-            <div className="relative flex min-w-[320px]" style={{ height: gridHeight + 24 }}>
-              <div className="sticky left-0 z-20 w-16 shrink-0 border-r border-border bg-card">
-                {hourMarks.map((hour) => (
-                  <div
-                    key={hour}
-                    className="absolute right-2 -translate-y-1/2 text-[11px] font-medium text-muted-foreground"
-                    style={{ top: (hour - DAY_START_HOUR) * 60 * PX_PER_MINUTE + 12 }}
+          {/* The viewport's inner box sizes to its content by default, so a visit
+              card with its badges and buttons made each row wider than a phone
+              and the viewport hides horizontal overflow: the status and the
+              Start Encounter button were past the edge, out of reach. !block
+              holds the rows to the viewport's width; the card wraps instead. */}
+          <ScrollArea
+            className="h-[min(28rem,calc(100dvh-14rem))] md:h-[calc(100vh-380px)] [&>[data-radix-scroll-area-viewport]>div]:!block"
+            // An empty day has nothing focusable in it, so without this a
+            // keyboard could not scroll the grid at all.
+            viewportProps={{ tabIndex: 0, 'aria-label': ui('Schedule') }}
+          >
+            <div className="divide-y divide-border">
+              {timeSlots.map((slot, index) => {
+                const slotAppointments = getAppointmentsForSlot(slot);
+
+                return (
+                  <div 
+                    key={index}
+                    className={cn(
+                      "flex items-stretch min-h-[60px]",
+                      slotAppointments.length > 0 && "bg-accent/30"
+                    )}
                   >
-                    {format(setHours(setMinutes(new Date(), 0), hour), "h a")}
-                  </div>
-                ))}
-              </div>
-
-              <div className="relative flex-1" style={{ height: gridHeight, marginTop: 12 }}>
-                {hourMarks.slice(0, -1).map((hour) => (
-                  <div key={hour}>
-                    <div
-                      className="absolute left-0 right-0 border-t border-border"
-                      style={{ top: (hour - DAY_START_HOUR) * 60 * PX_PER_MINUTE }}
-                    />
-                    <div
-                      className="absolute left-0 right-0 border-t border-dashed border-border/50"
-                      style={{ top: ((hour - DAY_START_HOUR) * 60 + 30) * PX_PER_MINUTE }}
-                    />
-                  </div>
-                ))}
-
-                {nowLineTop !== null && (
-                  <div
-                    className="absolute left-0 right-0 z-30 flex items-center"
-                    style={{ top: nowLineTop }}
-                    aria-label="Current time"
-                  >
-                    <span className="h-2.5 w-2.5 -ml-1 rounded-full bg-destructive" />
-                    <span className="h-0.5 flex-1 bg-destructive" />
-                  </div>
-                )}
-
-                {loading ? (
-                  <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-                    Loading schedule…
-                  </div>
-                ) : appointments.length === 0 ? (
-                  <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-                    No appointments this day
-                  </div>
-                ) : (
-                  appointments.map((appointment) => {
-                    const startMin = minutesFromDayStart(appointment.scheduledAt);
-                    const duration = Math.max(appointment.durationMinutes || 15, 15);
-                    const top = Math.max(0, startMin) * PX_PER_MINUTE;
-                    const height = Math.max(duration * PX_PER_MINUTE, 28);
-                    const Icon = getTypeIcon(appointment.appointmentType);
-                    return (
-                      <button
-                        key={appointment.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedAppointmentForManage(appointment);
-                          setBookDialogOpen(true);
-                        }}
-                        className={cn(
-                          "absolute left-2 right-2 z-10 overflow-hidden rounded-lg border px-2.5 py-1.5 text-left shadow-sm transition hover:ring-2 hover:ring-primary/30",
-                          appointment.status === "completed" ? "border-border bg-muted/80" :
-                          appointment.appointmentType === "telehealth" ? "border-info/30 bg-info/15" :
-                          appointment.appointmentType === "urgent" ? "border-destructive/30 bg-destructive/10" :
-                          appointment.appointmentType === "new-patient" ? "border-success/30 bg-success/10" :
-                          "border-primary/25 bg-primary/10"
-                        )}
-                        style={{ top, height }}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
-                              <span className="truncate text-sm font-semibold text-foreground">
-                                {appointment.patientName}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 text-[11px] text-muted-foreground">
-                              {formatClinicTime(appointment.scheduledAt, "h:mm a")} · {appointment.durationMinutes} min · {getTypeLabel(appointment.appointmentType)}
+                    {/* Time Column */}
+                    <div className="w-20 flex-shrink-0 p-3 text-sm text-muted-foreground border-r border-border flex items-center">
+                      {format(slot, 'h:mm a')}
+                    </div>
+                    
+                    {/* Content Column */}
+                    <div className="flex-1 min-w-0 p-2 space-y-2">
+                      {slotAppointments.length > 0 ? slotAppointments.map((appointment) => {
+                        const Icon = getTypeIcon(appointment.appointmentType);
+                        return (
+                        <div
+                          key={appointment.id}
+                          className={cn(
+                            "p-3 rounded-lg transition-colors",
+                            appointment.status === 'completed' ? 'bg-muted' :
+                            appointment.appointmentType === 'telehealth' ? 'bg-info/10' :
+                            appointment.appointmentType === 'urgent' ? 'bg-destructive/10' :
+                            appointment.appointmentType === 'new-patient' ? 'bg-success/10' :
+                            'bg-info/10'
+                          )}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              className="flex items-center gap-2 hover:underline"
+                              onClick={() => {
+                                setSelectedAppointmentForManage(appointment);
+                                setBookDialogOpen(true);
+                              }}
+                            >
+                              {Icon && <Icon className="w-4 h-4" />}
+                              <span className="font-medium">{appointment.patientName}</span>
+                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant="outline" className="text-xs">
+                                {getTypeLabel(appointment.appointmentType)}
+                              </Badge>
+                              <Badge className={cn("text-xs text-primary-foreground", getStatusColor(appointment.status))}>
+                                {getStatusLabel(appointment.status)}
+                              </Badge>
+                              {isNotCheckedIn(appointment, now) && (
+                                <Badge variant="outline" className="text-xs border-warning text-warning-foreground">
+                                  {ui("Not checked in")}
+                                </Badge>
+                              )}
                             </div>
                           </div>
-                          <Badge className={cn("shrink-0 text-[10px] text-primary-foreground", getStatusColor(appointment.status))}>
-                            {getStatusLabel(appointment.status)}
-                          </Badge>
+                          <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                            <div className="text-sm text-muted-foreground flex min-w-0 items-center gap-4">
+                              <span>{ui('{count} min', { count: appointment.durationMinutes })}</span>
+                              {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (
+                                <Button 
+                                  size="sm" 
+                                  variant="outline"
+                                  onClick={() => handleCheckIn(appointment)}
+                                >
+                                  <UserCheck className="w-3 h-3 mr-1" />{ui("Check In")}</Button>
+                              )}
+                              {canMarkNoShow(appointment, now) && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setNoShowTarget(appointment)}
+                                >{ui("No Show")}</Button>
+                              )}
+                              {canStartEncounter(appointment.status) && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => void startEncounter(appointment)}
+                                >
+                                  <Stethoscope className="w-3 h-3 mr-1" />{ui("Start Encounter")}</Button>
+                              )}
+                              {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    const nextStatus = getNextStatus(appointment.status);
+                                    if (nextStatus) updateStatus(appointment.id, nextStatus);
+                                  }}
+                                >
+                                  {(() => {
+                                    const NextIcon = getStatusActionIcon(getNextStatus(appointment.status) || '');
+                                    return <NextIcon className="w-3 h-3 mr-1" />;
+                                  })()}
+                                  {getStatusLabel(getNextStatus(appointment.status) || '')}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        {height >= 56 && (
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {(appointment.status === "scheduled" || appointment.status === "confirmed") && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 px-2 text-xs"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCheckIn(appointment);
-                                }}
-                              >
-                                <UserCheck className="mr-1 h-3 w-3" />
-                                Check In
-                              </Button>
-                            )}
-                            {canStartEncounter(appointment.status) && (
-                              <Button
-                                size="sm"
-                                className="h-7 px-2 text-xs"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void startEncounter(appointment);
-                                }}
-                              >
-                                <Stethoscope className="mr-1 h-3 w-3" />
-                                Start
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
+                        );
+                      }) : (
+                        <div className="h-full flex items-center justify-center text-muted-foreground/50 text-sm">
+                          {/* Empty slot */}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </ScrollArea>
         </CardContent>
       </Card>
 
-      {appointments.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Visit queue</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {appointments.map((appointment) => {
-              const Icon = getTypeIcon(appointment.appointmentType);
-              return (
-                <div
-                  key={"queue-" + appointment.id}
-                  className={cn(
-                    "flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between",
-                    appointment.status === "completed" && "bg-muted/40"
-                  )}
-                >
-                  <button
-                    type="button"
-                    className="flex min-w-0 items-center gap-2 text-left hover:underline"
-                    onClick={() => {
-                      setSelectedAppointmentForManage(appointment);
-                      setBookDialogOpen(true);
-                    }}
-                  >
-                    {Icon && <Icon className="h-4 w-4 shrink-0" />}
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{appointment.patientName}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatClinicTime(appointment.scheduledAt, "h:mm a")} · {getTypeLabel(appointment.appointmentType)} · {appointment.durationMinutes} min
-                      </span>
-                    </span>
-                  </button>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Badge className={cn("text-xs text-primary-foreground", getStatusColor(appointment.status))}>
-                      {getStatusLabel(appointment.status)}
-                    </Badge>
-                    {(appointment.status === "scheduled" || appointment.status === "confirmed") && (
-                      <Button size="sm" variant="outline" onClick={() => handleCheckIn(appointment)}>
-                        <UserCheck className="mr-1 h-3 w-3" />
-                        Check In
-                      </Button>
-                    )}
-                    {canStartEncounter(appointment.status) && (
-                      <Button size="sm" onClick={() => void startEncounter(appointment)}>
-                        <Stethoscope className="mr-1 h-3 w-3" />
-                        Start Encounter
-                      </Button>
-                    )}
-                    {getNextStatus(appointment.status) && appointment.status !== "scheduled" && appointment.status !== "confirmed" && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          const nextStatus = getNextStatus(appointment.status);
-                          if (nextStatus) updateStatus(appointment.id, nextStatus);
-                        }}
-                      >
-                        {getStatusLabel(getNextStatus(appointment.status) || "")}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-      )}
+      <AlertDialog open={noShowTarget !== null} onOpenChange={(next) => { if (!next) setNoShowTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{ui("Record a no-show?")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {ui('The appointment for {name} will be marked as a no-show. This cannot be undone.', { name: noShowTarget?.patientName ?? '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{ui("Keep appointment")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => noShowTarget && void recordNoShow(noShowTarget)}>
+              {ui("Record no-show")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Check-In Dialog */}
       {selectedAppointmentForCheckIn && (

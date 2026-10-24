@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { PenTool, Plus, Trash2, GripVertical, Eye, FileText, Copy, Settings } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 
 interface FormField {
@@ -22,6 +23,10 @@ interface FormField {
   required: boolean;
   placeholder?: string;
   options?: string[]; // for select/radio
+  /** Missing means judgement: the safe direction for drafting. */
+  answerKind?: "factual" | "judgment";
+  instruction?: string;
+  unit?: string;
 }
 
 interface CustomForm {
@@ -48,6 +53,7 @@ const FIELD_TYPES: { value: FormField["type"]; label: string }[] = [
 ];
 
 export function FormBuilderView() {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [forms, setForms] = useState<CustomForm[]>([]);
   const [mode, setMode] = useState<Mode>("list");
@@ -150,6 +156,7 @@ export function FormBuilderView() {
       type,
       label: type === "section" ? "New Section" : `New ${type} field`,
       required: false,
+      answerKind: "judgment",
       placeholder: "",
       options: type === "select" || type === "radio" ? ["Option 1", "Option 2"] : undefined,
     };
@@ -389,6 +396,17 @@ export function FormBuilderView() {
                   <Switch checked={editingField.required} onCheckedChange={v => updateField({ ...editingField, required: v })} />
                   <Label>Required</Label>
                 </div>
+                {editingField.type !== "section" && <>
+                  <div>
+                    <Label>{ui('What this field asks')}</Label>
+                    <select className="mt-1 w-full rounded border bg-background p-2 text-sm" value={editingField.answerKind ?? "judgment"} onChange={event => updateField({ ...editingField, answerKind: event.target.value as "factual" | "judgment" })}>
+                      <option value="factual">{ui('Factual — may be drafted from the chart')}</option>
+                      <option value="judgment">{ui('Judgement — you write this')}</option>
+                    </select>
+                  </div>
+                  <div><Label>{ui('Instructions for this field')}</Label><Textarea value={editingField.instruction ?? ""} onChange={event => updateField({ ...editingField, instruction: event.target.value })} /></div>
+                  {editingField.type === "number" && <div><Label>{ui('Unit')}</Label><Input value={editingField.unit ?? ""} onChange={event => updateField({ ...editingField, unit: event.target.value })} /></div>}
+                </>}
                 {(editingField.type === "select" || editingField.type === "radio") && (
                   <div>
                     <Label>Options (one per line)</Label>

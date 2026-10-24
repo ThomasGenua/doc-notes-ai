@@ -1,66 +1,531 @@
-import { Helmet } from 'react-helmet-async';
-import { Link } from 'react-router-dom';
-import { ArrowRight, AudioLines, CalendarDays, Check, ClipboardCheck, FileOutput, HeartPulse, Link2, ShieldCheck, UsersRound } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { DailyNotesPreview } from '@/components/landing/DailyNotesPreview';
-import { HeroProductTour } from '@/components/landing/HeroProductTour';
-import { PublicShell } from '@/components/public/PublicShell';
-import { useLanguage } from '@/hooks/useLanguage';
-import { publicSiteUrl } from '@/lib/publicSite';
+import { useState } from "react";
+import { Helmet } from "react-helmet-async";
+import { DemoTour } from "@/components/landing/DemoTour";
+import { Link, useNavigate } from "react-router-dom";
+import { LanguageToggle, LanguageCoverageNotice } from "@/components/LanguageToggle";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { useLanguage } from "@/hooks/useLanguage";
+import { useDemoMode } from "@/hooks/useDemoMode";
+import logoUrl from "@/assets/gptdoc-logo.png";
+import doctorTabletUrl from "@/assets/doctor-patient-tablet.webp";
 
-function FloatingGreenDecor() {
-  const icons = [
-    { Icon: HeartPulse, className: 'left-[7%] top-[16%] h-9 w-9 animate-gptdoc-float' },
-    { Icon: ShieldCheck, className: 'right-[10%] top-[22%] h-7 w-7 animate-gptdoc-float-slow' },
-    { Icon: ClipboardCheck, className: 'left-[18%] bottom-[14%] h-8 w-8 animate-gptdoc-float-delayed' },
-    { Icon: UsersRound, className: 'right-[16%] bottom-[20%] h-6 w-6 animate-gptdoc-float' },
-    { Icon: CalendarDays, className: 'left-[46%] top-[10%] h-5 w-5 animate-gptdoc-float-slow' },
-    { Icon: FileOutput, className: 'right-[38%] top-[58%] h-7 w-7 animate-gptdoc-float-delayed' },
-  ] as const;
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import {
+  Heart,
+  Shield,
+  Users,
+  FileText,
+  Calendar,
+  CheckCircle2,
+  ArrowRight,
+  Play,
+  Menu,
+  X,
+  ShieldCheck,
+  Lock,
+  UserPlus,
+  ClipboardCheck,
+  Rocket,
+} from "lucide-react";
+import { publicSiteUrl } from "@/lib/publicSite";
+
+// Decorative: it always sits next to the visible word "GPTDoc", so a screen
+// reader reading "GPTDoc logo GPTDoc" twice helps nobody.
+const Logo = ({ size = 40 }: { size?: number }) => (
+  <img
+    src={logoUrl}
+    alt=""
+    width={size}
+    height={size}
+    className="rounded-xl"
+    style={{ width: size, height: size }}
+  />
+);
+
+const Landing = () => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { enterDemoMode } = useDemoMode();
+  const navigate = useNavigate();
+  const { t, language } = useLanguage();
+
+  // The full navigation bar needs more room in French, whose labels run about a
+  // third longer: at 1366px it fit in English with 105px to spare and had none
+  // in French, where the logo touched the first link. Below the width, the menu.
+  const nav = language === "fr"
+    ? { bar: "hidden 2xl:flex items-center gap-5 2xl:gap-8", tools: "hidden 2xl:flex items-center gap-2", menu: "flex min-w-0 items-center gap-1 pl-2 2xl:hidden", panel: "2xl:hidden" }
+    : { bar: "hidden xl:flex items-center gap-5 2xl:gap-8", tools: "hidden xl:flex items-center gap-2", menu: "flex min-w-0 items-center gap-1 pl-2 xl:hidden", panel: "xl:hidden" };
+
+  const handleTryDemo = () => {
+    enterDemoMode();
+    navigate("/app");
+  };
+
+  const features = [
+    { icon: FileText, title: language === "fr" ? "Documentation ambiante" : "Ambient documentation", description: language === "fr" ? "Enregistrement de la visite, brouillon de note, révision et approbation. C'est le produit." : "Record the visit, draft the note, review it, and approve it. That is the product." },
+    { icon: Users, title: language === "fr" ? "Clinicien indépendant" : "Independent clinicians", description: language === "fr" ? "Un clinicien, un dossier. Pas de cabinet multi-praticiens, pas de télésanté opérationnelle." : "One clinician, one chart. Not a multi-provider practice system, and not operational telehealth." },
+    { icon: Calendar, title: language === "fr" ? "La journée de clinique" : "The clinic day", description: language === "fr" ? "Horaire du jour, signes vitaux, et un registre de remise au DME existant." : "Today's schedule, vitals, and a ledger that tracks handoff into the clinic's existing EMR." },
+    { icon: ShieldCheck, title: language === "fr" ? "IA clinique éteinte" : "Clinical AI off by default", description: language === "fr" ? "Le scripteur rédige. Diagnostic, traitement et aide à la décision restent éteints jusqu'à une décision réglementaire." : "The scribe drafts. Diagnosis, treatment suggestions and decision support stay off until a regulatory decision turns them on." },
+  ];
+
+
+  const howItWorks = [
+    { icon: UserPlus, step: "01", title: language === "fr" ? "Compte clinicien" : "Clinician account", description: language === "fr" ? "Créez un compte et vérifiez votre courriel. Pas de carte, pas de forfait payant." : "Create an account and verify your email. No card, no paid plan." },
+    { icon: ClipboardCheck, step: "02", title: language === "fr" ? "La visite du jour" : "Today's visit", description: language === "fr" ? "Réservez, enregistrez l'arrivée, ouvrez le scripteur déjà lié au patient." : "Book, check in, and open the scribe already attached to the named patient." },
+    { icon: FileText, step: "03", title: language === "fr" ? "Rédiger et approuver" : "Draft and approve", description: language === "fr" ? "Révisez le brouillon contre la transcription. L'approbation verrouille la note." : "Review the draft against the transcript. Approval locks the note." },
+    { icon: Rocket, step: "04", title: language === "fr" ? "Remise au DME" : "Hand off to the EMR", description: language === "fr" ? "Le DME certifié du cabinet reste le dossier officiel. GPTDoc suit la remise." : "The clinic's certified EMR remains the chart of record. GPTDoc tracks the handoff." },
+  ];
+
+  // The "SOC 2 Type II — Independently audited" badge was removed: no such
+  // audit has been performed, and a Type II report in particular attests to
+  // controls operating over an observation window, which cannot be true of a
+  // product that has not yet operated. Claiming a certification you do not
+  // hold is the one item on this page that misleads a buyer in a way they
+  // cannot check for themselves.
+  const trustBadges = [
+    { icon: ShieldCheck, label: language === "fr" ? "Ontario d'abord" : "Ontario-first", description: language === "fr" ? "Compagnon de documentation pour cliniciennes et cliniciens indépendants" : "Documentation companion for independent clinicians" },
+    { icon: Shield, label: language === "fr" ? "Pas une certification" : "Not a certification", description: language === "fr" ? "PHIPA, PIPEDA et HIPAA ne sont pas revendiqués ici" : "PHIPA, PIPEDA and HIPAA are not claimed here" },
+    { icon: Lock, label: language === "fr" ? "Dossiers cloisonnés" : "Access-controlled charts", description: language === "fr" ? "Chaque clinicien ne voit que ses dossiers, appliqué dans la base de données, et chaque accès est consigné dans un journal d'audit chaîné" : "Each clinician sees only their own charts, enforced in the database, and every access goes into a hash-chained audit log" },
+  ];
+
+  const faqsEn = [
+    { question: "What is GPTDoc?", answer: "An Ontario-first ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." },
+    { question: "Is GPTDoc HIPAA or GDPR compliant?", answer: "No such claim is made. The privacy policy states that HIPAA compliance is not claimed. PHIPA/PIPEDA obligations depend on contracts, hosting and operational controls that are not finished by shipping this repository." },
+    { question: "Does it diagnose or suggest treatment?", answer: "Not in the pilot. Clinical AI functions default off. The scribe formats what was said; the clinician remains the author of the note." },
+    { question: "Where does the recording go, and does the patient have to consent?", answer: "To transcribe and draft, the visit audio is sent to an AI service. The app will not transcribe or draft until you confirm that the patient consented, and the wording you confirm says whether that service is hosted in Canada or processes data outside Canada. By default it processes outside Canada; a Canadian-resident or self-hosted service can be configured instead. Every such disclosure is written to the audit log before the data is sent. The privacy policy has the detail." },
+    { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Clinical history is not migrated, and there is no live interface to Epic, TELUS, Oscar or any other vendor." },
+    { question: "What does it cost? Is there 24/7 support?", answer: "There are no paid plans and no 24/7 support line. The current offer is a design-partner pilot for independent Ontario clinicians." },
+    { question: "Can I use it with several providers in one clinic?", answer: "Not as shared charts. Each chart belongs to one clinician, and colleagues cannot open it. If we set your clinic up as a practice, which we do on request, you can hand a task's written instructions to a colleague or staff member, name a backup for your away dates, and share blank forms." },
+    { question: "Can I use GPTDoc on mobile devices?", answer: "The scribe is meant to run on a phone in the room. The clinic day — dashboard, today's book, recording, patients, notes, and vitals — works in the mobile browser. This is not a native app, and some denser screens are still easier on a tablet or desktop." },
+  ];
+
+  const faqsFr = [
+    { question: "Qu'est-ce que GPTDoc ?", answer: "Un compagnon de documentation ambiante, d'abord pour l'Ontario, destiné aux cliniciennes et cliniciens indépendants. Il enregistre une visite, rédige une note, permet de la réviser et de l'approuver, et suit sa remise au DME existant. Ce n'est pas un DME de remplacement, ni un dispositif de diagnostic, ni une solution certifiée." },
+    { question: "GPTDoc est-il conforme HIPAA ou RGPD ?", answer: "Non. La politique de confidentialité indique que la conformité HIPAA n'est pas revendiquée. Les obligations PHIPA/PIPEDA dépendent de contrats, d'hébergement et de contrôles opérationnels que ce dépôt ne termine pas." },
+    { question: "Est-ce qu'il diagnostique ou propose un traitement ?", answer: "Pas dans le pilote. Les fonctions d'IA clinique sont éteintes par défaut. Le scripteur met en forme ce qui a été dit ; le clinicien reste l'auteur de la note." },
+    { question: "Où va l'enregistrement, et le patient doit-il y consentir ?", answer: "Pour transcrire et rédiger, l'audio de la visite est envoyé à un service d'IA. L'application ne transcrit ni ne rédige tant que vous n'avez pas confirmé le consentement du patient, et le texte que vous confirmez indique si ce service est hébergé au Canada ou traite les données hors du Canada. Par défaut, le traitement se fait hors du Canada; un service résidant au Canada ou auto-hébergé peut être configuré à la place. Chaque divulgation de ce type est consignée dans le journal d'audit avant l'envoi des données. La politique de confidentialité donne le détail." },
+    { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. L'historique clinique n'est pas migré, et il n'y a pas d'interface vers Epic, TELUS, Oscar ou un autre fournisseur." },
+    { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: "Il n'y a pas de forfaits payants ni de ligne 24/7. L'offre actuelle est un pilote auprès de cliniciennes et cliniciens indépendants en Ontario." },
+    { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas sous forme de dossiers partagés. Chaque dossier appartient à un seul clinicien, et ses collègues ne peuvent pas l'ouvrir. Si nous configurons votre clinique comme cabinet, ce que nous faisons sur demande, vous pouvez confier les consignes écrites d'une tâche à un collègue ou à un membre du personnel, désigner un remplaçant pour vos absences et partager des formulaires vierges." },
+    { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Le scribe est conçu pour tourner sur un téléphone dans la salle. La journée de clinique — tableau de bord, agenda du jour, enregistrement, patients, notes et signes vitaux — fonctionne dans le navigateur mobile. Ce n'est pas une application native, et certains écrans plus denses restent plus faciles sur tablette ou ordinateur." },
+  ];
+
+  const faqs = language === "fr" ? faqsFr : faqsEn;
+
+  const offerPoints = language === "fr"
+    ? [
+        "Documentation ambiante pour un clinicien indépendant",
+        "L'IA clinique (diagnostic, traitement) reste éteinte",
+        "Le DME certifié du cabinet reste le dossier officiel",
+        "Pas de forfait payant, pas de support 24/7, pas de télésanté opérationnelle",
+      ]
+    : [
+        "Ambient documentation for one independent clinician",
+        "Clinical AI (diagnosis, treatment) stays off",
+        "The clinic's certified EMR remains the system of record",
+        "No paid plans, no 24/7 support, no operational telehealth",
+      ];
+
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      {icons.map(({ Icon, className }, index) => (
-        <Icon key={index} className={`absolute text-white/25 ${className}`} strokeWidth={1.25} />
-      ))}
-    </div>
-  );
-}
+    <>
+      <Helmet>
+        <title>GPTDoc — Ontario-first ambient documentation companion</title>
+        <meta name="description" content="Ontario-first ambient documentation companion for independent clinicians. Scribing-focused, solo-clinician, clinical AI off by default. Not operationally certified." />
+        <link rel="canonical" href={publicSiteUrl('/')} />
+        <meta property="og:title" content="GPTDoc — Ontario-first ambient documentation companion" />
+        <meta property="og:description" content="Ambient documentation for independent Ontario clinicians. The clinic EMR remains the system of record." />
+        <meta property="og:url" content={publicSiteUrl('/')} />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content={publicSiteUrl('/favicon.png')} />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:image" content={publicSiteUrl('/favicon.png')} />
+        <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
+        <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
+      </Helmet>
+    <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-dvh bg-background">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-lg"
+      >
+        {language === "fr" ? "Passer au contenu" : "Skip to content"}
+      </a>
+      {/* Navigation */}
+      <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border pt-safe">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            <Link to="/" className="flex shrink-0 items-center gap-2">
+              <Logo size={36} />
+              <span className="text-xl font-bold text-foreground">GPTDoc</span>
+            </Link>
+            <div className={nav.bar}>
+              <a href="#features" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
+              <a href="#how-it-works" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
+              <a href="#pilot" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.pilot")}</a>
+              <a href="#faq" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
+              <Link to="/find-care" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.findcare")}</Link>
+            </div>
+            <div className={nav.tools}>
+              <ThemeToggle />
+              <LanguageToggle />
+              <Button variant="ghost" asChild>
+                <Link to="/auth">{t("nav.signin")}</Link>
+              </Button>
+              <Button className="bg-primary hover:bg-primary/90 whitespace-nowrap" asChild>
+                <Link to="/auth?mode=signup">
+                  {t("nav.getstarted")}
+                  <ArrowRight className="w-4 h-4 ml-2" />
+                </Link>
+              </Button>
+            </div>
+            <div className={nav.menu}>
+              <ThemeToggle />
+              <LanguageToggle />
+              <button
+                className="touch-target p-2 rounded-lg hover:bg-muted transition-colors"
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                aria-label={language === "fr" ? "Menu principal" : "Main menu"}
+                aria-expanded={mobileMenuOpen}
+                aria-controls="mobile-menu"
+              >
+                {mobileMenuOpen ? <X className="w-6 h-6 text-foreground" /> : <Menu className="w-6 h-6 text-foreground" />}
+              </button>
+            </div>
+          </div>
+        </div>
 
-export default function Landing() {
-  const { language } = useLanguage();
-  const fr = language === 'fr';
-  const workflowCards: Array<{ icon: typeof Link2; title: string }> = [
-    { icon: Link2, title: fr ? 'Compatible avec vos flux' : 'Fits existing workflows' },
-    { icon: ClipboardCheck, title: fr ? 'Notes prêtes à réviser' : 'Review-ready notes' },
-    { icon: UsersRound, title: fr ? 'Cabinet, clinique, hôpital' : 'Clinic, practice, hospital' },
-    { icon: ShieldCheck, title: fr ? 'Contrôle du médecin' : 'Doctor stays in control' },
-  ];
-  const capabilities = [
-    [AudioLines, fr ? 'Documentez pendant la visite' : 'Document while you visit', fr ? 'Enregistrer → Transcrire → Générer → Réviser → Finaliser. GPTDoc transforme la conversation clinique en une note structurée que le médecin contrôle.' : 'Record → Transcribe → Generate → Review → Finalize. GPTDoc turns the clinical conversation into a structured note that remains under the doctor’s control.'],
-    [CalendarDays, fr ? 'Gérez votre journée' : 'Run the clinical day', fr ? 'Réunissez rendez-vous, tâches, rappels, résultats et notes en attente.' : 'Keep appointments, tasks, reminders, results, and unfinished notes in one daily view.'],
-    [HeartPulse, fr ? 'Décidez avec plus de contexte' : 'Decide with better context', fr ? 'Consultez les médicaments, interactions, tendances vitales, calculateurs et données probantes.' : 'Review medications, interactions, vital trends, calculators, and cited clinical evidence.'],
-    [FileOutput, fr ? 'Prêt pour l’intégration DME' : 'EMR Integration Ready', fr ? 'GPTDoc est conçu pour se connecter aux DME canadiens, notamment OSCAR Pro et TELUS Health EMR. Aucune intégration DME n’est encore en production.' : 'GPTDoc is built with EMR integration in mind and is designed to connect with leading Canadian EMR systems, including OSCAR Pro and TELUS Health EMR. No EMR integration is live in production yet.'],
-  ] as const;
-  const monthly = fr
-    ? ['Documentation clinique IA', 'Enregistrement et transcription', 'Notes structurées à réviser', 'Historique des consultations', 'Vérification professionnelle']
-    : ['AI clinical documentation', 'Consultation recording and transcription', 'Structured notes to review and finalize', 'Consultation history', 'Professional verification'];
-  const yearly = fr
-    ? ['Tout le forfait mensuel', 'Économisez 100 $ CAD vs mensuel', 'Accès prioritaire au soutien']
-    : ['Everything in monthly', 'Save CAD $100 vs monthly', 'Priority support'];
-  const pricingPlans = [
-    { name: fr ? 'Mensuel' : 'Monthly', price: 'CAD $50', interval: fr ? '/ mois' : '/ month', items: monthly },
-    { name: fr ? 'Annuel' : 'Annual', price: 'CAD $500', interval: fr ? '/ an' : '/ year', items: yearly },
-  ];
-  return <PublicShell>
-    <Helmet><title>GPTDoc — AI clinical documentation for doctors</title><meta name="description" content="Record, transcribe, generate, review and finalize clinical notes with an AI documentation copilot built for doctors." /><link rel="canonical" href={publicSiteUrl('/')} /></Helmet>
-    <main>
-      <section className="overflow-hidden px-4 py-20 sm:px-6 lg:py-28"><div className="mx-auto grid max-w-7xl items-center gap-14 lg:grid-cols-2"><div className="text-center lg:text-left"><h1 className="text-4xl font-bold leading-tight sm:text-6xl"><span className="block">{fr ? 'Moins de documentation,' : 'Less Documentation,'}</span><span className="block text-primary">{fr ? 'Plus de patients' : 'More Patients'}</span></h1><p className="mx-auto mt-6 max-w-xl text-lg leading-8 text-muted-foreground lg:mx-0">{fr ? 'GPTDoc aide les médecins en pratique privée, en clinique et à l’hôpital à saisir les visites, préparer les notes et gérer leur journée, sans remplacer leur DME.' : 'GPTDoc helps doctors in private practice, clinics, and hospitals capture visits, prepare notes, and manage the day, without replacing their EMR.'}</p><div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start"><Button size="lg" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create account'}<ArrowRight className="ml-2 h-5 w-5" /></Link></Button><Button size="lg" variant="outline" asChild><Link to="/how-it-works">{fr ? 'Voir le fonctionnement' : 'See how it works'}</Link></Button></div><p className="mt-4 text-sm text-muted-foreground">{fr ? 'Abonnement requis. Nous visons à examiner la vérification professionnelle sous cinq jours ouvrables.' : 'Paid subscription required. We aim to review professional verification within 5 business days.'}</p></div><HeroProductTour /></div></section>
-      <section className="relative overflow-hidden px-4 py-20 sm:px-6 bg-[hsl(174,45%,18%)] text-white"><FloatingGreenDecor /><div className="relative z-10"><div className="mx-auto max-w-7xl"><div className="max-w-2xl"><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr ? 'Votre travail clinique, réuni' : 'Your clinical work, brought together'}</p><h2 className="mt-3 text-3xl font-bold sm:text-4xl">{fr ? 'De la conversation à la note finalisée' : 'From patient conversation to finished note'}</h2></div><div className="mt-10 grid gap-4 md:grid-cols-2">{capabilities.map(([Icon,title,text]) => <Card key={title} className="bg-white text-slate-900 shadow-sm border-0"><CardContent className="flex gap-4 p-6"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10"><Icon className="h-5 w-5 text-primary" /></div><div><h3 className="text-lg font-semibold text-slate-900">{title}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{text}</p></div></CardContent></Card>)}</div></div></div></section>
-      <section className="px-4 py-20 sm:px-6"><div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-2"><div><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr ? 'Mobile et interopérable' : 'Mobile and interoperable'}</p><h2 className="mt-3 text-3xl font-bold sm:text-4xl">{fr ? 'Continuez à travailler, quel que soit votre DME' : 'Keep moving, whatever EMR you use'}</h2><p className="mt-5 text-lg text-muted-foreground">{fr ? 'Utilisez GPTDoc dans un cabinet privé, entre les services d’un hôpital ou en déplacement. Préparez le travail clinique, puis transférez le résultat vers le système officiel de votre organisation.' : 'Use GPTDoc in private practice, between hospital services, or on the move. Prepare the clinical work, then hand the result to your organization’s official system of record.'}</p><Button className="mt-7" variant="outline" asChild><Link to="/features">{fr ? 'Explorer toutes les fonctions' : 'Explore every feature'}<ArrowRight className="ml-2 h-4 w-4" /></Link></Button></div><div className="grid gap-4 sm:grid-cols-2">{workflowCards.map(({ icon: Icon, title })=><div key={title} className="rounded-2xl border border-border bg-white text-slate-900 p-6"><Icon className="h-6 w-6 text-primary"/><p className="mt-4 font-semibold">{title}</p></div>)}</div></div></section>
-      <section className="border-y border-border bg-muted/25 px-4 py-20 sm:px-6"><div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-[.8fr_1.2fr]"><div><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr ? 'Une journée clinique claire' : 'A clear clinical day'}</p><h2 className="mt-3 text-3xl font-bold sm:text-4xl">{fr ? 'Voyez les visites et les notes qui nécessitent votre attention' : 'See every visit and note that needs your attention'}</h2><p className="mt-5 text-muted-foreground">{fr ? 'Suivez les notes transcrites, celles qui sont prêtes à être révisées et le travail encore en cours depuis une seule vue.' : 'Track transcribed notes, review-ready drafts, and work still in progress from one focused view.'}</p></div><DailyNotesPreview /></div></section>
-      <section className="relative overflow-hidden px-4 py-20 sm:px-6 bg-[hsl(174,45%,18%)] text-white"><FloatingGreenDecor /><div className="relative z-10"><div className="mx-auto max-w-4xl text-center"><h2 className="text-3xl font-bold sm:text-4xl text-white">{fr ? 'Des tarifs simples' : 'Simple pricing'}</h2><p className="mt-3 text-white/75">{fr ? 'Choisissez mensuel ou annuel.' : 'Choose monthly or annual.'}</p><div className="mt-10 grid gap-6 text-left md:grid-cols-2">{pricingPlans.map(({name,price,interval,items},i)=><Card key={name} className={`bg-white text-slate-900 shadow-sm ${i?'border-primary border-2':''}`}><CardContent className="p-7"><h3 className="text-xl font-semibold">{name}</h3><div className="mt-4"><span className="text-4xl font-bold">{price}</span>{interval && <span className="text-slate-500"> {interval}</span>}</div><ul className="my-7 space-y-3">{items.map(item=><li key={item} className="flex gap-2 text-sm"><Check className="h-5 w-5 shrink-0 text-primary"/>{item}</li>)}</ul><Button className="w-full" variant={i?'default':'outline'} asChild><Link to="/auth?mode=signup">{fr?'Commencer':'Get started'}</Link></Button></CardContent></Card>)}</div></div></div></section>
-      <section className="px-4 py-20 text-center sm:px-6"><h2 className="text-3xl font-bold">{fr ? 'Prêt à alléger votre prochaine journée clinique?' : 'Ready for a lighter clinical day?'}</h2><p className="mx-auto mt-4 max-w-2xl text-muted-foreground">{fr ? 'Créez votre compte de médecin et commencez pendant que nous vérifions vos renseignements professionnels.' : 'Create your account, subscribe, then use GPTDoc while we review your professional credentials.'}</p><Button className="mt-7" size="lg" asChild><Link to="/auth?mode=signup">{fr?'Créer un compte':'Create your account'}<ArrowRight className="ml-2 h-5 w-5"/></Link></Button></section>
-    </main>
-  </PublicShell>;
-}
+        {mobileMenuOpen && (
+          <div id="mobile-menu" className={`${nav.panel} bg-background border-b border-border`}>
+            <div className="px-4 py-4 space-y-3">
+              {[
+                { href: "#features", label: t("nav.features") },
+                { href: "#how-it-works", label: t("nav.how") },
+                { href: "#pilot", label: t("nav.pilot") },
+                { href: "#faq", label: t("nav.faq") },
+              ].map((l) => (
+                <a
+                  key={l.href}
+                  href={l.href}
+                  className="block min-h-11 py-3 text-foreground hover:text-primary transition-colors"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  {l.label}
+                </a>
+              ))}
+              <Link
+                to="/find-care"
+                className="block min-h-11 py-3 text-foreground hover:text-primary transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                {t("nav.findcare")}
+              </Link>
+              <div className="pt-4 border-t border-border space-y-3">
+                <Button variant="outline" className="w-full" onClick={() => { setMobileMenuOpen(false); handleTryDemo(); }}>
+                  <Play className="w-4 h-4 mr-2" />
+                  {t("hero.cta.demo")}
+                </Button>
+                <Button variant="ghost" className="w-full" asChild>
+                  <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>{t("nav.signin")}</Link>
+                </Button>
+                <Button className="w-full bg-primary hover:bg-primary/90" asChild>
+                  <Link to="/auth?mode=signup" onClick={() => setMobileMenuOpen(false)}>
+                    {t("nav.getstarted")}
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </nav>
+
+      <main id="main" tabIndex={-1} className="outline-none">
+      {/* Hero Section — two columns */}
+      <section className="pt-[calc(7rem+env(safe-area-inset-top,0px))] pb-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+        <div className="absolute inset-0 -z-10">
+          <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-primary/10 rounded-full blur-3xl" />
+          <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-primary/10 rounded-full blur-3xl" />
+        </div>
+
+        <LanguageCoverageNotice className="relative mx-auto mb-8 max-w-5xl text-center" />
+        <div className="max-w-[1600px] mx-auto grid lg:grid-cols-2 gap-12 items-center">
+          {/* Left — text */}
+          <div className="text-center lg:text-left">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary/30 bg-background/80 text-primary text-sm font-medium mb-6">
+              <Heart className="w-4 h-4" />
+              {t("hero.badge")}
+            </div>
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground leading-tight mb-6">
+              {t("hero.title.1")}
+              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary to-primary/60">
+                {t("hero.title.2")}
+              </span>
+            </h1>
+            <p className="text-xl text-muted-foreground mb-8 max-w-xl mx-auto lg:mx-0">
+              {t("hero.subtitle")}
+            </p>
+            <div className="flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-4">
+              <Button size="lg" className="text-lg px-8 py-6 bg-primary hover:bg-primary/90 w-full sm:w-auto" asChild>
+                <Link to="/auth?mode=signup">
+                  {t("hero.cta.trial")}
+                  <ArrowRight className="w-5 h-5 ml-2" />
+                </Link>
+              </Button>
+              <Button size="lg" variant="outline" className="text-lg px-8 py-6 w-full sm:w-auto" onClick={handleTryDemo}>
+                <Play className="w-5 h-5 mr-2" />
+                {t("hero.cta.demo")}
+              </Button>
+            </div>
+          </div>
+
+          {/* Right — interactive dashboard demo */}
+          <div className="relative">
+            <div className="absolute -inset-6 bg-gradient-to-tr from-primary/20 via-transparent to-primary/20 blur-3xl -z-10" />
+            <DemoTour />
+            <p className="mt-3 text-center text-xs text-muted-foreground">
+              {t("hero.preview.note")}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Trust Badges */}
+      <section className="py-12 px-4 sm:px-6 lg:px-8 border-y border-border bg-muted/20">
+        <div className="max-w-[1600px] mx-auto">
+          <div className="text-center mb-8">
+            <p className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+              {t("trust.title")}
+            </p>
+          </div>
+          {/* The row of vendor names that used to sit below this — Epic,
+              Cerner, Allscripts, athenahealth, eClinicalWorks, NextGen, under
+              the heading "Seamlessly integrates with leading EHR systems" —
+              described connections that do not exist. The only interoperability
+              in this codebase is pasted-HL7 lab import, C-CDA review and FHIR
+              file export; there is no connection to any of those vendors. Six
+              recognisable logos is exactly the claim a buyer relies on when
+              deciding whether they can leave their current system. */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+            {trustBadges.map((badge, index) => (
+              <div key={index} className="flex flex-col items-center text-center p-4">
+                <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center mb-3">
+                  <badge.icon className="w-7 h-7 text-primary" />
+                </div>
+                <div className="font-semibold text-foreground">{badge.label}</div>
+                <div className="text-sm text-muted-foreground">{badge.description}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Features + illustration */}
+      <section id="features" className="py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("features.title")}</h2>
+            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">{t("features.subtitle")}</p>
+          </div>
+
+          <div className="grid lg:grid-cols-5 gap-10 items-center mb-16">
+            <div className="lg:col-span-2 flex justify-center">
+              <img
+                src={doctorTabletUrl}
+                alt={language === "fr" ? "Médecin utilisant GPTDoc sur tablette avec un patient" : "Doctor showing GPTDoc on a tablet to a patient"}
+                loading="lazy"
+                width={520}
+                height={520}
+                className="w-full max-w-md h-auto"
+              />
+            </div>
+            <div className="lg:col-span-3 grid sm:grid-cols-2 gap-6">
+              {features.map((feature, index) => (
+                <Card key={index} className="group hover:shadow-lg transition-all duration-300 hover:border-primary/50">
+                  <CardContent className="p-6">
+                    <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mb-4 group-hover:bg-primary/20 transition-colors">
+                      <feature.icon className="w-6 h-6 text-primary" />
+                    </div>
+                    <h3 className="text-lg font-semibold text-foreground mb-2">{feature.title}</h3>
+                    <p className="text-sm text-muted-foreground">{feature.description}</p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* How It Works */}
+      <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
+        <div className="max-w-[1600px] mx-auto">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("how.title")}</h2>
+            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">{t("how.subtitle")}</p>
+          </div>
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
+            {howItWorks.map((step, index) => (
+              <div key={index} className="text-center">
+                <div className="relative inline-block mb-6">
+                  <div className="w-24 h-24 rounded-2xl bg-primary/10 flex items-center justify-center">
+                    <step.icon className="w-10 h-10 text-primary" />
+                  </div>
+                  <div className="absolute -top-2 -right-2 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-bold">
+                    {step.step}
+                  </div>
+                </div>
+                <h3 className="text-xl font-semibold text-foreground mb-2">{step.title}</h3>
+                <p className="text-muted-foreground">{step.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+
+      {/* The testimonials section that stood here is removed.
+
+          It carried three named physicians — "Dr. Sarah Chen, Family
+          Medicine", "Dr. Michael Roberts, Internal Medicine", "Dr. Emily
+          Thompson, Pediatrics" — with five-star ratings and specific
+          quantified outcomes ("reduced my documentation time by 60%",
+          "efficiency improved 40% in the first month"). None of these people
+          exist and the product has never had a user, so no such outcome has
+          ever been measured.
+
+          Fabricated endorsements are a different order of problem from an
+          overstated feature claim: attributing invented clinical praise to
+          invented clinicians is prohibited outright under Canada's Competition
+          Act (s. 74.02) and the FTC's endorsement rules, independently of
+          whether anyone relies on it. Restore this section when there are real
+          customers willing to be quoted — the layout is in git history. */}
+
+      {/* Pilot offer — one honest product, not paid tiers */}
+      <section id="pilot" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
+        <div className="max-w-[1600px] mx-auto">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("pricing.title")}</h2>
+            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">{t("pricing.subtitle")}</p>
+          </div>
+          <div className="max-w-xl mx-auto">
+            <Card className="border-primary shadow-lg">
+              <CardContent className="p-6">
+                <h3 className="text-xl font-semibold text-foreground mb-2">{t("pricing.pilot.name")}</h3>
+                <p className="text-muted-foreground mb-4">{t("pricing.pilot.desc")}</p>
+                <div className="mb-6">
+                  <span className="text-2xl font-bold text-foreground">{t("pricing.pilot.price")}</span>
+                </div>
+                <ul className="space-y-3 mb-6">
+                  {offerPoints.map((item) => (
+                    <li key={item} className="flex items-start gap-2 text-muted-foreground">
+                      <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Button className="w-full bg-primary hover:bg-primary/90" asChild>
+                  <Link to="/auth?mode=signup">{t("pricing.pilot.cta")}</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" className="py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-3xl mx-auto">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("faq.title")}</h2>
+            <p className="text-xl text-muted-foreground">{t("faq.subtitle")}</p>
+          </div>
+          <Accordion type="single" collapsible className="space-y-4">
+            {faqs.map((faq, index) => (
+              <AccordionItem key={index} value={`item-${index}`} className="bg-card border border-border rounded-lg px-6">
+                <AccordionTrigger className="text-left text-foreground hover:no-underline py-4">
+                  {faq.question}
+                </AccordionTrigger>
+                <AccordionContent className="text-muted-foreground pb-4">
+                  {faq.answer}
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        </div>
+      </section>
+
+      {/* CTA */}
+      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-primary">
+        <div className="max-w-4xl mx-auto text-center">
+          <h2 className="text-3xl sm:text-4xl font-bold text-primary-foreground mb-4">{t("cta.title")}</h2>
+          <p className="text-xl text-primary-foreground mb-8">{t("cta.subtitle")}</p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+            <Button size="lg" variant="secondary" className="text-lg px-8 py-6" asChild>
+              <Link to="/auth?mode=signup">
+                {t("cta.trial")}
+                <ArrowRight className="w-5 h-5 ml-2" />
+              </Link>
+            </Button>
+            <Button size="lg" variant="outline" className="text-lg px-8 py-6 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10" asChild>
+              <Link to="/privacy">{t("cta.schedule")}</Link>
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      </main>
+
+      {/* Footer */}
+      <footer className="py-12 px-4 sm:px-6 lg:px-8 bg-card border-t border-border">
+        <div className="max-w-[1600px] mx-auto">
+          <div className="grid md:grid-cols-4 gap-8 mb-8">
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <Logo size={36} />
+                <span className="text-xl font-bold text-foreground">GPTDoc</span>
+              </div>
+              <p className="text-muted-foreground">{t("footer.tagline")}</p>
+            </div>
+            <div>
+              <h4 className="font-semibold text-foreground mb-4">{t("footer.product")}</h4>
+              <ul className="space-y-2 text-muted-foreground">
+                <li><a href="#features" className="hover:text-foreground transition-colors">{t("nav.features")}</a></li>
+                <li><a href="#how-it-works" className="hover:text-foreground transition-colors">{t("nav.how")}</a></li>
+                <li><a href="#pilot" className="hover:text-foreground transition-colors">{t("nav.pilot")}</a></li>
+                <li><a href="#faq" className="hover:text-foreground transition-colors">{t("nav.faq")}</a></li>
+                <li><Link to="/find-care" className="hover:text-foreground transition-colors">{t("nav.findcare")}</Link></li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="font-semibold text-foreground mb-4">{t("footer.company")}</h4>
+              <ul className="space-y-2 text-muted-foreground">
+                {/* The contact the privacy policy publishes: no second address to keep in step with it. */}
+                <li><Link to="/privacy#contact" className="hover:text-foreground transition-colors">{t("footer.contact")}</Link></li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="font-semibold text-foreground mb-4">{t("footer.legal")}</h4>
+              <ul className="space-y-2 text-muted-foreground">
+                <li><Link to="/privacy" className="hover:text-foreground transition-colors">{t("footer.privacy")}</Link></li>
+                <li><Link to="/terms" className="hover:text-foreground transition-colors">{t("footer.terms")}</Link></li>
+              </ul>
+            </div>
+          </div>
+          <div className="pt-8 border-t border-border flex flex-col md:flex-row items-center justify-between gap-4">
+            <p className="text-muted-foreground text-sm">
+              © {new Date().getFullYear()} GPTDoc. {t("footer.rights")}
+            </p>
+            <LanguageToggle />
+          </div>
+        </div>
+      </footer>
+    </div>
+    </>
+  );
+};
+
+export default Landing;

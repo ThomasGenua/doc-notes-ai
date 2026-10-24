@@ -39,12 +39,27 @@ export function transcribeConsentRefusal(form: FormData): string | null {
  * this request. The newest event is authoritative: a withdrawal supersedes a
  * grant, and a notice for a different processing boundary is not silently
  * reused after the deployment changes gateways.
+ *
+ * A null id means there is nothing here to check, not that the request is
+ * allowed. Whether a caller may decline to name a patient is a question about
+ * what they are sending, and only the route knows that: an encounter function
+ * always has a patient and is refused without one (ai/routes.ts), while
+ * dictation into a scratchpad genuinely has no chart to read
+ * (ai/transcribe.ts). Deciding it here would answer both with one rule and get
+ * one of them wrong — which is how the gap started, with the check documented
+ * as applying "when a patient is named" and every /ai function inheriting that.
  */
 export async function patientConsentRefusal(
   actor: Actor,
   patientId: string | null,
 ): Promise<string | null> {
   if (!patientId) return null;
+  // Do not let an unscoped deployment reuse another physician's consent.
+  const owned = await withActor(actor, async tx => (await tx.query(
+    'SELECT id FROM public.patients WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL',
+    [patientId, actor.userId],
+  )).rowCount);
+  if (!owned) return 'Patient is not available in your active charts';
   const latest = await withActor(actor, async (tx) => {
     const { rows } = await tx.query<{ action: string; consent_kind: string | null }>(
       `SELECT action, consent_kind

@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { withoutActor } from '../db.js';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
+import { ownsKey } from '../storage/ownsKey.js';
 
 /**
  * Deletes encounter recordings past their physician's retention period.
@@ -119,6 +120,17 @@ export async function runEncounterAudioPurge(
       }
 
       for (const note of expired) {
+        // audio_path is plain text a physician can set to anything through the
+        // data API. This job holds bucket-wide credentials, so without this a
+        // row pointing at another physician's key would have that physician's
+        // recording deleted here, after this physician's retention period. Not
+        // repaired, and not deleted: it is left in place and reported, because
+        // a row like this is a signal, not a cleanup.
+        if (!ownsKey(note.audio_path, physician.user_id)) {
+          failed += 1;
+          errors.push(`note ${note.id}: audio_path is outside this physician's storage prefix; skipped`);
+          continue;
+        }
         try {
           // Object first, then the row. The reverse order would drop the only
           // reference to the object on a failure and leak it in the bucket
@@ -136,6 +148,16 @@ export async function runEncounterAudioPurge(
                   SET audio_path = NULL, audio_duration_seconds = NULL
                 WHERE id = $1`,
               [note.id],
+            );
+            // The listening index is derived from this audio and links into
+            // it by offset. Once the object is gone the links are dangling
+            // and the segment text is a second copy of something the
+            // retention period said to remove. Same transaction as the
+            // nulling, so a row never points at audio while its index says
+            // there is none, or the reverse.
+            await tx.query(
+              `DELETE FROM public.note_audio_indexes WHERE note_id = $1 AND audio_path = $2`,
+              [note.id, note.audio_path],
             );
           });
           purged += 1;
@@ -199,8 +221,8 @@ async function purgeAbandonedRecordings(
   const errors: string[] = [];
 
   const abandoned = await withoutActor(async (tx) => {
-    const { rows } = await tx.query<{ id: string; segment_keys: string[] }>(
-      `SELECT id, segment_keys
+    const { rows } = await tx.query<{ id: string; physician_id: string; segment_keys: string[] }>(
+      `SELECT id, physician_id, segment_keys
          FROM public.encounter_recordings
         WHERE status = 'recording'
           AND updated_at < now() - make_interval(hours => $1::int)
@@ -218,6 +240,11 @@ async function purgeAbandonedRecordings(
       // above: a failure after the row is cleared leaks the audio with nothing
       // left pointing at it.
       for (const key of recording.segment_keys) {
+        // Same check as the notes above: segment_keys is text the row's owner
+        // controls, and these credentials reach every physician's objects.
+        if (!ownsKey(key, recording.physician_id)) {
+          throw new Error('a segment key is outside this physician\'s storage prefix; recording left as is');
+        }
         await s3.send(new DeleteObjectCommand(clinicalObject(key)));
       }
       await withoutActor(async (tx) => {

@@ -21,3 +21,23 @@ export function validatePassword(password: string): string | null {
   }
   return null;
 }
+
+/**
+ * A problem from validatePassword, in the interface language. Each message is
+ * written out so the catalog check can see it; anything else (a server's own
+ * wording) is shown as it came.
+ */
+export function passwordProblemText(problem: string, ui: (source: string) => string): string {
+  switch (problem) {
+    case `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`:
+      return ui('Password must be at least 8 characters.');
+    case 'Password must contain a lowercase letter.':
+      return ui('Password must contain a lowercase letter.');
+    case 'Password must contain an uppercase letter.':
+      return ui('Password must contain an uppercase letter.');
+    case 'Password must contain a number.':
+      return ui('Password must contain a number.');
+    default:
+      return problem;
+  }
+}

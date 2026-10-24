@@ -1,0 +1,41 @@
+-- The API role could empty 54 tables, including every audit trail.
+--
+-- Found while making task_events append-only. RLS is the backstop this schema
+-- leans on: a table with row security on and no UPDATE or DELETE policy
+-- answers those statements by matching no rows, which is why the broad grants
+-- that 0005's sweep and the various `GRANT ALL ... TO service_role` lines left
+-- behind have never caused visible harm.
+--
+-- TRUNCATE is the exception, and it is not a small one. ROW SECURITY DOES NOT
+-- APPLY TO TRUNCATE — there is no per-row check to fail, so the privilege by
+-- itself is the whole authorisation. `gptdoc_api` is a member of service_role,
+-- service_role held TRUNCATE on 54 public tables, and the statement was
+-- verified to succeed as gptdoc_api against a freshly migrated database:
+--
+--     TRUNCATE public.patient_ai_consent_events;   -- the consent ledger
+--     TRUNCATE public.note_revisions;              -- the note history
+--     TRUNCATE public.audit_logs;
+--
+-- Any path that can get a statement onto the API connection — an injection, a
+-- future generic query route, a mistaken admin script pointed at the wrong URL
+-- — could therefore erase the records that exist to say what happened. Those
+-- are exactly the tables a custodian has to be able to produce, and their loss
+-- is the kind that is not noticed until somebody asks for them.
+--
+-- Nothing in this application truncates anything. Every server-side bulk
+-- delete runs on the admin connection (withoutActor / adminPool), whose role
+-- owns these tables and keeps every privilege without a grant, and the
+-- destructive purge paths use DELETE behind the app.allow_destructive_purge
+-- guard. So this takes away a capability that was never used.
+--
+-- check-schema invariant 8 fails the build if a future migration grants it
+-- back, which is the realistic way it would return: `GRANT ALL ON public.x TO
+-- service_role` is how almost every table in this schema acquired it.
+REVOKE TRUNCATE ON ALL TABLES IN SCHEMA public FROM anon, authenticated, service_role;
+
+-- The same for anything created later by the roles that run migrations. The
+-- default privileges in 0001 already grant only SELECT/INSERT/UPDATE/DELETE,
+-- so this is belt and braces rather than a fix; a table acquires TRUNCATE by
+-- an explicit GRANT ALL, which is what invariant 8 watches for.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  REVOKE TRUNCATE ON TABLES FROM anon, authenticated, service_role;

@@ -34,14 +34,16 @@ export type NoteStatus = 'draft' | 'pending_review' | 'approved' | 'rejected';
 /**
  * Who is speaking in a stretch of transcript. Inferred by an AI pass over the
  * transcript text rather than from the audio itself, so `speaker` is a
- * best-effort label — 'other' covers family, interpreters, and anything the
+ * best-effort label — 'other' covers family and anything the
  * model could not place.
  */
-export type TranscriptSpeaker = 'clinician' | 'patient' | 'other';
+export type TranscriptSpeaker = 'clinician' | 'patient' | 'interpreter' | 'other';
 
 export interface TranscriptTurn {
   speaker: TranscriptSpeaker;
   text: string;
+  /** Clinician-confirmed attribution, never inferred from a person's name. */
+  participant?: string;
 }
 
 export interface PatientNote {
@@ -66,7 +68,7 @@ export interface PatientNote {
   rejectionReason?: string;
   regeneratedAt?: Date;
   /** Section text in template order, for a note generated from a non-SOAP template. */
-  sections?: Array<{ heading: string; text: string }>;
+  sections?: Array<{ heading: string; text: string; role?: import('@/lib/noteTemplate').SectionRole }>;
   /** Name of the template used, kept for provenance rather than as a live link. */
   templateName?: string;
   /** Language spoken, when the clinician declared it. Undefined means the model detected it. */
@@ -102,7 +104,10 @@ export interface Patient {
   archivedAt?: Date;
   archiveReason?: string;
   legalHold?: boolean;
+  /** Calendar date (local midnight) the chart must be kept until. */
   retentionUntil?: Date;
+  /** Storage key of the chart photo (patients.photo_url), not a URL. */
+  photoUrl?: string;
 }
 
 export interface Prescription {
@@ -155,6 +160,20 @@ export interface Appointment {
   updatedAt: Date;
 }
 
+export interface NoteTemplate {
+  id: string;
+  name: string;
+  templateType: 'general' | 'annual-physical' | 'acute-visit' | 'follow-up' | 'telehealth';
+  subjective?: string;
+  objective?: string;
+  assessment?: string;
+  plan?: string;
+  isDefault: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  sections?: TemplateSection[];
+}
+
 export interface LabResult {
   id: string;
   patientId?: string;
@@ -196,6 +215,8 @@ export interface Vitals {
 }
 
 export interface Task {
+  /** Exact database token; do not round through Date before lifecycle writes. */
+  updatedAtToken?: string;
   id: string;
   patientId?: string;
   patientName?: string;
@@ -204,10 +225,25 @@ export interface Task {
   taskType: 'follow-up' | 'callback' | 'lab-review' | 'refill' | 'referral' | 'general';
   priority: 'low' | 'medium' | 'high' | 'urgent';
   status: 'pending' | 'in-progress' | 'completed' | 'cancelled';
-  dueDate?: Date;
+  /**
+   * A calendar date as 'YYYY-MM-DD', not a Date.
+   *
+   * `tasks.due_date` is a `date` column: it names a day, with no time and no
+   * zone to be converted between. Parsing it with `new Date()` produces UTC
+   * midnight, which is the previous evening everywhere in Canada, so every
+   * due date rendered a day early — see formatDocumentCalendarDate in
+   * clinicTime.ts, which exists because the same defect hit dates of birth.
+   */
+  dueDate?: string;
   completedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
+  /** The note whose documented plan produced this task, when one did. */
+  sourceNoteId?: string;
+  /** The note version the task was justified by, for provenance. */
+  sourceNoteVersion?: number;
+  /** Whether a clinician typed this task or accepted a reviewed proposal. */
+  origin?: 'manual' | 'note-review';
 }
 
 export interface PatientDocument {
@@ -341,6 +377,7 @@ export type ViewType =
   | 'code-lookup'
   | 'drug-interactions'
   | 'referral-letter'
+  | 'work-note'
   | 'settings'
   | 'security-settings'
   | 'tasks'
@@ -350,6 +387,7 @@ export type ViewType =
   | 'immunization-form'
   | 'analytics'
   | 'audit-log'
+  | 'templates'
   | 'waitlist'
   | 'portal-messages'
   | 'practice'
@@ -381,6 +419,7 @@ export type ViewType =
   | 'patient-insurance'
   | 'payer-management'
   | 'fee-schedules'
+  | 'ohip-claims'
   | 'claims-management'
   | 'payment-posting'
   | 'eligibility-check'
@@ -397,6 +436,7 @@ export type ViewType =
   | 'provider-productivity'
   | 'inventory'
   | 'form-builder'
+  | 'form-drafting'
   | 'clinical-decision-support'
   | 'order-sets'
   | 'fhir-export'
@@ -445,4 +485,7 @@ export type ViewType =
   | 'bhm-caseload'
   | 'psych-consults'
   | 'rpm-dashboard'
-  | 'evidence';
+  | 'evidence'
+  | 'annual-exam'
+  | 'econsults'
+  | 'group-visits';

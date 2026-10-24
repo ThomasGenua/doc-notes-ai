@@ -1,11 +1,15 @@
 import express, { Router, type Express } from 'express';
 import { dataBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
-import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
+import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
-import { readLanguage } from './language.js';
-import { deepgramApiKey } from './providers.js';
-import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../billing/entitlements.js';
+import { readSpokenLanguage } from './language.js';
+import { terminologyHint } from '../terminology/routes.js';
+import { describeUpstreamFailure } from './upstreamFailure.js';
+import { config } from '../config.js';
+import { timingForModel, transcriptionFields, validatedProviderSegments, type ProviderTiming, type ProviderSegment } from './transcribe-capabilities.js';
+export { providerDiarization } from './transcribe-capabilities.js';
+export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -14,7 +18,7 @@ import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../b
  * (src/ai/registry.ts), because it takes multipart audio rather than a JSON
  * prompt and calls a different gateway endpoint. It was therefore the one that
  * got left behind at the cutover: three call sites in the frontend were still
- * POSTing WAV audio straight to `https://<project>.platform.co/functions/v1/
+ * POSTing WAV audio straight to `https://<project>.supabase.co/functions/v1/
  * transcribe-audio` with a hardcoded URL, bypassing the client shim that made
  * the rest of the migration a single environment variable.
  *
@@ -23,7 +27,7 @@ import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../b
  * project id were ever registered by someone else is a recording of a clinical
  * encounter, in the patient's own voice, delivered to a stranger.
  *
- * Ported from platform/functions/transcribe-audio/index.ts, keeping both
+ * Ported from supabase/functions/transcribe-audio/index.ts, keeping both
  * properties that mattered there:
  *
  *   1. Authenticated. The original ran with verify_jwt = false.
@@ -36,23 +40,144 @@ import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../b
 
 const GATEWAY_BASE = process.env.AI_GATEWAY_URL
   ? new URL(process.env.AI_GATEWAY_URL).origin
-  : '';
+  : 'https://ai.gateway.lovable.dev';
 const TRANSCRIBE_URL = `${GATEWAY_BASE}/v1/audio/transcriptions`;
 
-const GATEWAY_MODEL = 'openai/gpt-4o-mini-transcribe';
-/** Deepgram nova-2 — used when DEEPGRAM_API_KEY is set and no chat-gateway audio endpoint is configured. */
-const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true';
+/**
+ * Read at call time rather than captured at import, so a test can point the
+ * gateway at a model that supplies timing and prove the index honours it — and
+ * so the job records the model that actually ran, not the one at start-up.
+ */
+export function transcribeModel(): string {
+  return config.AI_TRANSCRIBE_MODEL;
+}
 
-function transcriptionConfigured(): { mode: 'gateway' | 'deepgram'; apiKey: string; providerLabel: string } | null {
-  const gatewayKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';
-  if (GATEWAY_BASE && gatewayKey) {
-    return { mode: 'gateway', apiKey: gatewayKey, providerLabel: `${GATEWAY_MODEL} via ${new URL(TRANSCRIBE_URL).host}` };
+/**
+ * What timing the transcription provider can actually return, by model.
+ *
+ * A table, not a response check. The listening index offers a link to the
+ * minute of recording a quote came from, and the screen used to say plainly
+ * that this was a segment, not a sentence. Sentence-level links are only
+ * honest when the provider returns timestamps it measured; asking every model
+ * for `verbose_json` and keeping whatever comes back would let a gateway that
+ * fabricates or rounds timestamps turn into sentence links nobody verified.
+ * So the request is only made, and the result only kept, for a model known to
+ * supply them. The default model supplies none, and the index says so.
+ */
+export function providerTiming(model: string = transcribeModel()): ProviderTiming {
+  return timingForModel(model);
+}
+
+export interface UpstreamTranscription {
+  text: string;
+  /** Present only when providerTiming(model) is not 'none' AND the response carried them. */
+  segments: ProviderSegment[] | null;
+  timing: ProviderTiming;
+}
+
+export interface UpstreamRefusal {
+  status: number;
+  error: string;
+}
+
+/**
+ * The transfer itself: the disclosure, then the audio, then the answer.
+ *
+ * Shared by the dictation route below and the listening-index job
+ * (ai/audio-index.ts), so the two cannot drift on the properties that matter:
+ * no audio leaves before the disclosure is written, a failed disclosure refuses
+ * the transfer, the model is the configured one, and timing is only kept from
+ * a model known to supply it. `signal` lets a caller abort the upstream request
+ * — a cancelled index build stops the transfer in flight instead of paying for
+ * an answer it will discard.
+ */
+export async function transcribeUpstream(options: {
+  actor: Actor;
+  file: Blob;
+  filename: string;
+  patientId: string | null;
+  language: string | null;
+  mixed: boolean;
+  bias: string;
+  purpose: string;
+  /** Review jobs may opt into a different operator-configured model. */
+  model?: string;
+  /** Actual measured length bounds any timestamps returned by the provider. */
+  durationSeconds?: number;
+  signal?: AbortSignal;
+  log: { error: (obj: unknown, msg?: string) => void };
+}): Promise<UpstreamTranscription | UpstreamRefusal> {
+  const { actor, file, filename, patientId, language, mixed, bias, purpose, signal, log } = options;
+  const MODEL = options.model ?? transcribeModel();
+  const fields = transcriptionFields(MODEL, bias, language);
+  const apiKey = process.env.AI_GATEWAY_API_KEY;
+  if (!apiKey) {
+    log.error('AI_GATEWAY_API_KEY is not configured');
+    return { status: 503, error: 'Transcription is not configured' };
   }
-  const dg = deepgramApiKey();
-  if (dg) {
-    return { mode: 'deepgram', apiKey: dg, providerLabel: `deepgram nova-2 via api.deepgram.com` };
+
+  try {
+    await withActor(actor, async (tx) => {
+      await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
+        actor.userId,
+        patientId,
+        purpose,
+        JSON.stringify({
+          provider: `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`,
+          audio_bytes: file.size,
+          content_type: file.type || 'audio/wav',
+          // The biasing prompt is itself PHI leaving the platform — the
+          // patient's medication and problem list, sent as text alongside
+          // their voice. It is a smaller disclosure than the audio it rides
+          // with, but it is a separate one and the record says so.
+          vocabulary_chars: fields.prompt?.length ?? 0,
+          language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
+        }),
+      ]);
+    });
+  } catch (err) {
+    log.error({ err }, `${purpose}: disclosure audit failed, refusing to send`);
+    return { status: 500, error: 'Unable to record disclosure; request refused' };
   }
-  return null;
+
+  const timing = providerTiming(MODEL);
+  const upstream = new FormData();
+  upstream.append('model', MODEL);
+  upstream.append('file', file, filename);
+  for (const [key, value] of Object.entries(fields)) upstream.append(key, value);
+
+  // Uploads up to 24 MB of audio and waits for the transcript; long, but not
+  // unbounded — and cancellable by the caller.
+  const timeout = AbortSignal.timeout(300_000);
+  const res = await fetch(TRANSCRIBE_URL, {
+    method: 'POST',
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: upstream,
+  });
+
+  if (!res.ok) {
+    // The two the frontend handles specially pass through; everything else
+    // collapses so gateway internals are not echoed to a browser.
+    if (res.status === 429) return { status: 429, error: 'Rate limited. Please try again shortly.' };
+    if (res.status === 402) return { status: 402, error: 'AI credits exhausted. Add credits to continue.' };
+    log.error(await describeUpstreamFailure(res), 'transcription gateway error');
+    return { status: 502, error: 'Transcription failed' };
+  }
+
+  const data = (await res.json()) as { text?: string; segments?: unknown };
+  const segments = validatedProviderSegments(data.segments, MODEL, options.durationSeconds ?? null);
+  return {
+    text: data.text ?? '',
+    segments: segments && segments.length > 0 ? segments : null,
+    // A model that should supply timing and did not is reported as none: the
+    // claim follows what arrived, never what was requested.
+    timing: segments && segments.length > 0 ? timing : 'none',
+  };
+}
+
+export function isRefusal(result: UpstreamTranscription | UpstreamRefusal): result is UpstreamRefusal {
+  return 'status' in result;
 }
 
 /**
@@ -125,7 +250,7 @@ export function transcribeRoutes(app: Express): void {
 
   router.post(
     '/transcribe-audio',
-    authenticate, requirePaidSubscription,
+    authenticate,
     // Tighter than the 60/min the text functions get. Each of these carries
     // megabytes and costs a transcription call, and the client sends one per
     // segment, so a stuck recording loop is expensive in a way a text prompt
@@ -144,12 +269,6 @@ export function transcribeRoutes(app: Express): void {
       const boundary = dataBoundaryRefusal();
       if (boundary) {
         return void response.status(503).json({ error: boundary });
-      }
-
-      const txConfig = transcriptionConfigured();
-      if (!txConfig) {
-        request.log.error('Neither AI_GATEWAY_API_KEY+AI_GATEWAY_URL nor DEEPGRAM_API_KEY is configured');
-        return void response.status(503).json({ error: 'Transcription is not configured' });
       }
 
       const raw = request.body;
@@ -201,31 +320,9 @@ export function transcribeRoutes(app: Express): void {
       // the model transcribe confidently into the wrong language instead of
       // working it out from the audio, so an unrecognised code is refused
       // rather than dropped.
-      const { code: language, error: languageError } = readLanguage(form.get('language'));
+      const { code: language, mixed, error: languageError } = readSpokenLanguage(form.get('language'));
       if (languageError) {
         return void response.status(400).json({ error: languageError });
-      }
-
-      const audioSeconds = await wavDurationSeconds(file);
-      if (audioSeconds === null) {
-        return void response.status(400).json({
-          error: 'GPTDoc could not determine this recording\'s duration. Record or upload WAV audio and try again.',
-          code: 'unsupported_audio_metering',
-        });
-      }
-      const reservation = await reserveUsage(
-        request.actor.userId,
-        'transcription_second',
-        audioSeconds,
-      );
-      if (!reservation.allowed) {
-        return void response.status(402).json({
-          error: planLimitMessage('transcription_second'),
-          code: 'plan_limit_reached',
-          planKey: reservation.planKey,
-          usedSeconds: reservation.used,
-          limitSeconds: reservation.limit,
-        });
       }
 
       // Read before the disclosure is written, so the disclosure can record
@@ -241,149 +338,26 @@ export function transcribeRoutes(app: Express): void {
         }
       }
 
-      try {
-        await withActor(request.actor, async (tx) => {
-          await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-            request.actor.userId,
-            patientId,
-            'ai:transcribe-audio',
-            JSON.stringify({
-              provider: txConfig.providerLabel,
-              audio_bytes: file.size,
-              content_type: file.type || 'audio/wav',
-              // The biasing prompt is itself PHI leaving the platform — the
-              // patient's medication and problem list, sent as text alongside
-              // their voice. It is a smaller disclosure than the audio it rides
-              // with, but it is a separate one and the record says so.
-              vocabulary_chars: bias.length,
-            }),
-          ]);
-        });
-      } catch (err) {
-        await releaseUsage(reservation.id).catch(() => undefined);
-        request.log.error({ err }, 'transcribe-audio: disclosure audit failed, refusing to send');
-        return void response
-          .status(500)
-          .json({ error: 'Unable to record disclosure; request refused' });
+      let personalTerms = '';
+      try { personalTerms = await terminologyHint(request.actor, language); } catch { /* Optional hints must not block transcription. */ }
+      if (personalTerms) bias = [bias, personalTerms].filter(Boolean).join('\n');
+      const result = await transcribeUpstream({
+        actor: request.actor,
+        file,
+        filename: file.name || 'recording.wav',
+        patientId,
+        language,
+        mixed,
+        bias,
+        purpose: 'ai:transcribe-audio',
+        log: request.log,
+      });
+      if (isRefusal(result)) {
+        return void response.status(result.status).json({ error: result.error });
       }
-
-      // Commit the charge before the paid provider receives the recording.
-      // If metering is unavailable, the disclosure does not leave. Provider
-      // failures below refund this event; an uncertain response remains
-      // charged because the provider may already have processed the audio.
-      try {
-        await consumeUsage(reservation.id);
-      } catch (error) {
-        await releaseUsage(reservation.id).catch(() => undefined);
-        request.log.error({ err: error }, 'transcription usage could not be committed');
-        return void response.status(503).json({ error: 'Usage metering is temporarily unavailable' });
-      }
-
-      let res: Response;
-      try {
-        if (txConfig.mode === 'deepgram') {
-          const bytes = Buffer.from(await file.arrayBuffer());
-          const dgUrl = new URL(DEEPGRAM_LISTEN_URL);
-          if (language) dgUrl.searchParams.set('language', language);
-          if (bias) dgUrl.searchParams.set('keywords', bias.slice(0, 400));
-          res = await fetch(dgUrl, {
-            method: 'POST',
-            headers: {
-              Authorization: `Token ${txConfig.apiKey}`,
-              'Content-Type': file.type || 'audio/wav',
-            },
-            body: bytes,
-          });
-        } else {
-          const upstream = new FormData();
-          upstream.append('model', GATEWAY_MODEL);
-          upstream.append('file', file, file.name || 'recording.wav');
-          if (bias) upstream.append('prompt', bias);
-          if (language) upstream.append('language', language);
-          res = await fetch(TRANSCRIBE_URL, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${txConfig.apiKey}` },
-            body: upstream,
-          });
-        }
-      } catch (error) {
-        // No response is not proof the provider did no work; keep this charge
-        // to avoid blind retries bypassing limits after an uncertain outcome.
-        request.log.error({ err: error }, 'transcription gateway unavailable');
-        return void response.status(502).json({ error: 'Transcription service is unavailable' });
-      }
-
-      if (!res.ok) {
-        await releaseUsage(reservation.id).catch(() => undefined);
-        // The two the frontend handles specially pass through; everything else
-        // collapses so gateway internals are not echoed to a browser.
-        if (res.status === 429) {
-          return void response
-            .status(429)
-            .json({ error: 'Rate limited. Please try again shortly.' });
-        }
-        if (res.status === 402) {
-          return void response
-            .status(402)
-            .json({ error: 'AI credits exhausted. Add credits to continue.' });
-        }
-        request.log.error(
-          { status: res.status, detail: await res.text().catch(() => '') },
-          'transcription gateway error',
-        );
-        return void response.status(502).json({ error: 'Transcription failed' });
-      }
-
-      let text = '';
-      try {
-        const data = (await res.json()) as any;
-        if (txConfig.mode === 'deepgram') {
-          text = String(data?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '');
-        } else {
-          text = String(data?.text ?? '');
-        }
-      } catch (error) {
-        // The provider returned success and may have billed the request. A
-        // malformed body is an integration failure, not evidence of no usage.
-        request.log.error({ err: error }, 'transcription gateway returned malformed JSON');
-        return void response.status(502).json({ error: 'Transcription service returned an invalid response' });
-      }
-      return void response.json({ text });
+      return void response.json({ text: result.text });
     },
   );
 
   app.use(router);
-}
-
-/** Reads duration from the WAV container produced by the GPTDoc recorder. */
-async function wavDurationSeconds(file: File): Promise<number | null> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (bytes.length < 44 || ascii(bytes, 0, 4) !== 'RIFF' || ascii(bytes, 8, 4) !== 'WAVE') {
-    return null;
-  }
-
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let byteRate: number | null = null;
-  let dataBytes: number | null = null;
-  let offset = 12;
-  while (offset + 8 <= bytes.length) {
-    const kind = ascii(bytes, offset, 4);
-    const size = view.getUint32(offset + 4, true);
-    const start = offset + 8;
-    if (start + size > bytes.length) return null;
-    if (kind === 'fmt ' && size >= 16) byteRate = view.getUint32(start + 8, true);
-    if (kind === 'data') {
-      dataBytes = size;
-      break;
-    }
-    offset = start + size + (size % 2);
-  }
-
-  if (!byteRate || dataBytes === null) return null;
-  const seconds = dataBytes / byteRate;
-  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : null;
-}
-
-function ascii(bytes: Uint8Array, offset: number, length: number): string {
-  return String.fromCharCode(...bytes.subarray(offset, offset + length));
 }

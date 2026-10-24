@@ -13,8 +13,13 @@ import {
   generateRefreshToken,
   hashRefreshToken,
   issueAccessToken,
+  issuePending2FAToken,
   refreshTokenExpiry,
+  verifyPending2FAToken,
 } from './tokens.js';
+import { decryptSecret } from './secretBox.js';
+import { normalizeBackupCode } from './totp.js';
+import { acceptTotp } from './totp-replay.js';
 
 export class AuthError extends Error {
   constructor(
@@ -53,6 +58,13 @@ const INVALID_REFRESH = () =>
 // refused until the failures age out.
 const LOCKOUT_THRESHOLD = 5;
 const LOCKOUT_WINDOW_MINUTES = 15;
+
+// A TOTP code is six digits: one million possibilities, valid across a
+// generous three-step window (totp.ts). That is far more guessable per
+// attempt than a password, so it gets a tighter lockout than
+// LOCKOUT_THRESHOLD despite reusing the same table and window shape.
+const TWO_FACTOR_LOCKOUT_THRESHOLD = 5;
+const TWO_FACTOR_LOCKOUT_WINDOW_MINUTES = 15;
 const TOO_MANY_ATTEMPTS = (retryAfterSeconds: number) =>
   new AuthError(
     `Too many failed sign-in attempts. Wait ${LOCKOUT_WINDOW_MINUTES} minutes and try again, or reset your password.`,
@@ -78,6 +90,25 @@ const TOO_MANY_ATTEMPTS = (retryAfterSeconds: number) =>
  */
 const IP_FAILURE_THRESHOLD = config.LOGIN_IP_FAILURE_THRESHOLD;
 
+/**
+ * login_attempts.failure_reason values on rows that record something other
+ * than a failure. The column was only ever written with a reason on failed
+ * rows; these are the exceptions, and each is read below.
+ *
+ *   SECOND_FACTOR_PENDING — the password (or the link, or Google) was right
+ *   and a code is still owed. Not a sign-in: the row the code completes is.
+ *
+ *   PASSWORD_RESET / PASSWORD_CHANGED — the account's password was replaced.
+ *   The per-account lockout counts only failures after the latest of these:
+ *   guesses at a password that no longer exists say nothing about the new
+ *   one, and the lockout message has always told a locked-out clinician to
+ *   reset. The per-address count ignores them, so a reset cannot be used to
+ *   lift the spray ceiling.
+ */
+export const SECOND_FACTOR_PENDING = 'second_factor_pending';
+export const PASSWORD_RESET = 'password_reset';
+export const PASSWORD_CHANGED = 'password_changed';
+
 export interface RequestContext {
   ip?: string | undefined;
   userAgent?: string | undefined;
@@ -86,8 +117,17 @@ export interface RequestContext {
 export interface SessionResult {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; email: string; userMetadata: Record<string, unknown>; platformRole: 'doctor' | 'superadmin' };
+  user: { id: string; email: string; userMetadata: Record<string, unknown> };
 }
+
+/**
+ * What a password check produces. Not always a session: an account with 2FA
+ * enabled gets a pending token instead, good for nothing but the one call to
+ * completeTwoFactorLogin() that can turn it into a real one.
+ */
+export type LoginOutcome =
+  | { requiresTwoFactor: true; pendingToken: string }
+  | { requiresTwoFactor: false; session: SessionResult };
 
 interface UserRow {
   id: string;
@@ -96,9 +136,6 @@ interface UserRow {
   email_confirmed_at: Date | null;
   is_active: boolean;
   user_metadata: Record<string, unknown>;
-  platform_role: 'doctor' | 'superadmin';
-  professional_verification_status: 'pending' | 'verified' | 'rejected';
-  professional_verification_deadline: Date;
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: AuthError };
@@ -107,7 +144,7 @@ export async function login(
   email: string,
   password: string,
   ctx: RequestContext,
-): Promise<SessionResult> {
+): Promise<LoginOutcome> {
   // Returns a result rather than throwing inside the transaction on purpose:
   // withoutActor() rolls back the WHOLE transaction on a thrown error, which
   // would silently discard the recordAttempt() call made just beforehand —
@@ -115,7 +152,7 @@ export async function login(
   // by the very rejection it was meant to record. Reproduced live: a wrong
   // password produced no row in login_attempts at all. Returning here instead
   // lets the transaction commit normally; the throw happens after, outside it.
-  const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
+  const outcome = await withoutActor<Outcome<LoginOutcome>>(async (tx) => {
     // Lockout check runs first, keyed on the presented email regardless of
     // whether an account exists — an unknown email that is being hammered
     // records 'no_such_user' failures and locks identically, so the lockout
@@ -136,8 +173,7 @@ export async function login(
     }
 
     const { rows } = await tx.query<UserRow>(
-      `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata,
-              platform_role, professional_verification_status, professional_verification_deadline
+      `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
          FROM public.users WHERE email = $1`,
       [email],
     );
@@ -160,7 +196,7 @@ export async function login(
       await recordAttempt(tx, email, user.id, false, 'inactive', ctx);
       return {
         ok: false,
-        error: new AuthError('This account has been suspended. Please contact the GPTDoc administrator.', 403, 'account_inactive'),
+        error: new AuthError('This account has been deactivated', 403, 'account_inactive'),
       };
     }
 
@@ -171,10 +207,6 @@ export async function login(
         error: new AuthError('Please verify your email before signing in', 403, 'email_unconfirmed'),
       };
     }
-
-    // Rejected doctors may sign in / refresh to resubmit credentials.
-
-    // PENDING verification must not block login. Deadline is an admin SLA only.
 
     // GoTrue hashed at cost 10; we use 12. The plaintext is in hand exactly
     // once per login, so upgrade opportunistically rather than forcing a reset.
@@ -187,21 +219,145 @@ export async function login(
     }
 
     await tx.query(`UPDATE public.users SET last_sign_in_at = now() WHERE id = $1`, [user.id]);
+
+    // The password was right. Whether that is enough to finish signing in
+    // depends on whether this account turned on a second factor.
+    if (await twoFactorEnabled(tx, user.id)) {
+      // Not yet a sign-in: the row the code completes is. Recorded as the
+      // step it is, so the sign-in history does not count one visit twice.
+      await recordAttempt(tx, email, user.id, true, SECOND_FACTOR_PENDING, ctx);
+      const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
+      return { ok: true, value: { requiresTwoFactor: true, pendingToken } };
+    }
+
     await recordAttempt(tx, email, user.id, true, null, ctx);
 
     const actor: Actor = { userId: user.id, email: user.email };
     return {
       ok: true,
       value: {
-        accessToken: await issueAccessToken(actor),
-        refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
-        user: { id: user.id, email: user.email, userMetadata: user.user_metadata, platformRole: user.platform_role },
+        requiresTwoFactor: false,
+        session: {
+          accessToken: await issueAccessToken(actor),
+          refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
+          user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+        },
       },
     };
   });
 
   if (!outcome.ok) throw outcome.error;
   return outcome.value;
+}
+
+/**
+ * The second half of a 2FA login: exchanges a pending token plus a TOTP or
+ * backup code for the session login() withheld.
+ *
+ * Runs exactly like login()'s tail once the code checks out — same token
+ * issuance, same refresh-token family creation — because from this point it
+ * IS the same event; the password check and the code check are two halves of
+ * one sign-in.
+ *
+ * Failures are counted separately from password failures (countRecentFailures
+ * only counts 'bad_password' and 'no_such_user'), because a wrong TOTP code
+ * says nothing about whether the password was guessed, and locking out a
+ * six-digit code needs a much tighter threshold than locking out a password —
+ * there are only one million of them.
+ */
+export async function completeTwoFactorLogin(
+  pendingToken: string,
+  code: string,
+  ctx: RequestContext,
+): Promise<SessionResult> {
+  let userId: string;
+  let email: string;
+  try {
+    ({ userId, email } = await verifyPending2FAToken(pendingToken));
+  } catch {
+    throw new AuthError('This sign-in has expired. Sign in again.', 401, 'invalid_pending_token');
+  }
+
+  const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
+    if ((await countRecentTwoFactorFailures(tx, userId)) >= TWO_FACTOR_LOCKOUT_THRESHOLD) {
+      return {
+        ok: false,
+        error: new AuthError(
+          `Too many incorrect codes. Wait ${TWO_FACTOR_LOCKOUT_WINDOW_MINUTES} minutes and sign in again.`,
+          429,
+          'too_many_attempts',
+          await retryAfterForTwoFactor(tx, userId),
+        ),
+      };
+    }
+
+    const { rows } = await tx.query<{
+      user_metadata: Record<string, unknown>;
+      two_factor_enabled: boolean | null;
+      two_factor_secret: string | null;
+      backup_codes: string[] | null;
+    }>(
+      `SELECT u.user_metadata, p.two_factor_enabled, p.two_factor_secret, p.backup_codes
+         FROM public.users u
+         JOIN public.profiles p ON p.user_id = u.id
+        WHERE u.id = $1`,
+      [userId],
+    );
+    const row = rows[0];
+    // Disabled between the password check and this call is not a failed
+    // code — nothing to verify against means nothing to guess.
+    if (!row?.two_factor_enabled || !row.two_factor_secret) {
+      return { ok: false, error: new AuthError('Invalid or expired code', 401, 'invalid_2fa_code') };
+    }
+
+    const secret = decryptSecret(row.two_factor_secret);
+    // 'reused' is treated as wrong here: before a session exists there is no
+    // reason to tell whoever is typing that the code was once good.
+    if ((await acceptTotp(tx, userId, secret, code)) === 'accepted') {
+      return {
+        ok: true,
+        value: await issueSession(tx, userId, email, row.user_metadata, ctx),
+      };
+    }
+
+    const backupCodes = row.backup_codes ?? [];
+    const normalized = normalizeBackupCode(code);
+    const index = backupCodes.indexOf(normalized);
+    if (index !== -1) {
+      const remaining = [...backupCodes];
+      remaining.splice(index, 1);
+      await tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [
+        remaining,
+        userId,
+      ]);
+      return {
+        ok: true,
+        value: await issueSession(tx, userId, email, row.user_metadata, ctx),
+      };
+    }
+
+    await recordAttempt(tx, email, userId, false, 'bad_2fa_code', ctx);
+    return { ok: false, error: new AuthError('Invalid or expired code', 401, 'invalid_2fa_code') };
+  });
+
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
+}
+
+async function issueSession(
+  tx: Executor,
+  userId: string,
+  email: string,
+  userMetadata: Record<string, unknown>,
+  ctx: RequestContext,
+): Promise<SessionResult> {
+  await recordAttempt(tx, email, userId, true, null, ctx);
+  const actor: Actor = { userId, email };
+  return {
+    accessToken: await issueAccessToken(actor),
+    refreshToken: await mintRefreshToken(tx, userId, randomUUID(), ctx),
+    user: { id: userId, email, userMetadata },
+  };
 }
 
 interface RefreshRow {
@@ -215,9 +371,6 @@ interface RefreshRow {
   email: string;
   user_metadata: Record<string, unknown>;
   is_active: boolean;
-  platform_role: 'doctor' | 'superadmin';
-  professional_verification_status: 'pending' | 'verified' | 'rejected';
-  professional_verification_deadline: Date;
 }
 
 /**
@@ -265,8 +418,7 @@ export async function refresh(
   const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
     const { rows } = await tx.query<RefreshRow>(
       `SELECT rt.id, rt.user_id, rt.family_id, rt.expires_at, rt.used_at, rt.revoked_at,
-              rt.issued_at, u.email, u.user_metadata, u.is_active, u.platform_role,
-              u.professional_verification_status, u.professional_verification_deadline
+              rt.issued_at, u.email, u.user_metadata, u.is_active
          FROM public.refresh_tokens rt
          JOIN public.users u ON u.id = rt.user_id
         WHERE rt.token_hash = $1
@@ -281,15 +433,13 @@ export async function refresh(
       return { ok: false, error: INVALID_REFRESH() };
     }
 
-    // Rejected doctors may sign in / refresh to resubmit credentials.
-
     const actor: Actor = { userId: row.user_id, email: row.email };
     const sessionOf = async (refreshToken: string): Promise<Outcome<SessionResult>> => ({
       ok: true,
       value: {
         accessToken: await issueAccessToken(actor),
         refreshToken,
-        user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata, platformRole: row.platform_role },
+        user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata },
       },
     });
 
@@ -333,6 +483,128 @@ export async function refresh(
   return outcome.value;
 }
 
+/**
+ * Whether this account has a second factor enrolled.
+ *
+ * Shared by every path that can produce a session, so a new sign-in route
+ * cannot forget to ask. That is not hypothetical: 2FA was enforced in login()
+ * and nowhere else, so OAuth and magic-link sign-in handed out full sessions to
+ * accounts with TOTP enabled.
+ */
+async function twoFactorEnabled(tx: Pick<PoolClient, 'query'>, userId: string): Promise<boolean> {
+  const { rows } = await tx.query<{ two_factor_enabled: boolean | null }>(
+    `SELECT two_factor_enabled FROM public.profiles WHERE user_id = $1`,
+    [userId],
+  );
+  return Boolean(rows[0]?.two_factor_enabled);
+}
+
+/**
+ * Mints a session without a password check. Only for flows that have already
+ * proven possession another way — consuming a single-use magic-link token, or
+ * completing an OAuth exchange. Never call it from a path where the caller
+ * supplied the user id.
+ *
+ * Returns the same outcome shape as login(), because it owes the same second
+ * factor. It previously returned a session unconditionally, which meant a
+ * clinician who had enrolled in TOTP was fully protected at /auth/login and not
+ * protected at all through Google sign-in or a magic link — the enrolment gave
+ * an assurance the other two doors did not honour. Proving control of an
+ * address or a Google account is a first factor; it is not the second one.
+ *
+ * It also owns what happens to an account that had never confirmed its address
+ * until this call: it is confirmed here, and any password already on it is
+ * cleared, because confirming is precisely what would otherwise make that
+ * password usable. See the note at the UPDATE below.
+ */
+export async function createSessionFor(
+  userId: string,
+  ctx: RequestContext,
+): Promise<LoginOutcome & { passwordCleared: boolean }> {
+  return withoutActor(async (tx) => {
+    const { rows } = await tx.query<UserRow>(
+      `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
+         FROM public.users WHERE id = $1`,
+      [userId],
+    );
+    const user = rows[0];
+    if (!user || !user.is_active) throw INVALID_CREDENTIALS();
+
+    // Following a link from the address on file proves control of it, so this
+    // doubles as verification for an account that had not confirmed yet.
+    //
+    // And that confirmation is exactly what makes any password already on the
+    // account dangerous. An unconfirmed account with a password got it from
+    // register(), the only place that sets one without proof of the address:
+    // resetPassword() needs a token mailed to it and changePassword() needs a
+    // session. So the password was chosen by somebody who never showed they
+    // own this mailbox — while the person standing at this door just did.
+    //
+    // Confirming without dropping it is the pre-hijack: an attacker registers
+    // victim@clinic.ca with a password of their choosing, login refuses them
+    // at the email_unconfirmed gate above, and they wait. The victim signs in
+    // with Google, or clicks a magic link, and this line lifts that gate — for
+    // both of them. The victim's own sign-in is what arms the attacker's
+    // dormant password, and nothing about the account looks wrong afterwards.
+    //
+    // The CASE reads the pre-UPDATE value (SET expressions always see the old
+    // row), so the clear and the confirmation are decided from the same state
+    // in the same statement — a concurrent confirmation cannot land between
+    // them.
+    await tx.query(
+      `UPDATE public.users
+          SET last_sign_in_at = now(),
+              email_confirmed_at = COALESCE(email_confirmed_at, now()),
+              encrypted_password = CASE
+                WHEN email_confirmed_at IS NULL THEN NULL
+                ELSE encrypted_password
+              END
+        WHERE id = $1`,
+      [user.id],
+    );
+
+    // Said back to the caller, so the person who just signed in can be told
+    // why the password they may remember no longer works.
+    const passwordCleared = !user.email_confirmed_at && Boolean(user.encrypted_password);
+
+    if (!user.email_confirmed_at) {
+      // Sessions belonging to whoever set that password go with it. An
+      // unconfirmed account should not have any — login() refuses it and this
+      // function is the only other minter — but "should not" is the assumption
+      // the pre-hijack was built on, and revoking nothing costs nothing.
+      //
+      // Ordered before mintRefreshToken() below so this sign-in's own token,
+      // issued moments later in the same transaction, survives it.
+      await tx.query(
+        `UPDATE public.refresh_tokens
+            SET revoked_at = now(), revoked_reason = 'unverified_password_cleared'
+          WHERE user_id = $1 AND revoked_at IS NULL`,
+        [user.id],
+      );
+    }
+
+    // Google and magic-link sign-ins belong in the account's sign-in history
+    // as much as password ones do; before this they left no row at all.
+    if (await twoFactorEnabled(tx, user.id)) {
+      await recordAttempt(tx, user.email, user.id, true, SECOND_FACTOR_PENDING, ctx);
+      const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
+      return { requiresTwoFactor: true, pendingToken, passwordCleared };
+    }
+
+    await recordAttempt(tx, user.email, user.id, true, null, ctx);
+    const actor: Actor = { userId: user.id, email: user.email };
+    return {
+      passwordCleared,
+      requiresTwoFactor: false,
+      session: {
+        accessToken: await issueAccessToken(actor),
+        refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
+        user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+      },
+    };
+  });
+}
+
 /** Revokes the whole family, so signing out on one device ends that session. */
 export async function logout(presentedToken: string): Promise<void> {
   await withoutActor(async (tx) => {
@@ -343,6 +615,89 @@ export async function logout(presentedToken: string): Promise<void> {
           AND revoked_at IS NULL`,
       [hashRefreshToken(presentedToken)],
     );
+  });
+}
+
+export interface SignInAttempt {
+  id: string;
+  createdAt: string;
+  succeeded: boolean;
+  /** failure_reason as stored; null on a completed sign-in. */
+  reason: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+export const SIGN_IN_HISTORY_LIMIT = 20;
+export const SIGN_IN_COUNT_WINDOW_DAYS = 30;
+
+/**
+ * The account's own recent sign-in attempts, newest first, for the security
+ * screen.
+ *
+ * That screen read a login_history table the server never writes — the
+ * browser inserted into it after the fact, and its sign-out row was written
+ * after the session that authorised it had gone, so it never landed. Every
+ * attempt the server actually judges is in login_attempts; this is that.
+ *
+ * Matched by the account's address rather than only by user_id, so failures
+ * against the address that never reached an account check — a lockout refusal
+ * is recorded before the account is looked up — are shown too. Rows from
+ * before this account existed are not: an address that belonged to a deleted
+ * account keeps that account's history (user_id is nulled, the address is
+ * not), and a new registrant of the address has no business reading it.
+ */
+export async function signInHistory(userId: string): Promise<{
+  attempts: SignInAttempt[];
+  successfulSignIns: number;
+  windowDays: number;
+}> {
+  return withoutActor(async (tx) => {
+    const { rows } = await tx.query<{
+      id: string;
+      created_at: Date;
+      succeeded: boolean;
+      failure_reason: string | null;
+      ip: string | null;
+      user_agent: string | null;
+    }>(
+      `SELECT a.id, a.created_at, a.succeeded, a.failure_reason, host(a.ip_address) AS ip, a.user_agent
+         FROM public.users u
+         JOIN public.login_attempts a
+           ON a.email = u.email
+          AND (a.user_id IS NULL OR a.user_id = u.id)
+          AND a.created_at >= u.created_at
+        WHERE u.id = $1
+        ORDER BY a.created_at DESC
+        LIMIT $2`,
+      [userId, SIGN_IN_HISTORY_LIMIT],
+    );
+
+    // Completed sign-ins only: not the password half of a two-factor one,
+    // not a password change, not a refusal.
+    const { rows: counted } = await tx.query<{ n: string }>(
+      `SELECT count(*)::text AS n
+         FROM public.users u
+         JOIN public.login_attempts a ON a.email = u.email AND a.user_id = u.id
+        WHERE u.id = $1
+          AND a.succeeded = true
+          AND a.failure_reason IS NULL
+          AND a.created_at > now() - make_interval(days => $2::int)`,
+      [userId, String(SIGN_IN_COUNT_WINDOW_DAYS)],
+    );
+
+    return {
+      attempts: rows.map((row) => ({
+        id: row.id,
+        createdAt: row.created_at.toISOString(),
+        succeeded: row.succeeded,
+        reason: row.failure_reason,
+        ipAddress: row.ip,
+        userAgent: row.user_agent,
+      })),
+      successfulSignIns: Number(counted[0]?.n ?? 0),
+      windowDays: SIGN_IN_COUNT_WINDOW_DAYS,
+    };
   });
 }
 
@@ -360,7 +715,7 @@ export async function revokeAllSessions(userId: string, reason: string): Promise
 
 type Executor = { query: (text: string, values?: unknown[]) => Promise<unknown> };
 
-async function mintRefreshToken(
+export async function mintRefreshToken(
   tx: Executor,
   userId: string,
   familyId: string,
@@ -393,11 +748,20 @@ async function countRecentFailures(
       WHERE email = $1
         AND succeeded = false
         AND failure_reason IN ('bad_password', 'no_such_user')
-        AND created_at > now() - make_interval(mins => $2::int)`,
+        AND created_at > now() - make_interval(mins => $2::int)
+        AND created_at > ${SINCE_PASSWORD_REPLACED('$1')}`,
     [email, String(LOCKOUT_WINDOW_MINUTES)],
   );
   return Number(rows[0]?.n ?? 0);
 }
+
+/** When the password for the email in `param` was last replaced, or -infinity. */
+const SINCE_PASSWORD_REPLACED = (param: string) =>
+  `COALESCE((SELECT max(m.created_at) FROM public.login_attempts m
+              WHERE m.email = ${param}::citext
+                AND m.succeeded = true
+                AND m.failure_reason IN ('${PASSWORD_RESET}', '${PASSWORD_CHANGED}')),
+            '-infinity'::timestamptz)`;
 
 /**
  * Failures from one source address, whatever account they targeted.
@@ -443,6 +807,7 @@ async function retryAfterFor(
         AND failure_reason IN ('bad_password', 'no_such_user')
         AND created_at > now() - make_interval(mins => $1::int)
         AND ($2::text IS NULL OR email = $2::text)
+        AND ($2::text IS NULL OR created_at > ${SINCE_PASSWORD_REPLACED('$2')})
         AND ($3::text IS NULL OR ip_address = $3::inet)`,
     [String(LOCKOUT_WINDOW_MINUTES), email, ip],
   );
@@ -454,7 +819,44 @@ async function retryAfterFor(
   return Math.max(1, Math.ceil((freesUpAt - Date.now()) / 1000));
 }
 
-async function recordAttempt(
+/** Same shape as countRecentFailures, scoped by user id instead of email — by
+ * this point the account is known, not merely claimed. */
+async function countRecentTwoFactorFailures(
+  tx: Pick<PoolClient, 'query'>,
+  userId: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ n: string }>(
+    `SELECT count(*)::text AS n
+       FROM public.login_attempts
+      WHERE user_id = $1
+        AND succeeded = false
+        AND failure_reason = 'bad_2fa_code'
+        AND created_at > now() - make_interval(mins => $2::int)`,
+    [userId, String(TWO_FACTOR_LOCKOUT_WINDOW_MINUTES)],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+async function retryAfterForTwoFactor(
+  tx: Pick<PoolClient, 'query'>,
+  userId: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ oldest: Date | null }>(
+    `SELECT min(created_at) AS oldest
+       FROM public.login_attempts
+      WHERE user_id = $1
+        AND succeeded = false
+        AND failure_reason = 'bad_2fa_code'
+        AND created_at > now() - make_interval(mins => $2::int)`,
+    [userId, String(TWO_FACTOR_LOCKOUT_WINDOW_MINUTES)],
+  );
+  const oldest = rows[0]?.oldest;
+  if (!oldest) return TWO_FACTOR_LOCKOUT_WINDOW_MINUTES * 60;
+  const freesUpAt = oldest.getTime() + TWO_FACTOR_LOCKOUT_WINDOW_MINUTES * 60_000;
+  return Math.max(1, Math.ceil((freesUpAt - Date.now()) / 1000));
+}
+
+export async function recordAttempt(
   tx: Executor,
   email: string,
   userId: string | null,

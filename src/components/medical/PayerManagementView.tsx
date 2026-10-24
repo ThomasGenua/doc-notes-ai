@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Plus, Edit, Trash2, Building2, Phone, Mail, Globe, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { httpHref } from '@/lib/htmlEscape';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -258,10 +259,10 @@ export function PayerManagementView() {
                         {payer.email}
                       </div>
                     )}
-                    {payer.website && (
+                    {httpHref(payer.website) && (
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Globe className="w-3 h-3" />
-                        <a href={payer.website} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                        <a href={httpHref(payer.website)} target="_blank" rel="noopener noreferrer" className="hover:underline">
                           {payer.website.replace(/^https?:\/\//, '')}
                         </a>
                       </div>

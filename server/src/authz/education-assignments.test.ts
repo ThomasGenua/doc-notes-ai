@@ -68,7 +68,7 @@ describe('education_assignments', { skip: !HAS_DB }, () => {
       await tx.query(`DELETE FROM public.education_assignments WHERE patient_id = $1`, [alicePatient]);
       await tx.query(`DELETE FROM public.patients WHERE id = $1`, [alicePatient]);
     });
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
   });
 

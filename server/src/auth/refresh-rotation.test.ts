@@ -49,8 +49,10 @@ describe('refresh token rotation', { skip: !HAS_DB }, () => {
         email,
       ]);
     });
-    const session = await auth.login(email, PASSWORD, ctx);
-    return { email, refreshToken: session.refreshToken };
+    const outcome = await auth.login(email, PASSWORD, ctx);
+    assert.equal(outcome.requiresTwoFactor, false, 'fixture account unexpectedly has 2FA enabled');
+    if (outcome.requiresTwoFactor) throw new Error('unreachable');
+    return { email, refreshToken: outcome.session.refreshToken };
   }
 
   async function reuseRevocations(email: string): Promise<number> {

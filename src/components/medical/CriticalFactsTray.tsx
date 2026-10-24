@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ClipboardCheck, FileQuestion, Loader2, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { api } from "@/lib/api/client";
+import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import {
   normalizeFacts,
@@ -52,6 +53,8 @@ interface CriticalFactsTrayProps {
   transcript: string;
   note: string;
   patientId?: string | null;
+  /** The patient's consent for AI processing is on file; the review is not sent without it. */
+  aiConsented: boolean;
   /** The template's headings, so a proposal targets a real section. */
   headings: readonly string[];
   /** Signed notes are immutable; the tray reviews but cannot propose. */
@@ -66,10 +69,12 @@ export function CriticalFactsTray({
   transcript,
   note,
   patientId,
+  aiConsented,
   headings,
   locked = false,
   onApplyEdit,
 }: CriticalFactsTrayProps) {
+  const ui = useUiTranslation();
   const { toast } = useToast();
   const [facts, setFacts] = useState<CriticalFact[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -89,18 +94,29 @@ export function CriticalFactsTray({
   }, [transcript, note]);
 
   const run = async () => {
+    if (!aiConsented) return;
     if (!transcript.trim() || !note.trim()) {
       toast({
-        title: "Nothing to review",
-        description: "A transcript and a note are both needed.",
+        title: ui("Nothing to review"),
+        description: ui("A transcript and a note are both needed."),
         variant: "destructive",
       });
       return;
     }
     setLoading(true);
     try {
-      const { data, error } = await api.functions.invoke("extract-critical-facts", {
-        body: { transcript, note, patientId: patientId ?? null },
+      const { data, error } = await supabase.functions.invoke("extract-critical-facts", {
+        body: {
+          transcript,
+          note,
+          patientId: patientId ?? null,
+          // extract-critical-facts is consent-gated server-side, and without
+          // this flag every invocation was refused with a 403 — the tray has
+          // never returned a fact. The control is the server's lookup against
+          // patient_ai_consent_events for the patientId above; this only
+          // asserts the caller knows a transcript is being sent.
+          aiConsent: aiConsented,
+        },
       });
       if (error) throw error;
       // Quotes are re-read against the transcript, as everywhere else: a
@@ -109,7 +125,7 @@ export function CriticalFactsTray({
       setFacts(checkFacts(normalizeFacts(data), transcript));
     } catch (e) {
       toast({
-        title: "Review could not run",
+        title: ui("Review could not run"),
         description: e instanceof Error ? e.message : "The encounter review failed.",
         variant: "destructive",
       });
@@ -129,7 +145,7 @@ export function CriticalFactsTray({
     const edit = proposeAddToSection(note, heading, fact.summary);
     if (!edit) {
       toast({
-        title: "Section not found",
+        title: ui("Section not found"),
         description: `The note has no “${heading}” heading to add this to.`,
         variant: "destructive",
       });
@@ -143,7 +159,7 @@ export function CriticalFactsTray({
     onApplyEdit(proposal.edit.after);
     setVerdicts((prev) => ({ ...prev, [proposal.factIndex]: "confirmed" }));
     setProposal(null);
-    toast({ title: "Added to the note", description: "Review it before signing." });
+    toast({ title: ui("Added to the note"), description: ui("Review it before signing.") });
   };
 
   return (
@@ -154,27 +170,21 @@ export function CriticalFactsTray({
             <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
           ) : (
             <ClipboardCheck className="w-4 h-4 text-muted-foreground" />
-          )}
-          Critical facts from the encounter
-        </CardTitle>
+          )}{ui("Critical facts from the encounter")}</CardTitle>
       </CardHeader>
 
       <CardContent className="space-y-3">
         {!facts && (
-          <p className="text-sm text-muted-foreground">
-            Pulls out allergies, medication changes, measurements, sides, timings, follow-up,
-            safety-netting and referrals, and shows where each one ended up. Advisory — it can miss
-            things, and it is not a check that the care was right.
-          </p>
+          <p className="text-sm text-muted-foreground">{ui("Compare allergies, medications, measurements, laterality, timing, follow-up, safety-netting and referrals with the encounter. Advisory only; this does not validate clinical care.")}</p>
         )}
 
         {facts && (
           <p className="text-sm text-muted-foreground">
             {facts.length === 0
-              ? "Nothing extracted. That is not the same as nothing being said — read the note."
+              ? ui("Nothing extracted. That is not the same as nothing being said — read the note.")
               : needsAttention === 0
-                ? `All ${facts.length} facts appear in the note.`
-                : `${needsAttention} of ${facts.length} need a look.`}
+                ? ui('All {count} facts appear in the note.', { count: facts.length })
+                : ui('{count} of {total} need a look.', { count: needsAttention, total: facts.length })}
           </p>
         )}
 
@@ -192,29 +202,23 @@ export function CriticalFactsTray({
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{CATEGORY_LABEL[fact.category]}</Badge>
                     {fact.placement === "contradicted" && (
-                      <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive">
-                        Note disagrees
-                      </Badge>
+                      <Badge variant="outline" className="border-destructive/30 bg-destructive/10 text-destructive">{ui("Note disagrees")}</Badge>
                     )}
                     {fact.placement === "absent" && (
-                      <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">
-                        Not in the note
-                      </Badge>
+                      <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">{ui("Not in the note")}</Badge>
                     )}
                     {verdict && (
                       <span className="text-xs text-muted-foreground">
-                        {verdict === "confirmed" ? "Confirmed" : "Dismissed"}
+                        {verdict === "confirmed" ? ui("Confirmed") : ui("Dismissed")}
                       </span>
                     )}
                   </div>
 
                   <p className="text-sm text-foreground break-words">{fact.summary}</p>
-                  <p className="text-xs text-muted-foreground italic break-words">
-                    Encounter: “{fact.quote}”
+                  <p className="text-xs text-muted-foreground italic break-words">{ui("Encounter: “")}{fact.quote}”
                   </p>
                   {fact.placement === "contradicted" && fact.noteText && (
-                    <p className="text-xs text-muted-foreground break-words">
-                      Note: “{fact.noteText}”
+                    <p className="text-xs text-muted-foreground break-words">{ui("Note: “")}{fact.noteText}”
                     </p>
                   )}
 
@@ -222,21 +226,19 @@ export function CriticalFactsTray({
                     <div className="flex flex-wrap gap-2 pt-1">
                       <Button type="button" size="sm" variant="outline" className="gap-1.5"
                         onClick={() => setVerdicts((p) => ({ ...p, [i]: "confirmed" }))}>
-                        <Check className="w-3.5 h-3.5" />
-                        Confirm
-                      </Button>
+                        <Check className="w-3.5 h-3.5" />{ui("Confirm")}</Button>
                       <Button type="button" size="sm" variant="ghost" className="gap-1.5"
                         onClick={() => setVerdicts((p) => ({ ...p, [i]: "dismissed" }))}>
-                        <X className="w-3.5 h-3.5" />
-                        Dismiss
-                      </Button>
+                        <X className="w-3.5 h-3.5" />{ui("Dismiss")}</Button>
                       {/* Only where the note is still editable and the fact is
                           missing from it. Offering this on a signed note would
                           be offering an action that cannot succeed. */}
                       {!locked && onApplyEdit && fact.placement === "absent" && (
                         <Button type="button" size="sm" variant="outline"
                           onClick={() => propose(fact, i)}>
-                          Add to {headings[0] ?? "note"}
+                          {headings.length > 0
+                            ? ui("Add to {heading}", { heading: headings[0] })
+                            : ui("Add to note")}
                         </Button>
                       )}
                     </div>
@@ -247,11 +249,14 @@ export function CriticalFactsTray({
           </ul>
         )}
 
-        <Button variant="outline" size="sm" onClick={run} disabled={loading}>
+        {!aiConsented && (
+          <p className="text-xs text-muted-foreground" role="status">{ui("Record the patient's consent before sending a transcript to the AI service.")}</p>
+        )}
+        <Button variant="outline" size="sm" onClick={run} disabled={loading || !aiConsented}>
           {loading ? (
-            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Reviewing</>
+            <><Loader2 className="w-4 h-4 mr-2 animate-spin" />{ui("Reviewing")}</>
           ) : (
-            <><FileQuestion className="w-4 h-4 mr-2" />{facts ? "Review again" : "Review encounter"}</>
+            <><FileQuestion className="w-4 h-4 mr-2" />{ui(facts ? "Review again" : "Review encounter")}</>
           )}
         </Button>
       </CardContent>
@@ -260,17 +265,17 @@ export function CriticalFactsTray({
       <Dialog open={Boolean(proposal)} onOpenChange={(o) => !o && setProposal(null)}>
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Proposed addition</DialogTitle>
+            <DialogTitle>{ui("Proposed addition")}</DialogTitle>
             <DialogDescription>
-              Nothing has been changed yet. This adds one line to “{proposal?.edit.heading}”.
+              {ui('Nothing changed yet. This adds one line to “{section}”.', { section: proposal?.edit.heading ?? '' })}
             </DialogDescription>
           </DialogHeader>
           <pre className="text-xs whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 max-h-72 overflow-y-auto">
             {proposal?.edit.after}
           </pre>
           <div className="flex gap-2">
-            <Button type="button" onClick={applyProposal}>Apply to note</Button>
-            <Button type="button" variant="ghost" onClick={() => setProposal(null)}>Cancel</Button>
+            <Button type="button" onClick={applyProposal}>{ui("Apply to note")}</Button>
+            <Button type="button" variant="ghost" onClick={() => setProposal(null)}>{ui("Cancel")}</Button>
           </div>
         </DialogContent>
       </Dialog>

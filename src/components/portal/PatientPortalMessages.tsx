@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { api } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { MessageSquare, Plus, Send, ArrowLeft } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface PatientPortalMessagesProps {
   patientId: string;
@@ -35,6 +36,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
   const [replyContent, setReplyContent] = useState('');
   const [sending, setSending] = useState(false);
   const { toast } = useToast();
+  const ui = useUiTranslation();
 
   useEffect(() => {
     fetchMessages();
@@ -42,7 +44,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
 
   const fetchMessages = async () => {
     setLoading(true);
-    const { data, error } = await api
+    const { data, error } = await supabase
       .from('portal_messages')
       .select('*')
       .eq('patient_id', patientId)
@@ -57,10 +59,12 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
   };
 
   const markAsRead = async (messageId: string) => {
-    await api
+    // fire-and-forget: a read receipt; if it fails the message stays unread, which is the safe way round.
+    const { error } = await supabase
       .from('portal_messages')
       .update({ is_read: true, read_at: new Date().toISOString() })
       .eq('id', messageId);
+    if(error){toast({title:ui('Read receipt not saved'),description:ui('You can still read the message. Please try opening it again.'),variant:'destructive'});return;}
     
     setMessages(messages.map(m => 
       m.id === messageId ? { ...m, is_read: true } : m
@@ -91,7 +95,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
     
     if (!physicianId) {
       // Fetch from patient record
-      const { data: patient } = await api
+      const { data: patient } = await supabase
         .from('patients')
         .select('physician_id')
         .eq('id', patientId)
@@ -110,7 +114,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
       return;
     }
 
-    const { error } = await api
+    const { error } = await supabase
       .from('portal_messages')
       .insert({
         patient_id: patientId,
@@ -146,13 +150,14 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
 
     setSending(true);
 
-    const { error } = await api
+    const { error } = await supabase
       .from('portal_messages')
       .insert({
         patient_id: patientId,
         physician_id: selectedMessage.physician_id,
         sender_type: 'patient',
         subject: `Re: ${selectedMessage.subject}`,
+        reply_to_message_id: selectedMessage.sender_type==='physician'?selectedMessage.id:null,
         content: replyContent,
         is_read: false,
       });
