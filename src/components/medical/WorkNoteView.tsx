@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useActivePatients } from "@/hooks/useActivePatients";
 import { useSenderProfile } from "@/hooks/useSenderProfile";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
-import { attestedAbsence, buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
+import { attestedAbsence, attestedPurpose, buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
 import { LETTER_LANGUAGES, LETTER_LANGUAGE_NAMES, type LetterLanguage } from "@/lib/referralLetter";
 import { clinicDayRange, clinicToday, formatDocumentDate } from "@/lib/clinicTime";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
@@ -43,6 +43,8 @@ interface WrittenNote {
   sourceNoteId: string | null;
   /** Absence days this text was written with. Null when the clinician did not excuse a period. */
   absence: { from: string; to: string; returnOn: string } | null;
+  /** Work, school, or other activities, as chosen when this text was written. */
+  purpose: NotePurpose;
 }
 
 interface FormState {
@@ -95,7 +97,9 @@ export function WorkNoteView() {
   const [visit, setVisit] = useState<VisitCheck>("unknown");
   const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
   const [notesError, setNotesError] = useState<string | null>(null);
+  const [notesReady, setNotesReady] = useState(false);
   const [linkedNoteId, setLinkedNoteId] = useState<string | null>(null);
+  const [pendingSourceId, setPendingSourceId] = useState<string | null>(null);
   const [applySignature, setApplySignature] = useState(false);
   const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
@@ -111,7 +115,7 @@ export function WorkNoteView() {
     setTemplateRef(payload.templateId ? { id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName } : null);
     setApplySignature(payload.applySignature);
     setDerivedFrom(payload.derivedFromLetterId);
-    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: typeof payload.fields.writtenAt === 'string' ? new Date(payload.fields.writtenAt) : new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId, absence: attestedAbsence(storedForm ?? {}) });
+    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: typeof payload.fields.writtenAt === 'string' ? new Date(payload.fields.writtenAt) : new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId, absence: attestedAbsence(storedForm ?? {}), purpose: attestedPurpose(storedForm?.purpose) ?? 'work' });
     else setNote(null);
     setLinkedNoteId(payload.sourceNoteId);
   }, [form.patientId]);
@@ -146,6 +150,7 @@ export function WorkNoteView() {
         excusedTo: note.absence.to,
         ...(note.absence.returnOn ? { returnOn: note.absence.returnOn } : {}),
       } : {}),
+      purpose: note.purpose,
     },
   } : null, [note, form.language, form.includeDob, applySignature, derivedFrom, templateRef, patient, ui, linkedNoteId]);
   const saveChartCopy = () => {
@@ -169,10 +174,11 @@ export function WorkNoteView() {
     if (id) void draft.resume(id);
     if (letterId) {
       setDerivedFrom(letterId);
-      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; fields?: { seenOn?: string; excusedFrom?: string; excusedTo?: string; returnOn?: string } }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
+      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; source_note_id?: string | null; fields?: { seenOn?: string; purpose?: string; excusedFrom?: string; excusedTo?: string; returnOn?: string } }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
         if (!result.data || result.data.patient_id !== form.patientId) return;
         const fields = result.data.fields ?? {};
         const seenOn = typeof fields.seenOn === 'string' && isCalendarDay(fields.seenOn) ? fields.seenOn : '';
+        const purpose = attestedPurpose(fields.purpose) ?? 'work';
         const absence = attestedAbsence({
           excuse: true,
           excusedFrom: typeof fields.excusedFrom === 'string' ? fields.excusedFrom : '',
@@ -181,13 +187,16 @@ export function WorkNoteView() {
         });
         setForm(prev => ({
           ...prev,
+          addressee: result.data!.recipient?.trim() ?? '',
+          purpose,
           ...(seenOn ? { seenOn } : {}),
           excuse: Boolean(absence),
           excusedFrom: absence?.from ?? '',
           excusedTo: absence?.to ?? '',
           returnOn: absence?.returnOn ?? '',
         }));
-        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient, edited: true, seenOn, sourceNoteId: null, absence });
+        setPendingSourceId(typeof result.data.source_note_id === 'string' ? result.data.source_note_id : null);
+        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient?.trim() ?? '', edited: true, seenOn, sourceNoteId: null, absence, purpose });
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -253,10 +262,37 @@ export function WorkNoteView() {
     if (clinicDayOfNote(linkedNote.createdAt) !== form.seenOn) setLinkedNoteId(null);
   }, [linkedNoteId, linkedNote, form.seenOn]);
 
+  // A saved copy may name a source note. Keep that link only when the note is still
+  // on this chart and its clinic day is still the seen-on day. The note's wording stays out.
+  useEffect(() => {
+    if (!pendingSourceId || !notesReady || !form.patientId) return;
+    const id = pendingSourceId;
+    const seenOn = form.seenOn;
+    let cancelled = false;
+    void (async () => {
+      let found = signedNotes.find((item) => item.id === id) ?? null;
+      if (!found) {
+        const { data, error } = await supabase.from('patient_notes').select('*').eq('id', id).eq('patient_id', form.patientId).maybeSingle();
+        if (cancelled || error || !data) found = null;
+        else {
+          const row = data as PatientNoteRow;
+          found = row.signed_at || row.status === 'approved' ? noteFromRow(row) : null;
+        }
+      }
+      if (cancelled) return;
+      setPendingSourceId(null);
+      if (!found || clinicDayOfNote(found.createdAt) !== seenOn) return;
+      setLinkedNoteId(id);
+      setNote((current) => current ? { ...current, sourceNoteId: id } : current);
+    })();
+    return () => { cancelled = true; };
+  }, [pendingSourceId, notesReady, signedNotes, form.seenOn, form.patientId]);
+
   // Signed notes offer a visit day. They do not offer wording for an employer.
   useEffect(() => {
     setSignedNotes([]);
     setNotesError(null);
+    setNotesReady(false);
     if (!form.patientId || !userId) return;
     let cancelled = false;
     void (async () => {
@@ -273,6 +309,7 @@ export function WorkNoteView() {
         return;
       }
       setSignedNotes(((data ?? []) as PatientNoteRow[]).map(noteFromRow));
+      setNotesReady(true);
     })();
     return () => {
       cancelled = true;
@@ -286,6 +323,7 @@ export function WorkNoteView() {
     setNote(null);
     setProblems([]);
     setLinkedNoteId(null);
+    setPendingSourceId(null);
     // Everything about the last patient goes with them; only the language stays.
     setForm({ ...emptyForm(form.language), patientId });
   };
@@ -337,6 +375,7 @@ export function WorkNoteView() {
       seenOn: form.seenOn,
       sourceNoteId: linkedNoteId,
       absence: attestedAbsence(form),
+      purpose: form.purpose,
     });
   };
 

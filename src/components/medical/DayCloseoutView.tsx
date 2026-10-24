@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
 import { ReferralAttention } from './ReferralAttention';
+import { OpenLetterDrafts } from './OpenLetterDrafts';
 import { DueTaskReminders } from './DueTaskReminders';
 import { DocumentReviewInbox } from './DocumentReviewInbox';
 import { DocumentIntakeWorkspace } from './DocumentIntakeWorkspace';
@@ -67,6 +68,8 @@ interface DayCloseoutViewProps {
   onStartEncounter: (appointmentId: string, patientId: string | null) => void;
   /** Where a loose recording goes: the patient's chart, which offers recovery. */
   onOpenPatient?: (patientId: string) => void;
+  /** An unsaved letter draft. Opening it does not save or send the letter. */
+  onOpenLetter?: (kind: 'referral_letter' | 'work_note', patientId: string, draftId: string) => void;
   /** Held by the parent so they survive opening a note and coming back. */
   filters?: FinishDayFilters;
   onFiltersChange?: (next: FinishDayFilters) => void;
@@ -88,6 +91,7 @@ export function DayCloseoutView({
   onOpenNote,
   onStartEncounter,
   onOpenPatient,
+  onOpenLetter,
   filters: controlledFilters,
   onFiltersChange,
 }: DayCloseoutViewProps) {
@@ -210,7 +214,7 @@ export function DayCloseoutView({
                     </p>
                     {encounters.length === 0 && (
                       <p className="text-xs text-muted-foreground">
-                        {ui("This covers documentation and EMR handoffs checked by this screen. It is not a check of everything you owe today \u2014 referrals, results and messages are elsewhere.")}
+                        {ui("This covers documentation and EMR handoffs checked by this screen. It is not a check of everything you owe today — referrals, results, messages and unsaved letters are elsewhere.")}
                       </p>
                     )}
                   </div>
@@ -219,6 +223,7 @@ export function DayCloseoutView({
             )}
 
             <ReferralAttention onOpenPatient={onOpenPatient} />
+            <OpenLetterDrafts onOpenDraft={onOpenLetter} />
 
             {acknowledgeFailed && (
               <p role="alert" className="text-sm text-destructive">

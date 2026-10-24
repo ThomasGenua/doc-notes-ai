@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { unsavedWork } from '@/lib/unsavedWork';
+import { setLetterHandoff } from '@/lib/letterHandoff';
 import { toCalendarDate } from '@/lib/calendarDate';
 import { clinicToday } from '@/lib/clinicTime';
 
@@ -70,11 +71,12 @@ vi.mock('@/hooks/useAuditLog', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
-const apiCalls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body: Record<string, unknown> }> }));
+const apiCalls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body: Record<string, unknown> }>, letter: null as Record<string, unknown> | null }));
 vi.mock('@/lib/api/client', () => ({
   apiPost: async (url: string, body: Record<string, unknown>) => {
     apiCalls.list.push({ url, body });
     if (url.endsWith('draft-save')) return { data: { draft: { id: body.id, version: Number(body.expectedVersion) + 1, state: 'active' } }, error: null };
+    if (url.endsWith('/get') && apiCalls.letter) return { data: apiCalls.letter, error: null };
     return { data: { ...body }, error: null };
   },
 }));
@@ -109,6 +111,7 @@ beforeEach(() => {
   faxProps.length = 0;
   visitQueries.length = 0;
   apiCalls.list.length = 0;
+  apiCalls.letter = null;
   toast.mockReset();
   auditResult = true;
   patientRows = [MARGARET, DESMOND];
@@ -367,8 +370,57 @@ describe('WorkNoteView — the record and the dates', () => {
     expect(fields.excusedTo).toBe(day(3));
     expect(fields.returnOn).toBe(day(6));
     expect(fields.seenOn).toBe(TODAY);
+    expect(fields.purpose).toBe('work');
     expect(JSON.stringify(fields)).not.toContain('Patient asked to include this');
     expect(JSON.stringify(fields)).not.toContain('No ladders');
+  });
+
+  it('restores the addressee, purpose, and a matching source note from a saved copy', async () => {
+    const sourceId = '11111111-1111-4111-8111-111111111111';
+    signedNoteRows = [{
+      id: sourceId, patient_id: 'p-1', patient_name: 'Margaret Adeyemi', chief_complaint: 'Wheeze after dust',
+      notes: 'Assessment:\nPrivate assessment that must stay off the letter.',
+      created_at: `${TODAY}T16:00:00.000Z`, updated_at: `${TODAY}T16:00:00.000Z`, status: 'approved', signed_at: `${TODAY}T16:00:00.000Z`,
+    }];
+    apiCalls.letter = {
+      text: 'This is to confirm that Margaret Adeyemi was seen at this practice.',
+      patient_id: 'p-1', patient_name: 'Margaret Adeyemi', recipient: 'Northwind Logistics',
+      source_note_id: sourceId,
+      fields: { seenOn: TODAY, purpose: 'school', excusedFrom: TODAY, excusedTo: day(2) },
+    };
+    setLetterHandoff({ patientId: 'p-1', kind: 'work_note', letterId: '22222222-2222-4222-8222-222222222222' });
+    render(<WorkNoteView />);
+    await waitFor(() => expect((screen.getByLabelText('Addressed to (optional)') as HTMLInputElement).value).toBe('Northwind Logistics'));
+    expect(screen.getByLabelText('Note for').textContent).toContain('School');
+    expect((screen.getByLabelText('Seen on *') as HTMLInputElement).value).toBe(TODAY);
+    expect(noteBox().value).not.toContain('Wheeze after dust');
+    expect(noteBox().value).not.toContain('Private assessment');
+    const draftSaves = () => apiCalls.list.filter((call) => call.url.includes('draft-save'));
+    await waitFor(() => expect(draftSaves().some((call) => call.body.sourceNoteId === sourceId)).toBe(true));
+    const saved = draftSaves().find((call) => call.body.sourceNoteId === sourceId)!;
+    expect((saved.body.fields as { form: { purpose: string } }).form.purpose).toBe('school');
+    expect(saved.body.recipient).toBe('Northwind Logistics');
+  });
+
+  it('drops a source note whose clinic day no longer matches the saved copy', async () => {
+    signedNoteRows = [{
+      id: '11111111-1111-4111-8111-111111111111', patient_id: 'p-1', patient_name: 'Margaret Adeyemi',
+      chief_complaint: 'Wheeze after dust', notes: 'Private assessment.',
+      created_at: '2026-01-02T16:00:00.000Z', updated_at: '2026-01-02T16:00:00.000Z', status: 'approved', signed_at: '2026-01-02T16:00:00.000Z',
+    }];
+    apiCalls.letter = {
+      text: 'This is to confirm that Margaret Adeyemi was seen at this practice.',
+      patient_id: 'p-1', patient_name: 'Margaret Adeyemi', recipient: 'School office',
+      source_note_id: '11111111-1111-4111-8111-111111111111',
+      fields: { seenOn: TODAY, purpose: 'work' },
+    };
+    setLetterHandoff({ patientId: 'p-1', kind: 'work_note', letterId: '22222222-2222-4222-8222-222222222222' });
+    render(<WorkNoteView />);
+    await waitFor(() => expect((screen.getByLabelText('Addressed to (optional)') as HTMLInputElement).value).toBe('School office'));
+    const draftSaves = () => apiCalls.list.filter((call) => call.url.includes('draft-save'));
+    await waitFor(() => expect(draftSaves().length).toBeGreaterThan(0));
+    expect(draftSaves().every((call) => (call.body.sourceNoteId ?? null) === null)).toBe(true);
+    expect(noteBox().value).not.toContain('Wheeze after dust');
   });
 
   it('warns when the absence starts before the visit', async () => {

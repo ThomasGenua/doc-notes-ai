@@ -26,6 +26,12 @@ import { translatorFor } from './uiMessages';
 export const NOTE_PURPOSES = ['work', 'school', 'other'] as const;
 export type NotePurpose = (typeof NOTE_PURPOSES)[number];
 
+/** The purpose the clinician chose. Anything else is not a purpose. */
+export function attestedPurpose(value: unknown): NotePurpose | null {
+  if (value === 'work' || value === 'school' || value === 'other') return value;
+  return null;
+}
+
 export interface WorkNoteInput {
   language: LetterLanguage;
   /** The moment the note is written; its date is the clinic's, not the browser's. */

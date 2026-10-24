@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
-import { letterSnapshotSaver, referralFollowUpPhrases, workNoteAbsence, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
+import { letterAddressee, letterSnapshotSaver, referralFollowUpPhrases, workNoteAbsence, workNotePurpose, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
 beforeEach(() => api.mockReset());
 describe('referral follow-up on the letter list', () => {
   const base = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
@@ -30,6 +30,20 @@ describe('work note seen-on day on the letter list', () => {
     expect(workNoteSeenDay({ ...note, seen_on: '2026-02-30' })).toBeNull();
     expect(workNoteSeenDay({ ...note, seen_on: 'Patient asked to include this.' })).toBeNull();
     expect(workNoteSeenDay({ ...note, kind: 'referral_letter', seen_on: '2026-09-20' })).toBeNull();
+  });
+});
+
+describe('addressee and purpose on the letter list', () => {
+  it('names a real addressee and drops a blank one', () => {
+    expect(letterAddressee({ recipient: '  Northwind Logistics  ' })).toBe('Northwind Logistics');
+    expect(letterAddressee({ recipient: '   ' })).toBeNull();
+    expect(letterAddressee({})).toBeNull();
+  });
+  it('keeps work, school, and other on a work note only', () => {
+    expect(workNotePurpose({ kind: 'work_note', purpose: 'school' })).toBe('school');
+    expect(workNotePurpose({ kind: 'work_note', purpose: 'other' })).toBe('other');
+    expect(workNotePurpose({ kind: 'work_note', purpose: 'illness' })).toBeNull();
+    expect(workNotePurpose({ kind: 'referral_letter', purpose: 'school' })).toBeNull();
   });
 });
 

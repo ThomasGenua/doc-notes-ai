@@ -365,6 +365,40 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     }
   });
 
+  it('lists today’s open letter drafts without their text', async () => {
+    const today = randomUUID();
+    const stale = randomUUID();
+    await action(actor, 'draft-save', {
+      id: today, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+      title: 'Note for Synthetic', text: 'Private today wording.', fileName: 'note.txt', documentLanguage: 'en', recipient: 'Northwind Logistics',
+      fields: { form: { purpose: 'school', seenOn: '2026-09-20', details: 'Private today reason.' } },
+    });
+    await action(actor, 'draft-save', {
+      id: stale, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'referral_letter',
+      title: 'Old referral draft', text: 'Private stale wording.', fileName: 'letter.txt', documentLanguage: 'en', recipient: 'Dr. Synthetic',
+      fields: { reason: 'Pain' },
+    });
+    await db.withoutActor(tx => tx.query(`UPDATE public.chart_letter_drafts SET updated_at = now() - interval '3 days' WHERE id = $1`, [stale]));
+    try {
+      const listed = await action(actor, 'draft-today', {});
+      const row = listed.items.find((item: { id: string }) => item.id === today);
+      assert.ok(row);
+      assert.equal(row.patient_name, 'Draft, Synthetic');
+      assert.equal(row.kind, 'work_note');
+      assert.equal(row.recipient, 'Northwind Logistics');
+      assert.equal(row.purpose, 'school');
+      assert.ok(!listed.items.some((item: { id: string }) => item.id === stale));
+      const body = JSON.stringify(listed.items);
+      assert.equal(body.includes('Private today'), false);
+      assert.equal(body.includes('Private stale'), false);
+      assert.ok(!('text' in row));
+      assert.ok(!('fields' in row));
+    } finally {
+      await action(actor, 'draft-discard', { id: today, patientId, expectedVersion: 1, mutationId: randomUUID() });
+      await action(actor, 'draft-discard', { id: stale, patientId, expectedVersion: 1, mutationId: randomUUID() });
+    }
+  });
+
   it('discards a draft without deleting the saved letter', async () => {
     await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
     const listed = await action(actor, 'draft-list', { patientId });

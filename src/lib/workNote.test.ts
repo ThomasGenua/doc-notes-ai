@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attestedAbsence, buildWorkNote, calendarDayLong, isCalendarDay, workNoteFileName, workNoteProblems, type WorkNoteInput } from './workNote';
+import { attestedAbsence, attestedPurpose, buildWorkNote, calendarDayLong, isCalendarDay, workNoteFileName, workNoteProblems, type WorkNoteInput } from './workNote';
 
 /**
  * What a patient hands an employer or a school, and what it must not say.
@@ -165,6 +165,14 @@ describe('helpers', () => {
     expect(isCalendarDay('2026-2-1')).toBe(false);
     expect(isCalendarDay('')).toBe(false);
     expect(isCalendarDay(undefined)).toBe(false);
+  });
+
+  it('keeps only a purpose the clinician chose', () => {
+    expect(attestedPurpose('school')).toBe('school');
+    expect(attestedPurpose('work')).toBe('work');
+    expect(attestedPurpose('other')).toBe('other');
+    expect(attestedPurpose('illness')).toBeNull();
+    expect(attestedPurpose(undefined)).toBeNull();
   });
 
   it('attests an absence only when the clinician excused a real period', () => {

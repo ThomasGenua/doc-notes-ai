@@ -22,6 +22,9 @@ test('a work note list line shows the absence and not the reason', async ({ alic
   await openTool(page, 'Work & School Notes');
   await page.getByLabel('Select Patient').click();
   await page.getByRole('option', { name: listName(patient) }).click();
+  await page.getByLabel('Addressed to (optional)').fill('Northwind Logistics');
+  await page.getByLabel('Note for').click();
+  await page.getByRole('option', { name: 'School', exact: true }).click();
   await page.locator('#worknote-seen').fill('2026-09-20');
   await page.locator('#worknote-from').fill('2026-09-20');
   await page.locator('#worknote-to').fill('2026-09-22');
@@ -42,10 +45,14 @@ test('a work note list line shows the absence and not the reason', async ({ alic
   const draft = history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: absence });
   const copy = history.getByRole('heading', { name: 'Saved copies' }).locator('..').getByRole('button', { name: absence });
   await expect(draft).toBeVisible({ timeout: 15_000 });
+  await expect(draft).toContainText('To Northwind Logistics');
+  await expect(draft).toContainText('For school');
   await expect(draft).toContainText(back);
   await expect(draft).not.toContainText(reason);
   await expect(draft).not.toContainText('No ladders');
   await expect(copy).toBeVisible();
+  await expect(copy).toContainText('To Northwind Logistics');
+  await expect(copy).toContainText('For school');
   await expect(copy).toContainText(back);
   await expect(copy).not.toContainText(reason);
   await expect(copy).not.toContainText('No ladders');

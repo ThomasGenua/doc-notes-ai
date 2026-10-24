@@ -15,6 +15,7 @@ import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
 import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
+import { setLetterHandoff } from "@/lib/letterHandoff";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -759,6 +760,10 @@ export default function Index() {
               onOpenNote={handleOpenNoteById}
               onStartEncounter={handleStartEncounterById}
               onOpenPatient={handleOpenPatientById}
+              onOpenLetter={(kind, patientId, draftId) => {
+                setLetterHandoff({ patientId, kind, draftId });
+                setCurrentView(kind === 'referral_letter' ? 'referral-letter' : 'work-note');
+              }}
               filters={finishDayFilters}
               onFiltersChange={setFinishDayFilters}
             />
