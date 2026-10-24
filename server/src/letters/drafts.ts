@@ -41,6 +41,34 @@ async function loadPatient(tx: Executor, actor: Actor, patientId: string): Promi
 }
 
 export async function letterDraftAction(actor: Actor, action: string, body: Record<string, unknown>) {
+  if (action === 'draft-today') {
+    return withActor(actor, async tx => {
+      const rows = (await tx.query(
+        `SELECT d.id, d.patient_id, d.kind, d.title, d.recipient, d.updated_at,
+                p.last_name, p.first_name,
+                CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'purpose' IN ('work', 'school', 'other')
+                     THEN d.fields->'form'->>'purpose' END AS purpose
+           FROM public.chart_letter_drafts d
+           JOIN public.patients p ON p.id = d.patient_id AND p.physician_id = d.physician_id
+          WHERE d.physician_id = $1 AND d.state = 'active' AND btrim(d.text) <> ''
+            AND (d.updated_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date
+          ORDER BY d.updated_at DESC, d.id DESC
+          LIMIT 50`,
+        [actor.userId, config.CLINIC_TIME_ZONE])).rows;
+      return {
+        items: rows.map(row => ({
+          id: row.id,
+          patient_id: row.patient_id,
+          patient_name: `${row.last_name}, ${row.first_name}`,
+          kind: row.kind,
+          title: row.title,
+          recipient: row.recipient,
+          updated_at: row.updated_at,
+          purpose: row.purpose,
+        })),
+      };
+    });
+  }
   if (!uuid(body.patientId)) throw new InstructionError(400, 'Invalid chart reference');
   if (action === 'draft-list') {
     if (body.kind === 'completed_form') {
@@ -79,7 +107,9 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
                   AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
                   AND d.fields->'form'->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
                   AND d.fields->'form'->>'returnOn' > d.fields->'form'->>'excusedTo'
-                  THEN d.fields->'form'->>'returnOn' END AS return_on
+                  THEN d.fields->'form'->>'returnOn' END AS return_on,
+                CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'purpose' IN ('work', 'school', 'other')
+                  THEN d.fields->'form'->>'purpose' END AS purpose
            FROM public.chart_letter_drafts d
            LEFT JOIN public.patient_notes src
              ON src.id = d.source_note_id AND src.patient_id = d.patient_id AND src.physician_id = d.physician_id

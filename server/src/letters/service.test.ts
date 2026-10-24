@@ -96,7 +96,7 @@ describe('immutable chart letters under real RLS', { skip: !process.env.DATABASE
        ($1,$2,$3,'Synthetic Letter','work_note','Absence fixture','Private absence wording.','n.txt','','', $4::jsonb),
        ($5,$2,$3,'Synthetic Letter','referral_letter','Referral fixture','Private referral wording.','n.txt','','', $4::jsonb)`,
       [excused, physicianId, patientId, JSON.stringify({
-        seenOn: '2026-09-20', excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23', details: 'Private absence reason.', restrictions: 'No ladders.',
+        seenOn: '2026-09-20', excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23', purpose: 'school', details: 'Private absence reason.', restrictions: 'No ladders.',
       }), referral],
     ));
     const listed = await action(actor, 'list', { patientId, q: 'Absence fixture' });
@@ -104,12 +104,14 @@ describe('immutable chart letters under real RLS', { skip: !process.env.DATABASE
     assert.equal(listed.items[0].excused_from, '2026-09-20');
     assert.equal(listed.items[0].excused_to, '2026-09-22');
     assert.equal(listed.items[0].return_on, '2026-09-23');
+    assert.equal(listed.items[0].purpose, 'school');
     const body = JSON.stringify(listed.items);
     assert.equal(body.includes('Private absence'), false);
     assert.equal(body.includes('No ladders'), false);
     const other = await action(actor, 'list', { patientId, q: 'Referral fixture' });
     assert.equal(other.items[0].excused_from, null);
     assert.equal(other.items[0].return_on, null);
+    assert.equal(other.items[0].purpose, null);
   });
   it('includes a work note when the range meets its absence or return day', async () => {
     const excused = randomUUID();

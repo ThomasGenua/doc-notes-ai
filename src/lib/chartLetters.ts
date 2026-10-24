@@ -20,6 +20,10 @@ export interface LetterSummary {
   excused_from?: string | null;
   excused_to?: string | null;
   return_on?: string | null;
+  /** Employer, school, or specialist. Blank when the letter names nobody. */
+  recipient?: string | null;
+  /** work, school, or other. Only a work note has one. */
+  purpose?: string | null;
   /** Set when a work note's seen-on date was taken from a signed note. Never the note text. */
   source_note_id?: string | null;
   /** Clinic instant of that note. The list uses only its day, never the note text. */
@@ -43,6 +47,19 @@ export function referralFollowUpPhrases(row: LetterSummary): string[] {
   if (row.referral_acknowledged_at) phrases.push('Report reviewed');
   else if (row.referral_report_received_at) phrases.push('Report arrived');
   return phrases;
+}
+
+/** The addressee stored on the letter. Blank means the list names nobody. */
+export function letterAddressee(row: { recipient?: string | null }): string | null {
+  const name = row.recipient?.trim() ?? '';
+  return name || null;
+}
+
+/** Work, school, or other activities. A referral letter has no purpose here. */
+export function workNotePurpose(row: { kind?: string | null; purpose?: string | null }): 'work' | 'school' | 'other' | null {
+  if (row.kind !== 'work_note') return null;
+  if (row.purpose === 'work' || row.purpose === 'school' || row.purpose === 'other') return row.purpose;
+  return null;
 }
 
 /** The seen-on day a work note was written with. Other saved fields stay off the list. */

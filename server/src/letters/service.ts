@@ -11,7 +11,7 @@ import { composeLetterPdf, type LetterPresentation } from '../clinical/letter-pd
 import { confirmRecipient, recordReferralReport, referralForLetter, reviewReferralReport, startReferral } from './referral-link.js';
 
 const WORKFLOW = new Set([
-  'draft-load', 'draft-save', 'draft-discard', 'draft-list',
+  'draft-load', 'draft-save', 'draft-discard', 'draft-list', 'draft-today',
   'contact-list', 'contact-save', 'contact-archive', 'contact-restore',
   'letterhead-load', 'letterhead-save', 'signature-save',
   'start-referral', 'referral-for-letter', 'record-report', 'review-report', 'confirm-recipient', 'pdf', 'preview-pdf',
@@ -147,6 +147,8 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
           AND l.fields->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
           AND l.fields->>'returnOn' > l.fields->>'excusedTo'
           THEN l.fields->>'returnOn' END AS return_on,
+        CASE WHEN l.kind = 'work_note' AND l.fields->>'purpose' IN ('work', 'school', 'other')
+          THEN l.fields->>'purpose' END AS purpose,
         r.id AS referral_id, r.sent_at AS referral_sent_at, r.report_received_at AS referral_report_received_at,
         r.acknowledged_at AS referral_acknowledged_at, r.provider_confirmed_at AS referral_provider_confirmed_at,
         r.recipient_confirmed_at AS referral_recipient_confirmed_at

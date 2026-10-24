@@ -24,6 +24,10 @@ const db = createFakeDb();
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { from: (table: string) => db.from(table) },
 }));
+vi.mock('@/lib/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/client')>();
+  return { ...actual, apiPost: async () => ({ data: { items: [] }, error: null }) };
+});
 
 /** One object, not a fresh one per render: the loader is memoised on it. */
 const SESSION: { user: { id: string } | null } = { user: { id: 'phys-1' } };
