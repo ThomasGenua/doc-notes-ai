@@ -552,22 +552,40 @@ export default function Index() {
   }, [patients, setCurrentView]);
 
   /**
-   * Starting an encounter from the end-of-day queue, which knows the
-   * appointment and patient by id rather than holding the loaded objects.
-   *
-   * A patient that is not in the loaded list has been archived since the
-   * appointment was booked. The queue cannot open a scribe session for them,
-   * so it hands the clinician the schedule, where the appointment is, instead
-   * of doing nothing.
+   * Starting an encounter from today's book or the end-of-day queue.
+   * Both know the appointment and patient by id. A chart already in memory
+   * is used immediately; otherwise it is read so the scribe is bound to the
+   * real chart. With no chart, the schedule is where the visit can be fixed.
    */
   const handleStartEncounterById = useCallback((appointmentId: string, patientId: string | null) => {
-    const patient = patientId ? patients.find((p) => p.id === patientId) : undefined;
-    if (!patient) {
+    const open = (patient: Patient) => {
+      setActiveEncounter({ appointmentId, patient });
+      setCurrentView("voice-notes");
+    };
+    if (!patientId) {
       setCurrentView("daily-schedule");
       return;
     }
-    setActiveEncounter({ appointmentId, patient });
-    setCurrentView("voice-notes");
+    const known = patients.find((p) => p.id === patientId);
+    if (known) {
+      open(known);
+      return;
+    }
+    void (async () => {
+      const { data, error } = await supabase
+        .from('patients')
+        .select('*')
+        .eq('id', patientId)
+        .is('archived_at', null)
+        .maybeSingle();
+      if (error || !data) {
+        setCurrentView("daily-schedule");
+        return;
+      }
+      const patient = patientFromRow(data as PatientRowShape);
+      setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
+      open(patient);
+    })();
   }, [patients, setCurrentView]);
 
   /**
@@ -762,6 +780,7 @@ export default function Index() {
               onSelectPatient={handleSelectPatient}
               onOpenPatient={handleOpenPatientById}
               onOpenNote={handleOpenNoteById}
+              onStartVisit={handleStartEncounterById}
             />
           )}
           {currentView === "chat" && (
