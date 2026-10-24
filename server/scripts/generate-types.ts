@@ -1,5 +1,5 @@
 /**
- * Generates the `Tables` block of src/integrations/supabase/types.ts from the
+ * Generates the `Tables` block of src/integrations/platform/types.ts from the
  * applied schema.
  *
  *   npm run generate:types     rewrite the file
@@ -18,7 +18,7 @@
  *
  * Only the `Tables` block — the part that describes the database. The file's
  * prologue (the `Json` type, the `Database` opening) and its epilogue (the
- * empty Views/Functions/Enums/CompositeTypes and ~130 lines of supabase-js
+ * empty Views/Functions/Enums/CompositeTypes and ~130 lines of platform-js
  * generic helpers) are kept verbatim from the existing file. Reproducing those
  * helpers here would be copying boilerplate that has nothing to do with the
  * schema, and getting one of them subtly wrong would break every call site for
@@ -28,7 +28,7 @@
  * that makes claims about tables and columns is derived from the tables and
  * columns, and CI fails if anyone edits it by hand.
  *
- * INSERT/UPDATE OPTIONALITY follows what supabase-js itself emits, confirmed
+ * INSERT/UPDATE OPTIONALITY follows what platform-js itself emits, confirmed
  * against the rows that were already in the file before it was generated:
  *
  *   Row     every column; `| null` when the column is nullable
@@ -51,11 +51,12 @@
  * intersection makes that shape of mistake a compile error instead.
  */
 import pg from 'pg';
+import { databaseTls } from '../src/databaseTls.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { registeredTables } from '../src/authz/policies.js';
 
-const TYPES_FILE = fileURLToPath(new URL('../../src/integrations/supabase/types.ts', import.meta.url));
+const TYPES_FILE = fileURLToPath(new URL('../../src/lib/api/database.types.ts', import.meta.url));
 
 const url = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
 if (!url) {
@@ -134,7 +135,7 @@ function scalar(udt: string, column: Column): string {
   }
 }
 
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: url, ssl: databaseTls() });
 await client.connect();
 
 const { rows: columnRows } = await client.query<{
@@ -301,7 +302,7 @@ if (checkOnly) {
     process.exit(0);
   }
   console.error(
-    '\ncheck-types: src/integrations/supabase/types.ts does not match the applied schema.\n\n' +
+    '\ncheck-types: src/lib/api/database.types.ts does not match the applied schema.\n\n' +
       '  The file describes tables and columns that the migrations do not produce,\n' +
       '  or is missing ones they do. This is how a feature comes to type-check\n' +
       '  green against a schema nobody ever wrote.\n\n' +
@@ -311,4 +312,4 @@ if (checkOnly) {
 }
 
 writeFileSync(TYPES_FILE, next);
-console.log(`generate-types: wrote ${tables.length} tables to src/integrations/supabase/types.ts`);
+console.log(`generate-types: wrote ${tables.length} tables to src/lib/api/database.types.ts`);

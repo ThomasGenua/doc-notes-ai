@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { config } from './config.js';
+import { databaseTls } from './databaseTls.js';
 
 // A DATE is a calendar day, not an instant. The driver's default parser turns
 // it into a JS Date at the server's local midnight, which serialises as
@@ -12,6 +13,7 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
 
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
+  ssl: databaseTls(),
   max: 20,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
@@ -40,6 +42,7 @@ pool.on('error', (err) => {
 export const adminPool = config.DATABASE_ADMIN_URL
   ? new pg.Pool({
       connectionString: config.DATABASE_ADMIN_URL,
+      ssl: databaseTls(),
       max: 5,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
@@ -87,6 +90,13 @@ export async function withActor<T>(
     await client.query('SELECT set_config($1, $2, true)', ['app.clinic_time_zone', config.CLINIC_TIME_ZONE]);
 
     if (config.ENFORCE_DATABASE_RLS) {
+      // The login role may own the migrated tables, and PostgreSQL table
+      // owners bypass ordinary RLS even when relrowsecurity is enabled. Assume
+      // the NOLOGIN `authenticated` role for every user transaction so the
+      // policy role and its row filters are actually applied. SET LOCAL keeps
+      // the role change inside this transaction and the pool connection
+      // returns to its login role automatically on COMMIT/ROLLBACK.
+      await client.query('SET LOCAL ROLE authenticated');
       await client.query('SELECT set_config($1, $2, true)', [
         'request.jwt.claims',
         JSON.stringify({ sub: actor.userId, role: 'authenticated' }),
@@ -109,7 +119,7 @@ export async function withActor<T>(
 
 /**
  * For work with no authenticated actor — login, registration, password reset,
- * OAuth. Never use this to serve a request on behalf of a user: it carries no
+ * account recovery. Never use this to serve a request on behalf of a user: it carries no
  * actor, so `auth.uid()` is NULL throughout. Runs on `adminPool`, not `pool` —
  * these operations need to write rows (a new public.users row at
  * registration, a login_attempts row on every attempt) that an RLS policy

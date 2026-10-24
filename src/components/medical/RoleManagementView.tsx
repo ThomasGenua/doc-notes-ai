@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 
 interface UserRole {
@@ -61,8 +61,8 @@ export function RoleManagementView() {
   const fetchData = async () => {
     setLoading(true);
     const [rolesRes, permsRes] = await Promise.all([
-      supabase.from("user_roles").select("*"),
-      supabase.from("role_permissions").select("*"),
+      api.from("user_roles").select("*"),
+      api.from("role_permissions").select("*"),
     ]);
     setUserRoles((rolesRes.data as UserRole[]) || []);
     setPermissions((permsRes.data as RolePermission[]) || []);
@@ -77,14 +77,14 @@ export function RoleManagementView() {
     // that is the worst direction to be wrong in: someone believes they removed
     // access and it is still there.
     if (existing) {
-      const { error } = await supabase.from("role_permissions").delete().eq("id", existing.id);
+      const { error } = await api.from("role_permissions").delete().eq("id", existing.id);
       if (error) {
         toast({ title: "Permission not changed", description: error.message, variant: "destructive" });
         return;
       }
       setPermissions(prev => prev.filter(p => p.id !== existing.id));
     } else {
-      const { data, error } = await supabase.from("role_permissions").insert({ role, permission }).select().single();
+      const { data, error } = await api.from("role_permissions").insert({ role, permission }).select().single();
       if (error || !data) {
         toast({ title: "Permission not changed", description: error?.message, variant: "destructive" });
         return;
@@ -98,7 +98,7 @@ export function RoleManagementView() {
     permissions.some(p => p.role === role && p.permission === permission);
 
   const removeRole = async (id: string) => {
-    const { error } = await supabase.from("user_roles").delete().eq("id", id);
+    const { error } = await api.from("user_roles").delete().eq("id", id);
     if (error) {
       toast({ title: "Role not removed", description: error.message, variant: "destructive" });
       return;

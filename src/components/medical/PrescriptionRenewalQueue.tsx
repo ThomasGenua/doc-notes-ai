@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Pill, RefreshCw, AlertCircle, Calendar } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, addDays, isBefore } from "date-fns";
 import { isViewEnabled } from "@/lib/viewReadiness";
@@ -37,7 +37,7 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
   const fetchRenewals = async () => {
     if (!user) return;
 
-    const { data } = await supabase
+    const { data } = await api
       .from('prescriptions')
       .select('*')
       .eq('physician_id', user.id)

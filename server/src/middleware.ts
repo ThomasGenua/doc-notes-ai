@@ -1,7 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ipKeyGenerator, rateLimit, type Options } from 'express-rate-limit';
 import { verifyAccessToken } from './auth/tokens.js';
+import { isPaidSubscriptionStatus } from './billing/plans.js';
 import type { Actor } from './db.js';
+import { adminPool } from './db.js';
 
 /**
  * Shared HTTP middleware.
@@ -50,8 +52,42 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
 
   void verifyAccessToken(header.slice(7))
     .then((claims) => {
-      req.actor = { userId: claims.sub, email: claims.email };
-      next();
+      // JWTs are intentionally short-lived, but a suspension must not leave a
+      // clinician or administrator with up to fifteen minutes of access. The
+      // current account state is checked for every protected request; refresh
+      // sessions are revoked separately by the suspension action.
+      void adminPool
+        .query<{
+          is_active: boolean;
+          platform_role: 'doctor' | 'superadmin';
+          professional_verification_status: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
+          professional_verification_deadline: Date;
+        }>(
+          `SELECT is_active,platform_role,professional_verification_status,
+                  professional_verification_deadline
+             FROM public.users WHERE id=$1`,
+          [claims.sub],
+        )
+        .then(({ rows }) => {
+          const account = rows[0];
+          if (!account?.is_active) {
+            res.status(403).json({ error: 'This account has been suspended. Please contact the GPTDoc administrator.', code: 'account_inactive' });
+            return;
+          }
+
+          if (account.platform_role === 'doctor' && account.professional_verification_status === 'suspended') {
+            res.status(403).json({
+              error: 'This account has been suspended. Please contact the GPTDoc administrator.',
+              code: 'professional_verification_suspended',
+            });
+            return;
+          }
+          // PENDING verification never blocks a paying doctor. The five-day
+          // window is an administrative SLA only; SUSPENDED uses is_active.
+          req.actor = { userId: claims.sub, email: claims.email };
+          next();
+        })
+        .catch(next);
     })
     .catch(() => {
       res.status(401).json({ error: 'Invalid or expired token' });
@@ -156,3 +192,38 @@ export function globalLimiters(max: number, windowMs: number) {
   };
   return [limit(max * 10, windowMs, byAddress), limit(max, windowMs, signedInOrAddress)];
 }
+
+/** Paid clinical features require an active Stripe-synced subscription. */
+export function requirePaidSubscription(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction): void {
+  void adminPool
+    .query<{ status: string; plan_key: string; platform_role: string }>(
+      `SELECT u.platform_role, s.status, s.plan_key
+       FROM public.users u
+       LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
+       WHERE u.id=$1`,
+      [req.actor.userId],
+    )
+    .then(({ rows }) => {
+      const row = rows[0];
+      if (row?.platform_role === 'superadmin') {
+        next();
+        return;
+      }
+      const paid =
+        Boolean(row)
+        && isPaidSubscriptionStatus(row?.status)
+        && (row?.plan_key === 'pro_monthly' || row?.plan_key === 'pro_yearly');
+      if (!paid) {
+        res.status(402).json({
+          error: 'An active GPTDoc subscription is required.',
+          code: 'subscription_required',
+        });
+        return;
+      }
+      next();
+    })
+    .catch(next);
+}
+
+/** Same rule as requirePaidSubscription — prefer this name on clinical mounts. */
+export const requireClinicalAccess = requirePaidSubscription;

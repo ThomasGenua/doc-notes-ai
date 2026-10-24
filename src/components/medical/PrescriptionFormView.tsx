@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Prescription, Patient } from '@/types/medical';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { PatientSafetyPanel } from './PatientSafetyPanel';
@@ -271,7 +271,7 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
         }))
       : null;
 
-    const { data, error } = await supabase.rpc('create_prescription_with_override', {
+    const { data, error } = await api.rpc('create_prescription_with_override', {
       p_prescription: {
         patient_id: formData.patientId || null,
         patient_name: formData.patientName.trim(),

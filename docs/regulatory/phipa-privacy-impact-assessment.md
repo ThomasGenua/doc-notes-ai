@@ -84,7 +84,7 @@ The AI gateway defaults to a third-party service outside Canada:
 
 ```ts
 // server/src/ai/routes.ts:6
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.gptdoc.dev/v1/chat/completions';
 ```
 
 Through it, requests are served by `google/gemini-2.5-flash`,
@@ -105,14 +105,13 @@ that Canadian customer data stays in `ca-central-1` — a commitment repeated in
 object storage may well be in `ca-central-1`; the AI path is not, and the AI
 path carries the consultation itself.
 
-**Now enforced in code** (`server/src/ai/boundary.ts`): in production, every
-AI and transcription call answers 503 until the deployment sets
-`AI_DATA_BOUNDARY_ACKNOWLEDGED=true` — the operator's recorded statement that
-the questions below have been answered for the configured gateway. The default
-is refusal, so a deployment cannot reach a pilot with this section unread. The
-clinical-function boundary is likewise enforced: functions that diagnose or
+**Runtime acknowledgment gate removed** (`server/src/ai/boundary.ts`): production
+no longer answers 503 for a missing `AI_DATA_BOUNDARY_ACKNOWLEDGED` flag.
+Operators should still complete the questions below for the configured gateway
+as part of clinic onboarding; the env var is optional and unused for enforcement.
+The clinical-function boundary remains enforced: functions that diagnose or
 recommend treatment answer 403 unless `AI_CLINICAL_FUNCTIONS_ENABLED=true`
-(`server/src/ai/clinical-boundary.test.ts` holds both).
+(`server/src/ai/clinical-boundary.test.ts`).
 
 The scribe additionally requires **express consent** before a recording or
 transcript leaves: `aiConsent` on the request, and, when a patient is named,
@@ -121,7 +120,7 @@ the notice version for the deployment's current boundary. Each event records
 the actor, exact notice, gateway host and time; withdrawal immediately closes
 the server-side AI gate, and history cannot be updated or deleted through the
 application role. `AI_GATEWAY_RESIDES_IN_CANADA=true` is honoured only for a
-host that is not the default Lovable gateway. This is the consent record, not
+host that is not the default previous application platform gateway. This is the consent record, not
 the DPA or the Canadian-resident inference option — those remain procurement.
 
 **NEEDS INPUT, and this is the blocking one:**

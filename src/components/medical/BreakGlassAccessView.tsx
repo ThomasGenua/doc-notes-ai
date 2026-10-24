@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ShieldAlert, RefreshCw } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, isAfter } from "date-fns";
 
 interface BreakGlassRow {
@@ -21,7 +21,7 @@ export function BreakGlassAccessView() {
 
   const load = async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from("break_glass_access")
       .select("*")
       .order("created_at", { ascending: false })

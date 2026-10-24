@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,14 +48,14 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
     setLoading(true);
     
     // Fetch available intake forms
-    const { data: formsData } = await supabase
+    const { data: formsData } = await api
       .from('intake_forms')
       .select('*')
       .eq('is_active', true)
       .order('created_at', { ascending: false });
 
     // Fetch patient's responses
-    const { data: responsesData } = await supabase
+    const { data: responsesData } = await api
       .from('intake_responses')
       .select('*')
       .eq('patient_id', patientId)
@@ -93,7 +93,7 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
     // it was submitted while nothing was stored, they arrive believing the
     // clinic has information it has never seen — and the clinician sees an
     // empty intake and has no reason to ask again.
-    const { error } = await supabase.rpc('submit_intake', {
+    const { error } = await api.rpc('submit_intake', {
       p_form_id: activeForm.id,
       p_patient_id: patientId,
       p_responses: formResponses,

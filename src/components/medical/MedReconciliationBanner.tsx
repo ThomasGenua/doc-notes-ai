@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { ViewType } from '@/types/medical';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -24,7 +24,7 @@ export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
     if (!patientId || !reconciliationShips) return;
     (async () => {
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const { data } = await supabase
+      const { data } = await api
         .from('medication_reconciliations')
         .select('reconciled_at')
         .eq('patient_id', patientId)

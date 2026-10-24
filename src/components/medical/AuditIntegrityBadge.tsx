@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ShieldCheck, ShieldAlert, Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 
 const WINDOW = 1000;
@@ -35,7 +35,7 @@ export function AuditIntegrityBadge() {
     // verifies only the beginning of it and reports "verified" while every
     // recent entry goes unchecked. Silently checking the wrong end is worse
     // than checking less.
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("audit_logs")
       .select("seq, prev_hash, row_hash")
       .order("seq", { ascending: false })

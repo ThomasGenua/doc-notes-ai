@@ -3,9 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 
 /**
- * These tests used to mock supabase.auth.getSession and the global fetch,
- * because the hook built its own request to
- * `${VITE_SUPABASE_URL}/functions/v1/medical-chat`. It no longer does: chat
+ * These tests used to mock auth session retrieval and the global fetch because
+ * the hook built its own platform-specific function request. It no longer does: chat
  * goes through streamAi in the API client, alongside every other call.
  *
  * That moves one assertion out of this file. "Authenticates as the clinician
@@ -106,7 +105,7 @@ describe('useMedicalChat', () => {
 
     streamAi.mockResolvedValue({ response: null, error: { message: 'nope', status: 402 } });
     await act(async () => { await result.current.sendMessage('hello'); });
-    expect(result.current.error).toMatch(/credits/i);
+    expect(result.current.error).toMatch(/subscription|credits/i);
   });
 
   it('sends no patient unless one was named', async () => {

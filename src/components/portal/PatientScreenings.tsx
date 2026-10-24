@@ -6,7 +6,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 import { ClipboardList, Heart, Brain, Loader2, CheckCircle2, FileDown } from "lucide-react";
 import { format } from "date-fns";
@@ -82,12 +82,12 @@ export default function PatientScreenings({ patientId }: Props) {
     if (!patientId) return;
     setLoading(true);
     const [{ data: bh }, { data: sdoh }] = await Promise.all([
-      supabase
+      api
         .from("behavioral_screenings")
         .select("screening_type,total_score,severity,completed_at")
         .eq("patient_id", patientId)
         .order("completed_at", { ascending: false }),
-      supabase
+      api
         .from("sdoh_screenings")
         .select("screening_type,total_score,risk_level,completed_at")
         .eq("patient_id", patientId)
@@ -130,7 +130,7 @@ export default function PatientScreenings({ patientId }: Props) {
           completed_at: new Date().toISOString(),
           notes: notes || null,
         };
-        const { error } = await supabase.from("behavioral_screenings").insert(payload);
+        const { error } = await api.from("behavioral_screenings").insert(payload);
         if (error) throw error;
         toast({ title: "Screening submitted", description: `Score: ${total} (${sev.label})` });
       } else {
@@ -157,7 +157,7 @@ export default function PatientScreenings({ patientId }: Props) {
           completed_at: new Date().toISOString(),
           notes: notes || null,
         };
-        const { error } = await supabase.from("sdoh_screenings").insert(payload);
+        const { error } = await api.from("sdoh_screenings").insert(payload);
         if (error) throw error;
         toast({ title: "Screening submitted", description: `Risk level: ${level}` });
       }

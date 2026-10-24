@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/lib/api/client', () => ({ api: {} }));
 
 const { parseLegacySavedSearches } = await import('./savedSearches');
 

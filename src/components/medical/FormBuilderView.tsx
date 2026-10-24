@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { PenTool, Plus, Trash2, GripVertical, Eye, FileText, Copy, Settings } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
@@ -68,7 +68,7 @@ export function FormBuilderView() {
 
   const fetchForms = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from("custom_forms")
       .select("*")
       .eq("physician_id", user.id)
@@ -103,7 +103,7 @@ export function FormBuilderView() {
 
   const duplicateForm = async (form: CustomForm) => {
     if (!user) return;
-    const { error } = await supabase.from("custom_forms").insert({
+    const { error } = await api.from("custom_forms").insert({
       physician_id: user.id,
       form_name: `${form.form_name} (Copy)`,
       description: form.description,
@@ -117,7 +117,7 @@ export function FormBuilderView() {
   };
 
   const deleteForm = async (id: string) => {
-    const { error } = await supabase.from("custom_forms").delete().eq("id", id);
+    const { error } = await api.from("custom_forms").delete().eq("id", id);
     if (error) { toast.error(`Could not delete the form: ${error.message}`); return; }
     toast.success("Form deleted");
     fetchForms();
@@ -138,11 +138,11 @@ export function FormBuilderView() {
     // form was simply absent or unchanged — the builder's contents, which can
     // be a long form, were gone with no way to recover them.
     if (currentForm) {
-      const { error } = await supabase.from("custom_forms").update(payload).eq("id", currentForm.id);
+      const { error } = await api.from("custom_forms").update(payload).eq("id", currentForm.id);
       if (error) { toast.error(`Could not save the form: ${error.message}`); return; }
       toast.success("Form updated");
     } else {
-      const { error } = await supabase.from("custom_forms").insert(payload);
+      const { error } = await api.from("custom_forms").insert(payload);
       if (error) { toast.error(`Could not create the form: ${error.message}`); return; }
       toast.success("Form created");
     }

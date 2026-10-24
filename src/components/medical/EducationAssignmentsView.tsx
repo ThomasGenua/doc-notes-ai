@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BookOpen, Send, CheckCircle2, Clock, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   readLegacyEducationAssignments,
@@ -73,7 +73,7 @@ export function EducationAssignmentsView() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("education_assignments")
       .select("*, patients(first_name, last_name)")
       .order("assigned_at", { ascending: false });
@@ -88,7 +88,7 @@ export function EducationAssignmentsView() {
   useEffect(() => {
     if (!user?.id) return;
     void (async () => {
-      const { data } = await supabase
+      const { data } = await api
         .from("patients")
         .select("id, first_name, last_name")
         .order("last_name", { ascending: true });
@@ -114,7 +114,7 @@ export function EducationAssignmentsView() {
     }
     const h = HANDOUTS.find((x) => x.id === handoutId)!;
     setSaving(true);
-    const { error } = await supabase.from("education_assignments").insert({
+    const { error } = await api.from("education_assignments").insert({
       patient_id: patientId,
       physician_id: user?.id ?? null,
       handout_title: h.title,
@@ -136,7 +136,7 @@ export function EducationAssignmentsView() {
   };
 
   const acknowledge = async (id: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from("education_assignments")
       .update({ acknowledged_at: new Date().toISOString() })
       .eq("id", id);
@@ -157,7 +157,7 @@ export function EducationAssignmentsView() {
     if (!target) return;
 
     setImporting(row.id);
-    const { error } = await supabase.from("education_assignments").insert({
+    const { error } = await api.from("education_assignments").insert({
       patient_id: target,
       physician_id: user?.id ?? null,
       handout_title: row.handoutTitle,

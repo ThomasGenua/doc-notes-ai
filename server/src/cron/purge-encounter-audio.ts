@@ -9,7 +9,7 @@ import { ownsKey } from '../storage/ownsKey.js';
  *
  * This route is the caller the retention feature never had. 20260804140000
  * added `profiles.encounter_audio_retention_days` and 20260811120000 scheduled
- * the purge through pg_cron and pg_net — both Supabase-platform extensions,
+ * the purge through pg_cron and pg_net — both previous hosted database platform-platform extensions,
  * both skipped on standalone. The skip message told operators to call
  * `POST /cron/purge-encounter-audio` instead, and that endpoint did not exist.
  *
@@ -19,7 +19,7 @@ import { ownsKey } from '../storage/ownsKey.js';
  * identifying artefact in the chart — the patient's own voice — accumulated
  * indefinitely against a retention policy the clinician believed was running.
  *
- * Ported from the deleted supabase/functions/cron-purge-encounter-audio, with
+ * Ported from the deleted platform/functions/cron-purge-encounter-audio, with
  * its two ordering decisions intact.
  */
 

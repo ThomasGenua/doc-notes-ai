@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,7 @@ export default function PatientPortalMedications({ patientId }: PatientPortalMed
 
   const fetchPrescriptions = async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from('prescriptions')
       .select('*')
       .eq('patient_id', patientId)
@@ -49,13 +49,13 @@ export default function PatientPortalMedications({ patientId }: PatientPortalMed
     setRequesting(prescription.id);
 
     // Create a portal message for refill request - get physician_id first
-    const { data: rxData } = await supabase
+    const { data: rxData } = await api
       .from('prescriptions')
       .select('physician_id')
       .eq('id', prescription.id)
       .single();
 
-    const { error } = await supabase.from('portal_messages').insert({
+    const { error } = await api.from('portal_messages').insert({
       patient_id: patientId,
       physician_id: rxData?.physician_id,
       subject: `Refill Request: ${prescription.medication_name}`,

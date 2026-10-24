@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { type ScreeningPdfRecord } from "@/utils/screeningPdf";
@@ -85,9 +85,9 @@ export function SdohScreeningView() {
     setLoading(true);
 
     const [{ data: pats }, { data: scr }, { data: fac }] = await Promise.all([
-      supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
-      supabase.from("sdoh_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }),
-      supabase.from("sdoh_factors").select("*, patients(first_name, last_name)").eq("status", "active").order("first_identified_at", { ascending: false }),
+      api.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
+      api.from("sdoh_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }),
+      api.from("sdoh_factors").select("*, patients(first_name, last_name)").eq("status", "active").order("first_identified_at", { ascending: false }),
     ]);
 
     setPatients(pats || []);
@@ -116,7 +116,7 @@ export function SdohScreeningView() {
 
     const riskLevel = score >= 4 ? "high" : score >= 2 ? "moderate" : "low";
 
-    const { error } = await supabase.from("sdoh_screenings").insert({
+    const { error } = await api.from("sdoh_screenings").insert({
       patient_id: selectedPatientId,
       physician_id: user.id,
       responses,
@@ -140,8 +140,8 @@ export function SdohScreeningView() {
   const loadCombinedRecords = async (): Promise<ScreeningPdfRecord[]> => {
     if (!user) return [];
     const [{ data: sdoh }, { data: bh }] = await Promise.all([
-      supabase.from("sdoh_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(200),
-      supabase.from("behavioral_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(200),
+      api.from("sdoh_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(200),
+      api.from("behavioral_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(200),
     ]);
     return [
       ...((sdoh as any[]) || []).map((s) => ({

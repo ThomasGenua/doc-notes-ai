@@ -2,3 +2,6 @@ node_modules
 dist
 .env
 *.log
+.mail-capture/
+certs/*.pem
+tmp/

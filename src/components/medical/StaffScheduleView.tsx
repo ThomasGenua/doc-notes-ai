@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Calendar, Clock, Plus, Save, User, Trash2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { TableSkeleton } from "@/components/TableSkeleton";
@@ -41,7 +41,7 @@ export function StaffScheduleView() {
     if (!user) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('staff_schedules')
       .select('*')
       .eq('staff_id', user.id)
@@ -91,7 +91,7 @@ export function StaffScheduleView() {
     };
 
     if (editingBlock.id) {
-      const { error } = await supabase
+      const { error } = await api
         .from('staff_schedules')
         .update(blockData)
         .eq('id', editingBlock.id);
@@ -104,7 +104,7 @@ export function StaffScheduleView() {
         fetchSchedule();
       }
     } else {
-      const { error } = await supabase
+      const { error } = await api
         .from('staff_schedules')
         .insert(blockData);
 
@@ -122,7 +122,7 @@ export function StaffScheduleView() {
   };
 
   const handleDeleteBlock = async (id: string) => {
-    const { error } = await supabase.from('staff_schedules').delete().eq('id', id);
+    const { error } = await api.from('staff_schedules').delete().eq('id', id);
     if (error) {
       toast.error('Failed to delete schedule block');
     } else {

@@ -25,7 +25,7 @@ const MAX_MESSAGE = 500;
 const MAX_STACK = 4000;
 
 const REDACTIONS: Array<[RegExp, string]> = [
-  // UUIDs — patient_id, physician_id, note ids. The single most likely
+  // UUIDs â€” patient_id, physician_id, note ids. The single most likely
   // identifier to appear, because every route param and every failed query
   // filter carries one.
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>'],
@@ -38,7 +38,7 @@ const REDACTIONS: Array<[RegExp, string]> = [
   [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '<token>'],
 
   // Long digit runs: health card numbers, phone numbers, account numbers.
-  // Deliberately catches some innocent numbers — a timestamp, a byte count —
+  // Deliberately catches some innocent numbers â€” a timestamp, a byte count â€”
   // because the alternative is trying to distinguish a health card from a
   // millisecond epoch inside a free-text message, which cannot be done
   // reliably and fails in the direction that transmits the health card.
@@ -57,8 +57,8 @@ function redact(value: string): string {
  * Reduces a URL to its path, with the query string and fragment removed
  * outright rather than redacted.
  *
- * Everything useful for debugging is in the path — which screen the clinician
- * was on. Everything dangerous is in the query: `?patient=…`, `?q=<search
+ * Everything useful for debugging is in the path â€” which screen the clinician
+ * was on. Everything dangerous is in the query: `?patient=â€¦`, `?q=<search
  * terms>`, and the search box on this app is used for patient names. Path
  * segments are still redacted, because routes carry ids.
  */
@@ -98,4 +98,24 @@ export function scrubError(input: {
   }
 
   return scrubbed;
+}
+
+/**
+ * Scrubs identifiers from clinical text before it is sent to an AI provider
+ * or another external path. Reuses the same redaction rules as error reporting,
+ * and optionally replaces known patient/clinician name tokens.
+ */
+export function scrubIdentifiers(text: string, knownNames: readonly string[] = []): string {
+  let out = redact(text);
+  for (const raw of knownNames) {
+    const name = raw?.trim();
+    if (!name || name.length < 2) continue;
+    const parts = name.split(/\s+/).filter((p) => p.length >= 2);
+    const patterns = [name, ...parts].filter((p, i, arr) => arr.indexOf(p) === i);
+    for (const part of patterns) {
+      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      out = out.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), '<name>');
+    }
+  }
+  return out;
 }

@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Patient } from '@/types/medical';
 
 // What this screen can honestly show is the insurance record the practice
@@ -43,7 +43,7 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
     setResult(null);
 
     try {
-      const { data: insurance } = await supabase
+      const { data: insurance } = await api
         .from('patient_insurance')
         .select('*')
         .eq('patient_id', selectedPatientId)

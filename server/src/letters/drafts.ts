@@ -47,6 +47,7 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
         `SELECT d.id, d.patient_id, d.kind, d.title, d.recipient, d.updated_at,
                 p.last_name, p.first_name,
                 (d.updated_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date AS updated_today,
+                d.source_note_id IS NOT NULL AS from_signed_note,
                 CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'purpose' IN ('work', 'school', 'other')
                      THEN d.fields->'form'->>'purpose' END AS purpose
            FROM public.chart_letter_drafts d
@@ -68,11 +69,13 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
           updated_at: row.updated_at,
           updated_today: row.updated_today,
           purpose: row.purpose,
+          from_signed_note: row.from_signed_note === true,
         })),
       };
     });
   }
   if (!uuid(body.patientId)) throw new InstructionError(400, 'Invalid chart reference');
+  if (action === 'draft-for-note') return lettersForNote(actor, body);
   if (action === 'draft-list') {
     if (body.kind === 'completed_form') {
       return withActor(actor, async tx => {
@@ -272,5 +275,102 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
       JSON.stringify(value!.fields ?? {}), value!.attachmentIds ?? [], value!.derivedFromLetterId ?? null, Boolean(value!.applySignature),
     ])).rows[0];
     return { draft: row, warnings: { source: 'unchanged', chartChanged: false, contactChanged: false, archived: false } };
+  });
+}
+
+/**
+ * Drafts and saved copies that name this note. The letter body, the note, and
+ * the referral reason stay out of the list. Opening a row is a later request.
+ */
+async function lettersForNote(actor: Actor, body: Record<string, unknown>) {
+  if (!uuid(body.noteId)) throw new InstructionError(400, 'Invalid note reference');
+  return withActor(actor, async tx => {
+    await loadPatient(tx, actor, String(body.patientId));
+    const note = (await tx.query(
+      'SELECT id FROM public.patient_notes WHERE id=$1 AND patient_id=$2 AND physician_id=$3',
+      [body.noteId, body.patientId, actor.userId])).rows[0];
+    if (!note) throw new InstructionError(404, 'The source note is not on this chart');
+    const drafts = (await tx.query(
+      `SELECT d.id, d.kind, d.title, d.recipient, d.updated_at,
+              CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                   THEN d.fields->'form'->>'seenOn' END AS seen_on,
+              CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'excuse' = 'true'
+                AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                THEN d.fields->'form'->>'excusedFrom' END AS excused_from,
+              CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'excuse' = 'true'
+                AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                THEN d.fields->'form'->>'excusedTo' END AS excused_to,
+              CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'excuse' = 'true'
+                AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                AND d.fields->'form'->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'returnOn' > d.fields->'form'->>'excusedTo'
+                THEN d.fields->'form'->>'returnOn' END AS return_on,
+              CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'purpose' IN ('work', 'school', 'other')
+                THEN d.fields->'form'->>'purpose' END AS purpose
+         FROM public.chart_letter_drafts d
+        WHERE d.physician_id=$1 AND d.patient_id=$2 AND d.source_note_id=$3
+          AND d.state='active' AND btrim(d.text) <> ''
+          AND d.kind IN ('referral_letter', 'work_note')
+        ORDER BY d.updated_at DESC, d.id DESC
+        LIMIT 51`,
+      [actor.userId, body.patientId, body.noteId])).rows;
+    const saved = (await tx.query(
+      `SELECT l.id, l.kind, l.title, l.created_at, l.recipient,
+              NULLIF(l.fields->>'seenOn', '') AS seen_on,
+              CASE WHEN l.kind = 'work_note'
+                AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+                THEN l.fields->>'excusedFrom' END AS excused_from,
+              CASE WHEN l.kind = 'work_note'
+                AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+                THEN l.fields->>'excusedTo' END AS excused_to,
+              CASE WHEN l.kind = 'work_note'
+                AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+                AND l.fields->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND l.fields->>'returnOn' > l.fields->>'excusedTo'
+                THEN l.fields->>'returnOn' END AS return_on,
+              CASE WHEN l.kind = 'work_note' AND l.fields->>'purpose' IN ('work', 'school', 'other')
+                THEN l.fields->>'purpose' END AS purpose,
+              r.id AS referral_id, r.sent_at AS referral_sent_at,
+              r.report_received_at AS referral_report_received_at,
+              r.acknowledged_at AS referral_acknowledged_at,
+              r.provider_confirmed_at AS referral_provider_confirmed_at,
+              r.recipient_confirmed_at AS referral_recipient_confirmed_at
+         FROM public.chart_letters l
+         LEFT JOIN LATERAL (
+           SELECT id, sent_at, report_received_at, acknowledged_at, provider_confirmed_at, recipient_confirmed_at
+             FROM public.referrals
+            WHERE chart_letter_id=l.id AND physician_id=$1 AND patient_id=$2
+            ORDER BY created_at DESC LIMIT 1
+         ) r ON true
+        WHERE l.physician_id=$1 AND l.patient_id=$2 AND l.source_note_id=$3
+          AND l.kind IN ('referral_letter', 'work_note')
+        ORDER BY l.created_at DESC, l.id DESC
+        LIMIT 51`,
+      [actor.userId, body.patientId, body.noteId])).rows;
+    const page = <T extends { id: string }>(rows: T[]) => rows.slice(0, 50).map(row => {
+      const copy = { ...row };
+      delete (copy as { text?: unknown }).text;
+      delete (copy as { fields?: unknown }).fields;
+      delete (copy as { notes?: unknown }).notes;
+      return copy;
+    });
+    return {
+      drafts: page(drafts),
+      saved: page(saved),
+      moreDrafts: drafts.length > 50,
+      moreSaved: saved.length > 50,
+    };
   });
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Dna, AlertTriangle, CheckCircle2, ShieldCheck, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   checkPgxForMedication,
@@ -63,9 +63,9 @@ export function PgxAlertPanel({ patient, medicationName, onCheckChange }: Props)
     }
     setStatus("loading");
     (async () => {
-      // pgx_panels is not in the generated Supabase types yet, so the query
+      // pgx_panels is not in the generated api types yet, so the query
       // builder is cast the way other views here handle that.
-      const { data, error } = await (supabase as any)
+      const { data, error } = await (api as any)
         .from("pgx_panels")
         .select("*")
         .eq("patient_id", patientId)

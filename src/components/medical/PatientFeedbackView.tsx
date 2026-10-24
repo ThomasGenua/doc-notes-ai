@@ -9,7 +9,7 @@ import {
   Star, TrendingUp, TrendingDown, Users, MessageSquare, 
   ThumbsUp, ThumbsDown, Reply, BarChart3 
 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -45,7 +45,7 @@ export function PatientFeedbackView() {
   const fetchFeedback = async () => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('patient_feedback')
         .select('*')
         .order('created_at', { ascending: false });
@@ -64,7 +64,7 @@ export function PatientFeedbackView() {
 
     setIsResponding(true);
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('patient_feedback')
         .update({
           response_text: responseText,

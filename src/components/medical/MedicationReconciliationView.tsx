@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Pill, Search, AlertTriangle, CheckCircle, Plus, Trash2, Save } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
@@ -54,7 +54,7 @@ export function MedicationReconciliationView() {
 
   const fetchPatients = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name, current_medications')
       .eq('physician_id', user.id)
@@ -68,7 +68,7 @@ export function MedicationReconciliationView() {
     setSelectedPatient(patient);
     setPatientMeds(patient.current_medications || []);
 
-    const { data } = await supabase
+    const { data } = await api
       .from('prescriptions')
       .select('*')
       .eq('patient_id', patient.id)
@@ -159,7 +159,7 @@ export function MedicationReconciliationView() {
     // The med list itself. Unchecked, a failure here left the clinician
     // believing the reconciliation was applied while the chart still carried
     // the old medications — including any the reconciliation was meant to stop.
-    const { error: listError } = await supabase
+    const { error: listError } = await api
       .from('patients')
       .update({ current_medications: finalMeds })
       .eq('id', selectedPatient.id);
@@ -173,7 +173,7 @@ export function MedicationReconciliationView() {
       return;
     }
 
-    const { error: snapshotError } = await supabase.from('medication_reconciliations').insert({
+    const { error: snapshotError } = await api.from('medication_reconciliations').insert({
       physician_id: user.id,
       patient_id: selectedPatient.id,
       reconciled_by: user.id,

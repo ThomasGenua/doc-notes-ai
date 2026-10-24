@@ -27,10 +27,11 @@ A rejected note does not close the visit it came from: the encounter returns as
 undocumented, marked *Previous note rejected*.
 
 Open referral letters and work or school notes are listed under **Unsaved letters**.
-Drafts updated today are separate from drafts updated on earlier days. That
-list is not part of "Documentation caught up". Opening a draft does not save
-it or send it. A failed read says the list could not be checked. When more
-than fifty open drafts exist, the list says it may be incomplete.
+Drafts updated today are separate from drafts updated on earlier days. A draft
+that was started from a note says so. The list does not include that note or
+the letter. That list is not part of "Documentation caught up". Opening a draft
+does not save it or send it. A failed read says the list could not be checked.
+When more than fifty open drafts exist, the list says it may be incomplete.
 
 Autosaved edits count only while the note can still be edited. A draft row left
 behind by a note that has since been signed is stale, not unfinished, and is

@@ -31,7 +31,7 @@ import {
   Search
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 
@@ -82,7 +82,7 @@ export function MessageTemplatesView() {
     setLoading(true);
 
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('message_templates')
         .select('*')
         .eq('physician_id', user.id)
@@ -122,7 +122,7 @@ export function MessageTemplatesView() {
 
     try {
       if (editingTemplate) {
-        const { error } = await supabase
+        const { error } = await api
           .from('message_templates')
           .update({
             name: formData.name,
@@ -135,7 +135,7 @@ export function MessageTemplatesView() {
         if (error) throw error;
         toast({ title: "Template updated" });
       } else {
-        const { error } = await supabase
+        const { error } = await api
           .from('message_templates')
           .insert({
             physician_id: user.id,
@@ -165,7 +165,7 @@ export function MessageTemplatesView() {
 
   const handleDelete = async (id: string) => {
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('message_templates')
         .delete()
         .eq('id', id);

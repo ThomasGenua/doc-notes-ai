@@ -3,16 +3,16 @@
  *
  * package.json has referenced `tsx scripts/migrate.ts` since the server was
  * written, but the file did not exist — the schema was expected to arrive by
- * pg_dump from a live Supabase project rather than by running migrations. There
+ * pg_dump from a live previous hosted database platform project rather than by running migrations. There
  * is no such project, so the schema is now built from the migrations
  * themselves and this is what builds it.
  *
  * Order is the whole game:
  *
  *   1. server/migrations/0001_bootstrap_standalone.sql  — the auth schema,
- *      auth.uid(), the PostgREST roles and the extensions that the Supabase
+ *      auth.uid(), the PostgREST roles and the extensions that the previous hosted database platform
  *      migrations assume already exist.
- *   2. supabase/migrations/*.sql in filename order — the application schema and
+ *   2. database/migrations/*.sql in filename order — the application schema and
  *      all 356 RLS policies, unmodified. They are the source of truth for the
  *      schema and are deliberately not rewritten for the standalone database.
  *   3. server/migrations/0002+ — the tables the standalone server adds
@@ -30,6 +30,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
+import { databaseTls } from '../src/databaseTls.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // When compiled into dist/migrate.js the layout is flattened (SERVER_ROOT=/app,
@@ -38,13 +39,13 @@ const serverRoot = process.env.SERVER_ROOT ?? join(here, '..');
 const repoRoot = process.env.REPO_ROOT ?? join(serverRoot, '..');
 
 const SERVER_MIGRATIONS = join(serverRoot, 'migrations');
-const SUPABASE_MIGRATIONS = join(repoRoot, 'supabase', 'migrations');
+const DATABASE_MIGRATIONS = join(repoRoot, 'database', 'migrations');
 
 /**
- * Migrations that exist only to configure Supabase platform features, and that
+ * Migrations that exist only to configure previous hosted database platform platform features, and that
  * a standalone deployment neither can nor should run.
  *
- * Both of these depend on pg_net, which is Supabase's in-database HTTP client
+ * Both of these depend on pg_net, which is previous hosted database platform's in-database HTTP client
  * and is not available on a stock Postgres. Their purpose was to let pg_cron
  * call an edge function over HTTP. On standalone there are no edge functions:
  * the server exposes its own /cron routes, gated on CRON_SECRET, and they are
@@ -59,11 +60,11 @@ const SUPABASE_MIGRATIONS = join(repoRoot, 'supabase', 'migrations');
  */
 const PLATFORM_ONLY = new Map<string, string>([
   [
-    'supabase/20260523015437_2ab8fb5c-38fc-46f2-a11a-193c8c29c81f.sql',
-    'Enables pg_cron and pg_net. pg_net is Supabase-only; scheduling on standalone uses the server\'s /cron routes.',
+    'database/20260523015437_2ab8fb5c-38fc-46f2-a11a-193c8c29c81f.sql',
+    'Enables pg_cron and pg_net. pg_net is previous hosted database platform-only; scheduling on standalone uses the server\'s /cron routes.',
   ],
   [
-    'supabase/20260811120000_schedule-cron-jobs.sql',
+    'database/20260811120000_schedule-cron-jobs.sql',
     'Schedules the encounter-audio purge through pg_cron + pg_net. On standalone, call POST /cron/purge-encounter-audio with the CRON_SECRET header from an external scheduler instead.',
   ],
 ]);
@@ -73,7 +74,14 @@ interface Migration {
   name: string;
   path: string;
   sql: string;
+  /** Canonical LF checksum written for new ledger rows. */
   checksum: string;
+  /** Equivalent historical hashes produced by LF/CRLF checkouts. */
+  acceptedChecksums: ReadonlySet<string>;
+}
+
+function checksum(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
 }
 
 function load(dir: string, prefix: string, filter?: (f: string) => boolean): Migration[] {
@@ -85,28 +93,42 @@ function load(dir: string, prefix: string, filter?: (f: string) => boolean): Mig
     .map((f) => {
       const path = join(dir, f);
       const sql = readFileSync(path, 'utf8');
+      // Git may materialize the same migration with LF on Linux and CRLF on
+      // Windows. SQL semantics do not change, so neither should migration
+      // identity. Keep accepting raw CRLF hashes already stored by older
+      // runner versions, but write the canonical LF hash for new rows.
+      const canonicalSql = sql.replace(/\r\n?/g, '\n');
+      const crlfSql = canonicalSql.replace(/\n/g, '\r\n');
       return {
         name: `${prefix}/${basename(f)}`,
         path,
         sql,
-        checksum: createHash('sha256').update(sql).digest('hex'),
+        checksum: checksum(canonicalSql),
+        acceptedChecksums: new Set([
+          checksum(sql),
+          checksum(canonicalSql),
+          checksum(crlfSql),
+        ]),
       };
     });
 }
 
 /**
- * The bootstrap has to precede the Supabase migrations and the rest of the
+ * The bootstrap has to precede the previous hosted database platform migrations and the rest of the
  * server migrations have to follow them, so server/migrations is split rather
  * than run as one block.
  */
 function plan(): Migration[] {
   const bootstrap = load(SERVER_MIGRATIONS, 'server', (f) => f.startsWith('0001_'));
-  const application = load(SUPABASE_MIGRATIONS, 'supabase');
+  // New ledger rows use the current directory name. main() also recognises an
+  // already-applied file by basename and checksum so directory renames cannot
+  // cause destructive replay on an existing database.
+  const application = load(DATABASE_MIGRATIONS, 'database');
   const serverRest = load(SERVER_MIGRATIONS, 'server', (f) => !f.startsWith('0001_'));
 
   if (bootstrap.length === 0) {
     throw new Error(
-      'Missing server/migrations/0001_bootstrap_standalone.sql. The Supabase migrations ' +
+      'Missing server/migrations/0001_bootstrap_standalone.sql. The previous hosted database platform migrations ' +
         'cannot run without it — they assume an auth schema, auth.uid() and the PostgREST roles.',
     );
   }
@@ -123,7 +145,7 @@ async function main() {
   // Migrations create roles, extensions and SECURITY DEFINER functions, so this
   // wants the admin/superuser connection rather than the RLS-constrained one
   // the API serves requests on.
-  const client = new Client({ connectionString });
+  const client = new Client({ connectionString, ssl: databaseTls() });
   await client.connect();
 
   try {
@@ -150,7 +172,11 @@ async function main() {
     const skipped: string[] = [];
 
     for (const m of migrations) {
-      const previous = applied.get(m.name);
+      const basename = m.name.slice(m.name.lastIndexOf('/') + 1);
+      const priorByBasename = rows.find((row) =>
+        row.name.endsWith(`/${basename}`) && m.acceptedChecksums.has(row.checksum),
+      );
+      const previous = applied.get(m.name) ?? priorByBasename?.checksum;
 
       if (!previous && PLATFORM_ONLY.has(m.name)) {
         await client.query(
@@ -158,12 +184,12 @@ async function main() {
           [m.name, m.checksum],
         );
         skipped.push(m.name);
-        process.stdout.write(`  skipping ${m.name} (Supabase-only)\n`);
+        process.stdout.write(`  skipping ${m.name} (previous hosted database platform-only)\n`);
         continue;
       }
 
       if (previous) {
-        if (previous !== m.checksum) {
+        if (!m.acceptedChecksums.has(previous)) {
           throw new Error(
             `${m.name} has already been applied but its contents have changed.\n` +
               `The database and this repository now disagree about the schema. Write a new ` +
@@ -202,7 +228,7 @@ async function main() {
     }
 
     if (skipped.length > 0) {
-      console.log('\nSkipped as Supabase-platform-only:');
+      console.log('\nSkipped as previous hosted database platform-platform-only:');
       for (const name of skipped) {
         console.log(`  - ${name}\n      ${PLATFORM_ONLY.get(name)}`);
       }

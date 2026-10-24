@@ -9,7 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, addDays } from "date-fns";
 import { 
   FileText, 
@@ -85,7 +85,7 @@ export function PatientStatementsView() {
 
     try {
       // Fetch claims with patient responsibility
-      const { data: claims, error } = await supabase
+      const { data: claims, error } = await api
         .from('claims')
         .select('id, patient_id, patient_name, service_date, total_billed, total_paid, patient_responsibility, payer_name, claim_data')
         .eq('physician_id', user.id)
@@ -99,7 +99,7 @@ export function PatientStatementsView() {
       
       let patientMap = new Map<string, { id: string; email: string | null; phone: string | null; address: string | null }>();
       if (patientIds.length > 0) {
-        const { data: patients } = await supabase
+        const { data: patients } = await api
           .from('patients')
           .select('id, email, phone, address')
           .in('id', patientIds);

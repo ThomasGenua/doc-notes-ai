@@ -62,6 +62,7 @@ describe('the view readiness inventory', () => {
       // What follows the note: a referral letter to a specialist, written from
       // the chart and a signed note (docs/referral-letters.md).
       'referral-letter',
+      'reports',
       // Not part of the documentation workflow, but a build that ships no way
       // to enable two-factor authentication or change a password is not a
       // product for health records. The nudge that prompts for 2FA pointed at
@@ -106,9 +107,13 @@ describe('the view readiness inventory', () => {
 describe('the pilot gate', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('refuses every view outside the pilot by default', () => {
+  it('opens the pilot and the consultation tools the launch surface enables', () => {
     const reachable = Object.keys(VIEW_READINESS).filter((key) => isViewEnabled(key));
-    expect(reachable.sort()).toEqual([...PILOT_VIEWS].sort());
+    for (const key of PILOT_VIEWS) expect(reachable).toContain(key);
+    expect(reachable).toContain('chat');
+    expect(reachable).toContain('appointment-calendar');
+    expect(reachable).not.toContain('billing-dashboard');
+    expect(reachable).not.toContain('patient-kiosk');
   });
 
   it('refuses a view it has never heard of', () => {

@@ -87,6 +87,8 @@ export interface Patient {
   id: string;
   firstName: string;
   lastName: string;
+  /** Optional clinic/MRN/chart reference for consultation-first V1. */
+  externalReference?: string;
   dateOfBirth?: Date;
   gender?: string;
   phone?: string;
@@ -145,6 +147,7 @@ export interface Appointment {
     | 'cancelled'
     | 'no-show';
   notes?: string;
+  calendarColor?: string;
   isRecurring?: boolean;
   recurrencePattern?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual';
   recurrenceEndDate?: Date;
@@ -168,13 +171,6 @@ export interface NoteTemplate {
   isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
-  /**
-   * Ordered headings that drive AI generation.
-   *
-   * Undefined means this is a fill-in template — the four fields above are
-   * boilerplate pasted into the editor, which is what every template was
-   * before. See src/lib/noteTemplate.ts.
-   */
   sections?: TemplateSection[];
 }
 
@@ -360,6 +356,7 @@ export interface SdohReferral {
 
 export type ViewType =
   | 'dashboard' 
+  | 'subscription'
   | 'chat' 
   | 'notes' 
   | 'note-detail' 

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { Activity, Play, CheckCircle2, XCircle, Loader2, Sparkles } from "lucide-react";
@@ -60,7 +60,7 @@ export function AIObservabilityView() {
 
   const load = async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("ai_outputs")
       .select("id,function_name,model,status,latency_ms,total_tokens,accepted,error_message,created_at,input_summary")
       .order("created_at", { ascending: false })
@@ -94,7 +94,7 @@ export function AIObservabilityView() {
       let status: SmokeResult["status"] = "pass";
       let error: string | undefined;
       try {
-        const { error: invokeError } = await supabase.functions.invoke(test.fn, { body: test.payload });
+        const { error: invokeError } = await api.functions.invoke(test.fn, { body: test.payload });
         if (invokeError) {
           status = "fail";
           error = invokeError.message;
@@ -107,7 +107,7 @@ export function AIObservabilityView() {
       next[i] = { ...next[i], status, latencyMs, error };
       setResults([...next]);
 
-      await supabase.from("ai_outputs").insert({
+      await api.from("ai_outputs").insert({
         user_id: user.id,
         function_name: test.fn,
         status: status === "pass" ? "success" : "error",

@@ -106,7 +106,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Base de données :</strong> PostgreSQL auto-hébergé, exploité par GPTDoc. Les données des clients canadiens doivent résider dans une région canadienne (ca-central-1).</li>
               <li><strong>Stockage de fichiers :</strong> stockage d'objets compatible S3, pour les documents téléversés et les enregistrements audio des consultations.</li>
-              <li><strong>Inférence IA :</strong> l'hôte indiqué par <code>AI_GATEWAY_URL</code>. La valeur par défaut est la passerelle Lovable (<code>ai.gateway.lovable.dev</code>), qui sert les modèles Gemini de Google et la transcription OpenAI, et qui n'est pas au Canada.</li>
+              <li><strong>Inférence IA :</strong> l'hôte explicitement configuré dans <code>AI_GATEWAY_URL</code>. Aucune passerelle externe n'est sélectionnée par défaut.</li>
               <li><strong>Vidéoconsultation :</strong> Jitsi Meet, pour les rendez-vous vidéo.</li>
             </ul>
 
@@ -162,7 +162,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Database:</strong> self-hosted PostgreSQL, operated by GPTDoc. Canadian customer data must reside in a Canadian region (ca-central-1).</li>
               <li><strong>File storage:</strong> S3-compatible object storage, for uploaded documents and encounter audio recordings.</li>
-              <li><strong>AI inference:</strong> whatever host <code>AI_GATEWAY_URL</code> points at. The default is Lovable's gateway (<code>ai.gateway.lovable.dev</code>), which serves Google Gemini and OpenAI transcription models and is not in Canada. A Canadian-resident or self-hosted URL replaces this.</li>
+              <li><strong>AI inference:</strong> the host explicitly configured in <code>AI_GATEWAY_URL</code>. No external gateway is selected by default.</li>
               <li><strong>Video visits:</strong> Jitsi Meet, for video appointments.</li>
             </ul>
 
@@ -173,7 +173,7 @@ const Privacy = () => {
             <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, your charts and everything filed in them — notes, letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, tasks and handoffs, patient intake reports, forms, documents and recordings — are permanently deleted from our systems, along with your uploaded files. We keep the audit log (who opened or changed a record), sign-in records and the AI-consent and chart-merge history, none of which contains chart content. Records from tools outside the pilot (billing claims, care plans, flowsheets) are not removed automatically; contact us to have them removed. Account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
 
             <h2>9. International data transfers</h2>
-            <p>There is no hosted multi-region service in this repository. The database and object store are wherever the operator puts them; the privacy assessment requires those to be in Canada for a Canadian clinic. Independently of that, the default AI path sends identifiable encounter content — including the consultation audio — to a gateway outside Canada. That transfer is refused in production until the operator records a data-boundary assessment, and the scribe will not record until the clinician confirms the patient's consent. Pointing <code>AI_GATEWAY_URL</code> at a Canadian-resident service, and setting <code>AI_GATEWAY_RESIDES_IN_CANADA=true</code>, is how inference stays in Canada.</p>
+            <p>There is no hosted multi-region service in this repository. The database and object store are wherever the operator puts them; the privacy assessment requires those to be in Canada for a Canadian clinic. Independently of that, the default AI path sends identifiable encounter content — including the consultation audio — to a gateway outside Canada. The scribe will not record until the clinician confirms the patient's consent. Pointing <code>AI_GATEWAY_URL</code> at a Canadian-resident service, and setting <code>AI_GATEWAY_RESIDES_IN_CANADA=true</code>, is how inference stays in Canada.</p>
 
             <h2>10. Breach notification</h2>
             <p>In the event of a breach of security safeguards involving personal information that creates a real risk of significant harm, we will notify affected individuals and the Office of the Privacy Commissioner of Canada (and any other required regulator) as required by PIPEDA and applicable provincial law, and will maintain records of all such breaches for the legally required period.</p>

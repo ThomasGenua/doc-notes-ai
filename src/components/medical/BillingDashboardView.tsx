@@ -11,7 +11,7 @@ import {
   Building2,
   Users
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, subMonths, startOfMonth, endOfMonth } from "date-fns";
 import {
@@ -66,8 +66,8 @@ export function BillingDashboardView() {
     // Superbills carry the charges; claims carry the payer, the status and the
     // age the aging report needs. Both are read for the same six months.
     const [{ data: superbills }, { data: claims }] = await Promise.all([
-      supabase.from('superbills').select('*').eq('physician_id', user.id).gte('service_date', since),
-      supabase.from('claims').select('*').eq('physician_id', user.id).gte('service_date', since),
+      api.from('superbills').select('*').eq('physician_id', user.id).gte('service_date', since),
+      api.from('claims').select('*').eq('physician_id', user.id).gte('service_date', since),
     ]);
 
     const claimsArr = claims || [];

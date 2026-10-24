@@ -13,7 +13,7 @@ import {
   Filter,
   Clock
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { format } from "date-fns";
@@ -57,19 +57,19 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
 
     try {
       const [messagesRes, appointmentsRes, prescriptionsRes] = await Promise.all([
-        supabase
+        api
           .from("portal_messages")
           .select("*")
           .eq("patient_id", patientId)
           .order("created_at", { ascending: false })
           .limit(50),
-        supabase
+        api
           .from("appointments")
           .select("*")
           .eq("patient_id", patientId)
           .order("scheduled_at", { ascending: false })
           .limit(50),
-        supabase
+        api
           .from("prescriptions")
           .select("*")
           .eq("patient_id", patientId)

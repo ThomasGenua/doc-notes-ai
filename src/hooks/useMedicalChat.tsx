@@ -10,45 +10,48 @@ export interface ChatPatientContext {
   name: string;
 }
 
+/** Active consultation context loaded from the signed-in doctor's workspace. */
+export interface ChatConsultationContext {
+  patientId?: string;
+  patientName?: string;
+  patientReference?: string;
+  transcript?: string;
+  clinicalNote?: string;
+  doctorNotes?: string;
+}
+
+export interface ChatAttachment {
+  mediaType: string;
+  dataBase64: string;
+  name?: string;
+}
+
 async function streamChat({
   history,
   message,
   patientContext,
+  consultationContext,
+  attachments,
   onDelta,
   onDone,
   onError,
 }: {
-  /** Prior turns only. The new question is sent separately — see below. */
   history: Msg[];
   message: string;
   patientContext?: ChatPatientContext | null;
+  consultationContext?: ChatConsultationContext | null;
+  attachments?: ChatAttachment[];
   onDelta: (deltaText: string) => void;
   onDone: () => void;
   onError: (error: string) => void;
 }) {
   try {
-    // Goes to the Express server rather than Supabase. This was the last chat
-    // path still addressing `${VITE_SUPABASE_URL}/functions/v1/medical-chat`
-    // directly, because `functions.invoke` buffers and this response is an
-    // event stream — so the shim that moved everything else could not carry it.
-    // streamAi is that missing piece: same base URL, same bearer token, same
-    // refresh-and-replay on 401 as every other call, and it hands back the raw
-    // Response so the SSE parsing below is unchanged.
-    //
-    // The bearer token is the clinician's session, not a shared key. That was
-    // already fixed once — sending the publishable key made getUser() resolve
-    // to nobody and chat answered 401 — and it stays fixed here for a second
-    // reason: the server records a PHI disclosure per turn, and a shared key
-    // cannot say who asked.
-    //
-    // The server composes the prompt as [system, ...messages, user], taking
-    // the new turn from `message` and prior turns from `messages`. Sending the
-    // whole history in `messages` would ask the question twice; sending
-    // nothing in `message` fails the server's "nothing to send" check.
     const { response: resp, error } = await streamAi('medical-chat', {
       message,
       messages: history,
       ...(patientContext ? { patientContext } : {}),
+      ...(consultationContext ? { consultationContext } : {}),
+      ...(attachments?.length ? { attachments } : {}),
     });
 
     if (error) {
@@ -61,7 +64,7 @@ async function streamChat({
         return;
       }
       if (error.status === 402) {
-        onError('AI credits depleted. Please contact your administrator.');
+        onError('An active GPTDoc subscription is required to use the AI Assistant.');
         return;
       }
       onError(error.message || 'Failed to connect to AI service.');
@@ -108,7 +111,6 @@ async function streamChat({
       }
     }
 
-    // Final flush
     if (textBuffer.trim()) {
       for (let raw of textBuffer.split('\n')) {
         if (!raw) continue;
@@ -137,19 +139,16 @@ export function useMedicalChat() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /**
-   * `patientContext` is passed only when the clinician has explicitly named a
-   * patient for the conversation. It is not inferred from whatever record
-   * happens to be open elsewhere: the disclosure this produces names a patient
-   * as having had their information sent to a third party, and attributing
-   * that to someone who was never discussed is worse than recording no patient
-   * at all.
-   */
-  const sendMessage = useCallback(async (input: string, patientContext?: ChatPatientContext | null) => {
+  const sendMessage = useCallback(async (
+    input: string,
+    patientContext?: ChatPatientContext | null,
+    consultationContext?: ChatConsultationContext | null,
+    attachments?: ChatAttachment[],
+  ) => {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: input,
+      content: input || (attachments?.length ? '(Attached clinical file(s) for review)' : ''),
       timestamp: new Date(),
     };
     setMessages(prev => [...prev, userMsg]);
@@ -172,6 +171,8 @@ export function useMedicalChat() {
       history: messages.map(m => ({ role: m.role, content: m.content })),
       message: input,
       patientContext,
+      consultationContext,
+      attachments,
       onDelta: (chunk) => upsertAssistant(chunk),
       onDone: () => setIsLoading(false),
       onError: (err) => {

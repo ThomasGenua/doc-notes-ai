@@ -17,7 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { CalendarIcon, CheckSquare } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
@@ -53,7 +53,7 @@ export function NoteToTaskDialog({
     
     setLoading(true);
     try {
-      const { error } = await supabase.from("tasks").insert({
+      const { error } = await api.from("tasks").insert({
         physician_id: user.id,
         patient_id: patientId || null,
         patient_name: patientName,

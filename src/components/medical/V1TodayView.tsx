@@ -1,0 +1,269 @@
+import { useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, FileText, MessageSquare, Plus, Sparkles, Stethoscope } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { api } from "@/lib/api/client";
+import { useAuth } from "@/hooks/useAuth";
+import type { ViewType } from "@/types/medical";
+import { NewConsultationDialog } from "./NewConsultationDialog";
+
+interface V1TodayViewProps {
+  onNavigate: (view: ViewType) => void;
+  onStartNewConsultation: (consultation: { label: string }) => void;
+  onOpenAssistant: () => void;
+  onReplayTour?: () => void;
+}
+
+interface RecentItem {
+  id: string;
+  patientName: string;
+  externalReference?: string | null;
+  updatedAt: string;
+  status: string | null;
+}
+
+interface TodayState {
+  notesNeedingReview: number;
+  consultationsToday: number;
+  recent: RecentItem[];
+}
+
+const EMPTY_STATE: TodayState = { notesNeedingReview: 0, consultationsToday: 0, recent: [] };
+
+export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistant }: V1TodayViewProps) {
+  const { user } = useAuth();
+  const [state, setState] = useState<TodayState>(EMPTY_STATE);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [newConsultOpen, setNewConsultOpen] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void (async () => {
+      setLoading(true);
+      setLoadError(false);
+      const weekAgo = new Date();
+      weekAgo.setDate(weekAgo.getDate() - 7);
+      const startToday = new Date();
+      startToday.setHours(0, 0, 0, 0);
+      const [notesResult, recentResult, todayResult] = await Promise.all([
+        api.from("patient_notes").select("id, status").eq("physician_id", user.id).in("status", ["draft", "pending_review"]),
+        api
+          .from("patient_notes")
+          .select("id, patient_name, status, updated_at, patient_id")
+          .eq("physician_id", user.id)
+          .order("updated_at", { ascending: false })
+          .limit(5),
+        api
+          .from("patient_notes")
+          .select("id")
+          .eq("physician_id", user.id)
+          .gte("created_at", startToday.toISOString()),
+      ]);
+      if (cancelled) return;
+      if (notesResult.error || recentResult.error || todayResult.error) {
+        setLoadError(true);
+        setLoading(false);
+        return;
+      }
+      const patientIds = Array.from(
+        new Set((recentResult.data ?? []).map((n: { patient_id?: string }) => n.patient_id).filter(Boolean)),
+      ) as string[];
+      let refByPatient: Record<string, string | null> = {};
+      if (patientIds.length) {
+        const { data: patients } = await api
+          .from("patients")
+          .select("id, external_reference")
+          .eq("physician_id", user.id)
+          .in("id", patientIds);
+        for (const p of patients ?? []) {
+          refByPatient[p.id] = p.external_reference ?? null;
+        }
+      }
+      setState({
+        notesNeedingReview: notesResult.data?.length ?? 0,
+        consultationsToday: todayResult.data?.length ?? 0,
+        recent: (recentResult.data ?? []).map((n: {
+          id: string;
+          patient_name: string;
+          status: string | null;
+          updated_at: string;
+          patient_id?: string;
+        }) => ({
+          id: n.id,
+          patientName: n.patient_name,
+          externalReference: n.patient_id ? refByPatient[n.patient_id] : null,
+          updatedAt: n.updated_at,
+          status: n.status,
+        })),
+      });
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const doctorName = String(user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Doctor").replace(/^dr\.?\s+/i, "");
+
+  return (
+    <div className="flex-1 overflow-y-auto p-4 md:p-8">
+      <div className="mx-auto max-w-5xl space-y-8">
+        <div>
+          <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">Today</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground md:text-3xl">Hello, Dr. {doctorName}</h1>
+          <p className="mt-2 max-w-2xl text-muted-foreground">
+            Start a consultation, capture the encounter, and let GPTDoc structure your documentation.
+          </p>
+        </div>
+
+        {loadError && (
+          <div className="flex gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            Today&apos;s clinical summary could not be loaded. Your records have not been changed.
+          </div>
+        )}
+
+        <section aria-labelledby="primary-actions-heading" className="grid gap-4 md:grid-cols-2">
+          <h2 id="primary-actions-heading" className="sr-only">Primary actions</h2>
+          <Card className="border-primary/30 bg-primary/5 shadow-sm">
+            <CardContent className="flex h-full flex-col gap-4 p-6">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                <Plus className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-xl font-semibold">Start Consultation</h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Enter a patient reference and begin. No schedule or pre-created patient required.
+                </p>
+              </div>
+              <Button variant="medical" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={() => setNewConsultOpen(true)}>
+                <Stethoscope className="h-5 w-5" />
+                Start Consultation
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border shadow-sm">
+            <CardContent className="flex h-full flex-col gap-4 p-6">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                <Sparkles className="h-6 w-6 text-primary" aria-hidden="true" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-xl font-semibold">Ask the AI Assistant</h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Get help with clinical questions, documentation, and the current consultation.
+                </p>
+              </div>
+              <Button variant="outline" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={onOpenAssistant}>
+                <MessageSquare className="h-5 w-5" />
+                AI Assistant
+              </Button>
+            </CardContent>
+          </Card>
+        </section>
+
+        <section aria-labelledby="attention-heading">
+          <h2 id="attention-heading" className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Needs attention</h2>
+          <div className="grid gap-3 md:grid-cols-3">
+            <AttentionItem
+              icon={FileText}
+              label="Notes awaiting review"
+              count={loading ? 0 : state.notesNeedingReview}
+              onClick={() => onNavigate("notes")}
+            />
+            <AttentionItem
+              icon={Stethoscope}
+              label="Consultations today"
+              count={loading ? 0 : state.consultationsToday}
+              onClick={() => onNavigate("voice-notes")}
+            />
+            <AttentionItem
+              icon={FileText}
+              label="View reports"
+              count={loading ? 0 : state.recent.length}
+              onClick={() => onNavigate("reports")}
+            />
+          </div>
+        </section>
+
+        <section aria-labelledby="recent-heading">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 id="recent-heading" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+              Recent consultations
+            </h2>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("notes")}>
+              View all notes
+            </Button>
+          </div>
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : state.recent.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+              No consultations yet. Start one above to capture your first encounter.
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {state.recent.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("notes")}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium text-foreground">SOAP Note</span>
+                      <span className="block truncate text-sm text-muted-foreground">
+                        {item.externalReference
+                          ? `Patient ref: ${item.externalReference}`
+                          : item.patientName}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {new Date(item.updatedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <NewConsultationDialog
+        open={newConsultOpen}
+        onOpenChange={setNewConsultOpen}
+        onStarted={onStartNewConsultation}
+      />
+    </div>
+  );
+}
+
+function AttentionItem({
+  icon: Icon,
+  label,
+  count,
+  onClick,
+}: {
+  icon: typeof FileText;
+  label: string;
+  count: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-20 items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+    >
+      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+        {count ? <Icon className="h-5 w-5 text-primary" /> : <CheckCircle2 className="h-5 w-5 text-success" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-xl font-semibold">{count}</span>
+        <span className="block text-sm text-muted-foreground">{label}</span>
+      </span>
+    </button>
+  );
+}

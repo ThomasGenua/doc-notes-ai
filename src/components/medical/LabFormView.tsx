@@ -15,7 +15,7 @@ import {
   SelectValue 
 } from "@/components/ui/select";
 import { ArrowLeft, Calendar as CalendarIcon, Save, FlaskConical } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { format } from "date-fns";
@@ -123,7 +123,7 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
       // `data` alone hid the failure: a rejected insert produced data === null,
       // recordId: undefined in the audit call, and a success toast for a lab
       // result that does not exist.
-      const { data, error } = await supabase.from('lab_results').insert(labData).select().single();
+      const { data, error } = await api.from('lab_results').insert(labData).select().single();
       if (error || !data) {
         toast.error('Lab result not saved', {
           description: error?.message ?? 'The result was not recorded. Your entries are still on screen.',

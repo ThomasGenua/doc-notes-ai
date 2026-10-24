@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   readLegacyPgxPanels,
@@ -71,7 +71,7 @@ export function LegacyPgxImportDialog({ open, onOpenChange, onImported }: Legacy
   useEffect(() => {
     if (!open || !user?.id) return;
     void (async () => {
-      const { data } = await supabase
+      const { data } = await api
         .from("patients")
         .select("id, first_name, last_name, date_of_birth")
         .order("last_name", { ascending: true });
@@ -96,7 +96,7 @@ export function LegacyPgxImportDialog({ open, onOpenChange, onImported }: Legacy
     if (!patientId || !user?.id) return;
 
     setImporting(panel.id);
-    const { error } = await supabase.from("pgx_panels").insert({
+    const { error } = await api.from("pgx_panels").insert({
       patient_id: patientId,
       physician_id: user.id,
       lab: panel.lab || null,

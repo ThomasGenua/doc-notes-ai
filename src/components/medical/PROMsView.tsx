@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ClipboardList, Loader2, Trash2, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { PROM_INSTRUMENTS, PromKind } from "@/utils/promScoring";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
@@ -100,7 +100,7 @@ export function PROMsView() {
     if (!user) return;
     let cancelled = false;
     (async () => {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("patients")
         .select("id, first_name, last_name")
         .eq("physician_id", user.id)
@@ -123,7 +123,7 @@ export function PROMsView() {
       return;
     }
     setLoadingHistory(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from("behavioral_screenings")
       .select("id, patient_id, screening_type, responses, total_score, severity, status, completed_at")
       .eq("physician_id", user.id)
@@ -155,7 +155,7 @@ export function PROMsView() {
     const status = kind === "PROMIS-10" ? (total < 30 ? "active" : "resolved") : total >= 10 ? "active" : "resolved";
 
     setSaving(true);
-    const { error } = await supabase.from("behavioral_screenings").insert({
+    const { error } = await api.from("behavioral_screenings").insert({
       patient_id: selectedPatientId,
       physician_id: user.id,
       screening_type: SCREENING_TYPE[kind],
@@ -177,7 +177,7 @@ export function PROMsView() {
   }
 
   async function remove(id: string) {
-    const { error } = await supabase.from("behavioral_screenings").delete().eq("id", id);
+    const { error } = await api.from("behavioral_screenings").delete().eq("id", id);
     if (error) {
       toast.error(error.message);
       return;

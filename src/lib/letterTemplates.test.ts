@@ -20,8 +20,8 @@ const db = {
   insertError: null as { message: string } | null,
 };
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     from: () => ({
       select: async () => ({ data: db.readError ? null : db.existing, error: db.readError }),
       insert: async (rows: Array<Record<string, unknown>>) => {

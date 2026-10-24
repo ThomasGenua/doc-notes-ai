@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 
 export type AuditAction = 'create' | 'update' | 'delete' | 'view' | 'export' | 'disclose';
@@ -53,7 +53,7 @@ export function useAuditLog() {
     // or a constraint violation fell straight through the catch and the
     // console.error never ran. For the two actions that reach here that was the
     // whole audit trail failing in silence.
-    const { error } = await supabase.from('audit_logs').insert([{
+    const { error } = await api.from('audit_logs').insert([{
       physician_id: user.id,
       actor_id: user.id,
       action: entry.action,

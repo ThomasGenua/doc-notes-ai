@@ -148,7 +148,7 @@ describe('scheduled jobs', { skip: !HAS_DB }, () => {
   });
 
   it('keeps the ledger out of the data API', async () => {
-    // 0005_grant_sweep.sql runs after every migration in supabase/ and grants
+    // 0005_grant_sweep.sql runs after every migration in platform/ and grants
     // authenticated full DML on every public table, so this table is exposed by
     // default. The RLS policy is what closes it, and it is worth an assertion
     // because the grant is invisible from the migration that adds the table.

@@ -145,10 +145,10 @@ describe('in-app navigation under the pilot gate', () => {
     // exactly how the first version of this file reported green while the
     // dashboard was full of dead ends.
     expect(reachable.length).toBeGreaterThan(20);
-    expect(reachable).toContain('src/components/medical/DashboardView.tsx');
-    // Rendered BY the dashboard rather than dispatched, which is the case the
-    // hand-written file list missed.
-    expect(reachable).toContain('src/components/medical/AbnormalLabsWidget.tsx');
+    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/DashboardView.tsx'))).toBe(true);
+    // Rendered by Today rather than dispatched, which is the case a
+    // hand-written file list would miss.
+    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/OnboardingChecklist.tsx'))).toBe(true);
   });
 
   it('offers no route the gate would refuse', () => {

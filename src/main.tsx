@@ -1,3 +1,5 @@
+import { installClientFaultShield } from '@/lib/clientFaultShield';
+installClientFaultShield();
 import { createRoot } from "react-dom/client";
 import { Suspense } from "react";
 import Root from './Root';

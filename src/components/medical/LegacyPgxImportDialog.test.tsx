@@ -17,8 +17,8 @@ import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-libra
 const inserted: unknown[] = [];
 let insertError: { message: string } | null = null;
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     from: (table: string) => {
       if (table === 'patients') {
         return {

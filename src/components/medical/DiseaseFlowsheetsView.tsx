@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Plus, Activity, TrendingUp } from "lucide-react";
@@ -61,14 +61,14 @@ export function DiseaseFlowsheetsView() {
 
   const fetchPatients = async () => {
     if (!user) return;
-    const { data } = await supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id).order("last_name");
+    const { data } = await api.from("patients").select("id, first_name, last_name").eq("physician_id", user.id).order("last_name");
     if (data) setPatients(data.map(p => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
   };
 
   const fetchEntries = async () => {
     if (!user) return;
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from("disease_flowsheets")
       .select("*")
       .eq("physician_id", user.id)
@@ -87,7 +87,7 @@ export function DiseaseFlowsheetsView() {
       else metricsObj[k] = v;
     });
 
-    const { error } = await supabase.from("disease_flowsheets").insert({
+    const { error } = await api.from("disease_flowsheets").insert({
       physician_id: user.id,
       patient_id: selectedPatientId || null,
       patient_name: patientName,

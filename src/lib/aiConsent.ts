@@ -10,14 +10,14 @@ export function consentKindOf(boundary: AiBoundary | null): ConsentKind {
  * The notice the clinician is confirming they obtained.
  *
  * Two versions, because "we process in Canada" and "this leaves the country"
- * are different disclosures. The default (no boundary loaded, or the Lovable
+ * are different disclosures. The default (no boundary loaded, or the previous application platform
  * gateway) is the cross-border text — that is the honest fallback.
  */
 export function consentNotice(kind: ConsentKind): string {
   if (kind === 'in-canada') {
     return (
-      "I have obtained the patient's consent to record this encounter and send " +
-      'the recording to an AI service hosted in Canada for transcription and note drafting.'
+      'I acknowledge that this encounter is processed by GPTDoc services hosted in Canada. ' +
+      'Audio is used for transcription and is deleted after transcription completes.'
     );
   }
   return (

@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 
 interface Payer {
@@ -56,7 +56,7 @@ export function PayerManagementView() {
     if (!user) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('payers')
       .select('*')
       .eq('physician_id', user.id)
@@ -137,7 +137,7 @@ export function PayerManagementView() {
     };
 
     if (editingPayer) {
-      const { error } = await supabase
+      const { error } = await api
         .from('payers')
         .update(payerData)
         .eq('id', editingPayer.id);
@@ -148,7 +148,7 @@ export function PayerManagementView() {
       }
       toast({ title: 'Payer Updated', description: 'Payer information has been saved' });
     } else {
-      const { error } = await supabase
+      const { error } = await api
         .from('payers')
         .insert(payerData);
 
@@ -164,7 +164,7 @@ export function PayerManagementView() {
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from('payers')
       .delete()
       .eq('id', id);

@@ -19,7 +19,7 @@ import {
   FileText
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, isToday } from "date-fns";
 import { toast } from "sonner";
 
@@ -55,7 +55,7 @@ export function TelehealthView() {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
-      const { data } = await supabase
+      const { data } = await api
         .from('appointments')
         .select('*')
         .eq('physician_id', user.id)
@@ -88,7 +88,7 @@ export function TelehealthView() {
 
   const endSession = async () => {
     if (activeSession) {
-      const { error } = await supabase
+      const { error } = await api
         .from('appointments')
         .update({ status: 'completed' })
         .eq('id', activeSession.id);

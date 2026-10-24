@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertOctagon, AlertTriangle, Info, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { evaluateSafety, ageFromDob, type SafetyFinding } from "@/utils/doseSafety";
 import type { Patient } from "@/types/medical";
 
@@ -21,7 +21,7 @@ export function PatientSafetyPanel({ patient, medicationName, dosage, frequency,
     let cancelled = false;
     const loadActive = async () => {
       if (!patient?.id) { setActive([]); return; }
-      const { data } = await supabase
+      const { data } = await api
         .from("prescriptions")
         .select("medication_name")
         .eq("patient_id", patient.id)

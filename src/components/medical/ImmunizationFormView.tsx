@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ArrowLeft, Save, Trash2, Syringe } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { Immunization, Patient } from "@/types/medical";
@@ -126,7 +126,7 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
     };
 
     if (isNew) {
-      const { data, error } = await supabase.from('immunizations').insert(immunizationData).select().single();
+      const { data, error } = await api.from('immunizations').insert(immunizationData).select().single();
       if (error) {
         toast.error("Failed to add immunization");
         console.error(error);
@@ -143,7 +143,7 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
         onBack();
       }
     } else if (immunization) {
-      const { error } = await supabase.from('immunizations').update(immunizationData).eq('id', immunization.id);
+      const { error } = await api.from('immunizations').update(immunizationData).eq('id', immunization.id);
       if (error) {
         toast.error("Failed to update immunization");
         console.error(error);
@@ -164,7 +164,7 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
 
   const handleDelete = async () => {
     if (!immunization) return;
-    const { error } = await supabase.from('immunizations').delete().eq('id', immunization.id);
+    const { error } = await api.from('immunizations').delete().eq('id', immunization.id);
     if (error) {
       toast.error("Failed to delete immunization");
     } else {

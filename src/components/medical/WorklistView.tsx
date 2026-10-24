@@ -17,7 +17,7 @@ import {
   ArrowRight
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, isToday, isPast, isTomorrow } from "date-fns";
 
 interface WorklistItem {
@@ -53,7 +53,7 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
 
     try {
       // Fetch unsigned notes (notes from today without treatment plan)
-      const { data: notes } = await supabase
+      const { data: notes } = await api
         .from('patient_notes')
         .select('*')
         .eq('physician_id', user.id)
@@ -62,7 +62,7 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
         .limit(20);
 
       // Fetch pending lab results (abnormal labs without physician notes)
-      const { data: labs } = await supabase
+      const { data: labs } = await api
         .from('lab_results')
         .select('*')
         .eq('physician_id', user.id)
@@ -72,7 +72,7 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
         .limit(20);
 
       // Fetch unread messages
-      const { data: messages } = await supabase
+      const { data: messages } = await api
         .from('portal_messages')
         .select('*')
         .eq('physician_id', user.id)
@@ -82,7 +82,7 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
         .limit(20);
 
       // Fetch pending tasks
-      const { data: tasks } = await supabase
+      const { data: tasks } = await api
         .from('tasks')
         .select('*')
         .eq('physician_id', user.id)

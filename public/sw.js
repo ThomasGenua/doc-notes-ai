@@ -21,7 +21,7 @@
  * the network and its response is never touched.
  */
 
-const VERSION = 'gptdoc-v1';
+const VERSION = 'gptdoc-v3';
 const SHELL = '/index.html';
 
 /** Same-origin static files that are identical for every user. */
@@ -29,6 +29,7 @@ const STATIC_FILES = new Set([
   '/',
   '/index.html',
   '/favicon.png',
+  '/gptdoc-logo.png',
   '/manifest.webmanifest',
   '/placeholder.svg',
   '/robots.txt',

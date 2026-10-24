@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown, FileSpreadsheet } from "lucide-react";
@@ -117,9 +117,9 @@ export function BehavioralHealthView() {
     if (!user) return;
     setLoading(true);
     const [{ data: pats }, { data: scr }, { data: cas }] = await Promise.all([
-      supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
-      supabase.from("behavioral_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }),
-      supabase.from("bhm_caseload").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("enrollment_date", { ascending: false }),
+      api.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
+      api.from("behavioral_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }),
+      api.from("bhm_caseload").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("enrollment_date", { ascending: false }),
     ]);
     setPatients(pats || []);
     setScreenings((scr || []).map((s: any) => ({
@@ -140,7 +140,7 @@ export function BehavioralHealthView() {
     const status = score >= (screeningType === "phq9" ? 10 : 10) ? "active" : "resolved";
 
     setSaving(true);
-    const { error } = await supabase.from("behavioral_screenings").insert({
+    const { error } = await api.from("behavioral_screenings").insert({
       patient_id: selectedPatientId,
       physician_id: user.id,
       screening_type: screeningType,
@@ -166,13 +166,13 @@ export function BehavioralHealthView() {
   const loadCombinedRecords = async (): Promise<ScreeningPdfRecord[]> => {
     if (!user) return [];
     const [{ data: bh }, { data: sdoh }] = await Promise.all([
-      supabase
+      api
         .from("behavioral_screenings")
         .select("*, patients(first_name, last_name)")
         .eq("physician_id", user.id)
         .order("completed_at", { ascending: false })
         .limit(200),
-      supabase
+      api
         .from("sdoh_screenings")
         .select("*, patients(first_name, last_name)")
         .eq("physician_id", user.id)
@@ -388,7 +388,7 @@ export function BehavioralHealthView() {
                 // whose depression score is not improving is referred to
                 // psychiatry. Told "sent" when nothing was written, the referral
                 // simply does not exist and nobody is waiting for it.
-                const { error: reviewError } = await supabase.from("psych_consult_reviews").insert({
+                const { error: reviewError } = await api.from("psych_consult_reviews").insert({
                   patient_id: patientId,
                   physician_id: user.id,
                   caseload_id: case_?.id,
@@ -400,7 +400,7 @@ export function BehavioralHealthView() {
                   return;
                 }
                 if (case_) {
-                  const { error: flagError } = await supabase.from("bhm_caseload")
+                  const { error: flagError } = await api.from("bhm_caseload")
                     .update({ psychiatric_consult_needed: true })
                     .eq("id", case_.id);
                   if (flagError) {

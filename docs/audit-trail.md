@@ -21,7 +21,7 @@ write fails.** That is deliberate: a silent gap in an audit trail is worse than
 a rejected write.
 
 **`log_phi_disclosure()` — disclosures to third parties.**
-The AI features transmit chart content to Google (Gemini, via Lovable's AI
+The AI features transmit chart content to Google (Gemini, via previous application platform's AI
 gateway) and, for dictation, to OpenAI's transcription model through the same
 gateway. That is a disclosure to an external processor and is the event a
 regulator is most likely to ask about, so it is recorded under its own
@@ -49,7 +49,7 @@ and the rest transmitted chart content with no record. Any audit produced from
 rows written before that fix understates AI disclosures accordingly.
 
 The call goes through `guardDisclosure()` in
-`supabase/functions/_shared/phiDisclosure.ts`, which returns a `Response` the
+`platform/functions/_shared/phiDisclosure.ts`, which returns a `Response` the
 handler must return when the log fails — so omitting the check is a type error
 rather than a silent gap. Batch functions that fan out over many patients
 (`cron-briefs`, `cron-triage`, `triage-message`) use `recordDisclosure()` and
@@ -91,7 +91,7 @@ Closing it requires one of:
 
 1. **`pgaudit` at the instance level** — captures every statement including
    `SELECT`, written to the Postgres log rather than to `audit_logs`. Needs
-   support from the Supabase plan and a log pipeline, and does not surface in
+   support from the previous hosted database platform plan and a log pipeline, and does not surface in
    the in-app audit view. This is the realistic option for full read capture.
 2. **Routing all reads through `SECURITY DEFINER` RPCs that log** — complete
    and queryable in-app, but every read path in the application has to move off
@@ -154,7 +154,7 @@ PHI at rest on that machine and outside the audit trail entirely, rather than as
 partially covered.
 
 **Actions taken with the service-role key.** `audit_logs_block_mutations()`
-permits `UPDATE`/`DELETE` for `service_role`, `supabase_admin`, and `postgres`.
+permits `UPDATE`/`DELETE` for `service_role`, `platform_admin`, and `postgres`.
 Anyone holding the service key can therefore rewrite history — though the hash
 chain (below) makes it detectable. Treat the service-role key accordingly.
 
@@ -281,7 +281,7 @@ artefact in the chart and is worth stating separately from the rest.
   PHI-deleting service-role endpoint off the open internet:
 
   ```sql
-  select vault.create_secret('https://<ref>.supabase.co', 'project_url');
+  select vault.create_secret('https://<ref>.platform.co', 'project_url');
   select vault.create_secret('<the CRON_SECRET set on the functions>', 'cron_secret');
   ```
 

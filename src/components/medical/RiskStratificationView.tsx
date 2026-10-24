@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { Loader2 } from "lucide-react";
 
 interface RiskScore {
@@ -59,7 +59,7 @@ export function RiskStratificationView() {
     if (!user) return;
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('patient_risk_scores')
         .select('*')
         .eq('physician_id', user.id)
@@ -86,7 +86,7 @@ export function RiskStratificationView() {
 
   const fetchPatients = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name')
       .eq('physician_id', user.id);
@@ -110,20 +110,20 @@ export function RiskStratificationView() {
 
     try {
       // Fetch patient data for calculation
-      const { data: patientData } = await supabase
+      const { data: patientData } = await api
         .from('patients')
         .select('*')
         .eq('id', patientId)
         .single();
 
-      const { data: vitalsData } = await supabase
+      const { data: vitalsData } = await api
         .from('vitals')
         .select('*')
         .eq('patient_id', patientId)
         .order('recorded_at', { ascending: false })
         .limit(1);
 
-      const { data: labsData } = await supabase
+      const { data: labsData } = await api
         .from('lab_results')
         .select('*')
         .eq('patient_id', patientId)
@@ -196,14 +196,14 @@ export function RiskStratificationView() {
       }
 
       // Call edge function
-      const { data: result, error } = await supabase.functions.invoke('risk-calculator', {
+      const { data: result, error } = await api.functions.invoke('risk-calculator', {
         body: { riskType, params },
       });
 
       if (error) throw error;
 
       // Save to database
-      const { error: insertError } = await supabase
+      const { error: insertError } = await api
         .from('patient_risk_scores')
         .insert({
           patient_id: patientId,
@@ -239,7 +239,7 @@ export function RiskStratificationView() {
     // The try/catch here caught nothing: the client returns { error } rather
     // than throwing, so a refused delete fell straight through to removing the
     // row from the screen and reporting success.
-    const { error } = await supabase.from('patient_risk_scores').delete().eq('id', id);
+    const { error } = await api.from('patient_risk_scores').delete().eq('id', id);
     if (error) {
       toast({ title: 'Could not delete this risk score', description: error.message, variant: 'destructive' });
       return;

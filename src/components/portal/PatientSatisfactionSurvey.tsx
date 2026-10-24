@@ -5,7 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Star, ThumbsUp, ThumbsDown, Send, CheckCircle } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { toast } from 'sonner';
 
 interface PatientSatisfactionSurveyProps {
@@ -71,7 +71,7 @@ export function PatientSatisfactionSurvey({
 
     setIsSubmitting(true);
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('patient_feedback')
         .insert({
           practice_id: practiceId,

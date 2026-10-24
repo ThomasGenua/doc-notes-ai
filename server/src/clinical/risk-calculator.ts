@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { authenticate } from '../middleware.js';
+import { authenticate, requirePaidSubscription } from '../middleware.js';
 
 /**
  * Pure computation, ported verbatim from risk-calculator/index.ts. No AI call,
@@ -10,7 +10,7 @@ import { authenticate } from '../middleware.js';
  * a caller in the same round that added auth everywhere else.
  */
 export function riskCalculatorRoutes(app: Express): void {
-  app.post('/clinical/risk-calculator', authenticate, async (req, res) => {
+  app.post('/clinical/risk-calculator', authenticate, requirePaidSubscription, async (req, res) => {
     const { riskType, params } = (req.body ?? {}) as { riskType?: string; params?: any };
     if (!riskType || !params) {
       return res.status(400).json({ error: 'Missing riskType or params' });

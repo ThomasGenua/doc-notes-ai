@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { FlaskConical, FileText, Upload, CheckCircle, Copy } from "lucide-react";
@@ -32,7 +32,7 @@ export function HL7LabInterfaceView() {
       // entry in the server's authz registry — and because the error was
       // discarded, the screen reported a parsed message and a generated ACK
       // while no record of either was kept.
-      const { error: logError } = await supabase.from("hl7_message_log").insert({
+      const { error: logError } = await api.from("hl7_message_log").insert({
         physician_id: user.id,
         message_id: validation.messageId || null,
         message_type: validation.messageType || null,
@@ -121,7 +121,7 @@ export function HL7LabInterfaceView() {
       })),
     );
 
-    const { error } = await supabase.from("lab_results").insert(results);
+    const { error } = await api.from("lab_results").insert(results);
     if (error) { toast.error("Failed to import results"); setImporting(false); return; }
 
     setImportHistory(prev => [...prev, {

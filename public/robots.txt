@@ -13,4 +13,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://gptdoc.ca/sitemap.xml
+Sitemap: https://gptdoc.ai/sitemap.xml

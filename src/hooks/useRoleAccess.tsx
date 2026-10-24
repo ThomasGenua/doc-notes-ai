@@ -80,6 +80,8 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
 
   // Tools
   "provider-messages": [],
+  // GPTDoc software subscription. Open to any signed-in clinician so they can pay.
+  subscription: [],
   "patient-feedback": ["manage_practice"],
   "consent-forms": ["view_patients"],
   "billing-dashboard": ["manage_billing"],

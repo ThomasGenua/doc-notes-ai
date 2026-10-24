@@ -20,10 +20,11 @@ describe("isClinicTabActive", () => {
     expect(isClinicTabActive("notes", "dashboard")).toBe(false);
   });
 
-  it("keeps Patients marked while a chart is open", () => {
-    expect(isClinicTabActive("patients", "patient-detail")).toBe(true);
-    expect(isClinicTabActive("patients", "patients")).toBe(true);
-    expect(isClinicTabActive("patients", "voice-notes")).toBe(false);
+  it("keeps Schedule marked while an appointment form is open", () => {
+    expect(isClinicTabActive("appointment-calendar", "appointment-form")).toBe(true);
+    expect(isClinicTabActive("appointment-calendar", "daily-schedule")).toBe(true);
+    expect(isClinicTabActive("appointment-calendar", "appointment-calendar")).toBe(true);
+    expect(isClinicTabActive("appointment-calendar", "voice-notes")).toBe(false);
   });
 });
 
@@ -41,13 +42,13 @@ describe("MobileClinicNav", () => {
   it("calls onViewChange with the tab that was tapped", () => {
     const onViewChange = vi.fn();
     render(<MobileClinicNav currentView="dashboard" onViewChange={onViewChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Voice Notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Consult" }));
     expect(onViewChange).toHaveBeenCalledWith("voice-notes");
   });
 
   it("marks the parent tab current on a detail screen", () => {
     render(<MobileClinicNav currentView="note-detail" onViewChange={() => {}} />);
     expect(screen.getByRole("button", { name: "Notes" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("button", { name: "Dashboard" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("button", { name: "Today" }).getAttribute("aria-current")).toBeNull();
   });
 });

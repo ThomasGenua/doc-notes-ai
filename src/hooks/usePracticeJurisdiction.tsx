@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { currentPracticeId } from "@/lib/practice";
 import {
@@ -61,7 +61,7 @@ export function usePracticeJurisdiction(): {
         return;
       }
 
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("practices")
         .select("country")
         .eq("id", practiceId)

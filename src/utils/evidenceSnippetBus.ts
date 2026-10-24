@@ -20,8 +20,8 @@ export interface EvidenceSnippet {
   savedAt: number;
 }
 
-const KEY = (t: SnippetTarget) => `lovable.evidenceSnippet.${t}`;
-const EVENT = "lovable:evidence-snippet";
+const KEY = (t: SnippetTarget) => `gptdoc.evidenceSnippet.${t}`;
+const EVENT = "gptdoc:evidence-snippet";
 
 export function setEvidenceSnippet(target: SnippetTarget, snippet: EvidenceSnippet) {
   try {

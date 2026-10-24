@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Dna, AlertTriangle, CheckCircle, Upload, Plus, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { LegacyPgxImportDialog } from "./LegacyPgxImportDialog";
 import { readLegacyPgxPanels } from "@/lib/legacyPgxPanels";
@@ -65,12 +65,12 @@ export function PharmacogenomicsView() {
   const fetchData = async () => {
     if (!user) return;
     setLoading(true);
-    // pgx_panels was added after src/integrations/supabase/types.ts was last
+    // pgx_panels was added after src/integrations/api/types.ts was last
     // generated, so the query builder is cast the way other views here handle
     // tables missing from the generated types.
     const [{ data: pats }, panelRes] = await Promise.all([
-      supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id).order("last_name"),
-      (supabase as any)
+      api.from("patients").select("id, first_name, last_name").eq("physician_id", user.id).order("last_name"),
+      (api as any)
         .from("pgx_panels")
         .select("*")
         .eq("physician_id", user.id)
@@ -98,7 +98,7 @@ export function PharmacogenomicsView() {
     if (!form.patientId || form.results.length === 0) { toast.error("Patient and at least one result required"); return; }
     setSaving(true);
     // physician_id is required by the insert RLS policy (auth.uid() = physician_id).
-    const { error } = await (supabase as any).from("pgx_panels").insert({
+    const { error } = await (api as any).from("pgx_panels").insert({
       patient_id: form.patientId,
       physician_id: user.id,
       lab: form.lab,
@@ -115,7 +115,7 @@ export function PharmacogenomicsView() {
   };
 
   const removePanel = async (id: string) => {
-    const { error } = await (supabase as any).from("pgx_panels").delete().eq("id", id);
+    const { error } = await (api as any).from("pgx_panels").delete().eq("id", id);
     if (error) { toast.error(`Could not delete panel: ${error.message}`); return; }
     if (selected === id) setSelected(null);
     toast.success("PGx panel deleted");

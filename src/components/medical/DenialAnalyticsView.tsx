@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, subMonths, startOfMonth, endOfMonth, differenceInDays } from "date-fns";
 import { 
   TrendingDown, 
@@ -98,7 +98,7 @@ export function DenialAnalyticsView() {
       const startDate = startOfMonth(subMonths(new Date(), monthsBack));
 
       // Fetch denied claims
-      const { data: claims, error } = await supabase
+      const { data: claims, error } = await api
         .from('claims')
         .select('*')
         .eq('physician_id', user.id)
@@ -109,7 +109,7 @@ export function DenialAnalyticsView() {
       if (error) throw error;
 
       // Fetch all claims for calculating denial rate
-      const { data: allClaims, error: allError } = await supabase
+      const { data: allClaims, error: allError } = await api
         .from('claims')
         .select('id, status')
         .eq('physician_id', user.id)
@@ -244,7 +244,7 @@ export function DenialAnalyticsView() {
     if (!selectedClaim) return;
     setIsDrafting(true);
     try {
-      const { data, error } = await supabase.functions.invoke('analyze-denial', {
+      const { data, error } = await api.functions.invoke('analyze-denial', {
         body: {
           mode: 'appeal',
           denialReason: selectedClaim.denialReason,
@@ -281,7 +281,7 @@ export function DenialAnalyticsView() {
     setIsSaving(true);
 
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('claims')
         .update({
           status: 'appealed',
