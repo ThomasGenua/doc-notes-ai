@@ -81,6 +81,21 @@ async function ensurePhysician(email: string, fullName: string): Promise<string>
   });
 }
 
+/** The clinical API requires an active paid plan. These accounts are the suite, not Stripe customers. */
+async function ensureSubscription(userId: string): Promise<void> {
+  await withoutActor((tx) => tx.query(
+    `INSERT INTO public.gptdoc_subscriptions
+       (user_id, plan_key, status, current_period_start, current_period_end)
+     VALUES ($1, 'pro_monthly', 'active', now(), now() + interval '1 year')
+     ON CONFLICT (user_id) DO UPDATE
+       SET plan_key = 'pro_monthly',
+           status = 'active',
+           current_period_end = now() + interval '1 year',
+           updated_at = now()`,
+    [userId],
+  ));
+}
+
 async function ensurePatients(
   physicianId: string,
   patients: readonly { first: string; last: string; dob: string; allergies: readonly string[] }[],
@@ -120,6 +135,8 @@ async function ensurePatients(
 export async function seed(): Promise<{ alice: string; bob: string }> {
   const alice = await ensurePhysician(PHYSICIANS.alice.email, PHYSICIANS.alice.fullName);
   const bob = await ensurePhysician(PHYSICIANS.bob.email, PHYSICIANS.bob.fullName);
+  await ensureSubscription(alice);
+  await ensureSubscription(bob);
 
   await ensurePatients(alice, PATIENTS.alice);
   await ensurePatients(bob, PATIENTS.bob);
@@ -140,6 +157,7 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
   // the rest of the suite. No patients — each spec makes its own.
   for (const account of Object.values(ACCEPTANCE_ACCOUNTS)) {
     const id = await ensurePhysician(account.email, account.fullName);
+    await ensureSubscription(id);
     await withoutActor(async (tx) => {
       await tx.query(
         `INSERT INTO public.onboarding_progress(user_id,completed)
@@ -161,6 +179,7 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
 
   // A dedicated first-login account for onboarding.spec.ts, with NO patients.
   const newcomer = await ensurePhysician('e2e.onboarding@example.test', 'Onboarding Clinician');
+  await ensureSubscription(newcomer);
   await withoutActor(async tx => {
     await tx.query('DELETE FROM public.onboarding_progress WHERE user_id=$1', [newcomer]);
   });

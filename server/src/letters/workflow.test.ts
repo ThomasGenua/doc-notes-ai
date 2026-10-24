@@ -328,6 +328,55 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     });
   });
 
+  it('names the signed note clinic day on a referral and not the note', async () => {
+    const noteId = randomUUID();
+    const complaint = 'Synthetic referral complaint';
+    const plan = 'Synthetic referral plan';
+    const draft = randomUUID();
+    const letterId = randomUUID();
+    await db.withoutActor(tx => tx.query(
+      `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, chief_complaint, notes, status, created_at)
+       VALUES ($1,$2,$3,'Synthetic Draft',$4,$5,'approved',$6)`,
+      [noteId, physicianId, patientId, complaint, `Plan:\n${plan}`, '2026-10-03T02:30:00.000Z'],
+    ));
+    try {
+      await action(actor, 'draft-save', {
+        id: draft, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'referral_letter',
+        title: 'Linked referral draft', text: 'Private referral draft body', fileName: 'letter.txt',
+        documentLanguage: 'en', recipient: 'Dr. Synthetic', sourceNoteId: noteId,
+        fields: { reason: complaint, specialty: 'Cardiology', urgency: 'routine' },
+      });
+      await action(actor, 'save', {
+        id: letterId, patientId, kind: 'referral_letter', title: 'Linked referral letter', text: 'Private referral saved body',
+        fileName: 'linked.txt', recipient: 'Dr. Synthetic', sourceNoteId: noteId,
+        fields: { reason: complaint, specialty: 'Cardiology', urgency: 'routine' },
+      });
+      const drafts = await action(actor, 'draft-list', { patientId, kind: 'referral_letter' });
+      const draftRow = drafts.items.find((item: { id: string }) => item.id === draft);
+      assert.equal(draftRow.source_note_id, noteId);
+      assert.equal(new Date(draftRow.source_note_created_at).toISOString(), '2026-10-03T02:30:00.000Z');
+      assert.equal('text' in draftRow, false);
+      const letters = await action(actor, 'list', { patientId, kind: 'referral_letter' });
+      const saved = letters.items.find((item: { id: string }) => item.id === letterId);
+      assert.equal(saved.source_note_id, noteId);
+      assert.equal(new Date(saved.source_note_created_at).toISOString(), '2026-10-03T02:30:00.000Z');
+      const body = JSON.stringify({ drafts: drafts.items, letters: letters.items });
+      assert.equal(body.includes(complaint), false);
+      assert.equal(body.includes(plan), false);
+      assert.equal(body.includes('Private referral'), false);
+      await assert.rejects(action(actor, 'save', {
+        id: randomUUID(), patientId: otherPatientId, kind: 'referral_letter', title: 'Wrong chart', text: 'Body',
+        fileName: 'bad.txt', recipient: 'X', sourceNoteId: noteId,
+      }), { status: 404 });
+    } finally {
+      await action(actor, 'draft-discard', { id: draft, patientId, expectedVersion: 1, mutationId: randomUUID() });
+      await db.withoutActor(async tx => {
+        await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+        await tx.query('DELETE FROM public.patient_notes WHERE id=$1', [noteId]);
+      });
+    }
+  });
+
   it('keeps a work-note draft when the range meets its absence or return day', async () => {
     const save = (id: string, form: Record<string, unknown>) => action(actor, 'draft-save', {
       id, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
@@ -388,9 +437,11 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
       assert.equal(row.recipient, 'Northwind Logistics');
       assert.equal(row.purpose, 'school');
       assert.equal(row.updated_today, true);
+      assert.equal(row.from_signed_note, false);
       const older = listed.items.find((item: { id: string }) => item.id === stale);
       assert.ok(older);
       assert.equal(older.updated_today, false);
+      assert.equal(older.from_signed_note, false);
       assert.equal(older.recipient, 'Dr. Synthetic');
       assert.equal(listed.more, false);
       const body = JSON.stringify(listed.items);
@@ -401,6 +452,97 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     } finally {
       await action(actor, 'draft-discard', { id: today, patientId, expectedVersion: 1, mutationId: randomUUID() });
       await action(actor, 'draft-discard', { id: stale, patientId, expectedVersion: 1, mutationId: randomUUID() });
+    }
+  });
+
+  it('lists documents started from one note and not their text', async () => {
+    const noteId = randomUUID();
+    const otherNoteId = randomUUID();
+    const complaint = 'Synthetic note complaint for the letter list';
+    const assessment = 'Synthetic note assessment for the letter list';
+    const draftText = 'Private draft body for the letter list';
+    const letterText = 'Private saved body for the letter list';
+    const reason = 'Private referral reason for the letter list';
+    const formText = 'Private form body for the letter list';
+    const linkedDraft = randomUUID();
+    const blankDraft = randomUUID();
+    const otherDraft = randomUUID();
+    const letterId = randomUUID();
+    const otherLetterId = randomUUID();
+    const formId = randomUUID();
+    await db.withoutActor(async tx => {
+      await tx.query(
+        `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, chief_complaint, notes, status, created_at)
+         VALUES ($1,$2,$3,'Synthetic Draft',$4,$5,'approved',$6),
+                ($7,$2,$3,'Synthetic Draft','Other note complaint','Other note assessment.','approved',$6)`,
+        [noteId, physicianId, patientId, complaint, `Assessment:\n${assessment}`, '2026-10-03T02:30:00.000Z', otherNoteId],
+      );
+    });
+    try {
+      await action(actor, 'draft-save', {
+        id: linkedDraft, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'referral_letter',
+        title: 'Linked draft', text: draftText, fileName: 'letter.txt', documentLanguage: 'en', recipient: 'Dr. Synthetic',
+        sourceNoteId: noteId, fields: { reason, specialty: 'Cardiology', urgency: 'routine' },
+      });
+      await action(actor, 'draft-save', {
+        id: blankDraft, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+        title: 'Blank draft', text: '   ', fileName: 'note.txt', documentLanguage: 'en', recipient: '',
+        sourceNoteId: noteId,
+      });
+      await action(actor, 'draft-save', {
+        id: otherDraft, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'referral_letter',
+        title: 'Other note draft', text: 'Private other draft', fileName: 'letter.txt', documentLanguage: 'en', recipient: '',
+        sourceNoteId: otherNoteId,
+      });
+      await action(actor, 'save', {
+        id: letterId, patientId, kind: 'referral_letter', title: 'Linked saved letter', text: letterText,
+        fileName: 'linked.txt', recipient: 'Dr. Synthetic', sourceNoteId: noteId,
+        fields: { reason, specialty: 'Cardiology', urgency: 'routine' },
+      });
+      const referral = await action(actor, 'start-referral', { patientId, letterId, idempotencyKey: randomUUID() });
+      await action(actor, 'save', {
+        id: otherLetterId, patientId, kind: 'work_note', title: 'Other note letter', text: 'Private other saved letter',
+        fileName: 'other.txt', recipient: 'Northwind', sourceNoteId: otherNoteId,
+        fields: { seenOn: '2026-10-02', purpose: 'work', details: 'Private other details' },
+      });
+      await action(actor, 'save', {
+        id: formId, patientId, kind: 'completed_form', title: 'Form from note', text: formText,
+        fileName: 'form.txt', recipient: '', sourceNoteId: noteId, fields: { formDraftId: randomUUID(), detail: 'Private form detail' },
+      });
+      const listed = await action(actor, 'draft-for-note', { patientId, noteId });
+      assert.deepEqual(listed.drafts.map((item: { id: string }) => item.id), [linkedDraft]);
+      assert.deepEqual(listed.saved.map((item: { id: string }) => item.id), [letterId]);
+      assert.equal(listed.moreDrafts, false);
+      assert.equal(listed.moreSaved, false);
+      assert.equal(listed.drafts[0].recipient, 'Dr. Synthetic');
+      assert.equal('text' in listed.drafts[0], false);
+      assert.equal('fields' in listed.drafts[0], false);
+      assert.equal(listed.saved[0].referral_id, referral.id);
+      assert.equal(listed.saved[0].referral_sent_at, null);
+      assert.equal('text' in listed.saved[0], false);
+      assert.equal('fields' in listed.saved[0], false);
+      const body = JSON.stringify(listed);
+      for (const hidden of [complaint, assessment, draftText, letterText, reason, formText, 'Private other draft', 'Private other saved letter', 'Private other details', 'Private form detail', 'Other note complaint']) {
+        assert.equal(body.includes(hidden), false, hidden);
+      }
+      const today = await action(actor, 'draft-today', {});
+      const linked = today.items.find((item: { id: string }) => item.id === linkedDraft);
+      const unlinked = today.items.find((item: { id: string }) => item.id === draftId);
+      assert.equal(linked.from_signed_note, true);
+      assert.equal(unlinked.from_signed_note, false);
+      assert.equal(JSON.stringify(today).includes(draftText), false);
+      assert.equal(JSON.stringify(today).includes(complaint), false);
+      await assert.rejects(action(other, 'draft-for-note', { patientId, noteId }), { status: 404 });
+      await assert.rejects(action(actor, 'draft-for-note', { patientId: otherPatientId, noteId }), { status: 404 });
+      await assert.rejects(action(actor, 'draft-for-note', { patientId, noteId: 'not-a-note' }), { status: 400 });
+    } finally {
+      for (const id of [linkedDraft, blankDraft, otherDraft]) {
+        await action(actor, 'draft-discard', { id, patientId, expectedVersion: 1, mutationId: randomUUID() });
+      }
+      await db.withoutActor(async tx => {
+        await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+        await tx.query('DELETE FROM public.patient_notes WHERE id = ANY($1::uuid[])', [[noteId, otherNoteId]]);
+      });
     }
   });
 

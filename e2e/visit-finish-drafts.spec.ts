@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {test,expect,API_URL,openApp,PATIENTS,listName} from './fixtures';
+import {test,expect,API_URL,openApp,PATIENTS,listName,apiSession} from './fixtures';
 import type {Page} from '@playwright/test';
 test.beforeAll(()=>{
   if(process.env.AI_GATEWAY_URL!=='http://127.0.0.1:8788/v1/chat/completions'||!['localhost','127.0.0.1'].includes(new URL(API_URL).hostname)||!['localhost','127.0.0.1'].includes(new URL(process.env.DATABASE_URL??'https://invalid').hostname))throw new Error('Use the localhost synthetic database/API and the existing local gateway stub on 8788. No real provider calls are allowed.');
@@ -24,6 +24,57 @@ test('visit guide opens existing controls without signing, delivering or complet
   const state=await (await s.http.get(`${API_URL}/data/patient_notes?select=status,signed_at&id=eq.${s.note}`,{headers:s.headers})).json() as {status:string;signed_at:null}[];expect(state[0]).toMatchObject({status:'draft',signed_at:null});
   await page.locator('#notes').fill(`Plan:\n${s.choice}\nUnsaved synthetic edit.`);await guide.getByRole('button',{name:'2. Patient instructions'}).click();await expect(guide.getByRole('button',{name:'Review patient instructions'})).toBeDisabled();
   await page.locator('#notes').fill(`Plan:\n${s.choice}`);await guide.screenshot({path:'test-results/finish-visit-guide.png'});
+});
+test('documents started from this note are listed without their text and are not sent',async({alicePage:page})=>{
+  await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
+  const s=await seed(page,true);
+  const marker=randomUUID();
+  const privateBody=`PRIVATE-LETTER-${marker}`;
+  const linkedTitle=`Linked referral ${marker}`;
+  const savedTitle=`Saved referral ${marker}`;
+  const otherTitle=`Other visit ${marker}`;
+  const draftId=randomUUID();
+  const otherId=randomUUID();
+  const letterId=randomUUID();
+  const linked=await s.http.post(`${API_URL}/clinical/letters/draft-save`,{headers:s.headers,data:{
+    id:draftId,patientId:s.patient,expectedVersion:0,mutationId:randomUUID(),kind:'referral_letter',
+    title:linkedTitle,text:privateBody,fileName:'letter.txt',documentLanguage:'en',recipient:'Dr. Synthetic',
+    sourceNoteId:s.note,fields:{reason:privateBody,specialty:'Cardiology',urgency:'routine'},
+  }});
+  expect(linked.ok(),await linked.text()).toBeTruthy();
+  const other=await s.http.post(`${API_URL}/clinical/letters/draft-save`,{headers:s.headers,data:{
+    id:otherId,patientId:s.patient,expectedVersion:0,mutationId:randomUUID(),kind:'referral_letter',
+    title:otherTitle,text:`UNLINKED-${marker}`,fileName:'letter.txt',documentLanguage:'en',recipient:'',
+    fields:{reason:'Other visit',specialty:'Cardiology',urgency:'routine'},
+  }});
+  expect(other.ok(),await other.text()).toBeTruthy();
+  const saved=await s.http.post(`${API_URL}/clinical/letters/save`,{headers:s.headers,data:{
+    id:letterId,patientId:s.patient,kind:'referral_letter',title:savedTitle,text:`SAVED-${privateBody}`,
+    fileName:'saved.txt',recipient:'Dr. Synthetic',sourceNoteId:s.note,
+    fields:{reason:privateBody,specialty:'Cardiology',urgency:'routine'},
+  }});
+  expect(saved.ok(),await saved.text()).toBeTruthy();
+  const started=await s.http.post(`${API_URL}/clinical/letters/start-referral`,{headers:s.headers,data:{
+    patientId:s.patient,letterId,idempotencyKey:randomUUID(),
+  }});
+  expect(started.ok(),await started.text()).toBeTruthy();
+  await openApp(page);
+  await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();
+  await page.getByText(s.title,{exact:true}).first().click();
+  const guide=page.getByRole('region',{name:'Finish this visit',exact:true});
+  await guide.getByRole('button',{name:'Finish this visit',exact:true}).click();
+  await guide.getByRole('button',{name:'3. Referral review',exact:true}).click();
+  const fromNote=guide.getByRole('region',{name:'Documents from this note'});
+  await expect(fromNote.getByText(linkedTitle,{exact:false})).toBeVisible();
+  await expect(fromNote.getByText(savedTitle,{exact:false})).toBeVisible();
+  await expect(fromNote.getByText('Not sent',{exact:false})).toBeVisible();
+  await expect(fromNote.getByText(otherTitle,{exact:false})).toHaveCount(0);
+  await expect(fromNote.getByText(privateBody,{exact:false})).toHaveCount(0);
+  await expect(fromNote.getByText(s.choice,{exact:false})).toHaveCount(0);
+  await fromNote.getByRole('button',{name:'Open draft',exact:true}).click();
+  await expect(page.getByLabel('Letter text')).toHaveValue(new RegExp(privateBody),{timeout:15_000});
+  const api=await apiSession(page);
+  expect(await api.rows<{sent_at:string|null}>(`referrals?select=sent_at&chart_letter_id=eq.${letterId}`)).toEqual([{sent_at:null}]);
 });
 test('selected signed source becomes an unsaved decision suggestion with no invented reason',async({alicePage:page})=>{
   await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const s=await seed(page,true);

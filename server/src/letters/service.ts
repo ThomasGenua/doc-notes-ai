@@ -11,7 +11,7 @@ import { composeLetterPdf, type LetterPresentation } from '../clinical/letter-pd
 import { confirmRecipient, recordReferralReport, referralForLetter, reviewReferralReport, startReferral } from './referral-link.js';
 
 const WORKFLOW = new Set([
-  'draft-load', 'draft-save', 'draft-discard', 'draft-list', 'draft-today',
+  'draft-load', 'draft-save', 'draft-discard', 'draft-list', 'draft-today', 'draft-for-note',
   'contact-list', 'contact-save', 'contact-archive', 'contact-restore',
   'letterhead-load', 'letterhead-save', 'signature-save',
   'start-referral', 'referral-for-letter', 'record-report', 'review-report', 'confirm-recipient', 'pdf', 'preview-pdf',

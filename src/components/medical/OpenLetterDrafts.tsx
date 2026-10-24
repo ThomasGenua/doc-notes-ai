@@ -17,6 +17,7 @@ interface OpenDraft {
   purpose?: string | null;
   updated_at: string;
   updated_today?: boolean;
+  from_signed_note?: boolean;
 }
 
 /**
@@ -99,6 +100,7 @@ function DraftGroup({ title, items, ui, onOpenDraft }: {
           {purpose === 'work' ? <> · {ui('For work')}</> : null}
           {purpose === 'school' ? <> · {ui('For school')}</> : null}
           {purpose === 'other' ? <> · {ui('For usual activities')}</> : null}
+          {item.from_signed_note ? <> · {ui('Started from a signed note')}</> : null}
           {' · '}{formatClinicTime(new Date(item.updated_at), 'PP p')}
         </span>
         {onOpenDraft && <Button type="button" size="sm" variant="outline" onClick={() => onOpenDraft(item.kind, item.patient_id, item.id)}>{ui('Open draft')}</Button>}

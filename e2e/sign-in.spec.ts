@@ -15,24 +15,24 @@ test.describe('sign in', () => {
     await page.goto('/auth');
     await page.locator('#email').fill(PHYSICIANS.alice.email);
     await page.locator('#password').fill(E2E_PASSWORD);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 
-    await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible({
+    await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible({
       timeout: 20_000,
     });
 
     // The email local part is what rendered while the bug was live, so assert
     // it is NOT what is on screen. Without this the test passes on the fallback.
-    await expect(page.getByText('Hello, Dr. e2e.alice')).toHaveCount(0);
+    await expect(page.getByText('Welcome back, Dr. e2e.alice')).toHaveCount(0);
   });
 
   test('refuses a wrong password without revealing whether the account exists', async ({ page }) => {
     await page.goto('/auth');
     await page.locator('#email').fill(PHYSICIANS.alice.email);
     await page.locator('#password').fill('not-the-password');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 
-    await expect(page.getByText(/Hello, Dr\./)).toHaveCount(0);
+    await expect(page.getByText(/Welcome back, Dr\./)).toHaveCount(0);
     await expect(page.locator('#password')).toBeVisible();
   });
 
@@ -41,7 +41,7 @@ test.describe('sign in', () => {
     // module-level variable, a service worker serving the previous user's
     // shell — that a single-account suite cannot see.
     await signIn(page, 'bob');
-    await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
+    await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
     await expect(page.getByText(PHYSICIANS.alice.fullName)).toHaveCount(0);
   });
 });
