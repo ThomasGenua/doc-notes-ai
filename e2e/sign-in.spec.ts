@@ -15,7 +15,7 @@ test.describe('sign in', () => {
     await page.goto('/auth');
     await page.locator('#email').fill(PHYSICIANS.alice.email);
     await page.locator('#password').fill(E2E_PASSWORD);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 
     await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible({
       timeout: 20_000,
@@ -30,7 +30,7 @@ test.describe('sign in', () => {
     await page.goto('/auth');
     await page.locator('#email').fill(PHYSICIANS.alice.email);
     await page.locator('#password').fill('not-the-password');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 
     await expect(page.getByText(/Hello, Dr\./)).toHaveCount(0);
     await expect(page.locator('#password')).toBeVisible();

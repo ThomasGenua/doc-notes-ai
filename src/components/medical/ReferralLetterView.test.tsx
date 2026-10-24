@@ -20,6 +20,8 @@ import { setLetterHandoff } from '@/lib/letterHandoff';
  */
 
 const apiCalls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body: Record<string, unknown> }> }));
+let letterGet: Record<string, unknown> | null = null;
+let draftLoad: Record<string, unknown> | null = null;
 const disclosures: Array<Record<string, unknown>> = [];
 let auditResult = true;
 const toast = vi.fn();
@@ -68,6 +70,8 @@ vi.mock('@/lib/api/client', () => ({
   apiPost: async (url: string, body: Record<string, unknown>) => {
     apiCalls.list.push({ url, body });
     if (url.endsWith('/pdf') || url.endsWith('/preview-pdf')) return { data: null, error: null };
+    if (url.endsWith('/get') && letterGet) return { data: letterGet, error: null };
+    if (url.endsWith('/draft-load') && draftLoad) return { data: { draft: draftLoad, warnings: { source: 'unchanged', chartChanged: false, contactChanged: false } }, error: null };
     return { data: { ...body }, error: null };
   },
 }));
@@ -104,6 +108,8 @@ beforeEach(() => {
   Element.prototype.releasePointerCapture = vi.fn();
   disclosures.length = 0;
   apiCalls.list.length = 0;
+  letterGet = null;
+  draftLoad = null;
   faxProps.length = 0;
   patientFilters.length = 0;
   toast.mockReset();
@@ -419,6 +425,7 @@ describe('ReferralLetterView — one chart copy', () => {
     expect(saves).toHaveLength(1);
     expect(saves[0]?.body).toMatchObject({
       documentLanguage: 'en',
+      sourceNoteId: null,
       fields: { specialty: 'Cardiology', reason: 'Exertional chest tightness.', urgency: 'routine' },
     });
     const pdf = apiCalls.list.find(call => call.url === '/clinical/letters/pdf');
@@ -439,6 +446,61 @@ describe('ReferralLetterView — a signed visit starts the letter', () => {
     expect(history).not.toContain('Probable stable angina');
     expect(history).not.toContain('Refer to cardiology');
     expect((screen.getByLabelText('Include the assessment from that note') as HTMLInputElement).checked).toBe(false);
+    const linked = screen.getByText(/The plan is not copied/);
+    expect(linked.textContent).toContain('September 20, 2026');
+    expect(linked.textContent).not.toContain('Chest tightness on exertion');
+    expect(linked.textContent).not.toContain('Refer to cardiology');
+    fireEvent.click(screen.getByLabelText('Refer to specialty *'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Cardiology' }));
+    write();
+    const text = letterBox().value;
+    expect(text).toContain('Chest tightness on exertion');
+    expect(text).not.toContain('Refer to cardiology');
+    expect(text).not.toContain('Probable stable angina');
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    await waitFor(() => {
+      const saves = apiCalls.list.filter(call => call.url === '/clinical/letters/save');
+      expect(saves).toHaveLength(1);
+      expect(saves[0]?.body.sourceNoteId).toBe('n-1');
+      expect(String(saves[0]?.body.text)).not.toContain('Refer to cardiology');
+    });
+    await waitFor(() => {
+      expect(apiCalls.list.some(call => String(call.url).endsWith('/draft-save') && call.body.sourceNoteId === 'n-1')).toBe(true);
+    }, { timeout: 2000 });
+  });
+
+  it('keeps the signed note on a new draft from the saved copy and does not copy the plan again', async () => {
+    letterGet = {
+      text: 'Exact saved letter.',
+      patient_id: 'p-1',
+      patient_name: 'Margaret Adeyemi',
+      recipient: 'Cardiology',
+      document_language: 'en',
+      source_note_id: 'n-1',
+    };
+    setLetterHandoff({ patientId: 'p-1', kind: 'referral_letter', letterId: '11111111-1111-4111-8111-111111111111' });
+    render(<ReferralLetterView />);
+    await waitFor(() => expect(letterBox().value).toBe('Exact saved letter.'));
+    expect((screen.getByLabelText('Reason for referral *') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value).not.toContain('Refer to cardiology');
+    await waitFor(() => {
+      expect(apiCalls.list.some(call => String(call.url).endsWith('/draft-save') && call.body.sourceNoteId === 'n-1')).toBe(true);
+    }, { timeout: 2000 });
+  });
+
+  it('names a stored note that is not in the loaded list without its text', async () => {
+    draftLoad = {
+      id: 'draft-1', patient_id: 'p-1', kind: 'referral_letter', version: 1, title: 'Draft', text: 'Exact draft text',
+      file_name: 'letter.txt', document_language: 'en', recipient: '', contact_id: null, contact_snapshot: {},
+      template_id: null, template_version: null, template_name: '', source_note_id: 'not-in-the-list',
+      fields: {}, attachment_ids: [], derived_from_letter_id: null, apply_signature: false, updated_at: '2026-09-20T15:00:00.000Z',
+    };
+    setLetterHandoff({ patientId: 'p-1', kind: 'referral_letter', draftId: 'draft-1' });
+    render(<ReferralLetterView />);
+    await waitFor(() => expect(letterBox().value).toBe('Exact draft text'));
+    const linked = await screen.findByText('Started from a signed note. The plan is not copied.');
+    expect(linked.textContent).not.toContain('Chest tightness on exertion');
+    expect(screen.queryByText(/September 20, 2026/)).toBeNull();
   });
 });
 

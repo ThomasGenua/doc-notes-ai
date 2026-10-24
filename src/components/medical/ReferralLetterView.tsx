@@ -102,7 +102,10 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
   const { profile, error: profileError, reload: loadProfile } = useSenderProfile();
   const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
   const [notesError, setNotesError] = useState<string | null>(null);
+  const [notesReady, setNotesReady] = useState(false);
   const [sourceNoteId, setSourceNoteId] = useState<string | null>(null);
+  const pendingSavedSource = useRef<string | null>(null);
+  const missingSourceCleared = useRef(false);
   const [includeAssessment, setIncludeAssessment] = useState(false);
 
   const [form, setForm] = useState<FormState>(()=>({...EMPTY_FORM,patientId:workbenchSeed?.patientId??''}));
@@ -122,11 +125,13 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
   const referralKeys = useRef(new Map<string, string>());
 
   const patient = useMemo(() => patients?.find((p) => p.id === form.patientId) ?? null, [patients, form.patientId]);
+  const linkedNote = useMemo(() => signedNotes.find(note => note.id === sourceNoteId) ?? null, [signedNotes, sourceNoteId]);
 
   // The patient's signed notes, so a letter can start from a visit rather than a blank box.
   useEffect(() => {
     setSignedNotes([]);
     setNotesError(null);
+    setNotesReady(false);
     if (!form.patientId || !userId) return;
     let cancelled = false;
     void (async () => {
@@ -140,9 +145,11 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
       if (cancelled) return;
       if (error) {
         setNotesError(error.message);
+        setNotesReady(true);
         return;
       }
       setSignedNotes(((data ?? []) as PatientNoteRow[]).map(noteFromRow));
+      setNotesReady(true);
     })();
     return () => {
       cancelled = true;
@@ -169,6 +176,7 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
     setTemplateRef(payload.templateId ? { id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName } : null);
     setApplySignature(payload.applySignature);
     setDerivedFrom(payload.derivedFromLetterId);
+    setSourceNoteId(payload.sourceNoteId);
     if (payload.text.trim()) {
       setLetter({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', specialty: typeof payload.fields.specialty === 'string' ? payload.fields.specialty : '', doctor: typeof payload.fields.doctor === 'string' ? payload.fields.doctor : '', writtenAt: typeof payload.fields.writtenAt === 'string' ? new Date(payload.fields.writtenAt) : new Date(), language: payload.documentLanguage, edited: true });
     } else setLetter(null);
@@ -183,12 +191,12 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
     contactId: contact?.id || null,
     contactSnapshot: contact ? { name: contact.name, organization: contact.organization, specialty: contact.specialty, address: contact.address, phone: contact.phone, fax: contact.fax, notes: contact.notes, requirements: contact.requirements } : {},
     templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
-    sourceNoteId: null,
+    sourceNoteId,
     fields: { form, patientName: letter?.patientName ?? '', writtenAt: letter?.writtenAt.toISOString() ?? null, specialty: letter?.specialty ?? '', doctor: letter?.doctor ?? '', includeDob: true, dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
     attachmentIds,
     derivedFromLetterId: derivedFrom,
     applySignature,
-  } : null, [form, letter, contact, attachmentIds, patient, derivedFrom, applySignature, templateRef]);
+  } : null, [form, letter, contact, attachmentIds, patient, derivedFrom, applySignature, templateRef, sourceNoteId]);
   const draft = useLetterDraft({ patientId: form.patientId, kind: 'referral_letter', payload: draftPayload, onRestore: restoreDraft });
   const chartCopy = useMemo<LetterSnapshot | null>(() => {
     if (!letter) return null;
@@ -208,6 +216,7 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
       templateVersion: templateRef?.version ?? null,
       templateName: templateRef?.name ?? '',
       derivedFromId: derivedFrom,
+      sourceNoteId,
       fields: {
         specialty: letter.specialty,
         reason: form.reason,
@@ -216,7 +225,7 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
         dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '',
       },
     };
-  }, [letter, contact, attachmentIds, applySignature, templateRef, derivedFrom, form.reason, form.urgency, patient, ui]);
+  }, [letter, contact, attachmentIds, applySignature, templateRef, derivedFrom, form.reason, form.urgency, patient, sourceNoteId, ui]);
   const saveChartCopy = () => {
     if (!chartCopy) throw new Error('No letter to save');
     return snapshots.current(chartCopy);
@@ -240,9 +249,10 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
     if (id) void draft.resume(id);
     if (letterId) {
       setDerivedFrom(letterId);
-      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; document_language: 'en' | 'fr' }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
+      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; document_language: 'en' | 'fr'; source_note_id?: string | null }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
         if (!result.data || result.data.patient_id !== form.patientId) return;
         setLetter({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, specialty: '', doctor: result.data.recipient, writtenAt: new Date(), language: result.data.document_language ?? 'en', edited: true });
+        pendingSavedSource.current = typeof result.data.source_note_id === 'string' ? result.data.source_note_id : null;
       });
     }
     // resume is recreated each render; this should run once when the handed-off chart is selected.
@@ -319,6 +329,24 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
       }),
     }));
   }, [signedNotes, notesError, patient, pendingDraft, ui]);
+
+  // A new draft from a saved copy keeps the note only while that note is still signed on this chart.
+  // It does not copy the note again. The saved letter text is already what the clinician wrote.
+  useEffect(() => {
+    const id = pendingSavedSource.current;
+    if (!id) return;
+    if (notesError) { pendingSavedSource.current = null; return; }
+    if (!signedNotes.length) return;
+    pendingSavedSource.current = null;
+    if (signedNotes.some(note => note.id === id)) setSourceNoteId(id);
+  }, [signedNotes, notesError]);
+
+  useEffect(() => {
+    if (draft.notice?.source !== 'missing') { missingSourceCleared.current = false; return; }
+    if (missingSourceCleared.current) return;
+    missingSourceCleared.current = true;
+    setSourceNoteId(null);
+  }, [draft.notice]);
 
   const specialtyName = form.specialty === OTHER ? form.specialtyOther.trim() : form.specialty;
   const senderName = profile?.fullName.trim() ?? "";
@@ -422,7 +450,7 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
               {patient && (
                 <div className="space-y-2">
                   <Label htmlFor="referral-note">{ui("Fill the reason and history from a signed note (optional)")}</Label>
-                  <Select key={form.patientId} onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
+                  <Select key={form.patientId} value={linkedNote?.id ?? ''} onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
                     <SelectTrigger id="referral-note">
                       <SelectValue placeholder={signedNotes.length === 0 ? ui("No signed notes for this patient") : ui("Choose a signed note...")} />
                     </SelectTrigger>
@@ -436,6 +464,12 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
                   </Select>
                   {notesError && <p className="text-sm text-destructive" role="alert">{ui("Signed notes could not be loaded: {reason}", { reason: notesError })}</p>}
                   <p className="text-xs text-muted-foreground">{ui("The reason is the chief complaint. Reported history is copied. The assessment is included only when you tick the box. The plan is never copied.")}</p>
+                  {sourceNoteId && linkedNote && (
+                    <p className="text-sm text-muted-foreground">{ui("Started from the signed note of {date}. The plan is not copied.", { date: formatDocumentDate(linkedNote.createdAt) })}</p>
+                  )}
+                  {sourceNoteId && notesReady && !notesError && !linkedNote && (
+                    <p className="text-sm text-muted-foreground">{ui("Started from a signed note. The plan is not copied.")}</p>
+                  )}
                   <label className="flex items-start gap-2 text-sm">
                     <input
                       type="checkbox"

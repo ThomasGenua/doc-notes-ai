@@ -328,6 +328,55 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     });
   });
 
+  it('names the signed note clinic day on a referral and not the note', async () => {
+    const noteId = randomUUID();
+    const complaint = 'Synthetic referral complaint';
+    const plan = 'Synthetic referral plan';
+    const draft = randomUUID();
+    const letterId = randomUUID();
+    await db.withoutActor(tx => tx.query(
+      `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, chief_complaint, notes, status, created_at)
+       VALUES ($1,$2,$3,'Synthetic Draft',$4,$5,'approved',$6)`,
+      [noteId, physicianId, patientId, complaint, `Plan:\n${plan}`, '2026-10-03T02:30:00.000Z'],
+    ));
+    try {
+      await action(actor, 'draft-save', {
+        id: draft, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'referral_letter',
+        title: 'Linked referral draft', text: 'Private referral draft body', fileName: 'letter.txt',
+        documentLanguage: 'en', recipient: 'Dr. Synthetic', sourceNoteId: noteId,
+        fields: { reason: complaint, specialty: 'Cardiology', urgency: 'routine' },
+      });
+      await action(actor, 'save', {
+        id: letterId, patientId, kind: 'referral_letter', title: 'Linked referral letter', text: 'Private referral saved body',
+        fileName: 'linked.txt', recipient: 'Dr. Synthetic', sourceNoteId: noteId,
+        fields: { reason: complaint, specialty: 'Cardiology', urgency: 'routine' },
+      });
+      const drafts = await action(actor, 'draft-list', { patientId, kind: 'referral_letter' });
+      const draftRow = drafts.items.find((item: { id: string }) => item.id === draft);
+      assert.equal(draftRow.source_note_id, noteId);
+      assert.equal(new Date(draftRow.source_note_created_at).toISOString(), '2026-10-03T02:30:00.000Z');
+      assert.equal('text' in draftRow, false);
+      const letters = await action(actor, 'list', { patientId, kind: 'referral_letter' });
+      const saved = letters.items.find((item: { id: string }) => item.id === letterId);
+      assert.equal(saved.source_note_id, noteId);
+      assert.equal(new Date(saved.source_note_created_at).toISOString(), '2026-10-03T02:30:00.000Z');
+      const body = JSON.stringify({ drafts: drafts.items, letters: letters.items });
+      assert.equal(body.includes(complaint), false);
+      assert.equal(body.includes(plan), false);
+      assert.equal(body.includes('Private referral'), false);
+      await assert.rejects(action(actor, 'save', {
+        id: randomUUID(), patientId: otherPatientId, kind: 'referral_letter', title: 'Wrong chart', text: 'Body',
+        fileName: 'bad.txt', recipient: 'X', sourceNoteId: noteId,
+      }), { status: 404 });
+    } finally {
+      await action(actor, 'draft-discard', { id: draft, patientId, expectedVersion: 1, mutationId: randomUUID() });
+      await db.withoutActor(async tx => {
+        await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+        await tx.query('DELETE FROM public.patient_notes WHERE id=$1', [noteId]);
+      });
+    }
+  });
+
   it('keeps a work-note draft when the range meets its absence or return day', async () => {
     const save = (id: string, form: Record<string, unknown>) => action(actor, 'draft-save', {
       id, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',

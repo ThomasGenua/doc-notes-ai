@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
-import { letterAddressee, letterSnapshotSaver, referralFollowUpPhrases, workNoteAbsence, workNotePurpose, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
+import { letterAddressee, letterSnapshotSaver, referralFollowUpPhrases, referralSourceDay, referralSourcePhrase, workNoteAbsence, workNotePurpose, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
 beforeEach(() => api.mockReset());
 describe('referral follow-up on the letter list', () => {
   const base = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
@@ -78,6 +78,23 @@ describe('work note source on the letter list', () => {
     expect(workNoteSourceDay({ ...linked, source_note_created_at: '2026-10-03T02:30:00.000Z' })).toBe('2026-10-02');
     expect(workNoteSourceDay({ ...linked, source_note_created_at: 'Wheeze after dust' })).toBeNull();
     expect(workNoteSourceDay({ ...linked, kind: 'referral_letter', source_note_created_at: '2026-10-03T02:30:00.000Z' })).toBeNull();
+  });
+});
+
+describe('referral source on the letter list', () => {
+  const letter = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
+  it('names the link and not the note', () => {
+    expect(referralSourcePhrase(letter)).toEqual([]);
+    expect(referralSourcePhrase({ ...letter, source_note_id: '11111111-1111-4111-8111-111111111111' })).toEqual(['Started from a signed note']);
+    expect(referralSourcePhrase({ ...letter, source_note_id: '11111111-1111-4111-8111-111111111111' }).join(' ')).not.toContain('11111111');
+    expect(referralSourcePhrase({ ...letter, kind: 'work_note', source_note_id: '11111111-1111-4111-8111-111111111111' })).toEqual([]);
+  });
+  it('uses the clinic day of the source note and not its text', () => {
+    const linked = { ...letter, source_note_id: '11111111-1111-4111-8111-111111111111' };
+    expect(referralSourceDay(linked)).toBeNull();
+    expect(referralSourceDay({ ...linked, source_note_created_at: '2026-10-03T02:30:00.000Z' })).toBe('2026-10-02');
+    expect(referralSourceDay({ ...linked, source_note_created_at: 'Chest tightness on exertion' })).toBeNull();
+    expect(referralSourceDay({ ...linked, kind: 'work_note', source_note_created_at: '2026-10-03T02:30:00.000Z' })).toBeNull();
   });
 });
 

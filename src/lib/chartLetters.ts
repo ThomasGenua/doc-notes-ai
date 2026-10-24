@@ -94,6 +94,22 @@ export function workNoteSourceDay(row: Pick<LetterSummary, 'kind' | 'source_note
   return day || null;
 }
 
+/**
+ * A referral letter may name the signed note it was started from.
+ * The phrase is the link only. It does not include the note.
+ */
+export function referralSourcePhrase(row: Pick<LetterSummary, 'kind' | 'source_note_id'>): string[] {
+  if (row.kind !== 'referral_letter' || !row.source_note_id) return [];
+  return ['Started from a signed note'];
+}
+
+/** Clinic day of that note, when the list was given the instant and nothing else. */
+export function referralSourceDay(row: Pick<LetterSummary, 'kind' | 'source_note_id' | 'source_note_created_at'>): string | null {
+  if (!referralSourcePhrase(row).length || !row.source_note_created_at) return null;
+  const day = clinicDayOfNote(row.source_note_created_at);
+  return day || null;
+}
+
 export interface LetterSnapshot {
   patientId: string; kind: ChartLetter['kind']; title: string; text: string; fileName: string; recipient: string;
   documentLanguage?: 'en' | 'fr';
