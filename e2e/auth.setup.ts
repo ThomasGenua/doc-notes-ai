@@ -23,7 +23,7 @@ for (const [who, physician] of Object.entries(PHYSICIANS)) {
     await page.getByLabel('Password').fill(E2E_PASSWORD);
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 
-    await expect(page.getByText(`Hello, Dr. ${physician.fullName}`)).toBeVisible({
+    await expect(page.getByText(`Welcome back, Dr. ${physician.fullName}`)).toBeVisible({
       timeout: 20_000,
     });
 
