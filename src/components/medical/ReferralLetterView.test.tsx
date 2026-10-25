@@ -435,6 +435,19 @@ describe('ReferralLetterView — one chart copy', () => {
   });
 });
 
+describe('ReferralLetterView — the chart starts the letter', () => {
+  it('selects that patient and fills the chart fields without copying a note', async () => {
+    setLetterHandoff({ patientId: 'p-1', kind: 'referral_letter' });
+    render(<ReferralLetterView />);
+    await waitFor(() => expect((screen.getByLabelText('Allergies') as HTMLTextAreaElement).value).toBe('Penicillin'));
+    expect((screen.getByLabelText('Current medications') as HTMLTextAreaElement).value).toBe('Ramipril 5 mg daily');
+    expect((screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value).toBe('Hypertension');
+    expect((screen.getByLabelText('Reason for referral *') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryByText(/The plan is not copied/)).toBeNull();
+    expect(apiCalls.list.some(call => call.url === '/clinical/letters/save' || String(call.url).endsWith('/start-referral'))).toBe(false);
+  });
+});
+
 describe('ReferralLetterView — a signed visit starts the letter', () => {
   it('copies the complaint and reported history, and leaves out the assessment and the plan', async () => {
     setLetterHandoff({ patientId: 'p-1', kind: 'referral_letter', sourceNoteId: 'n-1' });
