@@ -6,11 +6,14 @@ import { fillOriginalPdf, inspectPdf, type PdfField } from './pdf.js';
 import { formAnswers } from './pdf-drafts.js';
 import { emrReadiness } from '../../interop/emr-adapter.js';
 import { SPECIALTY_STARTERS } from './specialty-starters.js';
+import {currentEncounterPack} from './encounter-packs.js';
 const text=z.string().trim().min(1).max(180);
 const https=z.url().max(1000).refine(v=>v.startsWith('https://'));
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
 const specialty=z.object({status:z.enum(['draft','validated','retired']),specialty:text,instructions:z.string().trim().min(1).max(6000),questions,
-  sourceUrl:https,revision:text,reviewBy:day,clinicianAttested:z.boolean(),staffPreparation:z.string().trim().max(3000).default(''),followupInstructions:z.string().trim().max(3000).default('')}).strict();
+  sourceUrl:https,revision:text,reviewBy:day,clinicianAttested:z.boolean(),staffPreparation:z.string().trim().max(3000).default(''),followupInstructions:z.string().trim().max(3000).default(''),
+  noteSections:z.array(text).max(12).default([]),letterChecklist:z.array(text).max(12).default([]),formTemplateIds:z.array(id).max(5).default([]),
+  clinicApprovalReference:z.string().trim().max(180).default('')}).strict();
 const emr=z.object({vendor:z.enum(['unknown','oscar-pro','ps-suite','accuro','med-access']),province:text,
   documentationUrl:z.union([https,z.literal('')]),sandboxReference:z.string().trim().max(180),privacyApprovalReference:z.string().trim().max(180),
   patientMatchingReference:z.string().trim().max(180),receiptTestingReference:z.string().trim().max(180)}).strict();
@@ -18,6 +21,17 @@ const qualification=z.object({templateId:id,sourceUrl:https,revision:text,sample
   reviewBy:day.optional(),status:z.enum(['active','retired']).default('active'),clinicApprovalReference:z.string().trim().max(180).default(''),
   visualChecked:z.literal(true),blankAndPermissionChecked:z.literal(true),syntheticOnly:z.literal(true)}).strict();
 export async function practiceConfigAction(actor:Actor,action:string,raw:unknown):Promise<unknown> {
+  if(action==='encounter-packs'){
+    parse(z.object({}).strict(),raw);
+    return practiceTransaction(actor,async tx=>({items:(await tx.query(`SELECT id,name,version,content FROM public.practice_work_configs
+      WHERE physician_id=$1 AND kind='specialty' AND content->>'status'='validated' AND content->>'clinicianAttested'='true'
+      AND content->>'reviewBy'>=public.clinic_today()::text AND length(content->>'clinicApprovalReference')>0
+      ORDER BY name,id LIMIT 100`,[actor.userId])).rows}));
+  }
+  if(action==='encounter-pack'){
+    const body=parse(z.object({id,version:z.number().int().positive()}).strict(),raw);
+    return practiceTransaction(actor,tx=>currentEncounterPack(tx,actor,body.id,body.version));
+  }
   if(action==='starters'){parse(z.object({}).strict(),raw);return {items:SPECIALTY_STARTERS};}
   if(action==='form-readiness'){
     parse(z.object({}).strict(),raw);return practiceTransaction(actor,async tx=>({items:(await tx.query(`SELECT t.id,t.name,q.id AS qualification_id,q.content->>'revision' AS revision,q.content->>'reviewBy' AS review_by,
@@ -54,6 +68,16 @@ export async function practiceConfigAction(actor:Actor,action:string,raw:unknown
     if(prior?.mutation_id===body.mutationId){if(prior.request_hash!==hash)throw new WorkflowError(409,'This retry ID names different configuration.');return {id:body.id,version:prior.version};}
     if((prior?.version??0)!==body.version||(prior&&prior.kind!==body.kind))throw new WorkflowError(409,'Configuration changed. Reload before editing.');
     if('clinicianAttested' in content&&content.status==='validated'&&(!content.clinicianAttested||content.reviewBy<new Date().toISOString().slice(0,10)))throw new WorkflowError(400,'Current clinician validation and a review date are required.');
+    if('noteSections' in content&&content.status==='validated'&&(content.noteSections.length||content.letterChecklist.length||content.formTemplateIds.length)){
+      if(!content.clinicApprovalReference)throw new WorkflowError(400,'Encounter packs require recorded clinic approval evidence.');
+      for(const templateId of content.formTemplateIds){
+        const ok=(await tx.query(`SELECT t.id FROM public.clinic_pdf_templates t JOIN LATERAL (
+          SELECT content FROM public.practice_work_configs WHERE physician_id=$1 AND kind='pdf' AND content->>'templateId'=t.id::text ORDER BY updated_at DESC,id DESC LIMIT 1
+        ) q ON true WHERE t.id=$2 AND t.physician_id=$1 AND q.content->>'status'='active'
+        AND q.content->>'reviewBy'>=public.clinic_today()::text AND length(q.content->>'clinicApprovalReference')>0`,[actor.userId,templateId])).rows[0];
+        if(!ok)throw new WorkflowError(409,'Every linked form requires current clinic qualification. Remove or qualify the form first.');
+      }
+    }
     if('templateId' in content){
       const template=(await tx.query<{original:Buffer;fields:PdfField[]}>('SELECT original,fields FROM public.clinic_pdf_templates WHERE id=$1 AND physician_id=$2',[content.templateId,actor.userId])).rows[0];
       if(!template)throw new WorkflowError(404,'Template not found.');

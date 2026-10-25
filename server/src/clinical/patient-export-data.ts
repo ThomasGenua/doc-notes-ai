@@ -7,6 +7,7 @@ export class PatientExportError extends Error {
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
+  ['encounter_workspaces','encounter_workspaces'], ['encounter_work_events','encounter_work_events'], ['encounter_draft_reviews','encounter_draft_reviews'],
   ['clinical_workbenches','clinical_workbenches'], ['workbench_versions','workbench_versions'],
   ['workbench_consults','workbench_consults'], ['workbench_comments','workbench_comments'],
   ['care_cases','care_cases'], ['care_case_tasks','care_case_tasks'],
@@ -51,6 +52,7 @@ export const EXPORT_TABLES = [
 
 // Retry identities and object-storage keys: operational, not part of the record.
 const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  encounter_work_events:['request_hash','response'],
   workbench_versions:['request_hash'],workbench_consults:['request_hash'],
   practice_work_items:['request_hash'],practice_work_events:['request_hash'],care_delegate_grants:['request_hash'],
   referral_packages:['request_hash','letter_pdf','bundle'],referral_package_events:['request_hash'],
@@ -103,6 +105,8 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       : table==='patient_documents' ? ' AND r.withdrawn_at IS NULL'
       : table==='portal_messages' ? ' AND NOT public.portal_message_withdrawn(r.thread_root_id)'
       : table==='portal_conversation_work' ? ' AND NOT public.portal_message_withdrawn(r.id)'
+      : table==='encounter_workspaces' ? ' AND public.encounter_work_available(r.id,r.patient_id,r.physician_id)'
+      : ['encounter_work_events','encounter_draft_reviews'].includes(table) ? ' AND public.encounter_work_available(r.note_id,r.patient_id,r.physician_id)'
       : table==='clinical_workbenches' ? ' AND public.workbench_available(r.id)'
       : table==='workbench_versions' ? ' AND public.workbench_available(r.workbench_id) AND public.workbench_version_available(r.workbench_id,r.version)'
       : table==='workbench_consults' ? ' AND public.workbench_available(r.workbench_id) AND public.workbench_version_available(r.workbench_id,r.workbench_version)'

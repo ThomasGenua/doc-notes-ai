@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import { useGuardedState } from '@/hooks/useGuardedState';
+import {ReviewQueueStart,nextReviewNote} from '@/components/medical/NoteReviewQueue';
 import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, Vitals } from "@/types/medical";
@@ -201,6 +202,8 @@ export default function Index() {
     warningMinutes: 2,
   });
   const [currentView, setCurrentView] = useGuardedState<ViewType>("dashboard");
+  const [reviewQueue,setReviewQueue]=useState(false);
+  useEffect(()=>setReviewQueue(false),[user?.id]);
   const [workbenchSeed,setWorkbenchSeed]=useGuardedState<import('@/lib/clinicalWorkbench').WorkbenchEditorSeed|null>(null);
   useEffect(()=>{if(currentView!=='note-detail'&&currentView!=='referral-letter')setWorkbenchSeed(null);},[currentView,setWorkbenchSeed]);
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
@@ -212,6 +215,7 @@ export default function Index() {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedImmunization, setSelectedImmunization] = useState<Immunization | null>(null);
   const [isNewNote, setIsNewNote, acknowledgeCreatedNote] = useGuardedState(false);
+  useEffect(()=>{if(isNewNote||!['notes','note-detail'].includes(currentView))setReviewQueue(false);},[isNewNote,currentView]);
   const [isNewPatient, setIsNewPatient] = useGuardedState(false);
   const [isNewAppointment, setIsNewAppointment] = useState(false);
   const [isNewTask, setIsNewTask] = useState(false);
@@ -696,9 +700,9 @@ export default function Index() {
    * nothing said; the row is read directly instead, and a note that genuinely
    * cannot be opened says so.
    */
-  const handleOpenNoteById = useCallback(async (noteId: string) => {
+  const handleOpenNoteById = useCallback(async (noteId: string, forceFresh=false) => {
     const known = notes.find((n) => n.id === noteId);
-    if (known) {
+    if (known&&!forceFresh) {
       handleSelectNote(known);
       return;
     }
@@ -894,7 +898,7 @@ export default function Index() {
             <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
           )}
           {currentView === "notes" && (
-            <NotesListView notes={notes} onSelectNote={handleSelectNote} />
+            <div className="flex h-full flex-col"><ReviewQueueStart onOpen={async id=>{setReviewQueue(true);await handleOpenNoteById(id,true);}}/><NotesListView notes={notes} onSelectNote={note=>{setReviewQueue(false);handleSelectNote(note);}}/></div>
           )}
           {currentView === "day-closeout" && (
             <DayCloseoutView
@@ -910,7 +914,9 @@ export default function Index() {
             />
           )}
           {currentView === "note-detail" && (
-            <NoteDetailView key={workbenchSeed?.documentId??'note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
+            <NoteDetailView key={workbenchSeed?.documentId??'note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients}
+              onExitReview={reviewQueue?()=>setReviewQueue(false):undefined}
+              onNextReview={reviewQueue?async()=>{try{const next=await nextReviewNote(selectedNote?.id);if(next)await handleOpenNoteById(next,true);else{setReviewQueue(false);toast({title:'End of this review pass',description:'Earlier or skipped notes may still need review. Restart the queue to check.'});}}catch(error){toast({title:'Review queue unavailable',description:(error as Error).message,variant:'destructive'});}}:undefined}/>
           )}
           {currentView === "patients" && (
             <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
