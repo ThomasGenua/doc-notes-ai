@@ -66,6 +66,8 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
 import { VisitPacketPanel } from "./VisitPacketPanel";
 import { FinishVisitPanel } from './FinishVisitPanel';
+import {EncounterDesk} from './EncounterDesk';
+import {NoteReviewControls} from './NoteReviewQueue';
 import { NoteLetterFollowThrough } from './NoteLetterFollowThrough';
 import { setLetterHandoff } from '@/lib/letterHandoff';
 import { CriticalFactsTray } from "./CriticalFactsTray";
@@ -99,6 +101,8 @@ import {
 } from "@/components/ui/collapsible";
 
 interface NoteDetailViewProps {
+  onNextReview?:()=>Promise<void>;
+  onExitReview?:()=>void;
   workbenchSeed?: WorkbenchEditorSeed;
   note: PatientNote | null;
   /**
@@ -198,7 +202,10 @@ export function NoteDetailView({
   onNavigate,
   patients = [],
   workbenchSeed,
+  onNextReview,
+  onExitReview,
 }: NoteDetailViewProps) {
+  const [advanceAfterSign,setAdvanceAfterSign]=useState(false);
   const ui = useUiTranslation();
   const interfaceLanguage = useUiLanguage();
   const [documentLanguage, setDocumentLanguage] = useState<Language>(interfaceLanguage);
@@ -1136,6 +1143,7 @@ export function NoteDetailView({
    * them whether they are sure.
    */
   const openSignDialog = () => {
+    setAdvanceAfterSign(false);
     setAttested(false);
     setShowSignDialog(true);
     setReviewSummary(null);
@@ -1189,6 +1197,7 @@ export function NoteDetailView({
       retainedRatio: note?.aiDraft ? retainedRatio(note.aiDraft, formData.notes) : null,
     });
     toast({ title: ui("Note approved"), description: ui("Marked as approved and saved.") });
+    if(advanceAfterSign&&onNextReview){setAdvanceAfterSign(false);void unsavedWork.request(()=>void onNextReview());}
   };
 
   const handleReject = async () => {
@@ -1602,6 +1611,8 @@ export function NoteDetailView({
         </div>
       </div>
 
+      {onNextReview&&onExitReview&&<NoteReviewControls key={note?.id} signed={isLocked} onNext={onNextReview} onSave={()=>handleSave(true)} onExit={onExitReview}
+        onSignNext={()=>{openSignDialog();setAdvanceAfterSign(true);}}/>}
       {isLocked&&note?.id&&note.patientId&&<NoteLetterFollowThrough patientId={note.patientId} noteId={note.id}
         onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
         onStartReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter',sourceNoteId:note.id});onNavigate('referral-letter');});}:undefined}
@@ -1899,6 +1910,12 @@ export function NoteDetailView({
       {/* Form */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto space-y-6">
+          {!isNew&&note?.id&&note.patientId&&<EncounterDesk patientId={note.patientId} noteId={note.id} signed={isLocked}
+            disabled={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==note.patientId||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
+            onInsert={text=>{if(!isLocked)setFormData(current=>({...current,notes:[current.notes,text].filter(Boolean).join('\n\n')}));}}
+            onInstructions={()=>setInstructionVisit(note.id)} onPacket={()=>document.getElementById('finish-visit-packet')?.scrollIntoView({block:'start'})}
+            onTasks={onNavigate?()=>{void unsavedWork.request(()=>onNavigate('tasks'));}:undefined}
+            onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}/>}
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
               <p className="font-medium text-foreground">{ui("This note is signed and cannot be edited.")}</p>

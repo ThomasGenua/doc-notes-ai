@@ -34,12 +34,13 @@ import { workbenchLibraryAction } from './workbench-library.js';
 import { workbenchConsultAction } from './workbench-consults.js';
 import { workbenchDraftAction } from './workbench-drafts.js';
 import { workbenchReconcileAction } from './workbench-reconcile.js';
+import { encounterWorkAction } from './encounter-work.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
   // send or filing. Expensive extraction/rendering and clinical writes keep
   // the stricter budget. These buckets do not bypass global authenticated limits.
-  const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options','history','timeline']);
+  const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options','history','timeline','review-queue','prior-list','prior-read','board','encounter-packs','encounter-pack']);
   app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>{
     const action=String(req.params.action),group=String(req.params.group);
     const draft=(group==='pdf'&&action==='save-draft')||(['conversations','document-messages','document-intake'].includes(group)&&action==='save')||(group==='document-intake'&&action==='position');
@@ -48,6 +49,7 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if (group === 'encounter-work') return res.json(await encounterWorkAction(req.actor, action, body));
       if (group === 'workbench') return res.json(await workbenchAction(req.actor, action, body));
       if (group === 'workbench-drafts') return res.json(await workbenchDraftAction(req.actor, action, body));
       if (group === 'workbench-reconcile') return res.json(await workbenchReconcileAction(req.actor, action, body));
