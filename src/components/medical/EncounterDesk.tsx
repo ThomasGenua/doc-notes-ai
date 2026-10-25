@@ -71,7 +71,7 @@ function Desk(p:Props){
     if(result){taskRef.current=null;setTask(null);setNotice(result.existing?'A task is already linked to this concern. Open Tasks to review it.':'One pending task created. The concern remains open; task completion is separate.');void refreshBoard();}
   }
   const pack=packs.find(v=>v.id===payload?.pack?.id&&v.version===payload.pack.version);
-  return <section lang="en" className="rounded border p-4 space-y-3" aria-label="Encounter follow-through">
+  return <section lang="en" className="rounded border p-4 space-y-3 break-words [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10" aria-label="Encounter follow-through">
     <h2 className="font-semibold">Encounter follow-through</h2>
     <p className="text-sm">English workflow tools. Preparation is separate from the signed record. Save note edits before using source-linked actions.</p>
     <Button variant="outline" disabled={client.busy||p.disabled} onClick={()=>void unsavedWork.request(load)}>{data?'Reload saved encounter preparation':'Open encounter preparation'}</Button>

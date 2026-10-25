@@ -31,6 +31,7 @@ test('saved encounter agenda, linked task, individual correction and follow-up i
   await desk.getByLabel('What happened since',{exact:true}).fill('Current patient report');await desk.getByLabel('Today’s findings',{exact:true}).fill('Current clinician findings');await desk.getByLabel('Next steps',{exact:true}).fill('Current next step');
   await desk.getByRole('checkbox',{name:/I confirmed this patient/}).check();await desk.getByRole('button',{name:'Save encounter preparation'}).click();await desk.getByRole('button',{name:'Preview insertion into unsigned note'}).click();await desk.getByRole('button',{name:'Append reviewed follow-up text'}).click();
   await expect(page.locator('#notes')).toHaveValue(/Current clinician findings/);await expect(page.locator('#notes')).not.toHaveValue(/Historical exam only/);
+  await page.locator('#notes').scrollIntoViewIfNeeded();await expect(page.locator('#notes')).toBeInViewport();
   await page.getByRole('button',{name:'New Note',exact:true}).first().click();await expect(page.getByRole('alertdialog',{name:'Unsaved work'})).toBeVisible();await page.getByRole('button',{name:'Stay',exact:true}).click();
   await expect(page.locator('#notes')).toHaveValue(/Current clinician findings/);
   const board=await (await s.http.post(`${API_URL}/clinical/connected/encounter-work/board`,{headers:s.headers,data:{patientId:s.patientId,noteId:s.noteId}})).json() as {signed:boolean};expect(board.signed).toBe(false);
