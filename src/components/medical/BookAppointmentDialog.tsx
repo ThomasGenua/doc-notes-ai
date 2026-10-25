@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -43,6 +44,8 @@ interface BookAppointmentDialogProps {
   patients: Patient[];
   selectedDate: Date;
   appointment?: Appointment | null;
+  /** A new booking opened from one chart. The patient cannot be switched. */
+  presetPatientId?: string;
   onBooked: () => void;
 }
 
@@ -69,12 +72,14 @@ export function BookAppointmentDialog({
   patients,
   selectedDate,
   appointment,
+  presetPatientId,
   onBooked,
 }: BookAppointmentDialogProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [patientId, setPatientId] = useState("");
+  const [bookDay, setBookDay] = useState("");
   const [time, setTime] = useState("10:00");
   const [appointmentType, setAppointmentType] = useState<Appointment["appointmentType"]>("follow-up");
   const [durationMinutes, setDurationMinutes] = useState("30");
@@ -91,17 +96,21 @@ export function BookAppointmentDialog({
     created_at: string;
   }>>([]);
 
-  const patient = patients.find((p) => p.id === patientId);
+  const patient = patients.find((p) => p.id === (patientId || presetPatientId));
   const patientName = patient
     ? `${patient.firstName} ${patient.lastName}`
     : appointment?.patientName ?? "";
   // The database refuses a change of patient once the visit has started or
   // something is filed against it; the picker says so up front.
-  const patientLocked = appointment ? patientChangeLocked(appointment, filedAgainst) : false;
+  const startedLock = appointment ? patientChangeLocked(appointment, filedAgainst) : false;
+  const patientLocked = startedLock || Boolean(!appointment && presetPatientId);
 
   useEffect(() => {
     if (!open) return;
-    setPatientId(appointment?.patientId ?? "");
+    setPatientId(appointment?.patientId ?? presetPatientId ?? "");
+    setBookDay(appointment
+      ? formatClinicTime(appointment.scheduledAt, "yyyy-MM-dd")
+      : format(selectedDate, "yyyy-MM-dd"));
     setTime(appointment ? formatClinicTime(appointment.scheduledAt, "HH:mm") : "10:00");
     setAppointmentType(appointment?.appointmentType ?? "follow-up");
     setDurationMinutes(String(appointment?.durationMinutes ?? 30));
@@ -133,10 +142,11 @@ export function BookAppointmentDialog({
     return () => {
       current = false;
     };
-  }, [open, appointment]);
+  }, [open, appointment, presetPatientId, selectedDate]);
 
   const reset = () => {
     setPatientId("");
+    setBookDay("");
     setTime("10:00");
     setAppointmentType("follow-up");
     setDurationMinutes("30");
@@ -153,9 +163,12 @@ export function BookAppointmentDialog({
       toast.error(ui("Select a patient"));
       return;
     }
-    const effectivePatientId = patientLocked ? appointment?.patientId : patient?.id ?? appointment?.patientId;
+    const effectivePatientId = startedLock
+      ? appointment?.patientId
+      : patient?.id ?? presetPatientId ?? appointment?.patientId;
 
-    const scheduledAt = clinicDateTime(selectedDate, time);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(bookDay)) return;
+    const scheduledAt = clinicDateTime(new Date(`${bookDay}T12:00:00`), time);
 
     setSaving(true);
     const schedule = {
@@ -269,7 +282,7 @@ export function BookAppointmentDialog({
             {appointment ? ui("Manage Appointment") : ui("New Appointment")}
           </DialogTitle>
           <DialogDescription>
-            {ui(appointment ? 'Reschedule or cancel on {date}. Times use {timezone}.' : 'Book on {date}. Times use {timezone}.', { date: format(selectedDate, 'yyyy-MM-dd'), timezone: CLINIC_TIME_ZONE })}
+            {ui(appointment ? 'Reschedule or cancel on {date}. Times use {timezone}.' : 'Book on {date}. Times use {timezone}.', { date: bookDay || format(selectedDate, 'yyyy-MM-dd'), timezone: CLINIC_TIME_ZONE })}
           </DialogDescription>
         </DialogHeader>
 
@@ -285,7 +298,7 @@ export function BookAppointmentDialog({
           <div className="space-y-2">
             <Label htmlFor="book-patient">{ui("Patient")}</Label>
             <Select value={patientId} onValueChange={setPatientId} disabled={patientLocked}>
-              <SelectTrigger id="book-patient" aria-describedby={patientLocked ? "book-patient-locked" : undefined}>
+              <SelectTrigger id="book-patient" aria-describedby={startedLock ? "book-patient-locked" : undefined}>
                 <SelectValue placeholder={ui("Choose a patient...")}>
                   {patientLocked ? patientName : undefined}
                 </SelectValue>
@@ -298,11 +311,24 @@ export function BookAppointmentDialog({
                 ))}
               </SelectContent>
             </Select>
-            {patientLocked && (
+            {startedLock && (
               <p id="book-patient-locked" className="text-xs text-muted-foreground">
                 {ui("The patient cannot be changed once the visit has started or a note or recording is filed against it.")}
               </p>
             )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="book-date">{ui("Date")}</Label>
+            <Input
+              id="book-date"
+              type="date"
+              value={bookDay}
+              onChange={(event) => {
+                setBookDay(event.target.value);
+                setHasConflict(false);
+                setOverlapAcknowledged(false);
+              }}
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
@@ -418,7 +444,7 @@ export function BookAppointmentDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>{ui("Close")}</Button>
             <Button
               onClick={() => void handleBook()}
-              disabled={saving || (!patientId && !appointment?.patientId) || (hasConflict && !overlapAcknowledged)}
+              disabled={saving || !bookDay || (!patientId && !appointment?.patientId) || (hasConflict && !overlapAcknowledged)}
             >
               {appointment ? ui("Save Changes") : ui("Book Appointment")}
             </Button>

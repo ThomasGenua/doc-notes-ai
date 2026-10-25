@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { clinicDateTime } from '@/lib/clinicTime';
 
 /**
  * The appointment dialog edits a visit that may have moved on since it was
@@ -154,6 +155,36 @@ describe('editing a visit', () => {
     expect(writes[0]).toMatchObject({
       kind: 'insert',
       values: { status: 'scheduled', physician_id: 'phys-1', patient_id: 'pat-1' },
+    });
+  });
+
+  it('books the day the clinician picked, not only the day the schedule was showing', async () => {
+    renderDialog(null);
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-06' } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Patient' }));
+    fireEvent.click(await screen.findByRole('option', { name: /First, Ana/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Appointment' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.values.scheduled_at).toBe(clinicDateTime(new Date('2026-10-06T12:00:00'), '10:00').toISOString());
+  });
+
+  it('books the chart that opened it and does not offer another patient', async () => {
+    render(
+      <BookAppointmentDialog
+        open
+        onOpenChange={onOpenChange}
+        patients={PATIENTS}
+        selectedDate={DAY}
+        presetPatientId="pat-2"
+        onBooked={onBooked}
+      />,
+    );
+    await waitFor(() => expect(patientPicker().hasAttribute('disabled')).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Book Appointment' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({
+      kind: 'insert',
+      values: { patient_id: 'pat-2', patient_name: 'Bo Second', status: 'scheduled' },
     });
   });
 });
