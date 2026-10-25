@@ -96,7 +96,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     scheduledAt: string;
     appointmentType: string;
     status: string;
+    documentingNoteId: string | null;
   }>>([]);
+  const [visitNotes, setVisitNotes] = useState<Record<string, { signed: boolean }>>({});
+  const [visitNotesError, setVisitNotesError] = useState(false);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
@@ -122,7 +125,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     // schedule.
     const { data: todayAppts } = await supabase
       .from('appointments')
-      .select('id, patient_id, patient_name, scheduled_at, appointment_type, status')
+      .select('id, patient_id, patient_name, scheduled_at, appointment_type, status, documenting_note_id')
       .eq('physician_id', effectiveUser.id)
       .gte('scheduled_at', dayStart.toISOString())
       .lt('scheduled_at', dayEnd.toISOString())
@@ -163,7 +166,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       .eq('physician_id', effectiveUser.id)
       .gte('created_at', monthAgo.toISOString());
 
-    setTodayVisits((todayAppts ?? [])
+    const visits = (todayAppts ?? [])
       .filter((row) => row.patient_name && row.scheduled_at)
       .map((row) => ({
         id: row.id,
@@ -172,8 +175,35 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         scheduledAt: row.scheduled_at,
         appointmentType: row.appointment_type ?? 'follow-up',
         status: row.status ?? 'scheduled',
+        documentingNoteId: typeof row.documenting_note_id === 'string' && row.documenting_note_id ? row.documenting_note_id : null,
       }))
-      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)));
+      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+    const noteIds = [...new Set(visits.map((visit) => visit.documentingNoteId).filter((id): id is string => Boolean(id)))];
+    let notes: Record<string, { signed: boolean }> = {};
+    let notesFailed = false;
+    if (noteIds.length > 0) {
+      // Status only. The list must not receive the note, the complaint, or the plan.
+      const { data: noteRows, error: noteError } = await supabase
+        .from('patient_notes')
+        .select('id, status, signed_at')
+        .eq('physician_id', effectiveUser.id)
+        .in('id', noteIds);
+      if (noteError || !Array.isArray(noteRows)) {
+        notesFailed = true;
+      } else {
+        for (const row of noteRows) {
+          if (!row || typeof row.id !== 'string' || typeof row.status !== 'string') {
+            notesFailed = true;
+            notes = {};
+            break;
+          }
+          notes[row.id] = { signed: row.status === 'approved' || Boolean(row.signed_at) };
+        }
+      }
+    }
+    setTodayVisits(visits);
+    setVisitNotes(notesFailed ? {} : notes);
+    setVisitNotesError(notesFailed);
 
     setStats({
       todayAppointments: todayAppts?.length || 0,
@@ -374,35 +404,64 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                 <p className="text-sm">{ui("Nothing booked today")}</p>
               </div>
             ) : (
-              <ul className="space-y-2">
-                {todayVisits.map((visit) => {
-                  const canStart = visit.status !== 'completed' && visit.status !== 'no-show' && visit.status !== 'cancelled';
-                  return (
-                    <li key={visit.id} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
-                      <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                        <Clock className="w-5 h-5 text-primary" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-foreground">{visit.patientName}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {formatClinicTime(new Date(visit.scheduledAt), 'h:mm a')}
-                          {visit.status === 'completed' ? ` · ${ui('Completed')}` : ''}
-                        </p>
-                      </div>
-                      {canStart && onStartVisit && (
-                        <Button
-                          variant="medical"
-                          size="sm"
-                          className="shrink-0 min-h-11"
-                          onClick={() => onStartVisit(visit.id, visit.patientId)}
-                        >
-                          {ui("Start visit")}
-                        </Button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                {visitNotesError && (
+                  <p role="alert" className="mb-3 text-sm text-destructive">
+                    {ui("Notes for today's visits could not be checked. Do not treat that as none.")}
+                  </p>
+                )}
+                <ul className="space-y-2" aria-label={ui("Today's visits")}>
+                  {todayVisits.map((visit) => {
+                    const canStart = visit.status !== 'completed' && visit.status !== 'no-show' && visit.status !== 'cancelled';
+                    const finished = visit.status === 'completed' || visit.status === 'checkout';
+                    const note = visit.documentingNoteId ? visitNotes[visit.documentingNoteId] : undefined;
+                    return (
+                      <li key={visit.id} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
+                        <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                          <Clock className="w-5 h-5 text-primary" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium text-foreground">{visit.patientName}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {formatClinicTime(new Date(visit.scheduledAt), 'h:mm a')}
+                            {visit.status === 'completed' ? ` · ${ui('Completed')}` : ''}
+                          </p>
+                          {!visitNotesError && note && !note.signed && (
+                            <p className="text-sm text-muted-foreground">{ui('Note still needs signing')}</p>
+                          )}
+                          {!visitNotesError && visit.documentingNoteId && !note && (
+                            <p className="text-sm text-muted-foreground">{ui('The note for this visit could not be checked.')}</p>
+                          )}
+                          {!visit.documentingNoteId && finished && (
+                            <p className="text-sm text-muted-foreground">{ui('No note saved for this visit')}</p>
+                          )}
+                        </div>
+                        {canStart && onStartVisit && (
+                          <Button
+                            variant="medical"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            onClick={() => onStartVisit(visit.id, visit.patientId)}
+                          >
+                            {ui("Start visit")}
+                          </Button>
+                        )}
+                        {!visitNotesError && note && onOpenNote && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            onClick={() => onOpenNote(visit.documentingNoteId!)}
+                          >
+                            {ui('Open the note')}
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </CardContent>
         </Card>
