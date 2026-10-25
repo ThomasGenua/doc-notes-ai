@@ -92,4 +92,28 @@ test('a work note takes the visit day from a signed note and nothing else', asyn
   expect(copies.ok(), await copies.text()).toBeTruthy();
   const items = ((await copies.json()) as { items: Array<{ source_note_id: string | null }> }).items;
   expect(items.map((item) => item.source_note_id).sort()).toEqual([note!.id, null].sort());
+
+  await page.getByRole('button', { name: 'Patients', exact: true }).first().click();
+  const leave = page.getByRole('alertdialog').getByRole('button', { name: 'Discard unsaved changes' });
+  const addPatient = page.getByRole('button', { name: 'Add Patient', exact: true });
+  await expect(leave.or(addPatient)).toBeVisible();
+  if (await leave.isVisible()) await leave.click();
+  await expect(addPatient).toBeVisible();
+
+  await openTool(page, 'Work & School Notes');
+  await page.getByLabel('Select Patient').click();
+  await page.getByRole('option', { name: listName(patient) }).click();
+  await expect(page.getByLabel(/Set the seen-on date/)).toBeEnabled({ timeout: 15_000 });
+  await page.getByLabel(/Set the seen-on date/).click();
+  await page.getByRole('option', { name: new RegExp(complaint) }).click();
+  await expect(page.getByText(/None of that note is copied into this letter/)).toBeVisible();
+  await page.getByRole('button', { name: 'Open the signed note' }).click();
+  const discard = page.getByRole('alertdialog').getByRole('button', { name: 'Discard unsaved changes' });
+  if (await discard.isVisible()) await discard.click();
+  await expect(page.locator('#chiefComplaint')).toHaveValue(complaint, { timeout: 15_000 });
+  const fromNote = page.getByRole('region', { name: 'Documents from this note' });
+  await expect(fromNote.getByRole('heading', { name: 'Saved copies from this note' })).toBeVisible();
+  await expect(fromNote).not.toContainText(complaint);
+  await expect(fromNote).not.toContainText(assessment);
+  await expect(fromNote).not.toContainText(plan);
 });

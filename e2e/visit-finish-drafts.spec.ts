@@ -61,11 +61,10 @@ test('documents started from this note are listed without their text and are not
   await openApp(page);
   await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();
   await page.getByText(s.title,{exact:true}).first().click();
-  const guide=page.getByRole('region',{name:'Finish this visit',exact:true});
-  await guide.getByRole('button',{name:'Finish this visit',exact:true}).click();
-  await guide.getByRole('button',{name:'3. Referral review',exact:true}).click();
-  const fromNote=guide.getByRole('region',{name:'Documents from this note'});
+  const fromNote=page.getByRole('region',{name:'Documents from this note'});
   await expect(fromNote.getByText(linkedTitle,{exact:false})).toBeVisible();
+  const guide=page.getByRole('region',{name:'Finish this visit',exact:true});
+  await expect(guide.getByRole('region',{name:'Documents from this note'})).toHaveCount(0);
   await expect(fromNote.getByText(savedTitle,{exact:false})).toBeVisible();
   await expect(fromNote.getByText('Not sent',{exact:false})).toBeVisible();
   await expect(fromNote.getByText(otherTitle,{exact:false})).toHaveCount(0);

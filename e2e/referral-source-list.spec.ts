@@ -67,6 +67,18 @@ test('the chart list names the signed note a referral was started from', async (
   await page.getByRole('button', { name: 'Save to chart' }).click();
   await expect(page.getByText('Exact text saved to chart')).toBeVisible({ timeout: 15_000 });
 
+  await page.getByRole('button', { name: 'Open the signed note' }).click();
+  const discard = page.getByRole('alertdialog').getByRole('button', { name: 'Discard unsaved changes' });
+  if (await discard.isVisible()) await discard.click();
+  await expect(page.locator('#chiefComplaint')).toHaveValue(complaint, { timeout: 15_000 });
+  const fromNote = page.getByRole('region', { name: 'Documents from this note' });
+  await expect(fromNote).toBeVisible();
+  await expect(fromNote.getByRole('heading', { name: 'Saved copies from this note' })).toBeVisible();
+  await expect(fromNote.getByText(new RegExp(`Letter for ${patient.first}`))).toBeVisible();
+  await expect(fromNote).not.toContainText(complaint);
+  await expect(fromNote).not.toContainText(plan);
+  await expect(fromNote).not.toContainText('Probable viral cough');
+
   await page.getByRole('button', { name: 'Patients', exact: true }).first().click();
   await page.getByText(listName(patient), { exact: true }).first().click();
   await page.getByRole('tab', { name: 'Saved letters' }).click();

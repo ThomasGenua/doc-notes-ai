@@ -84,7 +84,7 @@ function emptyForm(language: LetterLanguage = "en"): FormState {
 /** Whether the record shows a visit for the patient on that clinic day. `unknown` when it could not be read. */
 type VisitCheck = "checking" | "found" | "none" | "unknown";
 
-export function WorkNoteView() {
+export function WorkNoteView({ onOpenNote }: { onOpenNote?: (noteId: string) => void } = {}) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const userId = user?.id ?? null;
@@ -475,6 +475,12 @@ export function WorkNoteView() {
                         ? ui("The seen-on date comes from the signed note of {date}. None of that note is copied into this letter.", { date: formatDocumentDate(linkedNote.createdAt) })
                         : ui("The seen-on date comes from a signed note. None of that note is copied into this letter.")}
                     </p>
+                  )}
+                  {linkedNoteId && onOpenNote && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => {
+                      const noteId = linkedNoteId;
+                      void unsavedWork.request(() => onOpenNote(noteId));
+                    }}>{ui("Open the signed note")}</Button>
                   )}
                   {notesError && <p className="text-sm text-destructive" role="alert">{ui("Signed notes could not be loaded: {reason}", { reason: notesError })}</p>}
                 </div>

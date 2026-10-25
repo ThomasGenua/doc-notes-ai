@@ -25,8 +25,8 @@ it('reads only the current saved visit; navigating never signs or completes it',
 it('opens existing review controls only on explicit clicks and preserves work-note navigation',async()=>{
   const p=props();render(<FinishVisitPanel {...p}/>);await open();fireEvent.click(screen.getByRole('button',{name:'Open signing review'}));expect(p.onSign).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button',{name:'3. Referral review'}));
-  expect(await screen.findByText('No letter has been started from this note.')).toBeTruthy();
-  expect(mocks.post).toHaveBeenCalledWith('/clinical/letters/draft-for-note',{patientId:'p',noteId:'n'});
+  expect(screen.queryByText('No letter has been started from this note.')).toBeNull();
+  expect(mocks.post).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button',{name:'History p'}));expect(p.onOpenLetter).toHaveBeenCalledWith('work_note');expect(p.onReferral).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Prepare work or school note'}));expect(p.onWorkNote).toHaveBeenCalledOnce();
 });

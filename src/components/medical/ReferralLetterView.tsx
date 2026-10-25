@@ -91,7 +91,7 @@ const PATIENT_FIELDS: Partial<FormState> = {
   investigations: "",
 };
 
-export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib/clinicalWorkbench').WorkbenchEditorSeed}={}) {
+export function ReferralLetterView({workbenchSeed,onOpenNote}:{workbenchSeed?:import('@/lib/clinicalWorkbench').WorkbenchEditorSeed;onOpenNote?:(noteId:string)=>void}={}) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   // The id, not the object: effects keyed on the object re-run whenever the auth
@@ -469,6 +469,12 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
                   )}
                   {sourceNoteId && notesReady && !notesError && !linkedNote && (
                     <p className="text-sm text-muted-foreground">{ui("Started from a signed note. The plan is not copied.")}</p>
+                  )}
+                  {sourceNoteId && onOpenNote && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => {
+                      const noteId = sourceNoteId;
+                      void unsavedWork.request(() => onOpenNote(noteId));
+                    }}>{ui("Open the signed note")}</Button>
                   )}
                   <label className="flex items-start gap-2 text-sm">
                     <input

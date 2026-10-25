@@ -89,7 +89,7 @@ export function NoteLetterFollowThrough({ patientId, noteId, onOpenLetter }: {
       </Button>
     </div>
     <p className="text-xs text-muted-foreground">{ui('These documents were started from this note. Opening one does not save or send it.')}</p>
-    <p className="text-xs text-muted-foreground">{ui('This list is separate from the chart-wide letters below.')}</p>
+    <p className="text-xs text-muted-foreground">{ui('Chart-wide letters stay in Finish this visit.')}</p>
     <p className="text-xs text-muted-foreground">{ui('A saved copy is not a sent referral.')}</p>
     {loading ? <p role="status">{ui('Checking documents from this note…')}</p>
       : error || !documents ? <p role="alert">{ui('Documents from this note could not be checked. Do not treat that as none.')}</p>
