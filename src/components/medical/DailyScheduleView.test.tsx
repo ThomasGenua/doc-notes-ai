@@ -13,20 +13,30 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 type Row = Record<string, unknown>;
 
 let rows: Row[] = [];
+let noteRows: Row[] = [];
+let noteError: { message: string } | null = null;
+const selects: Array<{ table: string; columns: string | null }> = [];
 const updates: Array<{ id: unknown; values: Row }> = [];
 let updateError: { code?: string; status?: number; message: string } | null = null;
 let fetches = 0;
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    from: () => {
+    from: (table: string) => {
       const chain: Record<string, unknown> = {
+        select: (columns?: string) => {
+          selects.push({ table, columns: columns ?? null });
+          return chain;
+        },
         then: (resolve: (value: unknown) => unknown) => {
           fetches += 1;
+          if (table === 'patient_notes') {
+            return resolve(noteError ? { data: null, error: noteError } : { data: noteRows, error: null });
+          }
           return resolve({ data: rows, error: null });
         },
       };
-      for (const method of ['select', 'eq', 'gte', 'lt', 'neq', 'order']) chain[method] = () => chain;
+      for (const method of ['eq', 'gte', 'lt', 'neq', 'order', 'in']) chain[method] = () => chain;
       chain.update = (values: Row) => ({
         eq: async (_column: string, id: unknown) => {
           updates.push({ id, values });
@@ -97,6 +107,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   rows = [];
+  noteRows = [];
+  noteError = null;
+  selects.length = 0;
   updates.length = 0;
   toasts.length = 0;
   updateError = null;
@@ -264,6 +277,56 @@ describe('starting an encounter', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Start Encounter/ }));
     await waitFor(() => expect(onStartEncounter).toHaveBeenCalledTimes(1));
     expect(updates[0]).toMatchObject({ id: 'a', values: { status: 'with-provider' } });
+  });
+
+  it('opens the note filed for a visit without changing the visit or showing the note', async () => {
+    rows = [
+      visit('signed', 'Signed Visit', '11:00', 'completed', { documenting_note_id: 'n-signed', patient_id: 'pat-a' }),
+      visit('draft', 'Draft Visit', '11:30', 'completed', { documenting_note_id: 'n-draft', patient_id: 'pat-b' }),
+      visit('empty', 'Empty Visit', '13:00', 'completed'),
+      visit('later', 'Later Visit', '14:00', 'scheduled'),
+    ];
+    noteRows = [
+      { id: 'n-signed', status: 'approved', signed_at: '2026-09-29T15:10:00Z', chief_complaint: 'Private chest tightness', notes: 'Plan: secret plan' },
+      { id: 'n-draft', status: 'draft', signed_at: null, chief_complaint: 'Private wheeze', notes: 'Plan: hidden plan' },
+    ];
+    const onOpenNote = vi.fn();
+    const onStartEncounter = vi.fn();
+    renderView({ onOpenNote, onStartEncounter });
+    await screen.findByText('Signed Visit');
+    const lookup = selects.find((query) => query.table === 'patient_notes');
+    expect(lookup).toMatchObject({ columns: 'id, status, signed_at' });
+    expect(screen.queryByText('Private chest tightness')).toBeNull();
+    expect(screen.queryByText('secret plan')).toBeNull();
+    expect(screen.queryByText('Private wheeze')).toBeNull();
+    expect(screen.queryByText('hidden plan')).toBeNull();
+    const signed = screen.getByText('Signed Visit').closest('div.rounded-lg') as HTMLElement;
+    expect(signed.textContent).not.toContain('Note still needs signing');
+    fireEvent.click(within(signed).getByRole('button', { name: 'Open the note' }));
+    expect(onOpenNote).toHaveBeenCalledWith('n-signed');
+    expect(onStartEncounter).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+    const draft = screen.getByText('Draft Visit').closest('div.rounded-lg') as HTMLElement;
+    expect(draft.textContent).toContain('Note still needs signing');
+    fireEvent.click(within(draft).getByRole('button', { name: 'Open the note' }));
+    expect(onOpenNote).toHaveBeenCalledWith('n-draft');
+    expect(screen.getByText('Empty Visit').closest('div.rounded-lg')!.textContent).toContain('No note saved for this visit');
+    expect(screen.getByText('Later Visit').closest('div.rounded-lg')!.textContent).not.toContain('No note saved');
+  });
+
+  it('does not treat a failed note check as no note', async () => {
+    rows = [
+      visit('signed', 'Signed Visit', '11:00', 'completed', { documenting_note_id: 'n-signed' }),
+      visit('empty', 'Empty Visit', '13:00', 'completed'),
+    ];
+    noteError = { message: 'unavailable' };
+    renderView({ onOpenNote: vi.fn() });
+    await screen.findByText('Signed Visit');
+    expect(screen.getByRole('alert').textContent).toContain('Do not treat that as none');
+    const signed = screen.getByText('Signed Visit').closest('div.rounded-lg') as HTMLElement;
+    expect(signed.textContent).not.toContain('No note saved');
+    expect(within(signed).queryByRole('button', { name: 'Open the note' })).toBeNull();
+    expect(screen.getByText('Empty Visit').closest('div.rounded-lg')!.textContent).toContain('No note saved for this visit');
   });
 
   it('does not open the encounter when the write that starts it is refused', async () => {

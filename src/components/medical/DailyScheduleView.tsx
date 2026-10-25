@@ -53,14 +53,18 @@ import {
 interface DailyScheduleViewProps {
   patients: Patient[];
   onStartEncounter?: (appointment: Appointment) => void;
+  /** Opens the note filed for a visit. It does not change the visit. */
+  onOpenNote?: (noteId: string) => void;
 }
 
-export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter, onOpenNote }: DailyScheduleViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [visitNotes, setVisitNotes] = useState<Record<string, { signed: boolean }>>({});
+  const [visitNotesError, setVisitNotesError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [checkInDialogOpen, setCheckInDialogOpen] = useState(false);
   const [bookDialogOpen, setBookDialogOpen] = useState(false);
@@ -112,7 +116,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       }
 
       if (data) {
-        setAppointments(data.map(a => ({
+        const mapped = data.map(a => ({
           id: a.id,
           patientId: a.patient_id || undefined,
           patientName: a.patient_name,
@@ -125,9 +129,36 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
           lastEventReason: a.last_event_reason || undefined,
           notes: a.notes || undefined,
           overlapOverride: a.overlap_override,
+          documentingNoteId: typeof a.documenting_note_id === 'string' && a.documenting_note_id ? a.documenting_note_id : undefined,
           createdAt: new Date(a.created_at),
           updatedAt: new Date(a.updated_at),
-        })));
+        }));
+        const noteIds = [...new Set(mapped.map((visit) => visit.documentingNoteId).filter((id): id is string => Boolean(id)))];
+        let notes: Record<string, { signed: boolean }> = {};
+        let notesFailed = false;
+        if (noteIds.length > 0) {
+          // Status only. The schedule must not receive the note, the complaint, or the plan.
+          const { data: noteRows, error: noteError } = await supabase
+            .from('patient_notes')
+            .select('id, status, signed_at')
+            .eq('physician_id', user.id)
+            .in('id', noteIds);
+          if (noteError || !Array.isArray(noteRows)) {
+            notesFailed = true;
+          } else {
+            for (const row of noteRows) {
+              if (!row || typeof row.id !== 'string' || typeof row.status !== 'string') {
+                notesFailed = true;
+                notes = {};
+                break;
+              }
+              notes[row.id] = { signed: row.status === 'approved' || Boolean(row.signed_at) };
+            }
+          }
+        }
+        setAppointments(mapped);
+        setVisitNotes(notesFailed ? {} : notes);
+        setVisitNotesError(notesFailed);
       }
     } catch (error) {
       console.error('Error fetching appointments:', error);
@@ -478,6 +509,11 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       {/* Schedule Grid */}
       <Card>
         <CardContent className="p-0">
+          {visitNotesError && (
+            <p role="alert" className="px-4 pt-3 text-sm text-destructive">
+              {ui('Notes for the visits on this day could not be checked. Do not treat that as none.')}
+            </p>
+          )}
           {/* The viewport's inner box sizes to its content by default, so a visit
               card with its badges and buttons made each row wider than a phone
               and the viewport hides horizontal overflow: the status and the
@@ -549,9 +585,20 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-                            <div className="text-sm text-muted-foreground flex min-w-0 items-center gap-4">
-                              <span>{ui('{count} min', { count: appointment.durationMinutes })}</span>
-                              {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}
+                            <div className="min-w-0 text-sm text-muted-foreground">
+                              <div className="flex items-center gap-4">
+                                <span>{ui('{count} min', { count: appointment.durationMinutes })}</span>
+                                {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}
+                              </div>
+                              {!visitNotesError && appointment.documentingNoteId && visitNotes[appointment.documentingNoteId] && !visitNotes[appointment.documentingNoteId]!.signed && (
+                                <p>{ui('Note still needs signing')}</p>
+                              )}
+                              {!visitNotesError && appointment.documentingNoteId && !visitNotes[appointment.documentingNoteId] && (
+                                <p>{ui('The note for this visit could not be checked.')}</p>
+                              )}
+                              {!appointment.documentingNoteId && (appointment.status === 'completed' || appointment.status === 'checkout') && (
+                                <p>{ui('No note saved for this visit')}</p>
+                              )}
                             </div>
                             <div className="flex flex-wrap items-center gap-1">
                               {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (
@@ -575,6 +622,16 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                                   onClick={() => void startEncounter(appointment)}
                                 >
                                   <Stethoscope className="w-3 h-3 mr-1" />{ui("Start Encounter")}</Button>
+                              )}
+                              {!visitNotesError && appointment.documentingNoteId && visitNotes[appointment.documentingNoteId] && onOpenNote && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => onOpenNote(appointment.documentingNoteId!)}
+                                >
+                                  {ui('Open the note')}
+                                </Button>
                               )}
                               {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
                                 <Button
