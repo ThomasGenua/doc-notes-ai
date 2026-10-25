@@ -1,7 +1,10 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useGuardedState } from '@/hooks/useGuardedState';
 import { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield, Stethoscope } from 'lucide-react';
+import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield, Stethoscope, Calendar } from 'lucide-react';
+import { addDays } from 'date-fns';
+import { clinicToday } from '@/lib/clinicTime';
+import { BookAppointmentDialog } from './BookAppointmentDialog';
 import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
 import { PreChartBriefDialog } from './PreChartBriefDialog';
 import { Button } from '@/components/ui/button';
@@ -320,6 +323,8 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
   // Look for an upcoming appointment so we can offer the pre-chart brief in the header
   const [upcomingApptId, setUpcomingApptId] = useState<string | null>(null);
   const [briefOpen, setBriefOpen] = useState(false);
+  const [bookOpen, setBookOpen] = useState(false);
+  const [bookEpoch, setBookEpoch] = useState(0);
   const [exportingRecord, setExportingRecord] = useState(false);
   const exportContext = `${user?.id ?? ''}:${patient?.id ?? ''}`;
   const currentExportContext = useRef(exportContext);
@@ -340,10 +345,20 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
         .maybeSingle();
       setUpcomingApptId(data?.id ?? null);
     })();
-  }, [patient, user]);
+  }, [patient, user, bookEpoch]);
 
   return (
     <div className="flex flex-col h-full animate-fade-in">
+      {patient && !patient.archivedAt && (
+        <BookAppointmentDialog
+          open={bookOpen}
+          onOpenChange={setBookOpen}
+          patients={[patient]}
+          selectedDate={addDays(clinicToday(), 1)}
+          presetPatientId={patient.id}
+          onBooked={() => setBookEpoch((current) => current + 1)}
+        />
+      )}
       {/* Header */}
       <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3 min-w-0">
@@ -358,6 +373,11 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
           {!isNew && patient && !patient.archivedAt && onDocumentVisit && (
             <Button variant="medical" className="min-h-11" onClick={onDocumentVisit}>
               <Stethoscope className="w-4 h-4 mr-2" />{ui("Document visit")}
+            </Button>
+          )}
+          {!isNew && patient && !patient.archivedAt && (
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setBookOpen(true)}>
+              <Calendar className="w-4 h-4 mr-2" />{ui("Book next visit")}
             </Button>
           )}
           {!isNew && patient && (

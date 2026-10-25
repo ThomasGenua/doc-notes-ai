@@ -98,6 +98,19 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const show = (props: Partial<React.ComponentProps<typeof PatientDetailView>> = {}) =>
   render(<PatientDetailView patient={chart()} onBack={() => {}} {...props} />);
 
+describe('booking the next visit from the chart', () => {
+  it('opens the booking dialog for this patient and hides it on an archived chart', async () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Book next visit' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'New Appointment' })).toBeTruthy();
+    expect((screen.getByLabelText('Date') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    cleanup();
+    show({ patient: chart({ archivedAt: new Date() }) });
+    expect(screen.queryByRole('button', { name: 'Book next visit' })).toBeNull();
+  });
+});
+
 describe('documenting from the chart', () => {
   it('opens the scribe for this patient and hides the action on an archived chart', () => {
     const onDocumentVisit = vi.fn();
