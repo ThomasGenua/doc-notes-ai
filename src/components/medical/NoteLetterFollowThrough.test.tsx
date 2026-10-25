@@ -22,6 +22,22 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('starts a referral or a work note without saving or sending one', async () => {
+  mocks.post.mockResolvedValue({ data: { drafts: [], saved: [] }, error: null });
+  const onStartReferral = vi.fn();
+  const onStartWorkNote = vi.fn();
+  render(<NoteLetterFollowThrough patientId="p-1" noteId="n-1" onStartReferral={onStartReferral} onStartWorkNote={onStartWorkNote} />);
+  expect(await screen.findByText('No letter has been started from this note.')).toBeTruthy();
+  expect(screen.getByText(/The plan is not copied/)).toBeTruthy();
+  expect(screen.getByText(/Only the seen-on day is used/)).toBeTruthy();
+  expect(screen.queryByText('Private letter body')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare referral letter' }));
+  expect(onStartReferral).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare work or school note' }));
+  expect(onStartWorkNote).toHaveBeenCalledOnce();
+  expect(mocks.post.mock.calls.every((call) => !String(call[0]).endsWith('/save'))).toBe(true);
+});
+
 it('lists the note’s documents without their text and opens them as navigation', async () => {
   const onOpenLetter = vi.fn();
   render(<NoteLetterFollowThrough patientId="p-1" noteId="n-1" onOpenLetter={onOpenLetter} />);
