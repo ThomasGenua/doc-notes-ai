@@ -51,6 +51,8 @@ interface DashboardViewProps {
   onOpenPatient?: (patientId: string) => void;
   /** Opens a clinical note the pre-visit brief points at. */
   onOpenNote?: (noteId: string) => void;
+  /** Opens the scribe for a visit on today's book. */
+  onStartVisit?: (appointmentId: string, patientId: string | null) => void;
 }
 
 interface DashboardStats {
@@ -70,7 +72,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -87,6 +89,14 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [patientsCounted, setPatientsCounted] = useState(false);
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
+  const [todayVisits, setTodayVisits] = useState<Array<{
+    id: string;
+    patientId: string | null;
+    patientName: string;
+    scheduledAt: string;
+    appointmentType: string;
+    status: string;
+  }>>([]);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
@@ -112,7 +122,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     // schedule.
     const { data: todayAppts } = await supabase
       .from('appointments')
-      .select('id')
+      .select('id, patient_id, patient_name, scheduled_at, appointment_type, status')
       .eq('physician_id', effectiveUser.id)
       .gte('scheduled_at', dayStart.toISOString())
       .lt('scheduled_at', dayEnd.toISOString())
@@ -152,6 +162,18 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       .select('*', { count: 'exact', head: true })
       .eq('physician_id', effectiveUser.id)
       .gte('created_at', monthAgo.toISOString());
+
+    setTodayVisits((todayAppts ?? [])
+      .filter((row) => row.patient_name && row.scheduled_at)
+      .map((row) => ({
+        id: row.id,
+        patientId: row.patient_id ?? null,
+        patientName: row.patient_name,
+        scheduledAt: row.scheduled_at,
+        appointmentType: row.appointment_type ?? 'follow-up',
+        status: row.status ?? 'scheduled',
+      }))
+      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)));
 
     setStats({
       todayAppointments: todayAppts?.length || 0,
@@ -336,6 +358,55 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         <FirstVisitGuide onAddPatient={() => onNavigate('patients')} onOpenSchedule={() => onNavigate('daily-schedule')} />
       )}
       {!isDemoMode && onOpenNote && <DueTaskReminders onOpenNote={onOpenNote} />}
+
+      {isViewEnabled('daily-schedule') && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardTitle as="h2" className="text-lg">{ui("Today's visits")}</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('daily-schedule')}>
+              {ui("Open schedule")}
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {todayVisits.length === 0 ? (
+              <div className="text-center py-6 text-muted-foreground">
+                <Calendar className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                <p className="text-sm">{ui("Nothing booked today")}</p>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {todayVisits.map((visit) => {
+                  const canStart = visit.status !== 'completed' && visit.status !== 'no-show' && visit.status !== 'cancelled';
+                  return (
+                    <li key={visit.id} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
+                      <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                        <Clock className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-foreground">{visit.patientName}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {formatClinicTime(new Date(visit.scheduledAt), 'h:mm a')}
+                          {visit.status === 'completed' ? ` · ${ui('Completed')}` : ''}
+                        </p>
+                      </div>
+                      {canStart && onStartVisit && (
+                        <Button
+                          variant="medical"
+                          size="sm"
+                          className="shrink-0 min-h-11"
+                          onClick={() => onStartVisit(visit.id, visit.patientId)}
+                        >
+                          {ui("Start visit")}
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Clinical Alerts Widget. Spread so the row handler is passed only when
           the caller can open a chart by id. */}

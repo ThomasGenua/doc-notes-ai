@@ -17,6 +17,10 @@ export const CLINIC_DAY_MESSAGES = {
   // --- Dashboard ------------------------------------------------------------
   'Welcome back, Dr. {name}': ['Bon retour, Dr {name}', 'Bienvenido de nuevo, Dr. {name}', 'Bem-vindo(a) de volta, Dr. {name}', '欢迎回来，{name} 医生', 'おかえりなさい、{name} 先生', 'Bentornato, Dott. {name}'],
   'Today\'s Appointments': ['Rendez-vous du jour', 'Citas de hoy', 'Agendamentos de hoje', '今日预约', '本日の予約', 'Appuntamenti di oggi'],
+  'Today\'s visits': ['Visites du jour', 'Visitas de hoy', 'Visitas de hoje', '今日就诊', '本日の診察', 'Visite di oggi'],
+  'Nothing booked today': ['Rien de prévu aujourd’hui', 'Nada programado hoy', 'Nada agendado hoje', '今天没有预约', '本日の予約はありません', 'Niente in agenda oggi'],
+  'Start visit': ['Commencer la visite', 'Iniciar la visita', 'Iniciar a visita', '开始就诊', '診察を始める', 'Inizia la visita'],
+  'Open schedule': ['Ouvrir l’agenda', 'Abrir la agenda', 'Abrir a agenda', '打开日程', '予定を開く', 'Apri l’agenda'],
   'Total Patients': ['Patients au total', 'Total de pacientes', 'Total de pacientes', '患者总数', '患者総数', 'Pazienti totali'],
   'Notes This Week': ['Notes cette semaine', 'Notas esta semana', 'Notas esta semana', '本周病历', '今週の記録', 'Note questa settimana'],
   'Prescriptions (30d)': ['Ordonnances (30 j)', 'Recetas (30 días)', 'Prescrições (30 dias)', '处方（30 天）', '処方箋（30 日間）', 'Prescrizioni (30 gg)'],

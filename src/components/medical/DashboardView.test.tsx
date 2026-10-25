@@ -139,6 +139,34 @@ describe('upcoming appointments', () => {
     expect(upcoming.filters.some(([op, column]) => op === 'gte' && column === 'scheduled_at')).toBe(true);
   });
 
+  it('starts the scribe for a visit on today\'s book', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-1',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+      {
+        id: 'appt-done',
+        patient_id: 'pat-2',
+        patient_name: 'Already Seen',
+        scheduled_at: '2030-09-16T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+      },
+    ];
+    const onStartVisit = vi.fn();
+    renderDashboard({ onStartVisit });
+    const start = await screen.findByRole('button', { name: 'Start visit' });
+    expect(screen.getAllByText('Already Seen').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Start visit' })).toHaveLength(1);
+    start.click();
+    expect(onStartVisit).toHaveBeenCalledWith('appt-1', 'pat-1');
+  });
+
   it('prints the time in the clinic zone, not the device zone', async () => {
     process.env.TZ = 'Pacific/Auckland';
     // 14:30 in Toronto in September (UTC-4) is 02:30 the next morning in Auckland.
