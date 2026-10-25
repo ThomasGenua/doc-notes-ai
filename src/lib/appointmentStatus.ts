@@ -56,6 +56,15 @@ export function canOfferCheckIn(status: string): boolean {
 }
 
 /**
+ * Rooming is offered only once the patient has arrived and is not already
+ * in a room. An equal status counts as an allowed transition, so a visit
+ * that is already in the room is excluded here.
+ */
+export function canOfferInRoom(status: string): boolean {
+  return status !== 'in-room' && canTransitionAppointment(status, 'in-room');
+}
+
+/**
  * The shortest legal sequence of statuses from `from` to `to`.
  * The current status is not included. An empty list means the visit is
  * already there. Null means no legal sequence exists, including a jump
