@@ -106,6 +106,7 @@ export function ReferralLetterView({workbenchSeed,onOpenNote}:{workbenchSeed?:im
   const [sourceNoteId, setSourceNoteId] = useState<string | null>(null);
   const pendingSavedSource = useRef<string | null>(null);
   const missingSourceCleared = useRef(false);
+  const fillChartOnOpen = useRef(false);
   const [includeAssessment, setIncludeAssessment] = useState(false);
 
   const [form, setForm] = useState<FormState>(()=>({...EMPTY_FORM,patientId:workbenchSeed?.patientId??''}));
@@ -238,8 +239,20 @@ export function ReferralLetterView({workbenchSeed,onOpenNote}:{workbenchSeed?:im
     pendingDraft.id = handoff.draftId ?? null;
     pendingDraft.letterId = handoff.letterId ?? null;
     pendingDraft.sourceNoteId = handoff.sourceNoteId ?? null;
+    fillChartOnOpen.current = !handoff.draftId && !handoff.letterId && !handoff.sourceNoteId;
     setForm(current => ({ ...current, patientId: handoff.patientId }));
   }, [pendingDraft]);
+  useEffect(() => {
+    if (!fillChartOnOpen.current || !patient) return;
+    fillChartOnOpen.current = false;
+    if (patient.id !== form.patientId) return;
+    setForm((prev) => ({
+      ...prev,
+      history: patient.medicalHistory.join('; '),
+      allergies: patient.allergies.join(', '),
+      medications: patient.currentMedications.join(', '),
+    }));
+  }, [patient, form.patientId]);
   useEffect(() => {
     if ((!pendingDraft.id && !pendingDraft.letterId) || !form.patientId) return;
     const id = pendingDraft.id;

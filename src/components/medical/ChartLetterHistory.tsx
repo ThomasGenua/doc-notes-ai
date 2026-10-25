@@ -84,8 +84,21 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
     setLetterHandoff({ patientId, kind: letter.kind, letterId: letter.id });
     onOpenLetter?.(letter.kind);
   };
+  const startForChart = (kind: 'referral_letter' | 'work_note') => {
+    setLetterHandoff({ patientId, kind });
+    onOpenLetter?.(kind);
+  };
   return <section className="space-y-3" aria-label={ui('Saved letters')}>
     <p className="text-sm text-muted-foreground">{ui('Exact saved copies of referral letters and work or school notes. Saving is not proof of delivery.')}</p>
+    {onOpenLetter && (
+      <div className="space-y-2">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" onClick={() => startForChart('referral_letter')}>{ui('Write a referral for this patient')}</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => startForChart('work_note')}>{ui('Write a work or school note for this patient')}</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{ui('This starts a new letter for this chart. It does not copy a note, and it does not save or send anything.')}</p>
+      </div>
+    )}
     <div className="flex flex-wrap gap-2">
       <Input aria-label={ui('Search letters')} value={query} onChange={event => setQuery(event.target.value)} className="max-w-xs" />
       <select aria-label={ui('Document type')} value={kind} onChange={event => setKind(event.target.value)} className="rounded border bg-background px-2 text-sm">
