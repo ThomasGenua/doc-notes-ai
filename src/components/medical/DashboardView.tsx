@@ -63,11 +63,11 @@ interface DashboardViewProps {
   onOpenPatient?: (patientId: string) => void;
   /** Opens a clinical note the pre-visit brief points at. */
   onOpenNote?: (noteId: string) => void;
-  /** Opens the scribe for a visit on today's book. */
-  onStartVisit?: (appointmentId: string, patientId: string | null) => void;
+  /** Opens the scribe for a visit on today's book. False means the schedule refused and the list should reload. */
+  onStartVisit?: (appointmentId: string, patientId: string | null) => void | Promise<void | boolean>;
   /** Marks a scheduled visit as arrived. Resolves true only when the schedule accepted it. */
   onCheckIn?: (appointmentId: string, patientName: string) => Promise<boolean>;
-  /** Marks a checked-in visit finished. Resolves true only when the schedule accepted it. */
+  /** Marks a visit finished once its note is signed. Resolves true only when the schedule accepted it. */
   onFinishVisit?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Records a no-show for a booked visit whose time has passed. Resolves true only when the schedule accepted it. */
   onNoShow?: (appointmentId: string, patientName: string) => Promise<boolean>;
@@ -120,10 +120,11 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [visitNotesError, setVisitNotesError] = useState(false);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
+  const [startingId, setStartingId] = useState<string | null>(null);
   const [finishingId, setFinishingId] = useState<string | null>(null);
   const [recordingNoShowId, setRecordingNoShowId] = useState<string | null>(null);
   const [noShowTarget, setNoShowTarget] = useState<{ id: string; patientName: string } | null>(null);
-  const visitWriteId = checkingInId ?? finishingId ?? recordingNoShowId;
+  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? recordingNoShowId;
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
@@ -531,10 +532,32 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         )}
                         {canStart && onStartVisit && (
                           <Button
+                            type="button"
                             variant="medical"
                             size="sm"
                             className="shrink-0 min-h-11"
-                            onClick={() => onStartVisit(visit.id, visit.patientId)}
+                            disabled={visitWriteId !== null}
+                            aria-busy={startingId === visit.id}
+                            onClick={() => {
+                              if (!onStartVisit || visitWriteId) return;
+                              const appointmentId = visit.id;
+                              const patientId = visit.patientId;
+                              setStartingId(appointmentId);
+                              void (async () => {
+                                try {
+                                  const opened = await onStartVisit(appointmentId, patientId);
+                                  if (opened === false) await fetchDashboardData();
+                                } catch {
+                                  try {
+                                    await fetchDashboardData();
+                                  } catch {
+                                    // The list stays as it was loaded. The button is usable again.
+                                  }
+                                } finally {
+                                  setStartingId(null);
+                                }
+                              })();
+                            }}
                           >
                             {ui("Start visit")}
                           </Button>

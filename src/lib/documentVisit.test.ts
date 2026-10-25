@@ -7,16 +7,16 @@ describe('which visit a chart should document', () => {
       { id: 'later', status: 'scheduled', scheduledAt: '2026-10-25T15:00:00Z' },
       { id: 'done', status: 'completed', scheduledAt: '2026-10-25T13:00:00Z' },
       { id: 'first', status: 'confirmed', scheduledAt: '2026-10-25T14:00:00Z' },
-    ])).toEqual({ appointmentId: 'first', markWithProvider: false });
+    ])).toEqual({ appointmentId: 'first', status: 'confirmed' });
   });
 
-  it('marks a checked-in or in-room visit as with the clinician', () => {
+  it('keeps the status of a visit that is already in the room or checked in', () => {
     expect(visitToDocument([
       { id: 'room', status: 'in-room', scheduledAt: '2026-10-25T14:00:00Z' },
-    ])).toEqual({ appointmentId: 'room', markWithProvider: true });
+    ])).toEqual({ appointmentId: 'room', status: 'in-room' });
     expect(visitToDocument([
       { id: 'here', status: 'checked-in', scheduledAt: '2026-10-25T14:00:00Z' },
-    ])).toEqual({ appointmentId: 'here', markWithProvider: true });
+    ])).toEqual({ appointmentId: 'here', status: 'checked-in' });
   });
 
   it('opens the scribe with no appointment when every visit is finished or missed', () => {

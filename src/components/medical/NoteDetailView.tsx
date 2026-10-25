@@ -1603,7 +1603,9 @@ export function NoteDetailView({
       </div>
 
       {isLocked&&note?.id&&note.patientId&&<NoteLetterFollowThrough patientId={note.patientId} noteId={note.id}
-        onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}/>}
+        onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
+        onStartReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter',sourceNoteId:note.id});onNavigate('referral-letter');});}:undefined}
+        onStartWorkNote={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'work_note',sourceNoteId:note.id});onNavigate('work-note');});}:undefined}/>}
 
       {!isNew&&note?.id&&note.patientId&&<FinishVisitPanel noteId={note.id} patientId={note.patientId}
         refreshKey={`${note.version}:${note.signedAt}:${followUpTaskEpoch}:${noteAddenda.length}`}

@@ -33,10 +33,13 @@ interface NoteDocuments {
  * Letters that name this note as their source. The list has no letter body
  * and no note text. Opening a row only navigates. A failed read is not "none".
  */
-export function NoteLetterFollowThrough({ patientId, noteId, onOpenLetter }: {
+export function NoteLetterFollowThrough({ patientId, noteId, onOpenLetter, onStartReferral, onStartWorkNote }: {
   patientId: string;
   noteId: string;
   onOpenLetter?: (kind: LetterKind) => void;
+  /** Starts a letter from this signed note. It does not save or send one. */
+  onStartReferral?: () => void;
+  onStartWorkNote?: () => void;
 }) {
   const ui = useUiTranslation();
   const [epoch, setEpoch] = useState(0);
@@ -91,6 +94,14 @@ export function NoteLetterFollowThrough({ patientId, noteId, onOpenLetter }: {
     <p className="text-xs text-muted-foreground">{ui('These documents were started from this note. Opening one does not save or send it.')}</p>
     <p className="text-xs text-muted-foreground">{ui('Chart-wide letters stay in Finish this visit.')}</p>
     <p className="text-xs text-muted-foreground">{ui('A saved copy is not a sent referral.')}</p>
+    {(onStartReferral || onStartWorkNote) && (
+      <div className="flex flex-wrap gap-2">
+        {onStartReferral && <Button type="button" size="sm" onClick={onStartReferral}>{ui('Prepare referral letter')}</Button>}
+        {onStartWorkNote && <Button type="button" size="sm" variant="outline" onClick={onStartWorkNote}>{ui('Prepare work or school note')}</Button>}
+      </div>
+    )}
+    {onStartReferral && <p className="text-xs text-muted-foreground">{ui('From this signed note. The plan is not copied. The assessment is included only if you tick it on the letter.')}</p>}
+    {onStartWorkNote && <p className="text-xs text-muted-foreground">{ui('From this signed note. Only the seen-on day is used. Findings, assessment, and plan are not copied.')}</p>}
     {loading ? <p role="status">{ui('Checking documents from this note…')}</p>
       : error || !documents ? <p role="alert">{ui('Documents from this note could not be checked. Do not treat that as none.')}</p>
         : <>
