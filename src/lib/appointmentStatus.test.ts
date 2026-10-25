@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appointmentStatusPath,
   canOfferCheckIn,
   canStartEncounter,
   canTransitionAppointment,
@@ -23,6 +24,21 @@ describe('appointment status transitions', () => {
     expect(canStartEncounter('checked-in')).toBe(true);
     expect(canStartEncounter('with-provider')).toBe(true);
     expect(canStartEncounter('completed')).toBe(false);
+  });
+
+  it('reaches a finished visit without a jump the schedule rejects', () => {
+    expect(appointmentStatusPath('scheduled', 'completed')).toEqual(['checked-in', 'completed']);
+    expect(appointmentStatusPath('confirmed', 'with-provider')).toEqual(['checked-in', 'with-provider']);
+    expect(appointmentStatusPath('checked-in', 'with-provider')).toEqual(['with-provider']);
+    expect(appointmentStatusPath('in-room', 'completed')).toEqual(['completed']);
+    expect(appointmentStatusPath('with-provider', 'completed')).toEqual(['completed']);
+    expect(appointmentStatusPath('checkout', 'completed')).toEqual(['completed']);
+    expect(appointmentStatusPath('with-provider', 'with-provider')).toEqual([]);
+    expect(appointmentStatusPath('completed', 'completed')).toEqual([]);
+    expect(appointmentStatusPath('checkout', 'with-provider')).toBeNull();
+    expect(appointmentStatusPath('cancelled', 'completed')).toBeNull();
+    expect(appointmentStatusPath('no-show', 'with-provider')).toBeNull();
+    expect(appointmentStatusPath('scheduled', 'completed')).not.toContain('cancelled');
   });
 
   it('offers check-in only while the visit is still booked', () => {

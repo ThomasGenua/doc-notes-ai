@@ -14,6 +14,7 @@ import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavaila
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
+import { advanceAppointment, supabaseAppointmentStatusClient, writesToReach } from "@/lib/advanceAppointment";
 import { clinicDayRange, clinicToday } from "@/lib/clinicTime";
 import { visitToDocument } from "@/lib/documentVisit";
 import { classifyScheduleRefusal, scheduleRefusalMessage } from "@/lib/scheduleDay";
@@ -380,17 +381,20 @@ export default function Index() {
       });
     }
     if (note.appointmentId && toDbStatus(note.status) === 'approved') {
-      const { error: apptError } = await supabase
-        .from('appointments')
-        .update({
-          status: 'completed',
-          last_event_reason: 'Note approved',
-        })
-        .eq('id', note.appointmentId);
-      if (apptError) {
+      // A booked visit cannot jump to completed. Walk the steps the schedule accepts.
+      const finished = await advanceAppointment(
+        supabaseAppointmentStatusClient(),
+        note.appointmentId,
+        'completed',
+        'Note approved',
+      );
+      if (finished.ok === false) {
         toast({
           title: 'Note saved, but the visit could not be marked complete',
-          description: apptError.message,
+          description: finished.error?.message
+            || (finished.reason === 'unread'
+              ? 'The visit status could not be read.'
+              : 'That change is not allowed for a visit in this status.'),
           variant: 'destructive',
         });
       } else {
@@ -571,22 +575,23 @@ export default function Index() {
         status: row.status ?? 'scheduled',
         scheduledAt: row.scheduled_at,
       })));
-      if (choice?.markWithProvider) {
-        const { error: updateError } = await supabase
-          .from('appointments')
-          .update({
-            status: 'with-provider',
-            check_in_status: 'with-provider',
-            last_event_reason: 'Encounter started',
-          })
-          .eq('id', choice.appointmentId);
-        if (updateError) {
-          toast({
-            title: ui('Could not open the visit'),
-            description: ui('The schedule could not be updated, so the visit was not opened.'),
-            variant: 'destructive',
-          });
-          return;
+      if (choice) {
+        const writes = writesToReach(choice.status, 'with-provider', 'Encounter started');
+        if (writes) {
+          for (const values of writes) {
+            const { error: updateError } = await supabase
+              .from('appointments')
+              .update(values)
+              .eq('id', choice.appointmentId);
+            if (updateError) {
+              toast({
+                title: ui('Could not open the visit'),
+                description: ui('The schedule could not be updated, so the visit was not opened.'),
+                variant: 'destructive',
+              });
+              return;
+            }
+          }
         }
       }
       setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
@@ -619,6 +624,34 @@ export default function Index() {
     return true;
   }, [toast, ui]);
 
+  const handleCompleteVisit = useCallback(async (appointmentId: string): Promise<boolean> => {
+    const finished = await advanceAppointment(
+      supabaseAppointmentStatusClient(),
+      appointmentId,
+      'completed',
+      'Note approved',
+    );
+    if (finished.ok === false) {
+      toast({
+        title: ui('Error'),
+        description: finished.reason === 'unread'
+          ? ui('Visit status unavailable. Nothing is marked complete; retry the status check.')
+          : scheduleRefusalMessage(
+            finished.error ? classifyScheduleRefusal(finished.error) : 'invalid-transition',
+            'status',
+            ui,
+          ),
+        variant: 'destructive',
+      });
+      return false;
+    }
+    toast({
+      title: ui('Status Updated'),
+      description: ui('Appointment status changed to {status}.', { status: ui('Completed') }),
+    });
+    return true;
+  }, [toast, ui]);
+
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
     if (!patient) return;
@@ -632,36 +665,48 @@ export default function Index() {
    * is used immediately; otherwise it is read so the scribe is bound to the
    * real chart. With no chart, the schedule is where the visit can be fixed.
    */
-  const handleStartEncounterById = useCallback((appointmentId: string, patientId: string | null) => {
-    const open = (patient: Patient) => {
+  const handleStartEncounterById = useCallback(async (appointmentId: string, patientId: string | null): Promise<boolean> => {
+    const open = async (patient: Patient): Promise<boolean> => {
+      // Bring a booked visit in, then mark it with the clinician, before the
+      // scribe opens. A refused write leaves the visit as it is and stays here.
+      const started = await advanceAppointment(
+        supabaseAppointmentStatusClient(),
+        appointmentId,
+        'with-provider',
+        'Encounter started',
+      );
+      if (started.ok === false && started.reason !== 'impossible') {
+        toast({
+          title: ui('Could not open the visit'),
+          description: ui('The schedule could not be updated, so the visit was not opened.'),
+          variant: 'destructive',
+        });
+        return false;
+      }
       setActiveEncounter({ appointmentId, patient });
       setCurrentView("voice-notes");
+      return true;
     };
     if (!patientId) {
       setCurrentView("daily-schedule");
-      return;
+      return true;
     }
     const known = patients.find((p) => p.id === patientId);
-    if (known) {
-      open(known);
-      return;
+    if (known) return open(known);
+    const { data, error } = await supabase
+      .from('patients')
+      .select('*')
+      .eq('id', patientId)
+      .is('archived_at', null)
+      .maybeSingle();
+    if (error || !data) {
+      setCurrentView("daily-schedule");
+      return true;
     }
-    void (async () => {
-      const { data, error } = await supabase
-        .from('patients')
-        .select('*')
-        .eq('id', patientId)
-        .is('archived_at', null)
-        .maybeSingle();
-      if (error || !data) {
-        setCurrentView("daily-schedule");
-        return;
-      }
-      const patient = patientFromRow(data as PatientRowShape);
-      setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
-      open(patient);
-    })();
-  }, [patients, setCurrentView]);
+    const patient = patientFromRow(data as PatientRowShape);
+    setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
+    return open(patient);
+  }, [patients, setCurrentView, toast, ui]);
 
   /**
    * Opening a note by id — from Finish my day, a chart's note links, a task's
@@ -856,6 +901,7 @@ export default function Index() {
               onOpenPatient={handleOpenPatientById}
               onOpenNote={handleOpenNoteById}
               onStartVisit={handleStartEncounterById}
+              onCompleteVisit={handleCompleteVisit}
               onCheckIn={handleCheckInVisit}
             />
           )}

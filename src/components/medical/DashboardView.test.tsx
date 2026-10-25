@@ -244,6 +244,71 @@ describe('upcoming appointments', () => {
     });
   });
 
+  it('marks a signed visit complete and keeps an unsigned visit ready to start', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-signed',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+        documenting_note_id: 'n-signed',
+      },
+      {
+        id: 'appt-draft',
+        patient_id: 'pat-2',
+        patient_name: 'Draft Visit',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'with-provider',
+        documenting_note_id: 'n-draft',
+      },
+    ];
+    rows.patient_notes = [
+      { id: 'n-signed', status: 'approved', signed_at: '2030-09-16T19:00:00Z', patient_name: 'Jordan Avery', updated_at: '2030-09-16T19:00:00Z' },
+      { id: 'n-draft', status: 'draft', signed_at: null, patient_name: 'Draft Visit', updated_at: '2030-09-16T16:00:00Z' },
+    ];
+    const onCompleteVisit = vi.fn(async () => true);
+    renderDashboard({ onCompleteVisit, onStartVisit: vi.fn(), onCheckIn: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const signed = within(today).getByText('Jordan Avery').closest('li')!;
+    const draft = within(today).getByText('Draft Visit').closest('li')!;
+    expect(within(signed).queryByRole('button', { name: 'Start visit' })).toBeNull();
+    expect(within(signed).queryByRole('button', { name: 'Check In' })).toBeNull();
+    expect(within(draft).queryByRole('button', { name: 'Mark visit complete' })).toBeNull();
+    expect(within(draft).getByRole('button', { name: 'Start visit' })).toBeTruthy();
+    within(signed).getByRole('button', { name: 'Mark visit complete' }).click();
+    await waitFor(() => expect(onCompleteVisit).toHaveBeenCalledWith('appt-signed'));
+    await waitFor(() => expect(within(today).getByText('Jordan Avery').closest('li')!.textContent).toContain('Completed'));
+    expect(within(today).queryByRole('button', { name: 'Mark visit complete' })).toBeNull();
+  });
+
+  it('leaves a signed visit open when completion is refused', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-signed',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'with-provider',
+        documenting_note_id: 'n-signed',
+      },
+    ];
+    rows.patient_notes = [{ id: 'n-signed', status: 'approved', signed_at: '2030-09-16T19:00:00Z', patient_name: 'Jordan Avery', updated_at: '2030-09-16T19:00:00Z' }];
+    const onCompleteVisit = vi.fn(async () => false);
+    renderDashboard({ onCompleteVisit, onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    within(today).getByRole('button', { name: 'Mark visit complete' }).click();
+    await waitFor(() => expect(onCompleteVisit).toHaveBeenCalledWith('appt-signed'));
+    await waitFor(() => {
+      const row = within(today).getByText('Jordan Avery').closest('li')!;
+      expect((within(row).getByRole('button', { name: 'Mark visit complete' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(row.textContent).not.toContain('Completed');
+    });
+  });
+
   it('opens the note filed for a visit and does not put that note on the list', async () => {
     rows.appointments = [
       {

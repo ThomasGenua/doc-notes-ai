@@ -55,6 +55,40 @@ export function canOfferCheckIn(status: string): boolean {
   return status !== 'checked-in' && canTransitionAppointment(status, 'checked-in');
 }
 
+/**
+ * The shortest legal sequence of statuses from `from` to `to`.
+ * The current status is not included. An empty list means the visit is
+ * already there. Null means no legal sequence exists, including a jump
+ * the database would reject in one write.
+ */
+export function appointmentStatusPath(from: string, to: string): string[] | null {
+  if (!isAppointmentStatus(from) || !isAppointmentStatus(to)) return null;
+  if (from === to) return [];
+  const previous = new Map<AppointmentStatus, AppointmentStatus>();
+  const seen = new Set<AppointmentStatus>([from]);
+  const queue: AppointmentStatus[] = [from];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const next of ALLOWED[current]) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      previous.set(next, current);
+      if (next === to) {
+        const path: string[] = [];
+        let step: AppointmentStatus | undefined = to;
+        while (step && step !== from) {
+          path.push(step);
+          step = previous.get(step);
+        }
+        path.reverse();
+        return path;
+      }
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
 export function ageInYears(dateOfBirth?: Date): number | undefined {
   if (!dateOfBirth || Number.isNaN(dateOfBirth.getTime())) return undefined;
   const now = new Date();

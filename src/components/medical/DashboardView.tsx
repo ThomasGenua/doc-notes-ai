@@ -26,7 +26,7 @@ import { clinicDayRange, clinicToday, formatClinicTime, formatDocumentCalendarDa
 import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
-import { canOfferCheckIn } from "@/lib/appointmentStatus";
+import { appointmentStatusPath, canOfferCheckIn } from "@/lib/appointmentStatus";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
 import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
@@ -52,10 +52,12 @@ interface DashboardViewProps {
   onOpenPatient?: (patientId: string) => void;
   /** Opens a clinical note the pre-visit brief points at. */
   onOpenNote?: (noteId: string) => void;
-  /** Opens the scribe for a visit on today's book. */
-  onStartVisit?: (appointmentId: string, patientId: string | null) => void;
+  /** Opens the scribe for a visit on today's book. False means the schedule refused and the list should reload. */
+  onStartVisit?: (appointmentId: string, patientId: string | null) => void | Promise<void | boolean>;
   /** Marks a scheduled visit as arrived. Resolves true only when the schedule accepted it. */
   onCheckIn?: (appointmentId: string, patientName: string) => Promise<boolean>;
+  /** Finishes a visit whose note is already signed. Resolves true only when the schedule accepted it. */
+  onCompleteVisit?: (appointmentId: string) => Promise<boolean>;
 }
 
 interface DashboardStats {
@@ -75,7 +77,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onCompleteVisit }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -105,6 +107,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [visitNotesError, setVisitNotesError] = useState(false);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
+  const [startingId, setStartingId] = useState<string | null>(null);
+  const [completingId, setCompletingId] = useState<string | null>(null);
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
@@ -416,10 +420,17 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                 )}
                 <ul className="space-y-2" aria-label={ui("Today's visits")}>
                   {todayVisits.map((visit) => {
-                    const canStart = visit.status !== 'completed' && visit.status !== 'no-show' && visit.status !== 'cancelled';
-                    const canCheckIn = Boolean(onCheckIn) && canOfferCheckIn(visit.status);
-                    const finished = visit.status === 'completed' || visit.status === 'checkout';
                     const note = visit.documentingNoteId ? visitNotes[visit.documentingNoteId] : undefined;
+                    const canComplete = Boolean(onCompleteVisit)
+                      && Boolean(note?.signed)
+                      && (appointmentStatusPath(visit.status, 'completed')?.length ?? 0) > 0;
+                    const canStart = !canComplete
+                      && visit.status !== 'completed'
+                      && visit.status !== 'no-show'
+                      && visit.status !== 'cancelled';
+                    const canCheckIn = !canComplete && Boolean(onCheckIn) && canOfferCheckIn(visit.status);
+                    const rowBusy = checkingInId ?? startingId ?? completingId;
+                    const finished = visit.status === 'completed' || visit.status === 'checkout';
                     const arrival = visit.status === 'checked-in'
                       ? ui('Checked In')
                       : visit.status === 'in-room'
@@ -456,10 +467,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             variant="outline"
                             size="sm"
                             className="shrink-0 min-h-11"
-                            disabled={checkingInId !== null}
+                            disabled={rowBusy !== null}
                             aria-busy={checkingInId === visit.id}
                             onClick={() => {
-                              if (!onCheckIn || checkingInId) return;
+                              if (!onCheckIn || rowBusy) return;
                               const appointmentId = visit.id;
                               const patientName = visit.patientName;
                               setCheckingInId(appointmentId);
@@ -488,12 +499,71 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             {ui("Check In")}
                           </Button>
                         )}
-                        {canStart && onStartVisit && (
+                        {canComplete && onCompleteVisit && (
                           <Button
+                            type="button"
                             variant="medical"
                             size="sm"
                             className="shrink-0 min-h-11"
-                            onClick={() => onStartVisit(visit.id, visit.patientId)}
+                            disabled={rowBusy !== null}
+                            aria-busy={completingId === visit.id}
+                            onClick={() => {
+                              if (!onCompleteVisit || rowBusy) return;
+                              const appointmentId = visit.id;
+                              setCompletingId(appointmentId);
+                              void (async () => {
+                                try {
+                                  const ok = await onCompleteVisit(appointmentId);
+                                  if (ok) {
+                                    setTodayVisits((current) => current.map((row) => (
+                                      row.id === appointmentId ? { ...row, status: 'completed' } : row
+                                    )));
+                                  } else {
+                                    await fetchDashboardData();
+                                  }
+                                } catch {
+                                  try {
+                                    await fetchDashboardData();
+                                  } catch {
+                                    // The list stays as it was loaded. The button is usable again.
+                                  }
+                                } finally {
+                                  setCompletingId(null);
+                                }
+                              })();
+                            }}
+                          >
+                            {ui("Mark visit complete")}
+                          </Button>
+                        )}
+                        {canStart && onStartVisit && (
+                          <Button
+                            type="button"
+                            variant="medical"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            disabled={rowBusy !== null}
+                            aria-busy={startingId === visit.id}
+                            onClick={() => {
+                              if (!onStartVisit || rowBusy) return;
+                              const appointmentId = visit.id;
+                              const patientId = visit.patientId;
+                              setStartingId(appointmentId);
+                              void (async () => {
+                                try {
+                                  const opened = await onStartVisit(appointmentId, patientId);
+                                  if (opened === false) await fetchDashboardData();
+                                } catch {
+                                  try {
+                                    await fetchDashboardData();
+                                  } catch {
+                                    // The list stays as it was loaded. The button is usable again.
+                                  }
+                                } finally {
+                                  setStartingId(null);
+                                }
+                              })();
+                            }}
                           >
                             {ui("Start visit")}
                           </Button>
