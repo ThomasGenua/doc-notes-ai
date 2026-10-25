@@ -56,9 +56,11 @@ interface DailyScheduleViewProps {
   onStartEncounter?: (appointment: Appointment) => void;
   /** Opens the note filed for a visit. It does not change the visit. */
   onOpenNote?: (noteId: string) => void;
+  /** Starts a letter from the signed note on this visit. It does not save or send one. */
+  onStartLetter?: (kind: 'referral_letter' | 'work_note', patientId: string, sourceNoteId: string) => void;
 }
 
-export function DailyScheduleView({ patients, onStartEncounter, onOpenNote }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onStartLetter }: DailyScheduleViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -632,6 +634,26 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote }: Da
                                 >
                                   {ui('Open the note')}
                                 </Button>
+                              )}
+                              {!visitNotesError && appointment.patientId && appointment.documentingNoteId && visitNotes[appointment.documentingNoteId]?.signed && onStartLetter && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onStartLetter('referral_letter', appointment.patientId!, appointment.documentingNoteId!)}
+                                  >
+                                    {ui('Prepare referral letter')}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onStartLetter('work_note', appointment.patientId!, appointment.documentingNoteId!)}
+                                  >
+                                    {ui('Prepare work or school note')}
+                                  </Button>
+                                </>
                               )}
                               {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
                                 <Button

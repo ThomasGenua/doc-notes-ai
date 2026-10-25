@@ -314,6 +314,31 @@ describe('starting an encounter', () => {
     expect(screen.getByText('Later Visit').closest('div.rounded-lg')!.textContent).not.toContain('No note saved');
   });
 
+  it('starts a letter from the signed note without changing the visit or copying its text onto the day', async () => {
+    rows = [
+      visit('signed', 'Signed Visit', '11:00', 'completed', { documenting_note_id: 'n-signed', patient_id: 'pat-a' }),
+      visit('draft', 'Draft Visit', '11:30', 'with-provider', { documenting_note_id: 'n-draft', patient_id: 'pat-b' }),
+    ];
+    noteRows = [
+      { id: 'n-signed', status: 'approved', signed_at: '2026-09-29T15:10:00Z', chief_complaint: 'Private chest tightness', notes: 'Plan: secret plan' },
+      { id: 'n-draft', status: 'draft', signed_at: null, chief_complaint: 'Private wheeze', notes: 'Plan: hidden plan' },
+    ];
+    const onStartLetter = vi.fn();
+    renderView({ onStartLetter });
+    await screen.findByText('Signed Visit');
+    expect(screen.queryByText('Private chest tightness')).toBeNull();
+    expect(screen.queryByText('secret plan')).toBeNull();
+    const signed = screen.getByText('Signed Visit').closest('div.rounded-lg') as HTMLElement;
+    fireEvent.click(within(signed).getByRole('button', { name: 'Prepare referral letter' }));
+    expect(onStartLetter).toHaveBeenCalledWith('referral_letter', 'pat-a', 'n-signed');
+    fireEvent.click(within(signed).getByRole('button', { name: 'Prepare work or school note' }));
+    expect(onStartLetter).toHaveBeenCalledWith('work_note', 'pat-a', 'n-signed');
+    expect(updates).toHaveLength(0);
+    const draft = screen.getByText('Draft Visit').closest('div.rounded-lg') as HTMLElement;
+    expect(within(draft).queryByRole('button', { name: 'Prepare referral letter' })).toBeNull();
+    expect(within(draft).queryByRole('button', { name: 'Prepare work or school note' })).toBeNull();
+  });
+
   it('does not treat a failed note check as no note', async () => {
     rows = [
       visit('signed', 'Signed Visit', '11:00', 'completed', { documenting_note_id: 'n-signed' }),
