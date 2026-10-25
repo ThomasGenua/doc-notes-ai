@@ -619,6 +619,30 @@ export default function Index() {
     return true;
   }, [toast, ui]);
 
+  const handleFinishVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        status: 'completed',
+        check_in_status: 'completed',
+        last_event_reason: 'Visit finished',
+      })
+      .eq('id', appointmentId);
+    if (error) {
+      toast({
+        title: ui('Error'),
+        description: scheduleRefusalMessage(classifyScheduleRefusal(error), 'status', ui),
+        variant: 'destructive',
+      });
+      return false;
+    }
+    toast({
+      title: ui('Visit finished'),
+      description: ui('{name}\u2019s visit is finished. The note was not changed.', { name: patientName }),
+    });
+    return true;
+  }, [toast, ui]);
+
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
     if (!patient) return;
@@ -857,6 +881,7 @@ export default function Index() {
               onOpenNote={handleOpenNoteById}
               onStartVisit={handleStartEncounterById}
               onCheckIn={handleCheckInVisit}
+              onFinishVisit={handleFinishVisit}
             />
           )}
           {currentView === "chat" && (

@@ -55,6 +55,15 @@ export function canOfferCheckIn(status: string): boolean {
   return status !== 'checked-in' && canTransitionAppointment(status, 'checked-in');
 }
 
+/**
+ * A visit can be marked finished only from a status the database already
+ * allows to move to completed. A booked visit is not one of those: it has
+ * not started, and finishing it would skip check-in.
+ */
+export function canFinishVisit(status: string): boolean {
+  return status !== 'completed' && canTransitionAppointment(status, 'completed');
+}
+
 export function ageInYears(dateOfBirth?: Date): number | undefined {
   if (!dateOfBirth || Number.isNaN(dateOfBirth.getTime())) return undefined;
   const now = new Date();
