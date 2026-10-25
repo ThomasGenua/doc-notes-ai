@@ -244,6 +244,76 @@ describe('upcoming appointments', () => {
     });
   });
 
+  it('moves a checked-in patient into a room and leaves a booked visit at the desk', async () => {
+    rows.appointments = [
+      {
+        id: 'here',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'checked-in',
+      },
+      {
+        id: 'booked',
+        patient_id: 'pat-2',
+        patient_name: 'Still Booked',
+        scheduled_at: '2030-09-16T17:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+      {
+        id: 'room',
+        patient_id: 'pat-3',
+        patient_name: 'Already Roomed',
+        scheduled_at: '2030-09-16T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'in-room',
+      },
+    ];
+    const onRoomPatient = vi.fn(async () => true);
+    renderDashboard({ onRoomPatient, onCheckIn: vi.fn(async () => true), onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const waiting = within(today).getByText('Jordan Avery').closest('li')!;
+    const booked = within(today).getByText('Still Booked').closest('li')!;
+    const roomed = within(today).getByText('Already Roomed').closest('li')!;
+    expect(within(booked).queryByRole('button', { name: 'In Room' })).toBeNull();
+    expect(within(roomed).queryByRole('button', { name: 'In Room' })).toBeNull();
+    expect(roomed.textContent).toContain('In Room');
+    expect(within(waiting).getByRole('button', { name: 'Start visit' })).toBeTruthy();
+    within(waiting).getByRole('button', { name: 'In Room' }).click();
+    await waitFor(() => expect(onRoomPatient).toHaveBeenCalledWith('here', 'Jordan Avery'));
+    await waitFor(() => {
+      const moved = within(today).getByText('Jordan Avery').closest('li')!;
+      expect(moved.textContent).toContain('In Room');
+      expect(within(moved).queryByRole('button', { name: 'In Room' })).toBeNull();
+      expect(within(moved).getByRole('button', { name: 'Start visit' })).toBeTruthy();
+    });
+  });
+
+  it('keeps a checked-in patient at the desk when rooming is refused', async () => {
+    rows.appointments = [
+      {
+        id: 'here',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'checked-in',
+      },
+    ];
+    const onRoomPatient = vi.fn(async () => false);
+    renderDashboard({ onRoomPatient, onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    within(today).getByRole('button', { name: 'In Room' }).click();
+    await waitFor(() => expect(onRoomPatient).toHaveBeenCalledWith('here', 'Jordan Avery'));
+    await waitFor(() => {
+      const row = within(today).getByText('Jordan Avery').closest('li')!;
+      expect((within(row).getByRole('button', { name: 'In Room' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(row.textContent).toContain('Checked In');
+    });
+  });
+
   it('records a no-show for a visit whose time has passed, and not for one still ahead', async () => {
     rows.appointments = [
       {

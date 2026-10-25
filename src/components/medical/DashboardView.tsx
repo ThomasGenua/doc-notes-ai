@@ -26,7 +26,7 @@ import { clinicDayRange, clinicToday, formatClinicTime, formatDocumentCalendarDa
 import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
-import { canFinishVisit, canOfferCheckIn, canOfferCheckout } from "@/lib/appointmentStatus";
+import { canFinishVisit, canOfferCheckIn, canOfferCheckout, canOfferInRoom } from "@/lib/appointmentStatus";
 import { canMarkNoShow } from "@/lib/scheduleDay";
 import {
   AlertDialog,
@@ -69,6 +69,8 @@ interface DashboardViewProps {
   onCheckIn?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Marks a visit finished once its note is signed. Resolves true only when the schedule accepted it. */
   onFinishVisit?: (appointmentId: string, patientName: string) => Promise<boolean>;
+  /** Moves a checked-in patient into a room. Resolves true only when the schedule accepted it. */
+  onRoomPatient?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Records a no-show for a booked visit whose time has passed. Resolves true only when the schedule accepted it. */
   onNoShow?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Sends a patient who is with the clinician to checkout. Resolves true only when the schedule accepted it. */
@@ -92,7 +94,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onNoShow, onCheckout }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow, onCheckout }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -124,10 +126,11 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [finishingId, setFinishingId] = useState<string | null>(null);
+  const [roomingId, setRoomingId] = useState<string | null>(null);
   const [recordingNoShowId, setRecordingNoShowId] = useState<string | null>(null);
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
   const [noShowTarget, setNoShowTarget] = useState<{ id: string; patientName: string } | null>(null);
-  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? recordingNoShowId ?? checkingOutId;
+  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? roomingId ?? recordingNoShowId ?? checkingOutId;
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
@@ -444,6 +447,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     const finished = visit.status === 'completed' || visit.status === 'checkout';
                     const note = visit.documentingNoteId ? visitNotes[visit.documentingNoteId] : undefined;
                     const canFinish = Boolean(onFinishVisit) && canFinishVisit(visit.status) && !visitNotesError && Boolean(note?.signed);
+                    const canRoom = Boolean(onRoomPatient) && canOfferInRoom(visit.status);
                     const canCheckout = Boolean(onCheckout) && canOfferCheckout(visit.status);
                     const canNoShow = Boolean(onNoShow) && canMarkNoShow(
                       { status: visit.status, scheduledAt: new Date(visit.scheduledAt) },
@@ -534,6 +538,44 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             }}
                           >
                             {ui("No Show")}
+                          </Button>
+                        )}
+                        {canRoom && onRoomPatient && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            disabled={visitWriteId !== null}
+                            aria-busy={roomingId === visit.id}
+                            onClick={() => {
+                              if (!onRoomPatient || visitWriteId) return;
+                              const appointmentId = visit.id;
+                              const patientName = visit.patientName;
+                              setRoomingId(appointmentId);
+                              void (async () => {
+                                try {
+                                  const ok = await onRoomPatient(appointmentId, patientName);
+                                  if (ok) {
+                                    setTodayVisits((current) => current.map((row) => (
+                                      row.id === appointmentId ? { ...row, status: 'in-room' } : row
+                                    )));
+                                  } else {
+                                    await fetchDashboardData();
+                                  }
+                                } catch {
+                                  try {
+                                    await fetchDashboardData();
+                                  } catch {
+                                    // The list stays as it was loaded. The button is usable again.
+                                  }
+                                } finally {
+                                  setRoomingId(null);
+                                }
+                              })();
+                            }}
+                          >
+                            {ui("In Room")}
                           </Button>
                         )}
                         {canStart && onStartVisit && (

@@ -4,6 +4,7 @@ import {
   canFinishVisit,
   canOfferCheckIn,
   canOfferCheckout,
+  canOfferInRoom,
   canStartEncounter,
   canTransitionAppointment,
 } from './appointmentStatus';
@@ -53,6 +54,18 @@ describe('appointment status transitions', () => {
     expect(canOfferCheckIn('completed')).toBe(false);
     expect(canOfferCheckIn('cancelled')).toBe(false);
     expect(canOfferCheckIn('no-show')).toBe(false);
+  });
+
+  it('offers a room only after the patient has arrived', () => {
+    expect(canOfferInRoom('scheduled')).toBe(false);
+    expect(canOfferInRoom('confirmed')).toBe(false);
+    expect(canOfferInRoom('checked-in')).toBe(true);
+    expect(canOfferInRoom('in-room')).toBe(false);
+    expect(canOfferInRoom('with-provider')).toBe(false);
+    expect(canOfferInRoom('checkout')).toBe(false);
+    expect(canOfferInRoom('completed')).toBe(false);
+    expect(canOfferInRoom('cancelled')).toBe(false);
+    expect(canOfferInRoom('no-show')).toBe(false);
   });
 
   it('offers checkout only while the patient is with the clinician', () => {

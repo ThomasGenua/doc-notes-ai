@@ -56,6 +56,15 @@ export function canOfferCheckIn(status: string): boolean {
 }
 
 /**
+ * Rooming is offered only once the patient has arrived and is not already
+ * in a room. An equal status counts as an allowed transition, so a visit
+ * that is already in the room is excluded here.
+ */
+export function canOfferInRoom(status: string): boolean {
+  return status !== 'in-room' && canTransitionAppointment(status, 'in-room');
+}
+
+/**
  * Checkout is the step after the clinician is seeing the patient.
  * Earlier statuses can jump there in the database; the day book does not
  * offer that skip, and neither does today's list.

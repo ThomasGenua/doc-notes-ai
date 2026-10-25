@@ -89,6 +89,7 @@ export const CLINICAL_MESSAGES = {
   'Scheduled': ['Planifié', 'Programado', 'Agendado', '已预约', '予約済み', 'Programmato'],
   'Confirmed': ['Confirmé', 'Confirmado', 'Confirmado', '已确认', '確認済み', 'Confermato'],
   'In Room': ['En salle', 'En sala', 'Na sala', '已入诊室', '診察室内', 'In ambulatorio'],
+  '{name} is in the room.': ['{name} est en salle.', '{name} está en la sala.', '{name} está na sala.', '{name} 已入诊室。', '{name}さんは診察室にいます。', '{name} è in ambulatorio.'],
   'With Provider': ['Avec le clinicien', 'Con el profesional', 'Com o profissional', '正在接诊', '診察中', 'Con il professionista'],
   'Checkout': ['Sortie', 'Salida', 'Saída', '离诊办理', '会計・終了手続き', 'Uscita'],
   '{name} is at checkout.': ['{name} est à la sortie.', '{name} está en la salida.', '{name} está na saída.', '{name} 正在办理离诊。', '{name}さんは終了手続き中です。', '{name} è in uscita.'],
