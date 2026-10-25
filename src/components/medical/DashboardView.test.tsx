@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 
 /**
  * The dashboard's appointment tiles must agree with the schedule: the clinic's
@@ -163,8 +163,109 @@ describe('upcoming appointments', () => {
     const start = await screen.findByRole('button', { name: 'Start visit' });
     expect(screen.getAllByText('Already Seen').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'Start visit' })).toHaveLength(1);
+    const today = screen.getByRole('list', { name: "Today's visits" });
+    expect(within(today).getByText('Already Seen').closest('li')!.textContent).toContain('No note saved for this visit');
+    expect(within(today).getByText('Jordan Avery').closest('li')!.textContent).not.toContain('No note saved');
+    expect(recorded.some((q) => q.table === 'patient_notes' && q.columns === 'id, status, signed_at')).toBe(false);
     start.click();
     expect(onStartVisit).toHaveBeenCalledWith('appt-1', 'pat-1');
+  });
+
+  it('opens the note filed for a visit and does not put that note on the list', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-signed',
+        patient_id: 'pat-1',
+        patient_name: 'Signed Visit',
+        scheduled_at: '2030-09-16T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+        documenting_note_id: 'n-signed',
+      },
+      {
+        id: 'appt-draft',
+        patient_id: 'pat-2',
+        patient_name: 'Draft Visit',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+        documenting_note_id: 'n-draft',
+      },
+      {
+        id: 'appt-empty',
+        patient_id: 'pat-3',
+        patient_name: 'Empty Visit',
+        scheduled_at: '2030-09-16T17:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+        documenting_note_id: null,
+      },
+    ];
+    rows.patient_notes = [
+      {
+        id: 'n-signed', status: 'approved', signed_at: '2030-09-16T16:00:00Z', updated_at: '2030-09-16T16:00:00Z',
+        chief_complaint: 'Private chest tightness', notes: 'Plan: secret plan',
+      },
+      {
+        id: 'n-draft', status: 'draft', signed_at: null, updated_at: '2030-09-16T16:30:00Z',
+        chief_complaint: 'Private wheeze', notes: 'Plan: hidden plan',
+      },
+    ];
+    const onOpenNote = vi.fn();
+    const onStartVisit = vi.fn();
+    renderDashboard({ onOpenNote, onStartVisit });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const lookup = recorded.find((q) => q.table === 'patient_notes' && q.columns === 'id, status, signed_at');
+    expect(lookup?.columns).toBe('id, status, signed_at');
+    expect(lookup?.filters).toContainEqual(['eq', 'physician_id', 'phys-1']);
+    expect(lookup?.filters).toContainEqual(['in', 'id', ['n-signed', 'n-draft']]);
+    expect(today.textContent).not.toContain('Private chest tightness');
+    expect(today.textContent).not.toContain('secret plan');
+    expect(today.textContent).not.toContain('Private wheeze');
+    expect(today.textContent).not.toContain('hidden plan');
+    const signed = within(today).getByText('Signed Visit').closest('li')!;
+    expect(signed.textContent).not.toContain('Note still needs signing');
+    within(signed).getByRole('button', { name: 'Open the note' }).click();
+    expect(onOpenNote).toHaveBeenCalledWith('n-signed');
+    expect(onStartVisit).not.toHaveBeenCalled();
+    const draft = within(today).getByText('Draft Visit').closest('li')!;
+    expect(draft.textContent).toContain('Note still needs signing');
+    within(draft).getByRole('button', { name: 'Open the note' }).click();
+    expect(onOpenNote).toHaveBeenCalledWith('n-draft');
+    const empty = within(today).getByText('Empty Visit').closest('li')!;
+    expect(empty.textContent).toContain('No note saved for this visit');
+    expect(within(empty).queryByRole('button', { name: 'Open the note' })).toBeNull();
+  });
+
+  it('does not treat a failed note check as no note', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-signed',
+        patient_id: 'pat-1',
+        patient_name: 'Signed Visit',
+        scheduled_at: '2030-09-16T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+        documenting_note_id: 'n-signed',
+      },
+      {
+        id: 'appt-empty',
+        patient_id: 'pat-2',
+        patient_name: 'Empty Visit',
+        scheduled_at: '2030-09-16T17:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+        documenting_note_id: null,
+      },
+    ];
+    failing.add('patient_notes');
+    renderDashboard({ onOpenNote: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    expect(screen.getByRole('alert').textContent).toContain('Do not treat that as none');
+    const signed = within(today).getByText('Signed Visit').closest('li')!;
+    expect(signed.textContent).not.toContain('No note saved');
+    expect(within(signed).queryByRole('button', { name: 'Open the note' })).toBeNull();
+    expect(within(today).getByText('Empty Visit').closest('li')!.textContent).toContain('No note saved for this visit');
   });
 
   it('prints the time in the clinic zone, not the device zone', async () => {
