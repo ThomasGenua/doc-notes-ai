@@ -156,6 +156,8 @@ export interface Appointment {
   checkInStatus?: string;
   checkedInAt?: Date;
   lastEventReason?: string;
+  /** The newest non-rejected note filed for this visit. Absent when none is filed. */
+  documentingNoteId?: string;
   createdAt: Date;
   updatedAt: Date;
 }

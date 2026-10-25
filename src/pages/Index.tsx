@@ -948,7 +948,7 @@ export default function Index() {
             }} />
           )}
           {currentView === "daily-schedule" && (
-            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} />
+            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} onOpenNote={handleOpenNoteById} />
           )}
           {currentView === "message-templates" && <MessageTemplatesView />}
           {currentView === "superbills" && <SuperbillView patients={patients} />}
