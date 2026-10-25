@@ -21,6 +21,7 @@ import { visitToDocument } from "@/lib/documentVisit";
 import { classifyScheduleRefusal, scheduleRefusalMessage } from "@/lib/scheduleDay";
 import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
 import { setLetterHandoff } from "@/lib/letterHandoff";
+import { unsavedWork } from "@/lib/unsavedWork";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -1078,7 +1079,12 @@ export default function Index() {
             }} />
           )}
           {currentView === "daily-schedule" && (
-            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} onOpenNote={handleOpenNoteById} />
+            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} onOpenNote={handleOpenNoteById} onStartLetter={(kind, patientId, sourceNoteId) => {
+              void unsavedWork.request(() => {
+                setLetterHandoff({ patientId, kind, sourceNoteId });
+                setCurrentView(kind === 'work_note' ? 'work-note' : 'referral-letter');
+              });
+            }} />
           )}
           {currentView === "message-templates" && <MessageTemplatesView />}
           {currentView === "superbills" && <SuperbillView patients={patients} />}
