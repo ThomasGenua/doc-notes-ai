@@ -29,6 +29,7 @@ import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
+import { writesToReach } from "@/lib/advanceAppointment";
 import {
   canMarkNoShow,
   classifyScheduleRefusal,
@@ -256,18 +257,17 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote }: Da
       });
       return;
     }
-    if (appointment.status === 'checked-in' || appointment.status === 'in-room') {
-      const { error } = await supabase
-        .from('appointments')
-        .update({
-          status: 'with-provider',
-          check_in_status: 'with-provider',
-          last_event_reason: 'Encounter started',
-        })
-        .eq('id', appointment.id);
-      if (error) {
-        await reportRefusal(error, 'start');
-        return;
+    const writes = writesToReach(appointment.status, 'with-provider', 'Encounter started');
+    if (writes) {
+      for (const values of writes) {
+        const { error } = await supabase
+          .from('appointments')
+          .update(values)
+          .eq('id', appointment.id);
+        if (error) {
+          await reportRefusal(error, 'start');
+          return;
+        }
       }
     }
     onStartEncounter?.(appointment);
