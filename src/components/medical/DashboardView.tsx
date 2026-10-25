@@ -26,7 +26,7 @@ import { clinicDayRange, clinicToday, formatClinicTime, formatDocumentCalendarDa
 import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
-import { canFinishVisit, canOfferCheckIn, canOfferInRoom } from "@/lib/appointmentStatus";
+import { canFinishVisit, canOfferCheckIn, canOfferCheckout, canOfferInRoom } from "@/lib/appointmentStatus";
 import { canMarkNoShow } from "@/lib/scheduleDay";
 import {
   AlertDialog,
@@ -73,6 +73,8 @@ interface DashboardViewProps {
   onRoomPatient?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Records a no-show for a booked visit whose time has passed. Resolves true only when the schedule accepted it. */
   onNoShow?: (appointmentId: string, patientName: string) => Promise<boolean>;
+  /** Sends a patient who is with the clinician to checkout. Resolves true only when the schedule accepted it. */
+  onCheckout?: (appointmentId: string, patientName: string) => Promise<boolean>;
 }
 
 interface DashboardStats {
@@ -92,7 +94,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow, onCheckout }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -126,8 +128,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [finishingId, setFinishingId] = useState<string | null>(null);
   const [roomingId, setRoomingId] = useState<string | null>(null);
   const [recordingNoShowId, setRecordingNoShowId] = useState<string | null>(null);
+  const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
   const [noShowTarget, setNoShowTarget] = useState<{ id: string; patientName: string } | null>(null);
-  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? roomingId ?? recordingNoShowId;
+  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? roomingId ?? recordingNoShowId ?? checkingOutId;
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
@@ -445,6 +448,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     const note = visit.documentingNoteId ? visitNotes[visit.documentingNoteId] : undefined;
                     const canFinish = Boolean(onFinishVisit) && canFinishVisit(visit.status) && !visitNotesError && Boolean(note?.signed);
                     const canRoom = Boolean(onRoomPatient) && canOfferInRoom(visit.status);
+                    const canCheckout = Boolean(onCheckout) && canOfferCheckout(visit.status);
                     const canNoShow = Boolean(onNoShow) && canMarkNoShow(
                       { status: visit.status, scheduledAt: new Date(visit.scheduledAt) },
                       new Date(),
@@ -455,11 +459,13 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         ? ui('In Room')
                         : visit.status === 'with-provider'
                           ? ui('With Provider')
-                          : visit.status === 'completed'
-                            ? ui('Completed')
-                            : visit.status === 'no-show'
-                              ? ui('No Show')
-                              : null;
+                          : visit.status === 'checkout'
+                            ? ui('Checkout')
+                            : visit.status === 'completed'
+                              ? ui('Completed')
+                              : visit.status === 'no-show'
+                                ? ui('No Show')
+                                : null;
                     return (
                       <li key={visit.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/50 p-3">
                         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
@@ -602,6 +608,44 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             }}
                           >
                             {ui("Start visit")}
+                          </Button>
+                        )}
+                        {canCheckout && onCheckout && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            disabled={visitWriteId !== null}
+                            aria-busy={checkingOutId === visit.id}
+                            onClick={() => {
+                              if (!onCheckout || visitWriteId) return;
+                              const appointmentId = visit.id;
+                              const patientName = visit.patientName;
+                              setCheckingOutId(appointmentId);
+                              void (async () => {
+                                try {
+                                  const ok = await onCheckout(appointmentId, patientName);
+                                  if (ok) {
+                                    setTodayVisits((current) => current.map((row) => (
+                                      row.id === appointmentId ? { ...row, status: 'checkout' } : row
+                                    )));
+                                  } else {
+                                    await fetchDashboardData();
+                                  }
+                                } catch {
+                                  try {
+                                    await fetchDashboardData();
+                                  } catch {
+                                    // The list stays as it was loaded. The button is usable again.
+                                  }
+                                } finally {
+                                  setCheckingOutId(null);
+                                }
+                              })();
+                            }}
+                          >
+                            {ui("Checkout")}
                           </Button>
                         )}
                         {!visitNotesError && note && onOpenNote && (
