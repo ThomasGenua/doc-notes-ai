@@ -628,6 +628,30 @@ export default function Index() {
     return true;
   }, [toast, ui]);
 
+  const handleRoomPatient = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        status: 'in-room',
+        check_in_status: 'in-room',
+        last_event_reason: 'Status changed to in-room',
+      })
+      .eq('id', appointmentId);
+    if (error) {
+      toast({
+        title: ui('Error'),
+        description: scheduleRefusalMessage(classifyScheduleRefusal(error), 'status', ui),
+        variant: 'destructive',
+      });
+      return false;
+    }
+    toast({
+      title: ui('In Room'),
+      description: ui('{name} is in the room.', { name: patientName }),
+    });
+    return true;
+  }, [toast, ui]);
+
   const handleNoShowVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
     const { error } = await supabase
       .from('appointments')
@@ -933,6 +957,7 @@ export default function Index() {
               onStartVisit={handleStartEncounterById}
               onCheckIn={handleCheckInVisit}
               onFinishVisit={handleFinishVisit}
+              onRoomPatient={handleRoomPatient}
               onNoShow={handleNoShowVisit}
             />
           )}
