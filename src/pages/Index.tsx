@@ -624,12 +624,14 @@ export default function Index() {
     return true;
   }, [toast, ui]);
 
-  const handleCompleteVisit = useCallback(async (appointmentId: string): Promise<boolean> => {
+  const handleFinishVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
+    // A checked-in visit moves to completed in one step. A booked visit is
+    // checked in first, so the finish never skips the arrival the database requires.
     const finished = await advanceAppointment(
       supabaseAppointmentStatusClient(),
       appointmentId,
       'completed',
-      'Note approved',
+      'Visit finished',
     );
     if (finished.ok === false) {
       toast({
@@ -646,8 +648,8 @@ export default function Index() {
       return false;
     }
     toast({
-      title: ui('Status Updated'),
-      description: ui('Appointment status changed to {status}.', { status: ui('Completed') }),
+      title: ui('Visit finished'),
+      description: ui('{name}\u2019s visit is finished. The note was not changed.', { name: patientName }),
     });
     return true;
   }, [toast, ui]);
@@ -901,8 +903,8 @@ export default function Index() {
               onOpenPatient={handleOpenPatientById}
               onOpenNote={handleOpenNoteById}
               onStartVisit={handleStartEncounterById}
-              onCompleteVisit={handleCompleteVisit}
               onCheckIn={handleCheckInVisit}
+              onFinishVisit={handleFinishVisit}
             />
           )}
           {currentView === "chat" && (

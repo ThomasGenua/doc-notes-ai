@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appointmentStatusPath,
+  canFinishVisit,
   canOfferCheckIn,
   canStartEncounter,
   canTransitionAppointment,
@@ -51,5 +52,17 @@ describe('appointment status transitions', () => {
     expect(canOfferCheckIn('completed')).toBe(false);
     expect(canOfferCheckIn('cancelled')).toBe(false);
     expect(canOfferCheckIn('no-show')).toBe(false);
+  });
+
+  it('finishes a visit only after it has been checked in', () => {
+    expect(canFinishVisit('scheduled')).toBe(false);
+    expect(canFinishVisit('confirmed')).toBe(false);
+    expect(canFinishVisit('checked-in')).toBe(true);
+    expect(canFinishVisit('in-room')).toBe(true);
+    expect(canFinishVisit('with-provider')).toBe(true);
+    expect(canFinishVisit('checkout')).toBe(true);
+    expect(canFinishVisit('completed')).toBe(false);
+    expect(canFinishVisit('cancelled')).toBe(false);
+    expect(canFinishVisit('no-show')).toBe(false);
   });
 });
