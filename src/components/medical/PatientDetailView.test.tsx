@@ -98,6 +98,18 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const show = (props: Partial<React.ComponentProps<typeof PatientDetailView>> = {}) =>
   render(<PatientDetailView patient={chart()} onBack={() => {}} {...props} />);
 
+describe('documenting from the chart', () => {
+  it('opens the scribe for this patient and hides the action on an archived chart', () => {
+    const onDocumentVisit = vi.fn();
+    show({ onDocumentVisit });
+    fireEvent.click(screen.getByRole('button', { name: 'Document visit' }));
+    expect(onDocumentVisit).toHaveBeenCalledTimes(1);
+    cleanup();
+    show({ onDocumentVisit, patient: chart({ archivedAt: new Date() }) });
+    expect(screen.queryByRole('button', { name: 'Document visit' })).toBeNull();
+  });
+});
+
 describe('entry points that only fail in the pilot', () => {
   it('hides "Evidence for this patient" unless the evidence screen is enabled', () => {
     show({ onOpenEvidence: vi.fn() });

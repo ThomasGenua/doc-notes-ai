@@ -14,6 +14,8 @@ import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavaila
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
+import { clinicDayRange, clinicToday } from "@/lib/clinicTime";
+import { visitToDocument } from "@/lib/documentVisit";
 import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
 import { setLetterHandoff } from "@/lib/letterHandoff";
 import { useAuth } from "@/hooks/useAuth";
@@ -544,6 +546,54 @@ export default function Index() {
     setCurrentView("vitals");
   }, [setCurrentView]);
 
+  const handleDocumentVisit = useCallback((patient: Patient) => {
+    if (!user) return;
+    void (async () => {
+      const { start, end } = clinicDayRange(clinicToday());
+      const { data, error } = await supabase
+        .from('appointments')
+        .select('id, status, scheduled_at')
+        .eq('physician_id', user.id)
+        .eq('patient_id', patient.id)
+        .gte('scheduled_at', start.toISOString())
+        .lt('scheduled_at', end.toISOString());
+      if (error) {
+        toast({
+          title: ui('Could not open the visit'),
+          description: error.message,
+          variant: 'destructive',
+        });
+        return;
+      }
+      const choice = visitToDocument((data ?? []).map((row) => ({
+        id: row.id,
+        status: row.status ?? 'scheduled',
+        scheduledAt: row.scheduled_at,
+      })));
+      if (choice?.markWithProvider) {
+        const { error: updateError } = await supabase
+          .from('appointments')
+          .update({
+            status: 'with-provider',
+            check_in_status: 'with-provider',
+            last_event_reason: 'Encounter started',
+          })
+          .eq('id', choice.appointmentId);
+        if (updateError) {
+          toast({
+            title: ui('Could not open the visit'),
+            description: ui('The schedule could not be updated, so the visit was not opened.'),
+            variant: 'destructive',
+          });
+          return;
+        }
+      }
+      setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
+      setActiveEncounter({ appointmentId: choice?.appointmentId, patient });
+      setCurrentView('voice-notes');
+    })();
+  }, [user, toast, ui, setCurrentView]);
+
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
     if (!patient) return;
@@ -825,6 +875,7 @@ export default function Index() {
               }}
               onOpenNote={handleOpenNoteById}
               onOpenLetter={(kind) => setCurrentView(kind === 'referral_letter' ? 'referral-letter' : 'work-note')}
+              onDocumentVisit={selectedPatient ? () => handleDocumentVisit(selectedPatient) : undefined}
               onOpenWorkbenchDraft={seed=>{setWorkbenchSeed(seed);if(seed.kind==='note'){setSelectedNote(null);setIsNewNote(true);setCurrentView('note-detail');}else if(seed.kind==='referral')setCurrentView('referral-letter');}}
             />
           )}

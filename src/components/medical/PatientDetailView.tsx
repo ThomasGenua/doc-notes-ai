@@ -1,7 +1,7 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useGuardedState } from '@/hooks/useGuardedState';
 import { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield } from 'lucide-react';
+import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield, Stethoscope } from 'lucide-react';
 import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
 import { PreChartBriefDialog } from './PreChartBriefDialog';
 import { Button } from '@/components/ui/button';
@@ -53,9 +53,11 @@ interface PatientDetailViewProps {
   onOpenNote?: (noteId: string) => void;
   onOpenLetter?: (kind: 'referral_letter' | 'work_note') => void;
   onOpenWorkbenchDraft?: (seed:WorkbenchEditorSeed)=>void;
+  /** Opens the scribe for this chart, bound to today's visit when there is one. */
+  onDocumentVisit?: () => void;
 }
 
-export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter,onOpenWorkbenchDraft }: PatientDetailViewProps) {
+export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter,onOpenWorkbenchDraft, onDocumentVisit }: PatientDetailViewProps) {
   const ui = useUiTranslation();
   const [activeTab,setActiveTab]=useGuardedState('details');
   const { user } = useAuth();
@@ -353,6 +355,11 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
           </h1>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {!isNew && patient && !patient.archivedAt && onDocumentVisit && (
+            <Button variant="medical" className="min-h-11" onClick={onDocumentVisit}>
+              <Stethoscope className="w-4 h-4 mr-2" />{ui("Document visit")}
+            </Button>
+          )}
           {!isNew && patient && (
             <>
               {upcomingApptId && (
