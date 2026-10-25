@@ -16,6 +16,7 @@ import { toDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
 import { clinicDayRange, clinicToday } from "@/lib/clinicTime";
 import { visitToDocument } from "@/lib/documentVisit";
+import { classifyScheduleRefusal, scheduleRefusalMessage } from "@/lib/scheduleDay";
 import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
 import { setLetterHandoff } from "@/lib/letterHandoff";
 import { useAuth } from "@/hooks/useAuth";
@@ -594,6 +595,30 @@ export default function Index() {
     })();
   }, [user, toast, ui, setCurrentView]);
 
+  const handleCheckInVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        check_in_status: 'checked-in',
+        status: 'checked-in',
+        last_event_reason: 'Checked in',
+      })
+      .eq('id', appointmentId);
+    if (error) {
+      toast({
+        title: ui('Error'),
+        description: scheduleRefusalMessage(classifyScheduleRefusal(error), 'check-in', ui),
+        variant: 'destructive',
+      });
+      return false;
+    }
+    toast({
+      title: ui('Patient Checked In'),
+      description: ui('{name} has been checked in.', { name: patientName }),
+    });
+    return true;
+  }, [toast, ui]);
+
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
     if (!patient) return;
@@ -831,6 +856,7 @@ export default function Index() {
               onOpenPatient={handleOpenPatientById}
               onOpenNote={handleOpenNoteById}
               onStartVisit={handleStartEncounterById}
+              onCheckIn={handleCheckInVisit}
             />
           )}
           {currentView === "chat" && (

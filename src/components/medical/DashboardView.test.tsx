@@ -171,6 +171,79 @@ describe('upcoming appointments', () => {
     expect(onStartVisit).toHaveBeenCalledWith('appt-1', 'pat-1');
   });
 
+  it('checks a scheduled visit in and shows that they have arrived', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-1',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+      {
+        id: 'appt-here',
+        patient_id: 'pat-2',
+        patient_name: 'Already Here',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'checked-in',
+      },
+    ];
+    const onCheckIn = vi.fn(async () => true);
+    renderDashboard({ onCheckIn, onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const arrived = within(today).getByText('Already Here').closest('li')!;
+    const waiting = within(today).getByText('Jordan Avery').closest('li')!;
+    expect(arrived.textContent).toContain('Checked In');
+    expect(within(arrived).queryByRole('button', { name: 'Check In' })).toBeNull();
+    expect(waiting.textContent).not.toContain('Checked In');
+    expect(within(today).getAllByRole('button', { name: 'Check In' })).toHaveLength(1);
+    within(waiting).getByRole('button', { name: 'Check In' }).click();
+    await waitFor(() => expect(onCheckIn).toHaveBeenCalledWith('appt-1', 'Jordan Avery'));
+    await waitFor(() => {
+      const arrivedNow = within(today).getByText('Jordan Avery').closest('li')!;
+      expect(arrivedNow.textContent).toContain('Checked In');
+      expect(within(arrivedNow).queryByRole('button', { name: 'Check In' })).toBeNull();
+    });
+    expect(within(today).getAllByRole('button', { name: 'Start visit' })).toHaveLength(2);
+  });
+
+  it('leaves the visit booked when check-in is refused', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-1',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'confirmed',
+      },
+      {
+        id: 'appt-room',
+        patient_id: 'pat-2',
+        patient_name: 'In The Room',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'in-room',
+      },
+    ];
+    const onCheckIn = vi.fn(async () => false);
+    renderDashboard({ onCheckIn, onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const room = within(today).getByText('In The Room').closest('li')!;
+    expect(room.textContent).toContain('In Room');
+    expect(within(room).queryByRole('button', { name: 'Check In' })).toBeNull();
+    const waiting = within(today).getByText('Jordan Avery').closest('li')!;
+    within(waiting).getByRole('button', { name: 'Check In' }).click();
+    await waitFor(() => expect(onCheckIn).toHaveBeenCalledWith('appt-1', 'Jordan Avery'));
+    await waitFor(() => {
+      const stillWaiting = within(today).getByText('Jordan Avery').closest('li')!;
+      expect((within(stillWaiting).getByRole('button', { name: 'Check In' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(stillWaiting.textContent).not.toContain('Checked In');
+    });
+  });
+
   it('opens the note filed for a visit and does not put that note on the list', async () => {
     rows.appointments = [
       {
