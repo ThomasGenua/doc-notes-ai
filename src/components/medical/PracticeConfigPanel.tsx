@@ -38,13 +38,19 @@ function ConfigEditor({kind,initial,templates,onSaved}:{kind:Kind;initial:Config
   const [samples,setSamples]=useState<Record<string,string>>((initial?.content.sampleAnswers as Record<string,string>)??{}),[preview,setPreview]=useState<{pdfBase64:string;bindingHash:string;inspection:{pageCount:number;pages:unknown[]}}|null>(null),[page,setPage]=useState(1),[seen,setSeen]=useState<number[]>([]);
   const retry=useRef({signature:'',id:'',mutationId:''}),dirty=useRef(false);
   function change(key:string,value:unknown){setValues({...values,[key]:value});dirty.current=true;setConfirmed(false);setPreview(null);setSeen([]);}
-  const value=(key:string)=>String(values[key]??'');
+  const value=(key:string)=>Array.isArray(values[key])?(values[key] as string[]).join('\n'):String(values[key]??'');
   const template=templates.find(t=>t.id===values.templateId);
   async function save(){
     if(!confirmed){client.setError('Confirm the exact configuration before saving.');return false;}
     const content=kind==='specialty'?{status:value('status')||'draft',specialty:value('specialty'),instructions:value('instructions'),questions:lines.split('\n').map(v=>v.trim()).filter(Boolean).map((label,i)=>({key:`q${i+1}`,label})),sourceUrl:value('sourceUrl'),revision:value('revision'),reviewBy:value('reviewBy'),clinicianAttested:confirmed&&values.status==='validated',staffPreparation:value('staffPreparation'),followupInstructions:value('followupInstructions')}
       :kind==='emr'?{vendor:value('vendor')||'unknown',...Object.fromEntries(emrFields.map(key=>[key,value(key)]))}
       :{templateId:value('templateId'),sourceUrl:value('sourceUrl'),revision:value('revision'),sampleAnswers:samples,bindingHash:preview?.bindingHash??'',visualChecked:confirmed,blankAndPermissionChecked:confirmed,syntheticOnly:confirmed,reviewBy:value('reviewBy'),status:value('status')||'active',clinicApprovalReference:value('clinicApprovalReference')};
+    if(kind==='specialty')Object.assign(content,{
+      noteSections:value('noteSections').split('\n').map(v=>v.trim()).filter(Boolean),
+      letterChecklist:value('letterChecklist').split('\n').map(v=>v.trim()).filter(Boolean),
+      formTemplateIds:Array.isArray(values.formTemplateIds)?values.formTemplateIds:[],
+      clinicApprovalReference:value('clinicApprovalReference'),
+    });
     const body={kind,name,content,version:initial?.version??0,confirmed};const signature=JSON.stringify(body);
     if(signature!==retry.current.signature)retry.current={signature,id:initial?.id??crypto.randomUUID(),mutationId:crypto.randomUUID()};
     if(!await client.run('practice-config/save',{...body,id:retry.current.id,mutationId:retry.current.mutationId}))return false;
@@ -63,6 +69,14 @@ function ConfigEditor({kind,initial,templates,onSaved}:{kind:Kind;initial:Config
       <label>{ui('Source URL (HTTPS)')}<input className={input} type="url" maxLength={1000} value={value('sourceUrl')} onChange={e=>change('sourceUrl',e.target.value)}/></label>
       <label>{ui('Source revision')}<input className={input} maxLength={180} value={value('revision')} onChange={e=>change('revision',e.target.value)}/></label>
       {kind==='specialty'?<>
+        <section lang="en" className="space-y-2 rounded border p-3" aria-label="Encounter pack contents">
+          <p>Encounter pack — English preparation scaffolds, not a treatment protocol. No patient information in these reusable fields.</p>
+          <label>Note section headings — one per line<textarea className={input} maxLength={2160} value={value('noteSections')} onChange={e=>change('noteSections',e.target.value)}/></label>
+          <label>Letter preparation checklist — one per line<textarea className={input} maxLength={2160} value={value('letterChecklist')} onChange={e=>change('letterChecklist',e.target.value)}/></label>
+          <label>Clinic approval evidence reference<input className={input} maxLength={180} value={value('clinicApprovalReference')} onChange={e=>change('clinicApprovalReference',e.target.value)}/></label>
+          <p>Linked forms must have current clinic qualification before this pack can be validated. Form review/export stays separate.</p>
+          {templates.map(t=><label className="block" key={t.id}><input type="checkbox" checked={Array.isArray(values.formTemplateIds)&&values.formTemplateIds.includes(t.id)} onChange={e=>{const ids=Array.isArray(values.formTemplateIds)?values.formTemplateIds as string[]:[];change('formTemplateIds',e.target.checked?[...ids,t.id]:ids.filter(id=>id!==t.id));}}/> {t.name}</label>)}
+        </section>
         <div lang="en" className="space-y-2"><label>Staff preparation instructions<textarea className={input} maxLength={3000} value={value('staffPreparation')} onChange={e=>change('staffPreparation',e.target.value)}/></label><label>Clinician follow-up instructions<textarea className={input} maxLength={3000} value={value('followupInstructions')} onChange={e=>change('followupInstructions',e.target.value)}/></label><p>Reusable workflow guidance only. Assignment still requires explicit patient questions and a clinician-selected date.</p></div>
         <label>{ui('Specialty')}<input className={input} maxLength={180} value={value('specialty')} onChange={e=>change('specialty',e.target.value)}/></label>
         <label>{ui('Exact shared instructions')}<textarea className={input} maxLength={6000} value={value('instructions')} onChange={e=>change('instructions',e.target.value)}/></label>
