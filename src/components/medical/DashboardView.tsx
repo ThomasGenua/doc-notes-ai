@@ -27,6 +27,17 @@ import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { canFinishVisit, canOfferCheckIn } from "@/lib/appointmentStatus";
+import { canMarkNoShow } from "@/lib/scheduleDay";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
 import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
@@ -58,6 +69,8 @@ interface DashboardViewProps {
   onCheckIn?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Marks a visit finished once its note is signed. Resolves true only when the schedule accepted it. */
   onFinishVisit?: (appointmentId: string, patientName: string) => Promise<boolean>;
+  /** Records a no-show for a booked visit whose time has passed. Resolves true only when the schedule accepted it. */
+  onNoShow?: (appointmentId: string, patientName: string) => Promise<boolean>;
 }
 
 interface DashboardStats {
@@ -77,7 +90,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onNoShow }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -109,7 +122,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [finishingId, setFinishingId] = useState<string | null>(null);
-  const visitWriteId = checkingInId ?? finishingId ?? startingId;
+  const [recordingNoShowId, setRecordingNoShowId] = useState<string | null>(null);
+  const [noShowTarget, setNoShowTarget] = useState<{ id: string; patientName: string } | null>(null);
+  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? recordingNoShowId;
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
@@ -426,6 +441,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     const finished = visit.status === 'completed' || visit.status === 'checkout';
                     const note = visit.documentingNoteId ? visitNotes[visit.documentingNoteId] : undefined;
                     const canFinish = Boolean(onFinishVisit) && canFinishVisit(visit.status) && !visitNotesError && Boolean(note?.signed);
+                    const canNoShow = Boolean(onNoShow) && canMarkNoShow(
+                      { status: visit.status, scheduledAt: new Date(visit.scheduledAt) },
+                      new Date(),
+                    );
                     const arrival = visit.status === 'checked-in'
                       ? ui('Checked In')
                       : visit.status === 'in-room'
@@ -434,7 +453,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                           ? ui('With Provider')
                           : visit.status === 'completed'
                             ? ui('Completed')
-                            : null;
+                            : visit.status === 'no-show'
+                              ? ui('No Show')
+                              : null;
                     return (
                       <li key={visit.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/50 p-3">
                         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
@@ -492,6 +513,21 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             }}
                           >
                             {ui("Check In")}
+                          </Button>
+                        )}
+                        {canNoShow && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            disabled={visitWriteId !== null}
+                            onClick={() => {
+                              if (!onNoShow || visitWriteId) return;
+                              setNoShowTarget({ id: visit.id, patientName: visit.patientName });
+                            }}
+                          >
+                            {ui("No Show")}
                           </Button>
                         )}
                         {canStart && onStartVisit && (
@@ -817,6 +853,48 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
           </CardContent>
         </Card>
       </div>
+
+      <AlertDialog open={noShowTarget !== null} onOpenChange={(next) => { if (!next) setNoShowTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{ui("Record a no-show?")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {ui('The appointment for {name} will be marked as a no-show. This cannot be undone.', { name: noShowTarget?.patientName ?? '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{ui("Keep appointment")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (!onNoShow || !noShowTarget || visitWriteId) return;
+              const { id, patientName } = noShowTarget;
+              setNoShowTarget(null);
+              setRecordingNoShowId(id);
+              void (async () => {
+                try {
+                  const ok = await onNoShow(id, patientName);
+                  if (ok) {
+                    setTodayVisits((current) => current.map((row) => (
+                      row.id === id ? { ...row, status: 'no-show' } : row
+                    )));
+                  } else {
+                    await fetchDashboardData();
+                  }
+                } catch {
+                  try {
+                    await fetchDashboardData();
+                  } catch {
+                    // The list stays as it was loaded. The button is usable again.
+                  }
+                } finally {
+                  setRecordingNoShowId(null);
+                }
+              })();
+            }}>
+              {ui("Record no-show")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

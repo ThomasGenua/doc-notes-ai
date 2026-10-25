@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 /**
  * The dashboard's appointment tiles must agree with the schedule: the clinic's
@@ -241,6 +241,83 @@ describe('upcoming appointments', () => {
       const stillWaiting = within(today).getByText('Jordan Avery').closest('li')!;
       expect((within(stillWaiting).getByRole('button', { name: 'Check In' }) as HTMLButtonElement).disabled).toBe(false);
       expect(stillWaiting.textContent).not.toContain('Checked In');
+    });
+  });
+
+  it('records a no-show for a visit whose time has passed, and not for one still ahead', async () => {
+    rows.appointments = [
+      {
+        id: 'late',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2020-01-15T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+      {
+        id: 'ahead',
+        patient_id: 'pat-2',
+        patient_name: 'Still Ahead',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+      {
+        id: 'here',
+        patient_id: 'pat-3',
+        patient_name: 'Already Here',
+        scheduled_at: '2020-01-15T14:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'checked-in',
+      },
+    ];
+    const onNoShow = vi.fn(async () => true);
+    renderDashboard({ onNoShow, onCheckIn: vi.fn(async () => true), onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const late = within(today).getByText('Jordan Avery').closest('li')!;
+    const ahead = within(today).getByText('Still Ahead').closest('li')!;
+    const here = within(today).getByText('Already Here').closest('li')!;
+    expect(within(ahead).queryByRole('button', { name: 'No Show' })).toBeNull();
+    expect(within(here).queryByRole('button', { name: 'No Show' })).toBeNull();
+    within(late).getByRole('button', { name: 'No Show' }).click();
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/marked as a no-show/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep appointment' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onNoShow).not.toHaveBeenCalled();
+    within(within(today).getByText('Jordan Avery').closest('li')!).getByRole('button', { name: 'No Show' }).click();
+    fireEvent.click(await screen.findByRole('button', { name: 'Record no-show' }));
+    await waitFor(() => expect(onNoShow).toHaveBeenCalledWith('late', 'Jordan Avery'));
+    await waitFor(() => {
+      const row = within(today).getByText('Jordan Avery').closest('li')!;
+      expect(row.textContent).toContain('No Show');
+      expect(within(row).queryByRole('button', { name: 'No Show' })).toBeNull();
+      expect(within(row).queryByRole('button', { name: 'Check In' })).toBeNull();
+      expect(within(row).queryByRole('button', { name: 'Start visit' })).toBeNull();
+    });
+  });
+
+  it('leaves a late visit booked when the no-show is refused', async () => {
+    rows.appointments = [
+      {
+        id: 'late',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2020-01-15T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'confirmed',
+      },
+    ];
+    const onNoShow = vi.fn(async () => false);
+    renderDashboard({ onNoShow, onCheckIn: vi.fn(async () => true), onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    within(today).getByRole('button', { name: 'No Show' }).click();
+    fireEvent.click(await screen.findByRole('button', { name: 'Record no-show' }));
+    await waitFor(() => expect(onNoShow).toHaveBeenCalledWith('late', 'Jordan Avery'));
+    await waitFor(() => {
+      const row = within(today).getByText('Jordan Avery').closest('li')!;
+      expect((within(row).getByRole('button', { name: 'No Show' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(within(row).getByRole('button', { name: 'Check In' })).toBeTruthy();
     });
   });
 
