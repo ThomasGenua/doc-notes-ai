@@ -91,6 +91,7 @@ export const CLINICAL_MESSAGES = {
   'In Room': ['En salle', 'En sala', 'Na sala', '已入诊室', '診察室内', 'In ambulatorio'],
   'With Provider': ['Avec le clinicien', 'Con el profesional', 'Com o profissional', '正在接诊', '診察中', 'Con il professionista'],
   'Checkout': ['Sortie', 'Salida', 'Saída', '离诊办理', '会計・終了手続き', 'Uscita'],
+  '{name} is at checkout.': ['{name} est à la sortie.', '{name} está en la salida.', '{name} está na saída.', '{name} 正在办理离诊。', '{name}さんは終了手続き中です。', '{name} è in uscita.'],
   'No Show': ['Absent', 'No acudió', 'Não compareceu', '未到诊', '無断欠席', 'Assente'],
   'New Patient': ['Nouveau patient', 'Paciente nuevo', 'Novo paciente', '新患者', '新患', 'Nuovo paziente'],
   'Follow-up': ['Suivi', 'Seguimiento', 'Retorno', '复诊', '再診', 'Controllo'],

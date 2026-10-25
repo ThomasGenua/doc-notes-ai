@@ -56,6 +56,15 @@ export function canOfferCheckIn(status: string): boolean {
 }
 
 /**
+ * Checkout is the step after the clinician is seeing the patient.
+ * Earlier statuses can jump there in the database; the day book does not
+ * offer that skip, and neither does today's list.
+ */
+export function canOfferCheckout(status: string): boolean {
+  return status === 'with-provider' && canTransitionAppointment(status, 'checkout');
+}
+
+/**
  * The shortest legal sequence of statuses from `from` to `to`.
  * The current status is not included. An empty list means the visit is
  * already there. Null means no legal sequence exists, including a jump

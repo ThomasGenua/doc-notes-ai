@@ -321,6 +321,76 @@ describe('upcoming appointments', () => {
     });
   });
 
+  it('sends a patient who is with the clinician to checkout and leaves earlier visits alone', async () => {
+    rows.appointments = [
+      {
+        id: 'seen',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'with-provider',
+      },
+      {
+        id: 'here',
+        patient_id: 'pat-2',
+        patient_name: 'Still Here',
+        scheduled_at: '2030-09-16T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'checked-in',
+      },
+      {
+        id: 'done',
+        patient_id: 'pat-3',
+        patient_name: 'Already Leaving',
+        scheduled_at: '2030-09-16T14:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'checkout',
+      },
+    ];
+    const onCheckout = vi.fn(async () => true);
+    renderDashboard({ onCheckout, onStartVisit: vi.fn(), onCheckIn: vi.fn(async () => true) });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const seen = within(today).getByText('Jordan Avery').closest('li')!;
+    const here = within(today).getByText('Still Here').closest('li')!;
+    const leaving = within(today).getByText('Already Leaving').closest('li')!;
+    expect(within(here).queryByRole('button', { name: 'Checkout' })).toBeNull();
+    expect(within(leaving).queryByRole('button', { name: 'Checkout' })).toBeNull();
+    expect(leaving.textContent).toContain('Checkout');
+    expect(within(seen).getByRole('button', { name: 'Start visit' })).toBeTruthy();
+    within(seen).getByRole('button', { name: 'Checkout' }).click();
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledWith('seen', 'Jordan Avery'));
+    await waitFor(() => {
+      const moved = within(today).getByText('Jordan Avery').closest('li')!;
+      expect(moved.textContent).toContain('Checkout');
+      expect(within(moved).queryByRole('button', { name: 'Checkout' })).toBeNull();
+      expect(moved.textContent).toContain('No note saved for this visit');
+    });
+  });
+
+  it('keeps the patient with the clinician when checkout is refused', async () => {
+    rows.appointments = [
+      {
+        id: 'seen',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'with-provider',
+      },
+    ];
+    const onCheckout = vi.fn(async () => false);
+    renderDashboard({ onCheckout, onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    within(today).getByRole('button', { name: 'Checkout' }).click();
+    await waitFor(() => expect(onCheckout).toHaveBeenCalledWith('seen', 'Jordan Avery'));
+    await waitFor(() => {
+      const row = within(today).getByText('Jordan Avery').closest('li')!;
+      expect((within(row).getByRole('button', { name: 'Checkout' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(row.textContent).toContain('With Provider');
+    });
+  });
+
   it('finishes a checked-in visit once its note is signed, and does not sign or open anything', async () => {
     rows.appointments = [
       {

@@ -3,6 +3,7 @@ import {
   appointmentStatusPath,
   canFinishVisit,
   canOfferCheckIn,
+  canOfferCheckout,
   canStartEncounter,
   canTransitionAppointment,
 } from './appointmentStatus';
@@ -52,6 +53,17 @@ describe('appointment status transitions', () => {
     expect(canOfferCheckIn('completed')).toBe(false);
     expect(canOfferCheckIn('cancelled')).toBe(false);
     expect(canOfferCheckIn('no-show')).toBe(false);
+  });
+
+  it('offers checkout only while the patient is with the clinician', () => {
+    expect(canOfferCheckout('scheduled')).toBe(false);
+    expect(canOfferCheckout('checked-in')).toBe(false);
+    expect(canOfferCheckout('in-room')).toBe(false);
+    expect(canOfferCheckout('with-provider')).toBe(true);
+    expect(canOfferCheckout('checkout')).toBe(false);
+    expect(canOfferCheckout('completed')).toBe(false);
+    expect(canOfferCheckout('cancelled')).toBe(false);
+    expect(canOfferCheckout('no-show')).toBe(false);
   });
 
   it('finishes a visit only after it has been checked in', () => {

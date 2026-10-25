@@ -652,6 +652,30 @@ export default function Index() {
     return true;
   }, [toast, ui]);
 
+  const handleCheckoutVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        status: 'checkout',
+        check_in_status: 'checkout',
+        last_event_reason: 'Status changed to checkout',
+      })
+      .eq('id', appointmentId);
+    if (error) {
+      toast({
+        title: ui('Error'),
+        description: scheduleRefusalMessage(classifyScheduleRefusal(error), 'status', ui),
+        variant: 'destructive',
+      });
+      return false;
+    }
+    toast({
+      title: ui('Checkout'),
+      description: ui('{name} is at checkout.', { name: patientName }),
+    });
+    return true;
+  }, [toast, ui]);
+
   const handleFinishVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
     // A checked-in visit moves to completed in one step. A booked visit is
     // checked in first, so the finish never skips the arrival the database requires.
@@ -934,6 +958,7 @@ export default function Index() {
               onCheckIn={handleCheckInVisit}
               onFinishVisit={handleFinishVisit}
               onNoShow={handleNoShowVisit}
+              onCheckout={handleCheckoutVisit}
             />
           )}
           {currentView === "chat" && (

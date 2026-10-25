@@ -1,4 +1,5 @@
 import { useUiTranslation, useUiLanguage } from '@/hooks/useUiTranslation';
+import { isViewEnabled } from '@/lib/viewReadiness';
 import { UI_LANGUAGES, type Language } from '@/lib/uiLanguage';
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
@@ -1914,7 +1915,7 @@ export function NoteDetailView({
             disabled={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==note.patientId||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
             onInsert={text=>{if(!isLocked)setFormData(current=>({...current,notes:[current.notes,text].filter(Boolean).join('\n\n')}));}}
             onInstructions={()=>setInstructionVisit(note.id)} onPacket={()=>document.getElementById('finish-visit-packet')?.scrollIntoView({block:'start'})}
-            onTasks={onNavigate?()=>{void unsavedWork.request(()=>onNavigate('tasks'));}:undefined}
+            onTasks={onNavigate && isViewEnabled('tasks') ? () => { void unsavedWork.request(() => onNavigate('tasks')); } : undefined}
             onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}/>}
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
