@@ -46,6 +46,15 @@ export function canStartEncounter(status: string): boolean {
   return status === 'checked-in' || status === 'in-room' || status === 'with-provider';
 }
 
+/**
+ * Check-in is offered only while the visit is still booked.
+ * An equal status counts as an allowed transition, so a visit that is already
+ * checked in is excluded here rather than offered a second time.
+ */
+export function canOfferCheckIn(status: string): boolean {
+  return status !== 'checked-in' && canTransitionAppointment(status, 'checked-in');
+}
+
 export function ageInYears(dateOfBirth?: Date): number | undefined {
   if (!dateOfBirth || Number.isNaN(dateOfBirth.getTime())) return undefined;
   const now = new Date();
