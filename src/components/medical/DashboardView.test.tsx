@@ -530,6 +530,46 @@ describe('upcoming appointments', () => {
     });
   });
 
+  it('opens a booked visit so its time can be changed, and not a finished one', async () => {
+    rows.appointments = [
+      {
+        id: 'booked',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+        duration_minutes: 20,
+      },
+      {
+        id: 'here',
+        patient_id: 'pat-2',
+        patient_name: 'Already Here',
+        scheduled_at: '2030-09-16T16:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'checked-in',
+      },
+      {
+        id: 'done',
+        patient_id: 'pat-3',
+        patient_name: 'Already Seen',
+        scheduled_at: '2030-09-16T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+      },
+    ];
+    renderDashboard({
+      patients: [{ id: 'pat-1', firstName: 'Jordan', lastName: 'Avery' }],
+      onStartVisit: vi.fn(),
+    });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    expect(within(within(today).getByText('Already Here').closest('li')!).queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    expect(within(within(today).getByText('Already Seen').closest('li')!).queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    within(within(today).getByText('Jordan Avery').closest('li')!).getByRole('button', { name: 'Reschedule' }).click();
+    expect(await screen.findByRole('heading', { name: 'Manage Appointment' })).toBeTruthy();
+    expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2030-09-16');
+  });
+
   it('finishes a checked-in visit once its note is signed, and does not sign or open anything', async () => {
     rows.appointments = [
       {

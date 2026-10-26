@@ -1010,6 +1010,7 @@ export default function Index() {
               onNoShow={handleNoShowVisit}
               onCheckout={handleCheckoutVisit}
               onCancel={handleCancelVisit}
+              patients={patients}
             />
           )}
           {currentView === "chat" && (

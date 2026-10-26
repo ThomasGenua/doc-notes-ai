@@ -24,7 +24,8 @@ import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { format } from "date-fns";
 import { clinicDayRange, clinicToday, formatClinicTime, formatDocumentCalendarDate } from "@/lib/clinicTime";
 import { isOverdueDate } from "@/lib/followUpDates";
-import { ViewType, Task, Patient } from "@/types/medical";
+import { ViewType, Task, Patient, Appointment } from "@/types/medical";
+import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { canFinishVisit, canOfferCheckIn, canOfferCheckout, canOfferInRoom } from "@/lib/appointmentStatus";
 import { canCancelVisit, canMarkNoShow } from "@/lib/scheduleDay";
@@ -77,6 +78,8 @@ interface DashboardViewProps {
   onCheckout?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Cancels a visit the status rules still allow. Resolves true only when the schedule accepted it. */
   onCancel?: (appointmentId: string, patientName: string) => Promise<boolean>;
+  /** Charts the booking dialog can attach a moved visit to. */
+  patients?: Patient[];
 }
 
 interface DashboardStats {
@@ -96,7 +99,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow, onCheckout, onCancel }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow, onCheckout, onCancel, patients = [] }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -121,6 +124,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     appointmentType: string;
     status: string;
     documentingNoteId: string | null;
+    durationMinutes: number;
   }>>([]);
   const [visitNotes, setVisitNotes] = useState<Record<string, { signed: boolean }>>({});
   const [visitNotesError, setVisitNotesError] = useState(false);
@@ -134,6 +138,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [noShowTarget, setNoShowTarget] = useState<{ id: string; patientName: string } | null>(null);
   const [cancelTarget, setCancelTarget] = useState<{ id: string; patientName: string } | null>(null);
+  const [rescheduleVisit, setRescheduleVisit] = useState<Appointment | null>(null);
   const visitWriteId = checkingInId ?? finishingId ?? startingId ?? roomingId ?? recordingNoShowId ?? checkingOutId ?? cancellingId;
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
@@ -159,7 +164,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     // schedule.
     const { data: todayAppts } = await supabase
       .from('appointments')
-      .select('id, patient_id, patient_name, scheduled_at, appointment_type, status, documenting_note_id')
+      .select('id, patient_id, patient_name, scheduled_at, appointment_type, status, documenting_note_id, duration_minutes')
       .eq('physician_id', effectiveUser.id)
       .gte('scheduled_at', dayStart.toISOString())
       .lt('scheduled_at', dayEnd.toISOString())
@@ -210,6 +215,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         appointmentType: row.appointment_type ?? 'follow-up',
         status: row.status ?? 'scheduled',
         documentingNoteId: typeof row.documenting_note_id === 'string' && row.documenting_note_id ? row.documenting_note_id : null,
+        durationMinutes: typeof row.duration_minutes === 'number' && row.duration_minutes > 0 ? row.duration_minutes : 30,
       }))
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
     const noteIds = [...new Set(visits.map((visit) => visit.documentingNoteId).filter((id): id is string => Boolean(id)))];
@@ -454,6 +460,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     const canRoom = Boolean(onRoomPatient) && canOfferInRoom(visit.status);
                     const canCheckout = Boolean(onCheckout) && canOfferCheckout(visit.status);
                     const canCancel = Boolean(onCancel) && canCancelVisit(visit.status);
+                    const canReschedule = visit.status === 'scheduled' || visit.status === 'confirmed';
                     const canNoShow = Boolean(onNoShow) && canMarkNoShow(
                       { status: visit.status, scheduledAt: new Date(visit.scheduledAt) },
                       new Date(),
@@ -492,6 +499,32 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             <p className="text-sm text-muted-foreground">{ui('No note saved for this visit')}</p>
                           )}
                         </div>
+                        {canReschedule && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            disabled={visitWriteId !== null}
+                            onClick={() => {
+                              const when = new Date(visit.scheduledAt);
+                              setRescheduleVisit({
+                                id: visit.id,
+                                patientId: visit.patientId ?? undefined,
+                                patientName: visit.patientName,
+                                appointmentType: (visit.appointmentType || 'follow-up') as Appointment['appointmentType'],
+                                scheduledAt: when,
+                                durationMinutes: visit.durationMinutes,
+                                status: visit.status as Appointment['status'],
+                                documentingNoteId: visit.documentingNoteId ?? undefined,
+                                createdAt: when,
+                                updatedAt: when,
+                              });
+                            }}
+                          >
+                            {ui("Reschedule")}
+                          </Button>
+                        )}
                         {canCheckIn && (
                           <Button
                             type="button"
@@ -959,6 +992,15 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
           </CardContent>
         </Card>
       </div>
+
+      <BookAppointmentDialog
+        open={rescheduleVisit !== null}
+        onOpenChange={(next) => { if (!next) setRescheduleVisit(null); }}
+        patients={patients}
+        selectedDate={rescheduleVisit ? new Date(`${formatClinicTime(rescheduleVisit.scheduledAt, 'yyyy-MM-dd')}T12:00:00`) : clinicToday()}
+        appointment={rescheduleVisit}
+        onBooked={() => { void fetchDashboardData(); }}
+      />
 
       <AlertDialog open={noShowTarget !== null} onOpenChange={(next) => { if (!next) setNoShowTarget(null); }}>
         <AlertDialogContent>
