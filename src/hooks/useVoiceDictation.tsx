@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { FLUSH_SECONDS } from '@/lib/recordingRecovery';
 import { RecordingFlushQueue } from '@/lib/recordingFlushQueue';
+import { acquireCaptureSources, connectTelehealthAudio, type CaptureMode, type CaptureSources, type CaptureLevels } from '@/lib/captureSources';
 import { transcribeAudio } from '@/lib/api/client';
 import { holdSessionActive } from '@/lib/sessionActivity';
 import {
@@ -125,6 +126,7 @@ export interface CapturedAudio {
 }
 
 export interface VoiceDictationOptions {
+  captureMode?: CaptureMode;
   /**
    * Show words as they are spoken, using the browser's own speech service.
    *
@@ -246,6 +248,7 @@ export interface VoiceDictationOptions {
 }
 
 export function useVoiceDictation({
+  captureMode = 'microphone',
   browserPreview = false,
   retainAudio = false,
   onFlushSegment,
@@ -311,6 +314,11 @@ export function useVoiceDictation({
   // recognition consumes the microphone without ever handing back audio, so
   // retaining a recording means running our own capture graph alongside it.
   const streamRef = useRef<MediaStream | null>(null);
+  const captureSourcesRef = useRef<CaptureSources | null>(null);
+  const disconnectMixRef = useRef<(() => void) | null>(null);
+  const openingEpochRef = useRef(0);
+  const captureErrorRef = useRef<string | null>(null);
+  const [sourceLevels, setSourceLevels] = useState<CaptureLevels>({ microphone: 0, call: 0 });
   const ctxRef = useRef<AudioContext | null>(null);
   const nodeRef = useRef<AudioNode | null>(null);
   const disposeCaptureRef = useRef<(() => void) | null>(null);
@@ -468,7 +476,7 @@ export function useVoiceDictation({
    * That is worse than showing nothing: it looks like evidence the recording is
    * working, from audio that is not being recorded.
    */
-  const previewWouldMismatch = mode === 'server' && !previewMatchesCapture(deviceId);
+  const previewWouldMismatch = mode === 'server' && (captureMode !== 'microphone' || !previewMatchesCapture(deviceId));
 
   // Recognition runs alongside the recording purely to show words as they are
   // spoken. Without it a server-transcribed consultation shows nothing at all
@@ -487,16 +495,16 @@ export function useVoiceDictation({
   }, [livePreview]);
 
   const cleanupRecorder = useCallback(() => {
+    ++openingEpochRef.current;
+    disconnectMixRef.current?.();
+    disconnectMixRef.current = null;
+    captureSourcesRef.current?.stop();
+    captureSourcesRef.current = null;
+    streamRef.current = null;
     disposeCaptureRef.current?.();
     disposeCaptureRef.current = null;
     sourceRef.current?.disconnect();
-    // Detached before stopping, so our own teardown does not arrive back as an
-    // interruption: track.stop() fires 'ended' just like an unplugged device.
-    streamRef.current?.getTracks().forEach(t => {
-      t.onended = null;
-      t.onmute = null;
-      t.stop();
-    });
+    // captureSources.stop() already detached and stopped both source streams.
     if (ctxRef.current) ctxRef.current.onstatechange = null;
     ctxRef.current?.close().catch(() => undefined);
     nodeRef.current = null;
@@ -556,8 +564,13 @@ export function useVoiceDictation({
      */
     resetBuffer = true,
   ): Promise<boolean> => {
+    const openingEpoch = ++openingEpochRef.current;
+    captureErrorRef.current = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(constraintsFor(deviceId));
+      const sources = await acquireCaptureSources(captureMode, constraintsFor(deviceId));
+      if (openingEpoch !== openingEpochRef.current) { sources.stop(); return false; }
+      captureSourcesRef.current = sources;
+      const stream = sources.microphone;
       streamRef.current = stream;
       const ctx = new AudioContext();
       ctxRef.current = ctx;
@@ -608,6 +621,16 @@ export function useVoiceDictation({
       for (const track of stream.getTracks()) {
         track.onended = () => interrupt('device-disconnected');
       }
+      for (const track of sources.call?.getTracks() ?? []) {
+        track.onended = () => {
+          setError('Call sharing stopped. Capture is paused; share the call audio again before resuming.');
+          interrupt('device-disconnected');
+        };
+        if (track.kind === 'audio') track.onmute = () => {
+          setError('Shared call audio became unavailable. Capture is paused; check the call source before resuming.');
+          interrupt('device-disconnected');
+        };
+      }
 
       // iOS Safari suspends the context for a phone call or a Siri invocation
       // and reports 'interrupted'; a backgrounded tab can land on 'suspended'.
@@ -621,7 +644,8 @@ export function useVoiceDictation({
         if (ctx.state !== 'running') interrupt('audio-suspended');
       };
 
-      source.connect(node);
+      if (sources.call) disconnectMixRef.current = connectTelehealthAudio(ctx, sources, node, setSourceLevels);
+      else source.connect(node);
       // Keep the graph connected to a destination on both capture paths.
       // A zero gain keeps the clinician's own voice from being played back
       // through the speakers, which would otherwise feed back into the mic.
@@ -630,11 +654,12 @@ export function useVoiceDictation({
       node.connect(sink);
       sink.connect(ctx.destination);
       return true;
-    } catch {
+    } catch (cause) {
+      if (captureMode === 'telehealth') captureErrorRef.current = cause instanceof Error ? cause.message : 'Call-audio capture failed.';
       cleanupRecorder();
       return false;
     }
-  }, [cleanupRecorder, deviceId, interrupt, onFlushSegment]);
+  }, [cleanupRecorder, deviceId, interrupt, onFlushSegment, captureMode]);
 
   /** Finalises the capture graph and returns the recording, if any. */
   const finishCapture = useCallback((): CapturedAudio | null => {
@@ -866,7 +891,7 @@ export function useVoiceDictation({
       if (mode === 'server') {
         if (!captured) {
           dispatch('startFailed');
-          setError('Microphone access is needed to record. Allow it and try again.');
+          setError(captureErrorRef.current ?? 'Microphone access is needed to record. Allow it and try again.');
           onLifecycle?.('recording_failed', 'mic_permission_denied');
           return;
         }
@@ -985,7 +1010,7 @@ export function useVoiceDictation({
       // holds everything captured before the pause — which stays finishable,
       // and resumable again once the device is plugged back in.
       dispatch('resumeFailed');
-      setError('The microphone could not be re-opened. Check it is connected, then resume again.');
+      setError(captureErrorRef.current ?? 'The microphone could not be re-opened. Check it is connected, then resume again.');
       // Deliberately not an interruption: nothing was interrupted, a restart
       // failed. The audio already captured is untouched.
       return;
@@ -1171,6 +1196,8 @@ export function useVoiceDictation({
   }, [transcript, preview, interimTranscript]);
 
   return {
+    sourceLevels,
+    captureMode,
     isListening,
     /**
      * The scribe's view of the recorder. Server path only — short-field

@@ -6,7 +6,7 @@ import {
 } from './consent-copy.js';
 
 export function gatewayUrl(): string {
-  return process.env.AI_GATEWAY_URL ?? '';
+  return process.env.AI_GATEWAY_URL?.trim() || 'https://ai.gateway.lovable.dev/v1/chat/completions';
 }
 
 export function gatewayHost(): string {
@@ -26,19 +26,27 @@ export function gatewayHost(): string {
 export function gatewayResidesInCanada(): boolean {
   if (!config.AI_GATEWAY_RESIDES_IN_CANADA) return false;
   const host = gatewayHost();
-  if (!host) return false;
+  if (!host || defaultGateway()) return false;
   return true;
 }
 
+function defaultGateway(): boolean {
+  try { const host = new URL(gatewayUrl()).hostname; return host === 'lovable.dev' || host.endsWith('.lovable.dev'); }
+  catch { return false; }
+}
+
 /**
- * Former production fail-closed gate for AI data-boundary acknowledgment.
- *
- * Always returns null: the runtime halt that required
- * AI_DATA_BOUNDARY_ACKNOWLEDGED=true in production was removed so AI features
- * work without that env flag. Consent and clinical-function gates remain
- * separate.
+ * Fail closed in production before patient content reaches an inference
+ * provider. An operator acknowledgement is not certification or residency
+ * verification; consent and clinical-function gates remain separate.
  */
 export function dataBoundaryRefusal(): string | null {
+  if (config.NODE_ENV !== 'production') return null;
+  if (!config.AI_DATA_BOUNDARY_ACKNOWLEDGED) return 'AI data-boundary assessment has not been acknowledged for this deployment.';
+  try {
+    const url = new URL(process.env.AI_GATEWAY_URL ?? '');
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
+  } catch { return 'AI data-boundary approval requires an explicitly configured HTTPS inference endpoint.'; }
   return null;
 }
 
@@ -66,9 +74,8 @@ export function boundaryPublicState(): {
   return {
     gatewayHost: host,
     residesInCanada: consentKind === 'in-canada',
-    // Always true: the deployment acknowledgment gate is no longer enforced.
-    acknowledged: true,
-    defaultGateway: false,
+    acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED,
+    defaultGateway: defaultGateway(),
     consentKind,
     consentNotice: consentNotice(consentKind),
     consentNoticeVersion: AI_CONSENT_NOTICE_VERSION,

@@ -1,6 +1,9 @@
 # GPTDoc
 
 Ontario-first ambient documentation companion for independent clinicians.
+For unsigned Windows/macOS development packaging and telehealth audio capture,
+see [desktop/README.md](desktop/README.md). Ontario evidence checks and the
+remaining external approvals are in [docs/regulatory/ontario-readiness.md](docs/regulatory/ontario-readiness.md).
 Scribing-focused, solo-clinician, clinical AI off by default. Not a
 replacement EMR and not operationally certified.
 

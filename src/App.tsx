@@ -7,6 +7,7 @@ import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, 
 import { UnsavedWorkGuard } from '@/components/UnsavedWorkGuard';
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/hooks/useAuth";
+import { DesktopProvider } from '@/hooks/useDesktop';
 import { DemoModeProvider } from "@/hooks/useDemoMode";
 import { CountryProvider } from "@/hooks/useCountry";
 import { Loader2 } from "lucide-react";
@@ -43,6 +44,7 @@ const App = () => (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="gptdoc-theme-v2">
       <AuthProvider>
+        <DesktopProvider>
         <DemoModeProvider>
           <CountryProvider>
           <TooltipProvider>
@@ -56,6 +58,7 @@ const App = () => (
           </TooltipProvider>
           </CountryProvider>
         </DemoModeProvider>
+        </DesktopProvider>
       </AuthProvider>
     </ThemeProvider>
   </QueryClientProvider>

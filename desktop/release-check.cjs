@@ -1,0 +1,10 @@
+const { validateConfig } = require('./policy.cjs');
+const config = validateConfig(require('./config.json'));
+const problems = ['The public signed-release and verified-update pipeline is not implemented; this client is development-only'];
+if (config.development) problems.push('Development mode must be disabled');
+if (!config.updateUrl) problems.push('Approved HTTPS update feed is missing');
+if (!config.publisherName) problems.push('Verified signing publisher is missing');
+if (!process.env.GPTDOC_DESKTOP_QUALIFICATION_REFERENCE) problems.push('Windows/macOS hardware and security qualification evidence is missing');
+if (!process.env.GPTDOC_SIGNING_ATTESTATION_REFERENCE) problems.push('Code-signing/notarization evidence is missing');
+console.log(JSON.stringify({ releasable: !problems.length, problems, notice: 'This check does not certify Ontario qualification or verify external evidence.' }, null, 2));
+if (problems.length) process.exitCode = 1;
