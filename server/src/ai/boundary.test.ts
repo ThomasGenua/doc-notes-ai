@@ -14,6 +14,28 @@ process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
  */
 
 describe('gateway residency', () => {
+  it('fails closed in production and reports the real default transcription host', async () => {
+    const { config } = await import('../config.js');
+    const { dataBoundaryRefusal, boundaryPublicState } = await import('./boundary.js');
+    const prior = { env: config.NODE_ENV, acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED, url: process.env.AI_GATEWAY_URL };
+    try {
+      config.NODE_ENV = 'production'; config.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
+      delete process.env.AI_GATEWAY_URL;
+      assert.match(dataBoundaryRefusal() ?? '', /not been acknowledged/);
+      assert.equal(boundaryPublicState().acknowledged, false);
+      assert.equal(boundaryPublicState().gatewayHost, 'ai.gateway.lovable.dev');
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
+      assert.match(dataBoundaryRefusal() ?? '', /explicitly configured HTTPS/);
+      for (const url of ['http://localhost:8080', 'https://user:password@example.ca', 'https://example.ca?token=secret']) {
+        process.env.AI_GATEWAY_URL = url; assert.notEqual(dataBoundaryRefusal(), null);
+      }
+      process.env.AI_GATEWAY_URL = 'https://approved-inference.example.ca/v1/chat/completions';
+      assert.equal(dataBoundaryRefusal(), null);
+    } finally {
+      config.NODE_ENV = prior.env; config.AI_DATA_BOUNDARY_ACKNOWLEDGED = prior.acknowledged;
+      if (prior.url === undefined) delete process.env.AI_GATEWAY_URL; else process.env.AI_GATEWAY_URL = prior.url;
+    }
+  });
   it('refuses to treat the default Lovable host as Canadian', async () => {
     const priorUrl = process.env.AI_GATEWAY_URL;
     const priorFlag = process.env.AI_GATEWAY_RESIDES_IN_CANADA;
@@ -32,7 +54,7 @@ describe('gateway residency', () => {
       assert.equal(boundaryPublicState().residesInCanada, false);
       assert.equal(boundaryPublicState().consentKind, 'cross-border');
       assert.match(boundaryPublicState().consentNotice, /outside Canada/);
-      assert.equal(boundaryPublicState().consentNoticeVersion, '2026-08-24');
+      assert.equal(boundaryPublicState().consentNoticeVersion, '2026-09-28');
     } finally {
       config.AI_GATEWAY_RESIDES_IN_CANADA = prior;
       if (priorUrl === undefined) delete process.env.AI_GATEWAY_URL;

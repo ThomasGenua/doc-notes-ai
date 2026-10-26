@@ -1,0 +1,42 @@
+{
+  "name": "gptdoc-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GPTDoc desktop development client",
+  "author": "GPTDoc",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "test:smoke": "node test/smoke.cjs",
+    "package:dev": "node build.cjs dir",
+    "package:windows": "node build.cjs windows",
+    "package:mac": "node build.cjs mac",
+    "check:release": "node release-check.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "ca.gptdoc.desktop.dev",
+    "productName": "GPTDoc Development",
+    "directories": { "output": "release" },
+    "files": ["*.cjs", "config.json", "package.json"],
+    "extraResources": [{ "from": "../dist", "to": "web", "filter": ["**/*", "!**/*.map"] }],
+    "asar": true,
+    "win": { "target": "nsis", "signAndEditExecutable": false },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
+    "mac": {
+      "target": "dmg",
+      "identity": null,
+      "hardenedRuntime": true,
+      "minimumSystemVersion": "14.2",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Record a consented consultation for clinician-reviewed documentation.",
+        "NSAudioCaptureUsageDescription": "Capture both sides of a consented telehealth call.",
+        "NSScreenCaptureUsageDescription": "Select the call-audio source. No video is saved."
+      }
+    }
+  }
+}

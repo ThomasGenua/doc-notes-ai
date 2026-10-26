@@ -1,0 +1,49 @@
+import type { CaptureMode, CaptureLevels } from '@/lib/captureSources';
+import { useEffect, useRef, useState } from 'react';
+
+export function CaptureSourcePicker({ mode, onChange, disabled, recording, levels, confirmed, onConfirm }: {
+  mode: CaptureMode; onChange: (mode: CaptureMode) => void;
+  disabled: boolean; recording: boolean; levels?: CaptureLevels;
+  confirmed: boolean; onConfirm: (confirmed: boolean) => void;
+}) {
+  const lastSound = useRef({ microphone: 0, call: 0 });
+  const [quiet, setQuiet] = useState({ microphone: false, call: false });
+  useEffect(() => {
+    lastSound.current = { microphone: Date.now(), call: Date.now() };
+    setQuiet({ microphone: false, call: false });
+    if (!recording || mode !== 'telehealth') return;
+    const timer = setInterval(() => setQuiet({
+      microphone: Date.now() - lastSound.current.microphone >= 15_000,
+      call: Date.now() - lastSound.current.call >= 15_000,
+    }), 1000);
+    return () => clearInterval(timer);
+  }, [recording, mode]);
+  useEffect(() => {
+    if ((levels?.microphone ?? 0) > 0.02) lastSound.current.microphone = Date.now();
+    if ((levels?.call ?? 0) > 0.02) lastSound.current.call = Date.now();
+  }, [levels]);
+  return <section className="space-y-2 rounded-lg border p-3" aria-label="Encounter audio source">
+    <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
+      Recording source
+      <select aria-label="Recording source" value={mode} disabled={disabled} onChange={e => onChange(e.target.value as CaptureMode)}
+        className="rounded border bg-background p-2">
+        <option value="microphone">In person — microphone</option>
+        <option value="telehealth">Telehealth — microphone and call audio</option>
+      </select>
+    </label>
+    {mode === 'telehealth' && <>
+      <p className="text-xs text-muted-foreground">Use headphones. Select the call tab and enable Share audio when prompted. Desktop capture may include other computer sounds: close unrelated calls and mute notifications. Only audio is processed, not video.</p>
+      <p className="text-xs text-muted-foreground">Confirm everyone has agreed to AI recording. A video-visit consent alone is not recording consent. Call sharing must be selected again after a pause.</p>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={disabled}
+        onChange={event => onConfirm(event.target.checked)} />I have confirmed AI-recording consent with all call participants.</label>
+      <div className="flex flex-wrap gap-4 text-xs" aria-live="off">
+        <label>Microphone <meter aria-label="Microphone audio level" min={0} max={1} value={recording ? levels?.microphone ?? 0 : 0} /></label>
+        <label>Call audio <meter aria-label="Call audio level" min={0} max={1} value={recording ? levels?.call ?? 0 : 0} /></label>
+      </div>
+      {recording && <p role="status" className="text-xs">Recording microphone and shared audio. Confirm both meters move when each person speaks; a flat meter can mean silence or missing audio.</p>}
+      {recording && (quiet.microphone || quiet.call) && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+        No recent sound detected from {quiet.microphone && quiet.call ? 'either source' : quiet.call ? 'call audio' : 'the microphone'}. This can be normal silence; verify the source when that person speaks. Recording has not automatically paused.
+      </p>}
+    </>}
+  </section>;
+}

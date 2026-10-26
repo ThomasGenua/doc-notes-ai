@@ -213,9 +213,10 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
       assert.equal(received.length, 0, 'a refused request must not be transmitted');
 
       c.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
+      // An acknowledgement does not make an HTTP endpoint safe for production.
       const allowed = await call('after-visit-summary', { noteText: 'Plan\nContinue.', patientId: consentingPatientId, aiConsent: true });
-      assert.equal(allowed.status, 200);
-      assert.equal(received.length, 1);
+      assert.equal(allowed.status, 503);
+      assert.equal(received.length, 0);
     } finally {
       c.NODE_ENV = prior;
       c.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;

@@ -11,6 +11,11 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
+import { CaptureSourcePicker } from './CaptureSourcePicker';
+import type { CaptureMode } from '@/lib/captureSources';
+import { DesktopRecoveryPanel } from './DesktopRecoveryPanel';
+import { desktopBridge, DesktopRecoveryWriter } from '@/lib/desktop';
+import { useDesktop } from '@/hooks/useDesktop';
 import { useScribeWorkspace } from '@/hooks/useScribeWorkspace';
 import type { ScribeWorkspacePayload } from '@/lib/scribeWorkspace';
 import { VisitIntakeReview } from './VisitIntakeReview';
@@ -482,9 +487,23 @@ export function VoiceNoteGenerator({
    * microphone does, so a tap of Record that captures nothing leaves no row
    * behind to prompt about later.
    */
+  const desktop = useDesktop();
+  const localWriter = useRef<DesktopRecoveryWriter | null>(null);
+  const [localRecoveryRefresh, setLocalRecoveryRefresh] = useState(0);
   const handleFlushSegment = useCallback(
     async (chunks: Int16Array[], durationSeconds: number): Promise<boolean> => {
       if (!user || !encounterPatientId) return false;
+      const bridge = desktopBridge();
+      if (bridge) {
+        // Native capture has a distinct, encrypted recovery queue. Never claim
+        // a local acknowledgement is a server upload or silently mix the two.
+        if (!desktop.ready) return false;
+        if (!localWriter.current || localWriter.current.patientId !== encounterPatientId || localWriter.current.ownerId !== user.id) {
+          localWriter.current = new DesktopRecoveryWriter(user.id, encounterPatientId, bridge);
+        }
+        try { await localWriter.current.write(chunks); setLocalRecoveryRefresh(n => n + 1); return true; }
+        catch { return false; }
+      }
       let handle = recordingRef.current;
       if (!handle) {
         const opened = await openRecording({
@@ -511,7 +530,7 @@ export function VoiceNoteGenerator({
       recordingRef.current = next;
       return true;
     },
-    [appointmentId, encounterPatientId, user],
+    [appointmentId, encounterPatientId, user, desktop.ready],
   );
 
   /**
@@ -522,8 +541,12 @@ export function VoiceNoteGenerator({
    * with, which is the whole point of letting it be chosen.
    */
   const [microphoneId, setMicrophoneId] = useState<string | null>(null);
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('microphone');
+  const [callConsent, setCallConsent] = useState(false);
+  useEffect(() => { setCallConsent(false); }, [encounterPatientId]);
 
   const {
+    sourceLevels,
     isListening,
     transcript: liveTranscript,
     interimTranscript,
@@ -557,6 +580,7 @@ export function VoiceNoteGenerator({
     pauseListening,
     resumeListening,
   } = useVoiceDictation({
+    captureMode,
     retainAudio: true,
     patientId: encounterPatientId,
     onFlushSegment: handleFlushSegment,
@@ -579,6 +603,14 @@ export function VoiceNoteGenerator({
   useEffect(() => {
     if (workspace.status === 'conflict' && isRecording) pauseListening();
   }, [workspace.status, isRecording, pauseListening]);
+  useEffect(() => {
+    if (!desktop.available) return;
+    const locked = () => pauseListening();
+    window.addEventListener('gptdoc:desktop-lock', locked);
+    void desktopBridge()?.recordingState(isRecording).catch(() => { if (isRecording) pauseListening(); });
+    return () => window.removeEventListener('gptdoc:desktop-lock', locked);
+  }, [desktop.available, isRecording, pauseListening]);
+  useEffect(() => () => { void desktopBridge()?.recordingState(false).catch(() => undefined); }, []);
 
   /**
    * Splits the note on the headings that were actually asked for.
@@ -1324,6 +1356,8 @@ export function VoiceNoteGenerator({
     recoveredSourcesRef.current.clear();
     settledRecordingsRef.current.clear();
     setHasRecoveredSources(false);
+    localWriter.current = null;
+    setLocalRecoveryRefresh(n => n + 1);
     setRecoveryRefresh(value => value + 1);
     metricSessionRef.current = null;
     setLivePreview(false);
@@ -1392,7 +1426,11 @@ export function VoiceNoteGenerator({
       </div>}
       {/* Left enabled when the saved-visit service is unreachable: recording is
           the one thing that cannot be redone, and it does not need the service. */}
-      <fieldset disabled={!!encounterPatientId && !workspace.localOnly && (!workspace.writable || !!workspace.pendingClose)} className="space-y-4 min-w-0">
+      <DesktopRecoveryPanel patientId={encounterPatientId} consented={aiConsented}
+        disabled={busy || encounterActive || Boolean(transcript || generatedNote || liveTranscript) || !workspace.writable}
+        refresh={localRecoveryRefresh} currentRecordingId={localWriter.current?.recordingId}
+        onRestore={text => { setTranscript(text); setAttachedId(null); }} />
+      <fieldset data-scribe-recording tabIndex={-1} disabled={(desktop.available && !desktop.ready) || (!!encounterPatientId && !workspace.localOnly && (!workspace.writable || !!workspace.pendingClose))} className="space-y-4 min-w-0">
       {/* Recording Section */}
       <Card>
         <CardHeader className="pb-3">
@@ -1547,6 +1585,10 @@ export function VoiceNoteGenerator({
             canChange={canChangeDevice(recordingState) && !busy}
             lockedReason={ui('The microphone cannot be changed while recording. Pause first.')}
           />
+          <CaptureSourcePicker mode={captureMode} onChange={mode => { setCaptureMode(mode); setCallConsent(false); }}
+            confirmed={callConsent} onConfirm={setCallConsent}
+            disabled={encounterActive || busy || sessionStarted}
+            recording={isRecording} levels={sourceLevels} />
 
           {/* Consent is not obtainable before the patient is known. Ticked with
               no patient, ScribeConsent returns early and records nothing, so
@@ -1639,7 +1681,7 @@ export function VoiceNoteGenerator({
               variant={encounterActive ? "destructive" : "medical"}
               size="lg"
               onClick={() => {
-                if (!encounterActive && !aiConsented) {
+                if (!encounterActive && (!aiConsented || (captureMode === 'telehealth' && !callConsent))) {
                   toast({
                     title: ui("Consent required"),
                     description: ui("Record the patient's consent before recording the encounter."),
@@ -1650,7 +1692,7 @@ export function VoiceNoteGenerator({
                 toggleListening();
               }}
               disabled={
-                (!encounterActive && (!aiConsented || !encounterPatientId || visitLinkChecking)) ||
+                (!encounterActive && (!aiConsented || !encounterPatientId || (captureMode === 'telehealth' && !callConsent) || visitLinkChecking)) ||
                 recordingState === 'starting' ||
                 recordingState === 'finishing' || recovering || discarding || isAttaching ||
                 (!encounterActive && (isTranscribing || isSavingRecovery || flushFailed))

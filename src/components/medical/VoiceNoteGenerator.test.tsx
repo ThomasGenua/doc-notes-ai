@@ -449,7 +449,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     // Speaker labels sharpen the note: the same sentence is history-taking from
     // the clinician and a symptom report from the patient.
     const soapCall = invoke.mock.calls.find((c) => c[0] === 'voice-to-note');
-    expect(soapCall![1].body.transcript).toContain('Clinician:');
+    expect(soapCall![1].body.transcript).toContain('Doctor:');
   });
 
   it('requires consent for speaker identification and cannot silently replace a drafted note’s attribution', async () => {
@@ -892,6 +892,8 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // What is actually being guaranteed is narrow and structural: every
     // outbound patient id comes from the one derivation. So assert that.
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8')
+      // Callback type declarations are not outbound patient-ID expressions.
+      .replace(/^\s*patientId:\s*string\s*\|\s*null;\s*$/gm, '')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\/\/.*$/gm, '');
 
@@ -917,6 +919,16 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     expect(
       screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled'),
     ).toBe(true);
+  });
+
+  it('requires every-call-participant confirmation in addition to patient consent for telehealth', async () => {
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Recording source' }), { target: { value: 'telehealth' } });
+    const record = screen.getByRole('button', { name: /start recording/i });
+    expect(record.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /all call participants/i }));
+    await waitFor(() => expect(record.hasAttribute('disabled')).toBe(false));
   });
 
   it('fixes the patient once the first words are captured', async () => {

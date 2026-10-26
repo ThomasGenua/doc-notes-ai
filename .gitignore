@@ -54,3 +54,4 @@ backups/
 # Local font tooling and synthetic PDF render checks, never patient records.
 tmp/
 output/pdf/
+desktop/release/
