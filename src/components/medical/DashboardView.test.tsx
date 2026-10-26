@@ -139,6 +139,41 @@ describe('upcoming appointments', () => {
     expect(upcoming.filters.some(([op, column]) => op === 'gte' && column === 'scheduled_at')).toBe(true);
   });
 
+  it('opens the chart from today and from an upcoming visit without starting the visit', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-next',
+        patient_id: 'pat-9',
+        patient_name: 'Future Patient',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+      {
+        id: 'appt-none',
+        patient_id: null,
+        patient_name: 'No Chart',
+        scheduled_at: '2030-09-16T19:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+    ];
+    const onOpenPatient = vi.fn();
+    const onStartVisit = vi.fn();
+    renderDashboard({ onOpenPatient, onStartVisit });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const future = within(today).getByText('Future Patient').closest('li')!;
+    fireEvent.click(within(future).getByRole('button', { name: 'Open the chart' }));
+    expect(onOpenPatient).toHaveBeenCalledWith('pat-9');
+    expect(onStartVisit).not.toHaveBeenCalled();
+    const unlinked = within(today).getByText('No Chart').closest('li')!;
+    expect(within(unlinked).queryByRole('button', { name: 'Open the chart' })).toBeNull();
+    const upcoming = screen.getByRole('heading', { name: 'Upcoming Appointments' }).parentElement!.parentElement!;
+    fireEvent.click(within(upcoming).getByRole('button', { name: 'Open the chart' }));
+    expect(onOpenPatient).toHaveBeenCalledTimes(2);
+    expect(onOpenPatient).toHaveBeenLastCalledWith('pat-9');
+  });
+
   it('starts the scribe for a visit on today\'s book', async () => {
     rows.appointments = [
       {

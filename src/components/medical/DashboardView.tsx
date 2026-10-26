@@ -583,6 +583,17 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             {ui("In Room")}
                           </Button>
                         )}
+                        {visit.patientId && onOpenPatient && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            onClick={() => onOpenPatient(visit.patientId!)}
+                          >
+                            {ui('Open the chart')}
+                          </Button>
+                        )}
                         {canStart && onStartVisit && (
                           <Button
                             type="button"
@@ -889,6 +900,17 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         {formatClinicTime(new Date(appt.scheduled_at), 'MMM d, h:mm a')}
                       </p>
                     </div>
+                    {appt.patient_id && onOpenPatient && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0 min-h-11"
+                        onClick={() => onOpenPatient(appt.patient_id)}
+                      >
+                        {ui('Open the chart')}
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       size="sm"
