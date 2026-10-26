@@ -32,12 +32,14 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
   let appointmentSelectionToken = '';
 
   before(async () => {
+    process.env.NODE_ENV = 'test';
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     const { buildApp } = await import('../app.js');
     db = await import('../db.js');
     const { issueAccessToken } = await import('../auth/tokens.js');
 
-    api = createServer(buildApp());
+    const { oscarRoutes } = await import('./routes.js');
+    api = createServer(buildApp({ testOnlyRoutes: oscarRoutes }));
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
 
@@ -47,6 +49,13 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
       await db.withoutActor((tx) => tx.query(
         `INSERT INTO public.users (id,email,email_confirmed_at) VALUES ($1,$2,now())`,
         [id, email],
+      ));
+      // Exercise the connector itself with an entitled synthetic account;
+      // the subscription boundary remains enabled and is checked below.
+      await db.withoutActor(tx => tx.query(
+        `INSERT INTO public.gptdoc_subscriptions (user_id,plan_key,status,stripe_customer_id,stripe_subscription_id)
+         VALUES ($1,'pro_monthly','active',$2,$3)`,
+        [id, `cus_test_${id}`, `sub_test_${id}`],
       ));
       return { id, email, token: await issueAccessToken({ userId: id, email }) };
     };
@@ -91,8 +100,8 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
         [practiceId, outsidePracticeId].filter(Boolean),
       ]);
       await tx.query(`DELETE FROM public.oscar_integrations WHERE id = ANY($1)`, [[integrationId, outsideIntegrationId].filter(Boolean)]);
-      await tx.query(`DELETE FROM public.patient_notes WHERE id=$1`, [noteId]);
-      await tx.query(`DELETE FROM public.patients WHERE id=$1`, [patientId]);
+      await tx.query(`DELETE FROM public.patient_notes WHERE id=$1`, [noteId || null]);
+      await tx.query(`DELETE FROM public.patients WHERE id=$1`, [patientId || null]);
       await tx.query(`DELETE FROM public.practice_members WHERE practice_id = ANY($1)`, [[practiceId, outsidePracticeId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.practices WHERE id = ANY($1)`, [[practiceId, outsidePracticeId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.users WHERE id = ANY($1)`, [[doctor?.id, outsider?.id].filter(Boolean)]);
@@ -111,6 +120,12 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
         ...(init.headers ?? {}),
       },
     });
+
+  it('requires an active subscription even for the test adapter', async () => {
+    await db.adminPool.query(`UPDATE public.gptdoc_subscriptions SET status='canceled' WHERE user_id=$1`, [doctor.id]);
+    try { assert.equal((await call(doctor.token, '/oscar/integrations')).status, 402); }
+    finally { await db.adminPool.query(`UPDATE public.gptdoc_subscriptions SET status='active' WHERE user_id=$1`, [doctor.id]); }
+  });
 
   it('exposes only integrations belonging to the caller organization', async () => {
     const doctorResponse = await call(doctor.token, '/oscar/integrations');

@@ -44,7 +44,10 @@ import { observabilityRoutes } from './observability/routes.js';
 import { globalLimiters } from './middleware.js';
 import { pool } from './db.js';
 
-export function buildApp(): Express {
+export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = {}): Express {
+  if (options.testOnlyRoutes && config.NODE_ENV !== 'test') {
+    throw new Error('Additional test routes require NODE_ENV=test');
+  }
   const app = express();
 
   // Behind a load balancer the client IP arrives in X-Forwarded-For, and the
@@ -229,6 +232,10 @@ export function buildApp(): Express {
   cronRoutes(app);
   citationRoutes(app);
   observabilityRoutes(app);
+
+  // Prepared modules can be exercised with the real middleware/error handling
+  // without mounting them in the shipped app or adding an activation env flag.
+  options.testOnlyRoutes?.(app);
 
   // Unmatched routes, before the error handler.
   app.use((_req, res) => {

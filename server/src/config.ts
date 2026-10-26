@@ -57,6 +57,17 @@ const schema = z.object({
         `Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`,
     }),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  // Optional connector configuration; neither credentials nor test mode enable live filing.
+  OSCAR_TEST_MODE_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  OSCAR_CREDENTIAL_ENCRYPTION_KEY: z.string().optional().refine(
+    v => v === undefined || (Buffer.from(v, 'base64').length === 32 && Buffer.from(v, 'base64').toString('base64') === v),
+    'OSCAR_CREDENTIAL_ENCRYPTION_KEY must be canonical base64 encoding exactly 32 bytes',
+  ),
+  OSCAR_CALLBACK_URL: z.string().url().refine(v => /^https?:\/\//.test(v), 'OSCAR_CALLBACK_URL must use HTTP or HTTPS').optional(),
+  // No implicit recipients: only explicitly configured administrators receive profile submissions.
+  ADMIN_VERIFICATION_RECIPIENTS: z.string().default('').transform(v =>
+    [...new Set(v.split(',').map(email => email.trim()).filter(Boolean))],
+  ).pipe(z.array(z.string().email().max(320))),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**
    * How long a just-rotated refresh token may be presented again before the

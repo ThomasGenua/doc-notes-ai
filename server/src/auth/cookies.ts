@@ -1,6 +1,19 @@
 import { isProduction } from '../config.js';
 
 /**
+ * Shared by sign-in and the administrator's password-change session. Refresh
+ * tokens stay in an httpOnly cookie, never in the response body or localStorage;
+ * only the short-lived access token is exposed to browser scripts.
+ */
+export const REFRESH_COOKIE = 'gptdoc_rt';
+export const refreshCookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: 'lax' as const,
+  path: '/auth',
+};
+
+/**
  * Where a pending-2FA token lives when the flow cannot hand it to the client
  * directly.
  *

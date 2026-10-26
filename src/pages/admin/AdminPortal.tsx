@@ -810,6 +810,7 @@ function SettingsPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [code, setCode] = useState('');
   const [adminForm, setAdminForm] = useState({ email: '', password: '', fullName: '' });
   const [busy, setBusy] = useState<'password' | 'admin' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -818,12 +819,13 @@ function SettingsPage() {
     if (newPassword !== confirmPassword) { setMessage('New passwords do not match'); return; }
     setBusy('password');
     setMessage(null);
-    const result = await api.admin.changePassword(currentPassword, newPassword);
+    const result = await api.admin.changePassword(currentPassword, newPassword, code.trim() || undefined);
     setBusy(null);
     if (result.error) { setMessage(result.error.message); return; }
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
+    setCode('');
     setMessage('Password updated. Other sessions were signed out.');
   };
 
@@ -847,6 +849,7 @@ function SettingsPage() {
           <Field label="Current password"><PasswordInput value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password"  toggleLabel="Show or hide password"/></Field>
           <Field label="New password"><PasswordInput value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
           <Field label="Confirm new password"><PasswordInput value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
+          <Field label="Authenticator or backup code (if two-factor is enabled)"><Input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" maxLength={64} /></Field>
           <Button disabled={busy === 'password' || !currentPassword || !newPassword} onClick={() => void changePassword()}>
             {busy === 'password' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Update password
           </Button>

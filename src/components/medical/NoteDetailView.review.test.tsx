@@ -59,6 +59,11 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 
 /** The signed-in clinician. Set per test; the sign dialog reads who is signing from here. */
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
+  api: (await import('@/integrations/supabase/client')).supabase,
+}));
+
 const signer = vi.hoisted(() => ({ user: { id: 'phys-1' } as Record<string, unknown> }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: signer.user }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));

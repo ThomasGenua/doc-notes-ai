@@ -132,7 +132,7 @@ export function oscarRoutes(app: Express): void {
 
       let authorizationUrl: URL;
       if (integration.mode === 'test') {
-        authorizationUrl = new URL(config.OSCAR_CALLBACK_URL ?? `${config.APP_URL.replace(/\/$/, '')}/oscar/callback`);
+        authorizationUrl = new URL(callbackUrl);
         authorizationUrl.searchParams.set('state', state);
         authorizationUrl.searchParams.set('oauth_token', requestToken);
         authorizationUrl.searchParams.set('oauth_verifier', 'mock-test-verifier');
@@ -889,7 +889,7 @@ async function markOAuthFailure(integrationId: string, category: string): Promis
 }
 
 function callbackUrlWithState(state: string): string {
-  const url = new URL(config.OSCAR_CALLBACK_URL ?? `${config.APP_URL.replace(/\/$/, '')}/oscar/callback`);
+  const url = new URL(config.OSCAR_CALLBACK_URL ?? `${(config.APP_URL ?? 'http://localhost:5173').replace(/\/$/, '')}/oscar/callback`);
   url.searchParams.set('state', state);
   return url.toString();
 }

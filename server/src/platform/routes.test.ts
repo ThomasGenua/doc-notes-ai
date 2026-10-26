@@ -26,6 +26,8 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
   const clientSecret = `admin-test-secret-${randomUUID()}`;
 
   before(async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.TOTP_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64');
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     const { buildApp } = await import('../app.js');
     const { issueAccessToken } = await import('../auth/tokens.js');
@@ -65,7 +67,8 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
       );
     });
 
-    api = createServer(buildApp());
+    const { platformAdminRoutes } = await import('./routes.js');
+    api = createServer(buildApp({ testOnlyRoutes: platformAdminRoutes }));
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
   });
@@ -102,6 +105,81 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
         ...(init.headers ?? {}),
       },
     });
+
+  it('keeps prepared administrator and OSCAR routes unmounted in the default app', async () => {
+    const { buildApp } = await import('../app.js');
+    const defaultApi = createServer(buildApp());
+    await new Promise<void>(resolve => defaultApi.listen(0, '127.0.0.1', resolve));
+    try {
+      const origin = `http://127.0.0.1:${(defaultApi.address() as { port: number }).port}`;
+      assert.equal((await fetch(`${origin}/admin/session`)).status, 404);
+      assert.equal((await fetch(`${origin}/oscar/integrations`)).status, 404);
+    } finally { await new Promise<void>(resolve => defaultApi.close(() => resolve())); }
+  });
+
+  it('reauthenticates administrator password changes, enforces 2FA, and rotates the session', async () => {
+    const { hashPassword, verifyPassword } = await import('../auth/password.js');
+    const { encryptSecret } = await import('../auth/secretBox.js');
+    const { login } = await import('../auth/service.js');
+    const original = 'Original-admin-password-2026!';
+    const replacement = 'Replacement-admin-password-2026!';
+    const originalHash = await hashPassword(original);
+    await db.adminPool.query('UPDATE public.users SET encrypted_password=$1 WHERE id=$2', [originalHash, superadmin.id]);
+    const oldLogin = await login(superadmin.email, original, { ip: '127.0.0.1' });
+    assert.equal(oldLogin.requiresTwoFactor, false);
+    if (oldLogin.requiresTwoFactor) throw new Error('unexpected 2FA before enrollment');
+    await db.adminPool.query(
+      `INSERT INTO public.profiles (user_id,two_factor_enabled,two_factor_secret,backup_codes)
+       VALUES ($1,true,$2,ARRAY['ABCD-1234'])
+       ON CONFLICT (user_id) DO UPDATE SET two_factor_enabled=true,two_factor_secret=$2,backup_codes=ARRAY['ABCD-1234']`,
+      [superadmin.id, encryptSecret('JBSWY3DPEHPK3PXP')],
+    );
+    const change = (currentPassword: string, code?: string) => call('/admin/me/password', superadmin.token, {
+      method: 'POST', body: JSON.stringify({ currentPassword, newPassword: replacement, code }),
+    });
+    const wrong = await change('wrong-password', 'abcd1234');
+    assert.equal(wrong.status, 403);
+    assert.equal((await wrong.json() as { code: string }).code, 'invalid_current_password');
+    const missing = await change(original);
+    assert.equal(missing.status, 400);
+    assert.equal((await missing.json() as { code: string }).code, 'code_required');
+    const changed = await change(original, 'abcd1234');
+    assert.equal(changed.status, 200);
+    const body = await changed.json() as { changed: boolean; accessToken: string; refreshToken?: string };
+    assert.equal(body.changed, true);
+    assert.ok(body.accessToken);
+    assert.equal(body.refreshToken, undefined);
+    const cookie = changed.headers.get('set-cookie')!;
+    assert.match(cookie, /gptdoc_rt=/);
+    assert.match(cookie, /HttpOnly/i);
+    assert.match(cookie, /Path=\/auth/);
+    assert.match(cookie, /SameSite=Lax/i);
+    assert.equal((await call('/admin/session', body.accessToken)).status, 200);
+    const refreshed = await call('/auth/refresh', undefined, { method: 'POST', headers: { Cookie: cookie.split(';')[0]! } });
+    assert.equal(refreshed.status, 200);
+    const oldRefresh = await call('/auth/refresh', undefined, { method: 'POST', headers: { Cookie: `gptdoc_rt=${oldLogin.session.refreshToken}` } });
+    assert.equal(oldRefresh.status, 401);
+    const { rows } = await db.adminPool.query('SELECT encrypted_password FROM public.users WHERE id=$1', [superadmin.id]);
+    assert.equal(await verifyPassword(replacement, rows[0].encrypted_password), true);
+    const codes = await db.adminPool.query('SELECT backup_codes FROM public.profiles WHERE user_id=$1', [superadmin.id]);
+    assert.deepEqual(codes.rows[0].backup_codes, []);
+    const attempts = await db.adminPool.query(`SELECT count(*)::int AS n FROM public.login_attempts WHERE user_id=$1 AND failure_reason='bad_current_password'`, [superadmin.id]);
+    assert.equal(attempts.rows[0].n, 1);
+    const audit = await db.adminPool.query(`SELECT detail FROM public.platform_audit_events WHERE actor_user_id=$1 AND event_type='ADMIN_PASSWORD_CHANGED'`, [superadmin.id]);
+    assert.equal(audit.rowCount, 1);
+    assert.deepEqual(audit.rows[0].detail, {});
+    // The administrator endpoint shares the account-level failed-reauth limit,
+    // rather than checking passwords in a separate, unlimited query path.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      assert.equal((await change('wrong-password')).status, 403);
+    }
+    const blocked = await change(replacement);
+    assert.equal(blocked.status, 429);
+    const lockout = await blocked.json() as { code: string; retryAfterSeconds: number };
+    assert.equal(lockout.code, 'too_many_attempts');
+    assert.ok(lockout.retryAfterSeconds > 0);
+    assert.equal(blocked.headers.get('retry-after'), String(lockout.retryAfterSeconds));
+  });
 
   it('rejects unauthenticated callers and ordinary doctors at the server boundary', async () => {
     assert.equal((await call('/admin/dashboard')).status, 401);
