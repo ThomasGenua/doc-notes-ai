@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { adminPool } from '../db.js';
-import { authenticate } from '../middleware.js';
+import { authenticate, limiter } from '../middleware.js';
 import { revokeAllSessions } from '../auth/service.js';
 import { changePassword, validatePassword } from '../auth/registration.js';
-import { hashPassword, verifyPassword } from '../auth/password.js';
+import { hashPassword } from '../auth/password.js';
+import { REFRESH_COOKIE, refreshCookieOptions } from '../auth/cookies.js';
 import { AuthError } from '../auth/service.js';
 import { config } from '../config.js';
 import { encryptOscarCredential } from '../oscar/credentials.js';
@@ -35,6 +36,7 @@ const createAdmin = z.object({
 const changeOwnPassword = z.object({
   currentPassword: z.string().min(1).max(512),
   newPassword: z.string().min(8).max(512),
+  code: z.string().max(64).optional(),
 });
 const integrationCreate = z.object({
   practiceId: z.string().uuid(),
@@ -661,23 +663,20 @@ app.get('/admin/users', async (req, res) => {
     res.json({ events: rows, total: countResult.rows[0]?.total ?? 0, page, pageSize });
   });
 
-  app.post('/admin/me/password', async (req, res) => {
+  app.post('/admin/me/password', limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
     const input = changeOwnPassword.parse(req.body);
-    const problem = validatePassword(input.newPassword);
-    if (problem) { res.status(400).json({ error: problem }); return; }
-    const { rows } = await adminPool.query<{ encrypted_password: string }>(
-      `SELECT encrypted_password FROM public.users WHERE id=$1`,
-      [req.actor.userId],
-    );
-    const hash = rows[0]?.encrypted_password;
-    if (!hash || !(await verifyPassword(input.currentPassword, hash))) {
-      res.status(400).json({ error: 'Current password is incorrect' });
-      return;
-    }
+    let session;
     try {
-      await changePassword(req.actor.userId, input.newPassword);
+      session = await changePassword(req.actor.userId, input, {
+        ip: req.ip,
+        userAgent: req.headers['user-agent']?.slice(0, 512),
+      });
     } catch (err) {
-      if (err instanceof AuthError) { res.status(err.status).json({ error: err.message, code: err.code }); return; }
+      if (err instanceof AuthError) {
+        if (err.retryAfterSeconds !== undefined) res.set('Retry-After', String(err.retryAfterSeconds));
+        res.status(err.status).json({ error: err.message, code: err.code, retryAfterSeconds: err.retryAfterSeconds });
+        return;
+      }
       throw err;
     }
     await recordPlatformAudit({
@@ -688,7 +687,8 @@ app.get('/admin/users', async (req, res) => {
       outcome: 'success',
       detail: {},
     });
-    res.json({ changed: true });
+    res.cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
+      .json({ changed: true, accessToken: session.accessToken, user: session.user });
   });
 
   app.post('/admin/admins', async (req, res) => {

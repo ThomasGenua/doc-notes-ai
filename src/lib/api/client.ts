@@ -1315,8 +1315,17 @@ export const api = {
     clearOrganizations(): Promise<Result<{ cleared: boolean }>> {
       return request('/admin/organizations/clear', { method: 'POST', body: '{}' });
     },
-    changePassword(currentPassword: string, newPassword: string): Promise<Result<{ changed: boolean }>> {
-      return request('/admin/me/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+    async changePassword(currentPassword: string, newPassword: string, code?: string): Promise<Result<{ changed: boolean }>> {
+      const result = await request<{ changed: boolean; accessToken: string; user: SessionUser }>('/admin/me/password', {
+        method: 'POST', body: JSON.stringify({ currentPassword, newPassword, code }),
+      });
+      if (result.error || !result.data?.accessToken) {
+        return { data: null, error: result.error ?? { message: 'Could not update password' } };
+      }
+      const next = { access_token: result.data.accessToken, user: toSessionUser(result.data.user) };
+      setSessionState(next, 'TOKEN_REFRESHED');
+      authBus()?.postMessage({ type: 'session', accessToken: next.access_token, user: next.user });
+      return { data: { changed: result.data.changed }, error: null };
     },
     createAdmin(input: { email: string; password: string; fullName: string }): Promise<Result<{ id: string; email: string; role: string }>> {
       return request('/admin/admins', { method: 'POST', body: JSON.stringify(input) });

@@ -34,6 +34,29 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 
 const refreshed = () => json(200, { accessToken: 'fresh', user: { id: 'u1', email: 'dr@example.ca' } });
 
+describe('administrator password changes', () => {
+  it('sends reauthentication and adopts the replacement session', async () => {
+    const calls = stubFetch(url => url.endsWith('/admin/me/password')
+      ? json(200, { changed: true, accessToken: 'admin-after-change', user: { id: 'u1', email: 'admin@example.ca' } })
+      : json(200, []));
+    const { api } = await freshClient();
+    const result = await api.admin.changePassword('old-password', 'new-password', 'backup-code');
+    expect(result).toEqual({ data: { changed: true }, error: null });
+    expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ currentPassword: 'old-password', newPassword: 'new-password', code: 'backup-code' });
+    await api.from('patients').select('*');
+    expect(new Headers(calls[1]!.init?.headers).get('Authorization')).toBe('Bearer admin-after-change');
+  });
+
+  it('does not replay failed reauthentication or report missing sessions as success', async () => {
+    const calls = stubFetch(() => json(403, { error: 'Code required', code: 'code_required' }));
+    const { api } = await freshClient();
+    expect((await api.admin.changePassword('old', 'new')).error?.code).toBe('code_required');
+    expect(calls).toHaveLength(1);
+    stubFetch(() => json(200, { changed: true }));
+    expect((await api.admin.changePassword('old', 'new')).error).not.toBeNull();
+  });
+});
+
 async function freshClient() {
   vi.resetModules();
   return import('./client');

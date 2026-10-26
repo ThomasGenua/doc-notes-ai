@@ -72,6 +72,13 @@ const FROM = config.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const CAPTURE_DIR = process.env.MAIL_CAPTURE_DIR;
 
+export const ADMIN_VERIFICATION_RECIPIENTS = config.ADMIN_VERIFICATION_RECIPIENTS;
+
+/** Console-only development output is not delivery; production capture is not delivery either. */
+export function mailDeliveryConfigured(): boolean {
+  return Boolean(RESEND_KEY?.trim() || (!isProduction && CAPTURE_DIR?.trim()));
+}
+
 export async function send(mail: Mail): Promise<void> {
   if (CAPTURE_DIR) {
     await mkdir(CAPTURE_DIR, { recursive: true });
@@ -164,6 +171,25 @@ function bilingual(english: string, french: string): string {
 }
 
 export const templates = {
+  doctorVerificationSubmitted: (submission: {
+    doctorName: string; accountEmail: string; country: string; region: string;
+    regulator: string; licence: string; specialty: string; practice: string;
+    subscriptionStatus: string; verificationStatus: string; submittedAt: string;
+  }): Omit<Mail, 'to'> => ({
+    subject: 'GPTDoc verification submitted / Vérification soumise',
+    // Review credentials inside the authenticated portal, not in a forwarded email.
+    text: bilingual(
+      `A clinician submitted professional credentials for review.\nAccount: ${submission.accountEmail}\nSubmitted: ${submission.submittedAt}\n\nReview in the administrator portal: ${APP_URL.replace(/\/$/, '')}/admin\nSubmission is not verification or approval.`,
+      `Un clinicien a soumis ses titres professionnels pour examen.\nCompte : ${submission.accountEmail}\nSoumis le : ${submission.submittedAt}\n\nExaminez la demande dans le portail administrateur : ${APP_URL.replace(/\/$/, '')}/admin\nLa soumission ne constitue ni une vérification ni une approbation.`,
+    ),
+  }),
+  accountSuspended: (account: { doctorName: string; accountEmail: string; reason: string }): Omit<Mail, 'to'> => ({
+    subject: 'GPTDoc account suspended / Compte GPTDoc suspendu',
+    text: bilingual(
+      `Access to your GPTDoc account (${account.accountEmail}) has been suspended.\nReason: ${account.reason}\n\nContact your platform administrator if you believe this is an error.`,
+      `L’accès à votre compte GPTDoc (${account.accountEmail}) a été suspendu.\nMotif : ${account.reason}\n\nContactez l’administrateur de la plateforme si vous pensez qu’il s’agit d’une erreur.`,
+    ),
+  }),
   verifyEmail: (token: string): Omit<Mail, 'to'> => {
     const link = `${APP_URL}/auth?mode=verify&token=${token}`;
     return {

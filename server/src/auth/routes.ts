@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter } from '../middleware.js';
-import { config, isProduction } from '../config.js';
+import { config } from '../config.js';
 import { withoutActor } from '../db.js';
 import {
   AuthError,
@@ -24,23 +24,7 @@ import {
   resetPassword,
   verifyEmail,
 } from './registration.js';
-import { PENDING_2FA_COOKIE, pending2faCookieOptions } from './cookies.js';
-
-const REFRESH_COOKIE = 'gptdoc_rt';
-
-/**
- * The refresh token is delivered as an httpOnly cookie rather than in the
- * response body. Supabase-js kept the session in localStorage, which means any
- * XSS in a 254-component application yields a long-lived credential to a
- * clinical record system. httpOnly removes that path; the short-lived access
- * token is the only thing script can touch.
- */
-const refreshCookieOptions = {
-  httpOnly: true,
-  secure: isProduction,
-  sameSite: 'lax' as const,
-  path: '/auth',
-};
+import { PENDING_2FA_COOKIE, pending2faCookieOptions, REFRESH_COOKIE, refreshCookieOptions } from './cookies.js';
 
 const credentialsSchema = z.object({
   email: z.string().email().max(320),

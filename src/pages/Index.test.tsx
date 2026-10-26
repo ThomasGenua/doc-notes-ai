@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import type { PatientNote } from '@/types/medical';
+import * as readiness from '@/lib/viewReadiness';
 
 /**
  * The shell's own behaviour: what it fetches and when, how it opens a note it
@@ -188,10 +189,22 @@ describe('after a note is attached from the scribe', () => {
 
 describe('New Consultation', () => {
   it('opens the scribe while chat is not part of the pilot', async () => {
+    const realIsEnabled = readiness.isViewEnabled;
+    const gate = vi.spyOn(readiness, 'isViewEnabled').mockImplementation(key => key !== 'chat' && realIsEnabled(key));
+    try {
+      mount();
+      fireEvent.click(await screen.findByText('New Consultation'));
+      await screen.findByText('scribe view');
+      expect(screen.queryByText('chat view')).toBeNull();
+    } finally { gate.mockRestore(); }
+  });
+
+  it('opens chat when the current V1 deployment enables it', async () => {
+    expect(readiness.isViewEnabled('chat')).toBe(true);
     mount();
     fireEvent.click(await screen.findByText('New Consultation'));
-    await screen.findByText('scribe view');
-    expect(screen.queryByText('chat view')).toBeNull();
+    await screen.findByText('chat view');
+    expect(screen.queryByText('scribe view')).toBeNull();
   });
 });
 

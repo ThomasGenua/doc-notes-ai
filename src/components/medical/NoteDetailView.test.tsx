@@ -127,6 +127,9 @@ const consentLookup = vi.fn(async (patientId: string) => ({ data: { active: cons
 const transcribeMock = vi.fn();
 vi.mock('@/lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/client')>()),
+  // Draft persistence and presence now import api directly; use the same
+  // in-memory transport as the legacy supabase alias.
+  api: (await import('@/integrations/supabase/client')).supabase,
   fetchPatientAiConsent: (patientId: string) => consentLookup(patientId),
   transcribeAudio: (...args: unknown[]) => transcribeMock(...args),
   fetchAiBoundary: async () => clinicalFunctionsEnabled === null
@@ -270,7 +273,7 @@ describe('NoteDetailView — regeneration', () => {
 
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     const body = invoke.mock.calls[0][1].body;
-    expect(body.transcript).toContain('Clinician:');
+    expect(body.transcript).toContain('Doctor:');
     expect(body.patientId).toBe('pat-1');
   });
 
