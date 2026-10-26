@@ -461,6 +461,75 @@ describe('upcoming appointments', () => {
     });
   });
 
+  it('cancels a booked visit after confirmation and takes it off today\'s list', async () => {
+    rows.appointments = [
+      {
+        id: 'booked',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'scheduled',
+      },
+      {
+        id: 'done',
+        patient_id: 'pat-2',
+        patient_name: 'Already Seen',
+        scheduled_at: '2030-09-16T15:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'completed',
+      },
+      {
+        id: 'missed',
+        patient_id: 'pat-3',
+        patient_name: 'Never Came',
+        scheduled_at: '2030-09-16T14:00:00Z',
+        appointment_type: 'follow-up',
+        status: 'no-show',
+      },
+    ];
+    const onCancel = vi.fn(async () => true);
+    renderDashboard({ onCancel, onCheckIn: vi.fn(async () => true), onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    expect(within(within(today).getByText('Already Seen').closest('li')!).queryByRole('button', { name: 'Cancel Appointment' })).toBeNull();
+    expect(within(within(today).getByText('Never Came').closest('li')!).queryByRole('button', { name: 'Cancel Appointment' })).toBeNull();
+    within(within(today).getByText('Jordan Avery').closest('li')!).getByRole('button', { name: 'Cancel Appointment' }).click();
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/marked cancelled/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep appointment' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onCancel).not.toHaveBeenCalled();
+    within(within(today).getByText('Jordan Avery').closest('li')!).getByRole('button', { name: 'Cancel Appointment' }).click();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, cancel appointment' }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledWith('booked', 'Jordan Avery'));
+    await waitFor(() => expect(within(today).queryByText('Jordan Avery')).toBeNull());
+    expect(within(today).getByText('Already Seen')).toBeTruthy();
+  });
+
+  it('leaves the visit on today\'s list when cancel is refused', async () => {
+    rows.appointments = [
+      {
+        id: 'booked',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'follow-up',
+        status: 'with-provider',
+      },
+    ];
+    const onCancel = vi.fn(async () => false);
+    renderDashboard({ onCancel, onStartVisit: vi.fn() });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    within(today).getByRole('button', { name: 'Cancel Appointment' }).click();
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, cancel appointment' }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledWith('booked', 'Jordan Avery'));
+    await waitFor(() => {
+      const row = within(today).getByText('Jordan Avery').closest('li')!;
+      expect((within(row).getByRole('button', { name: 'Cancel Appointment' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(row.textContent).toContain('With Provider');
+    });
+  });
+
   it('finishes a checked-in visit once its note is signed, and does not sign or open anything', async () => {
     rows.appointments = [
       {

@@ -27,7 +27,7 @@ import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { canFinishVisit, canOfferCheckIn, canOfferCheckout, canOfferInRoom } from "@/lib/appointmentStatus";
-import { canMarkNoShow } from "@/lib/scheduleDay";
+import { canCancelVisit, canMarkNoShow } from "@/lib/scheduleDay";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -75,6 +75,8 @@ interface DashboardViewProps {
   onNoShow?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Sends a patient who is with the clinician to checkout. Resolves true only when the schedule accepted it. */
   onCheckout?: (appointmentId: string, patientName: string) => Promise<boolean>;
+  /** Cancels a visit the status rules still allow. Resolves true only when the schedule accepted it. */
+  onCancel?: (appointmentId: string, patientName: string) => Promise<boolean>;
 }
 
 interface DashboardStats {
@@ -94,7 +96,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow, onCheckout }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow, onCheckout, onCancel }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -129,8 +131,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [roomingId, setRoomingId] = useState<string | null>(null);
   const [recordingNoShowId, setRecordingNoShowId] = useState<string | null>(null);
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [noShowTarget, setNoShowTarget] = useState<{ id: string; patientName: string } | null>(null);
-  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? roomingId ?? recordingNoShowId ?? checkingOutId;
+  const [cancelTarget, setCancelTarget] = useState<{ id: string; patientName: string } | null>(null);
+  const visitWriteId = checkingInId ?? finishingId ?? startingId ?? roomingId ?? recordingNoShowId ?? checkingOutId ?? cancellingId;
   const [briefApptId, setBriefApptId] = useState<string | null>(null);
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
@@ -449,6 +453,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     const canFinish = Boolean(onFinishVisit) && canFinishVisit(visit.status) && !visitNotesError && Boolean(note?.signed);
                     const canRoom = Boolean(onRoomPatient) && canOfferInRoom(visit.status);
                     const canCheckout = Boolean(onCheckout) && canOfferCheckout(visit.status);
+                    const canCancel = Boolean(onCancel) && canCancelVisit(visit.status);
                     const canNoShow = Boolean(onNoShow) && canMarkNoShow(
                       { status: visit.status, scheduledAt: new Date(visit.scheduledAt) },
                       new Date(),
@@ -695,6 +700,21 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             }}
                           >
                             {ui('Finish visit')}
+                          </Button>
+                        )}
+                        {canCancel && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 min-h-11"
+                            disabled={visitWriteId !== null}
+                            onClick={() => {
+                              if (!onCancel || visitWriteId) return;
+                              setCancelTarget({ id: visit.id, patientName: visit.patientName });
+                            }}
+                          >
+                            {ui("Cancel Appointment")}
                           </Button>
                         )}
                       </li>
@@ -977,6 +997,51 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
               })();
             }}>
               {ui("Record no-show")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={cancelTarget !== null} onOpenChange={(next) => { if (!next) setCancelTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{ui("Cancel this appointment?")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {ui('The appointment for {name} will be marked cancelled and removed from the schedule.', { name: cancelTarget?.patientName ?? '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{ui("Keep appointment")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (!onCancel || !cancelTarget || visitWriteId) return;
+              const { id, patientName } = cancelTarget;
+              setCancelTarget(null);
+              setCancellingId(id);
+              void (async () => {
+                try {
+                  const ok = await onCancel(id, patientName);
+                  if (ok) {
+                    setTodayVisits((current) => current.filter((row) => row.id !== id));
+                    setUpcomingAppointments((current) => current.filter((row) => row.id !== id));
+                    setStats((current) => ({
+                      ...current,
+                      todayAppointments: Math.max(0, current.todayAppointments - 1),
+                    }));
+                  } else {
+                    await fetchDashboardData();
+                  }
+                } catch {
+                  try {
+                    await fetchDashboardData();
+                  } catch {
+                    // The list stays as it was loaded. The button is usable again.
+                  }
+                } finally {
+                  setCancellingId(null);
+                }
+              })();
+            }}>
+              {ui("Yes, cancel appointment")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -677,6 +677,30 @@ export default function Index() {
     return true;
   }, [toast, ui]);
 
+  const handleCancelVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        status: 'cancelled',
+        check_in_status: 'cancelled',
+        last_event_reason: 'Cancelled',
+      })
+      .eq('id', appointmentId);
+    if (error) {
+      toast({
+        title: ui('Error'),
+        description: scheduleRefusalMessage(classifyScheduleRefusal(error), 'cancel', ui),
+        variant: 'destructive',
+      });
+      return false;
+    }
+    toast({
+      title: ui('Cancel Appointment'),
+      description: ui('Cancelled appointment for {name}', { name: patientName }),
+    });
+    return true;
+  }, [toast, ui]);
+
   const handleCheckoutVisit = useCallback(async (appointmentId: string, patientName: string): Promise<boolean> => {
     const { error } = await supabase
       .from('appointments')
@@ -985,6 +1009,7 @@ export default function Index() {
               onRoomPatient={handleRoomPatient}
               onNoShow={handleNoShowVisit}
               onCheckout={handleCheckoutVisit}
+              onCancel={handleCancelVisit}
             />
           )}
           {currentView === "chat" && (
