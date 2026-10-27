@@ -6,7 +6,7 @@ describe('encounter follow-through — restricted database',{skip:!process.env.D
   let db:typeof import('../../db.js'),work:typeof import('./encounter-work.js'),letters:typeof import('../../letters/drafts.js'),instructions:typeof import('../../instructions/drafts.js');
   const actor={userId:randomUUID(),email:`${randomUUID()}@test.local`},other={userId:randomUUID(),email:`${randomUUID()}@test.local`};
   const patientId=randomUUID(),otherPatient=randomUUID(),noteId=randomUUID(),priorId=randomUUID(),draftId=randomUUID(),structuredId=randomUUID(),repeatedId=randomUUID(),agendaId=randomUUID();
-  const scope={patientId,noteId};let identity:string,version=0,payload:EncounterPayload=emptyEncounter();
+  const scope={patientId,noteId};let identity:string,version=0;const payload:EncounterPayload=emptyEncounter();
   type Source={hash:string;note:{notes:string};addenda:unknown[]};
   type Read={source:Source;patientIdentityHash:string;workspace:{version:number;payload:EncounterPayload}};
   const call=(action:string,body:unknown,who=actor)=>work.encounterWorkAction(who,action,body);

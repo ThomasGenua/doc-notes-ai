@@ -91,7 +91,7 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
         [[superadmin?.id, doctor?.id].filter(Boolean)],
       );
     });
-    await new Promise<void>((resolve) => api?.close(() => resolve()));
+    if (api) await new Promise<void>((resolve) => api.close(() => resolve()));
     await db?.pool.end();
     if (db?.adminPool !== db?.pool) await db?.adminPool.end();
   });
