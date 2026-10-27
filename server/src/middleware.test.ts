@@ -1,4 +1,4 @@
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import express from 'express';
@@ -103,6 +103,13 @@ describe('whose budget a request spends', () => {
     process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
     const { authenticate, limiter, globalLimiters } = await import('./middleware.js');
     const { issueAccessToken } = await import('./auth/tokens.js');
+    // authenticate reads the account on every request, so a suspension takes
+    // effect at once. These clinicians exist only as tokens: answer that read
+    // with an active account instead of dialling a database.
+    const { adminPool } = await import('./db.js');
+    mock.method(adminPool, 'query', (async () => ({
+      rows: [{ is_active: true, platform_role: 'doctor', professional_verification_status: 'verified', professional_verification_deadline: new Date() }],
+    })) as unknown as typeof adminPool.query);
     token = (who) => issueAccessToken({ userId: who, email: `${who}@test.local` });
 
     const ok = (_req: express.Request, res: express.Response) => void res.json({ ok: true });
@@ -121,6 +128,7 @@ describe('whose budget a request spends', () => {
   });
 
   after(async () => {
+    mock.restoreAll();
     if (api) await new Promise<void>((r) => api.close(() => r()));
   });
 
