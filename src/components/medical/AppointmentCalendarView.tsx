@@ -136,11 +136,11 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
         <Card className="flex-1">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <Button variant="ghost" size="icon" onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}>
+              <Button variant="ghost" size="icon" onClick={() => setCurrentMonth(subMonths(currentMonth, 1))} aria-label="Previous month">
                 <ChevronLeft className="w-5 h-5" />
               </Button>
               <CardTitle className="text-lg">{format(currentMonth, 'MMMM yyyy')}</CardTitle>
-              <Button variant="ghost" size="icon" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}>
+              <Button variant="ghost" size="icon" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))} aria-label="Next month">
                 <ChevronRight className="w-5 h-5" />
               </Button>
             </div>
