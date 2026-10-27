@@ -10,7 +10,7 @@ import { UI_LANGUAGE_KEY } from '@/lib/uiLanguage';
  */
 
 const h = vi.hoisted(() => ({ resend: vi.fn(), toast: vi.fn() }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { resend: h.resend } } }));
+vi.mock('@/lib/api/client', () => ({ api: { auth: { resend: h.resend } } }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: h.toast }) }));
 
 const { EmailVerificationPending } = await import('./EmailVerificationPending');

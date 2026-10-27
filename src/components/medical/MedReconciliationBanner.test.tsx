@@ -10,8 +10,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 let shipped = false;
 let reconciledRows: Array<{ reconciled_at: string }> = [];
 const queries = vi.fn();
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     from: (table: string) => {
       queries(table);
       const chain: Record<string, unknown> = {};

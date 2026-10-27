@@ -6,9 +6,9 @@ import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 
 const invoke = vi.fn();
 const contextPost=vi.fn();
-vi.mock('@/lib/api/client',()=>({apiPost:(...args:unknown[])=>contextPost(...args)}));
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { functions: { invoke: (...a: unknown[]) => invoke(...a) } },
+vi.mock('@/lib/api/client', () => ({
+  apiPost: (...args: unknown[]) => contextPost(...args),
+  api: { functions: { invoke: (...a: unknown[]) => invoke(...a) } },
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 

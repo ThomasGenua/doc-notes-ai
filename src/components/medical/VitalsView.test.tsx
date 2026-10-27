@@ -7,8 +7,8 @@ const mocks = vi.hoisted(() => ({ user: { id: 'doc' }, rows: [] as Array<Record<
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: mocks.user }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/utils/exportUtils', () => ({ exportVitalsToCSV: vi.fn() }));
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     from: () => {
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;

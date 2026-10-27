@@ -34,7 +34,7 @@ const ours = () => new Set(outOfRangeComparisons(CRITICAL_RANGES).map(([c, o, v]
 describe('critical ranges are the database’s', () => {
   it('match the CHECK constraint in the migration that created it', () => {
     const migration = fileURLToPath(
-      new URL('../../supabase/migrations/20260824141000_clinic-day-safety.sql', import.meta.url),
+      new URL('../../database/migrations/20260824141000_clinic-day-safety.sql', import.meta.url),
     );
     const sql = readFileSync(migration, 'utf8');
     const start = sql.indexOf('vitals_critical_warning_acknowledged_check');
