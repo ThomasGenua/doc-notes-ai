@@ -62,7 +62,7 @@ test('explicit team handoff round trip and metadata-only document review inbox',
         file_type: 'application/pdf', file_size: 100, file_path: `${doctor.id}/${randomUUID()}.pdf` } });
     expect(document.ok()).toBeTruthy(); documentId = (await document.json() as Array<{ id: string }>)[0]!.id;
     await page.getByRole('button', { name: 'End of Day', exact: true }).first().click();
-    await page.getByText('Document review inbox', { exact: true }).click();
+    await page.locator('summary').filter({ hasText: /^Document review inbox$/ }).click();
     await expect(page.getByRole('button', { name: new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).toBeVisible();
     await page.getByRole('combobox', { name: 'Document review status', exact: true }).selectOption('approved');
     await expect(page.getByText('No documents on this page match the selected status.')).toBeVisible();

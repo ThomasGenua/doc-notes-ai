@@ -57,6 +57,12 @@ keys:
 | Database | all migrations on an empty database, schema, type and query checks, tests as a non-BYPASSRLS role |
 | End-to-end | seed, shipped build, browser tests, full-surface build, full-surface browser tests |
 
+The shipped browser tests run through `scripts/e2e-shipped.sh`. Specs tagged
+`@own-storage` (clinic worksheet actions, document delivery) start their own
+synthetic object store on a fixed loopback port and refuse any other endpoint,
+so they run in their own passes with the API pointed at that port. CI's
+end-to-end job still runs one pass and has not been changed to match.
+
 Not mirrored: the container image builds/native OCR checks, the Deno edge-function
 typecheck, CodeQL, and the manual language-release workflow. Run `docker build` and
 `deno check` by hand when a change touches `Dockerfile*`, `deploy/` or

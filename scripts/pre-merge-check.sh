@@ -231,7 +231,7 @@ TEST_ENV=(
 if step e2e-migrate "$WT/server" npm run migrate; then
   step e2e-seed "$WT/server" npm exec --no -- tsx scripts/seed-e2e.ts \
     && step e2e-build "$WT" npm run build \
-    && step e2e-shipped "$WT" npm exec --no -- playwright test --grep-invert @full-surface
+    && step e2e-shipped "$WT" bash scripts/e2e-shipped.sh
   if step e2e-build-full "$WT" npm run build:full-surface; then
     TEST_ENV+=("AI_CLINICAL_FUNCTIONS_ENABLED=true")
     step e2e-reseed "$WT/server" npm exec --no -- tsx scripts/seed-e2e.ts \
