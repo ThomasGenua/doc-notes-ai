@@ -196,3 +196,28 @@ describe('changing the password', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('the realtime connection', () => {
+  it('tries again after an attempt made before sign-in, instead of failing for good', async () => {
+    let signedIn = false;
+    stubFetch(url => (url.endsWith('/auth/refresh') && signedIn ? refreshed() : json(401, { error: 'Not signed in' })));
+    const sockets: Array<{ sent: string[] }> = [];
+    vi.stubGlobal('WebSocket', class {
+      static OPEN = 1;
+      readyState = 1;
+      sent: string[] = [];
+      private listeners: Record<string, Array<() => void>> = {};
+      constructor() { sockets.push(this); queueMicrotask(() => this.listeners.open?.forEach((cb) => cb())); }
+      addEventListener(type: string, cb: () => void) { (this.listeners[type] ??= []).push(cb); }
+      send(data: string) { this.sent.push(data); }
+      close() {}
+    });
+    const { api } = await freshClient();
+    const channel = api.channel('note:n1');
+    await expect(channel.track({ editing: false })).rejects.toThrow('not signed in');
+    signedIn = true;
+    await channel.track({ editing: true });
+    expect(sockets).toHaveLength(1);
+    expect(JSON.parse(sockets[0]!.sent[0]!)).toMatchObject({ type: 'track', topic: 'realtime:note:n1', state: { editing: true } });
+  });
+});

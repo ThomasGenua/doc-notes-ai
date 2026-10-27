@@ -1058,7 +1058,8 @@ const activeChannels = new Set<RealtimeChannel>();
 async function getSocket(): Promise<WebSocket> {
   if (socket && socket.readyState === WebSocket.OPEN) return socket;
 
-  socketReady ??= (async () => {
+  if (socketReady) return socketReady;
+  const attempt = (async () => {
     if (!session) await refreshSession();
     if (!session) throw new Error('Cannot open realtime connection: not signed in');
 
@@ -1081,8 +1082,11 @@ async function getSocket(): Promise<WebSocket> {
     socket = ws;
     return ws;
   })();
-
-  return socketReady;
+  // A failed attempt (before sign-in, or a refused connection) must not be the
+  // answer every later caller gets: forget it so the next call tries again.
+  attempt.catch(() => { if (socketReady === attempt) socketReady = null; });
+  socketReady = attempt;
+  return attempt;
 }
 
 class RealtimeChannel {

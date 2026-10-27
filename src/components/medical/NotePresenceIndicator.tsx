@@ -45,14 +45,15 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
         const all = Object.values(state).flat() as PresenceState[];
         setOthers(all.filter((p) => p.user_id !== user.id));
       })
-      .subscribe(async (status) => {
+      .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          await channel.track({
+          // Presence is best effort: a lost connection hides other viewers, nothing more.
+          channel.track({
             user_id: user.id,
             email: user.email,
             editing: isEditing,
             online_at: new Date().toISOString(),
-          });
+          }).catch(() => undefined);
         }
       });
 
@@ -70,7 +71,7 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
       email: user.email,
       editing: isEditing,
       online_at: new Date().toISOString(),
-    });
+    }).catch(() => undefined);
   }, [isEditing, noteId, user]);
 
   if (others.length === 0) return null;
