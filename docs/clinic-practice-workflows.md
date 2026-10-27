@@ -12,7 +12,7 @@ The follow-on implementation requires `0065_referral_followup_pilot.sql` after 0
 - **Specialty starters:** three English draft scaffolds cover primary care follow-up, musculoskeletal function follow-up and mental-health visit preparation. Each includes patient questions, staff preparation and clinician follow-up guidance. They contain no score, diagnostic inference, screening interval or treatment instruction. Adapt the draft, supply the clinic's source URL/revision and review date, and explicitly validate before assignment. The product supplies no clinically validated questionnaire or specialty protocol.
 - **Pilot tools:** the dashboard has immutable pilot protocols and individual clinician observation entry. Record protocol dates, a proposed 3–5-clinician cohort, privacy/clinic/consent/clinical-validation evidence references and agreed thresholds before measurement. Synthetic rehearsals are labelled separately. Observations accept only workflow type, phase, calendar date, active minutes and correction/abandonment/rework/safety-stop counts—no patient identifier or narrative field. Reports are owner-scoped, descriptive and unpaired; abandoned work is excluded from completion-time means/medians but remains counted. A safety-stop observation prevents further entries under that protocol. New protocols require renewed clinic review; recording references is an attestation, not independent verification of authorization. No recruitment, invitation, patient-data collection or clinical outcome claim is automated.
 
-The new package/pilot administrative controls and workflow scaffolds are explicitly labelled English. Existing translated controls remain translated; the new unanswered filter has all six translations. Do not present the new English scaffolds as validated multilingual patient content.
+The package and pilot administrative controls are translated into all six interface languages, like the rest of the clinic panels. The workflow scaffolds themselves (starter and worksheet text) remain English; do not present them as validated multilingual patient content.
 
 ### Clinic-contact handoff
 
@@ -42,7 +42,7 @@ The original increment below requires migration `0064_practice_workflows.sql`; t
 
 Clinician entry: patient → Clinical workflows → Practice follow-through. Shared work is also available on the dashboard and patient portal. Caregivers do not need a patient-chart association to accept an invitation and access their limited shared work. Loading shared work is explicit; nothing is emailed or sent by SMS. A visible portal assignment does **not** prove the patient has read it. Contact attempts and closure require explicit documentation.
 
-The initial 0064 controls are translated into French, Spanish, Portuguese, Simplified Chinese, Japanese and Italian. The English-only additions in 0065 are identified above and in their panels. Clinical text is not translated by the UI dictionary. Server validation messages remain explicitly English. These translations have not been clinically validated for patient-facing deployment.
+The 0064 and 0065 controls are translated into French, Spanish, Portuguese, Simplified Chinese, Japanese and Italian. Clinical text is not translated by the UI dictionary. Server validation messages remain explicitly English. These translations have not been clinically validated for patient-facing deployment.
 
 ## Authorization and retention
 

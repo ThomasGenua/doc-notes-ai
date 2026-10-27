@@ -1,8 +1,7 @@
 import {describe,it} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {verifyWorkbenchSuggestions,WORKBENCH_DRAFT_PROMPT} from './workbench-drafts.js';
-import {reconciledPayload} from './workbench-reconcile.js';
+import {reconciledPayload,verifyWorkbenchSuggestions,WORKBENCH_DRAFT_PROMPT} from './workbench-model.js';
 import type {CareSource} from './care-cases.js';
 import type {WorkbenchPayload} from './workbench-model.js';
 const id=randomUUID(),other=randomUUID(),quote='No procedure was performed. Le patient préfère attendre. 患者は待機を希望。';

@@ -23,17 +23,15 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
 
   useEffect(() => {
-    if (user) fetchFollowUps();
+    if (user) void fetchFollowUps(user.id);
   }, [user]);
 
-  const fetchFollowUps = async () => {
-    if (!user) return;
-
+  async function fetchFollowUps(physicianId: string) {
     const sevenDaysFromNow = addDays(new Date(), 7);
     const { data } = await api
       .from('patient_notes')
       .select('id, patient_name, follow_up_date, chief_complaint')
-      .eq('physician_id', user.id)
+      .eq('physician_id', physicianId)
       .not('follow_up_date', 'is', null)
       .lte('follow_up_date', sevenDaysFromNow.toISOString())
       .order('follow_up_date', { ascending: true })
@@ -47,7 +45,7 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
         chiefComplaint: n.chief_complaint || '',
       })));
     }
-  };
+  }
 
   const getStatusColor = (date: Date) => {
     if (isPast(date) && !isToday(date)) {

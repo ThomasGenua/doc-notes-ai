@@ -12,7 +12,7 @@ test('reviewed referral preparation becomes an approved downloadable package',as
   await openApp(page);await page.getByRole('button',{name:'Patients',exact:true}).first().click();await page.getByText(listName(PATIENTS.alice[0]),{exact:true}).first().click();await page.getByRole('tab',{name:'Clinical workflows',exact:true}).click();await page.getByRole('button',{name:'Practice follow-through',exact:true}).click();
   const panel=page.getByRole('region',{name:'Practice follow-through',exact:true});await panel.getByRole('button',{name:'Load shared work',exact:true}).click();
   const card=panel.getByRole('article').filter({has:page.getByRole('heading',{name:`Margaret Adeyemi — ${title}`,exact:true})});
-  await card.getByText('Referral package builder · English controls',{exact:true}).click();await card.getByRole('button',{name:'Load referral preparation and packages'}).click();
+  await card.getByText('Referral package builder',{exact:true}).click();await card.getByRole('button',{name:'Load referral preparation and packages'}).click();
   await card.getByLabel('Package title',{exact:true}).fill('Synthetic reviewed referral');await card.getByLabel('Recipient name',{exact:true}).fill('Synthetic specialist');await card.getByLabel('Verified destination',{exact:true}).fill('Synthetic destination');
   await card.getByLabel('Exact referral letter',{exact:true}).fill('Synthetic referral question. No attachments are required for this synthetic scenario.');
   await card.getByLabel('Destination requirements: one requirement | resolution per line',{exact:true}).fill('Supporting records | None required for synthetic scenario.');
@@ -26,8 +26,8 @@ test('reviewed referral preparation becomes an approved downloadable package',as
 });
 test('pilot records a synthetic observation without patient content',async({alicePage:page})=>{
   await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));await openApp(page);
-  await page.getByText('Clinic pilot setup and measurements · English controls',{exact:true}).click();
-  const panel=page.locator('details').filter({has:page.locator('summary').getByText('Clinic pilot setup and measurements · English controls',{exact:true})});
+  await page.getByText('Clinic pilot setup and measurements',{exact:true}).click();
+  const panel=page.locator('details').filter({has:page.locator('summary').getByText('Clinic pilot setup and measurements',{exact:true})});
   await panel.getByLabel('Protocol name',{exact:true}).fill(`Synthetic pilot ${randomUUID()}`);
   for(const label of ['Clinic approval reference','Privacy and hosting approval reference','Participant consent reference','Forms, content and safety-check validation reference'])await panel.getByLabel(label,{exact:true}).fill('Synthetic rehearsal only');
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto'}).format(new Date());

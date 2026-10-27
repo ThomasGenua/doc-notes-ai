@@ -15,6 +15,7 @@ import {
   Printer
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { supabase } from "@/integrations/supabase/client";
 import { printContent } from '@/utils/printUtils';
 import { escapeHtml } from '@/lib/htmlEscape';
@@ -33,6 +34,7 @@ interface ReportData {
 }
 
 export function ReportsView() {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [reportPeriod, setReportPeriod] = useState('3');
@@ -194,10 +196,10 @@ export function ReportsView() {
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <BarChart3 className="w-6 h-6 text-primary" />
-            Reports
+            {ui('Reports')}
           </h1>
           <p className="text-muted-foreground mt-1">
-            Practice analytics and performance reports
+            {ui('Practice analytics and performance reports')}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -206,15 +208,15 @@ export function ReportsView() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="1">Last Month</SelectItem>
-              <SelectItem value="3">Last 3 Months</SelectItem>
-              <SelectItem value="6">Last 6 Months</SelectItem>
-              <SelectItem value="12">Last Year</SelectItem>
+              <SelectItem value="1">{ui('Last Month')}</SelectItem>
+              <SelectItem value="3">{ui('Last 3 Months')}</SelectItem>
+              <SelectItem value="6">{ui('Last 6 Months')}</SelectItem>
+              <SelectItem value="12">{ui('Last Year')}</SelectItem>
             </SelectContent>
           </Select>
           <Button variant="outline" onClick={generatePDF}>
             <Printer className="w-4 h-4 mr-2" />
-            Print / Save as PDF
+            {ui('Print / Save as PDF')}
           </Button>
         </div>
       </div>
@@ -229,7 +231,7 @@ export function ReportsView() {
               </div>
               <div>
                 <p className="text-2xl font-bold">{reportData.patientCount}</p>
-                <p className="text-sm text-muted-foreground">Total Patients</p>
+                <p className="text-sm text-muted-foreground">{ui('Total Patients')}</p>
               </div>
             </div>
           </CardContent>
@@ -242,7 +244,7 @@ export function ReportsView() {
               </div>
               <div>
                 <p className="text-2xl font-bold">{reportData.appointmentCount}</p>
-                <p className="text-sm text-muted-foreground">Appointments</p>
+                <p className="text-sm text-muted-foreground">{ui('Appointments')}</p>
               </div>
             </div>
           </CardContent>
@@ -255,7 +257,7 @@ export function ReportsView() {
               </div>
               <div>
                 <p className="text-2xl font-bold">{reportData.prescriptionCount}</p>
-                <p className="text-sm text-muted-foreground">Prescriptions</p>
+                <p className="text-sm text-muted-foreground">{ui('Prescriptions')}</p>
               </div>
             </div>
           </CardContent>
@@ -268,7 +270,7 @@ export function ReportsView() {
               </div>
               <div>
                 <p className="text-2xl font-bold">{reportData.labCount}</p>
-                <p className="text-sm text-muted-foreground">Lab Results</p>
+                <p className="text-sm text-muted-foreground">{ui('Lab Results')}</p>
               </div>
             </div>
           </CardContent>
@@ -282,14 +284,14 @@ export function ReportsView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <TrendingUp className="w-5 h-5" />
-              Monthly Appointments
+              {ui('Monthly Appointments')}
             </CardTitle>
           </CardHeader>
           <CardContent>
             {loading ? (
               <TableSkeleton rows={4} />
             ) : reportData.monthlyAppointments.length === 0 ? (
-              <p className="text-center py-8 text-muted-foreground">No data available</p>
+              <p className="text-center py-8 text-muted-foreground">{ui('No data available')}</p>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={reportData.monthlyAppointments}>
@@ -309,14 +311,14 @@ export function ReportsView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Calendar className="w-5 h-5" />
-              Appointments by Type
+              {ui('Appointments by Type')}
             </CardTitle>
           </CardHeader>
           <CardContent>
             {loading ? (
               <TableSkeleton rows={4} />
             ) : reportData.appointmentsByType.length === 0 ? (
-              <p className="text-center py-8 text-muted-foreground">No data available</p>
+              <p className="text-center py-8 text-muted-foreground">{ui('No data available')}</p>
             ) : (
               <div className="flex items-center">
                 <ResponsiveContainer width="60%" height={300}>
@@ -360,14 +362,14 @@ export function ReportsView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <FileText className="w-5 h-5" />
-            Top Diagnoses
+            {ui('Top Diagnoses')}
           </CardTitle>
         </CardHeader>
         <CardContent>
           {loading ? (
             <TableSkeleton rows={4} />
           ) : reportData.topDiagnoses.length === 0 ? (
-            <p className="text-center py-8 text-muted-foreground">No diagnosis data available</p>
+            <p className="text-center py-8 text-muted-foreground">{ui('No diagnosis data available')}</p>
           ) : (
             <div className="space-y-3">
               {reportData.topDiagnoses.map((diagnosis, index) => (
@@ -397,21 +399,21 @@ export function ReportsView() {
       {/* Quick Reports */}
       <Card>
         <CardHeader>
-          <CardTitle>Quick Reports</CardTitle>
+          <CardTitle>{ui('Quick Reports')}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-3 gap-4">
             <Button variant="outline" className="h-20 flex-col gap-2" onClick={generatePDF}>
               <Users className="w-6 h-6" />
-              <span>Patient Panel Report</span>
+              <span>{ui('Patient Panel Report')}</span>
             </Button>
             <Button variant="outline" className="h-20 flex-col gap-2" onClick={generatePDF}>
               <DollarSign className="w-6 h-6" />
-              <span>Financial Summary</span>
+              <span>{ui('Financial Summary')}</span>
             </Button>
             <Button variant="outline" className="h-20 flex-col gap-2" onClick={generatePDF}>
               <Activity className="w-6 h-6" />
-              <span>Quality Measures</span>
+              <span>{ui('Quality Measures')}</span>
             </Button>
           </div>
         </CardContent>

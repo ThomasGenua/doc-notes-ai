@@ -36,9 +36,11 @@ describe('telehealth source acquisition', () => {
     expect(mic.stop).toHaveBeenCalledOnce(); expect(call.stop).toHaveBeenCalledOnce();
   });
   it('mixes audio only, emits separate meters and disconnects without playback', () => {
-    vi.useFakeTimers(); const nodes: any[] = [], streams: any[] = [];
-    vi.stubGlobal('MediaStream', class { constructor(public tracks: any[]) { streams.push(tracks); } });
-    const node = () => { const n = { connect: vi.fn(), disconnect: vi.fn(), gain: { value: 1 }, fftSize: 0,
+    type FakeNode = { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>; gain: { value: number }; fftSize: number;
+      getFloatTimeDomainData: (buffer: Float32Array) => Float32Array };
+    vi.useFakeTimers(); const nodes: FakeNode[] = [], streams: unknown[][] = [];
+    vi.stubGlobal('MediaStream', class { constructor(public tracks: unknown[]) { streams.push(tracks); } });
+    const node = () => { const n: FakeNode = { connect: vi.fn(), disconnect: vi.fn(), gain: { value: 1 }, fftSize: 0,
       getFloatTimeDomainData: (buffer: Float32Array) => buffer.fill(0.1) }; nodes.push(n); return n; };
     const context = { createMediaStreamSource: node, createAnalyser: node, createGain: node } as unknown as AudioContext;
     const mic = track('audio'), call = track('audio'), video = track('video'), destination = {} as AudioNode;

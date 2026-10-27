@@ -673,6 +673,12 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  note_templates: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
   order_set_fires: {
     select: ownedByPhysician,
     insert: ownedByPhysician,

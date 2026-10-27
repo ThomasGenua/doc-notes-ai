@@ -100,7 +100,6 @@ export const PRACTICE_WORK_MESSAGES = {
  'patient-reported':['Déclaré par le patient','Informado por el paciente','Relatado pelo paciente','患者自述','患者申告','Riferito dal paziente'],
  'caregiver-reported':['Déclaré par l’aidant','Informado por el cuidador','Relatado pelo cuidador','照护者报告','介護者申告','Riferito dal caregiver'],
  'staff-prepared':['Préparé par le personnel','Preparado por el personal','Preparado pela equipe','工作人员准备','スタッフ作成','Preparato dal personale'],
- 'clinician-entered':['Saisi par le clinicien','Introducido por el profesional','Inserido pelo profissional','医生填写','医師入力','Inserito dal medico'],
  'checkin':['Suivi','Seguimiento','Acompanhamento','随访','状況確認','Aggiornamento'],
  'recall':['Rappel','Recordatorio','Retorno','复诊提醒','再診案内','Richiamo'],
  'validated':['Validé','Validado','Validado','已验证','検証済み','Validato'],

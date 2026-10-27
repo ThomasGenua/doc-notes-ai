@@ -220,7 +220,7 @@ describe('the inventory itself', () => {
     // it. Each such write is listed with where its keys are accounted for, and
     // a new one fails here until someone does the same for it.
     expect(computed.sort()).toEqual([
-      // lovable.evidenceSnippet.{cds,treatment}: PURGED_SESSION_KEYS, and the
+      // gptdoc.evidenceSnippet.{cds,treatment}: PURGED_SESSION_KEYS, and the
       // bus-level test above proves the two agree.
       'src/utils/evidenceSnippetBus.ts: KEY(target)',
     ]);

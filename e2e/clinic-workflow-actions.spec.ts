@@ -13,7 +13,7 @@ test.beforeAll(async()=>{
 });
 test.afterAll(async()=>{if(storage)await new Promise<void>(resolve=>storage.close(()=>resolve()));});
 
-test('clinician reviews a referral exception and imports a versioned clinic worksheet',async({alicePage:page})=>{
+test('clinician reviews a referral exception and imports a versioned clinic worksheet',{tag:'@own-storage'},async({alicePage:page})=>{
   test.setTimeout(180000);page.setDefaultTimeout(15000);
   await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
   const http=page.context().request,auth=await http.post(`${API_URL}/auth/refresh`),session=await auth.json() as {accessToken:string;user:{id:string}};
@@ -45,7 +45,7 @@ test('clinician reviews a referral exception and imports a versioned clinic work
   await expect(page.getByRole('region',{name:'Clinic worksheet: Work and functional abilities · v1',exact:true})).toBeVisible();
 });
 
-test('document action draft survives reload and creates only explicitly approved follow-up work',async({alicePage:page,bobPage})=>{
+test('document action draft survives reload and creates only explicitly approved follow-up work',{tag:'@own-storage'},async({alicePage:page,bobPage})=>{
   test.setTimeout(180000);page.setDefaultTimeout(15000);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
   const http=page.context().request,auth=await http.post(`${API_URL}/auth/refresh`),session=await auth.json() as {accessToken:string;user:{id:string}};
   const headers={Authorization:`Bearer ${session.accessToken}`};
@@ -60,7 +60,7 @@ test('document action draft survives reload and creates only explicitly approved
     await database.query(`INSERT INTO public.document_text_reviews(document_id,physician_id,patient_id,source_path,source_etag,language,state,pages,reviewed_at) VALUES($1,$2,$3,$4,'"clinic-actions-e2e"','en','approved',$5::jsonb,now())`,[documentId,session.user.id,patient,`${session.user.id}/${documentId}.pdf`,JSON.stringify([{page:1,method:'embedded',text:quote,reviewedText:quote,included:true,reviewed:true}])]);
     await database.query('COMMIT');
   }finally{await database.end();}
-  const open=async()=>{await openApp(page);await page.getByRole('button',{name:'End of Day',exact:true}).first().click();await page.getByText('Document review inbox',{exact:true}).click();await page.getByRole('button',{name:new RegExp(name.replaceAll('.','\\.'))}).click();};
+  const open=async()=>{await openApp(page);await page.getByRole('button',{name:'End of Day',exact:true}).first().click();await page.locator('summary').filter({hasText:/^Document review inbox$/}).click();await page.getByRole('button',{name:new RegExp(name.replaceAll('.','\\.'))}).click();};
   await open();const panel=page.getByRole('region',{name:'Document action review',exact:true});
   await panel.getByRole('button',{name:'Add clinician-entered action',exact:true}).click();
   await panel.getByLabel('Title',{exact:true}).fill('Synthetic source-backed follow-up');await panel.getByLabel('Clinician-reviewed wording',{exact:true}).fill('Arrange the documented follow-up with the patient.');await panel.getByLabel('Exact supporting passage from the reviewed document',{exact:true}).fill(quote);

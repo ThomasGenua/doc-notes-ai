@@ -7,7 +7,7 @@ import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, 
 import { UnsavedWorkGuard } from '@/components/UnsavedWorkGuard';
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/hooks/useAuth";
-import { DesktopProvider } from '@/hooks/useDesktop';
+import { DesktopProvider } from '@/components/DesktopProvider';
 import { DemoModeProvider } from "@/hooks/useDemoMode";
 import { CountryProvider } from "@/hooks/useCountry";
 import { Loader2 } from "lucide-react";

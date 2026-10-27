@@ -90,7 +90,7 @@ describe('turnsToPrompt', () => {
     expect(turnsToPrompt([
       { speaker: 'clinician', text: 'Q?' },
       { speaker: 'patient', text: 'A.' },
-    ])).toBe('Clinician: Q?\nPatient: A.');
+    ])).toBe('Doctor: Q?\nPatient: A.');
   });
 
   it('renders nothing for no turns', () => {

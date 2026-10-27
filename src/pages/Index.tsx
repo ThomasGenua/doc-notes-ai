@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import { useGuardedState } from '@/hooks/useGuardedState';
-import {ReviewQueueStart,nextReviewNote} from '@/components/medical/NoteReviewQueue';
+import {ReviewQueueStart} from '@/components/medical/NoteReviewQueue';
+import {nextReviewNote} from '@/lib/noteReviewQueue';
 import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, Vitals } from "@/types/medical";

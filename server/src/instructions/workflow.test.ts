@@ -32,6 +32,8 @@ describe('durable instruction workflow', { skip: !process.env.DATABASE_URL }, ()
     const { buildApp } = await import('../app.js');
     await db.withoutActor(async tx => {
       for (const actor of [alice, bob]) await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES ($1,$2,now())', [actor.userId, actor.email]);
+      // Clinical routes require an active subscription (#252).
+      for (const actor of [alice, bob]) await tx.query("INSERT INTO public.gptdoc_subscriptions(user_id,plan_key,status) VALUES ($1,'pro_monthly','active')", [actor.userId]);
       await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES ($1,$2,'Synthetic','Alice'),($3,$4,'Synthetic','Bob')", [patient, alice.userId, otherPatient, bob.userId]);
     });
     aliceToken = await issueAccessToken(alice); bobToken = await issueAccessToken(bob);

@@ -92,13 +92,15 @@ describe('original page preview chart/review boundaries', { skip: !process.env.D
   let server: Server, base: string, token: string, foreignToken: string;
   const alice = { userId: randomUUID(), email: `preview-${randomUUID()}@test.local` };
   const bob = { userId: randomUUID(), email: `preview-${randomUUID()}@test.local` };
+  // A clinician with an account and no access to the document: authenticate reads the account on every request.
+  const limited = { userId: randomUUID(), email: `preview-${randomUUID()}@test.local` };
   const patient = randomUUID(), otherPatient = randomUUID(), documentId = randomUUID();
   const path = `${alice.userId}/${randomUUID()}.pdf`, etag = 'synthetic-original-etag';
   const dependencies = { identity: async () => etag, read: async () => original, render: async () => image };
   before(async () => {
     db = await import('../db.js');
     await db.withoutActor(async tx => {
-      for (const actor of [alice, bob]) await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [actor.userId, actor.email]);
+      for (const actor of [alice, bob, limited]) await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [actor.userId, actor.email]);
       for (const id of [patient, otherPatient]) await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Synthetic','Preview')", [id, alice.userId]);
       await tx.query(`INSERT INTO public.patient_documents(id,physician_id,patient_id,patient_name,file_name,file_path,file_type,file_size)
         VALUES($1,$2,$3,'Synthetic Preview','synthetic.pdf',$4,'application/pdf',$5)`, [documentId, alice.userId, patient, path, original.length]);
@@ -114,7 +116,7 @@ describe('original page preview chart/review boundaries', { skip: !process.env.D
     await db.withoutActor(async tx => {
       await tx.query("SET LOCAL app.allow_destructive_purge='on'");
       await tx.query('DELETE FROM public.patients WHERE physician_id=ANY($1::uuid[])', [[alice.userId, bob.userId]]);
-      await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [[alice.userId, bob.userId]]);
+      await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [[alice.userId, bob.userId, limited.userId]]);
     });
     await db.pool.end(); if (db.adminPool !== db.pool) await db.adminPool.end();
   });
@@ -220,7 +222,7 @@ describe('original page preview chart/review boundaries', { skip: !process.env.D
   });
   it('rate limits expensive preview requests to twelve per clinician per minute', async () => {
     const { issueAccessToken } = await import('../auth/tokens.js');
-    const rateToken = await issueAccessToken({ userId: randomUUID(), email: 'synthetic-preview-limit@test.local' });
+    const rateToken = await issueAccessToken(limited);
     const body = bodyFor(await seed());
     for (let i = 0; i < 12; i++) {
       assert.equal((await fetch(`${base}/clinical/document-text/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rateToken}` }, body: JSON.stringify(body) })).status, 404);

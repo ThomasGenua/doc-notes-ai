@@ -172,9 +172,10 @@ test.describe('what changed since the last visit', () => {
     // dialog's own empty state. Both are the sentence the route requires.
     await expect(dialog.getByText('No changes found in the available records.').first()).toBeVisible();
 
-    // What was looked at, including what could not be.
+    // What was looked at. Imported documents and reports are read too, as
+    // approved text from recent uploads (server/src/clinical/brief-supplements.ts).
     await dialog.getByText('What was looked at').click();
-    await expect(dialog.getByText(/Imported documents and reports: not available/)).toBeVisible();
+    await expect(dialog.getByText(/Imported documents and reports: read/)).toBeVisible();
     await expect(dialog.getByText(/Previous encounter note: read/)).toBeVisible();
     await expect(dialog.getByText(/Generated just now/)).toBeVisible();
     await shot(page, '1-brief-no-changes');

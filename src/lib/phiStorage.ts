@@ -189,6 +189,9 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   'gptdoc.review-device-id',
   // sessionStorage: this tab dismissed the two-factor setup reminder. A flag.
   '2fa_nudge_dismissed',
+  // sessionStorage: "1" when a failed chunk load reloaded the tab
+  // (src/lib/clientFaultShield.ts). A flag.
+  'gptdoc_busy_reload',
 ] as const;
 
 /**
@@ -201,6 +204,10 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
  * reaches it.
  */
 export const PURGED_SESSION_KEYS: readonly string[] = [
+  'gptdoc.evidenceSnippet.cds',
+  'gptdoc.evidenceSnippet.treatment',
+  // The bus wrote these names before it was renamed; a tab opened before the
+  // rename can still be carrying one.
   'lovable.evidenceSnippet.cds',
   'lovable.evidenceSnippet.treatment',
 ] as const;

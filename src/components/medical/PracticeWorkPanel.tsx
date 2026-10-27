@@ -14,10 +14,19 @@ type Kind='checkin'|'recall'|'form'|'referral'|'pharmacy';
 const labels:Record<Kind,string>={checkin:'Patient check-in',recall:'Clinician-directed recall',form:'Staff form preparation',referral:'Staff referral preparation',pharmacy:'Pharmacy request'};
 const detailLabels:Record<string,string>={requestType:'Request type',medication:'Medication requested',pharmacy:'Pharmacy',receivedOn:'Received on',reference:'Request reference',outcome:'Review outcome or contact note',decision:'Decision',duplicateId:'Original request ID',closedOutcome:'Review outcome or contact note',cancelledReason:'Cancel with reason',lastContact:'Review outcome or contact note',manualTransmission:'Record manual transmission evidence',transmissionStatus:'Manual evidence is not a delivery receipt. Live pharmacy transmission is disabled.',draftId:'PDF draft ID'};
 const operationLabels:Record<string,string>={create:'open',respond:'submitted',review:'reviewed',close:'closed',cancel:'cancelled',contact:'Record contact attempt','manual-transmission':'Record manual transmission evidence','import-form':'Create PDF draft for final review'};
+// The server's fixed values, as literal maps so the translation check can hold
+// every one of them against the catalog. A value missing from a map is shown as is.
+type State='open'|'submitted'|'reviewed'|'closed'|'cancelled';
+type Reporter='clinician-entered'|'staff-prepared'|'patient-reported'|'caregiver-reported';
+const stateLabels:Record<State,string>={open:'open',submitted:'submitted',reviewed:'reviewed',closed:'closed',cancelled:'cancelled'};
+const reporterLabels:Record<Reporter,string>={'clinician-entered':'clinician-entered','staff-prepared':'staff-prepared','patient-reported':'patient-reported','caregiver-reported':'caregiver-reported'};
+const requestTypeLabels:Record<string,string>={renewal:'renewal',clarification:'clarification',duplicate:'duplicate'};
+const decisionLabels:Record<string,string>={reviewed:'reviewed',clarification:'clarification',appointment:'appointment',declined:'declined',prepared:'prepared',duplicate:'duplicate'};
+const has=(map:Record<string,string>,key:string)=>Object.prototype.hasOwnProperty.call(map,key);
 export interface WorkQuestion {key:string;label:string}
-export interface PracticeWork {id:string;patient_id:string;kind:Kind;title:string;patient_label:string;due_on:string;version:number;state:string;audience:string;isOwner:boolean;overdue?:boolean;openings?:Array<{reporter:string;at:string}>;
+export interface PracticeWork {id:string;patient_id:string;kind:Kind;title:string;patient_label:string;due_on:string;version:number;state:State;audience:string;isOwner:boolean;overdue?:boolean;openings?:Array<{reporter:string;at:string}>;
   content:{instructions:string;questions:WorkQuestion[];templateId:string|null;pharmacy:{requestType:string;medication:string;pharmacy:string;receivedOn:string;reference:string}|null};
-  response:{answers:Record<string,string>;reportedBy:string;at:string}|null;disposition:Record<string,unknown>|null}
+  response:{answers:Record<string,string>;reportedBy:Reporter;at:string}|null;disposition:Record<string,unknown>|null}
 interface Page {items:PracticeWork[];nextCursor:string|null}
 interface Context {patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string;members:Array<{practice_id:string;user_id:string;practice_name:string;display_name:string}>;templates:PdfTemplate[];packs:Array<{id:string;name:string;version:number;content:{status:string;instructions:string;questions:WorkQuestion[];reviewBy:string}}>}
 const input='block w-full rounded border bg-background p-2';
@@ -58,7 +67,7 @@ function CheckinTimeline({patientId}:{patientId:string}) {
   return <details className="rounded border p-3 space-y-2"><summary>{ui('Compare reported changes over time')}</summary>
     <p>{ui('Reports remain attributed and unscored. Different questions or reporters are not interchangeable measurements.')}</p>
     <Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{items:typeof items;before:typeof before}>('practice-work/timeline',{patientId,...(before?{before}:{})});if(data){setItems(before?[...items,...data.items]:data.items);setBefore(data.before);}}}>{ui(before?'Older versions':'Load reports')}</Button>
-    {items.map(item=><article key={item.id} className="rounded border p-2"><h4 translate="no">{item.title}</h4><p>{new Date(item.response.at).toLocaleString()} · {ui(item.response.reportedBy)} · {ui(item.state)}</p>{item.questions.map(q=><p key={q.key} className="whitespace-pre-wrap" translate="no">{q.label}: {item.response.answers[q.key]}</p>)}</article>)}
+    {items.map(item=><article key={item.id} className="rounded border p-2"><h4 translate="no">{item.title}</h4><p>{new Date(item.response.at).toLocaleString()} · {ui(reporterLabels[item.response.reportedBy])} · {ui(stateLabels[item.state])}</p>{item.questions.map(q=><p key={q.key} className="whitespace-pre-wrap" translate="no">{q.label}: {item.response.answers[q.key]}</p>)}</article>)}
     {client.error&&<p role="alert" lang="en">{client.error}</p>}
   </details>;
 }
@@ -83,7 +92,7 @@ function CreateWork({patientId,context,onChanged}:{patientId:string;context:Cont
   useUnsavedWork(`practice-create:${patientId}`,{dirty:()=>dirty.current,save,discard:async()=>{dirty.current=false;},abandon:()=>{dirty.current=false;client.invalidate();}});
   return <details open className="rounded border p-3"><summary>{ui('Prepare new work')}</summary><fieldset disabled={client.busy} className="space-y-3">
     <p translate="no">{context.patient.first_name} {context.patient.last_name} · {context.patient.date_of_birth}</p>
-    <label>{ui('Workflow')}<select className={input} value={kind} onChange={e=>{if(dirty.current&&!window.confirm(ui('Reload and discard these unsaved changes?')))return;setKind(e.target.value as Kind);setPackId('');setLines('');setInstructions('');changed();}}>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{ui(label)}</option>)}</select></label>
+    <label>{ui('Workflow')}<select className={input} value={kind} onChange={e=>{if(dirty.current&&!window.confirm(ui('Reload and discard these unsaved changes?')))return;setKind(e.target.value as Kind);setPackId('');setLines('');setInstructions('');changed();}}>{(Object.keys(labels) as Kind[]).map(key=><option key={key} value={key}>{ui(labels[key])}</option>)}</select></label>
     <label>{ui('Title')}<input className={input} value={title} maxLength={180} onChange={e=>{setTitle(e.target.value);changed();}}/></label>
     <label>{ui('Clinician-selected due date')}<input className={input} type="date" value={due} onChange={e=>{setDue(e.target.value);changed();}}/></label>
     {kind!=='form'&&kind!=='pharmacy'&&<label>{ui('Specialty workflow pack')}<select className={input} value={packId} onChange={e=>{const p=context.packs.find(p=>p.id===e.target.value);setPackId(e.target.value);setInstructions(p?.content.instructions??'');changed();}}><option value="">{ui('Custom questions')}</option>{context.packs.filter(p=>p.content.status==='validated'&&p.content.reviewBy>=new Date().toISOString().slice(0,10)).map(p=><option key={p.id} value={p.id}>{p.name} · v{p.version}</option>)}</select></label>}
@@ -119,21 +128,21 @@ function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}
   useUnsavedWork(`practice-response:${row.id}`,{dirty:()=>dirty.current,save:async()=>{client.setError('Choose the explicit submit or review action to save this work.');return false;},discard:async()=>{dirty.current=false;},abandon:()=>{dirty.current=false;client.invalidate();}});
   const closed=['closed','cancelled'].includes(row.state);
   return <article className="space-y-3 rounded border p-3">
-    <h4 translate="no">{row.patient_label} — {row.title}</h4><p>{ui(labels[row.kind])} · {ui(row.state)} · {row.due_on} · v{row.version}</p>
+    <h4 translate="no">{row.patient_label} — {row.title}</h4><p>{ui(labels[row.kind])} · {ui(stateLabels[row.state])} · {row.due_on} · v{row.version}</p>
     {row.overdue&&<p>{ui('Overdue')}</p>}
-    <div lang="en"><p>Available in portal is not proof of reading or understanding.</p>{row.openings?.map((o,i)=><p key={i}>Acknowledged opening by {o.reporter}: {new Date(o.at).toLocaleString()}</p>)}
-      {!row.isOwner&&!closed&&<Button variant="outline" disabled={client.busy||opened} onClick={async()=>{if(await client.run('practice-work/opened',{id:row.id,confirmed:true}))setOpened(true);}}>{opened?'Opening acknowledged':'Acknowledge I opened this assignment'}</Button>}</div>
+    <div><p>{ui('Available in portal is not proof of reading or understanding.')}</p>{row.openings?.map((o,i)=><p key={i}>{ui('Acknowledged opening by {reporter}: {time}',{reporter:o.reporter,time:new Date(o.at).toLocaleString()})}</p>)}
+      {!row.isOwner&&!closed&&<Button variant="outline" disabled={client.busy||opened} onClick={async()=>{if(await client.run('practice-work/opened',{id:row.id,confirmed:true}))setOpened(true);}}>{ui(opened?'Opening acknowledged':'Acknowledge I opened this assignment')}</Button>}</div>
     <p className="whitespace-pre-wrap" translate="no">{row.content.instructions}</p>
-    {row.content.pharmacy&&<dl>{Object.entries(row.content.pharmacy).map(([key,value])=><div key={key}><dt>{ui(detailLabels[key]??key)}</dt><dd translate="no">{key==='requestType'?ui(value):value}</dd></div>)}</dl>}
-    {row.response&&<p>{ui(row.response.reportedBy)} · {new Date(row.response.at).toLocaleString()}</p>}
+    {row.content.pharmacy&&<dl>{Object.entries(row.content.pharmacy).map(([key,value])=><div key={key}><dt>{has(detailLabels,key)?ui(detailLabels[key]!):key}</dt><dd translate="no">{key==='requestType'&&has(requestTypeLabels,value)?ui(requestTypeLabels[value]!):value}</dd></div>)}</dl>}
+    {row.response&&<p>{ui(reporterLabels[row.response.reportedBy])} · {new Date(row.response.at).toLocaleString()}</p>}
     <fieldset disabled={client.busy||closed} className="space-y-2">
       {row.content.questions.map(q=><label className="block" key={q.key}><span translate="no">{q.label}</span><textarea className={input} maxLength={3000} readOnly={!['open','submitted'].includes(row.state)} value={answers[q.key]??''} onChange={e=>{setAnswers({...answers,[q.key]:e.target.value});changed();}}/></label>)}
       {row.isOwner&&!closed&&<>
         <label>{ui('Review outcome or contact note')}<textarea className={input} maxLength={3000} value={outcome} onChange={e=>{setOutcome(e.target.value);changed();}}/></label>
-        <div lang="en" className="space-y-2"><label>Next contact date<input type="date" className={input} value={followUpOn} onChange={e=>{setFollowUpOn(e.target.value);changed();}}/></label>
-          <label>Contact channel<select className={input} value={channel} onChange={e=>{setChannel(e.target.value);changed();}}>{['phone','portal','in-person','other'].map(v=><option key={v} value={v}>{v}</option>)}</select></label>
-          <p>Document agreed contact preferences, opt-out or unsuccessful attempts in the contact note. This does not send a reminder.</p>
-          {!row.disposition?.followupTaskId&&<Button variant="outline" disabled={!confirmed||!outcome.trim()||!followUpOn} onClick={()=>void mutate('followup-task')}>Create follow-up task for optional staff handoff</Button>}
+        <div className="space-y-2"><label>{ui('Next contact date')}<input type="date" className={input} value={followUpOn} onChange={e=>{setFollowUpOn(e.target.value);changed();}}/></label>
+          <label>{ui('Contact channel')}<select className={input} value={channel} onChange={e=>{setChannel(e.target.value);changed();}}>{['phone','portal','in-person','other'].map(v=><option key={v} value={v}>{ui(v)}</option>)}</select></label>
+          <p>{ui('Document agreed contact preferences, opt-out or unsuccessful attempts in the contact note. This does not send a reminder.')}</p>
+          {!row.disposition?.followupTaskId&&<Button variant="outline" disabled={!confirmed||!outcome.trim()||!followUpOn} onClick={()=>void mutate('followup-task')}>{ui('Create follow-up task for optional staff handoff')}</Button>}
         </div>
         {row.kind==='pharmacy'&&<><label>{ui('Decision')}<select className={input} value={decision} onChange={e=>{setDecision(e.target.value);changed();}}>{['reviewed','clarification','appointment','declined','prepared','duplicate'].map(v=><option key={v} value={v}>{ui(v)}</option>)}</select></label>
           {decision==='duplicate'&&<label>{ui('Original request ID')}<input className={input} value={duplicateId} onChange={e=>{setDuplicateId(e.target.value);changed();}}/></label>}
@@ -160,9 +169,9 @@ function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}
     </fieldset>
     {row.isOwner&&typeof row.disposition?.followupTaskId==='string'&&<TeamHandoffPanel initialTaskId={row.disposition.followupTaskId}/>}
     {row.isOwner&&row.kind==='referral'&&['reviewed','closed'].includes(row.state)&&<ReferralPackagePanel key={row.id} patientId={row.patient_id} workId={row.id}/>}
-    {row.disposition&&<dl>{Object.entries(row.disposition).filter(([,v])=>v!=null).map(([key,value])=><div key={key}><dt>{ui(detailLabels[key]??key)}</dt>{key!=='transmissionStatus'&&<dd className="whitespace-pre-wrap" translate="no">{typeof value==='object'?Object.values(value as Record<string,string>).join(' · '):key==='decision'?ui(String(value)):String(value)}</dd>}</div>)}</dl>}
+    {row.disposition&&<dl>{Object.entries(row.disposition).filter(([,v])=>v!=null).map(([key,value])=><div key={key}><dt>{has(detailLabels,key)?ui(detailLabels[key]!):key}</dt>{key!=='transmissionStatus'&&<dd className="whitespace-pre-wrap" translate="no">{typeof value==='object'?Object.values(value as Record<string,string>).join(' · '):key==='decision'&&has(decisionLabels,String(value))?ui(decisionLabels[String(value)]!):String(value)}</dd>}</div>)}</dl>}
     <Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{items:typeof events;before:number|null}>('practice-work/history',{id:row.id,...(before?{before}:{})});if(data){setEvents(before?[...events,...data.items]:data.items);setBefore(data.before);}}}>{ui(events.length&&before?'Older versions':'Review history')}</Button>
-    {events.map(e=><details key={e.id}><summary>{ui(operationLabels[e.operation]??e.operation)} · v{e.version} · {new Date(e.created_at).toLocaleString()}</summary><p>{ui(e.payload.response?.reportedBy??'')}</p>{Object.entries(e.payload.response?.answers??{}).map(([key,value])=><p key={key} translate="no">{row.content.questions.find(q=>q.key===key)?.label}: {value}</p>)}{e.payload.disposition&&<p translate="no">{String(e.payload.disposition.outcome??e.payload.disposition.lastContact??'')}</p>}</details>)}
+    {events.map(e=><details key={e.id}><summary>{has(operationLabels,e.operation)?ui(operationLabels[e.operation]!):e.operation} · v{e.version} · {new Date(e.created_at).toLocaleString()}</summary><p>{e.payload.response?ui(reporterLabels[e.payload.response.reportedBy]):''}</p>{Object.entries(e.payload.response?.answers??{}).map(([key,value])=><p key={key} translate="no">{row.content.questions.find(q=>q.key===key)?.label}: {value}</p>)}{e.payload.disposition&&<p translate="no">{String(e.payload.disposition.outcome??e.payload.disposition.lastContact??'')}</p>}</details>)}
     {client.error&&<p role="alert" lang="en">{client.error}</p>}
   </article>;
 }

@@ -82,7 +82,7 @@ async function fixture(t: TestContext) {
   await mkdir(join(root, 'scripts'), { recursive: true });
   await mkdir(join(root, 'server'));
   await mkdir(bin); await mkdir(home);
-  for (const name of ['pre-merge-check.sh', 'pre-merge-evidence.mjs', 'pre-merge-storage.mjs']) {
+  for (const name of ['pre-merge-check.sh', 'pre-merge-evidence.mjs', 'pre-merge-storage.mjs', 'e2e-shipped.sh']) {
     await copyFile(join(scripts, name), join(root, 'scripts', name));
   }
   await writeFile(join(root, 'scripts', 'lint-debt.mjs'), 'console.log("Synthetic command fixture, not a lint-debt check");\n');

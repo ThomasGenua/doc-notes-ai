@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('@/lib/api/client', () => ({ api: {} }));
-vi.mock('@/lib/api/client', () => ({ recordTelehealthDisclosure: async () => ({ recorded: true }) }));
+vi.mock('@/lib/api/client', () => ({ api: {}, recordTelehealthDisclosure: async () => ({ recorded: true }) }));
 
 const { consentWording } = await import('./VideoVisitRoomView');
 

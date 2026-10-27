@@ -29,7 +29,7 @@ async function seed() {
        VALUES ($1, 'GPTDoc Admin', 'Administration', 'PLATFORM-ADMIN', 'CA', 'ON', 'N/A')`,
       [adminId],
     );
-    try { await tx.query(`INSERT INTO public.user_roles (user_id, role) VALUES ($1,'admin') ON CONFLICT DO NOTHING`, [adminId]); } catch {}
+    await tx.query(`INSERT INTO public.user_roles (user_id, role) VALUES ($1,'admin') ON CONFLICT DO NOTHING`, [adminId]);
     await tx.query(
       `INSERT INTO public.gptdoc_subscriptions (user_id, status, plan_key)
        VALUES ($1,'active','pro_monthly') ON CONFLICT (user_id) DO UPDATE SET status='active', plan_key='pro_monthly'`,
@@ -49,7 +49,7 @@ async function seed() {
        VALUES ($1,'Thomas Genua','Family Medicine','ON-DEMO-001','CA','ON','College of Physicians and Surgeons of Ontario')`,
       [id],
     );
-    try { await tx.query(`INSERT INTO public.user_roles (user_id, role) VALUES ($1,'physician') ON CONFLICT DO NOTHING`, [id]); } catch {}
+    await tx.query(`INSERT INTO public.user_roles (user_id, role) VALUES ($1,'physician') ON CONFLICT DO NOTHING`, [id]);
     await tx.query(
       `INSERT INTO public.gptdoc_subscriptions (user_id, status, plan_key)
        VALUES ($1,'active','pro_monthly') ON CONFLICT (user_id) DO UPDATE SET status='active', plan_key='pro_monthly'`,

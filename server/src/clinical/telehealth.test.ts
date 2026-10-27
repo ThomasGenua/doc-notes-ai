@@ -43,6 +43,12 @@ describe('telehealth disclosure', { skip: !HAS_DB }, () => {
            VALUES ($1, $2, now()) ON CONFLICT (id) DO NOTHING`,
           [id, email],
         );
+        // Clinical routes require an active subscription (#252).
+        await tx.query(
+          `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status)
+           VALUES ($1, 'pro_monthly', 'active') ON CONFLICT (user_id) DO NOTHING`,
+          [id],
+        );
       });
       return { id, token: await issueAccessToken({ userId: id, email }) };
     };

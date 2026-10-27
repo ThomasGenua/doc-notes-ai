@@ -5,20 +5,8 @@ import {practiceTransaction} from './practice-work.js';
 import {careSource} from './care-cases.js';
 import {linkedLibrary} from './workbench-library.js';
 import {currentWorkbench,ownedWorkbench,workbenchAudit,type Workbench} from './workbench.js';
-import type {WorkbenchPayload} from './workbench-model.js';
+import {reconciledPayload,type SourceChange} from './workbench-model.js';
 
-export interface SourceChange {id:string;kind:string;status:'changed'|'unavailable';hash?:string}
-export function reconciledPayload(payload:WorkbenchPayload,changes:SourceChange[]):WorkbenchPayload {
-  const affected=new Set(changes.map(c=>c.id)),withheld=changes.some(c=>c.status==='unavailable');
-  return {...payload,
-    sources:payload.sources.flatMap(s=>{const change=changes.find(c=>c.id===s.id);return change?.status==='unavailable'?[]:[{...s,hash:change?.hash??s.hash}];}),
-    library:payload.library.filter(s=>!affected.has(s.id)),
-    rows:withheld?[]:payload.rows.filter(r=>!affected.has(r.sourceId)),
-    // Free text can repeat any source, even without an explicit row link. Never
-    // silently preserve such text or an approval after reconciling its evidence.
-    documents:[],brief:{question:'',entries:[],disagreements:'',limitations:''},questions:[],
-    recipeId:payload.recipeId&&!affected.has(payload.recipeId)?payload.recipeId:null};
-}
 async function preview(tx:Tx,actor:Actor,item:Workbench){
   const changes:SourceChange[]=[];
   for(const ref of item.payload.sources){

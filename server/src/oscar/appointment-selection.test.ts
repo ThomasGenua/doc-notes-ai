@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { createAppointmentSelection, readAppointmentSelection } from './appointment-selection.js';
+import { before, describe, it } from 'node:test';
 
 const HAS_KEY = Boolean(process.env.OSCAR_CREDENTIAL_ENCRYPTION_KEY);
+type Selection = typeof import('./appointment-selection.js');
 
 describe('OSCAR appointment selections', { skip: !HAS_KEY }, () => {
+  // The module reads the configuration as it loads, so it is loaded only when
+  // this suite runs; a static import fails the file wherever the key is unset.
+  let createAppointmentSelection: Selection['createAppointmentSelection'];
+  let readAppointmentSelection: Selection['readAppointmentSelection'];
+  before(async () => {
+    ({ createAppointmentSelection, readAppointmentSelection } = await import('./appointment-selection.js'));
+  });
   const integrationId = randomUUID();
   const providerConnectionId = randomUUID();
   const userId = randomUUID();

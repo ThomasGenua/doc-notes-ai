@@ -82,7 +82,7 @@ const OWN_FOOTER_BUTTON = new Set(["settings", "security-settings"]);
 
 // Pilot screens reached from the Tools drawer rather than the always-visible
 // list: what follows the note, not part of the day's core loop.
-const IN_TOOLS_DRAWER = new Set(["referral-letter", "work-note"]);
+const IN_TOOLS_DRAWER = new Set(["referral-letter", "work-note", "reports"]);
 
 const expectedMainNav = PILOT_VIEWS.filter(
   (id) => !NOT_TOP_LEVEL_NAV.has(id) && !OWN_FOOTER_BUTTON.has(id) && !IN_TOOLS_DRAWER.has(id),

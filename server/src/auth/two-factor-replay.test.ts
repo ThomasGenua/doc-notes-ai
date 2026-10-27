@@ -70,6 +70,8 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
         `INSERT INTO public.users (id, email, encrypted_password, email_confirmed_at) VALUES ($1, $2, $3, now())`,
         [userId, email, await hashPassword(PASSWORD)],
       );
+      // Clinical routes require an active subscription (#252).
+      await tx.query(`INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status) VALUES ($1, 'pro_monthly', 'active')`, [userId]);
       await tx.query(
         `INSERT INTO public.profiles (user_id, full_name, two_factor_enabled, two_factor_secret, backup_codes)
          VALUES ($1, 'Replay Test', true, $2, $3)`,
@@ -147,9 +149,10 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       const userId = randomUUID();
       const email = `tfa-replay-${userId}@example.test`;
       emails.push(email);
-      await db.withoutActor((tx) =>
-        tx.query(`INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`, [userId, email]),
-      );
+      await db.withoutActor(async (tx) => {
+        await tx.query(`INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`, [userId, email]);
+        await tx.query(`INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status) VALUES ($1, 'pro_monthly', 'active')`, [userId]);
+      });
       const { issueAccessToken } = await import('./tokens.js');
       const acct = { userId, email, token: await issueAccessToken({ userId, email }) };
       const res = await send(acct, 'POST', '/data/profiles', {
@@ -206,9 +209,12 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       await db.withoutActor((tx) =>
         tx.query(`UPDATE public.profiles SET two_factor_enabled = false, backup_codes = NULL WHERE user_id = $1`, [acct.userId]),
       );
-      const confirm = await twoFactor(acct, { action: 'verify-setup', code: totp.currentCode(SECRET) });
+      // One code for both: computing it twice gives a new, valid code whenever
+      // a 30-second step passes between the calls, as it can under load.
+      const code = totp.currentCode(SECRET);
+      const confirm = await twoFactor(acct, { action: 'verify-setup', code });
       assert.equal(confirm.status, 200, await confirm.text());
-      const signIn = await verify2fa(await pending(acct.email), totp.currentCode(SECRET));
+      const signIn = await verify2fa(await pending(acct.email), code);
       assert.equal(signIn.status, 401);
     });
 

@@ -51,7 +51,7 @@ export function AppHeader({
       try {
         const { data, error } = await api
           .from("clinical_alerts")
-          .select("id, title, message, created_at, is_dismissed")
+          .select("id, title, description, created_at, is_dismissed")
           .eq("physician_id", user.id)
           .eq("is_dismissed", false)
           .order("created_at", { ascending: false })
@@ -61,7 +61,7 @@ export function AppHeader({
           (data ?? []).map((a) => ({
             id: a.id,
             title: a.title || "GPTDoc update",
-            message: a.message || "",
+            message: a.description || "",
             createdAt: new Date(a.created_at),
           })),
         );

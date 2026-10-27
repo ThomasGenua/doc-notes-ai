@@ -69,7 +69,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
     // Set before importing anything that reads config, which validates at
     // import time.
     process.env.AI_GATEWAY_URL = `http://127.0.0.1:${gatewayPort}/v1/chat/completions`;
-    process.env.OPENAI_API_KEY = 'test-key';
+    process.env.AI_GATEWAY_API_KEY = 'test-key';
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
 
     const { buildApp } = await import('../app.js');

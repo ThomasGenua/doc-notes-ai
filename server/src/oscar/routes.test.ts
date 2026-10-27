@@ -106,7 +106,7 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
       await tx.query(`DELETE FROM public.practices WHERE id = ANY($1)`, [[practiceId, outsidePracticeId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.users WHERE id = ANY($1)`, [[doctor?.id, outsider?.id].filter(Boolean)]);
     });
-    await new Promise<void>((resolve) => api?.close(() => resolve()));
+    if (api) await new Promise<void>((resolve) => api.close(() => resolve()));
     await db?.pool.end();
     if (db?.adminPool !== db?.pool) await db?.adminPool.end();
   });

@@ -156,7 +156,7 @@ describe('noteStyleRequestFields', () => {
 
 describe('the vocabularies match the database', () => {
   const migration = readFileSync(
-    new URL('../../supabase/migrations/20260905120000_note-style-preferences.sql', import.meta.url),
+    new URL('../../database/migrations/20260905120000_note-style-preferences.sql', import.meta.url),
     'utf8',
   );
 

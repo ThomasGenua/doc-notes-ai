@@ -31,7 +31,7 @@ async function sessionFor(page:Page){
   return {http,headers,session,patient,post};
 }
 async function syntheticPdf(lines:string[]){const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica);for(const text of lines){const page=pdf.addPage([612,792]);page.drawText(text,{x:40,y:700,size:14,font});}return Buffer.from(await pdf.save());}
-test('holds an uploaded mixed-patient PDF, saves its plan and files only the previewed page',async({alicePage:page})=>{
+test('holds an uploaded mixed-patient PDF, saves its plan and files only the previewed page',{tag:'@own-storage'},async({alicePage:page})=>{
   test.setTimeout(180000);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
   const {patient,post,http,headers}=await sessionFor(page),name=`Synthetic-intake-${randomUUID()}.pdf`;
   const bytes=await syntheticPdf([`${patient.first_name} ${patient.last_name} ${patient.date_of_birth} - referral`,'Different synthetic patient - keep this page on hold']);
@@ -76,7 +76,7 @@ test('holds an uploaded mixed-patient PDF, saves its plan and files only the pre
   expect((await http.post(`${API_URL}/storage/download-url`,{headers,data:{key:chartCopy.file_path}})).status()).toBe(403);
   await page.getByRole('button',{name:'Close sorting workspace',exact:true}).click();await page.getByRole('button',{name:'Resume saved sorting position',exact:true}).click();await expect(panel).toBeVisible();
 });
-test('saves a reviewed message and explicitly releases it once without claiming it was read',async({alicePage:page})=>{
+test('saves a reviewed message and explicitly releases it once without claiming it was read',{tag:'@own-storage'},async({alicePage:page})=>{
   test.setTimeout(180000);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const {patient,session,post,http,headers}=await sessionFor(page);
   const documentId=randomUUID(),key=`${session.user.id}/${documentId}.pdf`,name=`Synthetic-message-${documentId}.pdf`,quote='Please contact the clinic to arrange follow-up for this report.';
   const bytes=await syntheticPdf([quote]);objects.set(key,bytes);const database=new Client({connectionString:process.env.DATABASE_ADMIN_URL});await database.connect();
@@ -108,7 +108,7 @@ test('saves a reviewed message and explicitly releases it once without claiming 
   await inbox.getByLabel('Conversation status',{exact:true}).selectOption('resolved');await inbox.getByLabel('Disposition or next action',{exact:true}).fill('Patient instructed to book a clinic review.');await inbox.getByRole('checkbox',{name:/I verified the patient, recipients/}).check();await inbox.getByRole('button',{name:'Record conversation status',exact:true}).click();await expect(inbox.getByText('Conversation status recorded.',{exact:true})).toBeVisible();
 });
 
-test('registers a requested test, records contact and explicitly matches its report',async({alicePage:page})=>{
+test('registers a requested test, records contact and explicitly matches its report',{tag:'@own-storage'},async({alicePage:page})=>{
   test.setTimeout(120000);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const {patient,session,post}=await sessionFor(page),lab=randomUUID();
   const labName=`Synthetic daily test ${lab}`;
   const database=new Client({connectionString:process.env.DATABASE_ADMIN_URL});await database.connect();try{await database.query("INSERT INTO public.lab_results(id,patient_id,physician_id,patient_name,test_name,value,test_date) VALUES($1,$2,$3,'Synthetic',$4,'10','2026-01-02')",[lab,patient.id,session.user.id,labName]);}finally{await database.end();}

@@ -38,7 +38,7 @@ export function NotificationCenter() {
 
       const { data: alerts, error: alertsError } = await api
         .from("clinical_alerts")
-        .select("id, title, message, severity, created_at, is_dismissed")
+        .select("id, title, description, severity, created_at, is_dismissed")
         .eq("physician_id", user.id)
         .eq("is_dismissed", false)
         .order("created_at", { ascending: false })
@@ -51,7 +51,7 @@ export function NotificationCenter() {
         items.push({
           id: a.id,
           title: a.title || "GPTDoc update",
-          message: a.message || "",
+          message: a.description || "",
           severity: (a.severity as GptdocNotification["severity"]) || "info",
           createdAt: new Date(a.created_at),
           sourceTable: "clinical_alerts",

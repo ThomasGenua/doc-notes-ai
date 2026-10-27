@@ -227,9 +227,13 @@ export function ReferralLetterView({workbenchSeed,onOpenNote}:{workbenchSeed?:im
       },
     };
   }, [letter, contact, attachmentIds, applySignature, templateRef, derivedFrom, form.reason, form.urgency, patient, sourceNoteId, ui]);
-  const saveChartCopy = () => {
+  const saveChartCopy = async () => {
     if (!chartCopy) throw new Error('No letter to save');
-    return snapshots.current(chartCopy);
+    const saved = await snapshots.current(chartCopy);
+    // Save the working draft too before reporting the copy saved, so leaving
+    // straight away is not stopped by a draft still waiting out its pause.
+    await draft.flush();
+    return saved;
   };
 
   const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null, sourceNoteId: null as string | null }), []);
