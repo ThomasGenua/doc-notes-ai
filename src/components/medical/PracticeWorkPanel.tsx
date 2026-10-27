@@ -130,8 +130,8 @@ function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}
   return <article className="space-y-3 rounded border p-3">
     <h4 translate="no">{row.patient_label} — {row.title}</h4><p>{ui(labels[row.kind])} · {ui(stateLabels[row.state])} · {row.due_on} · v{row.version}</p>
     {row.overdue&&<p>{ui('Overdue')}</p>}
-    <div lang="en"><p>Available in portal is not proof of reading or understanding.</p>{row.openings?.map((o,i)=><p key={i}>Acknowledged opening by {o.reporter}: {new Date(o.at).toLocaleString()}</p>)}
-      {!row.isOwner&&!closed&&<Button variant="outline" disabled={client.busy||opened} onClick={async()=>{if(await client.run('practice-work/opened',{id:row.id,confirmed:true}))setOpened(true);}}>{opened?'Opening acknowledged':'Acknowledge I opened this assignment'}</Button>}</div>
+    <div><p>{ui('Available in portal is not proof of reading or understanding.')}</p>{row.openings?.map((o,i)=><p key={i}>{ui('Acknowledged opening by {reporter}: {time}',{reporter:o.reporter,time:new Date(o.at).toLocaleString()})}</p>)}
+      {!row.isOwner&&!closed&&<Button variant="outline" disabled={client.busy||opened} onClick={async()=>{if(await client.run('practice-work/opened',{id:row.id,confirmed:true}))setOpened(true);}}>{ui(opened?'Opening acknowledged':'Acknowledge I opened this assignment')}</Button>}</div>
     <p className="whitespace-pre-wrap" translate="no">{row.content.instructions}</p>
     {row.content.pharmacy&&<dl>{Object.entries(row.content.pharmacy).map(([key,value])=><div key={key}><dt>{has(detailLabels,key)?ui(detailLabels[key]!):key}</dt><dd translate="no">{key==='requestType'&&has(requestTypeLabels,value)?ui(requestTypeLabels[value]!):value}</dd></div>)}</dl>}
     {row.response&&<p>{ui(reporterLabels[row.response.reportedBy])} · {new Date(row.response.at).toLocaleString()}</p>}
@@ -139,10 +139,10 @@ function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}
       {row.content.questions.map(q=><label className="block" key={q.key}><span translate="no">{q.label}</span><textarea className={input} maxLength={3000} readOnly={!['open','submitted'].includes(row.state)} value={answers[q.key]??''} onChange={e=>{setAnswers({...answers,[q.key]:e.target.value});changed();}}/></label>)}
       {row.isOwner&&!closed&&<>
         <label>{ui('Review outcome or contact note')}<textarea className={input} maxLength={3000} value={outcome} onChange={e=>{setOutcome(e.target.value);changed();}}/></label>
-        <div lang="en" className="space-y-2"><label>Next contact date<input type="date" className={input} value={followUpOn} onChange={e=>{setFollowUpOn(e.target.value);changed();}}/></label>
-          <label>Contact channel<select className={input} value={channel} onChange={e=>{setChannel(e.target.value);changed();}}>{['phone','portal','in-person','other'].map(v=><option key={v} value={v}>{v}</option>)}</select></label>
-          <p>Document agreed contact preferences, opt-out or unsuccessful attempts in the contact note. This does not send a reminder.</p>
-          {!row.disposition?.followupTaskId&&<Button variant="outline" disabled={!confirmed||!outcome.trim()||!followUpOn} onClick={()=>void mutate('followup-task')}>Create follow-up task for optional staff handoff</Button>}
+        <div className="space-y-2"><label>{ui('Next contact date')}<input type="date" className={input} value={followUpOn} onChange={e=>{setFollowUpOn(e.target.value);changed();}}/></label>
+          <label>{ui('Contact channel')}<select className={input} value={channel} onChange={e=>{setChannel(e.target.value);changed();}}>{['phone','portal','in-person','other'].map(v=><option key={v} value={v}>{ui(v)}</option>)}</select></label>
+          <p>{ui('Document agreed contact preferences, opt-out or unsuccessful attempts in the contact note. This does not send a reminder.')}</p>
+          {!row.disposition?.followupTaskId&&<Button variant="outline" disabled={!confirmed||!outcome.trim()||!followUpOn} onClick={()=>void mutate('followup-task')}>{ui('Create follow-up task for optional staff handoff')}</Button>}
         </div>
         {row.kind==='pharmacy'&&<><label>{ui('Decision')}<select className={input} value={decision} onChange={e=>{setDecision(e.target.value);changed();}}>{['reviewed','clarification','appointment','declined','prepared','duplicate'].map(v=><option key={v} value={v}>{ui(v)}</option>)}</select></label>
           {decision==='duplicate'&&<label>{ui('Original request ID')}<input className={input} value={duplicateId} onChange={e=>{setDuplicateId(e.target.value);changed();}}/></label>}

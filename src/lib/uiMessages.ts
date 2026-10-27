@@ -41,12 +41,18 @@ import { PRACTICE_WORK_MESSAGES } from './practiceWorkMessages';
 import { DECISION_CONSULT_MESSAGES } from './decisionConsultMessages';
 import { VISIT_FINISH_MESSAGES } from './visitFinishMessages';
 import { WORKBENCH_MESSAGES } from './workbenchMessages';
+import { ENCOUNTER_DESK_MESSAGES } from './encounterDeskMessages';
+import { CLINIC_SETUP_MESSAGES } from './clinicSetupMessages';
+import { CAPTURE_REVIEW_MESSAGES } from './captureReviewMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...ENCOUNTER_DESK_MESSAGES,
+  ...CLINIC_SETUP_MESSAGES,
+  ...CAPTURE_REVIEW_MESSAGES,
   ...WORKBENCH_MESSAGES,
   ...VISIT_FINISH_MESSAGES,
   ...DECISION_CONSULT_MESSAGES,
