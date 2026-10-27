@@ -1,0 +1,11 @@
+-- Magic-link sign-in needs its token purpose back.
+--
+-- 0002 created one_time_token_purpose with 'magic_link'. #252 edited that
+-- already-applied migration to drop the value, and migrate.ts treats the edited
+-- file as applied on existing databases. So databases created before #252 still
+-- have the value, while every database created since lacks it. The sign-in
+-- routes and the Auth page still issue and consume magic-link tokens, and on a
+-- new database each request failed with "invalid input value for enum".
+--
+-- IF NOT EXISTS makes this a no-op where the value survived.
+ALTER TYPE public.one_time_token_purpose ADD VALUE IF NOT EXISTS 'magic_link';
