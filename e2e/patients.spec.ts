@@ -46,7 +46,7 @@ async function createPatient(page: Page, p: { first: string; last: string }) {
   await expect(page.getByText(listName(p)).first()).toBeVisible({ timeout: 15_000 });
 }
 
-test.describe.skip('patients', () => { // V1: Patients page removed from product surface
+test.describe('patients', () => {
   test('a new patient reaches the list and the dashboard count', async ({ alicePage: page }) => {
     const patient = uniquePatient('Vasquez');
     await openApp(page);
@@ -68,7 +68,7 @@ test.describe.skip('patients', () => { // V1: Patients page removed from product
 
     // Back to the dashboard the way a clinician would rather than by URL, so
     // the view remounts and the counts are genuinely re-read.
-    await page.getByRole('button', { name: 'Today' }).first().click();
+    await page.getByRole('button', { name: 'Dashboard' }).first().click();
     await expect(totalPatients(page)).toHaveText(String(before + 1), { timeout: 15_000 });
   });
 
@@ -79,14 +79,14 @@ test.describe.skip('patients', () => { // V1: Patients page removed from product
     await createPatient(page, patient);
 
     await page.reload();
-    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await page.getByText('Total Patients', { exact: true }).click();
 
     await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });
   });
 });
 
-test.describe.skip('patient isolation', () => { // V1: Patients page removed
+test.describe('patient isolation', () => {
   test('does not show one clinician another clinician\'s patients', async ({ bobPage: page }) => {
     // The assertion the whole authorization layer exists for, made through a
     // browser rather than against the API. Bob has a patient of his own, so an

@@ -15,7 +15,7 @@ for (const [language, record, dictionary] of labels) {
     // presentation preference so the previous locale cannot rename navigation.
     await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
     await openApp(page);
-    await page.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+    await page.getByRole('navigation', { name: 'Clinic' }).getByRole('button', { name: 'Consult', exact: true }).click();
     const source = 'Fictional source stays unchanged: negation, 5 mg, 日本語.';
     await page.locator('#transcript').fill(source);
     const before = await page.evaluate(() => localStorage.getItem('scribe_preferences_v1'));
