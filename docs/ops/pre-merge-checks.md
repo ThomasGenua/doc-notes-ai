@@ -58,10 +58,13 @@ keys:
 | End-to-end | seed, shipped build, browser tests, full-surface build, full-surface browser tests |
 
 The shipped browser tests run through `scripts/e2e-shipped.sh`. Specs tagged
-`@own-storage` (clinic worksheet actions, document delivery) start their own
-synthetic object store on a fixed loopback port and refuse any other endpoint,
-so they run in their own passes with the API pointed at that port. CI's
-end-to-end job still runs one pass and has not been changed to match.
+`@own-storage` (clinic worksheet actions, document delivery, decision consult)
+start their own synthetic object store on a fixed loopback port and refuse any
+other endpoint, so each runs in its own pass with the API pointed at the port
+its guard names. The shipped passes also set `AI_CARE_DRAFTS_ENABLED=true`, so
+source-linked draft suggestions are tested; the stub gateway answers them.
+CI's end-to-end job still runs one pass without that flag and has not been
+changed to match.
 
 Not mirrored: the container image builds/native OCR checks, the Deno edge-function
 typecheck, CodeQL, and the manual language-release workflow. Run `docker build` and

@@ -3,13 +3,21 @@
 #
 # Specs tagged @own-storage start their own synthetic object store on a fixed
 # loopback port and refuse any other endpoint, so the API they talk to has to
-# be started pointed at that port. They run in their own passes after the rest.
-# Every pass runs even when an earlier one fails; any failure fails the suite.
+# be started pointed at that port. Each runs in its own pass after the rest,
+# with the endpoint its own guard names. Every pass runs even when an earlier
+# one fails; any failure, or a tagged spec that names no endpoint, fails the suite.
 set -u
 cd "$(dirname "$0")/.."
 
 status=0
 npm exec --no -- playwright test --grep-invert '@full-surface|@own-storage' || status=1
-S3_ENDPOINT=http://127.0.0.1:19009 npm exec --no -- playwright test --grep @own-storage e2e/clinic-workflow-actions.spec.ts || status=1
-S3_ENDPOINT=http://127.0.0.1:19010 npm exec --no -- playwright test --grep @own-storage e2e/document-delivery.spec.ts || status=1
+for spec in $(grep -l "@own-storage" e2e/*.spec.ts); do
+  endpoint=$(grep -oE "S3_ENDPOINT!==?'http://127\.0\.0\.1:[0-9]+'" "$spec" | grep -oE "http://127\.0\.0\.1:[0-9]+" | head -1)
+  if [[ -z "$endpoint" ]]; then
+    echo "e2e-shipped: $spec is tagged @own-storage but names no loopback storage endpoint" >&2
+    status=1
+    continue
+  fi
+  S3_ENDPOINT="$endpoint" npm exec --no -- playwright test --grep @own-storage "$spec" || status=1
+done
 exit "$status"
