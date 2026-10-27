@@ -191,5 +191,8 @@ export function useLetterDraft(options: {
     setAvailable(items => items.filter(item => item.id !== draftId));
   };
 
-  return { status, draftId, available, notice, conflict, resume, retry: () => save(), discard, reload: () => draftId && resume(draftId) };
+  /** Saves pending edits now rather than after the pause; resolves at once when nothing is pending. */
+  const flush = (): Promise<boolean> => (isDirty() || attempt.current || saving.current ? save() : Promise.resolve(true));
+
+  return { status, draftId, available, notice, conflict, resume, retry: () => save(), flush, discard, reload: () => draftId && resume(draftId) };
 }

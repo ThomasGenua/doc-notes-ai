@@ -375,6 +375,20 @@ describe('WorkNoteView — the record and the dates', () => {
     expect(JSON.stringify(fields)).not.toContain('No ladders');
   });
 
+  it('saves the working draft before saying the chart copy is saved, so leaving at once is not stopped', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    type('Last day of absence', day(1));
+    write();
+    fireEvent.change(noteBox(), { target: { value: 'Edited just before saving.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    await screen.findByText('Exact text saved to chart');
+    // Well inside the draft's own pause: only saving it with the chart copy clears the guard this soon.
+    expect(unsavedWork.hasDirty()).toBe(false);
+    const draftSave = apiCalls.list.filter((call) => call.url.endsWith('draft-save')).at(-1);
+    expect(draftSave?.body.text).toBe('Edited just before saving.');
+  });
+
   it('restores the addressee, purpose, and a matching source note from a saved copy', async () => {
     const sourceId = '11111111-1111-4111-8111-111111111111';
     signedNoteRows = [{

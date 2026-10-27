@@ -70,6 +70,7 @@ vi.mock('@/lib/api/client', () => ({
   apiPost: async (url: string, body: Record<string, unknown>) => {
     apiCalls.list.push({ url, body });
     if (url.endsWith('/pdf') || url.endsWith('/preview-pdf')) return { data: null, error: null };
+    if (url.endsWith('draft-save')) return { data: { draft: { id: body.id, version: Number(body.expectedVersion) + 1, state: 'active' } }, error: null };
     if (url.endsWith('/get') && letterGet) return { data: letterGet, error: null };
     if (url.endsWith('/draft-load') && draftLoad) return { data: { draft: draftLoad, warnings: { source: 'unchanged', chartChanged: false, contactChanged: false } }, error: null };
     return { data: { ...body }, error: null };
@@ -411,6 +412,18 @@ describe('ReferralLetterView — nothing leaves unrecorded', () => {
 });
 
 describe('ReferralLetterView — one chart copy', () => {
+  it('saves the working draft before saying the chart copy is saved, so leaving at once is not stopped', async () => {
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    fireEvent.change(await screen.findByLabelText('Letter text'), { target: { value: 'Edited just before saving.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    await screen.findByText('Exact text saved to chart');
+    // Well inside the draft's own pause: only saving it with the chart copy clears the guard this soon.
+    expect(unsavedWork.hasDirty()).toBe(false);
+    expect(apiCalls.list.filter((call) => call.url.endsWith('draft-save')).at(-1)?.body.text).toBe('Edited just before saving.');
+  });
+
   it('uses the same saved letter for the chart, the PDF, and the referral', async () => {
     await ready();
     await fillFor('Adeyemi, Margaret');

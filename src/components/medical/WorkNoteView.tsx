@@ -154,9 +154,13 @@ export function WorkNoteView({ onOpenNote }: { onOpenNote?: (noteId: string) => 
       purpose: note.purpose,
     },
   } : null, [note, form.language, form.includeDob, applySignature, derivedFrom, templateRef, patient, ui, linkedNoteId]);
-  const saveChartCopy = () => {
+  const saveChartCopy = async () => {
     if (!chartCopy) throw new Error('No letter to save');
-    return snapshots.current(chartCopy);
+    const saved = await snapshots.current(chartCopy);
+    // Save the working draft too before reporting the copy saved, so leaving
+    // straight away is not stopped by a draft still waiting out its pause.
+    await draft.flush();
+    return saved;
   };
   useEffect(() => { void loadLetterTemplates().then(setTemplates); }, []);
   useEffect(() => {

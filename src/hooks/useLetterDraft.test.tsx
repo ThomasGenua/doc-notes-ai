@@ -59,3 +59,12 @@ it('does not publish a late save into another patient session',async()=>{
   await act(async()=>{finish(reply(body));expect(await saving).toBe(false);});
   await waitFor(()=>expect(hook.result.current.draftId).toBe(null));expect(unsavedWork.hasDirty()).toBe(false);
 });
+it('flushes pending edits at once and sends nothing when there are none',async()=>{
+  const hook=mount();
+  await act(async()=>{expect(await hook.result.current.flush()).toBe(true);});
+  expect(post.mock.calls.some(([path])=>path.endsWith('draft-save'))).toBe(false);expect(hook.result.current.status).toBe('idle');
+  hook.rerender({payload:{...blank,text:'Edited'},patientId:'patient'});expect(unsavedWork.hasDirty()).toBe(true);
+  await act(async()=>{expect(await hook.result.current.flush()).toBe(true);});
+  expect(post.mock.calls.filter(([path])=>path.endsWith('draft-save')).at(-1)?.[1]).toMatchObject({text:'Edited'});
+  expect(unsavedWork.hasDirty()).toBe(false);
+});
