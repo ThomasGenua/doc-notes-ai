@@ -321,7 +321,7 @@ describe('a long history does not stop a finished day from being finished', () =
     seed('emr_handoffs', [handoff('n1', 'export_confirmed')]);
     seed('encounter_recordings', [recording('r1', { patient_id: 'pat-1', appointment_id: 'a1' })]);
     renderView();
-    const row = await screen.findByRole('button', { name: /Recording interrupted\./ });
+    const row = await screen.findByRole('button', { name: /Recording interrupted.*can still be recovered/ });
     fireEvent.click(row);
     // Not "start the note": the visit already has one.
     expect(onOpenNote).toHaveBeenCalledWith('n1');
@@ -458,11 +458,25 @@ describe('the keyboard', () => {
     // tabindex re-renders the list, and asserting on the node would be
     // asserting about React rather than about focus.
     await waitFor(() =>
-      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/Second Patient/),
+      expect(document.activeElement?.textContent).toMatch(/Second Patient/),
     );
 
     fireEvent.click(document.activeElement as HTMLElement);
     expect(onStartEncounter).toHaveBeenCalledWith('a2', 'pat-1');
+  });
+});
+
+describe('what a screen reader hears', () => {
+  it('names a row by everything it shows, stage included', async () => {
+    // No appointment: the row carries the "No appointment" badge, which a
+    // shorter label used to leave visible only.
+    seed('patient_notes', [note('n-walk')]);
+    renderView();
+    const row = await screen.findByRole('button', { name: /^Sam Okafor/ });
+    expect(within(row).getByText('Note not signed')).toBeTruthy();
+    expect(row.textContent).toMatch(
+      /^Sam Okafor\s*Note not signed\s*No appointment.*A draft exists and has not been signed\..*Continue note$/,
+    );
   });
 });
 
@@ -503,7 +517,7 @@ describe('a recording the retention purge removed', () => {
     seed('encounter_recordings', [expired('rec-1')]);
     seed('patients', [{ id: 'pat-9', first_name: 'Wren', last_name: 'Halloway' }]);
     renderView();
-    await screen.findByRole('button', { name: /Recording no longer available\./ });
+    await screen.findByRole('button', { name: /Recording no longer available.*recovery window/ });
 
     fireEvent.click(screen.getByRole('button', { name: /Acknowledge the expired recording for Wren Halloway/ }));
 
@@ -522,7 +536,7 @@ describe('a recording the retention purge removed', () => {
   it('does not write anything merely because the row was opened', async () => {
     seed('encounter_recordings', [expired('rec-1')]);
     renderView();
-    fireEvent.click(await screen.findByRole('button', { name: /Recording no longer available\./ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Recording no longer available.*recovery window/ }));
     expect(onOpenPatient).toHaveBeenCalledWith('pat-9');
     expect(db.updates).toEqual([]);
   });
@@ -530,11 +544,11 @@ describe('a recording the retention purge removed', () => {
   it('says so, and keeps the row, when the acknowledgement cannot be saved', async () => {
     seed('encounter_recordings', [expired('rec-1')]);
     renderView();
-    await screen.findByRole('button', { name: /Recording no longer available\./ });
+    await screen.findByRole('button', { name: /Recording no longer available.*recovery window/ });
     db.failingWrites.add('encounter_recordings');
     fireEvent.click(screen.getByRole('button', { name: /^Acknowledge/ }));
     await screen.findByText('The acknowledgement could not be saved. Try again.');
-    expect(screen.getByRole('button', { name: /Recording no longer available\./ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Recording no longer available.*recovery window/ })).toBeTruthy();
     expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
@@ -569,7 +583,7 @@ describe('a recording the retention purge removed', () => {
   it('is not offered for a live recording or an interrupted one', async () => {
     seed('encounter_recordings', [recording('rec-1')]);
     renderView();
-    await screen.findByRole('button', { name: /Recording interrupted\./ });
+    await screen.findByRole('button', { name: /Recording interrupted.*can still be recovered/ });
     expect(screen.queryByRole('button', { name: /^Acknowledge/ })).toBeNull();
   });
 });

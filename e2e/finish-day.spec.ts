@@ -95,9 +95,20 @@ async function openFinishMyDay(page: Page) {
   await expect(page.getByText('Checking the day…')).toHaveCount(0, { timeout: 20_000 });
 }
 
-/** The row for one patient, whatever stage it is at. */
+/**
+ * The row for one patient, whatever stage it is at. A row is named by what it
+ * shows, starting with the patient and the stage; other buttons on the screen
+ * can start with the patient's name too.
+ */
+// STAGE_LABELS in src/lib/finishDay.ts, which reads Vite's import.meta.env and
+// so cannot be imported here.
+const ANY_STAGE = [
+  'Recording may still be running', 'Recording interrupted', 'Encounter link unresolved',
+  'Saved edits not reviewed', 'No note yet', 'Note not signed', 'Not confirmed in the EMR',
+  'Recording captured nothing', 'Recording no longer available',
+].join('|');
 function rowFor(page: Page, displayName: string) {
-  return page.getByRole('button', { name: new RegExp(`^${displayName},`) });
+  return page.getByRole('button', { name: new RegExp(`^${displayName} (${ANY_STAGE})`) });
 }
 
 /**
@@ -107,7 +118,7 @@ function rowFor(page: Page, displayName: string) {
  */
 function rowAtStage(page: Page, displayName: string, stage: RegExp) {
   return page
-    .getByRole('button', { name: new RegExp(`^${displayName},`) })
+    .getByRole('button', { name: new RegExp(`^${displayName} (${ANY_STAGE})`) })
     .filter({ has: page.locator(':scope') })
     .and(page.getByRole('button', { name: stage }));
 }
@@ -142,9 +153,8 @@ test.describe('finish my day', () => {
     await shot(page, '1-outstanding');
 
     // Each row says what is left and what happens next.
-    await expect(rowFor(page, seenName)).toHaveAttribute(
-      'aria-label',
-      /No note yet\. Start the note\./,
+    await expect(rowFor(page, seenName)).toHaveAccessibleName(
+      /No note yet .*Start the note$/,
     );
 
     // ---- the row opens the exact record ----------------------------------
@@ -161,20 +171,18 @@ test.describe('finish my day', () => {
     // Without a reload first: the note was attached a moment ago and the row
     // has to open it anyway, reading it by id if the list has not caught up.
     await openFinishMyDay(page);
-    await expect(rowFor(page, seenName)).toHaveAttribute(
-      'aria-label',
-      /Note not signed\. Continue note\./,
+    await expect(rowFor(page, seenName)).toHaveAccessibleName(
+      /Note not signed .*Continue note$/,
     );
     // ...and the state is the database's, not the tab's.
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await openFinishMyDay(page);
-    await expect(rowFor(page, seenName)).toHaveAttribute(
-      'aria-label',
-      /Note not signed\. Continue note\./,
+    await expect(rowFor(page, seenName)).toHaveAccessibleName(
+      /Note not signed .*Continue note$/,
     );
     // The other patient is untouched by any of that.
-    await expect(rowFor(page, otherName)).toHaveAttribute('aria-label', /No note yet/);
+    await expect(rowFor(page, otherName)).toHaveAccessibleName(/No note yet/);
     await shot(page, '2-now-a-draft');
 
     // ---- sign it ----------------------------------------------------------
@@ -188,9 +196,8 @@ test.describe('finish my day', () => {
 
     // ---- signed is not filed ----------------------------------------------
     await openFinishMyDay(page);
-    await expect(rowFor(page, seenName)).toHaveAttribute(
-      'aria-label',
-      /Not confirmed in the EMR\. Record EMR handoff\./,
+    await expect(rowFor(page, seenName)).toHaveAccessibleName(
+      /Not confirmed in the EMR .*Record EMR handoff$/,
     );
     await shot(page, '3-awaiting-handoff');
 
@@ -204,7 +211,7 @@ test.describe('finish my day', () => {
     // chase it, because it is not filing.
     await openFinishMyDay(page);
     // Still outstanding: attempting an export is not filing.
-    await expect(rowFor(page, seenName)).toHaveAttribute('aria-label', /Record EMR handoff/);
+    await expect(rowFor(page, seenName)).toHaveAccessibleName(/Record EMR handoff/);
 
     await rowFor(page, seenName).click();
     await page.getByRole('button', { name: 'Confirm received in EMR' }).click();

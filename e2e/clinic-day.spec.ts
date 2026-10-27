@@ -137,7 +137,7 @@ test.describe('daily schedule', () => {
     // so it asserted the toast was visible and clicked it, which does nothing.
     // A locator that can be satisfied by the wrong element is not evidence.
     const queueRow = page.getByRole('button', {
-      name: new RegExp(`${displayName}.*No note yet. Start the note`),
+      name: new RegExp(`${displayName} No note yet .*Start the note`),
     });
     await expect(queueRow).toBeVisible({ timeout: 15_000 });
 

@@ -457,6 +457,10 @@ function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: Encounte
   const Icon = STAGE_ICONS[encounter.stage];
   const action = ui(STAGE_ACTIONS[encounter.stage]);
 
+  // Named by what it shows, in the order a sighted clinician reads it: who,
+  // what is left, when, and what happens on click. A shorter label would leave
+  // the badges and times visible only, and a name without the visible text
+  // fails WCAG 2.5.3 (label in name).
   return (
     <button
       ref={rowRef}
@@ -464,17 +468,15 @@ function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: Encounte
       tabIndex={tabIndex}
       onFocus={onFocus}
       onClick={onOpen}
-      // Named for a screen reader as the whole sentence a sighted clinician
-      // reads off the row: who, when, what is left, and what happens on click.
-      aria-label={`${encounter.patientName}, ${formatClinicTime(encounter.at, "MMM d, h:mm a")}. ${ui(STAGE_LABELS[encounter.stage])}. ${action}.`}
       className="w-full flex items-start justify-between gap-3 px-6 py-3 text-left hover:bg-muted/50 focus:bg-muted/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="min-w-0 space-y-1">
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Icon className="w-4 h-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-medium text-foreground truncate">
             {encounter.patientName}
           </span>
+          <Badge variant="secondary" className="text-xs font-normal">{ui(STAGE_LABELS[encounter.stage])}</Badge>
           {encounter.walkIn && (
             <Badge variant="outline" className="text-xs font-normal">{ui("No appointment")}</Badge>
           )}
