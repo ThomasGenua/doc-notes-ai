@@ -101,6 +101,32 @@ describe('scribe setup transaction under RLS', { skip: !HAS_DB }, () => {
     assert.deepEqual(await (await post({ p_skip: true })).json(), original);
     assert.deepEqual(await (await post({ ...body, p_practice_name: 'Duplicate' })).json(), original);
   });
+  it('reads its own settings for setup without a plan, and nothing clinical', async () => {
+    // Neither test clinician has a subscription: this is a new account
+    // filling in the setup screen before choosing a plan.
+    const get = (path: string) => fetch(`${base}/data/${path}`, { headers: { authorization: `Bearer ${token}` } });
+    const profile = await get(`profiles?select=full_name,country&user_id=eq.${actorId}`);
+    assert.equal(profile.status, 200, await profile.clone().text());
+    assert.equal((await profile.json() as Array<{ full_name: string }>)[0]?.full_name, 'Test Clinician');
+    const memberships = await get(`practice_members?select=id&user_id=eq.${actorId}&is_active=eq.true`);
+    assert.equal(memberships.status, 200, await memberships.clone().text());
+    // Only the clinician's own rows, as with a plan.
+    await db.withoutActor(tx => tx.query("INSERT INTO public.profiles(user_id,full_name) VALUES($1,'Other Clinician')", [otherId]));
+    try {
+      const others = await get(`profiles?select=user_id&user_id=eq.${otherId}`);
+      assert.equal(others.status, 200);
+      assert.deepEqual(await others.json(), []);
+    } finally {
+      await db.withoutActor(tx => tx.query('DELETE FROM public.profiles WHERE user_id=$1', [otherId]));
+    }
+    // Reading the chart, or writing the profile outside setup, still needs one.
+    assert.equal((await get('patients?select=id')).status, 402);
+    const write = await fetch(`${base}/data/profiles?user_id=eq.${actorId}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ specialty: 'Changed outside setup' }),
+    });
+    assert.equal(write.status, 402);
+  });
   it('cannot read another clinician progress or choose the actor', async () => {
     const response = await fetch(`${base}/data/onboarding_progress?user_id=eq.${actorId}`, { headers: { authorization: `Bearer ${otherToken}` } });
     assert.equal(response.status, 200); assert.deepEqual(await response.json(), []);
