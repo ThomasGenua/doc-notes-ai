@@ -21,10 +21,12 @@ const previewOrigin = `http://localhost:${previewPort}`;
  * its own download as usual, so the config works in both places without a
  * branch anywhere else.
  */
-const CONTAINER_CHROMIUM = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
+// The stable link first: newer containers point it at whichever build they
+// ship. The versioned path is what older containers had and no link.
+const CONTAINER_CHROMIUM = ['/opt/pw-browsers/chromium', '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'];
 const executablePath =
   process.env.E2E_CHROMIUM_PATH ??
-  (existsSync(CONTAINER_CHROMIUM) ? CONTAINER_CHROMIUM : undefined);
+  CONTAINER_CHROMIUM.find((path) => existsSync(path));
 
 const launchOptions = {
   ...(executablePath ? { executablePath } : {}),
