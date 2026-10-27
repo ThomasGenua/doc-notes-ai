@@ -206,4 +206,14 @@ describe("Tools drawer search", () => {
     renderSidebar("billing-dashboard");
     expect(screen.queryByRole("button", { name: "Billing" })).toBeNull();
   });
+
+  it("reaches the subscription from the account row", () => {
+    // The plan a clinician pays for. The build ships the screen; without this
+    // button nothing in the shell opened it.
+    const onViewChange = vi.fn();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    render(<Sidebar currentView={"dashboard" as any} onViewChange={onViewChange} onNewNote={() => {}} onNewChat={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Subscription" }));
+    expect(onViewChange).toHaveBeenCalledWith("subscription");
+  });
 });

@@ -37,6 +37,7 @@ import {
   Video,
   Bell,
   Shield,
+  CreditCard,
   DollarSign,
   Menu,
   X,
@@ -431,6 +432,18 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
               )}
             >
               <Shield className="w-4 h-4" />{ui("Security")}</Button>
+          )}
+          {canAccessView('subscription') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => handleNavClick('subscription')}
+              className={cn(
+                "flex-1 min-h-11 justify-start gap-2",
+                currentView === 'subscription' && "bg-accent"
+              )}
+            >
+              <CreditCard className="w-4 h-4" />{ui("Subscription")}</Button>
           )}
         </div>
 

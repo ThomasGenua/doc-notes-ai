@@ -18,6 +18,8 @@ export const CLINIC_DAY_MESSAGES = {
   'Drug Checker': ['Vérification des médicaments', 'Verificador de medicamentos', 'Verificador de medicamentos', '药物核查', '薬剤チェック', 'Controllo farmaci'],
   'Consult': ['Consultation', 'Consulta', 'Consulta', '问诊', '診察', 'Visita'],
   'AI': ['IA', 'IA', 'IA', 'AI', 'AI', 'IA'],
+  // The sidebar's account row.
+  'Subscription': ['Abonnement', 'Suscripción', 'Assinatura', '订阅', 'サブスクリプション', 'Abbonamento'],
   'Ambient scribe': ['Scribe ambiant', 'Asistente ambiental', 'Assistente ambiente', '环境病历助手', '診察音声記録', 'Assistente ambientale'],
   'Search tools': ['Rechercher un outil', 'Buscar herramientas', 'Buscar ferramentas', '搜索工具', 'ツールを検索', 'Cerca strumenti'],
   'Search tools...': ['Rechercher un outil…', 'Buscar herramientas…', 'Buscar ferramentas…', '搜索工具…', 'ツールを検索…', 'Cerca strumenti…'],
