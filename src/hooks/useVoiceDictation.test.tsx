@@ -2,10 +2,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
-vi.mock('@/lib/api/client', () => ({
-  api: { auth: { getSession: async () => ({ data: { session: null } }) } },
-}));
-
 const transcribeAudio = vi.fn();
 vi.mock('@/lib/api/client', () => ({
   api: { auth: { getSession: async () => ({ data: { session: null } }) } },
