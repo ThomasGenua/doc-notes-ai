@@ -43,7 +43,7 @@ test('a referral draft resumes, its PDF is the saved copy, and the referral is n
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
   await page.context().addInitScript(() => { window.print = () => undefined; });
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
-  await expect(page.getByText('Letter copied')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Letter copied', { exact: true })).toBeVisible({ timeout: 15_000 });
   const textDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download', exact: true }).click();
   expect((await textDownload).suggestedFilename()).toMatch(/\.txt$/);
@@ -51,7 +51,7 @@ test('a referral draft resumes, its PDF is the saved copy, and the referral is n
   await page.getByRole('button', { name: 'Print', exact: true }).click();
   const popup = await popupPromise;
   if (popup) await popup.close().catch(() => undefined);
-  else await expect(page.getByText('Print window blocked')).toBeVisible();
+  else await expect(page.getByText('Print window blocked', { exact: true })).toBeVisible();
 
   const afterRelease = await apiSession(page);
   const referralsAfter = await afterRelease.rows<{ id: string; sent_at: string | null }>(
