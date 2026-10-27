@@ -1,6 +1,10 @@
 import { readdir, readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test, expect } from './fixtures';
+const { Client } = createRequire(new URL('../server/package.json', import.meta.url))('pg') as {
+  Client: new (config: { connectionString: string }) => { connect(): Promise<void>; query(sql: string, args?: unknown[]): Promise<unknown>; end(): Promise<void> };
+};
 
 /**
  * A clinician's first time, from the landing page to an empty practice, in the
@@ -19,6 +23,10 @@ import { test, expect } from './fixtures';
  * Each test signs up its own account, so nothing depends on the seeded
  * clinicians. Registration is limited to five an hour from one address; this
  * spec uses two and the password-reset spec one.
+ *
+ * A new account has no plan. Setup has to work without one; the chart does
+ * not, so the plan is activated after setup has loaded, as Stripe's
+ * confirmation would leave it. Checkout itself is not run here.
  */
 
 const CAPTURE_DIR = path.resolve('e2e/.mail-capture');
@@ -38,6 +46,27 @@ async function verificationLink(to: string): Promise<string> {
 }
 
 const PASSWORD = 'FirstRun1pass';
+
+/** What a confirmed checkout leaves behind, written by hand on the admin connection. */
+async function activatePlan(email: string): Promise<void> {
+  const url = process.env.DATABASE_ADMIN_URL;
+  if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) {
+    throw new Error('Activating a plan needs the synthetic localhost admin connection.');
+  }
+  const admin = new Client({ connectionString: url });
+  await admin.connect();
+  try {
+    await admin.query(
+      `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status, current_period_start, current_period_end)
+       SELECT id, 'pro_monthly', 'active', now(), now() + interval '1 month' FROM public.users WHERE email = $1
+       ON CONFLICT (user_id) DO UPDATE SET plan_key = 'pro_monthly', status = 'active',
+         current_period_start = now(), current_period_end = now() + interval '1 month', updated_at = now()`,
+      [email],
+    );
+  } finally {
+    await admin.end();
+  }
+}
 
 test.describe('a new clinician', () => {
   test('signs up from the landing page, verifies, sets up and is shown the first visit', async ({ page }) => {
@@ -71,6 +100,7 @@ test.describe('a new clinician', () => {
     await expect(page.getByRole('heading', { name: 'Make the scribe yours' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/Account region: Canada\./)).toBeVisible();
     await expect(page.getByText(/invite/i)).toHaveCount(0);
+    await activatePlan(email);
     await page.getByRole('checkbox').first().check();
     await page.getByRole('button', { name: 'Save setup', exact: true }).click();
 

@@ -13,7 +13,7 @@ test.beforeAll(async()=>{
 });
 test.afterAll(async()=>{if(storage)await new Promise<void>(resolve=>storage.close(()=>resolve()));});
 async function chart(page:Page){await page.setViewportSize({width:1440,height:1600});await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));await openApp(page);await page.getByRole('button',{name:'Patients',exact:true}).first().click();await page.getByText(listName(PATIENTS.alice[0]),{exact:true}).first().click();}
-test('decision memory retains reasoning and is available on the next chart visit',async({alicePage:page})=>{
+test('decision memory retains reasoning and is available on the next chart visit',{tag:'@own-storage'},async({alicePage:page})=>{
   await chart(page);await page.getByRole('tab',{name:'Clinical workflows',exact:true}).click();await page.getByRole('button',{name:'Clinical decision memory',exact:true}).click();await page.getByRole('button',{name:'New workspace',exact:true}).click();
   const editor=page.getByRole('article',{name:'Clinical decision memory',exact:true}),title=`Synthetic decision ${randomUUID()}`;
   await editor.getByLabel('Workspace title',{exact:true}).fill(title);await editor.getByLabel('Workspace follow-up date',{exact:true}).fill('2099-01-01');
@@ -24,7 +24,7 @@ test('decision memory retains reasoning and is available on the next chart visit
   const recalled=page.getByRole('article',{name:'Clinical decision memory',exact:true});await expect(recalled.getByRole('textbox',{name:'Why this decision was made',exact:true})).toHaveValue('Synthetic patient preference discussed during this visit.');
   await recalled.locator('section').filter({has:page.getByRole('heading',{name:'Clinical decision memory',exact:true,level:4})}).screenshot({path:'test-results/decision-memory-rationale.png'});
 });
-test('specialist review binds questions to report passages without closing the referral',async({alicePage:page})=>{
+test('specialist review binds questions to report passages without closing the referral',{tag:'@own-storage'},async({alicePage:page})=>{
   const http=page.context().request,auth=await http.post(`${API_URL}/auth/refresh`),session=await auth.json() as {accessToken:string;user:{id:string}},headers={Authorization:`Bearer ${session.accessToken}`};
   const patient=(await (await http.get(`${API_URL}/data/patients?select=id&last_name=eq.${PATIENTS.alice[0].last}`,{headers})).json() as {id:string}[])[0]!.id;
   const referral=randomUUID(),document=randomUUID(),key=`${session.user.id}/${document}.pdf`,refName=`Synthetic referral ${referral}`,reportName=`Synthetic report ${document}`;

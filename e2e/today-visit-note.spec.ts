@@ -61,12 +61,28 @@ test('today\'s list opens the note filed for a visit and names a visit with none
   const zone = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', timeZoneName: 'shortOffset' }).formatToParts(new Date()).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT-4';
   const offsetHours = Number(zone.match(/GMT([+-]\d+)/)?.[1] ?? -4);
   const offset = `${offsetHours <= 0 ? '-' : '+'}${String(Math.abs(offsetHours)).padStart(2, '0')}:00`;
-  const startMinute = 8 * 60 + (stamp % 180);
   const at = (totalMinutes: number) => {
     const hour = Math.floor(totalMinutes / 60);
     const minute = totalMinutes % 60;
     return `${clinicDay}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00.000${offset}`;
   };
+  // Other specs book this clinician's day too, and the clinic refuses
+  // overlapping visits: start in the first gap that holds both of these.
+  const day = await http.get(
+    `${API_URL}/data/appointments?select=scheduled_at,duration_minutes,status&scheduled_at=gte.${encodeURIComponent(at(0))}&scheduled_at=lt.${encodeURIComponent(at(24 * 60 - 1))}`,
+    { headers },
+  );
+  expect(day.ok(), await day.text()).toBeTruthy();
+  const dayStart = new Date(at(0)).getTime();
+  const busy = ((await day.json()) as Array<{ scheduled_at: string; duration_minutes: number | null; status: string }>)
+    .filter((visit) => !['cancelled', 'no-show'].includes(visit.status))
+    .map((visit) => {
+      const start = (new Date(visit.scheduled_at).getTime() - dayStart) / 60_000;
+      return [start, start + (visit.duration_minutes ?? 15)] as const;
+    });
+  let startMinute = 8 * 60 + (stamp % 180);
+  while (busy.some(([start, end]) => start < startMinute + 35 && end > startMinute)) startMinute += 5;
+  expect(startMinute + 35, 'a free half hour today').toBeLessThan(24 * 60);
   const visitId = await book(documentedId, `${documented.first} ${documented.last}`, at(startMinute));
   await book(emptyId, `${empty.first} ${empty.last}`, at(startMinute + 20));
   const noted = await http.post(`${API_URL}/data/patient_notes`, {

@@ -16,11 +16,11 @@ import { test, expect, PHYSICIANS, openApp, listName } from './fixtures';
 const PHONE = { width: 393, height: 851 };
 
 test.describe('mobile clinic shell', () => {
-  test('dashboard, scribe, schedule, AI and notes are reachable with a thumb', async ({ bobPage: page }) => {
+  test('dashboard, calendar, scribe, AI and notes are reachable with a thumb', async ({ bobPage: page }) => {
     await page.setViewportSize(PHONE);
     await openApp(page);
 
-    await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
+    await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
 
     const nav = page.getByRole('navigation', { name: 'Clinic' });
     await expect(nav).toBeVisible();
@@ -31,53 +31,58 @@ test.describe('mobile clinic shell', () => {
     // exclusive under that rule as labels evolve, which avoids strict-mode
     // violations rather than merely avoiding a wrong click. The icons are
     // aria-hidden, so each button's accessible name is exactly its label.
+    // Schedule opens the calendar; the day's book is in the menu.
     await nav.getByRole('button', { name: 'Schedule', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
 
     await nav.getByRole('button', { name: 'Consult', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Consultations' }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Voice-to-Note Generator' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Start Recording/ })).toBeVisible();
 
     await nav.getByRole('button', { name: 'AI', exact: true }).click();
-    await expect(page.getByRole('heading', { name: /AI Assistant|clinical AI Assistant/i }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: /clinical AI Assistant/ }).first()).toBeVisible();
 
     await nav.getByRole('button', { name: 'Notes', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Patient Notes' })).toBeVisible();
 
     await nav.getByRole('button', { name: 'Today', exact: true }).click();
-    await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
+    await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
   });
 
-  test('the menu still reaches settings and security', async ({ bobPage: page }) => {
+  test('the menu still reaches patients, settings, security and the subscription', async ({ bobPage: page }) => {
     await page.setViewportSize(PHONE);
     await openApp(page);
 
     await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(page.getByRole('button', { name: 'Patients', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Daily Schedule', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Security' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Subscription' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Consultations' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Patients (optional)' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Patients', exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Profile Settings' })).toBeVisible();
   });
 
   test('a visit on a phone: the card fits, and the scribe keeps the screen', async ({ alicePage: page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize(PHONE);
     await openApp(page);
-    const nav = page.getByRole('navigation', { name: 'Clinic' });
+    // Neither is a tab: both are in the menu.
+    const menu = (label: string) => async () => {
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      await page.getByRole('button', { name: label, exact: true }).click();
+    };
 
     const patient = { first: 'Phone', last: `Visit-${Math.random().toString(36).slice(2, 8)}` };
-    await nav.getByRole('button', { name: 'Patients', exact: true }).click();
+    await menu('Patients')();
     await page.getByRole('button', { name: 'Add Patient' }).first().click();
     await page.locator('#firstName').fill(patient.first);
     await page.locator('#lastName').fill(patient.last);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });
 
-    await nav.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await menu('Daily Schedule')();
     await page.getByRole('button', { name: 'New Appointment' }).first().click();
     await page.getByText('Choose a patient...', { exact: true }).click();
     await page.getByRole('option', { name: listName(patient) }).click();

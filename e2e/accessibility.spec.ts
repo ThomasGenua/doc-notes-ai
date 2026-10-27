@@ -154,9 +154,9 @@ test.describe('accessibility (WCAG 2.1 AA, axe)', () => {
     const phone = await screens(page, [
       ['dashboard', async () => {}],
       ['schedule', tab('Schedule')],
-      ['scribe', tab('Voice Notes')],
-      ['patients', tab('Patients')],
+      ['scribe', tab('Consult')],
       ['notes', tab('Notes')],
+      ['AI assistant', tab('AI')],
     ]);
 
     await page.setViewportSize({ width: 1440, height: 900 });

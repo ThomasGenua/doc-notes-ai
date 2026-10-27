@@ -7,9 +7,9 @@ import { uiMessage } from '../src/lib/uiMessages';
  *
  * languages.spec.ts covers the unauthenticated surfaces (sign-in and the
  * practice encounter) at 390px. This is the other half: a real session, the
- * bottom tab bar, the notes screen and the settings drawer — the screens a
- * clinician actually thumbs through between patients — switched through the
- * same selector they would use, in the shell, and switched back.
+ * bottom tab bar, the notes and patients screens and the settings drawer —
+ * the screens a clinician actually thumbs through between patients — switched
+ * through the same selector they would use, in the shell, and switched back.
  *
  * Two things are asserted that are easy to get wrong and hard to see:
  *
@@ -102,7 +102,7 @@ for (const { code } of UI_LANGUAGES) {
       // The tab bar, every label.
       const nav = page.getByRole('navigation', { name: uiMessage(code, 'Clinic') });
       await expect(nav).toBeVisible();
-      for (const label of ['Dashboard', 'Schedule', 'Voice Notes', 'Patients', 'Notes']) {
+      for (const label of ['Today', 'Schedule', 'Consult', 'Notes', 'AI']) {
         await expect(nav.getByRole('button', { name: uiMessage(code, label), exact: true })).toBeVisible();
       }
 
@@ -115,7 +115,9 @@ for (const { code } of UI_LANGUAGES) {
       await nav.getByRole('button', { name: uiMessage(code, 'Notes'), exact: true }).click();
       await expect(page.getByRole('heading', { name: uiMessage(code, 'Patient Notes') })).toBeVisible();
 
-      await nav.getByRole('button', { name: uiMessage(code, 'Patients'), exact: true }).click();
+      // Patients is not a tab; the drawer reaches it.
+      await page.getByRole('button', { name: uiMessage(code, 'Open menu') }).click();
+      await page.getByRole('button', { name: uiMessage(code, 'Patients'), exact: true }).click();
       await expect(page.getByRole('heading', { name: uiMessage(code, 'Patient Database') })).toBeVisible();
       // Patient names are records, not interface. Still their own words.
       await expect(page.getByText('Adeyemi, Margaret')).toBeVisible();

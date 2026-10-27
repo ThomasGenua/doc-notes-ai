@@ -29,9 +29,16 @@ class Forbidden extends Error {
   readonly status = 403;
 }
 
-/** Setup is account state, not a paid chart. A 402 here is shown as "Setup could not be loaded". */
+/**
+ * Setup is account state, not a paid chart. A 402 here is shown as "Setup
+ * could not be loaded", or on the setup screen itself, which reads the
+ * clinician's own profile and practice memberships before anyone has chosen
+ * a plan, as "Your existing settings could not be loaded".
+ */
+const SETUP_READS = new Set(['profiles', 'practice_members']);
 function allowSetupWithoutSubscription(request: Request, response: import('express').Response, next: import('express').NextFunction): void {
-  if (params(request).table === 'onboarding_progress') {
+  const { table } = params(request);
+  if (table === 'onboarding_progress' || (request.method === 'GET' && SETUP_READS.has(table))) {
     next();
     return;
   }

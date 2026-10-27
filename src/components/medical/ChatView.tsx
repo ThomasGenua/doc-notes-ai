@@ -249,12 +249,12 @@ export function ChatView({
 
       <div className="border-t border-border bg-card p-4">
         <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
-          <label className="text-xs text-muted-foreground">Ask about</label>
+          <label id="chat-context-label" className="text-xs text-muted-foreground">Ask about</label>
           <Select
             value={selectedNoteId}
             onValueChange={(value) => setSelectedNoteId(value)}
           >
-            <SelectTrigger className="w-80 h-8 text-xs">
+            <SelectTrigger aria-labelledby="chat-context-label" className="w-80 h-8 text-xs">
               <SelectValue placeholder="Choose a consultation" />
             </SelectTrigger>
             <SelectContent>
@@ -298,11 +298,11 @@ export function ChatView({
             <Paperclip className="w-5 h-5" />
           </Button>
           {isSupported && (
-            <Button type="button" variant={isListening ? "destructive" : "outline"} size="icon" className="h-[52px] w-[52px] flex-shrink-0" onClick={toggleListening}>
+            <Button type="button" variant={isListening ? "destructive" : "outline"} size="icon" className="h-[52px] w-[52px] flex-shrink-0" onClick={toggleListening} aria-label={isListening ? "Stop dictating" : "Dictate the question"} aria-pressed={isListening}>
               {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
             </Button>
           )}
-          <Button type="submit" variant="medical" size="icon" className="h-[52px] w-[52px] flex-shrink-0" disabled={(!input.trim() && pendingFiles.length === 0) || isLoading}>
+          <Button type="submit" variant="medical" size="icon" className="h-[52px] w-[52px] flex-shrink-0" disabled={(!input.trim() && pendingFiles.length === 0) || isLoading} aria-label="Send question">
             <Send className="w-5 h-5" />
           </Button>
         </form>

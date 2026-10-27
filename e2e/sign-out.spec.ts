@@ -95,6 +95,6 @@ test.describe('sign out', () => {
     await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByText('Hello, Dr.')).toHaveCount(0);
+    await expect(page.getByText('Welcome back')).toHaveCount(0);
   });
 });
