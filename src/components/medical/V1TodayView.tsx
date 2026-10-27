@@ -70,7 +70,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
       const patientIds = Array.from(
         new Set((recentResult.data ?? []).map((n: { patient_id?: string }) => n.patient_id).filter(Boolean)),
       ) as string[];
-      let refByPatient: Record<string, string | null> = {};
+      const refByPatient: Record<string, string | null> = {};
       if (patientIds.length) {
         const { data: patients } = await api
           .from("patients")

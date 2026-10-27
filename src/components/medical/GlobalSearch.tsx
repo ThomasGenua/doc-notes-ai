@@ -178,7 +178,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
       table: string,
       columns: string[],
       select: string,
-      map: (row: Record<string, any>) => SearchResult,
+      map: (row: Record<string, string | null>) => SearchResult,
       options?: { dateColumn?: string; dateValue?: string; archived?: boolean },
     ) => {
       const seen = new Set<string>();
