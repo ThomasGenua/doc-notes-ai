@@ -233,6 +233,7 @@ export type Database = {
       appointments: {
         Row: {
           appointment_type: string
+          calendar_color: string
           check_in_status: string | null
           checked_in_at: string | null
           created_at: string
@@ -255,6 +256,7 @@ export type Database = {
         }
         Insert: {
           appointment_type?: string
+          calendar_color?: string
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string
@@ -277,6 +279,7 @@ export type Database = {
         }
         Update: {
           appointment_type?: string
+          calendar_color?: string
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string
@@ -3650,6 +3653,41 @@ export type Database = {
         }
         Relationships: []
       }
+      oscar_integration_settings: {
+        Row: {
+          base_url: string
+          created_at: string
+          oscar_provider_reference: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          base_url: string
+          created_at?: string
+          oscar_provider_reference?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          base_url?: string
+          created_at?: string
+          oscar_provider_reference?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oscar_integration_settings_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patient_documents: {
         Row: {
           category: string | null
@@ -4266,6 +4304,7 @@ export type Database = {
           email: string | null
           emergency_contact_name: string | null
           emergency_contact_phone: string | null
+          external_reference: string | null
           first_name: string
           gender: string | null
           id: string
@@ -4296,6 +4335,7 @@ export type Database = {
           email?: string | null
           emergency_contact_name?: string | null
           emergency_contact_phone?: string | null
+          external_reference?: string | null
           first_name: string
           gender?: string | null
           id?: string
@@ -4326,6 +4366,7 @@ export type Database = {
           email?: string | null
           emergency_contact_name?: string | null
           emergency_contact_phone?: string | null
+          external_reference?: string | null
           first_name?: string
           gender?: string | null
           id?: string
@@ -4977,10 +5018,12 @@ export type Database = {
           identity_verified: boolean
           identity_verified_at: string | null
           license_number: string | null
+          licensing_college: string | null
           note_section_order: string[]
           note_style_format: string
           note_style_length: string
           note_style_organization: string
+          province: string | null
           session_timeout_minutes: number | null
           specialty: string | null
           two_factor_enabled: boolean | null
@@ -5001,10 +5044,12 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
+          licensing_college?: string | null
           note_section_order?: string[]
           note_style_format?: string
           note_style_length?: string
           note_style_organization?: string
+          province?: string | null
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
@@ -5025,10 +5070,12 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
+          licensing_college?: string | null
           note_section_order?: string[]
           note_style_format?: string
           note_style_length?: string
           note_style_organization?: string
+          province?: string | null
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
