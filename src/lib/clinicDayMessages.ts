@@ -8,6 +8,16 @@ export const CLINIC_DAY_MESSAGES = {
   // --- Shell ----------------------------------------------------------------
   'Clinic': ['Clinique', 'Consulta', 'Clínica', '诊所', '診療所', 'Studio'],
   'Schedule': ['Agenda', 'Agenda', 'Agenda', '日程', '予定', 'Agenda'],
+  // The V1 drawer and phone tab bar.
+  'Notifications': ['Notifications', 'Notificaciones', 'Notificações', '通知', '通知', 'Notifiche'],
+  'Calendar': ['Calendrier', 'Calendario', 'Calendário', '日历', 'カレンダー', 'Calendario'],
+  'Med Reconciliation': ['Bilan comparatif des médicaments', 'Conciliación de medicamentos', 'Reconciliação medicamentosa', '用药核对', '服薬照合', 'Riconciliazione farmacologica'],
+  'Patient Education': ['Éducation des patients', 'Educación del paciente', 'Educação do paciente', '患者教育', '患者教育', 'Educazione del paziente'],
+  'Calculators': ['Calculateurs', 'Calculadoras', 'Calculadoras', '计算器', '計算ツール', 'Calcolatori'],
+  'ICD-10 / CPT': ['CIM-10 / CPT', 'CIE-10 / CPT', 'CID-10 / CPT', 'ICD-10 / CPT', 'ICD-10 / CPT', 'ICD-10 / CPT'],
+  'Drug Checker': ['Vérification des médicaments', 'Verificador de medicamentos', 'Verificador de medicamentos', '药物核查', '薬剤チェック', 'Controllo farmaci'],
+  'Consult': ['Consultation', 'Consulta', 'Consulta', '问诊', '診察', 'Visita'],
+  'AI': ['IA', 'IA', 'IA', 'AI', 'AI', 'IA'],
   'Ambient scribe': ['Scribe ambiant', 'Asistente ambiental', 'Assistente ambiente', '环境病历助手', '診察音声記録', 'Assistente ambientale'],
   'Search tools': ['Rechercher un outil', 'Buscar herramientas', 'Buscar ferramentas', '搜索工具', 'ツールを検索', 'Cerca strumenti'],
   'Search tools...': ['Rechercher un outil…', 'Buscar herramientas…', 'Buscar ferramentas…', '搜索工具…', 'ツールを検索…', 'Cerca strumenti…'],
