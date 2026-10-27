@@ -184,4 +184,7 @@ export const PATIENT_RECORD_MESSAGES = {
   'Books another visit for this patient. It does not change this note.': ['Réserve une autre visite pour ce patient. Cela ne modifie pas cette note.', 'Reserva otra visita para este paciente. No cambia esta nota.', 'Agenda outra visita para este paciente. Isso não altera esta nota.', '为该患者预约另一次就诊。不会更改这份病历。', 'この患者さんの別の診察を予約します。この記録は変更しません。', 'Prenota un’altra visita per questo paziente. Non modifica questa nota.'],
   'Could not open the visit': ['Impossible d’ouvrir la visite', 'No se pudo abrir la visita', 'Não foi possível abrir a visita', '无法打开就诊', '診察を開けませんでした', 'Impossibile aprire la visita'],
   'The schedule could not be updated, so the visit was not opened.': ['L’agenda n’a pas pu être mis à jour, donc la visite n’a pas été ouverte.', 'No se pudo actualizar la agenda, así que la visita no se abrió.', 'A agenda não pôde ser atualizada, então a visita não foi aberta.', '日程无法更新，因此未打开就诊。', '予定を更新できなかったため、診察は開かれませんでした。', 'L’agenda non è stata aggiornata, quindi la visita non è stata aperta.'],
+  // Opening a chart from the day's schedule (pages/Index.tsx)
+  'Chart not opened': ['Dossier non ouvert', 'No se abrió la historia clínica', 'Prontuário não aberto', '未打开病历', 'カルテを開けませんでした', 'Cartella non aperta'],
+  'That chart is not available.': ['Ce dossier n’est pas disponible.', 'Esa historia clínica no está disponible.', 'Esse prontuário não está disponível.', '该病历不可用。', 'そのカルテは利用できません。', 'Quella cartella non è disponibile.'],
 } satisfies Record<string, Row>;

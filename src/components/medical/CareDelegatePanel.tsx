@@ -3,7 +3,10 @@ import { Button } from '@/components/ui/button';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
-interface Grant {id:string;patient_label:string;recipient_email:string;relationship:string;authority:string;scopes:string[];state:string;expires_at:string;expired:boolean;isOwner:boolean}
+interface Grant {id:string;patient_label:string;recipient_email:string;relationship:string;authority:string;scopes:string[];state:'pending'|'accepted'|'revoked';expires_at:string;expired:boolean;isOwner:boolean}
+// The server's fixed values, as literal maps so the translation check can hold them against the catalog.
+const scopeLabels:Record<string,string>={checkin:'checkin',recall:'recall'};
+const grantStateLabels:Record<Grant['state'],string>={pending:'pending',accepted:'accepted',revoked:'revoked'};
 export function CareDelegatePanel({patientId,identity,onChanged}:{patientId?:string;identity?:string;onChanged:()=>Promise<void>}) {
   const ui=useUiTranslation(),client=useWorkflowClient(`delegates:${patientId??'self'}`),[items,setItems]=useState<Grant[]>([]),[limited,setLimited]=useState(false);
   const [email,setEmail]=useState(''),[relationship,setRelationship]=useState(''),[authority,setAuthority]=useState(''),[expires,setExpires]=useState(''),[scopes,setScopes]=useState<string[]>([]),[confirmed,setConfirmed]=useState(false);
@@ -22,7 +25,7 @@ export function CareDelegatePanel({patientId,identity,onChanged}:{patientId?:str
     <p>{ui('Separate verified accounts, explicit consent and limited scopes. This does not establish legal authority or give access to the full chart.')}</p>
     <p>{ui('Selected permissions include current and retained shared reports in those categories, until access expires or is revoked.')}</p>
     <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Load caregiver invitations')}</Button>
-    {items.map(g=><article className="rounded border p-2 space-y-2" key={g.id}><p translate="no">{g.patient_label} · {g.recipient_email} · {g.relationship}</p><p translate="no">{g.authority}</p><p>{g.scopes.map(s=>ui(s)).join(', ')} · {ui(g.expired?'expired':g.state)} · {new Date(g.expires_at).toLocaleString()}</p>
+    {items.map(g=><article className="rounded border p-2 space-y-2" key={g.id}><p translate="no">{g.patient_label} · {g.recipient_email} · {g.relationship}</p><p translate="no">{g.authority}</p><p>{g.scopes.map(s=>Object.prototype.hasOwnProperty.call(scopeLabels,s)?ui(scopeLabels[s]!):s).join(', ')} · {ui(g.expired?'expired':grantStateLabels[g.state])} · {new Date(g.expires_at).toLocaleString()}</p>
       {g.isOwner&&g.state!=='revoked'&&<Button variant="outline" disabled={client.busy} onClick={async()=>{if(window.confirm(ui('Revoke this caregiver’s shared access?'))&&await client.run('care-delegates/revoke',{id:g.id,confirmed:true})){await load();await onChanged();}}}>{ui('Revoke access')}</Button>}
       {!g.isOwner&&g.state==='pending'&&!g.expired&&<Button disabled={client.busy} onClick={async()=>{if(window.confirm(ui('Accept these limited caregiver permissions?'))&&await client.run('care-delegates/accept',{id:g.id,confirmed:true})){await load();await onChanged();}}}>{ui('Accept caregiver invitation')}</Button>}
     </article>)}

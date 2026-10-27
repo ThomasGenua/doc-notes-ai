@@ -8,6 +8,8 @@ import { PdfPagePreview } from './PdfPagePreview';
 import type { WorkQuestion } from './PracticeWorkPanel';
 import { unsavedWork } from '@/lib/unsavedWork';
 type Kind='specialty'|'emr'|'pdf';
+// A literal map so the translation check can hold each kind against the catalog.
+const kindLabels:Record<Kind,string>={specialty:'specialty',emr:'emr',pdf:'pdf'};
 interface Config {id:string;kind:Kind;name:string;version:number;content:Record<string,unknown>}
 const input='block w-full border rounded bg-background p-2';
 const emrFields=['province','documentationUrl','sandboxReference','privacyApprovalReference','patientMatchingReference','receiptTestingReference'] as const;
@@ -25,7 +27,7 @@ export function PracticeConfigPanel({templates}:{templates:PdfTemplate[]}) {
       {readiness.map(r=><p key={r.id}>{r.name} · {r.clinic_attested?'Current clinic attestation recorded':'Clinic qualification incomplete, expired or retired'} · {r.revision} · {r.review_by}</p>)}
       <p>Clinic attestation is not government approval. Official source links are not qualified templates.</p>
     </section>
-    <ul>{items.map(item=><li key={item.id}><Button variant="outline" onClick={()=>void unsavedWork.request(()=>{setKind(item.kind);setEditing(item);})}>{item.name} · v{item.version} · {ui(item.kind)}</Button></li>)}</ul>
+    <ul>{items.map(item=><li key={item.id}><Button variant="outline" onClick={()=>void unsavedWork.request(()=>{setKind(item.kind);setEditing(item);})}>{item.name} · v{item.version} · {ui(kindLabels[item.kind])}</Button></li>)}</ul>
     {cursor&&<Button disabled={client.busy} variant="outline" onClick={()=>void load(cursor)}>{ui('Next page')}</Button>}
     <div className="flex gap-2 flex-wrap">{(['specialty','emr','pdf'] as Kind[]).map(k=><Button key={k} variant="outline" onClick={()=>void unsavedWork.request(()=>{setKind(k);setEditing(null);})}>{ui(k==='specialty'?'New specialty pack':k==='emr'?'EMR readiness record':'Qualify a mapped PDF')}</Button>)}</div>
     <ConfigEditor key={`${kind}:${editing?.id??'new'}:${editing?.version??0}`} kind={kind} initial={editing} templates={templates} onSaved={async()=>{setEditing(null);await load();}}/>
