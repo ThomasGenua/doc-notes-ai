@@ -47,6 +47,11 @@ describe('migration 0027', { skip: !HAS_DB }, () => {
           `INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`,
           [id, `clinic-0027-${tag}-${id}@test.local`],
         );
+        // Clinical routes require an active subscription (#252).
+        await tx.query(
+          `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status) VALUES ($1, 'pro_monthly', 'active')`,
+          [id],
+        );
       }
       await tx.query(
         `INSERT INTO public.patients (id, physician_id, first_name, last_name)

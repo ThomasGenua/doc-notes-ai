@@ -44,12 +44,18 @@ describe('note_review_sessions', { skip: !HAS_DB }, () => {
     const makeUser = async () => {
       const id = randomUUID();
       const email = `review-session-${id}@test.local`;
-      await db.withoutActor((tx) =>
-        tx.query(
+      await db.withoutActor(async (tx) => {
+        await tx.query(
           `INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now()) ON CONFLICT (id) DO NOTHING`,
           [id, email],
-        ),
-      );
+        );
+        // Clinical routes require an active subscription (#252).
+        await tx.query(
+          `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status)
+           VALUES ($1, 'pro_monthly', 'active') ON CONFLICT (user_id) DO NOTHING`,
+          [id],
+        );
+      });
       return { id, token: await issueAccessToken({ userId: id, email }) };
     };
     alice = await makeUser();

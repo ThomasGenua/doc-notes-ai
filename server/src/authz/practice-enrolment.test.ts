@@ -53,6 +53,8 @@ describe('practice enrolment needs an operator', { skip: !HAS_DB }, () => {
     await db.withoutActor(async (tx) => {
       for (const u of [stranger, clinician, colleague]) {
         await tx.query(`INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`, [u.userId, u.email]);
+        // Clinical routes require an active subscription (#252).
+        await tx.query(`INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status) VALUES ($1, 'pro_monthly', 'active')`, [u.userId]);
       }
       await tx.query(
         `INSERT INTO public.practices (id, name, created_by) VALUES ($1, 'Stranger Clinic', $2), ($3, 'Real Clinic', $4)`,

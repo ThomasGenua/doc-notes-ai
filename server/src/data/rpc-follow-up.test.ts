@@ -49,6 +49,12 @@ describe('act_on_follow_up_task over HTTP', { skip: !HAS_DB }, () => {
          VALUES ($1, $2, now()), ($3, $4, now())`,
         [physicianId, actor.email, otherPhysicianId, `rpc-other-${otherPhysicianId}@test.local`],
       );
+      // Clinical routes require an active subscription (#252).
+      await tx.query(
+        `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status)
+         VALUES ($1, 'pro_monthly', 'active'), ($2, 'pro_monthly', 'active')`,
+        [physicianId, otherPhysicianId],
+      );
       await tx.query(
         `INSERT INTO public.patients (id, physician_id, first_name, last_name)
          VALUES ($1, $2, 'Rpc', 'Lifecycle')`,

@@ -34,6 +34,8 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
     db = await import('../../db.js'); intake = await import('./intake.js'); results = await import('./results.js'); meds = await import('./medications.js'); pdf = await import('./pdf-service.js'); sources = await import('./sources.js');
     await db.withoutActor(async tx => {
       for (const actor of [doctor, other, portal]) await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [actor.userId, actor.email]);
+      // Clinical routes require an active subscription (#252); the portal account is a patient's.
+      for (const actor of [doctor, other]) await tx.query("INSERT INTO public.gptdoc_subscriptions(user_id,plan_key,status) VALUES($1,'pro_monthly','active')", [actor.userId]);
       await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name,current_medications) VALUES($1,$2,'Synthetic','Workflow',ARRAY['Drug A 5 mg']),($3,$4,'Other','Workflow',ARRAY[]::text[])", [patient, doctor.userId, otherPatient, other.userId]);
       await tx.query("INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,scheduled_at,duration_minutes,status) VALUES($1,$2,$3,'Synthetic Workflow',now()+interval '3 days',30,'scheduled')", [appointment, doctor.userId, patient]);
       await tx.query('INSERT INTO public.patient_portal_accounts(patient_id,email,is_active) VALUES($1,$2,true)', [patient, portal.email]);
