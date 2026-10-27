@@ -51,5 +51,6 @@ test('clinical workspaces save, reload, require review and create explicit tasks
   await page.getByText('Canadian forms catalog', { exact: true }).click();
   await page.getByRole('button', { name: 'Browse catalog', exact: true }).click();
   await expect(page.getByRole('link', { name: /T2201.*English/ })).toBeVisible();
-  await expect(page.getByText(/Reference only — not qualified for in-app filling/)).toHaveCount(4);
+  await expect(page.getByRole('link', { name: /4422-84.*Laboratory Requisition/ })).toBeVisible();
+  await expect(page.getByText(/Reference only — not qualified for in-app filling/)).toHaveCount(5);
 });
