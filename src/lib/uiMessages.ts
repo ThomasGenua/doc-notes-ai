@@ -44,6 +44,7 @@ import { WORKBENCH_MESSAGES } from './workbenchMessages';
 import { ENCOUNTER_DESK_MESSAGES } from './encounterDeskMessages';
 import { CLINIC_SETUP_MESSAGES } from './clinicSetupMessages';
 import { CAPTURE_REVIEW_MESSAGES } from './captureReviewMessages';
+import { PRESCRIPTION_DRAFT_MESSAGES } from './prescriptionDraftMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -53,6 +54,7 @@ export const UI_MESSAGES = {
   ...ENCOUNTER_DESK_MESSAGES,
   ...CLINIC_SETUP_MESSAGES,
   ...CAPTURE_REVIEW_MESSAGES,
+  ...PRESCRIPTION_DRAFT_MESSAGES,
   ...WORKBENCH_MESSAGES,
   ...VISIT_FINISH_MESSAGES,
   ...DECISION_CONSULT_MESSAGES,

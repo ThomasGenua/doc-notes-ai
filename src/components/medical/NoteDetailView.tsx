@@ -62,6 +62,7 @@ import { fetchPatientAiConsent } from "@/lib/api/client";
 import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
+import { PrescriptionDraftsCard } from "./PrescriptionDraftsCard";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
@@ -1675,6 +1676,11 @@ export function NoteDetailView({
           addenda={noteAddenda}
           headings={note?.sections?.map((s) => s.heading) ?? []}
         /></div>
+      )}
+
+      {/* Prescriptions the signed plan writes out, drafted word for word. */}
+      {isLocked && note?.id && (
+        <PrescriptionDraftsCard noteText={note.notes ?? ''} sections={note.sections ?? []} hasCorrections={noteAddenda.length > 0} />
       )}
 
       {note && (

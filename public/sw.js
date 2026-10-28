@@ -15,32 +15,25 @@
  * is readable from the developer console, and is not covered by the localStorage
  * purge in src/lib/phiStorage.ts.
  *
- * So only two things are ever stored: the build's content-hashed assets, and
- * the app shell. Both are the same for every user and contain no patient data.
- * Everything else — every API call, every upload, every signed URL — goes to
- * the network and its response is never touched.
+ * So only one thing is ever stored: the app shell. It is the same for every
+ * user and contains no patient data. Everything else — the build's own files,
+ * every API call, every upload, every signed URL — goes to the network and its
+ * response is never touched.
+ *
+ * The build's content-hashed files used to be served from here too. Chrome then
+ * aborted a lazily loaded chunk now and then, which the app shows as "Server is
+ * busy": a stress run of 300 reloads saw ten aborted chunk requests and two
+ * dashboards that never appeared, and none of either with those files left to
+ * the network. The browser's own HTTP cache keeps hashed files anyway.
  */
 
-const VERSION = 'gptdoc-v3';
+const VERSION = 'gptdoc-v4';
 const SHELL = '/index.html';
 
-/** Same-origin static files that are identical for every user. */
-const STATIC_FILES = new Set([
-  '/',
-  '/index.html',
-  '/favicon.png',
-  '/gptdoc-logo.png',
-  '/manifest.webmanifest',
-  '/placeholder.svg',
-  '/robots.txt',
-]);
+/** The app shell: identical for every user. */
+const STATIC_FILES = new Set(['/', '/index.html']);
 
-/**
- * True only for requests whose response cannot contain patient data.
- *
- * Vite emits content-hashed files under /assets/, so they are immutable and
- * safe to serve from cache indefinitely.
- */
+/** True only for requests whose response cannot contain patient data. */
 function mayCache(request) {
   if (request.method !== 'GET') return false;
 
@@ -50,7 +43,7 @@ function mayCache(request) {
   // parameter arrives; treat it as not-the-static-file.
   if (url.search) return false;
 
-  return url.pathname.startsWith('/assets/') || STATIC_FILES.has(url.pathname);
+  return STATIC_FILES.has(url.pathname);
 }
 
 self.addEventListener('install', (event) => {

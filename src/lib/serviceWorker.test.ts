@@ -48,17 +48,20 @@ const mayCache = loadMayCache();
 const get = (url: string) => ({ method: 'GET', url });
 
 describe('the service worker cache allowlist', () => {
-  it('caches the content-hashed build assets', () => {
-    // The only reason the worker exists beyond installability.
-    expect(mayCache(get(`${ORIGIN}/assets/index-a1b2c3d4.js`))).toBe(true);
-    expect(mayCache(get(`${ORIGIN}/assets/index-a1b2c3d4.css`))).toBe(true);
+  it('leaves the build output to the network', () => {
+    // Served from CacheStorage, Chrome aborted a lazily loaded chunk now and
+    // then, and the app showed "Server is busy". The HTTP cache keeps them.
+    expect(mayCache(get(`${ORIGIN}/assets/index-a1b2c3d4.js`))).toBe(false);
+    expect(mayCache(get(`${ORIGIN}/assets/index-a1b2c3d4.css`))).toBe(false);
   });
 
-  it('caches the shell and the static files, and nothing else at the root', () => {
-    for (const path of ['/', '/index.html', '/favicon.png', '/manifest.webmanifest', '/robots.txt']) {
+  it('caches the shell, and nothing else at the root', () => {
+    for (const path of ['/', '/index.html']) {
       expect(mayCache(get(`${ORIGIN}${path}`)), path).toBe(true);
     }
-    expect(mayCache(get(`${ORIGIN}/patients`))).toBe(false);
+    for (const path of ['/favicon.png', '/manifest.webmanifest', '/robots.txt', '/patients']) {
+      expect(mayCache(get(`${ORIGIN}${path}`)), path).toBe(false);
+    }
   });
 
   it('never caches anything that could carry patient data', () => {
@@ -84,7 +87,7 @@ describe('the service worker cache allowlist', () => {
     // A POST to a static-looking path is not a static file, and its response
     // is whatever the server made of the body.
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-      expect(mayCache({ method, url: `${ORIGIN}/assets/index-a1b2c3d4.js` }), method).toBe(false);
+      expect(mayCache({ method, url: `${ORIGIN}/index.html` }), method).toBe(false);
     }
   });
 
@@ -92,7 +95,7 @@ describe('the service worker cache allowlist', () => {
     // The API is a separate origin in the default deployment, and an opaque
     // cross-origin response has an unreadable status — caching one stores an
     // error and serves it back as though it were the asset.
-    expect(mayCache(get('https://api.example.com/assets/index-a1b2c3d4.js'))).toBe(false);
+    expect(mayCache(get('https://api.example.com/index.html'))).toBe(false);
     expect(mayCache(get('https://api.example.com/patients/123'))).toBe(false);
   });
 
