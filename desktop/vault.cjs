@@ -90,16 +90,18 @@ class RecoveryVault {
       const old = entries.find(item => item.id === input.id);
       if (old) {
         if (old.digest !== digest || old.recordingId !== input.recordingId || old.patientId !== input.patientId ||
+            old.visitId !== input.visitId || old.appointmentId !== input.appointmentId ||
             old.sequence !== input.sequence || old.durationSeconds !== input.durationSeconds) throw new Error('Recovery retry changed its identity or audio');
         return { id: old.id, expiresAt: old.expiresAt };
       }
       const siblings = entries.filter(item => item.recordingId === input.recordingId);
       if (!siblings.length && input.sequence !== 0) throw new Error('The start of this recording is missing or expired');
-      if (siblings.some(item => item.patientId !== input.patientId || item.sequence === input.sequence)) {
+      if (siblings.some(item => item.patientId !== input.patientId || item.visitId !== input.visitId || item.appointmentId !== input.appointmentId || item.sequence === input.sequence)) {
         throw new Error('Recording identity or sequence changed');
       }
       if (entries.reduce((n, item) => n + item.size, 0) + input.bytes.byteLength > QUOTA) throw new Error('Local recovery storage is full; reconnect or resolve saved recordings');
       const value = { id: input.id, recordingId: input.recordingId, patientId: input.patientId, sequence: input.sequence,
+        visitId: input.visitId, appointmentId: input.appointmentId,
         durationSeconds: input.durationSeconds, size: input.bytes.byteLength, digest,
         createdAt: this.now(), expiresAt: siblings[0]?.expiresAt ?? this.now() + TTL, audio: Buffer.from(input.bytes).toString('base64') };
       const iv = crypto.randomBytes(12);

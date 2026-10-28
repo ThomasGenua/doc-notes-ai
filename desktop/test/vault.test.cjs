@@ -12,6 +12,7 @@ const other = '33333333-3333-4333-8333-333333333333';
 // Test-only OS-keystore substitute. Production uses DPAPI/Keychain via Electron.
 const keyStore = { available: async () => true, encrypt: async x => Buffer.from(x), decrypt: async x => x.toString() };
 const segment = (overrides = {}) => ({ id: crypto.randomUUID(), ownerId: user, recordingId: crypto.randomUUID(), patientId: patient,
+  visitId: '44444444-4444-4444-8444-444444444444', appointmentId: null,
   sequence: 0, durationSeconds: 1, bytes: new Uint8Array(32000).fill(72), ...overrides });
 async function fixture(t, store = keyStore, now) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gptdoc-vault-test-'));

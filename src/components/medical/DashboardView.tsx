@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { CallLink } from './CallLink';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -641,9 +642,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         )}
                         {joinLink && (
                           <Button asChild variant="outline" size="sm" className="shrink-0 min-h-11">
-                            <a href={joinLink} target="_blank" rel="noopener noreferrer" aria-label={ui('Join call with {name}', { name: visit.patientName })}>
+                            <CallLink href={joinLink} aria-label={ui('Join call with {name}', { name: visit.patientName })}>
                               <Video className="w-4 h-4 mr-1" aria-hidden="true" />{ui('Join call')}
-                            </a>
+                            </CallLink>
                           </Button>
                         )}
                         {canStart && onStartVisit && (

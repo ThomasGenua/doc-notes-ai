@@ -11,6 +11,22 @@ runner rather than maintaining a second set of software checks.
 
 ## The routine
 
+Browser artifacts are now copied outside the disposable checkout into
+`artifacts/e2e-shipped`, `artifacts/e2e-full`, and `artifacts/final` before cleanup.
+Each snapshot includes a SHA-256 manifest. If preservation fails, cleanup keeps
+the checkout and reports failure instead of deleting the remaining evidence.
+Use synthetic data only; traces can contain application contents and must be
+kept private. `connected-pdf-drafts` also attaches phase/status/timing diagnostics
+without request or response bodies, and checks that a download retry matches
+the exact archived bytes.
+
+For a targeted local browser run on a workstation that reserves API port 8080,
+set `E2E_API_PORT` to an unused port and build/run with
+`VITE_API_URL=http://localhost:<that-port>`. Keep the app and API on the same
+hostname (`localhost`) so refresh cookies remain same-site. The readiness probe
+uses IPv4 loopback; its host does not change the browser's API URL. The full
+pre-merge runner still uses its default isolated-service configuration.
+
 1. Fetch the pull request's head and run the checks on it:
 
    ```sh

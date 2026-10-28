@@ -39,6 +39,8 @@ EVIDENCE="$WORK/local-checks.json"
 SUMMARY="$WORK/summary.txt"
 HELPER="$ROOT/scripts/pre-merge-evidence.mjs"
 STORAGE_HELPER="$ROOT/scripts/pre-merge-storage.mjs"
+ARTIFACT_HELPER="$ROOT/scripts/preserve-browser-artifacts.mjs"
+mkdir "$WORK/artifacts" || exit 2
 WT_CREATED=0; ADMIN_CREATED=0; API_CREATED=0; DB_CREATED=0; E2EDB_CREATED=0; STORAGE_CREATED=0
 DB="gptdoc_check_$RUN_ID"; E2EDB="gptdoc_e2e_$RUN_ID"
 ADMIN_ROLE="gptdoc_admin_$RUN_ID"; API_ROLE="gptdoc_api_$RUN_ID"
@@ -79,7 +81,15 @@ cleanup() {
     if [[ "$DB_CREATED" == 1 ]]; then admin_psql -c "DROP DATABASE \"$DB\"" || failed=1; fi
     if [[ "$API_CREATED" == 1 ]]; then admin_psql -c "DROP ROLE \"$API_ROLE\"" || failed=1; fi
     if [[ "$ADMIN_CREATED" == 1 ]]; then admin_psql -c "DROP ROLE \"$ADMIN_ROLE\"" || failed=1; fi
-    if [[ "$WT_CREATED" == 1 ]]; then git -C "$ROOT" worktree remove --force "$WT" || failed=1; fi
+    if [[ "$WT_CREATED" == 1 ]]; then
+      # Traces/screenshots must outlive cleanup, even after an interrupted step.
+      # If preservation fails, keep this exact disposable checkout for diagnosis.
+      if node "$ARTIFACT_HELPER" "$WT" "$WORK/artifacts/final"; then
+        git -C "$ROOT" worktree remove --force "$WT" || failed=1
+      else
+        echo "Retained browser evidence worktree: $WT"; failed=1
+      fi
+    fi
   } > "$LOGS/cleanup.log" 2>&1
   record finish cleanup "$failed"
   record complete
@@ -101,6 +111,9 @@ step() {
   CHILD=$!
   wait "$CHILD"; rc=$?
   CHILD=""
+  if [[ "$name" == e2e-shipped || "$name" == e2e-full ]]; then
+    node "$ARTIFACT_HELPER" "$WT" "$WORK/artifacts/$name" >> "$LOGS/$name.log" 2>&1 || rc=1
+  fi
   record finish "$name" "$rc"
   printf '%-20s %s\n' "$name" "$([[ "$rc" == 0 ]] && echo pass || echo FAIL)" | tee -a "$SUMMARY"
   return "$rc"

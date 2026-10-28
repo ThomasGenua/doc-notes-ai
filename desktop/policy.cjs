@@ -28,7 +28,7 @@ function isTrustedFrame(event, window, origin) {
   } catch { return false; }
 }
 function validateSegment(input) {
-  if (!input || !UUID.test(input.ownerId) || !UUID.test(input.recordingId) || !UUID.test(input.patientId) ||
+  if (!input || !UUID.test(input.ownerId) || !UUID.test(input.recordingId) || !UUID.test(input.patientId) || !UUID.test(input.visitId) || (input.appointmentId !== null && !UUID.test(input.appointmentId)) ||
       !UUID.test(input.id) || !Number.isInteger(input.sequence) || input.sequence < 0 || input.sequence > 9999 ||
       !Number.isFinite(input.durationSeconds) || input.durationSeconds <= 0 || input.durationSeconds > 120 ||
       !(input.bytes instanceof Uint8Array) || input.bytes.byteLength < 2 || input.bytes.byteLength > 4 * 1024 * 1024 ||

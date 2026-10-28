@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, dialog, safeStorage, globalShortcut, powerMonitor, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, dialog, safeStorage, globalShortcut, powerMonitor, powerSaveBlocker, shell } = require('electron');
 const path = require('node:path');
 const { validateConfig, isTrustedFrame, UUID } = require('./policy.cjs');
 const { RecoveryVault } = require('./vault.cjs');
@@ -61,8 +61,8 @@ else {
         const captureEpoch = epoch;
         const choice = await dialog.showMessageBox(window, {
           type: 'warning', buttons: ['Cancel', 'Share system audio'], defaultId: 0, cancelId: 0,
-          message: 'Record this telehealth call?',
-          detail: 'Confirm every participant agreed to AI recording. System audio can include other apps and notifications. Use headphones and close unrelated calls. No video is saved.',
+          message: 'Share system audio with GPTDoc?',
+          detail: 'Continue only for the audio check or consultation recording you intentionally started and agreed with everyone present. An audio check does not give consent for AI recording. System audio can include other apps and notifications. Use headphones and close unrelated calls. No video is saved.',
         });
         if (choice.response !== 1 || !account || captureEpoch !== epoch) return callback({});
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
@@ -71,6 +71,16 @@ else {
       } catch { callback({}); }
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    ipcMain.handle('gptdoc:open-call', require('./call-link.cjs').createCallOpener({
+      validateSender: trusted,
+      identity: () => `${currentAccount()}:${epoch}`,
+      confirm: async origin => (await dialog.showMessageBox(window, {
+        type: 'question', buttons: ['Cancel', 'Open in browser'], defaultId: 0, cancelId: 0,
+        message: 'Open this clinic call link in your browser?',
+        detail: `Destination: ${origin}\nOnly continue if you recognize this clinic-approved destination. The external site controls any subsequent redirects. No recording starts here.`,
+      })).response === 1,
+      open: url => shell.openExternal(url),
+    }));
     window.webContents.on('will-navigate', (event, url) => {
       if (new URL(url).origin !== config.appOrigin) event.preventDefault();
     });

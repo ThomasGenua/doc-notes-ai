@@ -12,6 +12,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { CaptureSourcePicker } from './CaptureSourcePicker';
+import { CallAudioCheck } from './CallAudioCheck';
 import { callAudioAvailable, type CaptureMode } from '@/lib/captureSources';
 import { DesktopRecoveryPanel } from './DesktopRecoveryPanel';
 import { desktopBridge, DesktopRecoveryWriter } from '@/lib/desktop';
@@ -499,6 +500,7 @@ export function VoiceNoteGenerator({
   const desktop = useDesktop();
   const localWriter = useRef<DesktopRecoveryWriter | null>(null);
   const [localRecoveryRefresh, setLocalRecoveryRefresh] = useState(0);
+  const [localRecoveryBusy, setLocalRecoveryBusy] = useState(false);
   const handleFlushSegment = useCallback(
     async (chunks: Int16Array[], durationSeconds: number): Promise<boolean> => {
       if (!user || !encounterPatientId) return false;
@@ -506,9 +508,9 @@ export function VoiceNoteGenerator({
       if (bridge) {
         // Native capture has a distinct, encrypted recovery queue. Never claim
         // a local acknowledgement is a server upload or silently mix the two.
-        if (!desktop.ready) return false;
-        if (!localWriter.current || localWriter.current.patientId !== encounterPatientId || localWriter.current.ownerId !== user.id) {
-          localWriter.current = new DesktopRecoveryWriter(user.id, encounterPatientId, bridge);
+        if (!desktop.ready || !workspace.captureId) return false;
+        if (!localWriter.current || localWriter.current.patientId !== encounterPatientId || localWriter.current.ownerId !== user.id || localWriter.current.visitId !== workspace.captureId || localWriter.current.appointmentId !== (appointmentId ?? null)) {
+          localWriter.current = new DesktopRecoveryWriter(user.id, encounterPatientId, bridge, workspace.captureId, appointmentId ?? null);
         }
         try { await localWriter.current.write(chunks); setLocalRecoveryRefresh(n => n + 1); return true; }
         catch { return false; }
@@ -539,7 +541,7 @@ export function VoiceNoteGenerator({
       recordingRef.current = next;
       return true;
     },
-    [appointmentId, encounterPatientId, user, desktop.ready],
+    [appointmentId, encounterPatientId, user, desktop.ready, workspace.captureId],
   );
 
   /**
@@ -1415,7 +1417,7 @@ export function VoiceNoteGenerator({
     );
   }
 
-  const busy = isGenerating || isDiarizing || isTranscribing || isSavingRecovery || recovering || discarding || isAttaching;
+  const busy = isGenerating || isDiarizing || isTranscribing || isSavingRecovery || recovering || discarding || isAttaching || localRecoveryBusy;
 
   return (
     <div className="space-y-4">
@@ -1449,10 +1451,11 @@ export function VoiceNoteGenerator({
       {/* Left enabled when the saved-visit service is unreachable: recording is
           the one thing that cannot be redone, and it does not need the service. */}
       <DesktopRecoveryPanel patientId={encounterPatientId} consented={aiConsented}
-        disabled={busy || encounterActive || Boolean(transcript || generatedNote || liveTranscript) || !workspace.writable}
+        appointmentId={appointmentId ?? null} visitId={workspace.row?.id ?? null} language={preferences.encounterLanguage}
+        disabled={busy || encounterActive || Boolean(transcript || generatedNote || liveTranscript) || (!workspace.writable && !workspace.recoveryPending)}
         refresh={localRecoveryRefresh} currentRecordingId={localWriter.current?.recordingId}
-        onRestore={text => { setTranscript(text); setAttachedId(null); }} />
-      <fieldset data-scribe-recording tabIndex={-1} disabled={(desktop.available && !desktop.ready) || (!!encounterPatientId && !workspace.localOnly && (!workspace.writable || !!workspace.pendingClose))} className="space-y-4 min-w-0">
+        onRestore={workspace.recoverDesktop} onWorkingChange={setLocalRecoveryBusy} importPending={workspace.recoveryPending} />
+      <fieldset data-scribe-recording tabIndex={-1} disabled={localRecoveryBusy || (desktop.available && !desktop.ready) || (!!encounterPatientId && !workspace.localOnly && (!workspace.writable || !!workspace.pendingClose))} className="space-y-4 min-w-0">
       {/* Recording Section */}
       <Card>
         <CardHeader className="pb-3">
@@ -1611,6 +1614,7 @@ export function VoiceNoteGenerator({
             confirmed={callConsent} onConfirm={setCallConsent} visit={visitKind}
             disabled={encounterActive || busy || sessionStarted}
             recording={isRecording} levels={sourceLevels} />
+          {captureMode === 'telehealth' && <CallAudioCheck deviceId={microphoneId} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />}
 
           {/* Consent is not obtainable before the patient is known. Ticked with
               no patient, ScribeConsent returns early and records nothing, so
