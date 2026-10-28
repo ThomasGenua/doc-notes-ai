@@ -177,6 +177,26 @@ describe('write-side policies: patient ownership, practice enrolment, portal sha
     assert.equal(rowCount, 1);
   });
 
+  // ----------------------------------------------------------- call link
+
+  it('keeps an https call link on a physician’s own visit', async () => {
+    const { rowCount } = await as(physicianA)(
+      `UPDATE public.appointments SET appointment_type = 'telehealth', call_link = $2 WHERE id = $1`,
+      [appointmentOfA, 'https://meet.example.test/j/123?pwd=abc'],
+    );
+    assert.equal(rowCount, 1);
+  });
+
+  it('refuses a call link that is not https, or not a link at all', async () => {
+    for (const link of ['javascript:alert(1)', 'http://meet.example.test/j/1', 'https://meet.example.test/j/1 and more', `https://x.test/${'a'.repeat(2048)}`]) {
+      await assert.rejects(
+        as(physicianA)(`UPDATE public.appointments SET call_link = $2 WHERE id = $1`, [appointmentOfA, link]),
+        /appointments_call_link_https/,
+        link.slice(0, 40),
+      );
+    }
+  });
+
   // -------------------------------------------------------- portal: shape
 
   /** A portal booking with the given scheduled_at, duration and status; `overlapOverride` adds that column. */
@@ -197,6 +217,17 @@ describe('write-side policies: patient ownership, practice enrolment, portal sha
 
   it('refuses a portal booking that blocks the day', async () => {
     await assert.rejects(portalBooking(`now() + interval '2 days', 240, 'scheduled'`), RLS);
+  });
+
+  it('refuses a portal booking that carries a call link, which a clinician’s Join call would open', async () => {
+    await assert.rejects(
+      as(portalUser)(
+        `INSERT INTO public.appointments (physician_id, patient_id, patient_name, scheduled_at, duration_minutes, status, appointment_type, call_link)
+         VALUES ($1, $2, 'Pat Bravo', now() + interval '2 days', 30, 'scheduled', 'telehealth', 'https://meet.example.test/x')`,
+        [physicianB.userId, patientOfB],
+      ),
+      RLS,
+    );
   });
 
   it('admits the booking the self-scheduling screen actually sends', async () => {

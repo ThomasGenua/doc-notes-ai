@@ -203,7 +203,43 @@ describe('upcoming appointments', () => {
     expect(within(today).getByText('Jordan Avery').closest('li')!.textContent).not.toContain('No note saved');
     expect(recorded.some((q) => q.table === 'patient_notes' && q.columns === 'id, status, signed_at')).toBe(false);
     start.click();
-    expect(onStartVisit).toHaveBeenCalledWith('appt-1', 'pat-1');
+    expect(onStartVisit).toHaveBeenCalledWith('appt-1', 'pat-1', 'follow-up');
+  });
+
+  it('opens a video visit’s call from today’s book, and says which visits are virtual', async () => {
+    rows.appointments = [
+      {
+        id: 'appt-v',
+        patient_id: 'pat-1',
+        patient_name: 'Jordan Avery',
+        scheduled_at: '2030-09-16T18:30:00Z',
+        appointment_type: 'telehealth',
+        status: 'checked-in',
+        call_link: 'https://zoom.us/j/123?pwd=abc',
+      },
+      {
+        id: 'appt-p',
+        patient_id: 'pat-2',
+        patient_name: 'Sam Lee',
+        scheduled_at: '2030-09-16T19:00:00Z',
+        appointment_type: 'phone',
+        status: 'scheduled',
+        call_link: null,
+      },
+    ];
+    const onStartVisit = vi.fn();
+    renderDashboard({ onStartVisit });
+    const today = await screen.findByRole('list', { name: "Today's visits" });
+    const join = await within(today).findByRole('link', { name: 'Join call with Jordan Avery' });
+    expect(join.getAttribute('href')).toBe('https://zoom.us/j/123?pwd=abc');
+    expect(join.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(within(today).getAllByRole('link', { name: /Join call/ })).toHaveLength(1);
+    expect(within(today).getByText('Jordan Avery').closest('li')!.textContent).toContain('Video visit');
+    const phone = within(today).getByText('Sam Lee').closest('li')!;
+    expect(phone.textContent).toContain('Phone visit');
+    // The scribe is told the kind of visit, so it can listen to the call.
+    fireEvent.click(within(phone).getByRole('button', { name: 'Start visit' }));
+    expect(onStartVisit).toHaveBeenCalledWith('appt-p', 'pat-2', 'phone');
   });
 
   it('checks a scheduled visit in and shows that they have arrived', async () => {

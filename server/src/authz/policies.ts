@@ -71,14 +71,18 @@ const writesOwnPatient: Scope = and(ownedByPhysician, patientIsNullOrOwned);
  * What a portal self-booking may look like: the shape the self-scheduling
  * screen sends and nothing wider. Without this the row's status, duration,
  * time and overlap_override were the caller's to choose, and overlap_override
- * is the one that skips the conflict trigger. Mirrors the RLS policy in
- * 20260916130000_portal-write-shape-and-append-only-consent.sql.
+ * is the one that skips the conflict trigger. A call link is the clinician's:
+ * "Join call" opens it, so one chosen through the portal could send the
+ * clinician anywhere. Mirrors the RLS policy in
+ * 20260916130000_portal-write-shape-and-append-only-consent.sql, as amended by
+ * server/migrations/0073_appointment_call_link.sql.
  */
 const portalBookingShape: Scope = (alias) =>
   `(${alias}.status = 'scheduled'
     AND ${alias}.overlap_override IS NOT TRUE
     AND ${alias}.duration_minutes BETWEEN 5 AND 60
-    AND ${alias}.scheduled_at > now())`;
+    AND ${alias}.scheduled_at > now()
+    AND ${alias}.call_link IS NULL)`;
 
 /**
  * user_roles.insert: a physician may grant the 'patient' role to someone else,

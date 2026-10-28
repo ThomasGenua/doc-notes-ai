@@ -6,6 +6,11 @@ export interface CaptureSources {
 }
 export interface CaptureLevels { microphone: number; call: number }
 
+/** Whether this browser can be asked for a call's audio at all. A phone's cannot. */
+export function callAudioAvailable(media: MediaDevices | undefined = globalThis.navigator?.mediaDevices): boolean {
+  return typeof media?.getDisplayMedia === 'function';
+}
+
 /** Permission prompts are initiated only by a deliberate Record/Resume click. */
 export async function acquireCaptureSources(
   mode: CaptureMode,

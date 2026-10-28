@@ -945,6 +945,41 @@ describe('NoteDetailView — link to visit', () => {
     view.unmount();
   });
 
+  it('asks a note linked to a video visit what happened on the call, and puts it at the top of the note', async () => {
+    tableRows.appointments = [{ ...visit('appt-v', 'completed', '2026-01-01T15:00:00Z'), appointment_type: 'telehealth' }];
+    const onSave = vi.fn(async (_note: unknown) => true);
+    render(<NoteDetailView note={{ ...baseNote, appointmentId: 'appt-v' }} onBack={noop} onSave={onSave} patients={PATIENTS} />);
+    const card = await screen.findByRole('region', { name: 'Virtual visit' });
+    fireEvent.change(within(card).getByLabelText('Where the patient is'), { target: { value: 'home, Ottawa, Ontario' } });
+    fireEvent.click(within(card).getByRole('checkbox', { name: /consented to a virtual visit/ }));
+    fireEvent.click(within(card).getByRole('checkbox', { name: /identity/ }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Add to the note' }));
+    const editor = screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement;
+    expect(editor.value).toBe([
+      'Virtual visit (video).',
+      'Patient location: home, Ottawa, Ontario.',
+      'Consent to a virtual visit obtained. Patient identity confirmed.',
+      '',
+      'SUBJECTIVE: ...',
+    ].join('\n'));
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ appointmentId: 'appt-v', notes: editor.value });
+  });
+
+  it('asks nothing about a call for an in-person visit, or on a signed note', async () => {
+    tableRows.appointments = [visit('appt-2', 'completed', '2026-01-01T19:00:00Z')];
+    const view = render(<NoteDetailView note={{ ...baseNote, appointmentId: 'appt-2' }} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await screen.findByRole('combobox', { name: /link to visit/i });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.queryByRole('region', { name: 'Virtual visit' })).toBeNull();
+    view.unmount();
+    tableRows.appointments = [{ ...visit('appt-v', 'completed', '2026-01-01T15:00:00Z'), appointment_type: 'telehealth' }];
+    render(<NoteDetailView note={{ ...baseNote, status: 'approved', signedAt: new Date('2026-01-02'), appointmentId: 'appt-v' }} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.queryByRole('region', { name: 'Virtual visit' })).toBeNull();
+  });
+
   it('does not guess between two visits under way', async () => {
     tableRows.appointments = [visit('appt-1', 'in-room', '2026-09-29T13:00:00Z'), visit('appt-2', 'checked-in', '2026-09-29T15:00:00Z')];
     render(<NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />);

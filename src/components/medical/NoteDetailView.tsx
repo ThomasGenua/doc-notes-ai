@@ -63,6 +63,8 @@ import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { PrescriptionDraftsCard } from "./PrescriptionDraftsCard";
+import { VirtualVisitCard } from "./VirtualVisitCard";
+import { visitModality } from "@/lib/virtualVisit";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
@@ -376,6 +378,8 @@ export function NoteDetailView({
   const [reviewSummary, setReviewSummary] = useState<{ totalActiveMs: number; sessionCount: number } | 'unavailable' | null>(null);
 
   const isLocked = Boolean(note?.signedAt) || (!isNew && note?.status === "approved");
+  /** Video or phone, when the note is linked to a virtual visit. */
+  const linkedVirtualVisit = visitModality(visitOptions.find((visit) => visit.id === linkedVisitId)?.appointmentType);
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -2029,6 +2033,15 @@ export function NoteDetailView({
                   </Select>
                   <p className="text-xs text-muted-foreground">{ui("Finish my day counts a visit with a linked note as documented. The link is saved with the note and cannot be changed once it is signed.")}</p>
                 </div>
+              )}
+
+              {!isLocked && linkedVirtualVisit && (
+                <VirtualVisitCard
+                  key={linkedVisitId}
+                  visit={linkedVirtualVisit}
+                  noteLanguage={note?.noteLanguage ?? null}
+                  onAdd={(update) => setFormData((prev) => ({ ...prev, notes: update(prev.notes) }))}
+                />
               )}
 
               <div className="space-y-2">
