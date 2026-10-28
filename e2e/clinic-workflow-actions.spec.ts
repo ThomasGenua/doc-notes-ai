@@ -25,7 +25,7 @@ test('clinician reviews a referral exception and imports a versioned clinic work
   const read=await http.post(`${API_URL}/clinical/connected/referral-exceptions/read`,{headers,data:{patientId:patient,referralId:referral}});
   const detail=await read.json() as {referral:{stamp:string}};
   const seeded=await http.post(`${API_URL}/clinical/connected/referral-exceptions/save`,{headers,data:{patientId:patient,referralId:referral,version:0,sourceStamp:detail.referral.stamp,mutationId:randomUUID(),reason:'missing_information',nextAction:'Obtain original supporting report.',dueDate:'1900-01-01',confirmed:true}});expect(seeded.ok()).toBeTruthy();
-  await openApp(page);await page.getByText('Clinic action inbox',{exact:true}).click();await page.getByRole('combobox',{name:'Work type',exact:true}).selectOption('referral');await page.getByRole('button',{name:'Refresh clinic inbox',exact:true}).click();
+  await openApp(page);const inbox=page.getByText('Clinic action inbox',{exact:true});await inbox.click();await inbox.locator('xpath=ancestor::details[1]').getByRole('combobox',{name:'Work type',exact:true}).selectOption('referral');await page.getByRole('button',{name:'Refresh clinic inbox',exact:true}).click();
   await page.getByRole('heading',{name:title,exact:true}).locator('..').getByRole('button',{name:'Open action',exact:true}).click();
   const panel=page.getByRole('region',{name:'Referral exceptions',exact:true});
   await panel.getByLabel('Next action or resolution',{exact:true}).fill('Reviewed with recipient. Obtain the missing report by the agreed date.');
