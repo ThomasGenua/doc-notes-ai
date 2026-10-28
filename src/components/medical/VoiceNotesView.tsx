@@ -7,6 +7,7 @@ interface VoiceNotesViewProps {
   patients?: Patient[];
   appointmentId?: string;
   appointmentPatient?: string | null;
+  appointmentType?: string | null;
   onReleaseEncounter?: () => void;
   /** A note was attached from the scribe; the shell refreshes its list. */
   onAttached?: (noteId: string) => void;
@@ -22,7 +23,7 @@ interface VoiceNotesViewProps {
   };
 }
 
-export function VoiceNotesView({ patients = [], appointmentId, appointmentPatient, patientContext, onReleaseEncounter, onAttached, onOpenNote }: VoiceNotesViewProps) {
+export function VoiceNotesView({ patients = [], appointmentId, appointmentPatient, appointmentType, patientContext, onReleaseEncounter, onAttached, onOpenNote }: VoiceNotesViewProps) {
   const ui = useUiTranslation();
   return (
     // On a phone the heading, its description and the EMR check scroll away
@@ -43,6 +44,7 @@ export function VoiceNotesView({ patients = [], appointmentId, appointmentPatien
             patients={patients}
             appointmentId={appointmentId}
             appointmentPatient={appointmentPatient}
+            appointmentType={appointmentType}
             patientContext={patientContext}
             onReleaseEncounter={onReleaseEncounter}
             onAttached={onAttached}

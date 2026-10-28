@@ -12,7 +12,9 @@ This documentation does not close or edit issues.
 - [#12](https://github.com/ThomasGenua/doc-notes-ai/issues/12) concerns the
   **public video bridge**, not the clinical-AI scope decision. Public-bridge
   visits are refused by default; a private/contracted provider remains external
-  work. Telehealth is outside the scribe pilot.
+  work. A video service of our own is outside the scribe pilot; video and phone
+  visits on the clinic's own platform can be booked, joined and documented from
+  the pilot screens (see [release-candidate.md](./release-candidate.md)).
 - [#16](https://github.com/ThomasGenua/doc-notes-ai/issues/16) concerns
   **backup encryption and off-machine storage**. Code support does not prove
   keys, a second-account target or a separate-host restore drill exist.

@@ -364,3 +364,29 @@ describe('starting an encounter', () => {
     expect(onStartEncounter).not.toHaveBeenCalled();
   });
 });
+
+describe('a virtual visit', () => {
+  it('opens a video visit’s call in a new tab, and only an https link', async () => {
+    rows = [
+      visit('a', 'Ana First', '11:30', 'checked-in', { appointment_type: 'telehealth', call_link: 'https://zoom.us/j/123?pwd=abc' }),
+      visit('b', 'Bo Second', '12:00', 'scheduled', { appointment_type: 'telehealth', call_link: 'javascript:alert(1)' }),
+      visit('c', 'Cy Third', '12:30', 'completed', { appointment_type: 'telehealth', call_link: 'https://zoom.us/j/456' }),
+    ];
+    renderView();
+    const join = await screen.findByRole('link', { name: 'Join call with Ana First' });
+    expect(join.getAttribute('href')).toBe('https://zoom.us/j/123?pwd=abc');
+    expect(join.getAttribute('target')).toBe('_blank');
+    expect(join.getAttribute('rel')).toBe('noopener noreferrer');
+    await screen.findByText('Cy Third');
+    // A link that is not https is never offered; nor is a call for a finished visit.
+    expect(screen.getAllByRole('link', { name: /Join call/ })).toHaveLength(1);
+    expect(screen.getAllByText('Video visit')).toHaveLength(3);
+  });
+
+  it('names a phone visit, which has no link to open', async () => {
+    rows = [visit('a', 'Ana First', '11:30', 'checked-in', { appointment_type: 'phone', call_link: 'https://zoom.us/j/123' })];
+    renderView();
+    await screen.findByText('Phone visit');
+    expect(screen.queryByRole('link', { name: /Join call/ })).toBeNull();
+  });
+});

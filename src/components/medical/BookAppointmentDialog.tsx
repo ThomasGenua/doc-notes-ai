@@ -37,6 +37,7 @@ import {
   scheduleRefusalMessage,
   type ScheduleWriteFailure,
 } from "@/lib/scheduleDay";
+import { callLinkProblem, safeCallLink, visitModality } from "@/lib/virtualVisit";
 
 interface BookAppointmentDialogProps {
   open: boolean;
@@ -83,6 +84,9 @@ export function BookAppointmentDialog({
   const [time, setTime] = useState("10:00");
   const [appointmentType, setAppointmentType] = useState<Appointment["appointmentType"]>("follow-up");
   const [durationMinutes, setDurationMinutes] = useState("30");
+  const [callLink, setCallLink] = useState("");
+  // Said once the field is left or a save is tried, not at every keystroke.
+  const [callLinkChecked, setCallLinkChecked] = useState(false);
   const [overlapAcknowledged, setOverlapAcknowledged] = useState(false);
   const [hasConflict, setHasConflict] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -114,6 +118,8 @@ export function BookAppointmentDialog({
     setTime(appointment ? formatClinicTime(appointment.scheduledAt, "HH:mm") : "10:00");
     setAppointmentType(appointment?.appointmentType ?? "follow-up");
     setDurationMinutes(String(appointment?.durationMinutes ?? 30));
+    setCallLink(appointment?.callLink ?? "");
+    setCallLinkChecked(false);
     setOverlapAcknowledged(Boolean((appointment as Appointment & { overlapOverride?: boolean } | null)?.overlapOverride));
     setHasConflict(false);
     setConfirming(null);
@@ -150,6 +156,8 @@ export function BookAppointmentDialog({
     setTime("10:00");
     setAppointmentType("follow-up");
     setDurationMinutes("30");
+    setCallLink("");
+    setCallLinkChecked(false);
     setOverlapAcknowledged(false);
     setHasConflict(false);
     setConfirming(null);
@@ -157,10 +165,17 @@ export function BookAppointmentDialog({
     setEvents([]);
   };
 
+  const isVideoVisit = visitModality(appointmentType) === "video";
+  const callLinkError = isVideoVisit ? callLinkProblem(callLink, ui) : null;
+
   const handleBook = async () => {
     if (!user) return;
     if (!patientName || (!appointment && !patient)) {
       toast.error(ui("Select a patient"));
+      return;
+    }
+    if (callLinkError) {
+      setCallLinkChecked(true);
       return;
     }
     const effectivePatientId = startedLock
@@ -182,10 +197,19 @@ export function BookAppointmentDialog({
     // back the status it was opened with, which — if the visit had moved on in
     // the meantime — asked the database to put it back.
     const patientChanged = Boolean(appointment && !patientLocked && patient && patient.id !== appointment.patientId);
+    // Only a video visit keeps a link. Left unchanged, it is not written, so a
+    // screen that opened this without the link cannot erase it.
+    const savedCallLink = isVideoVisit ? safeCallLink(callLink) : null;
+    const callLinkChanged = savedCallLink !== (appointment?.callLink ?? null);
     const appointmentData = appointment
-      ? { ...schedule, ...(patientChanged ? { patient_id: patient?.id ?? null, patient_name: patientName } : {}) }
+      ? {
+          ...schedule,
+          ...(callLinkChanged ? { call_link: savedCallLink } : {}),
+          ...(patientChanged ? { patient_id: patient?.id ?? null, patient_name: patientName } : {}),
+        }
       : {
           ...schedule,
+          call_link: savedCallLink,
           physician_id: user.id,
           patient_id: effectivePatientId ?? null,
           patient_name: patientName,
@@ -374,11 +398,35 @@ export function BookAppointmentDialog({
                 <SelectItem value="new-patient">{ui("New patient")}</SelectItem>
                 <SelectItem value="follow-up">{ui("Follow-up")}</SelectItem>
                 <SelectItem value="urgent">{ui("Urgent")}</SelectItem>
-                <SelectItem value="telehealth">{ui("Telehealth")}</SelectItem>
+                <SelectItem value="telehealth">{ui("Video visit")}</SelectItem>
+                <SelectItem value="phone">{ui("Phone visit")}</SelectItem>
                 <SelectItem value="annual-physical">{ui("Annual physical")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
+          {isVideoVisit && (
+            <div className="space-y-2">
+              <Label htmlFor="book-call-link">{ui("Call link")}</Label>
+              <Input
+                id="book-call-link"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={callLink}
+                onChange={(event) => setCallLink(event.target.value)}
+                onBlur={() => setCallLinkChecked(true)}
+                aria-invalid={callLinkChecked && callLinkError ? true : undefined}
+                aria-describedby={callLinkChecked && callLinkError ? "book-call-link-help book-call-link-error" : "book-call-link-help"}
+              />
+              <p id="book-call-link-help" className="text-xs text-muted-foreground">
+                {ui("Paste the meeting link from your video platform. Join call opens it from today’s visits. This app does not send it to the patient.")}
+              </p>
+              {callLinkChecked && callLinkError && (
+                <p id="book-call-link-error" role="alert" className="text-xs text-destructive">{callLinkError}</p>
+              )}
+            </div>
+          )}
           {appointment && events.length > 0 && (
             <div className="space-y-2">
               <Label>{ui("History")}</Label>

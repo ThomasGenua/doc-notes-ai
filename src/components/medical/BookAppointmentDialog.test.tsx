@@ -319,3 +319,62 @@ describe('a refused save', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
+
+describe('a video visit', () => {
+  const chooseType = async (name: string) => {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Visit type' }));
+    fireEvent.click(await screen.findByRole('option', { name }));
+  };
+
+  it('keeps the call link it is booked with, and only an https one', async () => {
+    renderDialog(null);
+    fireEvent.click(patientPicker());
+    fireEvent.click(await screen.findByRole('option', { name: /First, Ana/ }));
+    expect(screen.queryByLabelText('Call link')).toBeNull();
+    await chooseType('Video visit');
+    fireEvent.change(screen.getByLabelText('Call link'), { target: { value: 'http://zoom.us/j/123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Book Appointment' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Paste the https link from your video platform.');
+    expect(writes).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Call link'), { target: { value: ' https://zoom.us/j/123?pwd=abc ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Book Appointment' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({
+      kind: 'insert',
+      values: { appointment_type: 'telehealth', call_link: 'https://zoom.us/j/123?pwd=abc' },
+    });
+  });
+
+  it('books any other visit without a link', async () => {
+    renderDialog(null);
+    fireEvent.click(patientPicker());
+    fireEvent.click(await screen.findByRole('option', { name: /First, Ana/ }));
+    await chooseType('Phone visit');
+    expect(screen.queryByLabelText('Call link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Book Appointment' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.values).toMatchObject({ appointment_type: 'phone', call_link: null });
+  });
+
+  it('does not write a link it did not change, so a screen that opened the visit without it cannot erase it', async () => {
+    renderDialog(visit({ appointmentType: 'telehealth', callLink: 'https://zoom.us/j/123' }));
+    expect((screen.getByLabelText('Call link') as HTMLInputElement).value).toBe('https://zoom.us/j/123');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.values).not.toHaveProperty('call_link');
+    cleanup();
+    writes.length = 0;
+    renderDialog(visit({ appointmentType: 'telehealth' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.values).not.toHaveProperty('call_link');
+  });
+
+  it('clears the link when the visit is no longer by video', async () => {
+    renderDialog(visit({ appointmentType: 'telehealth', callLink: 'https://zoom.us/j/123' }));
+    await chooseType('Phone visit');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.values).toMatchObject({ appointment_type: 'phone', call_link: null });
+  });
+});

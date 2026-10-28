@@ -14,6 +14,7 @@ import {
   ChevronRight,
   UserCheck,
   Video,
+  Phone,
   Stethoscope,
   DoorOpen,
   ClipboardCheck,
@@ -30,6 +31,7 @@ import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
 import { writesToReach } from "@/lib/advanceAppointment";
+import { safeCallLink, visitModality } from "@/lib/virtualVisit";
 import {
   canMarkNoShow,
   classifyScheduleRefusal,
@@ -133,6 +135,7 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
           notes: a.notes || undefined,
           overlapOverride: a.overlap_override,
           documentingNoteId: typeof a.documenting_note_id === 'string' && a.documenting_note_id ? a.documenting_note_id : undefined,
+          callLink: a.call_link || undefined,
           createdAt: new Date(a.created_at),
           updatedAt: new Date(a.updated_at),
         }));
@@ -354,6 +357,7 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
   const getTypeIcon = (type: string) => {
     switch (type) {
       case 'telehealth': return Video;
+      case 'phone': return Phone;
       case 'new-patient': return UserCheck;
       default: return Stethoscope;
     }
@@ -364,7 +368,8 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
       case 'new-patient': return ui('New Patient');
       case 'follow-up': return ui('Follow-up');
       case 'urgent': return ui('Urgent');
-      case 'telehealth': return ui('Telehealth');
+      case 'telehealth': return ui('Video visit');
+      case 'phone': return ui('Phone visit');
       case 'annual-physical': return ui('Annual');
       default: return type;
     }
@@ -548,6 +553,10 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
                     <div className="flex-1 min-w-0 p-2 space-y-2">
                       {slotAppointments.length > 0 ? slotAppointments.map((appointment) => {
                         const Icon = getTypeIcon(appointment.appointmentType);
+                        const joinLink = appointment.status !== 'completed' && appointment.status !== 'no-show'
+                          && visitModality(appointment.appointmentType) === 'video'
+                          ? safeCallLink(appointment.callLink)
+                          : null;
                         return (
                         <div
                           key={appointment.id}
@@ -603,6 +612,13 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
                               )}
                             </div>
                             <div className="flex flex-wrap items-center gap-1">
+                              {joinLink && (
+                                <Button asChild size="sm" variant="outline">
+                                  <a href={joinLink} target="_blank" rel="noopener noreferrer" aria-label={ui('Join call with {name}', { name: appointment.patientName })}>
+                                    <Video className="w-3 h-3 mr-1" aria-hidden="true" />{ui('Join call')}
+                                  </a>
+                                </Button>
+                              )}
                               {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (
                                 <Button 
                                   size="sm" 

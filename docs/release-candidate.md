@@ -27,6 +27,14 @@ The product work for a **scribing-focused Ontario solo-clinician pilot** is in t
 >
 > None of this loosens the sequence below; the pilot still ships scribing.
 
+> **Scope exception — video and phone visits on the pilot screens (owner's
+> request).** A visit can be booked as a video or phone visit, a video visit
+> keeps the https meeting link the clinician pastes and opens it from today's
+> lists, the scribe's recording source follows the visit, and an unsigned note
+> takes a clinician-confirmed virtual-visit paragraph. The call stays on the
+> clinic's own platform: no video service is added, the Telehealth screen stays
+> `unreviewed`, and the public offer still claims no telehealth.
+
 ## Immediate (this change set)
 
 1. **Green CI**

@@ -133,7 +133,7 @@ export interface Appointment {
   id: string;
   patientId?: string;
   patientName: string;
-  appointmentType: 'new-patient' | 'follow-up' | 'urgent' | 'telehealth' | 'annual-physical';
+  appointmentType: 'new-patient' | 'follow-up' | 'urgent' | 'telehealth' | 'phone' | 'annual-physical';
   scheduledAt: Date;
   durationMinutes: number;
   status:
@@ -158,6 +158,8 @@ export interface Appointment {
   lastEventReason?: string;
   /** The newest non-rejected note filed for this visit. Absent when none is filed. */
   documentingNoteId?: string;
+  /** A video visit's meeting link, as pasted from the clinic's video platform. */
+  callLink?: string;
   createdAt: Date;
   updatedAt: Date;
 }

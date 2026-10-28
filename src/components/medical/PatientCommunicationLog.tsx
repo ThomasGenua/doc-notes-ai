@@ -163,7 +163,8 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
       case "new-patient": return ui("New patient appointment");
       case "follow-up": return ui("Follow-up appointment");
       case "urgent": return ui("Urgent appointment");
-      case "telehealth": return ui("Telehealth appointment");
+      case "telehealth": return ui("Video appointment");
+      case "phone": return ui("Phone appointment");
       case "annual-physical": return ui("Annual physical appointment");
       default: return ui("{type} appointment", { type: type.replace(/-/g, " ") });
     }

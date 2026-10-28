@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   ListChecks,
   Sparkles,
+  Video,
 } from "lucide-react";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -29,6 +30,7 @@ import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { canFinishVisit, canOfferCheckIn, canOfferCheckout, canOfferInRoom } from "@/lib/appointmentStatus";
 import { canCancelVisit, canMarkNoShow } from "@/lib/scheduleDay";
+import { safeCallLink, visitModality } from "@/lib/virtualVisit";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,8 +66,12 @@ interface DashboardViewProps {
   onOpenPatient?: (patientId: string) => void;
   /** Opens a clinical note the pre-visit brief points at. */
   onOpenNote?: (noteId: string) => void;
-  /** Opens the scribe for a visit on today's book. False means the schedule refused and the list should reload. */
-  onStartVisit?: (appointmentId: string, patientId: string | null) => void | Promise<void | boolean>;
+  /**
+   * Opens the scribe for a visit on today's book. The visit's type goes too, so
+   * the scribe can listen to a video call from the start. False means the
+   * schedule refused and the list should reload.
+   */
+  onStartVisit?: (appointmentId: string, patientId: string | null, appointmentType: string) => void | Promise<void | boolean>;
   /** Marks a scheduled visit as arrived. Resolves true only when the schedule accepted it. */
   onCheckIn?: (appointmentId: string, patientName: string) => Promise<boolean>;
   /** Marks a visit finished once its note is signed. Resolves true only when the schedule accepted it. */
@@ -125,6 +131,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     status: string;
     documentingNoteId: string | null;
     durationMinutes: number;
+    callLink: string | null;
   }>>([]);
   const [visitNotes, setVisitNotes] = useState<Record<string, { signed: boolean }>>({});
   const [visitNotesError, setVisitNotesError] = useState(false);
@@ -164,7 +171,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     // schedule.
     const { data: todayAppts } = await supabase
       .from('appointments')
-      .select('id, patient_id, patient_name, scheduled_at, appointment_type, status, documenting_note_id, duration_minutes')
+      .select('id, patient_id, patient_name, scheduled_at, appointment_type, status, documenting_note_id, duration_minutes, call_link')
       .eq('physician_id', effectiveUser.id)
       .gte('scheduled_at', dayStart.toISOString())
       .lt('scheduled_at', dayEnd.toISOString())
@@ -216,6 +223,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         status: row.status ?? 'scheduled',
         documentingNoteId: typeof row.documenting_note_id === 'string' && row.documenting_note_id ? row.documenting_note_id : null,
         durationMinutes: typeof row.duration_minutes === 'number' && row.duration_minutes > 0 ? row.duration_minutes : 30,
+        callLink: typeof row.call_link === 'string' && row.call_link ? row.call_link : null,
       }))
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
     const noteIds = [...new Set(visits.map((visit) => visit.documentingNoteId).filter((id): id is string => Boolean(id)))];
@@ -461,6 +469,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     const canCheckout = Boolean(onCheckout) && canOfferCheckout(visit.status);
                     const canCancel = Boolean(onCancel) && canCancelVisit(visit.status);
                     const canReschedule = visit.status === 'scheduled' || visit.status === 'confirmed';
+                    const modality = visitModality(visit.appointmentType);
+                    const joinLink = canStart && modality === 'video' ? safeCallLink(visit.callLink) : null;
                     const canNoShow = Boolean(onNoShow) && canMarkNoShow(
                       { status: visit.status, scheduledAt: new Date(visit.scheduledAt) },
                       new Date(),
@@ -487,6 +497,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                           <p className="truncate font-medium text-foreground">{visit.patientName}</p>
                           <p className="text-sm text-muted-foreground">
                             {formatClinicTime(new Date(visit.scheduledAt), 'h:mm a')}
+                            {modality ? ` · ${modality === 'video' ? ui('Video visit') : ui('Phone visit')}` : ''}
                             {arrival ? ` · ${arrival}` : ''}
                           </p>
                           {!visitNotesError && note && !note.signed && (
@@ -517,6 +528,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                                 durationMinutes: visit.durationMinutes,
                                 status: visit.status as Appointment['status'],
                                 documentingNoteId: visit.documentingNoteId ?? undefined,
+                                callLink: visit.callLink ?? undefined,
                                 createdAt: when,
                                 updatedAt: when,
                               });
@@ -627,6 +639,13 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                             {ui('Open the chart')}
                           </Button>
                         )}
+                        {joinLink && (
+                          <Button asChild variant="outline" size="sm" className="shrink-0 min-h-11">
+                            <a href={joinLink} target="_blank" rel="noopener noreferrer" aria-label={ui('Join call with {name}', { name: visit.patientName })}>
+                              <Video className="w-4 h-4 mr-1" aria-hidden="true" />{ui('Join call')}
+                            </a>
+                          </Button>
+                        )}
                         {canStart && onStartVisit && (
                           <Button
                             type="button"
@@ -642,7 +661,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                               setStartingId(appointmentId);
                               void (async () => {
                                 try {
-                                  const opened = await onStartVisit(appointmentId, patientId);
+                                  const opened = await onStartVisit(appointmentId, patientId, visit.appointmentType);
                                   if (opened === false) await fetchDashboardData();
                                 } catch {
                                   try {

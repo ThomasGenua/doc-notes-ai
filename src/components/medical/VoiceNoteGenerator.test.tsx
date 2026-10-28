@@ -1854,3 +1854,45 @@ describe('VoiceNoteGenerator — the visit a note documents', () => {
     expect(workspaceRequests.find(r => r.path.endsWith('/load'))?.body.appointmentId).toBe('appt-scheduled');
   });
 });
+
+describe('VoiceNoteGenerator — a virtual visit', () => {
+  const source = () => screen.getByRole('combobox', { name: 'Recording source' }) as HTMLSelectElement;
+  /** A desktop browser, which can be asked for a call's audio. jsdom, like a phone, cannot. */
+  const canShareCalls = () =>
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getDisplayMedia: vi.fn() }, configurable: true });
+  afterEach(() => {
+    // Unmount first: the microphone picker stops listening for device changes on the way out.
+    cleanup();
+    delete (navigator as { mediaDevices?: unknown }).mediaDevices;
+  });
+
+  it('listens to the call from the start of a video visit', () => {
+    canShareCalls();
+    render(<VoiceNoteGenerator {...ENCOUNTER} appointmentId="appt-scheduled" appointmentType="telehealth" />);
+    expect(source().value).toBe('telehealth');
+    expect(screen.getByRole('checkbox', { name: /all call participants/i })).toBeTruthy();
+  });
+
+  it('records the room on a browser that cannot capture a call', () => {
+    render(<VoiceNoteGenerator {...ENCOUNTER} appointmentId="appt-scheduled" appointmentType="telehealth" />);
+    expect(source().value).toBe('microphone');
+  });
+
+  it('starts a phone visit on the microphone and says how either kind of phone is heard', () => {
+    canShareCalls();
+    render(<VoiceNoteGenerator {...ENCOUNTER} appointmentId="appt-scheduled" appointmentType="phone" />);
+    expect(source().value).toBe('microphone');
+    expect(screen.getByText(/put the call on speaker/)).toBeTruthy();
+  });
+
+  it('follows a video visit it linked by itself, until the link is declined', async () => {
+    canShareCalls();
+    appointmentRows = [{ id: 'appt-live', patient_id: 'pat-pipeline', scheduled_at: '2026-09-29T15:00:00Z', status: 'in-room', appointment_type: 'telehealth' }];
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    expect(source().value).toBe('microphone');
+    await screen.findByText(/Linked to today's visit at/);
+    await waitFor(() => expect(source().value).toBe('telehealth'));
+    fireEvent.click(screen.getByRole('button', { name: 'Do not link' }));
+    await waitFor(() => expect(source().value).toBe('microphone'));
+  });
+});

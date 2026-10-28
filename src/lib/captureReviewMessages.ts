@@ -4,11 +4,9 @@
 // Implementation drafts, not native-speaker clinical sign-off; see docs/multilingual-interface.md.
 type Row = readonly [string, string, string, string, string, string];
 export const CAPTURE_REVIEW_MESSAGES = {
-  // CaptureSourcePicker: in-person or telehealth recording source, consent and level meters.
+  // CaptureSourcePicker: call-audio consent and level meters. The source options are in virtualVisitMessages.ts.
   'Encounter audio source': ['Source audio de la consultation', 'Fuente de audio de la consulta', 'Fonte de áudio da consulta', '就诊音频来源', '診察の音声ソース', 'Sorgente audio della visita'],
   'Recording source': ['Source de l’enregistrement', 'Fuente de grabación', 'Fonte da gravação', '录音来源', '録音ソース', 'Sorgente di registrazione'],
-  'In person — microphone': ['En personne — microphone', 'Presencial — micrófono', 'Presencial — microfone', '面诊 — 麦克风', '対面 — マイク', 'In presenza — microfono'],
-  'Telehealth — microphone and call audio': ['Télésanté — microphone et audio de l’appel', 'Telemedicina — micrófono y audio de la llamada', 'Telessaúde — microfone e áudio da chamada', '远程医疗 — 麦克风和通话音频', 'オンライン診療 — マイクと通話音声', 'Telemedicina — microfono e audio della chiamata'],
   'Use headphones. Select the call tab and enable Share audio when prompted. Desktop capture may include other computer sounds: close unrelated calls and mute notifications. Only audio is processed, not video.': [
     'Utilisez un casque d’écoute. Lorsque vous y êtes invité, sélectionnez l’onglet de l’appel et activez « Partager l’audio ». La capture du bureau peut inclure d’autres sons de l’ordinateur : fermez les appels sans rapport et coupez le son des notifications. Seul l’audio est traité, pas la vidéo.',
     'Use auriculares. Cuando se le solicite, seleccione la pestaña de la llamada y active «Compartir audio». La captura del escritorio puede incluir otros sonidos del equipo: cierre las llamadas ajenas y silencie las notificaciones. Solo se procesa el audio, no el video.',

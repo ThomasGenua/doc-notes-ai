@@ -231,6 +231,8 @@ export default function Index() {
   const [activeEncounter, setActiveEncounter] = useState<{
     appointmentId: string;
     patient: Patient;
+    /** The visit's type, when the screen that started it knew it. */
+    appointmentType: string | null;
   } | null>(null);
   const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
   /**
@@ -563,7 +565,7 @@ export default function Index() {
       const { start, end } = clinicDayRange(clinicToday());
       const { data, error } = await supabase
         .from('appointments')
-        .select('id, status, scheduled_at')
+        .select('id, status, scheduled_at, appointment_type')
         .eq('physician_id', user.id)
         .eq('patient_id', patient.id)
         .gte('scheduled_at', start.toISOString())
@@ -601,7 +603,8 @@ export default function Index() {
         }
       }
       setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
-      setActiveEncounter({ appointmentId: choice?.appointmentId, patient });
+      const chosen = choice ? (data ?? []).find((row) => row.id === choice.appointmentId) : undefined;
+      setActiveEncounter({ appointmentId: choice?.appointmentId, patient, appointmentType: chosen?.appointment_type ?? null });
       setCurrentView('voice-notes');
     })();
   }, [user, toast, ui, setCurrentView]);
@@ -759,7 +762,7 @@ export default function Index() {
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
     if (!patient) return;
-    setActiveEncounter({ appointmentId: appointment.id, patient });
+    setActiveEncounter({ appointmentId: appointment.id, patient, appointmentType: appointment.appointmentType });
     setCurrentView("voice-notes");
   }, [patients, setCurrentView]);
 
@@ -769,7 +772,7 @@ export default function Index() {
    * is used immediately; otherwise it is read so the scribe is bound to the
    * real chart. With no chart, the schedule is where the visit can be fixed.
    */
-  const handleStartEncounterById = useCallback(async (appointmentId: string, patientId: string | null): Promise<boolean> => {
+  const handleStartEncounterById = useCallback(async (appointmentId: string, patientId: string | null, appointmentType?: string): Promise<boolean> => {
     const open = async (patient: Patient): Promise<boolean> => {
       // Bring a booked visit in, then mark it with the clinician, before the
       // scribe opens. A refused write leaves the visit as it is and stays here.
@@ -787,7 +790,7 @@ export default function Index() {
         });
         return false;
       }
-      setActiveEncounter({ appointmentId, patient });
+      setActiveEncounter({ appointmentId, patient, appointmentType: appointmentType ?? null });
       setCurrentView("voice-notes");
       return true;
     };
@@ -1146,6 +1149,7 @@ export default function Index() {
               patients={patients}
               appointmentId={activeEncounter?.appointmentId}
               appointmentPatient={activeEncounter?.patient.id ?? null}
+              appointmentType={activeEncounter?.appointmentType ?? null}
               onReleaseEncounter={() => setActiveEncounter(null)}
               // Refreshed here as well as on back-from-chart: a visit that was
               // attached is not in the list until it is read again, and one

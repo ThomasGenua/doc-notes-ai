@@ -133,6 +133,22 @@ visit cannot change under a recording. On the note screen an unsigned note can b
 linked to one of those visits, and a new note is linked automatically under the
 same rule. A signed note's link cannot change; the database enforces it.
 
+**Video and phone visits.** A visit can be booked as a video or a phone visit.
+A video visit can keep the meeting link pasted from the clinic's own video
+platform; only an https link is kept (the database enforces it too), and a
+portal self-booking cannot set one. Today's list and the daily schedule open it
+with Join call; the call itself happens on that platform. Starting a video visit
+sets the recording source to microphone and call audio where the browser can
+capture a call (a phone's cannot). A phone visit starts on the microphone, and
+the scribe says to put a desk phone on speaker, or to choose call audio for a
+call on the computer. The source can be changed until recording starts, and
+call audio still needs every participant's consent. An unsigned note linked to
+a video or phone visit offers a Virtual visit card: the clinician enters where
+the patient is, confirms consent and identity, and can add who else was present
+and the call times. The paragraph goes at the top of the note in the note's
+language, and adding it again replaces it. None of it is taken from the
+transcript.
+
 ## Templates shape the note
 
 `note_templates` rows can carry a `sections` array:

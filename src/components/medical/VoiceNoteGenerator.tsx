@@ -12,7 +12,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { CaptureSourcePicker } from './CaptureSourcePicker';
-import type { CaptureMode } from '@/lib/captureSources';
+import { callAudioAvailable, type CaptureMode } from '@/lib/captureSources';
 import { DesktopRecoveryPanel } from './DesktopRecoveryPanel';
 import { desktopBridge, DesktopRecoveryWriter } from '@/lib/desktop';
 import { useDesktop } from '@/hooks/useDesktop';
@@ -58,6 +58,7 @@ import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pi
 import { formatClinicTime } from "@/lib/clinicTime";
 import { formatChartContext } from "@/lib/chartContext";
 import { fetchLinkableVisits, pickVisitToAutoLink, type LinkableVisit } from "@/lib/visitLink";
+import { captureModeFor, visitModality } from "@/lib/virtualVisit";
 import {
   closeRecording,
   fetchClaimedWithAudio,
@@ -112,6 +113,11 @@ interface VoiceNoteGeneratorProps {
    * the visit — a refetched appointment, a second tab — gets it for free.
    */
   appointmentPatient?: string | null;
+  /**
+   * The type of the visit started from the schedule, when the screen that
+   * started it knew it. A visit linked here carries its own.
+   */
+  appointmentType?: string | null;
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => void | boolean | Promise<boolean | void>;
@@ -157,6 +163,7 @@ export function VoiceNoteGenerator({
   patients = [],
   appointmentId: scheduledAppointmentId,
   appointmentPatient,
+  appointmentType: scheduledAppointmentType,
   patientContext,
   onNoteGenerated,
   onAttached,
@@ -270,6 +277,8 @@ export function VoiceNoteGenerator({
   const autoVisit = visitLink && visitLink.forPatient === encounterPatientId && !visitLink.declined ? visitLink.visit : null;
   /** The visit every part of the session is scoped to: the scheduled one, else the one linked here. */
   const appointmentId: string | undefined = scheduledAppointmentId ?? autoVisit?.id;
+  /** Video, phone, or neither: the kind of visit being documented. */
+  const visitKind = visitModality(scheduledAppointmentId ? scheduledAppointmentType : autoVisit?.appointmentType);
   useEffect(() => { setIntakeSelection(null); }, [encounterPatientId, appointmentId]);
 
   /**
@@ -541,7 +550,7 @@ export function VoiceNoteGenerator({
    * with, which is the whole point of letting it be chosen.
    */
   const [microphoneId, setMicrophoneId] = useState<string | null>(null);
-  const [captureMode, setCaptureMode] = useState<CaptureMode>('microphone');
+  const [captureMode, setCaptureMode] = useState<CaptureMode>(() => captureModeFor(visitKind, callAudioAvailable()));
   const [callConsent, setCallConsent] = useState(false);
   useEffect(() => { setCallConsent(false); }, [encounterPatientId]);
 
@@ -637,6 +646,19 @@ export function VoiceNoteGenerator({
    * their words to someone else's chart.
    */
   const sessionStarted = Boolean(patientLocked(recordingState) || transcript.trim() || generatedNote || audio || flushFailed || isSavingRecovery || recovering || discarding || isAttaching);
+  /**
+   * The audio source follows the kind of visit until anything is captured: a
+   * linked video visit listens to the call from the start. Once a session is
+   * under way the source is whatever the clinician recorded with.
+   */
+  const presetFor = useRef(visitKind);
+  useEffect(() => {
+    if (presetFor.current === visitKind) return;
+    presetFor.current = visitKind;
+    if (sessionStarted) return;
+    setCaptureMode(captureModeFor(visitKind, callAudioAvailable()));
+    setCallConsent(false);
+  }, [visitKind, sessionStarted]);
   useEffect(() => {
     if (!audioUrl) return;
     return () => URL.revokeObjectURL(audioUrl);
@@ -1586,7 +1608,7 @@ export function VoiceNoteGenerator({
             lockedReason={ui('The microphone cannot be changed while recording. Pause first.')}
           />
           <CaptureSourcePicker mode={captureMode} onChange={mode => { setCaptureMode(mode); setCallConsent(false); }}
-            confirmed={callConsent} onConfirm={setCallConsent}
+            confirmed={callConsent} onConfirm={setCallConsent} visit={visitKind}
             disabled={encounterActive || busy || sessionStarted}
             recording={isRecording} levels={sourceLevels} />
 

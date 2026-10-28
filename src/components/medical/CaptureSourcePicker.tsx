@@ -1,11 +1,14 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { CaptureMode, CaptureLevels } from '@/lib/captureSources';
+import type { VisitModality } from '@/lib/virtualVisit';
 import { useEffect, useRef, useState } from 'react';
 
-export function CaptureSourcePicker({ mode, onChange, disabled, recording, levels, confirmed, onConfirm }: {
+export function CaptureSourcePicker({ mode, onChange, disabled, recording, levels, confirmed, onConfirm, visit = null }: {
   mode: CaptureMode; onChange: (mode: CaptureMode) => void;
   disabled: boolean; recording: boolean; levels?: CaptureLevels;
   confirmed: boolean; onConfirm: (confirmed: boolean) => void;
+  /** The kind of visit being documented, when it is a virtual one. */
+  visit?: VisitModality | null;
 }) {
   const ui = useUiTranslation();
   const lastSound = useRef({ microphone: 0, call: 0 });
@@ -29,10 +32,13 @@ export function CaptureSourcePicker({ mode, onChange, disabled, recording, level
       {ui('Recording source')}
       <select aria-label={ui('Recording source')} value={mode} disabled={disabled} onChange={e => onChange(e.target.value as CaptureMode)}
         className="rounded border bg-background p-2">
-        <option value="microphone">{ui('In person — microphone')}</option>
-        <option value="telehealth">{ui('Telehealth — microphone and call audio')}</option>
+        <option value="microphone">{ui('Microphone — in person, or a desk phone on speaker')}</option>
+        <option value="telehealth">{ui('Microphone and call audio — a video or phone call on this computer')}</option>
       </select>
     </label>
+    {/* A phone visit is on a desk phone as often as on the computer, and only
+        the clinician knows which, so the screen says how each is heard. */}
+    {visit === 'phone' && <p className="text-xs text-muted-foreground">{ui('Phone visit. On a desk phone, put the call on speaker and use the microphone. For a call on this computer, choose microphone and call audio.')}</p>}
     {mode === 'telehealth' && <>
       <p className="text-xs text-muted-foreground">{ui('Use headphones. Select the call tab and enable Share audio when prompted. Desktop capture may include other computer sounds: close unrelated calls and mute notifications. Only audio is processed, not video.')}</p>
       <p className="text-xs text-muted-foreground">{ui('Confirm everyone has agreed to AI recording. A video-visit consent alone is not recording consent. Call sharing must be selected again after a pause.')}</p>

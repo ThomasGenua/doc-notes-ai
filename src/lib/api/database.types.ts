@@ -234,6 +234,7 @@ export type Database = {
         Row: {
           appointment_type: string
           calendar_color: string
+          call_link: string | null
           check_in_status: string | null
           checked_in_at: string | null
           created_at: string
@@ -257,6 +258,7 @@ export type Database = {
         Insert: {
           appointment_type?: string
           calendar_color?: string
+          call_link?: string | null
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string
@@ -280,6 +282,7 @@ export type Database = {
         Update: {
           appointment_type?: string
           calendar_color?: string
+          call_link?: string | null
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string

@@ -16,3 +16,11 @@ it('requires an explicit participant confirmation and warns on a silent call sou
   view.rerender(<CaptureSourcePicker {...props} recording={false} />);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+it('says how a phone visit is heard, because only the clinician knows whether it is on a desk phone', () => {
+  const props = { mode: 'microphone' as const, disabled: false, recording: false, confirmed: false, onConfirm: vi.fn(), onChange: vi.fn() };
+  const view = render(<CaptureSourcePicker {...props} visit="phone" />);
+  expect(screen.getByText(/put the call on speaker/)).toBeTruthy();
+  expect(screen.getByRole('option', { name: /desk phone on speaker/ })).toBeTruthy();
+  view.rerender(<CaptureSourcePicker {...props} visit="video" />);
+  expect(screen.queryByText(/put the call on speaker/)).toBeNull();
+});
