@@ -374,11 +374,13 @@ home screen. This is a progressive web app, **not** a native iOS or Android
 app — there is no App Store build, no push notification support, and no
 background audio capture.
 
-The service worker's cache is an **allowlist**: content-hashed build assets and
-the empty app shell, and nothing else. The obvious way to write it — cache
-everything except the API — is one deployment change away from caching patient
-data, because a reverse proxy putting the API on the app's own origin is an
-ordinary thing to do and nothing in the worker would notice. CacheStorage
+The service worker's cache is an **allowlist**: the empty app shell, and nothing
+else. (It held the content-hashed build files too until serving them from
+CacheStorage turned out to make Chrome abort a lazily loaded chunk now and then;
+the browser's HTTP cache keeps them instead.) The obvious way to write it —
+cache everything except the API — is one deployment change away from caching
+patient data, because a reverse proxy putting the API on the app's own origin is
+an ordinary thing to do and nothing in the worker would notice. CacheStorage
 survives sign-out, is readable from the developer console, and is not covered by
 the localStorage purge in `src/lib/phiStorage.ts`.
 
