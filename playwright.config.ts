@@ -7,6 +7,10 @@ const MAIL_CAPTURE_DIR = path.resolve('e2e/.mail-capture');
 const previewPort = Number(process.env.E2E_PREVIEW_PORT ?? 4173);
 if (!Number.isInteger(previewPort) || previewPort < 1024 || previewPort > 65535) throw new Error('Invalid E2E_PREVIEW_PORT');
 const previewOrigin = `http://localhost:${previewPort}`;
+// Allow an isolated local API when the workstation already reserves port 8080.
+const apiPort = Number(process.env.E2E_API_PORT ?? 8080);
+if (!Number.isInteger(apiPort) || apiPort < 1024 || apiPort > 65535) throw new Error('Invalid E2E_API_PORT');
+const apiOrigin = `http://127.0.0.1:${apiPort}`;
 
 /**
  * Where to find Chromium.
@@ -154,7 +158,7 @@ export default defineConfig({
     {
       command: 'npx tsx --env-file-if-exists=.env src/index.ts',
       cwd: 'server',
-      url: 'http://localhost:8080/ready',
+      url: `${apiOrigin}/ready`,
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
       // Playwright replaces the process environment when `env` is set. Spread
@@ -164,6 +168,7 @@ export default defineConfig({
       // origin, not Vite's default 5173.
       env: {
         ...process.env,
+        PORT: String(apiPort),
         MAIL_CAPTURE_DIR,
         APP_URL: previewOrigin,
       },

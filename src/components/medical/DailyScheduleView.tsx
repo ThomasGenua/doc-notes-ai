@@ -1,4 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { CallLink } from './CallLink';
 import { useCallback, useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -614,9 +615,9 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
                             <div className="flex flex-wrap items-center gap-1">
                               {joinLink && (
                                 <Button asChild size="sm" variant="outline">
-                                  <a href={joinLink} target="_blank" rel="noopener noreferrer" aria-label={ui('Join call with {name}', { name: appointment.patientName })}>
+                                  <CallLink href={joinLink} aria-label={ui('Join call with {name}', { name: appointment.patientName })}>
                                     <Video className="w-3 h-3 mr-1" aria-hidden="true" />{ui('Join call')}
-                                  </a>
+                                  </CallLink>
                                 </Button>
                               )}
                               {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (

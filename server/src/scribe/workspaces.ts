@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { withActor, type Actor } from '../db.js';
 import { InstructionError, requireInstructionChart, uuid } from '../instructions/shared.js';
 import type { ZodIssue } from 'zod';
@@ -39,12 +39,15 @@ export function describeIssues(issues: readonly ZodIssue[], subject = 'workspace
 }
 
 export async function workspaceAction(actor: Actor, action: string, body: Record<string, unknown>) {
-  if (!['load','save','takeover','discard','attach'].includes(action)) fail(400, 'Unknown workspace action');
+  if (!['load','save','takeover','discard','attach','recover','recovery-status'].includes(action)) fail(400, 'Unknown workspace action');
   const { patientId, appointmentId = null } = body;
   if (!uuid(patientId) || (appointmentId !== null && !uuid(appointmentId))) fail(400, 'Invalid visit reference');
-  const writing = action !== 'load';
+  const writing = !['load', 'recovery-status'].includes(action);
+  const recovery = action === 'recover' || action === 'recovery-status';
+  if (body.createId != null && !uuid(body.createId)) fail(400, 'Invalid new workspace reference');
+  if (recovery && (!uuid(body.recordingId) || !uuid(body.id ?? body.createId))) fail(400, 'A recording and original visit are required');
   if (writing && (!uuid(body.sessionId) || !uuid(body.mutationId) || !Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 0)) fail(400, 'A session, version and mutation key are required');
-  const parsed = action === 'save' ? workspacePayload.safeParse(body.payload) : null;
+  const parsed = action === 'save' || action === 'recover' ? workspacePayload.safeParse(body.payload) : null;
   if (parsed && !parsed.success) fail(400, describeIssues(parsed.error.issues));
   const payload = parsed?.success ? parsed.data : null;
   const note = action === 'attach' ? workspaceNote.safeParse(body.note) : null;
@@ -63,7 +66,7 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
     const prior = (await tx.query<WorkspaceRow>(`SELECT * FROM public.scribe_workspaces
       WHERE physician_id=$1 AND patient_id=$2 AND appointment_id IS NOT DISTINCT FROM $3::uuid
       AND (($4::uuid IS NOT NULL AND id=$4) OR ($4::uuid IS NULL AND state='active')) FOR UPDATE`,
-    [actor.userId, patientId, appointmentId, body.id ?? null])).rows[0];
+    [actor.userId, patientId, appointmentId, body.id ?? body.createId ?? null])).rows[0];
     if (action === 'load') {
       if (prior || body.id) return prior ?? null;
       // No open visit. If the last one for this scope was attached and its note
@@ -78,7 +81,22 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
       const recent = Date.now() - new Date(closed.updated_at).getTime() <= ATTACHED_OFFER_HOURS * 3600_000;
       return appointmentId || recent ? closed : null;
     }
+    if (recovery) {
+      const visitId = body.id ?? body.createId;
+      const receipt = (await tx.query('SELECT workspace_id,payload_hash FROM public.desktop_recovery_imports WHERE physician_id=$1 AND recording_id=$2', [actor.userId, body.recordingId])).rows[0];
+      if (action === 'recovery-status') {
+        const visit = (await tx.query<WorkspaceRow>('SELECT * FROM public.scribe_workspaces WHERE id=$1 AND physician_id=$2', [visitId, actor.userId])).rows[0];
+        return { imported: Boolean(receipt), available: !receipt && (!visit || (visit.patient_id === patientId && visit.appointment_id === appointmentId && visit.state === 'active' && !workspacePayload.parse(visit.payload).transcript && !workspacePayload.parse(visit.payload).note)) };
+      }
+      if (receipt) {
+        if (!prior || receipt.workspace_id !== visitId || prior.id !== visitId || receipt.payload_hash !== hash || prior.owner_session !== body.sessionId || prior.state !== 'active') fail(409, 'This recording was already imported. Reload the original saved visit.');
+        return prior;
+      }
+      if (!payload?.transcript.trim() || payload.note || payload.aiDraft || payload.turns.length || payload.review) fail(400, 'Recovery imports reviewed transcript text only');
+      if (prior && (prior.id !== visitId || prior.state !== 'active' || workspacePayload.parse(prior.payload).transcript || workspacePayload.parse(prior.payload).note)) fail(409, 'Recovery requires the original empty visit');
+    }
     if (body.id && !prior) fail(404, 'Workspace not found');
+    if (body.createId && prior && prior.id !== body.createId) fail(409, 'A different visit already exists. Reload before continuing.');
     if (prior && prior.mutation_id === body.mutationId) {
       if (prior.payload_hash !== hash) fail(409, 'Mutation key reused with different contents');
       return prior;
@@ -88,10 +106,12 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
     if (prior && action !== 'takeover' && prior.owner_session !== body.sessionId) fail(409, 'This visit is open on another device. Take over explicitly before editing.');
     if (action === 'takeover' && (!prior || body.confirmPatient !== true)) fail(400, 'Confirm the patient before taking over');
     if (!prior) {
-      if (action !== 'save') fail(409, 'Start a workspace first');
-      return (await tx.query(`INSERT INTO public.scribe_workspaces
-        (physician_id,patient_id,appointment_id,owner_session,payload,mutation_id,payload_hash)
-        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [actor.userId, patientId, appointmentId, body.sessionId, payload, body.mutationId, hash])).rows[0];
+      if (action !== 'save' && action !== 'recover') fail(409, 'Start a workspace first');
+      const created = (await tx.query(`INSERT INTO public.scribe_workspaces
+        (physician_id,patient_id,appointment_id,owner_session,payload,mutation_id,payload_hash,id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [actor.userId, patientId, appointmentId, body.sessionId, payload, body.mutationId, hash, body.createId ?? randomUUID()])).rows[0];
+      if (action === 'recover') await tx.query('INSERT INTO public.desktop_recovery_imports(physician_id,recording_id,workspace_id,payload_hash) VALUES($1,$2,$3,$4)', [actor.userId, body.recordingId, created.id, hash]);
+      return created;
     }
     let noteId: string | null = null;
     if (action === 'attach' && note?.success) {
@@ -128,8 +148,9 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
       }
     }
     const state = action === 'discard' ? 'discarded' : action === 'attach' ? 'attached' : 'active';
+    if (action === 'recover') await tx.query('INSERT INTO public.desktop_recovery_imports(physician_id,recording_id,workspace_id,payload_hash) VALUES($1,$2,$3,$4)', [actor.userId, body.recordingId, prior.id, hash]);
     return (await tx.query(`UPDATE public.scribe_workspaces SET owner_session=$3,version=version+1,
-      payload=CASE WHEN $4='save' THEN $5::jsonb WHEN $4 IN ('discard','attach') THEN '{}'::jsonb ELSE payload END,
+      payload=CASE WHEN $4 IN ('save','recover') THEN $5::jsonb WHEN $4 IN ('discard','attach') THEN '{}'::jsonb ELSE payload END,
       state=$6,note_id=$7,mutation_id=$8,payload_hash=$9,updated_at=now()
       WHERE id=$1 AND physician_id=$2 RETURNING *`,
     [prior.id, actor.userId, body.sessionId, action, payload, state, noteId, body.mutationId, hash])).rows[0];

@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('gptdocDesktop', Object.freeze({
   capabilities: () => invoke('capabilities'),
   bindSession: token => invoke('bind-session', token),
   lock: () => invoke('lock'),
+  openCall: url => invoke('open-call', url),
   putRecovery: input => invoke('recovery-put', input),
   listRecovery: () => invoke('recovery-list'),
   readRecovery: id => invoke('recovery-read', id),

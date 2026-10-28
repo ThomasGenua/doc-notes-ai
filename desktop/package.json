@@ -12,7 +12,8 @@
     "package:dev": "node build.cjs dir",
     "package:windows": "node build.cjs windows",
     "package:mac": "node build.cjs mac",
-    "check:release": "node release-check.cjs"
+    "check:release": "node release-check.cjs",
+    "check:signature": "node verify-signature.cjs"
   },
   "devDependencies": {
     "electron": "45.0.0",

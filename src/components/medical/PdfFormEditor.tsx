@@ -19,8 +19,9 @@ export function PdfFormEditor({patientId,template,initial,onDirty,onClose}: {pat
   const [preview,setPreview]=useState(''),[previewPage,setPreviewPage]=useState(1),[notice,setNotice]=useState(''),[previewReady,setPreviewReady]=useState(false);
   const [versions,setVersions]=useState<PdfDraftVersion[]>([]),[historyBefore,setHistoryBefore]=useState<number|null>(null),[serverDraft,setServerDraft]=useState<PdfDraft|null>(null);
   const [resolutions,setResolutions]=useState<Record<string,'local'|'server'>>({});
+  const [downloadCopy,setDownloadCopy]=useState<{pdfBase64:string;fileName:string}|null>(null);
   useEffect(()=>onDirty(draft.dirty),[draft.dirty,onDirty]);
-  const changed=()=>{setApproved(false);setCopyId(crypto.randomUUID());setPreview('');setPreviewReady(false);setNotice('');};
+  const changed=()=>{setApproved(false);setCopyId(crypto.randomUUID());setPreview('');setPreviewReady(false);setNotice('');setDownloadCopy(null);};
   const answer=(name:string,value:string)=>{draft.update({answers:{...answers,[name]:value},reviewed:reviewed.filter(n=>n!==name)});changed();};
   const blocked=draft.status==='conflict'||draft.status==='discarded';
   async function history(before?:number) {
@@ -74,7 +75,8 @@ export function PdfFormEditor({patientId,template,initial,onDirty,onClose}: {pat
       <Button variant="outline" onClick={async()=>{const data=await client.run<{pdfBase64:string;fileName:string}>('pdf/preview',{id:copyId,patientId,templateId:template.id,answers,reviewed,approved:false});if(data){setPreview(data.pdfBase64);setPreviewPage(1);}}}>{ui('Preview layout in this app')}</Button>
       {preview && <div><label>{ui('Preview page')}<input className="ml-2 w-20 border p-1" min={1} max={20} type="number" value={previewPage} onChange={e=>{setApproved(false);setPreviewReady(false);setPreviewPage(Math.max(1,Number(e.target.value)||1));}} /></label><PdfPagePreview base64={preview} page={previewPage} onReady={setPreviewReady} /></div>}
       <label className="flex items-start gap-2"><input type="checkbox" checked={approved} disabled={reviewed.length!==template.fields.length||!previewReady} onChange={e=>setApproved(e.target.checked)} />{ui('I reviewed every field and checked the PDF layout. Approve these exact answers for export.')}</label>
-      <Button disabled={!approved||reviewed.length!==template.fields.length||!previewReady} onClick={async()=>{const data=await client.run<{pdfBase64:string;fileName:string}>('pdf/export',{id:copyId,patientId,templateId:template.id,answers,reviewed,approved});if(data){try{saveWorkflowPdf(data);setNotice('Reviewed PDF archived. Check that the download completed. Nothing was sent or signed.');}catch{emitPilotMetric(user?.id,'pdf_export_failed');client.setError('The operation could not be confirmed. Your input has been kept for retry.');}}else emitPilotMetric(user?.id,'pdf_export_failed');}}>{ui('Export reviewed original-layout PDF')}</Button>
+      <Button disabled={!approved||reviewed.length!==template.fields.length||!previewReady} onClick={async()=>{const data=await client.run<{pdfBase64:string;fileName:string}>('pdf/export',{id:copyId,patientId,templateId:template.id,answers,reviewed,approved});if(data){setDownloadCopy(data);try{saveWorkflowPdf(data);setNotice('Reviewed PDF archived. Check that the download completed. Nothing was sent or signed.');}catch{emitPilotMetric(user?.id,'pdf_export_failed');client.setError('The operation could not be confirmed. Your input has been kept for retry.');}}else emitPilotMetric(user?.id,'pdf_export_failed');}}>{ui('Export reviewed original-layout PDF')}</Button>
+      {downloadCopy && <Button type="button" variant="outline" onClick={()=>{try{saveWorkflowPdf(downloadCopy);}catch{client.setError('The operation could not be confirmed. Your input has been kept for retry.');}}}>{ui('Download the same archived PDF again')}</Button>}
     </fieldset>
     {client.error && <p role="alert">{ui(client.error)}</p>}{notice && <p role="status">{ui(notice)}</p>}
   </section>;

@@ -7,7 +7,7 @@ describe('desktop recovery ordering', () => {
     const bridge = { putRecovery: vi.fn(async (input: Parameters<DesktopBridge['putRecovery']>[0]) => {
       puts.push(input); if (input.sequence === 1 && fail) throw Error('storage failure'); return { id: input.id, expiresAt: 1 };
     }) } as unknown as DesktopBridge;
-    const writer = new DesktopRecoveryWriter('11111111-1111-4111-8111-111111111111', patientId, bridge);
+    const writer = new DesktopRecoveryWriter('11111111-1111-4111-8111-111111111111', patientId, bridge, '44444444-4444-4444-8444-444444444444', null);
     const chunks = [new Int16Array(16000 * 61).fill(-1234)];
     await expect(writer.write(chunks)).rejects.toThrow(); fail = false; await writer.write(chunks);
     expect(puts.map(x => x.sequence)).toEqual([0, 1, 0, 1]);

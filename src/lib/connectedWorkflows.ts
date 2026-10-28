@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiPost } from './api/client';
+import { downloadBase64 } from './pdfFile';
 export interface ClinicalSource { id: string; kind: 'note'|'document'; label: string; date: string }
 export interface IntakeSelection { id: string; appointmentId: string; hash: string; fields: IntakeKey[] }
 export const intakeKeys = ['concerns','timeline','medications','allergies','changes','questions'] as const;
@@ -22,8 +23,5 @@ export function useWorkflowClient(scope: string) {
   return { run, busy, error, setError, invalidate };
 }
 export function saveWorkflowPdf(data: { pdfBase64: string; fileName: string }) {
-  const bytes = Uint8Array.from(atob(data.pdfBase64), c => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-  const anchor = document.createElement('a'); anchor.href = url; anchor.download = data.fileName; anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  downloadBase64(data.fileName, data.pdfBase64);
 }

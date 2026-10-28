@@ -14,6 +14,29 @@ const answer = (body: Record<string, unknown>) => ({ data: { id: 'workspace', pa
 beforeEach(() => { restore.mockReset(); post.mockReset().mockImplementation(async (path, body) => path.endsWith('/load') ? { data: null, error: null } : answer(body)); });
 afterEach(()=>{unsavedWork.abandon();cleanup();});
 const mount = () => renderHook(({ value }) => useScribeWorkspace('patient', undefined, 'physician', value, restore), { initialProps: { value: empty } });
+it('commits recovered text before displaying it and retries a lost acknowledgement with immutable contents', async () => {
+  const hook = mount(); await waitFor(() => expect(hook.result.current.writable).toBe(true));
+  const source = { recordingId: 'recording', visitId: 'original-visit' };
+  post.mockResolvedValueOnce({ error: { status: 503, message: 'Lost acknowledgement' } });
+  await act(async () => { await expect(hook.result.current.recoverDesktop('Reviewed original text', source)).rejects.toThrow(); });
+  expect(restore).not.toHaveBeenCalled(); expect(hook.result.current.recoveryPending).toBe(true);
+  const request = post.mock.calls.at(-1)![1]; expect(request.createId).toBe(source.visitId);
+  post.mockImplementationOnce(async (_path, body) => ({ ...answer(body), data: { ...answer(body).data, id: source.visitId } }));
+  await act(async () => { await hook.result.current.recoverDesktop('Changed during retry', source); });
+  expect(post.mock.calls.at(-1)![1]).toEqual(request);
+  expect(restore).toHaveBeenCalledWith({ ...empty, transcript: 'Reviewed original text' });
+  expect(hook.result.current.captureId).toBe(source.visitId); expect(hook.result.current.recoveryPending).toBe(false);
+});
+it('does not publish an import acknowledgement after desktop lock', async () => {
+  const hook = mount(); await waitFor(() => expect(hook.result.current.writable).toBe(true));
+  let resolve!: (value: unknown) => void;
+  post.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  let importing!: Promise<void>;
+  act(() => { importing = hook.result.current.recoverDesktop('Recovered text', { recordingId: 'recording', visitId: 'visit' }); });
+  act(() => window.dispatchEvent(new Event('gptdoc:desktop-lock')));
+  await act(async () => { resolve(answer(post.mock.calls.at(-1)![1])); await expect(importing).rejects.toThrow(/locked/); });
+  expect(restore).not.toHaveBeenCalled();
+});
 it('keeps navigation blocked after a failed save and discards only unconfirmed local changes',async()=>{
   const hook=mount();await waitFor(()=>expect(hook.result.current.writable).toBe(true));
   hook.rerender({value:{...empty,note:'Unsaved clinical text'}});

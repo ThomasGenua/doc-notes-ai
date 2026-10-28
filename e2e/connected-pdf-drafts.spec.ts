@@ -7,9 +7,18 @@ const { PDFDocument } = createRequire(new URL('../server/package.json', import.m
 
 // Real browser, API and restricted database. No clinical data, model call or
 // external delivery. The synthetic records remain in the disposable test DB.
-test('original PDF drafts survive reload and require a rendered, reviewed export', async ({ alicePage: page }) => {
+test('original PDF drafts survive reload and require a rendered, reviewed export', async ({ alicePage: page }, testInfo) => {
   test.setTimeout(180000);
   page.setDefaultTimeout(15000);
+  // Structure/timing only: never archive request/response bodies or call tokens.
+  const phases: Array<{ phase: string; status?: number; elapsedMs: number }> = [];
+  const started = Date.now();
+  page.on('response', response => {
+    const path = new URL(response.url()).pathname;
+    if (/^\/clinical\/connected\/pdf\/[a-z-]+$/.test(path)) phases.push({ phase: path, status: response.status(), elapsedMs: Date.now() - started });
+  });
+  page.on('download', () => phases.push({ phase: 'browser-download', elapsedMs: Date.now() - started }));
+  try {
   await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
   const name = `Synthetic original form ${randomUUID()}`;
   const doc = await PDFDocument.create(), paper = doc.addPage([612,792]);
@@ -60,6 +69,9 @@ test('original PDF drafts survive reload and require a rendered, reviewed export
   const approvedBytes=await readFile((await download.path())!);
   const output = await PDFDocument.load(approvedBytes);
   expect(output.getForm().getTextField('reason').getText()).toBe('Synthetic answer retained after reload.');
+  const sameCopyReady = page.waitForEvent('download');
+  await editor.getByRole('button', { name: 'Download the same archived PDF again', exact: true }).click();
+  expect(await readFile((await (await sameCopyReady).path())!)).toEqual(approvedBytes);
   await editor.getByRole('textbox',{name:'Answer',exact:true}).fill('Changed answer must be reviewed again.');
   await expect(exportButton).toBeDisabled();await expect(approve).not.toBeChecked();
   await expect(editor.getByText('Draft saved',{exact:true})).toBeVisible();
@@ -107,4 +119,7 @@ test('original PDF drafts survive reload and require a rendered, reviewed export
   await guard.getByRole('button',{name:'Discard unsaved changes',exact:true}).click();
   await expect(page.getByText('Welcome back')).toBeVisible();
   await page.unroute('**/clinical/connected/pdf/save-draft');
+  } finally {
+    await testInfo.attach('pdf-download-phases', { body: JSON.stringify(phases, null, 2), contentType: 'application/json' });
+  }
 });
