@@ -61,7 +61,8 @@ The shipped browser tests run through `scripts/e2e-shipped.sh`. Specs tagged
 `@own-storage` (clinic worksheet actions, document delivery, decision consult)
 start their own synthetic object store on a fixed loopback port and refuse any
 other endpoint, so each runs in its own pass with the API pointed at the port
-its guard names. The shipped passes also set `AI_CARE_DRAFTS_ENABLED=true`
+its guard names, writing its failure artifacts under
+`test-results/own-storage/<spec>` so the shared pass's are kept. The shipped passes also set `AI_CARE_DRAFTS_ENABLED=true`
 and `AI_DATA_BOUNDARY_ACKNOWLEDGED=true`, so source-linked draft suggestions
 are tested; the stub gateway answers them. CI's end-to-end job still runs one
 pass without those settings and has not been changed to match.

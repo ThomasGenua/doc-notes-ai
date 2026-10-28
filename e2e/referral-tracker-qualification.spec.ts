@@ -11,6 +11,9 @@ test.describe('referral tracker qualification @full-surface', () => {
     test.setTimeout(120_000);
     await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
     const patient = { first: 'Tracked', last: `REF-${Date.now()}` };
+    // Other specs address letters to "Dr. Synthetic" too, and the tracker
+    // lists every referral the clinician has.
+    const specialist = `Dr. Synthetic ${patient.last}`;
 
     await openApp(page);
     await page.getByRole('button', { name: 'Patients', exact: true }).first().click();
@@ -30,16 +33,16 @@ test.describe('referral tracker qualification @full-surface', () => {
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('combobox').first().click();
     await page.getByRole('option', { name: listName(patient) }).click();
-    await dialog.locator('input').nth(0).fill('Dr. Synthetic');
+    await dialog.locator('input').nth(0).fill(specialist);
     await dialog.locator('input').nth(1).fill('Cardiology');
     await dialog.locator('textarea').nth(0).fill('Synthetic exertional tightness.');
     await dialog.getByRole('button', { name: 'Create Referral' }).click();
     await expect(page.getByText('Referral created')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Dr. Synthetic')).toBeVisible();
+    await expect(page.getByText(specialist, { exact: true })).toBeVisible();
 
     await page.reload();
     await openTool(page, 'Referral Tracking');
-    await expect(page.getByText('Dr. Synthetic')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(specialist, { exact: true })).toBeVisible({ timeout: 15_000 });
 
     const api = await apiSession(page);
     const [chart] = await api.rows<{ id: string }>(
