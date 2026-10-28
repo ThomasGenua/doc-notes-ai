@@ -70,6 +70,7 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
 import { VisitPacketPanel } from "./VisitPacketPanel";
 import { FinishVisitPanel } from './FinishVisitPanel';
+import {ResearchWorkbench} from './ResearchWorkbench';
 import {EncounterDesk} from './EncounterDesk';
 import {NoteReviewControls} from './NoteReviewQueue';
 import { NoteLetterFollowThrough } from './NoteLetterFollowThrough';
@@ -1638,6 +1639,8 @@ export function NoteDetailView({
         onFollowUp={()=>setShowFollowUpReview(true)} onTasks={()=>document.getElementById('finish-visit-tasks')?.scrollIntoView({block:'start'})}
         onPacket={()=>document.getElementById('finish-visit-packet')?.scrollIntoView({block:'start'})}
         onHandoff={()=>document.getElementById('finish-visit-handoff')?.scrollIntoView({block:'start'})}/>}
+
+      {!isNew&&note?.id&&note.patientId&&<ResearchWorkbench scope={`${note.patientId}:${note.id}`}/>}
 
       {/* On the note as well as on the task list. The task screen is not in
           the pilot surface (viewReadiness.ts), so without this a clinician

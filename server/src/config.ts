@@ -97,6 +97,8 @@ const schema = z.object({
   // Source extraction is not diagnosis, but still needs provider/clinician
   // qualification before patient records may be sent for these new prompts.
   AI_CARE_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  // Single-instance, same-network development pairing. Production always refuses it.
+  COMPANION_PAIRING_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   AI_WORKBENCH_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   // Separate from the switch above on purpose. AI_CLINICAL_FUNCTIONS_ENABLED
   // is the pilot decision for authenticated clinical functions a clinician

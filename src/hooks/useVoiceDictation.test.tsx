@@ -128,6 +128,23 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('paired microphone capture',()=>{
+  it('uses only the explicit remote stream and stops sharing on pause',async()=>{
+    installSpeechRecognition();const local=installAudio(),stop=vi.fn();
+    const track={stop:vi.fn(),onended:null},stream={getTracks:()=>[track]} as unknown as MediaStream;
+    const acquire=vi.fn(async()=>({microphone:stream,call:null,stop}));
+    const {result}=renderHook(()=>useVoiceDictation({remoteMicrophone:acquire,authoritative:'browser',browserPreview:true,aiConsent:true,patientId:'synthetic'}));
+    await act(async()=>{await result.current.startListening();});
+    expect(result.current.mode).toBe('server');expect(local).not.toHaveBeenCalled();expect(acquire).toHaveBeenCalledOnce();expect(recognition?.started).toBe(false);
+    act(()=>feedAudio(1));await act(async()=>{await result.current.pauseListening();});expect(stop).toHaveBeenCalled();expect(result.current.recordingState).toBe('paused');
+  });
+  it('does not fall back to a local microphone when pairing is unavailable',async()=>{
+    const local=installAudio(),remote=vi.fn(async()=>{throw Error('Pair again.');});
+    const {result}=renderHook(()=>useVoiceDictation({remoteMicrophone:remote,aiConsent:true,patientId:'synthetic'}));
+    await act(async()=>{await result.current.startListening();});expect(local).not.toHaveBeenCalled();expect(result.current.isListening).toBe(false);expect(result.current.error).toBeTruthy();
+  });
+});
+
 /**
  * Browser recognition as the authoritative transcript. This is now opt-in: the
  * chat box and the vitals form ask for it because they dictate into a field the

@@ -1,0 +1,4 @@
+import {expect,it} from 'vitest';
+import {rehearsalCases,rehearsalReport,rehearsalSummary,type RehearsalRatings} from './pilotRehearsal';
+it('never turns synthetic passes into clinical qualification',()=>{const ratings:RehearsalRatings={};for(const c of rehearsalCases)c.checks.forEach((_,i)=>{ratings[`${c.id}:${i}`]='pass';});expect(rehearsalSummary(ratings)).toMatchObject({total:18,passed:18,missing:0,clinicalQualification:false});});
+it('reports missing and uncertain checks separately and excludes arbitrary payload keys',()=>{const ratings:RehearsalRatings={'primary-negation:0':'uncertain','primary-negation:1':'fail',extraneous:'pass'};expect(rehearsalSummary(ratings)).toMatchObject({reviewed:2,missing:16,uncertain:1,failed:1});expect(rehearsalReport(ratings).ratings).not.toHaveProperty('extraneous');});

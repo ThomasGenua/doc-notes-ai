@@ -35,6 +35,7 @@ import { interopRoutes } from './interop/routes.js';
 import { billingRoutes } from './billing/routes.js';
 import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
+import {companionRoutes} from './companion/routes.js';
 import { formDraftingRoutes } from './forms/routes.js';
 import { documentTextRoutes } from './documents/routes.js';
 import { taskHandoffRoutes } from './clinical/task-handoffs.js';
@@ -231,6 +232,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   publicSymptomCheckerRoutes(app);
   cronRoutes(app);
   citationRoutes(app);
+  companionRoutes(app);
   observabilityRoutes(app);
 
   // Prepared modules can be exercised with the real middleware/error handling

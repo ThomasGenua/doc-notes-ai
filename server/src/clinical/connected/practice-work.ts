@@ -16,11 +16,11 @@ interface Work { id:string; physician_id:string; patient_id:string; kind:typeof 
 
 // Bind claims even in development's BYPASSRLS configuration. Every query below
 // also invokes the same explicit predicate used by RLS, never fetch-then-filter.
-export const practiceTransaction = <T>(actor:Actor, fn:(tx:Tx)=>Promise<T>) => withActor(actor, async tx => {
+export const practiceTransaction = <T>(actor:Actor, fn:(tx:Tx)=>Promise<T>, options: {repeatableRead?:boolean} = {}) => withActor(actor, async tx => {
   await tx.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({sub:actor.userId,role:'authenticated'})]);
   await tx.query("SET LOCAL app.practice_work_write='on'");
   return fn(tx);
-});
+}, options);
 const access = 'public.practice_work_access(physician_id,patient_id,assignee_id,practice_id,kind,audience)';
 async function log(tx:Tx, actor:Actor, patientId:string|null, recordId:string, operation:string, version?:number) {
   await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id,new_values)

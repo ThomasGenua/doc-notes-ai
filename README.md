@@ -7,6 +7,11 @@ remaining external approvals are in [docs/regulatory/ontario-readiness.md](docs/
 Scribing-focused, solo-clinician, clinical AI off by default. Not a
 replacement EMR and not operationally certified.
 
+The [connected visit workbench](docs/connected-visit-workbench.md) covers unified
+visit status, focused source review, explicit PubMed research, synthetic pilot
+rehearsal and development-only phone-microphone pairing. PS Suite support remains
+manual export; no live TELUS connector is enabled.
+
 **This is not production software.** `main` is not currently pilot-ready.
 See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
 that has to pass before real patients, and [Before anyone sees a patient with

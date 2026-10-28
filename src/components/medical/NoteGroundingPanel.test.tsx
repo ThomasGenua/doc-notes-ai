@@ -288,6 +288,24 @@ describe('NoteGroundingPanel — review marks', () => {
     expect(screen.queryByText(/no issues flagged/i)).toBeNull();
   });
 
+  it('filters findings without clearing global review counts and navigates the visible list',async()=>{
+    invoke.mockResolvedValue({data:{claims:[
+      {text:'Reports chest pain.',section:'subjective',status:'contradicted',evidence:'no chest pain at all'},
+      {text:'Unstated treatment.',section:'plan',status:'unsupported',evidence:''},
+    ]},error:null});
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE}/>);await check();
+    await screen.findByText('2 to review');
+    fireEvent.change(screen.getByLabelText('Review focus'),{target:{value:'contradicted'}});
+    expect(screen.queryByText('Unstated treatment.')).toBeNull();expect(screen.getByText('2 to review')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Next unreviewed finding'}));
+    fireEvent.click(screen.getByRole('button',{name:/mark reviewed/i}));
+    expect(screen.getByText('1 marked reviewed by you')).toBeTruthy();expect(screen.getByText('1 to review')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Review focus'),{target:{value:'open'}});
+    expect(screen.queryByText('Reports chest pain.')).toBeNull();expect(screen.getByText('Unstated treatment.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Review focus'),{target:{value:'all'}});
+    expect(screen.getByText('Reports chest pain.')).toBeTruthy();expect(screen.getByText('1 marked reviewed by you')).toBeTruthy();
+  });
+
   it('restores review marks only for the exact saved patient and source content', async () => {
     invoke.mockResolvedValue(oneFinding);
     let saved: GroundingCheckpoint | null = null;
