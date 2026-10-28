@@ -5,6 +5,7 @@ import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {useAuth} from '@/hooks/useAuth';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {unsavedWork} from '@/lib/unsavedWork';
+import {PilotRehearsal} from './PilotRehearsal';
 const input='block w-full border rounded bg-background p-2';
 interface Protocol {id:string;name:string;content:{syntheticOnly:boolean;startsOn:string;endsOn:string}}
 interface Report {scope:string;stopped:boolean;rows:Array<{workflow:string;phase:string;observations:number;completed:number;mean_minutes:number|null;median_minutes:number|null;corrected:number;abandoned:number;rework:number;safety_stops:number}>}
@@ -22,6 +23,7 @@ function PilotContent(){
   useUnsavedWork('clinic-pilot',{dirty:()=>dirty.current||observationDirty.current,save:async()=>{client.setError('Choose Save pilot protocol or Record observation explicitly.');return false;},discard:async()=>{dirty.current=false;observationDirty.current=false;},abandon:()=>{dirty.current=false;observationDirty.current=false;client.invalidate();}});
   const resetObservation=()=>{setDay('');setMinutes('');setCorrections('0');setAbandoned(false);setRework(false);setStop(false);setObservationConfirmed(false);};
   return <details className="space-y-3 border rounded p-4"><summary>{ui('Clinic pilot setup and measurements')}</summary>
+    <PilotRehearsal/>
     <p>{ui('Prepare a 3–5-clinician pilot with your clinic contact. No invitations are sent. No patient identifiers or clinical content belong here. Every clinician records their own observations; this is not a practice-wide performance ranking.')}</p>
     <p>{ui('Before real use: obtain clinic/privacy authorization, participant consent and clinical validation; run synthetic wrong-patient, revoked-access, stale-source and failed-transfer checks. Stop for unauthorized access, incorrect factual output, lost work, false completion or patient confusion about urgent monitoring.')}</p>
     <Button variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(load)}>{ui('Load pilot protocols')}</Button>

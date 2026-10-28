@@ -44,6 +44,7 @@ import { FindingRevisionDialog } from "./FindingRevisionDialog";
 import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 import type { IntakeSelection } from '@/lib/connectedWorkflows';
 import { apiPost } from '@/lib/api/client';
+import {focusedFindings,nextUnreviewed,type ReviewFocus} from '@/lib/reviewFocus';
 
 /**
  * Review with sources: every finding next to the passage it rests on, and the
@@ -172,6 +173,7 @@ export function NoteGroundingPanel({
 
   const [marks, setMarks] = useState<ReadonlyMap<string, ReviewMark>>(new Map());
   const [activeIndex, setActiveIndex] = useState(0);
+  const [reviewFocus,setReviewFocus]=useState<ReviewFocus>('all');
   const [openFinding, setOpenFinding] = useState<string | null>(null);
   const [occurrences, setOccurrences] = useState<Record<string, number>>({});
   const [revising, setRevising] = useState<ReviewFinding | null>(null);
@@ -320,6 +322,10 @@ export function NoteGroundingPanel({
 
   const stale = checkedNote !== null && checkedNote !== note;
   const progress = reviewProgress(findings, marks);
+  const visibleFindings=focusedFindings(findings,marks,reviewFocus);
+  const visibleIndex=Math.min(activeIndex,Math.max(0,visibleFindings.length-1));
+  const nextOpen=nextUnreviewed(visibleFindings,marks,visibleIndex);
+  const focusOptions=[['all',ui('All findings')],['open',ui('Not yet reviewed')],['contradicted',ui('Contradictions')],['omission',ui('Possible omissions')],['unsupported',ui('Unsupported statements')],['intake',ui('Patient attribution')]] as const;
 
   const runCheck = async () => {
     if (!aiConsented || !intakeReady) return;
@@ -396,9 +402,9 @@ export function NoteGroundingPanel({
   };
 
   const focusFinding = (index: number) => {
-    const clamped = Math.max(0, Math.min(index, findings.length - 1));
+    const clamped = Math.max(0, Math.min(index, visibleFindings.length - 1));
     setActiveIndex(clamped);
-    setOpenFinding(findings[clamped]?.id ?? null);
+    setOpenFinding(visibleFindings[clamped]?.id ?? null);
     rowRefs.current[clamped]?.focus();
   };
 
@@ -414,7 +420,7 @@ export function NoteGroundingPanel({
       focusFinding(0);
     } else if (event.key === "End") {
       event.preventDefault();
-      focusFinding(findings.length - 1);
+      focusFinding(visibleFindings.length - 1);
     }
   };
 
@@ -502,6 +508,14 @@ export function NoteGroundingPanel({
 
         {findings.length > 0 && (
           <>
+            <div className="flex flex-wrap gap-2 items-center">
+              <label>{ui('Review focus')} <select className="rounded border bg-background p-2" value={reviewFocus} onChange={e=>{setReviewFocus(e.target.value as ReviewFocus);setActiveIndex(0);setOpenFinding(null);}}>
+                {focusOptions.map(([key,label])=><option key={key} value={key}>{label} ({focusedFindings(findings,marks,key).length})</option>)}
+              </select></label>
+              <Button variant="outline" size="sm" disabled={nextOpen===null} onClick={()=>{if(nextOpen!==null)focusFinding(nextOpen);}}>{ui('Next unreviewed finding')}</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">{ui('Filters hide findings, not risks. Review the whole note; no automated check establishes correctness.')}</p>
+            {!visibleFindings.length&&<p role="status">{ui('No findings in this filter. Other findings may remain.')}</p>}
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge
                 variant="outline"
@@ -520,27 +534,27 @@ export function NoteGroundingPanel({
 
               <div className="ml-auto flex items-center gap-1">
                 <span className="text-xs text-muted-foreground">
-                  {ui("{current} of {total}", { current: activeIndex + 1, total: findings.length })}
+                  {ui("{current} of {total}", { current: visibleFindings.length?visibleIndex + 1:0, total: visibleFindings.length })}
                 </span>
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2"
-                  disabled={activeIndex === 0}
-                  onClick={() => focusFinding(activeIndex - 1)}
+                  disabled={visibleIndex === 0}
+                  onClick={() => focusFinding(visibleIndex - 1)}
                 >{ui("Previous finding")}</Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2"
-                  disabled={activeIndex >= findings.length - 1}
-                  onClick={() => focusFinding(activeIndex + 1)}
+                  disabled={visibleIndex >= visibleFindings.length - 1}
+                  onClick={() => focusFinding(visibleIndex + 1)}
                 >{ui("Next finding")}</Button>
               </div>
             </div>
 
             <ul className="space-y-2">
-              {findings.map((finding, index) => {
+              {visibleFindings.map((finding, index) => {
                 const expanded = openFinding === finding.id;
                 const reviewed = marks.has(finding.id);
                 const changedSinceCheck =
@@ -556,7 +570,7 @@ export function NoteGroundingPanel({
                       ref={(node) => {
                         rowRefs.current[index] = node;
                       }}
-                      tabIndex={index === activeIndex ? 0 : -1}
+                      tabIndex={index === visibleIndex ? 0 : -1}
                       aria-expanded={expanded}
                       onKeyDown={(e) => onRowKeyDown(e, index)}
                       onClick={() => {

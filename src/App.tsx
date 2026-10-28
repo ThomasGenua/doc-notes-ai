@@ -18,6 +18,7 @@ const Landing = lazy(() => import("./pages/Landing"));
 const ScribeAppGate = lazy(() => import("./components/medical/ScribeAppGate"));
 const Auth = lazy(() => import("./pages/Auth"));
 const PatientPortal = lazy(() => import("./pages/PatientPortal"));
+const PhoneCompanion = lazy(() => import('./pages/PhoneCompanion'));
 const Terms = lazy(() => import("./pages/Terms"));
 const FindCare = lazy(() => import("./pages/FindCare"));
 const Privacy = lazy(() => import("./pages/Privacy"));
@@ -36,6 +37,7 @@ const router=createBrowserRouter(createRoutesFromElements(
     <Route path="/" element={<Landing />} /><Route path="/landing" element={<Landing />} />
     <Route path="/app" element={<ScribeAppGate />} /><Route path="/setup" element={<ScribeAppGate revisit />} />
     <Route path="/auth" element={<Auth />} /><Route path="/portal" element={<PatientPortal />} />
+    <Route path="/companion" element={<PhoneCompanion />} />
     <Route path="/terms" element={<Terms />} /><Route path="/find-care" element={<FindCare />} />
     <Route path="/privacy" element={<Privacy />} /><Route path="*" element={<NotFound />} />
   </Route>

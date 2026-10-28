@@ -56,6 +56,32 @@ describe('encounter follow-through — restricted database',{skip:!process.env.D
     assert.equal((await read()).workspace.payload.agenda[0]!.state,'follow-up');
     const board=await call('board',scope) as {tasks:Array<{id:string;status:string}>};assert.equal(board.tasks.find(t=>t.id===result.taskId)?.status,'pending');
   });
+  it('includes note-derived tasks in the same identity-bound completion snapshot',async()=>{
+    const taskId=randomUUID(),alienTask=randomUUID();
+    await db.withoutActor(async tx=>{
+      await tx.query("INSERT INTO public.tasks(id,physician_id,patient_id,title,source_note_id,source_note_version,status) VALUES($1,$2,$3,'Synthetic note follow-up',$4,0,'pending'),($5,$2,$6,'Different chart',$4,0,'pending')",[taskId,actor.userId,patientId,noteId,alienTask,otherPatient]);
+    });
+    const board=await call('board',scope) as {noteId:string;patientId:string;noteVersion:number;checkedAt:Date;today:string;liveEmr:boolean;handoff:unknown;tasks:Array<{id:string;source_changed:boolean}>};
+    assert.equal(board.noteId,noteId);assert.equal(board.patientId,patientId);assert.equal(board.liveEmr,false);assert.equal(board.handoff,null);
+    assert.ok(board.tasks.find(t=>t.id===taskId)?.source_changed);assert.ok(!board.tasks.some(t=>t.id===alienTask));assert.match(board.today,/^\d{4}-\d{2}-\d{2}$/);
+  });
+  it('distinguishes a current manual filing from a confirmation preceding an addendum',async()=>{
+    const filedNote=randomUUID(),filedScope={patientId,noteId:filedNote};
+    await db.withActor(actor,async tx=>{
+      await tx.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status) VALUES($1,$2,$3,'Synthetic','Filing check','Fictional note.','soap_pending')",[filedNote,actor.userId,patientId]);
+      await tx.query("UPDATE public.patient_notes SET status='approved' WHERE id=$1",[filedNote]);
+    });
+    const snapshot=()=>call('board',filedScope) as Promise<{liveEmr:boolean;handoff:{status:string;matches_current:boolean}}>;
+    assert.equal((await snapshot()).handoff.matches_current,false);
+    const confirm=()=>db.withActor(actor,async tx=>{
+      await tx.query('SELECT public.record_emr_export_attempt($1,$2,$3,$4,$5)',[filedNote,'PS Suite','manual',null,null]);
+      await tx.query('SELECT public.confirm_emr_export($1,$2,$3,$4)',[filedNote,'PS Suite','manual',null]);
+    });
+    await confirm();const filed=await snapshot();assert.equal(filed.liveEmr,false);assert.equal(filed.handoff.status,'export_confirmed');assert.equal(filed.handoff.matches_current,true);
+    await db.withActor(actor,tx=>tx.query('SELECT public.add_note_addendum($1,$2,$3)',[filedNote,'Synthetic clarification.','Synthetic correction']));
+    assert.equal((await snapshot()).handoff.matches_current,false);
+    await confirm();assert.equal((await snapshot()).handoff.matches_current,true);
+  });
   it('requires real clinic attestation and revalidates specialty pack versions before inserting headings',async()=>{
     const {practiceConfigAction}=await import('./practice-config.js');const packId=randomUUID();
     const content={status:'draft',specialty:'Synthetic',instructions:'Synthetic clinic preparation only',questions:[{key:'question',label:'Synthetic question'}],sourceUrl:'https://example.org/synthetic',revision:'test-only',reviewBy:'2099-01-01',clinicianAttested:false,noteSections:['Today’s clinician findings','Clinician plan'],letterChecklist:['Check destination'],formTemplateIds:[],clinicApprovalReference:''};

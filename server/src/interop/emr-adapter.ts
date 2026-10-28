@@ -23,6 +23,15 @@ export function emrReadiness() {
       'privacy-and-hosting-approval', 'verified-patient-matching', 'reviewed-writeback-and-receipt-tests'],
     // Export profiles are formatting helpers, NOT registered live adapters.
     configuredVendors: [] as CanadianEmr[],
+    products: [
+      {id:'ps-suite',name:'TELUS PS Suite',manualExport:true,chartRead:false,noteWrite:false,verifiedReceipts:false,
+        documentation:'https://support.cognisantmd.com/hc/en-us/sections/207205788-TELUS-PS-Suite-Integration-Set-Up',
+        evidence:'Example of another approved partner integration only; not API access for this product.'},
+      ...(['oscar-pro','accuro','med-access'] as const).map(id=>({id,manualExport:true,chartRead:false,noteWrite:false,verifiedReceipts:false})),
+    ],
+    qualification: ['exact-product-version-and-hosting', 'clinic-authorisation-and-vendor-agreement',
+      'approved-read-write-scopes', 'sandbox-patient-and-encounter-matching',
+      'duplicate-timeout-reconciliation', 'amendment-and-revocation-tests', 'clinic-and-vendor-release-approval'],
     sandboxScenarios: EMR_SANDBOX_SCENARIOS,
   };
 }

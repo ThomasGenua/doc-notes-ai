@@ -126,6 +126,7 @@ export interface CapturedAudio {
 }
 
 export interface VoiceDictationOptions {
+  remoteMicrophone?:()=>Promise<CaptureSources>;
   captureMode?: CaptureMode;
   /**
    * Show words as they are spoken, using the browser's own speech service.
@@ -248,6 +249,7 @@ export interface VoiceDictationOptions {
 }
 
 export function useVoiceDictation({
+  remoteMicrophone,
   captureMode = 'microphone',
   browserPreview = false,
   retainAudio = false,
@@ -464,7 +466,7 @@ export function useVoiceDictation({
 
   // Which transcript is authoritative. Server unless a call site opted out, and
   // server regardless on browsers with no SpeechRecognition at all.
-  const mode: DictationMode = authoritative === 'server' || !browserSupported ? 'server' : 'browser';
+  const mode: DictationMode = remoteMicrophone || authoritative === 'server' || !browserSupported ? 'server' : 'browser';
 
   /**
    * Whether the browser preview would be describing a different microphone.
@@ -476,7 +478,7 @@ export function useVoiceDictation({
    * That is worse than showing nothing: it looks like evidence the recording is
    * working, from audio that is not being recorded.
    */
-  const previewWouldMismatch = mode === 'server' && (captureMode !== 'microphone' || !previewMatchesCapture(deviceId));
+  const previewWouldMismatch = mode === 'server' && (Boolean(remoteMicrophone)||captureMode !== 'microphone' || !previewMatchesCapture(deviceId));
 
   // Recognition runs alongside the recording purely to show words as they are
   // spoken. Without it a server-transcribed consultation shows nothing at all
@@ -567,7 +569,7 @@ export function useVoiceDictation({
     const openingEpoch = ++openingEpochRef.current;
     captureErrorRef.current = null;
     try {
-      const sources = await acquireCaptureSources(captureMode, constraintsFor(deviceId));
+      const sources = remoteMicrophone ? await remoteMicrophone() : await acquireCaptureSources(captureMode, constraintsFor(deviceId));
       if (openingEpoch !== openingEpochRef.current) { sources.stop(); return false; }
       captureSourcesRef.current = sources;
       const stream = sources.microphone;
@@ -655,11 +657,11 @@ export function useVoiceDictation({
       sink.connect(ctx.destination);
       return true;
     } catch (cause) {
-      if (captureMode === 'telehealth') captureErrorRef.current = cause instanceof Error ? cause.message : 'Call-audio capture failed.';
+      if (captureMode === 'telehealth'||remoteMicrophone) captureErrorRef.current = cause instanceof Error ? cause.message : 'Audio capture failed.';
       cleanupRecorder();
       return false;
     }
-  }, [cleanupRecorder, deviceId, interrupt, onFlushSegment, captureMode]);
+  }, [cleanupRecorder, deviceId, interrupt, onFlushSegment, captureMode,remoteMicrophone]);
 
   /** Finalises the capture graph and returns the recording, if any. */
   const finishCapture = useCallback((): CapturedAudio | null => {

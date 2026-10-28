@@ -13,6 +13,8 @@ import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { CaptureSourcePicker } from './CaptureSourcePicker';
 import { CallAudioCheck } from './CallAudioCheck';
+import {PhoneMicrophone} from './PhoneMicrophone';
+import {usePhoneMicrophone} from '@/hooks/usePhoneMicrophone';
 import { callAudioAvailable, type CaptureMode } from '@/lib/captureSources';
 import { DesktopRecoveryPanel } from './DesktopRecoveryPanel';
 import { desktopBridge, DesktopRecoveryWriter } from '@/lib/desktop';
@@ -554,6 +556,7 @@ export function VoiceNoteGenerator({
   const [microphoneId, setMicrophoneId] = useState<string | null>(null);
   const [captureMode, setCaptureMode] = useState<CaptureMode>(() => captureModeFor(visitKind, callAudioAvailable()));
   const [callConsent, setCallConsent] = useState(false);
+  const phone=usePhoneMicrophone(encounterPatientId,workspace.captureId,user?.id??null);
   useEffect(() => { setCallConsent(false); }, [encounterPatientId]);
 
   const {
@@ -591,6 +594,7 @@ export function VoiceNoteGenerator({
     pauseListening,
     resumeListening,
   } = useVoiceDictation({
+    remoteMicrophone:phone.selected?phone.acquire:undefined,
     captureMode,
     retainAudio: true,
     patientId: encounterPatientId,
@@ -598,7 +602,7 @@ export function VoiceNoteGenerator({
     language: preferences.encounterLanguage,
     aiConsent: aiConsented,
     deviceId: microphoneId,
-    browserPreview: livePreview,
+    browserPreview: livePreview&&!phone.selected,
     onLifecycle: (event, reason) => {
       emitPilotMetric(user?.id, event, {
         sessionId: metricSession(),
@@ -1607,14 +1611,15 @@ export function VoiceNoteGenerator({
           <MicrophoneSetup
             deviceId={microphoneId}
             onDeviceChange={setMicrophoneId}
-            canChange={canChangeDevice(recordingState) && !busy}
+            canChange={canChangeDevice(recordingState) && !busy&&!phone.selected}
             lockedReason={ui('The microphone cannot be changed while recording. Pause first.')}
           />
           <CaptureSourcePicker mode={captureMode} onChange={mode => { setCaptureMode(mode); setCallConsent(false); }}
             confirmed={callConsent} onConfirm={setCallConsent} visit={visitKind}
-            disabled={encounterActive || busy || sessionStarted}
+            disabled={encounterActive || busy || sessionStarted || phone.selected}
             recording={isRecording} levels={sourceLevels} />
           {captureMode === 'telehealth' && <CallAudioCheck deviceId={microphoneId} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />}
+          {captureMode==='microphone'&&<PhoneMicrophone phone={phone} patientName={encounterPatientName??''} disabled={!canChangeDevice(recordingState)||busy||!encounterPatientId||!workspace.captureId||Boolean(desktop.available&&!desktop.ready)}/>}
 
           {/* Consent is not obtainable before the patient is known. Ticked with
               no patient, ScribeConsent returns early and records nothing, so

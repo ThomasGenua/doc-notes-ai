@@ -107,16 +107,27 @@ export async function encounterWorkAction(actor:Actor,action:string,raw:unknown)
         EXISTS(SELECT 1 FROM public.patient_instruction_reviews r WHERE r.instruction_id=i.id AND r.physician_id=i.physician_id AND r.action='reviewed' AND r.content_hash=public.instruction_content_hash(i)) AS reviewed
         FROM public.patient_instructions i WHERE i.physician_id=$1 AND i.patient_id=$2 AND i.note_id=$3 ORDER BY i.created_at DESC,i.id LIMIT 101`,[actor.userId,body.patientId,body.noteId])).rows;
       const packets=(await tx.query('SELECT id,status,download_count,last_downloaded_at FROM public.visit_packets WHERE physician_id=$1 AND patient_id=$2 AND note_id=$3 ORDER BY created_at DESC,id LIMIT 101',[actor.userId,body.patientId,body.noteId])).rows;
-      const tasks=(await tx.query(`SELECT DISTINCT t.id,t.title,t.status,t.due_date FROM public.encounter_work_events e
-        JOIN public.tasks t ON t.id=(e.response->>'taskId')::uuid AND t.physician_id=$1 AND t.patient_id=$2
-        WHERE e.physician_id=$1 AND e.patient_id=$2 AND e.note_id=$3 AND e.operation='agenda_task_created'
-        ORDER BY t.id LIMIT 101`,[actor.userId,body.patientId,body.noteId])).rows;
+      // Both routes for creating a visit task belong on the same board. An
+      // agenda-only join silently omitted the note's reviewed follow-up tasks.
+      const tasks=(await tx.query(`SELECT t.id,t.title,t.status,t.due_date,
+        CASE WHEN t.source_note_id=$3 THEN t.source_note_version IS DISTINCT FROM $4::integer ELSE false END AS source_changed
+        FROM public.tasks t WHERE t.physician_id=$1 AND t.patient_id=$2 AND
+        (t.source_note_id=$3 OR EXISTS(SELECT 1 FROM public.encounter_work_events e
+          WHERE e.physician_id=$1 AND e.patient_id=$2 AND e.note_id=$3 AND e.operation='agenda_task_created' AND e.response->>'taskId'=t.id::text))
+        ORDER BY t.id LIMIT 101`,[actor.userId,body.patientId,body.noteId,source.note.version])).rows;
+      const handoff=(await tx.query(`SELECT h.status,h.destination,h.method,h.failure_code,h.confirmed_at,h.attempted_at,
+        COALESCE((h.document_hash IS NOT NULL AND h.document_hash=n.content_hash AND h.confirmed_at IS NOT NULL AND
+          NOT EXISTS(SELECT 1 FROM public.note_addenda a WHERE a.note_id=n.id AND a.physician_id=$1 AND a.created_at>h.confirmed_at)),false) AS matches_current
+        FROM public.emr_handoffs h JOIN public.patient_notes n ON n.id=h.note_id AND n.physician_id=h.physician_id
+        WHERE h.physician_id=$1 AND h.patient_id=$2 AND h.note_id=$3`,[actor.userId,body.patientId,body.noteId])).rows[0]??null;
+      const clock=(await tx.query('SELECT now() AS checked_at,public.clinic_today()::text AS today')).rows[0];
       await log(tx,actor,body.patientId,body.noteId,'completion_board_opened');
-      return {signed:Boolean(source.note.signed_at||source.note.status==='approved'),agenda:workspace.payload.agenda,
+      return {noteId:body.noteId,patientId:body.patientId,noteVersion:source.note.version,checkedAt:clock.checked_at,today:clock.today,
+        handoff,liveEmr:false,signed:Boolean(source.note.signed_at||source.note.status==='approved'),agenda:workspace.payload.agenda,
         drafts:drafts.map(d=>{const r=reviews.find(r=>r.id===d.id&&r.kind===d.kind);return {id:d.id,kind:d.kind,label:d.label,
           review:r?(r.source_hash===source.hash&&r.draft_hash===digest(d.raw)?'current':'changed'):'not_checked',letterKind:d.raw.kind??null};}),
         letters:letters.slice(0,100),instructions:instructions.slice(0,100),packets:packets.slice(0,100),tasks:tasks.slice(0,100),limited:[letters,instructions,packets,tasks].some(r=>r.length>100)};
-    });
+    }, {repeatableRead:true});
   }
   if(action==='save'||action==='insert-followup'||action==='insert-pack') {
     const body=parse(scope.extend({...mutation,version:z.number().int().nonnegative(),sourceHash:z.string().length(64),payload:encounterPayload}).strict(),raw);

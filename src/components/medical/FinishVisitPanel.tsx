@@ -1,8 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
-import {api,apiGet} from '@/lib/api/client';
-import type {PacketSources} from '@/lib/visitPacket';
-import type {ExistingTask} from '@/lib/followUpReview';
+import {apiPost} from '@/lib/api/client';
+import type {EncounterBoard} from '@/lib/encounterWork';
+import {isVisitBoard} from '@/lib/visitCompletion';
+import {VisitCompletionSummary} from './VisitCompletionSummary';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {ChartLetterHistory} from './ChartLetterHistory';
 
@@ -10,15 +11,15 @@ const steps=['Review note','Patient instructions','Referral review','Follow-up r
 interface Props{noteId:string;patientId:string;refreshKey:string;hasUnsavedEdits:boolean;signed:boolean;onReviewNote:()=>void;onSign:()=>void;onInstructions:()=>void;onReferral?:()=>void;onWorkNote?:()=>void;onOpenLetter?:(kind:'referral_letter'|'work_note')=>void;onFollowUp:()=>void;onTasks:()=>void;onPacket:()=>void;onHandoff:()=>void}
 export function FinishVisitPanel(props:Props){return <Guide key={`${props.patientId}:${props.noteId}`} {...props}/>;}
 function Guide(p:Props){
-  const ui=useUiTranslation(),[open,setOpen]=useState(false),[step,setStep]=useState(0),[snapshot,setSnapshot]=useState<{sources:PacketSources;tasks:ExistingTask[]}|null>(null);
+  const ui=useUiTranslation(),[open,setOpen]=useState(false),[step,setStep]=useState(0),[snapshot,setSnapshot]=useState<EncounterBoard|null>(null);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false),epoch=useRef(0);
   async function refresh(){
     const mine=++epoch.current;setBusy(true);setSnapshot(null);setFailed(false);
     try{
-      const [sources,tasks]=await Promise.all([apiGet<PacketSources>(`/visit-packets/sources?noteId=${encodeURIComponent(p.noteId)}`),api.rpc<ExistingTask[]>('note_follow_up_tasks',{p_note_id:p.noteId})]);
+      const result=await apiPost<EncounterBoard>('/clinical/connected/encounter-work/board',{noteId:p.noteId,patientId:p.patientId});
       if(mine!==epoch.current)return;
-      if(sources.error||tasks.error||!sources.data||!Array.isArray(sources.data.instructions)||!Array.isArray(tasks.data)||sources.data.note.id!==p.noteId||sources.data.note.patientId!==p.patientId){setFailed(true);return;}
-      setSnapshot({sources:sources.data,tasks:tasks.data});
+      if(result.error||!isVisitBoard(result.data,p.noteId,p.patientId)){setFailed(true);return;}
+      setSnapshot(result.data);
     }catch{if(mine===epoch.current)setFailed(true);}finally{if(mine===epoch.current)setBusy(false);}
   }
   useEffect(()=>{if(open)void refresh();return()=>{
@@ -37,12 +38,7 @@ function Guide(p:Props){
       <nav aria-label={ui('Visit review steps')} className="flex flex-wrap gap-2">{steps.map((label,index)=><Button key={label} variant={step===index?'default':'outline'} aria-current={step===index?'step':undefined} onClick={()=>{setStep(index);if(index===2)setLettersOpened(true);}}>{index+1}. {ui(label)}</Button>)}</nav>
       <Button variant="ghost" disabled={busy} onClick={()=>void refresh()}>{ui('Refresh visit status')}</Button>
       {busy&&<p role="status">{ui('Loading…')}</p>}{failed&&<p role="alert">{ui('Visit status unavailable. Nothing is marked complete; retry the status check.')}</p>}
-      {snapshot&&<div className="rounded bg-muted p-3 text-sm" aria-label={ui('Saved visit status')}>
-        <p>{ui(snapshot.sources.note.signed?'Signed in this app':'Note still needs signing')}</p>
-        <p>{ui('Instructions awaiting review')}: {snapshot.sources.instructions.filter(i=>!i.reviewed).length} / {snapshot.sources.instructions.length}</p>
-        <p>{ui('Recorded follow-up tasks')}: {snapshot.tasks.length}; {ui('Source changed — re-link and review')}: {snapshot.tasks.filter(t=>t.source_changed).length}</p>
-        <p>{ui('Counts describe saved app records, not whether care is complete or anything was delivered.')}</p>
-      </div>}
+      {snapshot&&<VisitCompletionSummary board={snapshot} disabled={p.hasUnsavedEdits} onStep={index=>{setStep(index);if(index===2)setLettersOpened(true);}}/>}
       <div className="space-y-3" hidden={step!==0}><h3>{ui('Review note')}</h3><Button onClick={p.onReviewNote}>{ui('Open note text')}</Button> {!p.signed&&<Button variant="outline" onClick={p.onSign}>{ui('Open signing review')}</Button>}</div>
       <fieldset disabled={p.hasUnsavedEdits} className="space-y-3">
       <div className="space-y-3" hidden={step!==1}><h3>{ui('Patient instructions')}</h3><Button onClick={p.onInstructions}>{ui('Review patient instructions')}</Button></div>
