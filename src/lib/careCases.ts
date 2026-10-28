@@ -1,8 +1,9 @@
-export type CareKind = 'discharge' | 'renewal' | 'condition' | 'referral' | 'decision' | 'consultation';
-export type CareSourceKind = 'note' | 'document' | 'lab' | 'prescription' | 'referral';
+export type CareKind = 'discharge' | 'renewal' | 'condition' | 'referral' | 'decision' | 'consultation' | 'discrepancy' | 'response';
+export type CareSourceKind = 'note' | 'document' | 'lab' | 'prescription' | 'referral' | 'checkin';
 export const careLabels: Record<CareKind, string> = {
   discharge: 'Discharge follow-up', renewal: 'Renewal review', condition: 'Condition history', referral: 'Referral preparation',
   decision: 'Clinical decision memory', consultation: 'Specialist-answer review',
+  discrepancy:'Cross-record discrepancies',response:'Treatment response review',
 };
 export const renewalDecisions = [['pending','Awaiting review'],['clarification','Needs clarification'],['appointment','Needs appointment'],['declined','Declined with reason'],['prepared','Prepared for external prescribing — not issued']] as const;
 export const careCategories = [['medication','Medication change to review'],['investigation','Pending investigation'],['appointment','Appointment or referral'],['question','Unresolved question'],['requirement','Destination requirement'],['observation','Clinical observation']] as const;
@@ -18,6 +19,8 @@ export interface CareItem {
   responsible: string; dueOn: string | null; outcome: string;
 }
 export interface CarePayload {
+  discrepancies?:Discrepancy[]|null;
+  treatmentResponse?:TreatmentResponse|null;
   decisionMemory?: DecisionMemory | null;
   consultation?: ConsultationReview | null;
   sources: Pick<CareSource, 'id' | 'kind' | 'hash'>[];
@@ -26,6 +29,11 @@ export interface CarePayload {
     requirementSource: string; verifiedOn: string | null; decision: 'pending' | 'clarification' | 'appointment' | 'declined' | 'prepared'; decisionReason: string };
   items: CareItem[];
 }
+export interface ReviewPassage {sourceId:string;quote:string;context:'current-record'|'historical'|'planned'|'reported'|'uncertain';eventOn:string|null}
+export interface Discrepancy {id:string;topic:string;left:ReviewPassage;right:ReviewPassage;status:'pending'|'clarified'|'unresolved';resolution:string;followupItemId:string|null}
+export interface TreatmentObservation {id:string;on:string;sourceId:string;quote:string;kind:'symptom'|'measurement'|'adverse-event'|'adherence'|'other';reporter:'patient'|'caregiver'|'clinician'|'document'|'unknown';label:string;value:string;unit:string;interpretation:string}
+export interface TreatmentResponse {change:string;startedOn:string;sourceId:string;quote:string;question:string;observations:TreatmentObservation[];conclusion:string;missingFollowup:string}
+export const emptyTreatmentResponse=():TreatmentResponse=>({change:'',startedOn:'',sourceId:'',quote:'',question:'',observations:[],conclusion:'',missingFollowup:''});
 export interface DecisionMemory {
   choice: string; rationale: string; alternatives: string; patientPreference: string; revisitWhen: string;
   sourceId: string | null; quote: string;
@@ -40,6 +48,8 @@ export const emptyDecisionMemory = (): DecisionMemory => ({choice:'',rationale:'
 export const answerCoverage = [['pending','Pending review'],['answered','Answered — clinician assessed'],['partial','Partially answered'],['not_located','Answer not located in this report']] as const;
 export function refreshCareSource(payload: CarePayload, source: CareSource): CarePayload {
   return { ...payload, sources: [...payload.sources.filter(s => !(s.id === source.id && s.kind === source.kind)), {id:source.id,kind:source.kind,hash:source.hash}],
+    discrepancies:payload.discrepancies?.map(d=>[d.left.sourceId,d.right.sourceId].includes(source.id)?{...d,status:'pending',resolution:''}:d),
+    treatmentResponse:payload.treatmentResponse?{...payload.treatmentResponse,conclusion:''}:payload.treatmentResponse,
     items: payload.items.map(i => i.sourceId === source.id ? {...i,decision:'pending',outcome:''} : i),
     consultation: payload.consultation && [payload.consultation.referralId,payload.consultation.reportId].includes(source.id)
       ? {...payload.consultation,questions:payload.consultation.questions.map(q=>({...q,coverage:'pending',assessment:''}))} : payload.consultation,
@@ -53,6 +63,8 @@ export const emptyCarePayload = (): CarePayload => ({
 export function careWorksheet(title: string, payload: CarePayload, sources: CareSource[]) {
   return ['UNAPPROVED REVIEW WORKSHEET — not a prescription, referral transmission or signed note', title,
     `Recorded date: ${payload.details.date ?? 'Not recorded'}`, payload.notes,
+    ...(payload.discrepancies?.map(d=>`DISCREPANCY: ${d.topic}\nLeft: ${d.left.sourceId} (${d.left.context}; event ${d.left.eventOn??'unknown'})\n${d.left.quote}\nRight: ${d.right.sourceId} (${d.right.context}; event ${d.right.eventOn??'unknown'})\n${d.right.quote}\nReview: ${d.status}\nAssessment: ${d.resolution||'Pending'}\nFollow-up item: ${d.followupItemId??'Not linked'}`)??[]),
+    ...(payload.treatmentResponse?[`TREATMENT RESPONSE — temporal observations, not proof of causation\n${JSON.stringify(payload.treatmentResponse,null,2)}`]:[]),
     ...(payload.decisionMemory ? [
       'CLINICIAN-RECORDED DECISION — not model-inferred reasoning',
       `Decision: ${payload.decisionMemory.choice}`, `Rationale: ${payload.decisionMemory.rationale}`,

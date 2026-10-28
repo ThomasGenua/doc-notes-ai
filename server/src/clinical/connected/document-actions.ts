@@ -20,6 +20,28 @@ export function requireDecisions(actions:DocumentActionItem[]) {
   return approved;
 }
 export async function documentActions(actor:Actor,action:string,raw:unknown) {
+  if(action==='package'){
+    const body=parse(base.strict(),raw);
+    return withActor(actor,async tx=>{
+      const sources=await readSources(tx,actor,body.patientId,[{id:body.documentId,kind:'document'}]),hash=sourceHash(sources);
+      const tasks=(await tx.query(`SELECT t.id,t.title,t.status,t.due_date,t.updated_at,
+        r.source_stamp=public.clinic_document_source_stamp(r.document_id) AS source_current
+        FROM public.document_action_receipts r JOIN public.tasks t ON t.id=r.task_id AND t.physician_id=r.physician_id AND t.patient_id=r.patient_id
+        WHERE r.document_id=$1 AND r.patient_id=$2 AND r.physician_id=$3 ORDER BY t.created_at DESC,t.id LIMIT 101`,[body.documentId,body.patientId,actor.userId])).rows;
+      const messages=(await tx.query(`SELECT r.id AS review_id,a->>'id' AS action_id,a->>'title' AS title,r.source_hash=$4 AS source_current,
+        d.id IS NOT NULL AS composer_saved,m.created_at AS sent_at,m.read_at,
+        (SELECT min(reply.created_at) FROM public.portal_messages reply WHERE reply.reply_to_message_id=m.id AND reply.sender_type='patient' AND reply.patient_id=m.patient_id AND reply.physician_id=m.physician_id) AS replied_at
+        FROM public.document_action_reviews r CROSS JOIN LATERAL jsonb_array_elements(r.actions) a
+        LEFT JOIN public.document_message_drafts d ON d.review_id=r.id AND d.action_id=(a->>'id')::uuid AND d.physician_id=r.physician_id
+        LEFT JOIN public.document_message_releases rel ON rel.review_id=r.id AND rel.action_id=(a->>'id')::uuid AND rel.physician_id=r.physician_id
+        LEFT JOIN public.portal_messages m ON m.id=rel.message_id AND m.physician_id=r.physician_id AND m.patient_id=r.patient_id
+        WHERE r.document_id=$1 AND r.patient_id=$2 AND r.physician_id=$3 AND r.state='applied' AND a->>'kind'='message' AND a->>'decision'='approve'
+        ORDER BY r.created_at DESC,r.id,a->>'id' LIMIT 101`,[body.documentId,body.patientId,actor.userId,hash])).rows;
+      const medication=(await tx.query('SELECT id,source_hash=$4 AS source_current,created_at,jsonb_array_length(changes) AS change_count FROM public.medication_comparison_reviews WHERE document_id=$1 AND patient_id=$2 AND physician_id=$3 ORDER BY created_at DESC,id DESC LIMIT 1',[body.documentId,body.patientId,actor.userId,hash])).rows[0]??null;
+      const draft=(await tx.query("SELECT id,version,source_hash=$4 AS source_current,jsonb_array_length(actions) AS count FROM public.document_action_reviews WHERE document_id=$1 AND patient_id=$2 AND physician_id=$3 AND state='draft'",[body.documentId,body.patientId,actor.userId,hash])).rows[0]??null;
+      return {checkedAt:new Date().toISOString(),sourceHash:hash,tasks:tasks.slice(0,100),messages:messages.slice(0,100),medication,draft,truncated:tasks.length>100||messages.length>100};
+    });
+  }
   if(action==='prepare') {
     const body=parse(base.strict(),raw);
     return withActor(actor,async tx=>{

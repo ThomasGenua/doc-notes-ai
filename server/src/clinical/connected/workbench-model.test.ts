@@ -2,7 +2,8 @@ import {it} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {documentCandidates,exactPassage,libraryContent,stepBlockers,stepHash,validateWorkbench,workbenchPayload,type LibraryItem,type WorkbenchPayload} from './workbench-model.js';
-import type {CareSource} from './care-cases.js';
+import type {CareSource as AllCareSource} from './care-cases.js';
+type CareSource=Omit<AllCareSource,'kind'>&{kind:Exclude<AllCareSource['kind'],'checkin'>};
 const source:CareSource={id:randomUUID(),kind:'note',hash:'a'.repeat(64),label:'Synthetic',date:null,content:'No procedure was performed. Review at the next visit.'};
 function fixture():WorkbenchPayload{return {sources:[{id:source.id,kind:source.kind,hash:source.hash}],library:[],rows:[{id:randomUUID(),date:null,problem:'Synthetic observation',treatment:'',response:'',recommendation:'',question:'',conflict:false,sourceId:source.id,quote:'No procedure was performed.'}],documents:[],brief:{question:'',entries:[],disagreements:'',limitations:''},recipeId:null,questions:[]};}
 const content={body:'Synthetic permitted instructions.',sourceUrl:'https://example.test/reference',revision:'v1',province:'Ontario',owner:'Synthetic clinic',publishedOn:'2026-01-01',reviewBy:'2099-01-01',approvalReference:'Synthetic approval',permissionConfirmed:true as const,noPatientData:true as const,steps:['review','documents','evidence','consultation'] as const,requiredSources:['note'] as const};

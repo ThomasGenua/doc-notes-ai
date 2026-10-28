@@ -6,15 +6,18 @@ import { calendarDay, recordDaily, replayDaily } from './daily-shared.js';
 import { readSources, sourceHash } from './sources.js';
 import { readResult } from './results.js';
 import { decisionMemory, consultationReview, validateDecisionConsult, retainConsultation } from './decision-consult.js';
+import {discrepancies,treatmentResponse,validateLongitudinal,retainLongitudinal} from './longitudinal-review.js';
 
-export const careKinds = ['discharge', 'renewal', 'condition', 'referral', 'decision', 'consultation'] as const;
-const sourceKind = z.enum(['note', 'document', 'lab', 'prescription', 'referral']);
+export const careKinds = ['discharge', 'renewal', 'condition', 'referral', 'decision', 'consultation','discrepancy','response'] as const;
+const sourceKind = z.enum(['note', 'document', 'lab', 'prescription', 'referral','checkin']);
 const reference = z.object({ id, kind: sourceKind, hash: z.string().length(64) }).strict();
 const scope = z.object({ id, patientId: id });
 export const carePayload = z.object({
   sources: z.array(reference).max(20).refine(v => new Set(v.map(s => s.id)).size === v.length),
   decisionMemory: decisionMemory.nullable().optional(),
   consultation: consultationReview.nullable().optional(),
+  discrepancies:discrepancies.nullable().optional(),
+  treatmentResponse:treatmentResponse.nullable().optional(),
   notes: z.string().max(6000),
   // These are recorded descriptions, never executable orders or scheduling rules.
   details: z.object({
@@ -36,6 +39,11 @@ export interface CareSource { id: string; kind: z.infer<typeof sourceKind>; labe
 
 export async function careSource(tx: Tx, actor: Actor, patientId: string, ref: { id: string; kind: CareSource['kind'] }): Promise<CareSource> {
   await chart(tx, actor, patientId);
+  if(ref.kind==='checkin'){
+    const row=(await tx.query("SELECT id,title,content,response,version,updated_at FROM public.practice_work_items WHERE id=$1 AND patient_id=$2 AND physician_id=$3 AND kind IN ('checkin','recall') AND state IN ('reviewed','closed') AND response IS NOT NULL FOR SHARE",[ref.id,patientId,actor.userId])).rows[0];
+    if(!row)throw new WorkflowError(404,'A current clinician-reviewed patient report is required.');
+    return {...ref,label:row.title,hash:digest(row),date:row.response.at,content:JSON.stringify({questions:row.content.questions,medicationUse:row.content.medicationUse??null,response:row.response},null,2)};
+  }
   if (ref.kind === 'note' || ref.kind === 'document') {
     const table = ref.kind === 'note' ? 'patient_notes' : 'patient_documents';
     await tx.query(`SELECT id FROM public.${table} WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE`, [ref.id, patientId, actor.userId]);
@@ -56,6 +64,7 @@ export async function careSource(tx: Tx, actor: Actor, patientId: string, ref: {
 }
 export function validateCareDecisions(kind: typeof careKinds[number], payload: Payload, sources: CareSource[], closing: boolean) {
   validateDecisionConsult(kind, payload, sources, closing);
+  validateLongitudinal(kind,payload,sources,closing);
   for (const item of payload.items) {
     if (item.sourceId) {
       const source = sources.find(s => s.id === item.sourceId);
@@ -141,7 +150,7 @@ export async function careCaseAction(actor: Actor, action: string, raw: unknown)
     return withActor(actor, async tx => ({ source: await careSource(tx, actor, body.patientId, body) }));
   }
   if (action === 'context') {
-    const body = parse(z.object({ patientId: id, query: z.string().trim().max(100).default(''), cursor: z.object({ kind: sourceKind, id }).strict().optional() }).strict(), raw);
+    const body = parse(z.object({ patientId: id, includeCheckins:z.boolean().default(false), query: z.string().trim().max(100).default(''), cursor: z.object({ kind: sourceKind, id }).strict().optional() }).strict(), raw);
     return withActor(actor, async tx => {
       const patient = await patientIdentity(tx, actor, body.patientId), pattern = `%${body.query.replace(/[\\%_]/g, '\\$&')}%`;
       const rows = (await tx.query(`WITH records AS (
@@ -150,8 +159,9 @@ export async function careCaseAction(actor: Actor, action: string, raw: unknown)
         UNION ALL SELECT id,'lab',test_name,test_date::text FROM public.lab_results WHERE patient_id=$1 AND physician_id=$2
         UNION ALL SELECT id,'prescription',medication_name,created_at::text FROM public.prescriptions WHERE patient_id=$1 AND physician_id=$2
         UNION ALL SELECT id,'referral',specialist_name,created_at::text FROM public.referrals WHERE patient_id=$1 AND physician_id=$2
+        UNION ALL SELECT id,'checkin',title,updated_at::text FROM public.practice_work_items WHERE $6 AND patient_id=$1 AND physician_id=$2 AND kind IN ('checkin','recall') AND state IN ('reviewed','closed') AND response IS NOT NULL
       ) SELECT * FROM records WHERE label ILIKE $3 AND ($4::text IS NULL OR (kind,id)>($4,$5::uuid)) ORDER BY kind,id LIMIT 21`,
-      [body.patientId, actor.userId, pattern, body.cursor?.kind ?? null, body.cursor?.id ?? null])).rows;
+      [body.patientId, actor.userId, pattern, body.cursor?.kind ?? null, body.cursor?.id ?? null,body.includeCheckins])).rows;
       const summary = (await tx.query('SELECT current_medications,allergies FROM public.patients WHERE id=$1 AND physician_id=$2', [body.patientId, actor.userId])).rows[0];
       return { patient, patientIdentityHash: patientIdentityHash(patient), summary, items: rows.slice(0, 20), nextCursor: rows.length > 20 ? { kind: rows[19].kind, id: rows[19].id } : null };
     });
@@ -207,7 +217,8 @@ export async function careCaseAction(actor: Actor, action: string, raw: unknown)
     if (prior && (prior.payload as Payload).sources.some(ref => !body.payload.sources.some(s => s.id === ref.id && s.kind === ref.kind))) throw new WorkflowError(409, 'Retain existing source links. Create a separate workspace for unrelated material.');
     if(prior&&(prior.payload as Payload).items.some(item=>item.decision==='accept'&&!body.payload.items.some(i=>i.id===item.id)))throw new WorkflowError(409,'Retain accepted actions and record their outcome instead of deleting them.');
     if (prior) retainConsultation(parse(carePayload, prior.payload), body.payload);
-    if (['decision','consultation'].includes(body.kind) && body.state === 'open' && !body.dueOn) throw new WorkflowError(400, 'Choose an explicit review date for this open decision or consultation review.');
+    if(prior)retainLongitudinal(parse(carePayload,prior.payload),body.payload);
+    if (['decision','consultation','discrepancy','response'].includes(body.kind) && body.state === 'open' && !body.dueOn) throw new WorkflowError(400, 'Choose an explicit review date for this open clinical review.');
     if(body.state==='closed'&&(await tx.query("SELECT l.id FROM public.care_case_tasks l JOIN public.tasks t ON t.id=l.id WHERE l.case_id=$1 AND l.physician_id=$2 AND t.status NOT IN ('completed','cancelled') LIMIT 1",[body.id,actor.userId])).rowCount)throw new WorkflowError(409,'Reconcile linked tasks before closing this workspace.');
     const sources = await sourcesFor(tx, actor, body.patientId, body.payload);
     validateCareDecisions(body.kind, body.payload, sources, body.state === 'closed');
