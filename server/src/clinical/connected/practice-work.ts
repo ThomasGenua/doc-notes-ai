@@ -3,12 +3,14 @@ import { withActor, type Actor } from '../../db.js';
 import { chart, confirmedPatientIdentity, digest, id, parse, patientIdentity, patientIdentityHash, WorkflowError, type Tx } from './shared.js';
 import type { PdfField } from './pdf.js';
 import { randomUUID } from 'node:crypto';
+import {medicationUse,medicationSnapshot,medicationQuestions,validateMedicationAssignment,validateMedicationAnswers} from './medication-checkin.js';
 
 export const workKinds = ['checkin','recall','form','referral','pharmacy'] as const;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v);
 const short = z.string().trim().min(1).max(180);
 export const questions = z.array(z.object({ key: z.string().min(1).max(120), label: short }).strict()).max(30).refine(v => new Set(v.map(q => q.key)).size === v.length);
 const contentSchema = z.object({ instructions: z.string().trim().min(1).max(6000), questions,
+  medicationUse:medicationUse.nullable().default(null),
   templateId: id.nullable().default(null), packId: id.nullable().default(null), packVersion: z.number().int().positive().nullable().default(null),
   pharmacy: z.object({ requestType: z.enum(['renewal','clarification','duplicate']), medication: short, pharmacy: short, receivedOn: day, reference: short }).strict().nullable().default(null)
 }).strict();
@@ -35,6 +37,11 @@ async function getWork(tx:Tx,workId:string,patientId?:string) {
   return row;
 }
 export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):Promise<unknown> {
+  if(action==='medication-context'){
+    const body=parse(z.object({patientId:id}).strict(),raw);
+    return practiceTransaction(actor,async tx=>{const patient=await patientIdentity(tx,actor,body.patientId),snapshot=await medicationSnapshot(tx,actor,body.patientId);
+      return {patient,patientIdentityHash:patientIdentityHash(patient),...snapshot,questions:medicationQuestions(snapshot.items.slice(0,12))};});
+  }
   if(action==='opened') {
     const body=parse(z.object({id,confirmed:z.literal(true)}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
@@ -108,6 +115,10 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
       } else if(body.assigneeId||body.practiceId)throw new WorkflowError(400,'Unexpected assignment.');
       if(body.audience==='patient'&&!['checkin','recall'].includes(body.kind))throw new WorkflowError(400,'Only reviewed check-ins and recalls can be shared with patients.');
       if(['checkin','recall'].includes(body.kind)&&!body.content.questions.length)throw new WorkflowError(400,'Add at least one question.');
+      if(body.content.medicationUse){
+        if(body.kind!=='checkin'||body.audience!=='patient'||body.content.templateId||body.content.packId)throw new WorkflowError(400,'Medication-use review must be a patient check-in without a template or specialty pack.');
+        validateMedicationAssignment(body.content.medicationUse,await medicationSnapshot(tx,actor,body.patientId),body.content.questions);
+      }
       if((body.kind==='pharmacy')!==Boolean(body.content.pharmacy))throw new WorkflowError(400,'Pharmacy request details are required only for pharmacy work.');
       if(body.content.templateId) {
         if(body.kind!=='form')throw new WorkflowError(400,'Templates belong to form preparation only.');
@@ -130,7 +141,7 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
   }
   const base={id,version:z.number().int().positive(),mutationId:id,confirmed:z.literal(true)};
   const respond=z.object({...base,answers:z.record(z.string().max(120),z.string().trim().max(3000)).refine(v=>Object.keys(v).length<=30)}).strict();
-  const change=z.object({...base,outcome:z.string().trim().min(1).max(3000),decision:z.enum(['reviewed','clarification','appointment','declined','prepared','duplicate']).default('reviewed'),duplicateId:id.nullable().default(null),followUpOn:day.nullable().default(null),channel:z.enum(['phone','portal','in-person','other']).default('phone'),
+  const change=z.object({...base,medicationHash:z.string().length(64).nullable().default(null),outcome:z.string().trim().min(1).max(3000),decision:z.enum(['reviewed','clarification','appointment','declined','prepared','duplicate']).default('reviewed'),duplicateId:id.nullable().default(null),followUpOn:day.nullable().default(null),channel:z.enum(['phone','portal','in-person','other']).default('phone'),
     transmission:z.object({destination:short,occurredAt:z.string().datetime({offset:true}),reference:short}).strict().nullable().default(null)}).strict();
   if(!['respond','review','close','cancel','contact','followup-task','manual-transmission','import-form'].includes(action))throw new WorkflowError(400,'Unknown practice action.');
   const body=action==='respond'?parse(respond,raw):parse(change,raw);
@@ -151,6 +162,7 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
       if(!['open','submitted'].includes(row.state))throw new WorkflowError(409,'Reviewed responses are immutable. Ask the clinician to create a new check-in.');
       const names=row.content.questions.map(q=>q.key);
       if(Object.keys(body.answers).some(key=>!names.includes(key))||names.some(key=>!body.answers[key]))throw new WorkflowError(400,'Answer each assigned question, including not known where appropriate.');
+      if(row.content.medicationUse)validateMedicationAnswers(row.content.medicationUse,body.answers);
       const patient=(await tx.query('SELECT public.practice_verified_email() AS email')).rows[0]?.email;
       const direct=(await tx.query('SELECT id FROM public.patient_portal_accounts WHERE patient_id=$1 AND lower(email)=$2 AND is_active',[row.patient_id,patient])).rows.length>0;
       response={answers:body.answers,submittedBy:actor.userId,reportedBy:row.physician_id===actor.userId?'clinician-entered':row.audience==='staff'?'staff-prepared':direct?'patient-reported':'caregiver-reported',at:new Date().toISOString()};
@@ -167,6 +179,7 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
       }
       if(body.decision==='duplicate'&&!body.duplicateId)throw new WorkflowError(400,'Choose the original request.');
       if(action==='review') {
+        if(row.content.medicationUse&&body.medicationHash!==(await medicationSnapshot(tx,actor,row.patient_id)).sourceHash)throw new WorkflowError(409,'Compare this response with the current recorded medication list before reviewing.');
         if(row.kind!=='pharmacy'&&row.state!=='submitted')throw new WorkflowError(409,'A submitted response is required before review.');
         if(body.transmission)throw new WorkflowError(400,'Review is not transmission.');
         disposition={outcome:body.outcome,decision:body.decision,duplicateId:body.duplicateId};state='reviewed';

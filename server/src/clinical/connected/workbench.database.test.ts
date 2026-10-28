@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import type {Workbench} from './workbench.js';
 import type {WorkbenchPayload,LibraryItem,Prepared} from './workbench-model.js';
-import type {CareSource} from './care-cases.js';
+import type {CareSource as AllCareSource} from './care-cases.js';
+type CareSource=Omit<AllCareSource,'kind'>&{kind:Exclude<AllCareSource['kind'],'checkin'>};
 describe('clinical workbench — restricted database',{skip:!process.env.DATABASE_URL},()=>{
   let db:typeof import('../../db.js'),work:typeof import('./workbench.js'),library:typeof import('./workbench-library.js'),consult:typeof import('./workbench-consults.js');
   const owner={userId:randomUUID(),email:`${randomUUID()}@test.local`},peer={userId:randomUUID(),email:`${randomUUID()}@test.local`},stranger={userId:randomUUID(),email:`${randomUUID()}@test.local`};
