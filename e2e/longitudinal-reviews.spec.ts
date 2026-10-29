@@ -10,6 +10,16 @@ async function fixture(page:Page){
   const patient=(await (await http.get(`${API_URL}/data/patients?select=id&last_name=eq.${PATIENTS.alice[0].last}`,{headers})).json() as {id:string}[])[0]!.id;
   return {patient,owner:session.user.id,http,headers};
 }
+test('public forms are clearly technical examples with publisher originals, not automatic approval',async({alicePage:page})=>{
+  await chart(page);await page.getByRole('button',{name:'Original PDF forms',exact:true}).click();await page.getByText('Public Canadian form examples',{exact:true}).click();
+  await page.getByRole('button',{name:'Load public examples',exact:true}).click();
+  const catalog=page.locator('details').filter({has:page.getByText('Public Canadian form examples',{exact:true})});
+  await expect(catalog.getByRole('link',{name:'UHN cardiology consultation referral',exact:true})).toHaveAttribute('href','https://www.uhn.ca/UHNReferrals/Cardiology_Clinic_Referral_Form.pdf');
+  await expect(catalog.getByRole('link',{name:'UHN infectious diseases referral',exact:true})).toBeVisible();
+  await expect(catalog.getByRole('link',{name:'Women’s College Hospital general internal medicine referral',exact:true})).toBeVisible();
+  await expect(catalog.getByText(/Technical examples only, not clinic-approved forms/)).toBeVisible();
+  await expect(catalog.getByText(/This app does not submit the form/)).toBeVisible();
+});
 test('source-linked discrepancy and response reviews persist without treating temporal change as causation',async({alicePage:page})=>{
   test.setTimeout(120000);const f=await fixture(page),notes=[{id:randomUUID(),text:'Synthetic option was deferred at the first visit.'},{id:randomUUID(),text:'Synthetic patient reported using the option at a later visit.'}];
   const db=new Client({connectionString:process.env.DATABASE_ADMIN_URL});await db.connect();try{for(const n of notes)await db.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic fixture',$4,$5,'approved',now(),$2)",[n.id,f.owner,f.patient,`Longitudinal ${n.id}`,n.text]);}finally{await db.end();}

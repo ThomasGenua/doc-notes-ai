@@ -54,6 +54,8 @@ Local synthetic PostgreSQL used a non-superuser, non-BYPASSRLS API role. A separ
 
 Checks include backend/frontend typechecks, schema invariants, generated types, static SQL checks, lint, focused UI/translation tests and connected workflow database regressions. The Playwright longitudinal scenarios save/reload both review kinds and exercise medication assignment, attributed response, current-list review and unchanged chart medications. Existing practice follow-through remains covered. The first browser run caught imprecise dropdown accessible names; explicit labels fix that defect.
 
+Final local results: **204 connected-workflow tests**, **23 focused frontend tests** and **six Playwright checks** (four workflow scenarios plus two sign-in fixtures) passed. The production frontend build passed; lint has no errors (warnings remain). New PDF archives identify the changed renderer as `original-pdf-v2`; already archived bytes remain unchanged on re-download.
+
 A live retrieval-only smoke test with `exercise adults systematic review` returned five PubMed records with abstracts on 2026-10-29. It sent no patient context and made no model call. Initial document regressions required adding the existing full Poppler runtime to PATH (`pdfinfo`, `pdftotext`, `pdftoppm`); the smaller bundled runtime lacked `pdftotext`. Production extraction still needs its documented native dependencies.
 
 CI was not changed or relied on. Clinical acceptance, actual recipient-form acceptance, licensed/full-text access, AI quality evaluation and any production approval remain separate work.

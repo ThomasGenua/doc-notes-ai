@@ -113,7 +113,8 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
     const input={id:randomUUID(),patientId:patient,templateId,answers:{answer:'Synthetic answer'},reviewed:['answer'],approved:true};
     const first=await pdf.pdfAction(owner,'export',input) as {pdfBase64:string;sha256:string};
     const retry=await pdf.pdfAction(owner,'export',input) as typeof first;
-    const saved=await pdf.pdfAction(owner,'reexport',{patientId:patient,id:input.id}) as typeof first&{archived:boolean};
+    const saved=await pdf.pdfAction(owner,'reexport',{patientId:patient,id:input.id}) as typeof first&{archived:boolean;rendererVersion:string};
+    assert.equal(saved.rendererVersion,'original-pdf-v2');
     assert.equal(saved.archived,true);assert.equal(first.pdfBase64,retry.pdfBase64);assert.equal(first.pdfBase64,saved.pdfBase64);
     assert.equal(first.sha256,createHash('sha256').update(Buffer.from(first.pdfBase64,'base64')).digest('hex'));
     await assert.rejects(pdf.pdfAction(owner,'export',{...input,answers:{answer:'Other'}}));

@@ -11,7 +11,7 @@ import {PUBLIC_FORM_EXAMPLES,BLOCKED_PUBLIC_FORMS,publicExampleForHash,validateP
 
 const originalInput = z.string().min(8).max(4194304).regex(/^[A-Za-z0-9+/]*={0,2}$/);
 interface Template { id: string; name: string; original: Buffer; source_hash: string; fields: PdfField[] }
-const RENDERER_VERSION = 'original-pdf-v1';
+const RENDERER_VERSION = 'original-pdf-v2'; // Transparent positioned controls, including checkboxes.
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export async function pdfAction(actor: Actor, action: string, raw: unknown) {
   if(action==='public-examples'){parse(z.object({}).strict(),raw);return {items:PUBLIC_FORM_EXAMPLES.map(({fields:_fields,exclusiveGroups:_groups,...e})=>e),blocked:BLOCKED_PUBLIC_FORMS};}
