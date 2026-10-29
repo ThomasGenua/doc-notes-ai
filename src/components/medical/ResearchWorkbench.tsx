@@ -4,6 +4,7 @@ import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {appraisalWorksheet,emptyAppraisal,emptyResearchQuestion,pubmedLink,pubmedQuery,type Appraisal,type ResearchQuestion} from '@/lib/researchWorkbench';
 import {ResearchEvidenceBrief} from './ResearchEvidenceBrief';
+import {WorkbenchLibrary} from './WorkbenchLibrary';
 const input='block w-full rounded border bg-background p-2';
 export function ResearchWorkbench({scope}:{scope:string}) {return <Workbench key={scope} scope={scope}/>;}
 function Workbench({scope}:{scope:string}) {
@@ -13,6 +14,7 @@ function Workbench({scope}:{scope:string}) {
   useUnsavedWork(`research:${scope}`,{dirty:()=>dirty.current,save:async()=>false,discard:async()=>reset(),abandon:reset});
   const edit=(key:keyof ResearchQuestion,value:string)=>{setQuestion(q=>({...q,[key]:value}));setApproved(false);setNotice('');dirty.current=true;};
   const query=pubmedQuery(question);
+  const current=useRef({query,appraisal});current.current={query,appraisal};
   return <details className="rounded-lg border p-4 space-y-3"><summary>{ui('Research question and appraisal')}</summary>
     <p>{ui('Build a general research question. No chart text is included. PubMed opens only when you choose; do not enter patient identifiers or identifying details.')}</p>
     <div className="grid gap-3 sm:grid-cols-2">{([
@@ -24,7 +26,8 @@ function Workbench({scope}:{scope:string}) {
     <label className="block"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> {ui('I reviewed this exact query and it contains no patient-identifying information. Send it to PubMed.')}</label>
     {approved&&query?<a className="inline-block rounded border p-2 underline" href={pubmedLink(query)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{ui('Open PubMed search')}</a>:<Button disabled variant="outline">{ui('Open PubMed search')}</Button>}
     <p className="text-sm text-muted-foreground">{ui('Narrow filters can miss relevant evidence. A search result is not a clinical recommendation; check the original publication and current local guidance.')}</p>
-    <ResearchEvidenceBrief scope={scope} query={query} approved={approved}/>
+    <ResearchEvidenceBrief scope={scope} query={query} approved={approved} onSaved={savedQuery=>{if(current.current.query===savedQuery&&!Object.values(current.current.appraisal).some(value=>value.trim()))dirty.current=false;}}/>
+    <details className="rounded border p-3"><summary>{ui('Saved evidence library')}</summary><p>{ui('Private snapshots appear under External evidence. Reopen or revise them here; clinic approval and practice sharing are separate actions.')}</p><WorkbenchLibrary initialKind="evidence" scope={`research-library:${scope}`}/></details>
     <details className="space-y-3"><summary>{ui('Critically appraise a source')}</summary>
       {([
         ['source','Source URL, DOI or PMID'],['design','Study design and follow-up'],['population','Population and exclusions'],['benefits','Absolute benefits and uncertainty'],['harms','Harms and missing outcomes'],['limitations','Bias, limitations and conflicts'],['applicability','Applicability and local guidance'],['decision','Clinician interpretation and unanswered questions'],

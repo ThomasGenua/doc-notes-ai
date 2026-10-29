@@ -33,3 +33,19 @@ it('ignores a delayed retrieval after the query changes',async()=>{
   await waitFor(()=>expect((screen.getByRole('button',{name:'Retrieve PubMed sources'}) as HTMLButtonElement).disabled).toBe(true));
   expect(screen.queryByRole('link',{name:'Synthetic source'})).toBeNull();expect(post).toHaveBeenCalledTimes(1);
 });
+it('saves only explicitly reviewed model findings with source provenance, never all retrieved text',async()=>{
+  const onSaved=vi.fn();
+  post.mockImplementation(async(path:string)=>({data:path.endsWith('/search')?result:path.endsWith('/capabilities')?{synthesisEnabled:true,gatewayHost:'synthetic'}:path.endsWith('/synthesize')?{brief:{findings:[{pmid:'123',quote:'Synthetic result',interpretation:'Selected interpretation'},{pmid:'123',quote:'without a clinical recommendation',interpretation:'Unreviewed interpretation'}],questions:[]}}:{id:'saved'},error:null}));
+  render(<ResearchEvidenceBrief scope="synthetic" query="Adults AND exercise" approved onSaved={onSaved}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Retrieve PubMed sources'}));await screen.findByRole('link',{name:'Synthetic source'});
+  fireEvent.click(screen.getByLabelText('Include this source'));fireEvent.click(await screen.findByLabelText('Send this general query and selected public abstracts to the configured model. No patient-identifying details are included.'));
+  fireEvent.click(screen.getByRole('button',{name:'Draft source-linked appraisal'}));
+  const reviews=await screen.findAllByLabelText('Include this reviewed finding');fireEvent.click(reviews[0]);
+  fireEvent.change(screen.getByLabelText('Canadian and local applicability, conflicts and missing evidence'),{target:{value:'Full text needs review.'}});fireEvent.change(screen.getByLabelText('Clinician assessment'),{target:{value:'Insufficient for treatment recommendations.'}});
+  fireEvent.click(screen.getByText('Save private evidence snapshot',{selector:'summary'}));
+  for(const [label,value] of [['Appraisal name','Synthetic appraisal'],['Content owner','Synthetic clinician'],['Province','Ontario'],['Appraisal date','2026-10-29'],['Review by','2026-11-29']])fireEvent.change(screen.getByLabelText(label,{exact:true}),{target:{value}});
+  fireEvent.click(screen.getByLabelText('I reviewed this exact snapshot, have permission to save its excerpts, and confirmed it contains no patient-identifying information.'));
+  fireEvent.click(screen.getByRole('button',{name:'Save unapproved private snapshot'}));await waitFor(()=>expect(onSaved).toHaveBeenCalledWith('Adults AND exercise'));
+  const saved=post.mock.calls.find(([path])=>path.endsWith('/workbench-library/save'))![1];
+  expect(saved.content.body).toContain('Selected interpretation');expect(saved.content.body).toContain(result.sources[0].hash);expect(saved.content.body).not.toContain('Unreviewed interpretation');expect(saved.content.body).not.toContain(result.sources[0].abstract);
+});

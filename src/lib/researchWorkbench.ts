@@ -22,3 +22,14 @@ export function appraisalWorksheet(query:string|null,a:Appraisal) {
     ...Object.entries(a).map(([key,value])=>`${key}: ${value.trim()||'Not recorded'}`),
     'Source existence, study quality, current guidance and patient applicability require independent review. No source text was retrieved or verified by this worksheet.'].filter(Boolean).join('\n\n');
 }
+export interface EvidenceSource {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];abstract:string;notices:string[];url:string;hash:string}
+export interface EvidenceFinding {pmid:string;quote:string;interpretation:string}
+/** One exact snapshot feeds both copy and explicit private saving. Full abstracts and unreviewed findings are not persisted. */
+export function evidenceWorksheet(query:string,retrievedAt:string,sources:EvidenceSource[],findings:EvidenceFinding[],applicability:string,assessment:string){
+  return ['Research appraisal — clinician-reviewed, abstract-only; not a treatment recommendation',`Query: ${query}`,`Retrieved: ${retrievedAt}`,
+    ...sources.map(s=>`${s.title}\n${s.journal}; ${s.date}\n${s.url}\nSnapshot: ${s.hash}\nNotices: ${s.notices.join('; ')||'None returned — not independently verified'}`),
+    ...findings.filter(f=>sources.some(s=>s.pmid===f.pmid)).map(f=>`PMID ${f.pmid}\nSupporting excerpt: ${f.quote}\nClinician-reviewed interpretation: ${f.interpretation}`),
+    `Local applicability, conflicts and gaps: ${applicability}`,`Clinician assessment: ${assessment}`,
+    'This is not a systematic search. Full text, current guidance and patient applicability require independent review.',
+    'Retrieval metadata describes a past snapshot. Saving does not recheck the source or grant clinic approval.'].join('\n\n');
+}
