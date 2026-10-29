@@ -1,6 +1,8 @@
 import {it} from 'node:test';
 import assert from 'node:assert/strict';
-import {boundedText,parseMedline,pubmedUrl,verifyResearchBrief} from './research.js';
+process.env.DATABASE_URL??='postgres://synthetic:synthetic@127.0.0.1:55439/synthetic';
+process.env.JWT_SIGNING_KEY??='synthetic-research-tests-only-20261029';
+const {boundedText,parseMedline,pubmedUrl,verifyResearchBrief}=await import('./research.js');
 const medline='PMID- 12345\nTI  - Synthetic study\n      continued title\nAB  - Synthetic observed result, not proof of causation.\n      Follow-up was incomplete.\nDP  - 2025 Jan\nPT  - Randomized Controlled Trial\nEIN - Synthetic correction\n';
 it('parses MEDLINE continuations and preserves notices and absence of abstracts',()=>{
   const sources=parseMedline(medline,['12345']);assert.equal(sources[0]!.title,'Synthetic study continued title');assert.match(sources[0]!.abstract,/Follow-up was incomplete/);assert.deepEqual(sources[0]!.notices,['EIN: Synthetic correction']);assert.equal(sources[0]!.hash.length,64);

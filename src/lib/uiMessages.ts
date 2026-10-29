@@ -48,6 +48,7 @@ import { PRESCRIPTION_DRAFT_MESSAGES } from './prescriptionDraftMessages';
 import { VIRTUAL_VISIT_MESSAGES } from './virtualVisitMessages';
 import { DESKTOP_RELIABILITY_MESSAGES } from './desktopReliabilityMessages';
 import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
+import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -55,6 +56,7 @@ import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
   ...CONNECTED_VISIT_MESSAGES,
+  ...CLINICAL_ACTION_PACKAGE_MESSAGES,
   ...ENCOUNTER_DESK_MESSAGES,
   ...CLINIC_SETUP_MESSAGES,
   ...CAPTURE_REVIEW_MESSAGES,

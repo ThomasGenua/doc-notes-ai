@@ -5,7 +5,7 @@ import {dataBoundaryRefusal,gatewayHost,gatewayUrl} from '../../ai/boundary.js';
 import {digest,parse,WorkflowError} from './shared.js';
 const pmid=z.string().regex(/^[1-9][0-9]{0,8}$/);
 const ids=z.array(pmid).min(1).max(5).refine(v=>new Set(v).size===v.length);
-const query=z.string().trim().min(5).max(1200).refine(v=>!/[\x00-\x1f\x7f]/.test(v));
+const query=z.string().trim().min(5).max(1200).refine(v=>Array.from(v).every(c=>c.charCodeAt(0)>=32&&c.charCodeAt(0)!==127));
 export interface ResearchSource {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];abstract:string;notices:string[];url:string;hash:string}
 /** MEDLINE continuation lines belong to the preceding field, not a new citation. */
 export function parseMedline(text:string,requested:string[]):ResearchSource[]{
@@ -67,7 +67,7 @@ export async function researchAction(actor:Actor,action:string,raw:unknown){
     });
   }
   if(action!=='synthesize')throw new WorkflowError(400,'Unknown research action.');
-  const body=parse(z.object({query,ids,hashes:z.record(pmid,z.string().length(64)),confirmed:z.literal(true)}).strict(),raw);
+  const body=parse(z.object({query,ids,hashes:z.record(pmid,z.string().length(64)),confirmed:z.literal(true)}).strict().refine(v=>Object.keys(v.hashes).length===v.ids.length&&v.ids.every(id=>Object.hasOwn(v.hashes,id))),raw);
   if(!config.AI_RESEARCH_BRIEFS_ENABLED)throw new WorkflowError(503,'AI research briefs are disabled pending validation. Source retrieval and clinician appraisal remain available.');
   const refusal=dataBoundaryRefusal();if(refusal)throw new WorkflowError(503,refusal);
   const key=process.env.AI_GATEWAY_API_KEY;if(!key)throw new WorkflowError(503,'The research model is not configured.');

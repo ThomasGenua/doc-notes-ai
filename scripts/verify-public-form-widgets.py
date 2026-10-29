@@ -4,7 +4,9 @@ import sys
 from pathlib import Path
 from pypdf import PdfReader
 
-for pdf in Path(sys.argv[1]).glob('*-synthetic.pdf'):
+outputs = sorted(Path(sys.argv[1]).glob('*-synthetic.pdf'))
+assert {pdf.name for pdf in outputs} == {'uhn-cardiology-synthetic.pdf', 'uhn-id-synthetic.pdf', 'wch-gim-synthetic.pdf'}, 'Expected all three synthetic qualification outputs'
+for pdf in outputs:
     expected = json.loads(pdf.with_name(pdf.name.replace('-synthetic.pdf', '-expected.json')).read_text())
     reader = PdfReader(pdf)
     fields = reader.get_fields() or {}
@@ -25,6 +27,7 @@ for pdf in Path(sys.argv[1]).glob('*-synthetic.pdf'):
             want = expected[name]
             if canonical.get('/FT') == '/Btn':
                 assert (str(value) != '/Off') == (want == 'true'), name
+                assert str(fields[name].get('/V')) == str(value), name
                 assert str(widget.get('/AS')) == str(value), name
             else:
                 assert str(value) == want == str(fields[name].get('/V')), name

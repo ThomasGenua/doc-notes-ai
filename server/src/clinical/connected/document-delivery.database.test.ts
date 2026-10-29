@@ -92,6 +92,15 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     assert.ok(new Date((await prepared()).release!.replied_at!).getFullYear()>2020);
     await assert.rejects(db.withActor(portal,tx=>tx.query("UPDATE public.portal_messages SET content='Changed' WHERE id=$1",[sentId])));
   });
+  it('reports actual action-package receipt states and refuses another owner or patient',async()=>{
+    const scope={patientId:patient,documentId};
+    const pack=await actions.documentActions(owner,'package',scope) as {tasks:unknown[];messages:Array<{action_id:string;source_current:boolean;composer_saved:boolean;sent_at:string|null;read_at:string|null;replied_at:string|null}>;medication:unknown;draft:unknown;truncated:boolean};
+    assert.equal(pack.tasks.length,0);assert.equal(pack.messages.length,1);
+    assert.equal(pack.messages[0]!.action_id,actionId);assert.equal(pack.messages[0]!.source_current,true);assert.equal(pack.messages[0]!.composer_saved,true);
+    assert.ok(pack.messages[0]!.sent_at);assert.ok(pack.messages[0]!.read_at);assert.ok(pack.messages[0]!.replied_at);
+    assert.equal(pack.medication,null);assert.equal(pack.draft,null);assert.equal(pack.truncated,false);
+    await assert.rejects(actions.documentActions(other,'package',scope));await assert.rejects(actions.documentActions(owner,'package',{...scope,patientId:second}));
+  });
   it('registers an owner-only holding document idempotently without filing any pages',async()=>{
     intakeId=randomUUID();const body={id:intakeId,key,fileName:'Mixed synthetic records.pdf'};await intakes.documentIntakeAction(owner,'register',body);await intakes.documentIntakeAction(owner,'register',body);const data=await readIntake();assert.equal(data.item.state,'held');assert.equal(data.filings.length,0);
     await assert.rejects(intakes.documentIntakeAction(other,'read',{id:intakeId}));await assert.rejects(intakes.documentIntakeAction(other,'register',{...body,id:randomUUID()}));

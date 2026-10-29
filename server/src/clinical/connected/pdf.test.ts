@@ -22,6 +22,17 @@ const fields: PdfField[] = [
   { name: 'attached', label: 'Report attached', answerKind: 'judgment', required: false },
 ];
 describe('original-layout clinical PDF forms', () => {
+  it('retains small positioned checkbox values and transparent appearances',async()=>{
+    const doc=await PDFDocument.create();doc.addPage([612,792]);const bytes=await doc.save();
+    const mapped:PdfField[]=[{name:'small',label:'Reviewed option',type:'checkbox',answerKind:'judgment',required:false,placement:{page:1,x:30,y:30,width:8,height:8,multiline:false}}];
+    for(const value of ['true','false']){
+      const output=await PDFDocument.load(await fillOriginalPdf(bytes,mapped,{small:value},true));
+      const field=output.getForm().getCheckBox('small');assert.equal(field.isChecked(),value==='true');
+      const widget=field.acroField.getWidgets()[0]!;assert.ok(widget.getNormalAppearance());
+      assert.equal(widget.getAppearanceCharacteristics()?.dict.has(PDFName.of('BG')),false);
+      assert.equal(output.getPages()[0]!.node.Annots()!.size(),1);
+    }
+  });
   it('restores typed controls for older immutable templates without changing clinical field labels',async()=>{
     const {bytes}=await blank();const controls=await resolvePdfControls(bytes,fields);
     assert.equal(controls[2]!.type,'checkbox');assert.equal(controls[0]!.type,'text');assert.equal(controls[0]!.label,'Patient');assert.equal(fields[2]!.type,undefined);

@@ -4,6 +4,11 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 export interface MedicationSnapshot {sourceHash:string;items:Array<{key:string;label:string}>}
+/** Stored question labels are compact; recipients must still see the full snapshotted entry, including dose/frequency suffixes. */
+export function medicationQuestionLabel(question:{key:string;label:string},snapshot?:MedicationSnapshot|null){
+  const item=snapshot?.items.find(item=>question.key===`${item.key}:status`||question.key===`${item.key}:details`);
+  return item?`${question.key.endsWith(':status')?'Reported use':'Actual dose, frequency, barriers or uncertainty'}: ${item.label}`:question.label;
+}
 interface Context extends MedicationSnapshot {patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string}
 const input='block w-full rounded border bg-background p-2';
 export function MedicationUseCheckin({patientId,onChanged}:{patientId:string;onChanged:()=>Promise<void>}){
