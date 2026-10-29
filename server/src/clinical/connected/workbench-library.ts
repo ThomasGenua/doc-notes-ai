@@ -15,6 +15,18 @@ export async function linkedLibrary(tx: Tx, references: {id:string;hash:string}[
   return items;
 }
 export async function workbenchLibraryAction(actor:Actor, action:string, raw:unknown):Promise<unknown> {
+  if(action==='review-queue'){
+    const body=parse(z.object({window:z.enum(['due','soon','all']),cursor:z.object({reviewBy:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),id}).strict().optional()}).strict(),raw);
+    return practiceTransaction(actor,async tx=>{
+      const today=(await tx.query('SELECT public.clinic_today()::text AS day')).rows[0].day;
+      const rows=(await tx.query(`SELECT l.*,true AS is_owner,approved AND content->>'reviewBy'>=public.clinic_today()::text AS usable FROM public.workbench_library l
+        WHERE l.physician_id=$1 AND l.kind='evidence' AND NOT l.withdrawn
+        AND NOT EXISTS(SELECT 1 FROM public.workbench_library newer WHERE newer.family_id=l.family_id AND newer.physician_id=$1 AND newer.version>l.version)
+        AND ($2='all' OR ($2='due' AND content->>'reviewBy'<=public.clinic_today()::text) OR ($2='soon' AND content->>'reviewBy'>public.clinic_today()::text AND content->>'reviewBy'<=(public.clinic_today()+30)::text))
+        AND ($3::text IS NULL OR (content->>'reviewBy',l.id)>($3,$4::uuid)) ORDER BY content->>'reviewBy',l.id LIMIT 31`,[actor.userId,body.window,body.cursor?.reviewBy??null,body.cursor?.id??null])).rows;
+      return {today,items:rows.slice(0,30),nextCursor:rows.length>30?{reviewBy:rows[29]!.content.reviewBy,id:rows[29]!.id}:null};
+    });
+  }
   if (action==='list') {
     const body=parse(z.object({query:z.string().trim().max(100).default(''),kind:z.enum(['playbook','evidence','recipe']).optional(),cursor:id.optional(),familyId:id.optional()}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
@@ -38,6 +50,7 @@ export async function workbenchLibraryAction(actor:Actor, action:string, raw:unk
   }
   if(action!=='save')throw new WorkflowError(400,'Unknown library action.');
   const body=parse(z.object({id,familyId:id,previousVersion:z.number().int().nonnegative(),kind:z.enum(['playbook','evidence','recipe']),name:z.string().trim().min(1).max(180),practiceId:id.nullable(),content:libraryContent,approved:z.boolean(),confirmed:z.literal(true)}).strict(),raw);
+  if(body.content.studyComparison&&body.kind!=='evidence')throw new WorkflowError(400,'Study comparisons belong to evidence entries.');
   if((body.kind==='recipe')!==Boolean(body.content.steps.length))throw new WorkflowError(400,'Only recipes require preparation steps.');
   return practiceTransaction(actor,async tx=>{
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`workbench-library:${actor.userId}:${body.familyId}`]);

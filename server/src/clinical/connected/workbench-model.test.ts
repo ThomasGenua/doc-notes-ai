@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {documentCandidates,exactPassage,libraryContent,stepBlockers,stepHash,validateWorkbench,workbenchPayload,type LibraryItem,type WorkbenchPayload} from './workbench-model.js';
 import type {CareSource as AllCareSource} from './care-cases.js';
+import {comparisonText,type StudyComparison} from './research-comparison-model.js';
 type CareSource=Omit<AllCareSource,'kind'>&{kind:Exclude<AllCareSource['kind'],'checkin'>};
 const source:CareSource={id:randomUUID(),kind:'note',hash:'a'.repeat(64),label:'Synthetic',date:null,content:'No procedure was performed. Review at the next visit.'};
 function fixture():WorkbenchPayload{return {sources:[{id:source.id,kind:source.kind,hash:source.hash}],library:[],rows:[{id:randomUUID(),date:null,problem:'Synthetic observation',treatment:'',response:'',recommendation:'',question:'',conflict:false,sourceId:source.id,quote:'No procedure was performed.'}],documents:[],brief:{question:'',entries:[],disagreements:'',limitations:''},recipeId:null,questions:[]};}
 const content={body:'Synthetic permitted instructions.',sourceUrl:'https://example.test/reference',revision:'v1',province:'Ontario',owner:'Synthetic clinic',publishedOn:'2026-01-01',reviewBy:'2099-01-01',approvalReference:'Synthetic approval',permissionConfirmed:true as const,noPatientData:true as const,steps:['review','documents','evidence','consultation'] as const,requiredSources:['note'] as const};
 const recipe:LibraryItem={id:randomUUID(),kind:'recipe',name:'Synthetic recipe',hash:'b'.repeat(64),version:1,content:{...content,steps:[...content.steps],requiredSources:[...content.requiredSources]}};
+it('binds saved structured comparisons to their exact human-readable snapshot and canonical source links',()=>{
+  const rows:StudyComparison[]=[{pmid:'123',title:'Synthetic',url:'https://pubmed.ncbi.nlm.nih.gov/123/',hash:'a'.repeat(64),cells:{population:{value:'Synthetic adults',quote:'Adults were observed.'}}}];
+  const value={...recipe.content,steps:[],body:comparisonText(rows),studyComparison:rows};assert.equal(libraryContent.safeParse(value).success,true);
+  for(const bad of [{...value,body:'Different text'},{...value,studyComparison:[...rows,...rows]},{...value,studyComparison:[{...rows[0],url:'https://evil.test/123/'}]},{...value,studyComparison:[{...rows[0],cells:{population:{value:'Observation',quote:''}}}]}])assert.equal(libraryContent.safeParse(bad).success,false);
+});
 it('validates bounded structured fields and rejects unknown commands, duplicate rows and invalid dates',()=>{
   const p=fixture();assert.equal(workbenchPayload.safeParse(p).success,true);
   for(const invalid of [{...p,execute:'send'},{...p,rows:[...p.rows,...p.rows]},{...p,rows:[{...p.rows[0],date:'2026-02-30'}]}])assert.equal(workbenchPayload.safeParse(invalid).success,false);

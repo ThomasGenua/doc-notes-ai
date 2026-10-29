@@ -3,14 +3,15 @@ import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
+import type {StudyComparison} from '../../../server/src/clinical/connected/research-comparison-model';
 const input='block w-full rounded border bg-background p-2';
-interface Props {scope:string;body:string;sourceUrl:string;ready:boolean;onSaved:()=>void}
+interface Props {scope:string;body:string;sourceUrl:string;ready:boolean;onSaved:()=>void;studyComparison?:StudyComparison[]}
 const blank=()=>({name:'',owner:'',province:'',publishedOn:'',reviewBy:''});
-export function ResearchLibrarySave({scope,body,sourceUrl,ready,onSaved}:Props){
+export function ResearchLibrarySave({scope,body,sourceUrl,ready,onSaved,studyComparison}:Props){
   const ui=useUiTranslation(),client=useWorkflowClient(`research-library-save:${scope}`);
   const [metadata,setMetadata]=useState(blank),[confirmed,setConfirmed]=useState(''),[saved,setSaved]=useState('');
   const dirty=useRef(false),retry=useRef({signature:'',id:''}),current=useRef(''),latestOnSaved=useRef(onSaved);latestOnSaved.current=onSaved;
-  const signature=JSON.stringify({metadata,body,sourceUrl});current.current=signature;
+  const signature=JSON.stringify({metadata,body,sourceUrl,studyComparison});current.current=signature;
   const valid=ready&&body.length>0&&body.length<=12000&&Object.values(metadata).every(v=>v.trim());
   const reset=()=>{dirty.current=false;setMetadata(blank());setConfirmed('');setSaved('');};
   async function save(){
@@ -19,7 +20,7 @@ export function ResearchLibrarySave({scope,body,sourceUrl,ready,onSaved}:Props){
     if(retry.current.signature!==submitted)retry.current={signature:submitted,id:crypto.randomUUID()};
     const id=retry.current.id;
     const result=await client.run('workbench-library/save',{id,familyId:id,previousVersion:0,kind:'evidence',name:metadata.name.trim(),practiceId:null,approved:false,confirmed:true,
-      content:{body,sourceUrl,revision:'PubMed abstract appraisal',province:metadata.province.trim(),owner:metadata.owner.trim(),publishedOn:metadata.publishedOn,reviewBy:metadata.reviewBy,approvalReference:'',permissionConfirmed:true,noPatientData:true,steps:[],requiredSources:[]}});
+      content:{body,sourceUrl,revision:'PubMed abstract appraisal',province:metadata.province.trim(),owner:metadata.owner.trim(),publishedOn:metadata.publishedOn,reviewBy:metadata.reviewBy,approvalReference:'',permissionConfirmed:true,noPatientData:true,steps:[],requiredSources:[],...(studyComparison?.length?{studyComparison}:{})}});
     if(!result)return false;
     setSaved(submitted);
     if(current.current===submitted){dirty.current=false;latestOnSaved.current();return true;}

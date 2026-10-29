@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { digest, id, parse, WorkflowError } from './shared.js';
 import { calendarDay } from './daily-shared.js';
 import type { CareSource } from './care-cases.js';
+import {comparisonFields,comparisonText} from './research-comparison-model.js';
 
 const text = z.string().trim().max(2000);
 const unique = <T extends { id: string }>(items: T[]) => new Set(items.map(i => i.id)).size === items.length;
@@ -20,6 +21,9 @@ export const workbenchPayload = z.object({
 }).strict();
 export type WorkbenchPayload = z.infer<typeof workbenchPayload>;
 export const steps = ['review','documents','evidence','consultation'] as const;
+export const studyComparison=z.array(z.object({pmid:z.string().regex(/^[1-9][0-9]{0,8}$/),title:z.string().min(1).max(2000),url:z.string(),hash:z.string().regex(/^[a-f0-9]{64}$/),
+  cells:z.partialRecord(z.enum(comparisonFields),z.object({value:z.string().trim().min(1).max(600),quote:z.string().trim().min(1).max(240)}).strict())
+}).strict().refine(v=>v.url===`https://pubmed.ncbi.nlm.nih.gov/${v.pmid}/`)).max(5).refine(v=>new Set(v.map(r=>r.pmid)).size===v.length);
 export const libraryContent = z.object({
   body: z.string().trim().min(1).max(12000), sourceUrl: z.url().max(1000).refine(v => v.startsWith('https://')),
   revision: z.string().trim().min(1).max(180), province: z.string().trim().min(1).max(100),
@@ -27,7 +31,8 @@ export const libraryContent = z.object({
   approvalReference: z.string().trim().max(300), permissionConfirmed: z.literal(true), noPatientData: z.literal(true),
   steps: z.array(z.enum(steps)).max(4).refine(v => new Set(v).size === v.length),
   requiredSources: z.array(z.enum(['note','document','lab','prescription','referral'])).max(5).refine(v => new Set(v).size === v.length),
-}).strict();
+  studyComparison:studyComparison.optional(),
+}).strict().refine(v=>!v.studyComparison?.length||v.body.includes(comparisonText(v.studyComparison)),{message:'Comparison text and structured rows must match the saved snapshot.'});
 export interface LibraryItem { id: string; kind: 'playbook'|'evidence'|'recipe'; name: string; content: z.infer<typeof libraryContent>; hash: string; version: number }
 export interface Prepared { text: string; hash: string }
 export function exactPassage(content: string | undefined, quote: string) {

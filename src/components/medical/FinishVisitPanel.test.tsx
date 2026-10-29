@@ -14,6 +14,12 @@ beforeEach(()=>{
 });
 afterEach(cleanup);
 async function open(){fireEvent.click(screen.getByRole('button',{name:'Finish this visit'}));await screen.findByLabelText('Saved visit status');}
+it('resumes the first unfinished review in one click using fresh status without executing it',async()=>{
+  const p=props();mocks.post.mockResolvedValue({data:{...source,signed:true},error:null});render(<FinishVisitPanel {...p} signed/>);
+  fireEvent.click(screen.getByRole('button',{name:'Resume next unfinished review'}));await screen.findByRole('button',{name:'Review patient instructions'});
+  expect(mocks.post).toHaveBeenCalledTimes(1);expect(p.onInstructions).not.toHaveBeenCalled();expect(p.onSign).not.toHaveBeenCalled();expect(p.onHandoff).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'3. Referral review'}));expect(mocks.post).toHaveBeenCalledTimes(1);
+});
 it('reads only the current saved visit; navigating never signs or completes it',async()=>{
   const p=props();render(<FinishVisitPanel {...p}/>);expect(mocks.post).not.toHaveBeenCalled();await open();
   expect(mocks.post).toHaveBeenCalledWith('/clinical/connected/encounter-work/board',{noteId:'n',patientId:'p'});expect(mocks.rpc).not.toHaveBeenCalled();
