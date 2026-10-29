@@ -67,6 +67,7 @@ export function boundaryPublicState(): {
    */
   clinicalFunctionsEnabled: boolean;
   careDraftsEnabled: boolean;
+  discrepancyDraftsEnabled:boolean;
   workbenchDraftsEnabled: boolean;
 } {
   const host = gatewayHost();
@@ -81,6 +82,7 @@ export function boundaryPublicState(): {
     consentNoticeVersion: AI_CONSENT_NOTICE_VERSION,
     clinicalFunctionsEnabled: config.AI_CLINICAL_FUNCTIONS_ENABLED,
     careDraftsEnabled: config.AI_CARE_DRAFTS_ENABLED,
+    discrepancyDraftsEnabled:config.AI_CARE_DRAFTS_ENABLED&&config.AI_DISCREPANCY_DRAFTS_ENABLED,
     workbenchDraftsEnabled: config.AI_WORKBENCH_DRAFTS_ENABLED,
   };
 }

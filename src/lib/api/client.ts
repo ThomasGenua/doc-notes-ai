@@ -686,6 +686,7 @@ export type AiBoundary = {
   clinicalFunctionsEnabled: boolean;
   /** Missing on older servers is treated as disabled. */
   careDraftsEnabled?: boolean;
+  discrepancyDraftsEnabled?:boolean;
   workbenchDraftsEnabled?: boolean;
 };
 

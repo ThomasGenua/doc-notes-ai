@@ -1,8 +1,18 @@
 import {expect,it} from 'vitest';
-import {applyDecisionSuggestion,applyQuestionSuggestion} from './careDrafts';
+import {applyDecisionSuggestion,applyQuestionSuggestion,applyDiscrepancySuggestion} from './careDrafts';
 import {emptyCarePayload,type CareSource} from './careCases';
 const source:CareSource={id:'n',kind:'note',hash:'h',label:'Synthetic',date:null,content:'Documented decision.'};
 const row={choice:source.content,rationale:null,alternatives:null,patientPreference:null,revisitWhen:null};
+it('adds discrepancies only as pending review, without changing sources or creating tasks',()=>{
+  const right={...source,id:'r',content:'A different recorded account.'},payload={...emptyCarePayload(),sources:[source,right],discrepancies:[]};
+  const candidate={topic:'Compare accounts',left:{sourceId:source.id,quote:source.content},right:{sourceId:right.id,quote:right.content}};
+  const next=applyDiscrepancySuggestion(payload,candidate)!;
+  expect(next.discrepancies?.[0]).toMatchObject({status:'pending',resolution:'',followupItemId:null,left:{context:'uncertain',eventOn:null},right:{context:'uncertain',eventOn:null}});
+  expect(next.sources).toEqual(payload.sources);expect(next.items).toEqual([]);expect(payload.discrepancies).toEqual([]);
+  expect(applyDiscrepancySuggestion(next,{...candidate,left:candidate.right,right:candidate.left})).toBeNull();
+  expect(applyDiscrepancySuggestion(payload,{...candidate,right:candidate.left})).toBeNull();
+  expect(applyDiscrepancySuggestion({...payload,sources:[source]},candidate)).toBeNull();
+});
 it('prefills only an explicitly linked empty decision, keeping missing details blank',()=>{
   const payload={...emptyCarePayload(),sources:[source]};
   const next=applyDecisionSuggestion(payload,row,source)!;

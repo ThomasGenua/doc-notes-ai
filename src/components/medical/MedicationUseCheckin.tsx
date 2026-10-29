@@ -4,9 +4,13 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 export interface MedicationSnapshot {sourceHash:string;items:Array<{key:string;label:string}>}
+/** Stored question labels are compact; recipients must still see the full snapshotted entry, including dose/frequency suffixes. */
+export function medicationQuestionLabel(question:{key:string;label:string},snapshot?:MedicationSnapshot|null){
+  const item=snapshot?.items.find(item=>question.key===`${item.key}:status`||question.key===`${item.key}:details`);
+  return item?`${question.key.endsWith(':status')?'Reported use':'Actual dose, frequency, barriers or uncertainty'}: ${item.label}`:question.label;
+}
 interface Context extends MedicationSnapshot {patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string}
 const input='block w-full rounded border bg-background p-2';
-export const medicationUseLabels={'as-listed':'As listed','different':'Taking differently','not-taking':'Not taking','unsure':'Not sure'} as const;
 export function MedicationUseCheckin({patientId,onChanged}:{patientId:string;onChanged:()=>Promise<void>}){
   const ui=useUiTranslation(),client=useWorkflowClient(`medication-checkin:${patientId}`),[context,setContext]=useState<Context|null>(null),[keys,setKeys]=useState<string[]>([]),[due,setDue]=useState(''),[instructions,setInstructions]=useState(''),[confirmed,setConfirmed]=useState(false);
   const dirty=useRef(false),retry=useRef({signature:'',id:''});

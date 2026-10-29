@@ -45,3 +45,11 @@ it('fails closed by default, including the apply-time check',async()=>{
   const actor={userId:'synthetic',email:'synthetic@test.local'};
   for(const action of ['generate','verify'])await assert.rejects(careDraftAction(actor,action,{}),{status:503});
 });
+it('keeps discrepancy candidates unassessed and verifies both distinct source passages',()=>{
+  const left={...note,id:'11111111-1111-4111-8111-111111111111'},right={...note,id:'22222222-2222-4222-8222-222222222222',content:'The patient reported taking the option previously.'};
+  const candidate={topic:'Different recorded accounts',left:{sourceId:left.id,quote:'We deferred the option.'},right:{sourceId:right.id,quote:right.content}};
+  assert.deepEqual(verifyCareDraft('discrepancy',{discrepancies:[candidate]},[left,right]),{discrepancies:[candidate]});
+  for(const discrepancies of [[{...candidate,right:candidate.left}],[{...candidate,left:{...candidate.left,quote:'An invented passage.'}}],[candidate,{...candidate,left:candidate.right,right:candidate.left}],[{...candidate,status:'resolved'}]])assert.throws(()=>verifyCareDraft('discrepancy',{discrepancies},[left,right]));
+  assert.equal(config.AI_DISCREPANCY_DRAFTS_ENABLED,false);
+  assert.match(CARE_DRAFT_PROMPTS.discrepancy,/negation/);
+});

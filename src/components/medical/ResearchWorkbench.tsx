@@ -3,6 +3,7 @@ import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {appraisalWorksheet,emptyAppraisal,emptyResearchQuestion,pubmedLink,pubmedQuery,type Appraisal,type ResearchQuestion} from '@/lib/researchWorkbench';
+import {ResearchEvidenceBrief} from './ResearchEvidenceBrief';
 const input='block w-full rounded border bg-background p-2';
 export function ResearchWorkbench({scope}:{scope:string}) {return <Workbench key={scope} scope={scope}/>;}
 function Workbench({scope}:{scope:string}) {
@@ -23,6 +24,7 @@ function Workbench({scope}:{scope:string}) {
     <label className="block"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> {ui('I reviewed this exact query and it contains no patient-identifying information. Send it to PubMed.')}</label>
     {approved&&query?<a className="inline-block rounded border p-2 underline" href={pubmedLink(query)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{ui('Open PubMed search')}</a>:<Button disabled variant="outline">{ui('Open PubMed search')}</Button>}
     <p className="text-sm text-muted-foreground">{ui('Narrow filters can miss relevant evidence. A search result is not a clinical recommendation; check the original publication and current local guidance.')}</p>
+    <ResearchEvidenceBrief scope={scope} query={query} approved={approved}/>
     <details className="space-y-3"><summary>{ui('Critically appraise a source')}</summary>
       {([
         ['source','Source URL, DOI or PMID'],['design','Study design and follow-up'],['population','Population and exclusions'],['benefits','Absolute benefits and uncertainty'],['harms','Harms and missing outcomes'],['limitations','Bias, limitations and conflicts'],['applicability','Applicability and local guidance'],['decision','Clinician interpretation and unanswered questions'],

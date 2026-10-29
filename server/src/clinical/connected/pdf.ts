@@ -12,7 +12,7 @@ export const pdfField = z.object({
   type: z.enum(['text','checkbox','choice']).optional(),
   options: z.array(z.string().max(1000)).max(100).optional(),
   placement: z.object({ page: z.number().int().min(1).max(20), x: z.number().min(0), y: z.number().min(0),
-    width: z.number().min(16).max(1500), height: z.number().min(16).max(1500), multiline: z.boolean() }).strict().optional(),
+    width: z.number().min(8).max(1500), height: z.number().min(8).max(1500), multiline: z.boolean() }).strict().optional(),
 }).strict();
 export const pdfFields = z.array(pdfField).min(1).max(100).refine(fields => new Set(fields.map(f => f.name)).size === fields.length);
 export type PdfField = z.infer<typeof pdfField>;
@@ -87,16 +87,21 @@ function addMappedFields(doc: PDFDocument, fields: PdfField[]) {
       if ((field.type && field.type!==type) || (field.options && JSON.stringify(field.options)!==JSON.stringify(options))) throw new WorkflowError(422,'Field controls must match the original PDF.');
       continue;
     }
-    if (field.type && field.type!=='text') throw new WorkflowError(422,'Positioned fields must be text fields.');
+    if (field.type==='choice') throw new WorkflowError(422,'Positioned fields must be text or checkbox fields.');
+    if(field.type==='checkbox'&&field.placement.multiline)throw new WorkflowError(422,'A checkbox cannot be multiline.');
     if (existing.has(field.name)) throw new WorkflowError(422, 'A positioned field must have a new name.');
     const p = field.placement, page = doc.getPages()[p.page - 1];
     if (page && (page.getCropBox().x!==0 || page.getCropBox().y!==0 || page.getMediaBox().x!==0 || page.getMediaBox().y!==0 || ![undefined,'1'].includes(page.node.get(PDFName.of('UserUnit'))?.toString()))) throw new WorkflowError(422,'Positioned fields require an unrotated page with a standard coordinate origin and scale.');
     if (!page || p.x + p.width > page.getWidth() || p.y + p.height > page.getHeight() || page.getRotation().angle !== 0) throw new WorkflowError(422, 'Positioned fields must fit an unrotated page. Coordinates are PDF points from its bottom-left corner.');
     if (positioned.some(other => other.page === p.page && p.x < other.x + other.width && p.x + p.width > other.x && p.y < other.y + other.height && p.y + p.height > other.y)) throw new WorkflowError(422, 'Positioned text fields overlap. Move or resize them before saving.');
     positioned.push(p);
-    const created = form.createTextField(field.name);
-    if (p.multiline) created.enableMultiline();
-    created.addToPage(page, { x: p.x, y: p.y, width: p.width, height: p.height, borderWidth: 0 });
+    if(field.type==='checkbox')form.createCheckBox(field.name).addToPage(page,{x:p.x,y:p.y,width:p.width,height:p.height,borderWidth:0});
+    else {const created = form.createTextField(field.name);if (p.multiline) created.enableMultiline();created.addToPage(page, { x: p.x, y: p.y, width: p.width, height: p.height, borderWidth: 0 });}
+    // Overlay values without painting white boxes over printed lines, labels or
+    // checkbox outlines in the original. Regenerate both checked/off appearances.
+    const created=form.getField(field.name);
+    for(const widget of created.acroField.getWidgets())widget.getAppearanceCharacteristics()?.dict.delete(PDFName.of('BG'));
+    form.markFieldAsDirty(created.ref);
     existing.add(field.name);
   }
   if (form.getFields().some(f => !fields.some(mapping => mapping.name === f.getName()))) throw new WorkflowError(422, 'Map every existing PDF field, including optional fields.');

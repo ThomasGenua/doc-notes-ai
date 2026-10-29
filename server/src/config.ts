@@ -98,6 +98,7 @@ const schema = z.object({
   // qualification before patient records may be sent for these new prompts.
   AI_CARE_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   AI_RESEARCH_BRIEFS_ENABLED:z.enum(['true','false']).default('false').transform(v=>v==='true'),
+  AI_DISCREPANCY_DRAFTS_ENABLED:z.enum(['true','false']).default('false').transform(v=>v==='true'),
   RESEARCH_CONTACT_EMAIL:z.union([z.email(),z.literal('')]).default(''),
   // Single-instance, same-network development pairing. Production always refuses it.
   COMPANION_PAIRING_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
