@@ -3,16 +3,20 @@ import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
-interface Source {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];abstract:string;notices:string[];url:string;hash:string}
+import {evidenceWorksheet,type EvidenceSource as Source} from '@/lib/researchWorkbench';
+import {ResearchLibrarySave} from './ResearchLibrarySave';
 interface Search {sources:Source[];total:string;queryTranslation:string;retrievedAt:string}
 interface Brief {findings:Array<{pmid:string;quote:string;interpretation:string}>;questions:string[]}
 const input='block w-full rounded border bg-background p-2';
-export function ResearchEvidenceBrief({scope,query,approved}:{scope:string;query:string|null;approved:boolean}){
+export function ResearchEvidenceBrief({scope,query,approved,onSaved}:{scope:string;query:string|null;approved:boolean;onSaved?:(query:string)=>void}){
   const ui=useUiTranslation(),client=useWorkflowClient(`research-evidence:${scope}:${query}`),[data,setData]=useState<Search|null>(null),[searched,setSearched]=useState(''),[selected,setSelected]=useState<string[]>([]),[brief,setBrief]=useState<Brief|null>(null),[reviewed,setReviewed]=useState<number[]>([]),[applicability,setApplicability]=useState(''),[assessment,setAssessment]=useState(''),[capabilities,setCapabilities]=useState<{synthesisEnabled:boolean;gatewayHost:string}|null>(null),[aiConfirmed,setAiConfirmed]=useState(false),[notice,setNotice]=useState('');
   const dirty=useRef(false);
   const reset=()=>{dirty.current=false;setData(null);setBrief(null);setReviewed([]);setSelected([]);setApplicability('');setAssessment('');setAiConfirmed(false);setNotice('');};
-  useUnsavedWork(`research-evidence:${scope}`,{dirty:()=>dirty.current,save:async()=>{client.setError('Copy the reviewed brief or discard this tab-only appraisal.');return false;},discard:async()=>reset(),abandon:()=>{reset();client.invalidate();}});
+  useUnsavedWork(`research-evidence:${scope}`,{dirty:()=>dirty.current,save:async()=>{client.setError('Use Save private evidence snapshot, copy the reviewed brief, or discard this appraisal.');return false;},discard:async()=>reset(),abandon:()=>{reset();client.invalidate();}});
   const current=!!query&&query===searched,changed=()=>{dirty.current=true;setNotice('');};
+  const selectedSources=data?.sources.filter(s=>selected.includes(s.pmid))??[];
+  const worksheet=data?evidenceWorksheet(searched,data.retrievedAt,selectedSources,brief?.findings.filter((_,i)=>reviewed.includes(i))??[],applicability,assessment):'';
+  const ready=current&&approved&&!!assessment.trim()&&!!applicability.trim()&&selectedSources.length>0;
   return <section className="rounded border p-3 space-y-3"><h4>{ui('Retrieved evidence brief')}</h4>
     <p>{ui('Retrieve up to five PubMed records for the exact reviewed query. Abstracts are not full-text reviews, licensed guidance or proof of Canadian applicability.')}</p>
     <Button variant="outline" disabled={client.busy||!approved||!query} onClick={async()=>{if(dirty.current&&!window.confirm(ui('Discard this research worksheet?')))return;reset();const q=query!;const result=await client.run<Search>('research/search',{query:q,confirmed:true});if(result){setData(result);setSearched(q);const c=await client.run<{synthesisEnabled:boolean;gatewayHost:string}>('research/capabilities',{});if(c)setCapabilities(c);}}}>{ui('Retrieve PubMed sources')}</Button>
@@ -31,11 +35,11 @@ export function ResearchEvidenceBrief({scope,query,approved}:{scope:string;query
       {brief&&<><p>{ui('Citation matching checks the quotation, not whether the interpretation is clinically correct. Review each claim against the original source.')}</p>{brief.findings.map((f,i)=><article className="rounded border p-2 space-y-2" key={i}><p translate="no">PMID {f.pmid}</p><blockquote translate="no">{f.quote}</blockquote><label>{ui('Clinician-reviewed interpretation')}<textarea className={input} maxLength={1200} value={f.interpretation} onChange={e=>{setBrief({...brief,findings:brief.findings.map((r,n)=>n===i?{...r,interpretation:e.target.value}:r)});setReviewed(reviewed.filter(n=>n!==i));changed();}}/></label><label><input type="checkbox" checked={reviewed.includes(i)} disabled={!current||!f.interpretation.trim()} onChange={e=>{setReviewed(e.target.checked?[...reviewed,i]:reviewed.filter(n=>n!==i));changed();}}/> {ui('Include this reviewed finding')}</label></article>)}<h5>{ui('Unanswered questions')}</h5>{brief.questions.map((q,i)=><p key={i} translate="no">{q}</p>)}</>}
       <label>{ui('Canadian and local applicability, conflicts and missing evidence')}<textarea className={input} maxLength={3000} value={applicability} onChange={e=>{setApplicability(e.target.value);changed();}}/></label>
       <label>{ui('Clinician assessment')}<textarea className={input} maxLength={3000} value={assessment} onChange={e=>{setAssessment(e.target.value);changed();}}/></label>
-      <p>{ui('This brief stays in this tab. Copying is explicit, may expose clipboard content to other apps, and does not add it to a patient chart.')}</p>
-      <Button variant="outline" disabled={!current||!assessment.trim()||!applicability.trim()||!selected.length} onClick={async()=>{
-        const text=['Research appraisal — clinician-reviewed, abstract-only; not a treatment recommendation',`Query: ${searched}`,`Retrieved: ${data.retrievedAt}`,...data.sources.filter(s=>selected.includes(s.pmid)).map(s=>`${s.title}\n${s.journal}; ${s.date}\n${s.url}\nSnapshot: ${s.hash}\nNotices: ${s.notices.join('; ')||'None returned — not independently verified'}`),...(brief?.findings.filter((_,i)=>reviewed.includes(i)).map(f=>`PMID ${f.pmid}\nSupporting excerpt: ${f.quote}\nClinician-reviewed interpretation: ${f.interpretation}`)??[]),`Local applicability, conflicts and gaps: ${applicability}`,`Clinician assessment: ${assessment}`,'This is not a systematic search. Full text, current guidance and patient applicability require independent review.'].join('\n\n');
-        try{await navigator.clipboard.writeText(text);dirty.current=false;setNotice(ui('Worksheet copied — not saved to the chart.'));}catch{setNotice(ui('Could not copy. Please try again.'));}
+      <p>{ui('This brief stays in this tab until explicitly saved or copied. Clipboard content may be exposed to other apps; neither action adds it to a patient chart.')}</p>
+      <Button variant="outline" disabled={!ready} onClick={async()=>{
+        try{await navigator.clipboard.writeText(worksheet);dirty.current=false;setNotice(ui('Worksheet copied — not saved to the chart.'));}catch{setNotice(ui('Could not copy. Please try again.'));}
       }}>{ui('Copy reviewed evidence brief')}</Button>
+      <ResearchLibrarySave scope={scope} body={worksheet} sourceUrl={selectedSources[0]?.url??''} ready={ready} onSaved={()=>{dirty.current=false;onSaved?.(searched);}}/>
     </>}{notice&&<p role="status">{notice}</p>}{client.error&&<p role="alert" lang="en">{client.error}</p>}
   </section>;
 }

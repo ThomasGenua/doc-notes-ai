@@ -1,5 +1,12 @@
 import {expect,it} from 'vitest';
-import {appraisalWorksheet,emptyAppraisal,emptyResearchQuestion,pubmedLink,pubmedQuery} from './researchWorkbench';
+import {appraisalWorksheet,emptyAppraisal,emptyResearchQuestion,pubmedLink,pubmedQuery,evidenceWorksheet,type EvidenceSource} from './researchWorkbench';
 it('requires clinician-entered general terms and a valid non-future year',()=>{const q=emptyResearchQuestion();expect(pubmedQuery(q)).toBeNull();q.population='Adults';q.intervention='Exercise';for(const since of ['1800','2027','abc','2026-01'])expect(pubmedQuery({...q,since},2026)).toBeNull();expect(pubmedQuery({...q,since:'2020',design:'trial'},2026)).toBe('(Adults) AND (Exercise) AND (randomized controlled trial[Publication Type]) AND (2020:2026[Date - Publication])');});
 it('always builds a fixed HTTPS PubMed destination with encoded terms',()=>{const url=new URL(pubmedLink('A & B #?'));expect(url.origin).toBe('https://pubmed.ncbi.nlm.nih.gov');expect(url.searchParams.get('term')).toBe('A & B #?');});
 it('limits input and makes missing appraisal fields and verification boundaries explicit',()=>{expect(pubmedQuery({...emptyResearchQuestion(),population:'x'.repeat(181),intervention:'y'})).toBeNull();const text=appraisalWorksheet(null,emptyAppraisal());expect(text).toContain('Not recorded');expect(text).toContain('No source text was retrieved or verified');});
+it('saves only selected reference metadata and reviewed findings, never full abstracts',()=>{
+  const source:EvidenceSource={pmid:'123',title:'Synthetic source',journal:'Test journal',date:'2025',authors:[],publicationTypes:[],abstract:'Full abstract must not be persisted.',notices:['Correction requires review'],url:'https://pubmed.ncbi.nlm.nih.gov/123/',hash:'a'.repeat(64)};
+  const text=evidenceWorksheet('General query','2026-10-29T12:00:00Z',[source],[{pmid:'123',quote:'Selected excerpt',interpretation:'Reviewed interpretation'},{pmid:'456',quote:'Unselected excerpt',interpretation:'Unselected interpretation'}],'Local limitations','Uncertain evidence');
+  for(const included of [source.title,source.url,source.hash,source.notices[0],'General query','2026-10-29T12:00:00Z','Selected excerpt','Reviewed interpretation','Local limitations','Uncertain evidence','does not recheck the source or grant clinic approval'])expect(text).toContain(included);
+  for(const excluded of [source.abstract,'Unselected excerpt','Unselected interpretation'])expect(text).not.toContain(excluded);
+  expect(evidenceWorksheet('', '',[{...source,notices:[]}],[],'','')).toContain('None returned — not independently verified');
+});

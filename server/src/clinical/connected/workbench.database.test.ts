@@ -149,4 +149,26 @@ describe('clinical workbench — restricted database',{skip:!process.env.DATABAS
     const {collectPatientExport}=await import('../patient-export-data.js');const bundle=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient));
     assert.ok(!JSON.stringify(bundle).includes('Synthetic permitted evidence passage.'));
   });
+  it('keeps saved research private, unapproved and immutable through retries and revision',async()=>{
+    const id=randomUUID(),today=(await db.withoutActor(tx=>tx.query('SELECT public.clinic_today()::text AS day'))).rows[0].day;
+    const body={id,familyId:id,previousVersion:0,kind:'evidence',name:`Private appraisal ${id}`,practiceId:null,approved:false,confirmed:true,content:{body:'Synthetic reviewed appraisal. Not a clinical recommendation.',sourceUrl:'https://pubmed.ncbi.nlm.nih.gov/123/',revision:'PubMed abstract appraisal',province:'Ontario',owner:'Synthetic clinician',publishedOn:today,reviewBy:today,approvalReference:'',permissionConfirmed:true,noPatientData:true,steps:[],requiredSources:[]}};
+    await assert.rejects(library.workbenchLibraryAction(owner,'save',{...body,content:{...body.content,reviewBy:'1900-01-01'}}),{status:400});
+    await assert.rejects(library.workbenchLibraryAction(owner,'save',{...body,approved:true}),{status:400});
+    const result=await library.workbenchLibraryAction(owner,'save',body) as {id:string;hash:string;version:number};
+    assert.deepEqual(await library.workbenchLibraryAction(owner,'save',body),result);
+    await assert.rejects(library.workbenchLibraryAction(owner,'save',{...body,content:{...body.content,body:'Changed retry'}}),{status:409});
+    const search={kind:'evidence',familyId:id};
+    const read=()=>library.workbenchLibraryAction(owner,'list',search) as Promise<{items:Array<LibraryItem&{approved:boolean;practice_id:string|null;withdrawn:boolean}>}>;
+    const saved=(await read()).items;assert.equal(saved.length,1);assert.equal(saved[0]!.approved,false);assert.equal(saved[0]!.practice_id,null);assert.equal(saved[0]!.content.body,body.content.body);
+    for(const actor of [peer,stranger]){
+      assert.equal((await library.workbenchLibraryAction(actor,'list',search) as {items:unknown[]}).items.length,0);
+      assert.equal((await db.withActor(actor,tx=>tx.query('SELECT id FROM public.workbench_library WHERE id=$1',[id]))).rowCount,0);
+      await assert.rejects(library.workbenchLibraryAction(actor,'withdraw',{id,confirmed:true}),{status:404});
+    }
+    await assert.rejects(db.withActor(owner,tx=>library.linkedLibrary(tx,[result])),{status:409});
+    const revisedId=randomUUID();await library.workbenchLibraryAction(owner,'save',{...body,id:revisedId,previousVersion:1,content:{...body.content,body:'Separately revised appraisal'}});
+    const versions=(await read()).items;assert.equal(versions.length,2);assert.equal(versions.find(v=>v.id===id)!.content.body,body.content.body);assert.equal(versions.find(v=>v.id===revisedId)!.version,2);
+    await library.workbenchLibraryAction(owner,'withdraw',{id:revisedId,confirmed:true});assert.equal((await read()).items.find(v=>v.id===revisedId)!.withdrawn,true);
+    assert.equal((await db.withActor(owner,tx=>tx.query('SELECT notes FROM public.patient_notes WHERE id=$1',[noteId]))).rows[0].notes,quote);
+  });
 });

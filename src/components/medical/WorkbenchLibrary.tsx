@@ -7,9 +7,9 @@ import { unsavedWork } from '@/lib/unsavedWork';
 import { workbenchSteps, type LibraryItem } from '@/lib/clinicalWorkbench';
 const input='block w-full rounded border bg-background p-2';
 const blank=():LibraryItem['content']=>({body:'',sourceUrl:'',revision:'',province:'Ontario',owner:'',publishedOn:'',reviewBy:'',approvalReference:'',permissionConfirmed:true,noPatientData:true,steps:[],requiredSources:[]});
-export function WorkbenchLibrary({onLink}:{onLink?:(item:LibraryItem)=>void}) {
-  const ui=useUiTranslation(),client=useWorkflowClient('workbench-library');
-  const [items,setItems]=useState<LibraryItem[]>([]),[cursor,setCursor]=useState<string|null>(null),[query,setQuery]=useState(''),[kind,setKind]=useState<LibraryItem['kind']>('playbook');
+export function WorkbenchLibrary({onLink,initialKind='playbook',scope='workbench-library'}:{onLink?:(item:LibraryItem)=>void;initialKind?:LibraryItem['kind'];scope?:string}) {
+  const ui=useUiTranslation(),client=useWorkflowClient(scope);
+  const [items,setItems]=useState<LibraryItem[]>([]),[cursor,setCursor]=useState<string|null>(null),[query,setQuery]=useState(''),[kind,setKind]=useState<LibraryItem['kind']>(initialKind);
   const [practices,setPractices]=useState<{practice_id:string;practice_name:string}[]>([]),[practiceId,setPracticeId]=useState('');
   const [name,setName]=useState(''),[content,setContent]=useState(blank),[family,setFamily]=useState<{id:string;version:number}|null>(null),[approved,setApproved]=useState(false),[confirmed,setConfirmed]=useState(false),[editing,setEditing]=useState(false);
   const dirty=useRef(false),retry=useRef({signature:'',id:''});
@@ -23,15 +23,15 @@ export function WorkbenchLibrary({onLink}:{onLink?:(item:LibraryItem)=>void}) {
     if(!await client.run('workbench-library/save',{...base,id:retry.current.id,familyId:family?.id??retry.current.id}))return false;
     reset();await load();return true;
   }
-  useUnsavedWork('workbench-library',{dirty:()=>dirty.current,save,discard:async()=>reset(),abandon:()=>{reset();client.invalidate();}});
-  return <section className="space-y-3 rounded border p-3" aria-label={ui('Clinic knowledge library')}>
+  useUnsavedWork(scope,{dirty:()=>dirty.current,save,discard:async()=>reset(),abandon:()=>{reset();client.invalidate();}});
+  return <section className="min-w-0 break-words space-y-3 rounded border p-3" aria-label={ui('Clinic knowledge library')}>
     <h4 className="font-semibold">{ui('Clinic knowledge library')}</h4><p>{ui('No patient information here. Approval is a clinic attestation, not independent clinical validation.')}</p>
     <label>{ui('Search library')}<input className={input} value={query} onChange={e=>setQuery(e.target.value)}/></label>
     <label>{ui('Library category')}<select value={kind} disabled={editing} onChange={e=>{setKind(e.target.value as typeof kind);setItems([]);setCursor(null);}}>{[['playbook','Clinic playbook'],['evidence','External evidence'],['recipe','Preparation recipe']].map(([value,label])=><option key={value} value={value}>{ui(label)}</option>)}</select></label>
     <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Search')}</Button><Button variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(()=>{reset();setEditing(true);})}>{ui('New library version')}</Button>{cursor&&<Button disabled={client.busy} onClick={()=>void load(cursor)}>{ui('Next page')}</Button>}</div>
     {items.map(item=><details key={item.id} className="rounded border p-2"><summary translate="no">{item.name} · v{item.version} · {item.content.province}</summary>
       <p translate="no">{item.content.owner} · {item.content.revision} · {item.content.publishedOn} → {item.content.reviewBy}</p>
-      <a className="underline" href={item.content.sourceUrl} target="_blank" rel="noopener noreferrer">{ui('Open reference')}</a><pre className="whitespace-pre-wrap" translate="no">{item.content.body}</pre>
+      <a className="underline" href={item.content.sourceUrl} target="_blank" rel="noopener noreferrer">{ui('Open reference')}</a><pre className="whitespace-pre-wrap break-words" translate="no">{item.content.body}</pre>
       <p>{ui(item.usable?'Current approved version':'Not available for clinical preparation')}</p>
       {onLink&&<Button disabled={!item.usable||client.busy} onClick={()=>onLink(item)}>{ui('Link this library version')}</Button>}
       {item.is_owner&&<Button variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(()=>{setFamily({id:item.family_id,version:item.version});setName(item.name);setContent(item.content);setPracticeId(item.practice_id??'');setApproved(false);setConfirmed(false);setEditing(true);dirty.current=true;})}>{ui('Revise as new version')}</Button>}
