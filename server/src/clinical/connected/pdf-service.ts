@@ -7,12 +7,14 @@ import { audit, chart, digest, id, parse, WorkflowError, writing } from './share
 import { fillOriginalPdf, inspectPdf, resolvePdfControls, pdfFields, type PdfField } from './pdf.js';
 import { groundedModel, selection } from './sources.js';
 import { pdfDraftAction, formAnswers, formReviewed } from './pdf-drafts.js';
+import {PUBLIC_FORM_EXAMPLES,BLOCKED_PUBLIC_FORMS,publicExampleForHash,validatePublicFormAnswers} from './public-form-examples.js';
 
 const originalInput = z.string().min(8).max(4194304).regex(/^[A-Za-z0-9+/]*={0,2}$/);
 interface Template { id: string; name: string; original: Buffer; source_hash: string; fields: PdfField[] }
 const RENDERER_VERSION = 'original-pdf-v1';
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export async function pdfAction(actor: Actor, action: string, raw: unknown) {
+  if(action==='public-examples'){parse(z.object({}).strict(),raw);return {items:PUBLIC_FORM_EXAMPLES.map(({fields:_fields,exclusiveGroups:_groups,...e})=>e),blocked:BLOCKED_PUBLIC_FORMS};}
   if (['drafts','open-draft','save-draft'].includes(action)) return pdfDraftAction(actor,action,raw);
   if (action === 'history') {
     const body = parse(z.object({ patientId: id, cursor: id.optional() }).strict(),raw);
@@ -42,7 +44,9 @@ export async function pdfAction(actor: Actor, action: string, raw: unknown) {
   }
   if (action === 'inspect') {
     const body = parse(z.object({ original: originalInput }).strict(), raw);
-    return inspectPdf(Buffer.from(body.original, 'base64'));
+    const inspected=await inspectPdf(Buffer.from(body.original, 'base64'));
+    const example=publicExampleForHash(inspected.hash);
+    return {...inspected,publicExample:example?{title:example.title,checkedOn:example.checkedOn,manualRequirements:example.manualRequirements,fields:example.fields}:null};
   }
   if (action === 'list') return withActor(actor, async tx => ({ items: (await tx.query('SELECT id,name,fields,created_at FROM public.clinic_pdf_templates WHERE physician_id=$1 ORDER BY created_at DESC,id LIMIT 101', [actor.userId])).rows.slice(0, 100), scope: '100 most recent templates; existing templates are immutable.' }));
   if (action === 'save') {
@@ -86,6 +90,7 @@ export async function pdfAction(actor: Actor, action: string, raw: unknown) {
   if (action !== 'preview' && action !== 'export') throw new WorkflowError(400, 'Unknown PDF action.');
   const body = parse(z.object({ patientId: id, templateId: id, id, answers: formAnswers,
     reviewed: formReviewed, approved: z.boolean() }).strict(), raw);
+  validatePublicFormAnswers(template.source_hash,body.answers);
   if (action === 'export' && (!body.approved || template.fields.some(field => !body.reviewed.includes(field.name)))) throw new WorkflowError(409, 'Review every field and approve this exact content before exporting.');
   let bytes:Buffer = await fillOriginalPdf(template.original, template.fields, body.answers, action === 'export');
   if (bytes.length>16*1024*1024) throw new WorkflowError(413,'Rendered PDF exceeds the archive size limit.');

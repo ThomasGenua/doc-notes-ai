@@ -11,6 +11,8 @@ import { MedicationComparisonPanel } from './MedicationComparisonPanel';
 import { CareCatalog } from './CareCatalog';
 import { TaskLifecycleControls, type LifecycleTask } from './TaskLifecycleControls';
 import { VisitPacketPanel } from './VisitPacketPanel';
+import {LongitudinalReviewFields} from './LongitudinalReviewFields';
+import {emptyTreatmentResponse} from '@/lib/careCases';
 interface Row { id: string; kind: CareKind; title: string; state: 'open' | 'closed'; due_on: string | null; version: number }
 interface Context {
   patient: { first_name: string; last_name: string; date_of_birth: string | null };
@@ -42,7 +44,7 @@ export function CareCaseWorkspace({ patientId, kind, initialId }: { patientId: s
 export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onSaved }: { patientId: string; id: string; kind: CareKind; existing: boolean; onSaved: () => void }) {
   const ui = useUiTranslation(), client = useWorkflowClient(`care-editor:${patientId}:${id}`);
   const [kind, setKind] = useState(initialKind), [title, setTitle] = useState(''), [state, setState] = useState<'open' | 'closed'>('open'), [due, setDue] = useState('');
-  const [payload, setPayload] = useState<CarePayload>(emptyCarePayload), [version, setVersion] = useState(0), [context, setContext] = useState<Context | null>(null);
+  const [payload, setPayload] = useState<CarePayload>(()=>({...emptyCarePayload(),...(initialKind==='discrepancy'?{discrepancies:[]}:initialKind==='response'?{treatmentResponse:emptyTreatmentResponse()}:{})})), [version, setVersion] = useState(0), [context, setContext] = useState<Context | null>(null);
   const [sources, setSources] = useState<CareSource[]>([]), [detail, setDetail] = useState<Detail | null>(null), [query, setQuery] = useState('');
   const [preview, setPreview] = useState<CareSource | null>(null), [linkConfirmed, setLinkConfirmed] = useState(false), [confirmed, setConfirmed] = useState(false);
   const [worksheet, setWorksheet] = useState(''), [notice, setNotice] = useState(''), [medicationDocument, setMedicationDocument] = useState<CareSource | null>(null);
@@ -55,7 +57,7 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
     editPayload({ ...payload, items: payload.items.map(item => item.id === itemId ? { ...item, ...patch, ...(('text' in patch || 'quote' in patch || 'sourceId' in patch) ? { decision: 'pending' as const, outcome: '' } : {}) } : item) });
   }
   async function contextPage(cursor?: Context['nextCursor']) {
-    const result = await client.run<Context>('care-cases/context', { patientId, query, ...(cursor ? { cursor } : {}) });
+    const result = await client.run<Context>('care-cases/context', { patientId, query, ...(['response','discrepancy'].includes(kind)?{includeCheckins:true}:{}), ...(cursor ? { cursor } : {}) });
     if (result) { setContext(result); setConfirmed(false); }
   }
   async function load() {
@@ -133,7 +135,8 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
           {kind === 'discharge' && source.kind === 'document' && <Button variant="outline" onClick={() => setMedicationDocument(source)}>{ui('Open medication comparison')}</Button>}</li>)}</ul>
       </section>
       <DecisionConsultFields kind={kind} payload={payload} sources={sources} onChange={editPayload} saved={version>0}/>
-      {context&&(kind==='decision'||kind==='consultation')&&<CareDraftSuggestions patientId={patientId} identityHash={context.patientIdentityHash} kind={kind} payload={payload} sources={sources} onChange={editPayload}/>}
+      <LongitudinalReviewFields kind={kind} payload={payload} sources={sources} onChange={editPayload}/>
+      {context&&(kind==='decision'||kind==='consultation'||kind==='discrepancy')&&<CareDraftSuggestions patientId={patientId} identityHash={context.patientIdentityHash} kind={kind} payload={payload} sources={sources} onChange={editPayload}/>}
       {kind === 'condition' && <section><h4>{ui('Selected measurement history')}</h4><p>{ui('Only identical test names, units and reference ranges are grouped. No conversions or clinical interpretation; confirm comparability yourself.')}</p>
         {measurementGroups(sources).map(group => <table key={group[0].id} className="w-full text-left border"><caption>{group[0].measurement!.name} · {group[0].measurement!.unit} · {group[0].measurement!.range}</caption><thead><tr><th>{ui('Date')}</th><th>{ui('Value')}</th><th>{ui('Source')}</th></tr></thead><tbody>{group.map(source => <tr key={source.id}><td>{source.date}</td><td>{source.measurement!.value}</td><td translate="no">{source.label}</td></tr>)}</tbody></table>)}
       </section>}
