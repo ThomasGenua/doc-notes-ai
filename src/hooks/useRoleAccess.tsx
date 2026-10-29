@@ -61,6 +61,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   worklist: [],
   notifications: [],
   chat: [],
+  research: ["view_notes"],
   appointments: ["view_appointments"],
   "daily-schedule": ["view_appointments"],
   telehealth: ["view_telehealth"],

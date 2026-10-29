@@ -35,6 +35,14 @@ The product work for a **scribing-focused Ontario solo-clinician pilot** is in t
 > clinic's own platform: no video service is added, the Telehealth screen stays
 > `unreviewed`, and the public offer still claims no telehealth.
 
+> **Scope exception — patient-free Research (owner's request, 2026-10-29).**
+> The [Research workspace](./research-hub.md) exposes existing research/library
+> workflows independently of a patient chart and adds private saved questions,
+> on-demand evidence review, manual comparisons and a personal learning journal.
+> Synthetic technical checks do not confer clinical approval, accredited credits
+> or pilot readiness. No additional clinical AI is enabled. The operational and
+> legal release sequence below remains required.
+
 ## Immediate (this change set)
 
 1. **Green CI**

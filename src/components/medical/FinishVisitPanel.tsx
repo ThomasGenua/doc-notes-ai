@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {apiPost} from '@/lib/api/client';
 import type {EncounterBoard} from '@/lib/encounterWork';
-import {isVisitBoard} from '@/lib/visitCompletion';
+import {isVisitBoard,visitCompletion} from '@/lib/visitCompletion';
 import {VisitCompletionSummary} from './VisitCompletionSummary';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {ChartLetterHistory} from './ChartLetterHistory';
@@ -13,26 +13,30 @@ export function FinishVisitPanel(props:Props){return <Guide key={`${props.patien
 function Guide(p:Props){
   const ui=useUiTranslation(),[open,setOpen]=useState(false),[step,setStep]=useState(0),[snapshot,setSnapshot]=useState<EncounterBoard|null>(null);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false),epoch=useRef(0);
-  async function refresh(){
+  const resumeNext=useRef(false);
+  async function refresh(resume=false){
+    resumeNext.current=false;
     const mine=++epoch.current;setBusy(true);setSnapshot(null);setFailed(false);
     try{
       const result=await apiPost<EncounterBoard>('/clinical/connected/encounter-work/board',{noteId:p.noteId,patientId:p.patientId});
       if(mine!==epoch.current)return;
       if(result.error||!isVisitBoard(result.data,p.noteId,p.patientId)){setFailed(true);return;}
       setSnapshot(result.data);
+      if(resume){const next=visitCompletion(result.data).next;setStep(next??0);if(next===2)setLettersOpened(true);}
     }catch{if(mine===epoch.current)setFailed(true);}finally{if(mine===epoch.current)setBusy(false);}
   }
-  useEffect(()=>{if(open)void refresh();return()=>{
+  useEffect(()=>{if(open)void refresh(resumeNext.current);return()=>{
     // This is a generation counter, not a DOM node; invalidate the latest request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     epoch.current++;
   };
-    // Keyed to one immutable note; refresh on navigation or persisted note/task changes.
+    // Keyed to one immutable note; refresh on opening or persisted note/task changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[open,step,p.refreshKey]);
+  },[open,p.refreshKey]);
   const [lettersOpened,setLettersOpened]=useState(false);
   return <section className="rounded-lg border bg-card p-4 space-y-3" aria-label={ui('Finish this visit')}>
     <Button variant="outline" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{ui('Finish this visit')}</Button>
+    <Button variant="outline" disabled={busy||p.hasUnsavedEdits} onClick={()=>{if(open)void refresh(true);else{resumeNext.current=true;setOpen(true);}}}>{ui('Resume next unfinished review')}</Button>
     {open&&<><p>{ui('A guided review, not automatic completion. Signing, sending and filing remain separate actions.')}</p>
       {p.hasUnsavedEdits&&<p role="alert">{ui('Unsaved note changes: status and generated drafts use the saved note. Save and refresh before proceeding.')}</p>}
       <nav aria-label={ui('Visit review steps')} className="flex flex-wrap gap-2">{steps.map((label,index)=><Button key={label} variant={step===index?'default':'outline'} aria-current={step===index?'step':undefined} onClick={()=>{setStep(index);if(index===2)setLettersOpened(true);}}>{index+1}. {ui(label)}</Button>)}</nav>

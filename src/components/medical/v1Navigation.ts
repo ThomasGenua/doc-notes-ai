@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BookOpen,
   Calculator,
   CalendarDays,
   FileCode2,
@@ -33,6 +34,7 @@ export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
 
 /** Secondary areas under More — not the consultation starting path. */
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
+  { id: "research", label: "Research", icon: BookOpen },
   { id: "reports", label: "Reports", icon: BarChart3 },
   { id: "calculators", label: "Clinical Calculators", icon: Calculator },
   { id: "code-lookup", label: "Clinical Code Lookup", icon: FileCode2 },

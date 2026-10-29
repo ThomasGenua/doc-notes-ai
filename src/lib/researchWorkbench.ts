@@ -1,3 +1,4 @@
+import {comparisonText,type StudyComparison} from '../../server/src/clinical/connected/research-comparison-model';
 export interface ResearchQuestion {population:string;intervention:string;comparison:string;outcome:string;design:'any'|'trial'|'review'|'guideline';since:string}
 export const emptyResearchQuestion=():ResearchQuestion=>({population:'',intervention:'',comparison:'',outcome:'',design:'any',since:''});
 const designs={any:'',trial:'randomized controlled trial[Publication Type]',review:'systematic review[Publication Type]',guideline:'guideline[Publication Type]'};
@@ -25,11 +26,11 @@ export function appraisalWorksheet(query:string|null,a:Appraisal) {
 export interface EvidenceSource {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];abstract:string;notices:string[];url:string;hash:string}
 export interface EvidenceFinding {pmid:string;quote:string;interpretation:string}
 /** One exact snapshot feeds both copy and explicit private saving. Full abstracts and unreviewed findings are not persisted. */
-export function evidenceWorksheet(query:string,retrievedAt:string,sources:EvidenceSource[],findings:EvidenceFinding[],applicability:string,assessment:string){
+export function evidenceWorksheet(query:string,retrievedAt:string,sources:EvidenceSource[],findings:EvidenceFinding[],applicability:string,assessment:string,comparisons:StudyComparison[]=[]){
   return ['Research appraisal — clinician-reviewed, abstract-only; not a treatment recommendation',`Query: ${query}`,`Retrieved: ${retrievedAt}`,
     ...sources.map(s=>`${s.title}\n${s.journal}; ${s.date}\n${s.url}\nSnapshot: ${s.hash}\nNotices: ${s.notices.join('; ')||'None returned — not independently verified'}`),
     ...findings.filter(f=>sources.some(s=>s.pmid===f.pmid)).map(f=>`PMID ${f.pmid}\nSupporting excerpt: ${f.quote}\nClinician-reviewed interpretation: ${f.interpretation}`),
-    `Local applicability, conflicts and gaps: ${applicability}`,`Clinician assessment: ${assessment}`,
+    comparisonText(comparisons),`Local applicability, conflicts and gaps: ${applicability}`,`Clinician assessment: ${assessment}`,
     'This is not a systematic search. Full text, current guidance and patient applicability require independent review.',
     'Retrieval metadata describes a past snapshot. Saving does not recheck the source or grant clinic approval.'].join('\n\n');
 }

@@ -40,6 +40,7 @@ import { DemoBanner } from "@/components/DemoBanner";
 const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ default: m.Sidebar })));
 const MobileClinicNav = lazy(() => import("@/components/medical/MobileClinicNav").then(m => ({ default: m.MobileClinicNav })));
 const GlobalSearch = lazy(() => import("@/components/medical/GlobalSearch").then(m => ({ default: m.GlobalSearch })));
+const ResearchHubView = lazy(() => import("@/components/medical/ResearchHubView").then(m => ({ default: m.ResearchHubView })));
 const KeyboardShortcutsDialog = lazy(() => import("@/components/medical/KeyboardShortcutsDialog").then(m => ({ default: m.KeyboardShortcutsDialog })));
 const SessionTimeoutWarning = lazy(() => import("@/components/medical/SessionTimeoutWarning").then(m => ({ default: m.SessionTimeoutWarning })));
 const TwoFactorNudge = lazy(() => import("@/components/auth/TwoFactorNudge").then(m => ({ default: m.TwoFactorNudge })));
@@ -1020,6 +1021,7 @@ export default function Index() {
           {currentView === "chat" && (
             <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} patients={patients} />
           )}
+          {currentView === "research" && <ResearchHubView />}
           {currentView === "appointments" && (
             <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} onOpenNote={handleOpenNoteById} />
           )}

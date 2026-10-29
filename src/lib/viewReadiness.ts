@@ -73,6 +73,7 @@ export interface ViewReadiness {
  * components stay in the repository for deliberate future reactivation.
  */
 const V1_ENABLED_VIEWS = new Set([
+  'research',
   'dashboard',
   'appointment-calendar',
   'daily-schedule',
@@ -98,6 +99,7 @@ const V1_ENABLED_VIEWS = new Set([
 ]);
 
 export const VIEW_READINESS: Record<string, ViewReadiness> = {
+  'research': {status:'ready',component:'ResearchHubView',note:'Patient-free research, private questions, evidence review and learning journal. Restricted database and synthetic browser qualification; no clinical approval or accredited credits.'},
   'subscription': { status: 'ready', component: 'SubscriptionView', note: "Reads the GPTDoc SaaS entitlement and usage projection. Checkout and Customer Portal are enabled only when Stripe server credentials and price IDs are configured." },
   'ai-observability': { status: 'unreviewed', component: 'AIObservabilityView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'analytics': { status: 'unreviewed', component: 'AnalyticsView', note: "Queries real tables (13 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },

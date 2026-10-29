@@ -5,6 +5,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { unsavedWork } from '@/lib/unsavedWork';
 import { workbenchSteps, type LibraryItem } from '@/lib/clinicalWorkbench';
+import {StudyComparisonTable} from './StudyComparison';
 const input='block w-full rounded border bg-background p-2';
 const blank=():LibraryItem['content']=>({body:'',sourceUrl:'',revision:'',province:'Ontario',owner:'',publishedOn:'',reviewBy:'',approvalReference:'',permissionConfirmed:true,noPatientData:true,steps:[],requiredSources:[]});
 export function WorkbenchLibrary({onLink,initialKind='playbook',scope='workbench-library'}:{onLink?:(item:LibraryItem)=>void;initialKind?:LibraryItem['kind'];scope?:string}) {
@@ -15,7 +16,7 @@ export function WorkbenchLibrary({onLink,initialKind='playbook',scope='workbench
   const dirty=useRef(false),retry=useRef({signature:'',id:''});
   async function load(next?:string){setItems([]);setCursor(null);const data=await client.run<{items:LibraryItem[];nextCursor:string|null;practices:typeof practices}>('workbench-library/list',{query,kind,...(next?{cursor:next}:{})});if(data){setItems(data.items);setCursor(data.nextCursor);setPractices(data.practices);}}
   function changed(){dirty.current=true;setConfirmed(false);}
-  function update(patch:Partial<LibraryItem['content']>){changed();setContent({...content,...patch});}
+  function update(patch:Partial<LibraryItem['content']>){changed();setContent({...content,...patch,...(patch.body!==undefined?{studyComparison:undefined}:{})});}
   function reset(){dirty.current=false;setEditing(false);setConfirmed(false);setFamily(null);setContent(blank());setName('');setPracticeId('');setApproved(false);}
   async function save(){if(!confirmed)return false;
     const base={familyId:family?.id??'',previousVersion:family?.version??0,kind,name,practiceId:practiceId||null,content,approved,confirmed:true};
@@ -33,6 +34,7 @@ export function WorkbenchLibrary({onLink,initialKind='playbook',scope='workbench
       <p translate="no">{item.content.owner} · {item.content.revision} · {item.content.publishedOn} → {item.content.reviewBy}</p>
       <a className="underline" href={item.content.sourceUrl} target="_blank" rel="noopener noreferrer">{ui('Open reference')}</a><pre className="whitespace-pre-wrap break-words" translate="no">{item.content.body}</pre>
       <p>{ui(item.usable?'Current approved version':'Not available for clinical preparation')}</p>
+      {item.content.studyComparison&&<StudyComparisonTable rows={item.content.studyComparison}/>}
       {onLink&&<Button disabled={!item.usable||client.busy} onClick={()=>onLink(item)}>{ui('Link this library version')}</Button>}
       {item.is_owner&&<Button variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(()=>{setFamily({id:item.family_id,version:item.version});setName(item.name);setContent(item.content);setPracticeId(item.practice_id??'');setApproved(false);setConfirmed(false);setEditing(true);dirty.current=true;})}>{ui('Revise as new version')}</Button>}
       {item.is_owner&&!item.withdrawn&&<Button variant="outline" disabled={client.busy} onClick={async()=>{if(window.confirm(ui('Withdraw this library version and block its linked work?'))&&await client.run('workbench-library/withdraw',{id:item.id,confirmed:true}))await load();}}>{ui('Withdraw')}</Button>}

@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
 import {config} from '../../config.js';
 import {dataBoundaryRefusal,gatewayHost,gatewayUrl} from '../../ai/boundary.js';
-import {digest,parse,WorkflowError} from './shared.js';
+import {digest,id,parse,WorkflowError} from './shared.js';
 const pmid=z.string().regex(/^[1-9][0-9]{0,8}$/);
 const ids=z.array(pmid).min(1).max(5).refine(v=>new Set(v).size===v.length);
 const query=z.string().trim().min(5).max(1200).refine(v=>Array.from(v).every(c=>c.charCodeAt(0)>=32&&c.charCodeAt(0)!==127));
@@ -55,8 +55,25 @@ export function verifyResearchBrief(raw:unknown,sources:ResearchSource[]){
   if(new Set(brief.findings.map(f=>`${f.pmid}:${f.quote}`)).size!==brief.findings.length)throw new WorkflowError(422,'Duplicate research findings were refused.');
   return brief;
 }
+/** Accept only canonical reference blocks produced by the saved appraisal, including legacy snapshots. */
+export function savedResearchReferences(body:string){
+  const rows=[...body.matchAll(/^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/([1-9][0-9]{0,8})\/\r?\nSnapshot: ([a-f0-9]{64})\r?$/gm)].map(m=>({pmid:m[1]!,hash:m[2]!}));
+  if(!rows.length||rows.length>5||new Set(rows.map(r=>r.pmid)).size!==rows.length)throw new WorkflowError(400,'This appraisal has no unambiguous saved PubMed reference set. Open its original sources for manual review.');
+  return rows;
+}
 export async function researchAction(actor:Actor,action:string,raw:unknown){
   if(action==='capabilities'){parse(z.object({}).strict(),raw);return {synthesisEnabled:config.AI_RESEARCH_BRIEFS_ENABLED,gatewayHost:gatewayHost()};}
+  if(action==='recheck'){
+    const body=parse(z.object({libraryId:id,libraryHash:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.literal(true)}).strict(),raw);
+    const read=()=>withActor(actor,async tx=>{
+      const row=(await tx.query("SELECT content FROM public.workbench_library WHERE id=$1 AND hash=$2 AND physician_id=$3 AND kind='evidence' AND NOT withdrawn",[body.libraryId,body.libraryHash,actor.userId])).rows[0];
+      if(!row)throw new WorkflowError(404,'Owned evidence version is unavailable.');return row.content as {body:string};
+    });
+    const references=savedResearchReferences((await read()).body);
+    const sources=await withProvider(actor,async()=>parseMedline(await retrieve('efetch',{id:references.map(r=>r.pmid).join(','),rettype:'medline',retmode:'text'}),references.map(r=>r.pmid)));
+    await read(); // Withdrawal while waiting on PubMed must not produce a usable response.
+    return {checkedAt:new Date().toISOString(),items:sources.map(s=>({pmid:s.pmid,title:s.title,url:s.url,date:s.date,notices:s.notices,previousHash:references.find(r=>r.pmid===s.pmid)!.hash,currentHash:s.hash,changed:references.find(r=>r.pmid===s.pmid)!.hash!==s.hash}))};
+  }
   if(action==='search'){
     const body=parse(z.object({query,confirmed:z.literal(true)}).strict(),raw);
     return withProvider(actor,async()=>{

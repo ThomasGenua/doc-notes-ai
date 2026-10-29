@@ -9,6 +9,7 @@ import { viewAvailable, type JurisdictionCode } from "@/lib/jurisdiction";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import type { ViewType } from "@/types/medical";
 import logoUrl from "@/assets/gptdoc-logo.png";
+import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {
   isV1NavigationItemActive,
   V1_ACCOUNT_NAVIGATION,
@@ -37,6 +38,7 @@ export function V1Sidebar({
   jurisdictionCode,
 }: V1SidebarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const ui=useUiTranslation();
 
   const available = (item: V1NavigationItem) =>
     isViewEnabled(item.id) && hasViewPermission(item.id, permissions) && viewAvailable(jurisdictionCode, item.id);
@@ -68,7 +70,7 @@ export function V1Sidebar({
         )}
       >
         <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-        <span>{item.label}</span>
+        <span>{item.id==='research'?ui('Research'):item.label}</span>
       </button>
     );
   };

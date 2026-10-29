@@ -365,6 +365,7 @@ export type ViewType =
   | 'notes' 
   | 'note-detail' 
   | 'day-closeout' 
+  | 'research'
   | 'patients' 
   | 'patient-detail' 
   | 'prescriptions' 

@@ -14,6 +14,7 @@ describe("GPTDoc V1 navigation", () => {
 
   it("omits Patients and Notifications from More tools", () => {
     expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).toEqual([
+      "research",
       "reports",
       "calculators",
       "code-lookup",

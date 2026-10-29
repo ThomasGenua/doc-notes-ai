@@ -62,6 +62,8 @@ CI was not changed or relied on. Clinical acceptance, actual recipient-form acce
 
 ## Saved research appraisals
 
+The subsequent [standalone Research workspace and learning journal](./research-hub.md) adds saved general questions, an evidence review inbox, manual study comparisons and private learning entries. That extension requires migration `0076_research_notebook.sql`; the original snapshot-save feature described below did not need a new migration.
+
 From **Research question and appraisal**, retrieve sources for a reviewed general query, select references, enter local applicability and a clinician assessment, then open **Save private evidence snapshot**. Enter a name, owner, province, appraisal date and review-by date. Preview the exact text and explicitly confirm permission to retain the excerpts and absence of patient-identifying information.
 
 The initial save is always private to the clinician and unapproved, with no patient/chart association. It retains selected source metadata, retrieval time, source hashes, selected reviewed findings and clinician-entered appraisal. It does not automatically save full abstracts or unreviewed AI findings. The shared copy/save serializer ensures the displayed preview is the submitted appraisal; content over 12,000 characters is refused without truncation. This saves the displayed snapshot without another PubMed request. A hash identifies the historical retrieval, not current evidence, study quality or independent clinical validation.
