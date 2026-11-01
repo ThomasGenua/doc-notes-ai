@@ -18,7 +18,7 @@ it('opens the linked patient and starts the selected consultation with one click
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
   const patient = vi.fn(), start = vi.fn().mockResolvedValue(true);
   render(<AppointmentCalendarView onNewAppointment={vi.fn()} onSelectAppointment={vi.fn()} onOpenPatient={patient} onStartConsultation={start} />);
-  fireEvent.click(screen.getByRole('button', { name: '2026-11-01' }));
+  fireEvent.click(screen.getByRole('button', { name: /^November 2026 1(?:\s|$)/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Open patient' }));
   expect(patient).toHaveBeenCalledWith('patient-1');
   fireEvent.click(screen.getByRole('button', { name: 'Start consultation' }));
@@ -33,7 +33,7 @@ it('keeps fetch dependencies stable and clears the old account appointments on s
   vi.useFakeTimers({toFake: ['Date']}); vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
   const props = {onNewAppointment: vi.fn(), onSelectAppointment: vi.fn()};
   const view = render(<AppointmentCalendarView {...props} />);
-  fireEvent.click(screen.getByRole('button', {name: '2026-11-01'}));
+  fireEvent.click(screen.getByRole('button', {name: /^November 2026 1(?:\s|$)/}));
   expect((await screen.findAllByText('Synthetic Patient')).length).toBeGreaterThan(0);
   view.rerender(<AppointmentCalendarView {...props} />);
   expect(state.requests).toBe(1);

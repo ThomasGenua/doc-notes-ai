@@ -108,7 +108,7 @@ test('a video visit is joined, scribed from the call and documented as one; a ph
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // A phone visit starts on the microphone and says how a desk phone is heard.
-  const scribe = page.getByRole('heading', { name: 'Voice-to-Note Generator', level: 1 });
+  const scribe = page.getByRole('heading', { name: 'Consultations', level: 1 });
   const source = page.getByRole('combobox', { name: 'Recording source' });
   await phoneRow.getByRole('button', { name: 'Start visit' }).click();
   await expect(scribe).toBeVisible({ timeout: 15_000 });

@@ -73,13 +73,15 @@ test.describe('landing page', () => {
     expect(await page.locator('body').innerText()).not.toMatch(/free account|prescriptions, claims/i);
   });
 
-  test('Contact reaches the contact section of the privacy policy', async ({ page }) => {
+  test('Contact reaches the contact page with a privacy contact and patient-data warning', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('link', { name: 'Contact us' }).click();
-    await expect(page).toHaveURL(/\/privacy#contact$/);
-    const heading = page.getByRole('heading', { name: '11. Contact' });
+    await expect(page).toHaveURL(/\/contact$/);
+    const heading = page.getByRole('heading', { name: 'Contact us', level: 1 });
     await expect(heading).toBeVisible();
     await expect(heading).toBeInViewport();
+    await expect(page.getByRole('link', { name: 'privacy@gptdoc.ai' })).toHaveAttribute('href', 'mailto:privacy@gptdoc.ai');
+    await expect(page.getByText(/Do not email patient information/)).toBeVisible();
   });
 
   test('asks no other server for anything, and renders in its own typeface', async ({ page, baseURL }) => {

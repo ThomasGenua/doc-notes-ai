@@ -103,7 +103,6 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                 <button
                   key={note.id}
                   type="button"
-                  aria-label={ui("Open note for {patient}", { patient: note.patientName })}
                   onClick={() => onSelectNote(note)}
                   className={cn(
                     "w-full text-left p-4 bg-card border border-border rounded-xl",
