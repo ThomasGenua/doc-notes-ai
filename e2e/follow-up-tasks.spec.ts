@@ -80,7 +80,7 @@ function uniqueComplaint() {
  * pass while the real gate was broken.
  */
 async function recordConsent(page: Page) {
-  await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+  await page.getByRole('button', { name: 'Consultations' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
     timeout: 15_000,
   });
@@ -93,7 +93,7 @@ async function recordConsent(page: Page) {
 }
 
 async function writeNote(page: Page, complaint: string, body: string) {
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button', { name: 'New Note' }).first().click();
   await page.locator('#note-patient').click();
   await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
@@ -123,7 +123,7 @@ async function closeDialog(page: Page) {
 }
 
 async function openNoteByComplaint(page: Page, complaint: string) {
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button').filter({ hasText: complaint }).first().click();
   await expect(page.getByRole('button', { name: 'Review follow-up actions' })).toBeVisible({
     timeout: 15_000,

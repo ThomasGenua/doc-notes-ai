@@ -49,7 +49,7 @@ test('a repeat visit applies only the topic labels that were ticked', async ({ a
   });
   expect(saved.ok(), await saved.text()).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
   await page.locator('#scribe-patient').click();
   await page.getByRole('option', { name: listName(patient) }).click();
   await page.getByRole('checkbox', { name: 'Per-problem visit sections' }).check();

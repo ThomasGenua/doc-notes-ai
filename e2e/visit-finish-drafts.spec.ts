@@ -14,7 +14,7 @@ async function seed(page:Page,signed:boolean){
 }
 test('visit guide opens existing controls without signing, delivering or completing a draft',async({alicePage:page})=>{
   await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const s=await seed(page,false);await openApp(page);
-  await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();await page.getByText(s.title,{exact:true}).first().click();
+  await page.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await page.getByText(s.title,{exact:true}).first().click();
   const guide=page.getByRole('region',{name:'Finish this visit',exact:true});await guide.getByRole('button',{name:'Finish this visit',exact:true}).click();
   await expect(guide.getByText('Note still needs signing',{exact:true})).toBeVisible();
   await guide.getByRole('button',{name:'2. Patient instructions',exact:true}).click();await guide.getByRole('button',{name:'Review patient instructions',exact:true}).click();
@@ -59,7 +59,7 @@ test('documents started from this note are listed without their text and are not
   }});
   expect(started.ok(),await started.text()).toBeTruthy();
   await openApp(page);
-  await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();
+  await page.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();
   await page.getByText(s.title,{exact:true}).first().click();
   const fromNote=page.getByRole('region',{name:'Documents from this note'});
   await expect(fromNote.getByText(linkedTitle,{exact:false})).toBeVisible();

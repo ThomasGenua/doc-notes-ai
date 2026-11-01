@@ -38,7 +38,7 @@ test('personal dictionary persists explicit edits and undo without learning from
   await bobPage.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
   const term = 'fictionalterm' + Date.now();
   await openApp(page);
-  await page.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
   await page.getByRole('button', { name: 'Personal dictionary', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Original term', { exact: true }).fill(term);
@@ -53,12 +53,12 @@ test('personal dictionary persists explicit edits and undo without learning from
   await entry.getByRole('button', { name: 'Undo last change', exact: true }).click();
   await expect(dialog.locator('output')).toHaveText('fictionalpreferred');
   await page.reload();
-  await page.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
   await page.getByRole('button', { name: 'Personal dictionary', exact: true }).click();
   await expect(entry.getByRole('button', { name: 'Disable preference', exact: true })).toBeVisible();
   await expect(dialog.getByLabel('Preview with fictional text only', { exact: true })).toHaveValue('');
   await openApp(bobPage);
-  await bobPage.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+  await bobPage.getByRole('button', { name: 'Consultations', exact: true }).first().click();
   await bobPage.getByRole('button', { name: 'Personal dictionary', exact: true }).click();
   await expect(bobPage.getByRole('dialog').getByText(term, { exact: false })).toHaveCount(0);
 });

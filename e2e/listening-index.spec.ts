@@ -29,7 +29,7 @@ async function createPatient(page: Page, p: { first: string; last: string }) {
 }
 
 async function openScribe(page: Page, patient: { first: string; last: string }) {
-  await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+  await page.getByRole('button', { name: 'Consultations' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
   await page.locator('#scribe-patient').click();
   await page.getByRole('option', { name: listName(patient) }).click();
@@ -37,7 +37,7 @@ async function openScribe(page: Page, patient: { first: string; last: string }) 
 }
 
 async function openRecordedNote(page: Page, patient: { first: string; last: string }) {
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button').filter({ hasText: `${patient.first} ${patient.last}` }).first().click();
   await expect(page.getByText('Encounter recording')).toBeVisible({ timeout: 20_000 });
 }

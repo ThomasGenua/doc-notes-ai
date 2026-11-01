@@ -4,7 +4,7 @@ import type {Page} from '@playwright/test';
 
 test.beforeAll(()=>{if(!['localhost','127.0.0.1'].includes(new URL(API_URL).hostname))throw Error('Synthetic localhost API only.');});
 async function openResearch(page:Page,title:string){
-  await openApp(page);await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();await page.getByText(title,{exact:true}).click();
+  await openApp(page);await page.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await page.getByText(title,{exact:true}).click();
   await page.getByText('Research question and appraisal',{exact:true}).click();
 }
 test('reviewed research survives reload privately without chart writes, full abstracts or automatic approval',async({alicePage:page,bobPage})=>{

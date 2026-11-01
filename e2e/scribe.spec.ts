@@ -68,7 +68,7 @@ async function openNote(page: import('@playwright/test').Page, id: string) {
  * and the retained audio already belong to somebody.
  */
 async function openScribe(page: Page, patient?: { first: string; last: string }) {
-  await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+  await page.getByRole('button', { name: 'Consultations' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
   if (patient) {
     await page.locator('#scribe-patient').click();
@@ -280,7 +280,7 @@ test.describe('the scribe workflow', () => {
     // a save proves component state, surviving a reload proves Postgres.
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
 
     await openNote(page, id);
@@ -309,7 +309,7 @@ test.describe('the scribe workflow', () => {
     // read as approved to whoever clicked and as a draft to everyone else.
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await openNote(page, id);
     await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
 
@@ -351,7 +351,7 @@ test.describe('the scribe workflow', () => {
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await openNote(page, id);
 
     await page.getByRole('button', { name: /Check note/i }).click();
@@ -470,7 +470,7 @@ test.describe('the scribe workflow', () => {
     // The note list shows the chart's display name, which is "First Last" —
     // not `listName`, which is the "Last, First" the patient picker uses.
     const displayName = `${patient.first} ${patient.last}`;
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button').filter({ hasText: displayName }).first().click();
     await expect(page.getByText('Encounter recording')).toBeVisible({ timeout: 20_000 });
 
@@ -641,7 +641,7 @@ test.describe('the scribe workflow', () => {
    */
   test('a note style is saved to the profile and survives a reload', async ({ bobPage: page }) => {
     const openStylePanel = async () => {
-      await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+      await page.getByRole('button', { name: 'Consultations' }).first().click();
       await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
         timeout: 15_000,
       });

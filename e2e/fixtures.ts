@@ -122,7 +122,14 @@ export const test = base.extend<
         return context;
       });
 
-      for (const context of contexts.values()) await context.close();
+      // Playwright replaces a worker after a failed test. Preserve the latest
+      // rotated cookie before that replacement restores STATE_FILE, otherwise
+      // one real failure causes unrelated tests to replay the original token.
+      // workers: 1 is required; these synthetic sessions stay in ignored .auth/.
+      for (const [who, context] of contexts) {
+        try { await context.storageState({ path: STATE_FILE(who) }); }
+        finally { await context.close(); }
+      }
     },
     { scope: 'worker' },
   ],

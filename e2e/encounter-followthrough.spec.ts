@@ -16,7 +16,7 @@ async function seed(page:Page){
 }
 test('saved encounter agenda, linked task, individual correction and follow-up insertion work together',async({alicePage:page})=>{
   const s=await seed(page);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));await openApp(page);
-  await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();await page.getByText(s.title,{exact:true}).first().click();
+  await page.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await page.getByText(s.title,{exact:true}).first().click();
   const desk=page.getByRole('region',{name:'Encounter follow-through'});await desk.getByRole('button',{name:'Open encounter preparation'}).click();
   await desk.getByLabel('New agenda concern').fill('Synthetic pending concern');await desk.getByRole('button',{name:'Add concern'}).click();
   await desk.getByLabel('Concern status').selectOption('follow-up');await desk.getByLabel('Outcome, deferral reason or next step').fill('Clinician-authored next step.');

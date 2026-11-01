@@ -97,7 +97,8 @@ export default defineConfig({
    * patient mid-assertion is a race in the fixture, not in the app, and would
    * produce precisely the intermittent red this suite must not have.
    *
-   * The whole suite runs in well under a minute, so there is nothing to buy.
+   * CI budgets each invocation separately and leaves time to save failure
+   * reports. More workers would require isolated databases/accounts first.
    */
   workers: 1,
   fullyParallel: false,

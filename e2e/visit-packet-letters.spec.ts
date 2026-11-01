@@ -40,7 +40,7 @@ test('a packet names the letter it cannot draw before the download', async ({ al
   await page.getByRole('button', { name: 'Save to chart' }).click();
   await expect(page.getByText('Exact text saved to chart', { exact: true })).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button', { name: 'New Note' }).first().click();
   await page.locator('#note-patient').click();
   await page.getByRole('option', { name: listName(patient) }).click();
@@ -49,7 +49,7 @@ test('a packet names the letter it cannot draw before the download', async ({ al
   await page.getByRole('button', { name: 'Save Note' }).click();
   await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button').filter({ hasText: complaint }).first().click();
   await page.getByRole('button', { name: 'Visit packet' }).click();
 

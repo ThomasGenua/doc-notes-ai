@@ -36,7 +36,7 @@ test.describe('clinical notes', () => {
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
 
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
   });
 
@@ -50,7 +50,7 @@ test.describe('clinical notes', () => {
     await writeNote(alicePage, complaint, 'Alice-only content.');
 
     await openApp(bobPage);
-    await bobPage.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await bobPage.getByRole('button', { name: 'Clinical Notes' }).first().click();
 
     // Waits for the view to be up before asserting an absence, so a page that
     // simply has not rendered yet cannot pass as isolation.

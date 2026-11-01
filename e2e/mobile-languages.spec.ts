@@ -113,7 +113,7 @@ for (const { code } of UI_LANGUAGES) {
       ).toBeVisible();
 
       await nav.getByRole('button', { name: uiMessage(code, 'Notes'), exact: true }).click();
-      await expect(page.getByRole('heading', { name: uiMessage(code, 'Patient Notes') })).toBeVisible();
+      await expect(page.getByRole('heading', { name: uiMessage(code, 'Clinical Notes') })).toBeVisible();
 
       // Patients is not a tab; the drawer reaches it.
       await page.getByRole('button', { name: uiMessage(code, 'Open menu') }).click();
@@ -161,7 +161,7 @@ test('a note keeps its own language when the interface changes', async ({ aliceP
   // "New Note" as a button; the phone pass starts once it exists.
   await page.setViewportSize({ width: 1280, height: 900 });
   await openApp(page);
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button', { name: 'New Note' }).first().click();
   await page.locator('#note-patient').click();
   await page.getByRole('option', { name: 'Adeyemi, Margaret' }).click();

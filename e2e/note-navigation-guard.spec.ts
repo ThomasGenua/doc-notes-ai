@@ -19,7 +19,7 @@ test('note navigation keeps failed saves on screen and leaves only after a confi
   await expect(guard.getByRole('alert')).toBeVisible();await expect(page.locator('#notes')).toHaveValue(text);
   await page.unroute('**/data/patient_notes*');await guard.getByRole('button',{name:'Save and leave',exact:true}).click();
   await expect(guard).toHaveCount(0);await expect(page.getByText('Welcome back',{exact:false})).toBeVisible();
-  await page.reload();await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();
+  await page.reload();await page.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();
   await page.getByText(complaint,{exact:true}).first().click();
   await expect(page.locator('#notes')).toHaveValue(text);
   await expect(page.getByText('Edit Note',{exact:true})).toBeVisible();

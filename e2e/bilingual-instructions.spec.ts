@@ -2,7 +2,7 @@ import { test, expect, openApp, PATIENTS, listName } from './fixtures';
 
 test('mixed-language recording mode requires a separate note language before drafting', async ({ alicePage: page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+  await page.getByRole('button', { name: 'Consultations' }).first().click();
   await page.locator('#scribe-patient').click();
   await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
   await page.locator('#scribe-ai-consent').check();
@@ -45,7 +45,7 @@ test('a bilingual draft is consent-gated, explicitly reviewed, and persisted thr
   await dialog.getByRole('button', { name: 'Save unfinished draft', exact: true }).click();
   await expect(dialog.getByText('Draft saved on server', { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button').filter({ hasText: complaint }).first().click();
   await page.getByRole('button', { name: 'Bilingual instructions', exact: true }).click();
   await expect(dialog.locator('#instr-source')).toHaveValue('Synthetic original. <img src=x onerror=alert(1)>');
@@ -66,7 +66,7 @@ test('a bilingual draft is consent-gated, explicitly reviewed, and persisted thr
   await expect(dialog.getByRole('button', { name: 'Withdraw release', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('Welcome back')).toBeVisible();
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button').filter({ hasText: complaint }).first().click();
   await page.getByRole('button', { name: 'Bilingual instructions', exact: true }).click();
   await expect(translated).toBeVisible();

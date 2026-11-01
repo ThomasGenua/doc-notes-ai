@@ -267,11 +267,11 @@ test.describe('daily schedule', () => {
     // The shell reads the notes list again when the scribe attaches, so the
     // note is on the list without a reload; then the reload proves it is in
     // Postgres and not only in component state.
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button').filter({ hasText: id }).first().click();
     await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();
@@ -294,7 +294,7 @@ test.describe('daily schedule', () => {
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button').filter({ hasText: id }).first().click();
     await expect(page.getByRole('heading', { name: 'Filed in clinic EMR' })).toBeVisible({ timeout: 20_000 });
