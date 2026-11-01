@@ -407,22 +407,36 @@ async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   return locks.request(AUTH_LOCK, fn);
 }
 
+function accessTokenExpiring(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now() + 30_000;
+  } catch { return false; }
+}
+
 async function refreshSession(): Promise<boolean> {
+  const startingSession = session;
   // In-tab single-flight plus a Web Lock so two tabs of the same profile
   // do not POST the same cookie at once. The server also has a short reuse
   // grace; this is the client half of that defect.
   refreshInFlight ??= withRefreshLock(async () => {
+    // Another tab may have refreshed while this tab waited for the lock.
+    const requestedSession = session;
     try {
+      if (session !== startingSession && session && !accessTokenExpiring(session.access_token)) return true;
       const response = await fetch(`${API_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
       });
+      if (session !== requestedSession) return Boolean(session);
       if (!response.ok) {
+        if (response.status !== 401 && response.status !== 403) return false;
         setSessionState(null, 'SIGNED_OUT');
         authBus()?.postMessage({ type: 'signed_out' });
         return false;
       }
       const body = await response.json();
+      if (session !== requestedSession) return Boolean(session);
       const next = { access_token: body.accessToken, user: toSessionUser(body.user) };
       setSessionState(next, session ? 'TOKEN_REFRESHED' : 'SIGNED_IN');
       authBus()?.postMessage({
@@ -1059,13 +1073,16 @@ async function getSocket(): Promise<WebSocket> {
   if (socket && socket.readyState === WebSocket.OPEN) return socket;
 
   socketReady ??= (async () => {
-    if (!session) await refreshSession();
+    if (!session || accessTokenExpiring(session.access_token)) await refreshSession();
     if (!session) throw new Error('Cannot open realtime connection: not signed in');
 
     const ws = new WebSocket(`${WS_URL}/realtime?token=${encodeURIComponent(session.access_token)}`);
     await new Promise<void>((resolve, reject) => {
-      ws.addEventListener('open', () => resolve(), { once: true });
-      ws.addEventListener('error', () => reject(new Error('Realtime connection failed')), { once: true });
+      const timer = setTimeout(() => { ws.close(); reject(new Error('Realtime connection timed out')); }, 10_000);
+      const fail = () => { clearTimeout(timer); reject(new Error('Realtime connection failed')); };
+      ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener('error', fail, { once: true });
+      ws.addEventListener('close', fail, { once: true });
     });
 
     ws.addEventListener('message', (event) => {
@@ -1080,7 +1097,10 @@ async function getSocket(): Promise<WebSocket> {
 
     socket = ws;
     return ws;
-  })();
+  })().catch(error => {
+    socketReady = null;
+    throw error;
+  });
 
   return socketReady;
 }

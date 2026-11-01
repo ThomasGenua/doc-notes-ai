@@ -38,7 +38,7 @@ export function NotificationCenter() {
 
       const { data: alerts, error: alertsError } = await api
         .from("clinical_alerts")
-        .select("id, title, message, severity, created_at, is_dismissed")
+        .select("id, title, description, severity, created_at, is_dismissed")
         .eq("physician_id", user.id)
         .eq("is_dismissed", false)
         .order("created_at", { ascending: false })
@@ -51,7 +51,7 @@ export function NotificationCenter() {
         items.push({
           id: a.id,
           title: a.title || "GPTDoc update",
-          message: a.message || "",
+          message: a.description || "",
           severity: (a.severity as GptdocNotification["severity"]) || "info",
           createdAt: new Date(a.created_at),
           sourceTable: "clinical_alerts",
@@ -70,7 +70,8 @@ export function NotificationCenter() {
 
   const dismiss = async (item: GptdocNotification) => {
     if (item.sourceTable !== "clinical_alerts") return;
-    await api.from("clinical_alerts").update({ is_dismissed: true }).eq("id", item.id);
+    const { error } = await api.from("clinical_alerts").update({ is_dismissed: true, dismissed_at: new Date().toISOString() }).eq("id", item.id);
+    if (error) { setLoadError("The notification could not be dismissed. Please retry."); return; }
     setNotifications((prev) => prev.filter((n) => n.id !== item.id));
   };
 
@@ -90,7 +91,7 @@ export function NotificationCenter() {
             Loading…
           </div>
         ) : loadError ? (
-          <p className="text-sm text-destructive">{loadError}</p>
+          <div role="alert"><p className="text-sm text-destructive">{loadError}</p><Button onClick={() => void fetchNotifications()}>Retry</Button></div>
         ) : notifications.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-dashed border-border p-10 text-center">
             <CheckCircle2 className="h-8 w-8 text-success" />
