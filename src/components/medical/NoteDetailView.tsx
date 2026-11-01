@@ -286,7 +286,7 @@ export function NoteDetailView({
   const [saveState, setSaveState] = useState<SaveState>('clean');
   const [pendingDraft, setPendingDraft] = useState<StoredDraft | null>(null);
   /** The text last written durably, so 'dirty' means something specific. */
-  const savedTextRef = useRef<{ chiefComplaint: string; notes: string; transcript: string } | null>(null);
+  const savedTextRef = useRef<{ chiefComplaint: string; notes: string; transcript: string } | null>(note ? { chiefComplaint: note.chiefComplaint, notes: note.notes, transcript: note.transcript || "" } : null);
   /**
    * Bumped whenever the note itself takes the text a draft was holding — a save,
    * signing, a rejection. An autosave timer or write that began under an earlier
@@ -298,12 +298,12 @@ export function NoteDetailView({
   /** The draft write in flight, so a removal can wait for it rather than race it. */
   const draftWriteRef = useRef<Promise<unknown> | null>(null);
   const [formData, setFormData] = useState({
-    patientName: "",
-    chiefComplaint: "",
-    notes: "",
-    transcript: "",
-    status: "draft" as NoteStatus,
-    rejectionReason: "",
+    patientName: note?.patientName ?? "",
+    chiefComplaint: note?.chiefComplaint ?? "",
+    notes: note?.notes ?? "",
+    transcript: note?.transcript ?? "",
+    status: note ? (note.status || "approved") : "draft" as NoteStatus,
+    rejectionReason: note?.rejectionReason ?? "",
   });
   const [regenerating, setRegenerating] = useState(false);
   // Computed here rather than reused from the `isLocked` declared below: this
@@ -2422,6 +2422,13 @@ export function NoteDetailView({
           )}
 
           {/* AI Treatment Suggestions */}
+          {aiClinicalFunctions !== true && !isNew && note && formData.notes && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {aiClinicalFunctions === false
+                ? ui("AI treatment suggestions are disabled for this workspace.")
+                : ui("Checking whether AI treatment suggestions are available…")}
+            </p>
+          )}
           {aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
               <CollapsibleTrigger asChild>
@@ -2435,6 +2442,7 @@ export function NoteDetailView({
               </CollapsibleTrigger>
               <CollapsibleContent className="mt-4">
                 <TreatmentSuggestionsWidget
+                  aiConsented={aiConsentActive === true}
                   patientId={notePatientId ?? undefined}
                   diagnosis={formData.chiefComplaint}
                   patientName={formData.patientName}

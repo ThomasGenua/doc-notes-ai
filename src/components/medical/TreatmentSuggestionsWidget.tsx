@@ -22,6 +22,7 @@ interface TreatmentSuggestionsWidgetProps {
    * edge function records before sending this to the model gateway.
    */
   patientId?: string;
+  aiConsented?: boolean;
   patientName: string;
   allergies?: string[];
   currentMedications?: string[];
@@ -30,12 +31,14 @@ interface TreatmentSuggestionsWidgetProps {
 export function TreatmentSuggestionsWidget({
   diagnosis,
   patientId,
+  aiConsented = false,
   patientName,
   allergies = [],
   currentMedications = [],
 }: TreatmentSuggestionsWidgetProps) {
   const { toast } = useToast();
   const ui = useUiTranslation();
+  const [failure, setFailure] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string>("");
   const { citations, verifying: verifyingCitations, receive: receiveCitations, reset: resetCitations } = useVerifiedCitations();
@@ -48,6 +51,7 @@ export function TreatmentSuggestionsWidget({
   useEffect(() => onEvidenceSnippetChange("treatment", setEvidenceSnippetState), []);
 
   const generateSuggestions = async () => {
+    if (!patientId || !aiConsented) return;
     if (!diagnosis.trim()) {
       toast({
         title: ui("No Diagnosis"),
@@ -57,6 +61,7 @@ export function TreatmentSuggestionsWidget({
       return;
     }
 
+    setFailure(null);
     setLoading(true);
     setHasGenerated(true);
     setSuggestions("");
@@ -65,6 +70,7 @@ export function TreatmentSuggestionsWidget({
     try {
       const { data, error } = await api.functions.invoke("treatment-suggestions", {
         body: {
+          aiConsent: true,
           patient: {
             id: patientId,
             name: patientName,
@@ -78,13 +84,14 @@ export function TreatmentSuggestionsWidget({
 
       if (error) throw error;
 
-      if (typeof data?.suggestions === "string") {
-        setSuggestions(data.suggestions);
+      if (typeof data?.suggestions !== "string" || !data.suggestions.trim()) {
+        throw new Error("Empty treatment response");
       }
+      setSuggestions(data.suggestions);
       void receiveCitations(Array.isArray(data?.citations) ? data.citations : []);
       setUsedSnippet(evidenceSnippet);
     } catch (error) {
-      console.error("Treatment suggestions error:", error);
+      setFailure(ui("Treatment suggestions could not be generated. Please try again."));
       toast({
         title: ui("Error"),
         description: ui("Failed to generate treatment suggestions."),
@@ -108,7 +115,7 @@ export function TreatmentSuggestionsWidget({
             variant="outline"
             size="sm"
             onClick={generateSuggestions}
-            disabled={loading || !diagnosis.trim()}
+            disabled={loading || !diagnosis.trim() || !patientId || !aiConsented}
           >
             {loading ? (
               <>
@@ -124,6 +131,9 @@ export function TreatmentSuggestionsWidget({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {(!patientId || !aiConsented) && <p role="status" className="text-sm text-muted-foreground">{ui("Link this note to a patient and record their consent for AI processing before requesting suggestions.")}</p>}
+        {!diagnosis.trim() && <p className="text-sm text-muted-foreground">{ui("Add a chief complaint or diagnosis before requesting suggestions.")}</p>}
+        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         {evidenceSnippet && (
           <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 text-xs space-y-1">
             <div className="flex items-center justify-between gap-2">
