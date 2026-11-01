@@ -40,9 +40,9 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "security.title": "Your patients' data, treated like a chart",
     "security.subtitle":
       "Built for an Ontario family-practice pilot. HIPAA, GDPR and PHIPA certifications are not claimed. Encryption and hosting are deployment facts, not badges.",
-    "security.noai.title": "We don't train foundation models on your patient data",
+    "security.noai.title": "How AI processes encounter information",
     "security.noai.body":
-      "Your PHI is never used to train foundation models. AI features do send the relevant chart content to our inference subprocessor to produce a result, which for Canadian customers involves processing outside Canada unless a Canadian-resident or self-hosted gateway is configured — every such disclosure is recorded in the audit trail before the data is sent. See our privacy policy for the details.",
+      "Transcription and drafting send relevant audio or chart content to an external AI service. The default service is not restricted to Canada. Patient consent is required, and disclosures are recorded before transmission. See the privacy policy for processing details.",
 
     "pricing.title": "The pilot",
     "pricing.subtitle": "An active subscription is required for clinical access. Professional verification is separate from payment.",
@@ -150,9 +150,9 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "security.title": "Les données de vos patients, traitées comme un dossier",
     "security.subtitle":
       "Conçu pour un pilote de médecine familiale en Ontario. Les certifications HIPAA, RGPD et PHIPA ne sont pas revendiquées.",
-    "security.noai.title": "Nous n'entraînons pas de modèles de fondation sur vos données patient",
+    "security.noai.title": "Le traitement des données par l’IA",
     "security.noai.body":
-      "Vos données de santé ne servent jamais à entraîner des modèles. Les fonctions d'IA transmettent le contenu du dossier concerné à notre sous-traitant d'inférence, ce qui implique un traitement hors du Canada sauf passerelle canadienne ou auto-hébergée — chaque divulgation est consignée avant l'envoi. Voir notre politique de confidentialité.",
+      "La transcription et la rédaction envoient les données audio ou cliniques nécessaires à un service d’IA externe. Le service par défaut n’est pas limité au Canada. Le consentement du patient est requis et les divulgations sont consignées avant l’envoi. Consultez la politique de confidentialité.",
 
     "pricing.title": "Le pilote",
     "pricing.subtitle": "Un abonnement actif est requis pour l’accès clinique. La vérification professionnelle est distincte du paiement.",
