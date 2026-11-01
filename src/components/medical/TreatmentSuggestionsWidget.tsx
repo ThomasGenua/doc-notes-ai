@@ -38,6 +38,7 @@ export function TreatmentSuggestionsWidget({
   const ui = useUiTranslation();
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string>("");
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const { citations, verifying: verifyingCitations, receive: receiveCitations, reset: resetCitations } = useVerifiedCitations();
   const [hasGenerated, setHasGenerated] = useState(false);
   const [evidenceSnippet, setEvidenceSnippetState] = useState<EvidenceSnippet | null>(
@@ -58,6 +59,7 @@ export function TreatmentSuggestionsWidget({
     }
 
     setLoading(true);
+    setGenerationError(null);
     setHasGenerated(true);
     setSuggestions("");
     resetCitations();
@@ -78,13 +80,12 @@ export function TreatmentSuggestionsWidget({
 
       if (error) throw error;
 
-      if (typeof data?.suggestions === "string") {
-        setSuggestions(data.suggestions);
-      }
+      if (typeof data?.suggestions !== "string" || !data.suggestions.trim()) throw new Error('No suggestions returned');
+      setSuggestions(data.suggestions);
       void receiveCitations(Array.isArray(data?.citations) ? data.citations : []);
       setUsedSnippet(evidenceSnippet);
     } catch (error) {
-      console.error("Treatment suggestions error:", error);
+      setGenerationError(ui("Treatment suggestions could not be generated. Check that clinical AI and patient consent are enabled, then retry. Your note has not changed."));
       toast({
         title: ui("Error"),
         description: ui("Failed to generate treatment suggestions."),
@@ -124,6 +125,8 @@ export function TreatmentSuggestionsWidget({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {!diagnosis.trim() && <p role="status">{ui("Add a reviewed Assessment section to the note before requesting treatment suggestions. A chief complaint alone is not a diagnosis.")}</p>}
+        {generationError && <p role="alert" className="text-destructive">{generationError}</p>}
         {evidenceSnippet && (
           <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 text-xs space-y-1">
             <div className="flex items-center justify-between gap-2">

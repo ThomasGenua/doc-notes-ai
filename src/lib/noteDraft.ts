@@ -28,6 +28,11 @@ export interface DraftFields {
   transcript: string;
 }
 
+/** Database nullable text and untouched empty inputs represent the same draft. */
+export function noteDraftFields(note?: Partial<Record<keyof DraftFields, string | null>> | null): DraftFields {
+  return { chiefComplaint: note?.chiefComplaint ?? '', notes: note?.notes ?? '', transcript: note?.transcript ?? '' };
+}
+
 export interface StoredDraft extends DraftFields {
   noteId: string;
   baseVersion: number | null;

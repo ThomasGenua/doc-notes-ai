@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+for (const route of ['', 'features', 'how-it-works', 'faq', 'pricing', 'contact', 'privacy', 'terms']) {
+  const html = await readFile('dist/' + (route ? route + '/' : '') + 'index.html', 'utf8');
+  assert.match(html, /<h1\b/, route + ' has prerendered content');
+  assert.equal((html.match(/<title\b/g) ?? []).length, 1, route + ' has one initial title');
+  assert.ok(!html.includes('/src/'), route + ' uses built assets');
+}
+const faq = await readFile('dist/faq/index.html', 'utf8');
+assert.match(faq, /five-day administrative target/);
+assert.match(faq, /does not automatically stop access/);
+assert.match(await readFile('dist/contact/index.html', 'utf8'), /mailto:privacy@gptdoc.ai/);
+assert.match(await readFile('dist/404.html', 'utf8'), /name="robots"[^>]*content="noindex, follow"/);
+console.log('Marketing HTML checks passed (content, titles, FAQs, contact, assets, noindex).');

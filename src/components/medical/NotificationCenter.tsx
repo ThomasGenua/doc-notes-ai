@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bell, CheckCircle2, Info, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,14 +23,19 @@ export function NotificationCenter() {
   const [notifications, setNotifications] = useState<GptdocNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const loadSequence = useRef(0);
 
   useEffect(() => {
-    if (!user) return;
+    setNotifications([]);
+    if (!user) { setLoading(false); return; }
     void fetchNotifications();
-  }, [user]);
+    return () => { loadSequence.current += 1; };
+  }, [user?.id]);
 
   const fetchNotifications = async () => {
     if (!user) return;
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -44,6 +49,7 @@ export function NotificationCenter() {
         .order("created_at", { ascending: false })
         .limit(50);
 
+      if (sequence !== loadSequence.current) return;
       if (alertsError) throw alertsError;
 
       for (const a of alerts ?? []) {
@@ -61,16 +67,18 @@ export function NotificationCenter() {
       items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
       setNotifications(items);
     } catch (error) {
-      console.error("Error fetching notifications:", error);
+      if (sequence !== loadSequence.current) return;
       setLoadError("Notifications could not be loaded. Your data has not been changed.");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   };
 
   const dismiss = async (item: GptdocNotification) => {
     if (item.sourceTable !== "clinical_alerts") return;
-    await api.from("clinical_alerts").update({ is_dismissed: true }).eq("id", item.id);
+    setActionError(null);
+    const { error } = await api.from("clinical_alerts").update({ is_dismissed: true, dismissed_at: new Date().toISOString() }).eq("id", item.id);
+    if (error) { setActionError("The notification was not dismissed. Please try again."); return; }
     setNotifications((prev) => prev.filter((n) => n.id !== item.id));
   };
 
@@ -84,13 +92,14 @@ export function NotificationCenter() {
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
+        {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading…
           </div>
         ) : loadError ? (
-          <p className="text-sm text-destructive">{loadError}</p>
+          <div role="alert" className="text-sm text-destructive">{loadError}<Button variant="link" onClick={() => void fetchNotifications()}>Retry notifications</Button></div>
         ) : notifications.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-dashed border-border p-10 text-center">
             <CheckCircle2 className="h-8 w-8 text-success" />

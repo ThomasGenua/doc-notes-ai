@@ -33,6 +33,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const legacy = (process.env.VITE_ENABLE_LEGACY_VIEWS ?? env.VITE_ENABLE_LEGACY_VIEWS) === "true";
   return {
+    build: { manifest: true },
     server: {
       host: "::",
       port: 5173,

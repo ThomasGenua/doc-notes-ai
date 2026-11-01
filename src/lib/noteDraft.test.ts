@@ -3,11 +3,17 @@ import {
   describeSaveState,
   draftIsStale,
   draftsDiffer,
+  noteDraftFields,
   isDraftWorthRestoring,
   settleSaveState,
   shouldAutosave,
   type StoredDraft,
 } from './noteDraft';
+
+it('normalizes missing database text without trimming genuine edits', () => {
+  expect(noteDraftFields({ notes: null })).toEqual({ chiefComplaint: '', notes: '', transcript: '' });
+  expect(noteDraftFields({ notes: '  reviewed\n' }).notes).toBe('  reviewed\n');
+});
 
 const NOTE = {
   chiefComplaint: 'Shoulder pain',

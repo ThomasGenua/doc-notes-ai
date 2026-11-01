@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { canStartEncounter } from '@/lib/appointmentStatus';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -33,25 +34,35 @@ import { cn } from '@/lib/utils';
 interface AppointmentCalendarViewProps {
   onNewAppointment: () => void;
   onSelectAppointment: (appointment: Appointment) => void;
+  onOpenPatient?: (patientId: string) => void;
+  onStartConsultation?: (appointment: Appointment) => Promise<boolean>;
 }
 
-export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment }: AppointmentCalendarViewProps) {
+export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment, onOpenPatient, onStartConsultation }: AppointmentCalendarViewProps) {
   const { user } = useAuth();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [starting, setStarting] = useState<string | null>(null);
+  const sequence = useRef(0);
 
   useEffect(() => {
-    if (user) fetchMonthAppointments();
-  }, [user, currentMonth]);
+    if (user) void fetchMonthAppointments();
+    else setLoading(false);
+    return () => { sequence.current += 1; };
+  }, [user?.id, currentMonth]);
 
   const fetchMonthAppointments = async () => {
     if (!user) return;
+    const request = ++sequence.current;
+    setLoading(true); setLoadError(false); setAppointments([]);
     
     const start = startOfWeek(startOfMonth(currentMonth), { weekStartsOn: 0 });
     const end = endOfWeek(endOfMonth(currentMonth), { weekStartsOn: 0 });
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)
@@ -59,7 +70,9 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
       .lte('scheduled_at', end.toISOString())
       .order('scheduled_at', { ascending: true });
 
-    if (data) {
+    if (request !== sequence.current) return;
+    setLoading(false); setLoadError(Boolean(error));
+    if (data && !error) {
       setAppointments(data.map(a => ({
         id: a.id,
         patientId: a.patient_id || undefined,
@@ -131,7 +144,9 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
         </Button>
       </div>
 
-      <div className="flex gap-6 flex-1 overflow-hidden">
+      {loading && <p role="status" className="mb-4">Loading appointments…</p>}
+      {loadError && <div role="alert" className="mb-4">Appointments could not be loaded. <Button variant="link" onClick={() => void fetchMonthAppointments()}>Retry schedule</Button></div>}
+      <div aria-busy={loading} className="flex gap-6 flex-1 overflow-hidden">
         {/* Calendar Grid */}
         <Card className="flex-1">
           <CardHeader className="pb-2">
@@ -166,6 +181,8 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                 return (
                   <button
                     key={index}
+                    type="button"
+                    aria-label={format(day, 'yyyy-MM-dd')}
                     onClick={() => setSelectedDate(day)}
                     className={cn(
                       "min-h-[80px] p-1 rounded-lg text-left transition-all border",
@@ -244,11 +261,11 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                   {selectedDayAppointments.map((appt) => {
                     const TypeIcon = getTypeIcon(appt.appointmentType);
                     return (
-                      <button
+                      <div
                         key={appt.id}
-                        onClick={() => onSelectAppointment(appt)}
                         className="w-full p-3 rounded-lg border border-border hover:border-primary/30 hover:shadow-sm transition-all text-left"
                       >
+                        <button type="button" className="w-full text-left" onClick={() => onSelectAppointment(appt)} aria-label={'Edit appointment for ' + appt.patientName}>
                         <div className="flex items-center gap-3">
                           <div className={cn(
                             "w-10 h-10 rounded-lg flex items-center justify-center text-primary-foreground",
@@ -276,7 +293,16 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                         >
                           {appt.status}
                         </Badge>
-                      </button>
+                        </button>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {appt.patientId && onOpenPatient && <Button size="sm" variant="outline" onClick={() => onOpenPatient(appt.patientId!)}>Open patient</Button>}
+                          {appt.patientId && onStartConsultation && canStartEncounter(appt.status) && <Button size="sm" disabled={starting !== null} onClick={async () => {
+                            setStarting(appt.id);
+                            try { await onStartConsultation(appt); } finally { setStarting(null); }
+                          }}>{starting === appt.id ? 'Opening consultation…' : 'Start consultation'}</Button>}
+                          {!appt.patientId && <p className="text-xs text-muted-foreground">Edit this appointment to link a patient before starting a consultation.</p>}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>

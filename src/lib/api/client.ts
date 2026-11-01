@@ -334,6 +334,7 @@ type AuthListener = (event: AuthEvent, session: Session | null) => void;
  * token on reload is fine — `restore()` exchanges the cookie for a new one.
  */
 let session: Session | null = null;
+let sessionVersion = 0;
 const listeners = new Set<AuthListener>();
 
 function emit(event: AuthEvent): void {
@@ -358,6 +359,7 @@ function toSessionUser(raw: any): SessionUser {
 }
 
 function setSessionState(next: Session | null, event: AuthEvent): void {
+  sessionVersion += 1;
   session = next;
   emit(event);
 }
@@ -412,17 +414,24 @@ async function refreshSession(): Promise<boolean> {
   // do not POST the same cookie at once. The server also has a short reuse
   // grace; this is the client half of that defect.
   refreshInFlight ??= withRefreshLock(async () => {
+    const startedAtVersion = sessionVersion;
     try {
       const response = await fetch(`${API_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
       });
+      // A login, logout or another tab may have changed the session while this
+      // request was in flight. Never overwrite it with the older response.
+      if (sessionVersion !== startedAtVersion) return session !== null;
       if (!response.ok) {
-        setSessionState(null, 'SIGNED_OUT');
-        authBus()?.postMessage({ type: 'signed_out' });
+        if (response.status === 401) {
+          setSessionState(null, 'SIGNED_OUT');
+          authBus()?.postMessage({ type: 'signed_out' });
+        }
         return false;
       }
       const body = await response.json();
+      if (sessionVersion !== startedAtVersion) return session !== null;
       const next = { access_token: body.accessToken, user: toSessionUser(body.user) };
       setSessionState(next, session ? 'TOKEN_REFRESHED' : 'SIGNED_IN');
       authBus()?.postMessage({

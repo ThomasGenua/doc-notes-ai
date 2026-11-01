@@ -97,7 +97,7 @@ describe('landing page links', () => {
   it('gives visitors a way to reach someone, through the contact the privacy policy publishes', () => {
     renderLanding();
     const contact = screen.getByRole('link', { name: 'Contact us' });
-    expect(contact.getAttribute('href')).toBe('/privacy#contact');
+    expect(contact.getAttribute('href')).toBe('/contact');
     expect(screen.queryByRole('link', { name: 'About' })).toBeNull();
   });
 
@@ -154,8 +154,8 @@ describe('landing page in French', () => {
     for (const link of create) expect(link.getAttribute('href')).toBe('/auth?mode=signup');
     expect(screen.queryByText(/Request pilot access|Demander l.accès pilote/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Où va l.enregistrement/ }));
-    expect((await screen.findByText(/hors du Canada/)).textContent).toMatch(/consignée dans le journal d.audit avant l.envoi/);
-    expect(screen.getByRole('link', { name: 'Nous joindre' }).getAttribute('href')).toBe('/privacy#contact');
+    expect((await screen.findByText(/Pour transcrire et rédiger, l'audio/)).textContent).toMatch(/consignée dans le journal d.audit avant l.envoi/);
+    expect(screen.getByRole('link', { name: 'Nous joindre' }).getAttribute('href')).toBe('/contact');
     expect(screen.getByRole('link', { name: 'Passer au contenu' })).toBeTruthy();
     await waitFor(() => expect(document.documentElement.lang).toBe('fr'));
   });

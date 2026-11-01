@@ -66,7 +66,10 @@ export async function attachRealtime(server: HttpServer): Promise<void> {
     changeListener.on('change', (n: ChangeNotification) => {
       void relay(n).catch((err) => console.error('[realtime] relay failed', err));
     });
-    await changeListener.start();
+    // Register the HTTP upgrade even if Postgres is temporarily unavailable.
+    // The listener retries independently; otherwise a single startup failure
+    // left this running API without any upgrade handler until restart.
+    void changeListener.start().catch((err) => console.error('[realtime] listener unavailable; retrying', err));
   }
 
   wss = new WebSocketServer({ noServer: true });

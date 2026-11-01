@@ -36,12 +36,17 @@
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://gptdoc.ai/auth</loc>
+    <loc>https://gptdoc.ai/pricing</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://gptdoc.ai/contact</loc>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://gptdoc.ca/find-care</loc>
+    <loc>https://gptdoc.ai/find-care</loc>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
   </url>

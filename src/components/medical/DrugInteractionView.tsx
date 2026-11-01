@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, Pill, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api } from "@/lib/api/client";
+import { api, apiPost } from "@/lib/api/client";
 
 interface CanadianDrugProduct {
+  detailsLoaded?: boolean;
   drugCode: number;
   din: string | null;
   brandName: string | null;
@@ -21,6 +22,7 @@ interface CanadianDrugProduct {
 }
 
 interface CanadianDrugResult {
+  partial?: boolean;
   query: string;
   source: string;
   sourceUrl: string;
@@ -31,6 +33,21 @@ export function DrugInteractionView() {
   const [query, setQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<CanadianDrugResult | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [loadingDetails, setLoadingDetails] = useState<number | null>(null);
+  const searchSequence = useRef(0);
+  useEffect(() => () => { searchSequence.current += 1; }, []);
+
+  const loadDetails = async (drugCode: number) => {
+    const sequence = searchSequence.current;
+    setLoadingDetails(drugCode); setDetailsError(null);
+    const { data, error } = await apiPost<Partial<CanadianDrugProduct>>('/clinical/health-canada-drugs/details', { drugCode });
+    if (sequence !== searchSequence.current) return;
+    setLoadingDetails(null);
+    if (error || !data) { setDetailsError('Product details could not be loaded. Retry the product below.'); return; }
+    setResult(current => current ? { ...current, products: current.products.map(product => product.drugCode === drugCode ? { ...product, ...data } : product) } : current);
+  };
 
   const searchCanada = async () => {
     const value = query.trim();
@@ -39,13 +56,16 @@ export function DrugInteractionView() {
       return;
     }
     setIsLoading(true);
+    const sequence = ++searchSequence.current;
+    setSearchError(null); setDetailsError(null); setLoadingDetails(null);
     setResult(null);
     const { data, error } = await api.functions.invoke("health-canada-drug-search", {
       body: { query: value },
     });
+    if (sequence !== searchSequence.current) return;
     setIsLoading(false);
     if (error) {
-      toast.error(error.message || "Health Canada drug information is unavailable");
+      setSearchError(error.message || "Health Canada drug information is unavailable");
       return;
     }
     setResult(data as CanadianDrugResult);
@@ -94,6 +114,11 @@ export function DrugInteractionView() {
           </CardContent>
         </Card>
 
+        {isLoading && <p role="status">Searching Canadian product records… Product details load separately.</p>}
+        {searchError && <p role="alert" className="text-destructive">{searchError} Use Search Canada to retry.</p>}
+        {result?.partial && <p role="status">Some sources did not respond. These matches may be incomplete; retry before concluding there is no match.</p>}
+        {detailsError && <p role="alert" className="text-destructive">{detailsError}</p>}
+
         {result && (
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-4">
@@ -126,7 +151,12 @@ export function DrugInteractionView() {
                           {product.statuses.map((status) => <Badge key={status} variant={status === "Marketed" ? "default" : "secondary"}>{status}</Badge>)}
                         </div>
                       </div>
-                      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                      {product.detailsLoaded === false ? <div className="mt-4 space-y-2">
+                        <p className="text-sm text-muted-foreground">Ingredients, status and route have not been loaded.</p>
+                        <Button variant="outline" disabled={loadingDetails !== null} onClick={() => void loadDetails(product.drugCode)}>
+                          {loadingDetails === product.drugCode ? 'Loading details…' : 'Load product details'}
+                        </Button>
+                      </div> : <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
                         <div>
                           <dt className="text-muted-foreground">Active ingredient</dt>
                           <dd className="mt-1 font-medium">
@@ -145,7 +175,7 @@ export function DrugInteractionView() {
                             <dd className="mt-1 font-medium">{[product.drugClass, product.descriptor].filter(Boolean).join(" · ")}</dd>
                           </div>
                         )}
-                      </dl>
+                      </dl>}
                     </div>
                   ))}
                 </div>
@@ -157,6 +187,7 @@ export function DrugInteractionView() {
         <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
           Health Canada&apos;s Drug Product Database confirms regulatory product records; it does not provide patient-specific treatment advice.
           Verify prescribing details, contraindications, interactions, and provincial formulary coverage before use.
+          This is not a two-drug interaction checker. Product details may be cached for up to 15 minutes.
         </div>
       </div>
     </div>

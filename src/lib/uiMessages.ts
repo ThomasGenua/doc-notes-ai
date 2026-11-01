@@ -57,6 +57,40 @@ import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  'Consultations': ['Consultations', 'Consultas', 'Consultas', '诊疗', '診察', 'Consultazioni'],
+  'Open note for {patient}': ['Ouvrir la note de {patient}', 'Abrir la nota de {patient}', 'Abrir a nota de {patient}', '打开 {patient} 的病历', '{patient} の診療記録を開く', 'Apri la nota di {patient}'],
+  'Clinical AI treatment suggestions are disabled for this deployment. You can still edit and review your note.': [
+    'Les suggestions de traitement par IA clinique sont désactivées pour cette installation. Vous pouvez toujours modifier et réviser votre note.',
+    'Las sugerencias de tratamiento de la IA clínica están desactivadas en esta instalación. Puede seguir editando y revisando su nota.',
+    'As sugestões de tratamento da IA clínica estão desativadas nesta instalação. Você ainda pode editar e revisar sua nota.',
+    '此部署已禁用临床 AI 治疗建议。您仍可编辑和审核病历。',
+    'この環境では臨床 AI による治療提案は無効です。診療記録の編集と確認は引き続き行えます。',
+    'I suggerimenti terapeutici dell’IA clinica sono disattivati in questa installazione. Puoi comunque modificare e rivedere la nota.',
+  ],
+  'Clinical AI availability has not been confirmed. Treatment suggestions are unavailable.': [
+    'La disponibilité de l’IA clinique n’a pas été confirmée. Les suggestions de traitement ne sont pas disponibles.',
+    'No se ha confirmado la disponibilidad de la IA clínica. Las sugerencias de tratamiento no están disponibles.',
+    'A disponibilidade da IA clínica não foi confirmada. As sugestões de tratamento estão indisponíveis.',
+    '尚未确认临床 AI 是否可用。治疗建议暂不可用。',
+    '臨床 AI の利用可否が確認されていません。治療提案は利用できません。',
+    'La disponibilità dell’IA clinica non è stata confermata. I suggerimenti terapeutici non sono disponibili.',
+  ],
+  'Add a reviewed Assessment section to the note before requesting treatment suggestions. A chief complaint alone is not a diagnosis.': [
+    'Ajoutez une section Évaluation révisée à la note avant de demander des suggestions de traitement. Le motif de consultation seul ne constitue pas un diagnostic.',
+    'Añada una sección de Evaluación revisada a la nota antes de solicitar sugerencias de tratamiento. El motivo de consulta por sí solo no es un diagnóstico.',
+    'Adicione uma seção de Avaliação revisada à nota antes de solicitar sugestões de tratamento. A queixa principal, por si só, não é um diagnóstico.',
+    '请求治疗建议前，请在病历中添加经审核的评估部分。仅有主诉并不构成诊断。',
+    '治療提案を求める前に、確認済みの評価欄を診療記録に追加してください。主訴だけでは診断にはなりません。',
+    'Aggiungi alla nota una sezione Valutazione revisionata prima di richiedere suggerimenti terapeutici. Il solo motivo della visita non costituisce una diagnosi.',
+  ],
+  'Treatment suggestions could not be generated. Check that clinical AI and patient consent are enabled, then retry. Your note has not changed.': [
+    'Impossible de générer les suggestions de traitement. Vérifiez que l’IA clinique est activée et que le consentement du patient est enregistré, puis réessayez. Votre note n’a pas été modifiée.',
+    'No se pudieron generar las sugerencias de tratamiento. Compruebe que la IA clínica esté activada y que el consentimiento del paciente esté registrado, e inténtelo de nuevo. Su nota no ha cambiado.',
+    'Não foi possível gerar as sugestões de tratamento. Verifique se a IA clínica está ativada e se o consentimento do paciente está registrado e tente novamente. Sua nota não foi alterada.',
+    '无法生成治疗建议。请确认已启用临床 AI 并记录患者同意，然后重试。病历未发生更改。',
+    '治療提案を生成できませんでした。臨床 AI が有効で、患者の同意が記録されていることを確認し、再試行してください。診療記録は変更されていません。',
+    'Impossibile generare i suggerimenti terapeutici. Verifica che l’IA clinica sia attiva e che il consenso del paziente sia registrato, quindi riprova. La nota non è stata modificata.',
+  ],
   ...CONNECTED_VISIT_MESSAGES,
   ...CLINICAL_ACTION_PACKAGE_MESSAGES,
   ...RESEARCH_LIBRARY_MESSAGES,
