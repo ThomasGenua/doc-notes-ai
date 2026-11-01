@@ -2,7 +2,9 @@
 
 The API handles WebSocket upgrades at `/realtime` on the same HTTP listener as ordinary API requests. The committed PM2 deployment uses port **9073**. This change fixes a client failure that cached a rejected handshake forever and refreshes an expiring access token before opening a socket.
 
-Production proxy configuration and logs were not accessible during this review. A live failure cannot be attributed to the proxy from the source alone. Check these settings on the host serving `api.gptdoc.ai`.
+Read-only production checks on **2026-11-01** returned **200** for `https://api.gptdoc.ai/health` and **404** for the unauthenticated WebSocket upgrade below. The public route is not reaching an active authenticated upgrade handler (which should return 401). This rules out an expired browser token as the explanation for that particular probe. It does not distinguish a stripped Upgrade header, wrong route/upstream, stale deployed build, or a handler that failed to attach.
+
+Production proxy configuration, local-host access and server logs were not available. Run the local comparison below before deciding which configuration to change; the Nginx block is the exact required forwarding configuration when Nginx serves this endpoint.
 
 ## Nginx
 
