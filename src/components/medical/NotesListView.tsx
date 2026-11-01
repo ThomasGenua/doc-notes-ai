@@ -102,6 +102,8 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
               return (
                 <button
                   key={note.id}
+                  type="button"
+                  aria-label={ui("Open note for {patient}", { patient: note.patientName })}
                   onClick={() => onSelectNote(note)}
                   className={cn(
                     "w-full text-left p-4 bg-card border border-border rounded-xl",
@@ -151,7 +153,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                         </span>
                       </div>
                     </div>
-                    <ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" />
+                    <span className="flex items-center gap-1 text-sm">{ui("Open")}<ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" /></span>
                   </div>
                 </button>
               );

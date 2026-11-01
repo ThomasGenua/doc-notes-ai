@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import { useGuardedState } from '@/hooks/useGuardedState';
+import { openNoteSelection } from '@/lib/openNote';
 import {ReviewQueueStart} from '@/components/medical/NoteReviewQueue';
 import {nextReviewNote} from '@/lib/noteReviewQueue';
 import { Helmet } from "react-helmet-async";
@@ -205,10 +206,10 @@ export default function Index() {
     timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
-  const [currentView, setCurrentView] = useGuardedState<ViewType>("dashboard");
+  const [currentView, setCurrentView, commitCurrentView] = useGuardedState<ViewType>("dashboard");
   const [reviewQueue,setReviewQueue]=useState(false);
   useEffect(()=>setReviewQueue(false),[user?.id]);
-  const [workbenchSeed,setWorkbenchSeed]=useGuardedState<import('@/lib/clinicalWorkbench').WorkbenchEditorSeed|null>(null);
+  const [workbenchSeed,setWorkbenchSeed,commitWorkbenchSeed]=useGuardedState<import('@/lib/clinicalWorkbench').WorkbenchEditorSeed|null>(null);
   useEffect(()=>{if(currentView!=='note-detail'&&currentView!=='referral-letter')setWorkbenchSeed(null);},[currentView,setWorkbenchSeed]);
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
@@ -321,11 +322,13 @@ export default function Index() {
   }, [setSelectedNote, setIsNewNote, setCurrentView,setWorkbenchSeed]);
 
   const handleSelectNote = useCallback((note: PatientNote) => {
-    setWorkbenchSeed(null);
-    setSelectedNote(note);
-    setIsNewNote(false);
-    setCurrentView("note-detail");
-  }, [setSelectedNote, setIsNewNote, setCurrentView,setWorkbenchSeed]);
+    void openNoteSelection(() => {
+      commitWorkbenchSeed(null);
+      acknowledgeSavedNote(note);
+      acknowledgeCreatedNote(false);
+      commitCurrentView("note-detail");
+    });
+  }, [acknowledgeSavedNote, acknowledgeCreatedNote, commitCurrentView, commitWorkbenchSeed]);
 
   const handleSaveNote = useCallback(async (note: PatientNote, options?: { stay: boolean }): Promise<boolean> => {
     if (!user) return false;
@@ -1045,7 +1048,7 @@ export default function Index() {
             />
           )}
           {currentView === "note-detail" && (
-            <NoteDetailView key={workbenchSeed?.documentId??'note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients}
+              <NoteDetailView key={selectedNote?.id ?? workbenchSeed?.documentId ?? 'new-note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients}
               onExitReview={reviewQueue?()=>setReviewQueue(false):undefined}
               onNextReview={reviewQueue?async()=>{try{const next=await nextReviewNote(selectedNote?.id);if(next)await handleOpenNoteById(next,true);else{setReviewQueue(false);toast({title:'End of this review pass',description:'Earlier or skipped notes may still need review. Restart the queue to check.'});}}catch(error){toast({title:'Review queue unavailable',description:(error as Error).message,variant:'destructive'});}}:undefined}/>
           )}

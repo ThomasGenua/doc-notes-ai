@@ -26,6 +26,7 @@ import {
   describeSaveState,
   draftIsStale,
   draftsDiffer,
+  noteDraftFields,
   isDraftWorthRestoring,
   shouldAutosave,
   settleSaveState,
@@ -300,7 +301,8 @@ export function NoteDetailView({
   const [saveState, setSaveState] = useState<SaveState>('clean');
   const [pendingDraft, setPendingDraft] = useState<StoredDraft | null>(null);
   /** The text last written durably, so 'dirty' means something specific. */
-  const savedTextRef = useRef<{ chiefComplaint: string; notes: string; transcript: string } | null>(null);
+  const savedTextRef = useRef<DraftFields | null>(note ? noteDraftFields(note) : null);
+  const [loadedNoteId, setLoadedNoteId] = useState(note?.id ?? null);
   /**
    * Bumped whenever the note itself takes the text a draft was holding — a save,
    * signing, a rejection. An autosave timer or write that began under an earlier
@@ -312,12 +314,10 @@ export function NoteDetailView({
   /** The draft write in flight, so a removal can wait for it rather than race it. */
   const draftWriteRef = useRef<Promise<unknown> | null>(null);
   const [formData, setFormData] = useState({
-    patientName: "",
-    chiefComplaint: "",
-    notes: "",
-    transcript: "",
-    status: "draft" as NoteStatus,
-    rejectionReason: "",
+    patientName: note?.patientName ?? "",
+    ...noteDraftFields(note),
+    status: (note?.status ?? "draft") as NoteStatus,
+    rejectionReason: note?.rejectionReason ?? "",
   });
   const [regenerating, setRegenerating] = useState(false);
   // Computed here rather than reused from the `isLocked` declared below: this
@@ -338,7 +338,7 @@ export function NoteDetailView({
   const [showDictationDialog, setShowDictationDialog] = useState(false);
   /** Accepted findings, composed into the sources the grounding check reads. */
   const [supplements, setSupplements] = useState<NoteSupplement[]>([]);
-  const [turns, setTurns] = useState<TranscriptTurn[]>([]);
+  const [turns, setTurns] = useState<TranscriptTurn[]>(note?.transcriptTurns ?? []);
   const [diarizing, setDiarizing] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
   // Signed rather than stored: the bucket is private, and the URL is minted per
@@ -803,19 +803,13 @@ export function NoteDetailView({
     if (note) {
       setFormData({
         patientName: note.patientName,
-        chiefComplaint: note.chiefComplaint,
-        notes: note.notes,
-        transcript: note.transcript || "",
+        ...noteDraftFields(note),
         status: (note.status as NoteStatus) || "approved",
         rejectionReason: note.rejectionReason || "",
       });
       setChartPatientId(note.patientId ?? "");
       setLinkedVisitId(note.appointmentId ?? "");
-      savedTextRef.current = {
-        chiefComplaint: note.chiefComplaint,
-        notes: note.notes,
-        transcript: note.transcript || "",
-      };
+      savedTextRef.current = noteDraftFields(note);
       setTurns(note.transcriptTurns ?? []);
       setShowTurns((note.transcriptTurns?.length ?? 0) > 0);
     } else {
@@ -841,6 +835,7 @@ export function NoteDetailView({
     setAddendumReason("");
     setSaveState('clean');
     setPendingDraft(null);
+    setLoadedNoteId(note?.id ?? null);
   }, [note,workbenchSeed]);
 
   // The visits this note could document: this patient's, seen, on the note's
@@ -1271,6 +1266,7 @@ export function NoteDetailView({
    */
   useEffect(() => {
     const noteId = note?.id ?? null;
+    if (loadedNoteId !== noteId) return;
     const fields = {
       chiefComplaint: formData.chiefComplaint,
       notes: formData.notes,
@@ -1317,7 +1313,7 @@ export function NoteDetailView({
       })();
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [formData.chiefComplaint, formData.notes, formData.transcript, isLocked, isNew, note, saveState, user]);
+  }, [formData.chiefComplaint, formData.notes, formData.transcript, isLocked, isNew, note, loadedNoteId, saveState, user]);
 
   /**
    * The note in the record now holds this text, so the autosaved draft is no
@@ -1417,7 +1413,7 @@ export function NoteDetailView({
   const guardSignature = JSON.stringify([formData, chartPatientId, linkedVisitId, turns]);
   useUnsavedWork(`note:${user?.id}:${note?.id ?? 'new'}`, {
     dirty: () => {
-      if (isLocked || editorAbandoned.current || guardSettled.current === guardSignature) return false;
+      if (loadedNoteId !== (note?.id ?? null) || isLocked || editorAbandoned.current || guardSettled.current === guardSignature) return false;
       const baseline = savedTextRef.current ?? { chiefComplaint: '', notes: '', transcript: '' };
       return draftsDiffer(baseline, formData) || chartPatientId !== (note?.patientId ?? '') ||
         linkedVisitId !== (note?.appointmentId ?? '') || JSON.stringify(turns) !== JSON.stringify(note?.transcriptTurns ?? []);
@@ -2471,6 +2467,13 @@ export function NoteDetailView({
           )}
 
           {/* AI Treatment Suggestions */}
+          {aiClinicalFunctions !== true && !isNew && note && (
+            <p role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">
+              {aiClinicalFunctions === false
+                ? ui("Clinical AI treatment suggestions are disabled for this deployment. You can still edit and review your note.")
+                : ui("Clinical AI availability has not been confirmed. Treatment suggestions are unavailable.")}
+            </p>
+          )}
           {aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
               <CollapsibleTrigger asChild>
@@ -2485,7 +2488,7 @@ export function NoteDetailView({
               <CollapsibleContent className="mt-4">
                 <TreatmentSuggestionsWidget
                   patientId={notePatientId ?? undefined}
-                  diagnosis={formData.chiefComplaint}
+                  diagnosis={reviewedTextForRole(formData.notes, note.sections, 'assessment') || ''}
                   patientName={formData.patientName}
                   allergies={patientData.allergies}
                   currentMedications={patientData.medications}

@@ -384,7 +384,7 @@ describe('a note belongs to a chart', () => {
     fireEvent.change(screen.getByLabelText(/chief complaint/i), {
       target: { value: 'Shoulder pain' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^save note$/i }));
     await waitFor(() => expect(onSave).not.toHaveBeenCalled());
   });
 
@@ -406,7 +406,7 @@ describe('a note belongs to a chart', () => {
     );
     expect(screen.getAllByText('Ada Okoye').length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^save note$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const saved = onSave.mock.calls[0][0];
     expect(saved.patientId).toBe('pat-1');
@@ -661,6 +661,7 @@ describe('NoteDetailView — clinical-decision AI functions', () => {
     await waitFor(() => expect(consentLookup).toHaveBeenCalled());
     await new Promise(resolve => setTimeout(resolve, 30));
     expect(screen.queryByText('AI Treatment Suggestions')).toBeNull();
+    expect(screen.getByText(state === false ? /Clinical AI treatment suggestions are disabled/ : /Clinical AI availability has not been confirmed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Suggest ICD-10 \/ CPT Codes/i })).toBeNull();
   });
 
@@ -680,6 +681,12 @@ describe('NoteDetailView — clinical-decision AI functions', () => {
  * the two, saw a difference that did not exist and marked the note unsaved.
  */
 describe('NoteDetailView — the unsaved indicator', () => {
+  it('opens nullable legacy text as a clean editor with no navigation prompt', async () => {
+    renderNote({ ...baseNote, chiefComplaint: null, notes: null, transcript: null } as unknown as PatientNote);
+    await waitFor(() => expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(''));
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(unsavedWork.hasDirty()).toBe(false);
+  });
   it('does not say "Unsaved changes" for a note that has just been opened', async () => {
     renderNote(baseNote);
     await waitFor(() => expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(baseNote.notes));
@@ -911,7 +918,7 @@ describe('NoteDetailView — link to visit', () => {
     await pickVisit(/Visit at 14:00 \(follow-up\)/);
     // The visit another note already documents is not on offer.
     expect(screen.queryByRole('option', { name: /Visit at 10:00/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^save note$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0]![0]).toMatchObject({ id: 'note-1', appointmentId: 'appt-2' });
   });
@@ -962,7 +969,7 @@ describe('NoteDetailView — link to visit', () => {
       '',
       'SUBJECTIVE: ...',
     ].join('\n'));
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^save note$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0]![0]).toMatchObject({ appointmentId: 'appt-v', notes: editor.value });
   });
