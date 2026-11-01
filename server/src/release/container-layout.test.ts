@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
+
+test('every local Docker COPY source exists before a release reaches Docker', () => {
+  for (const dockerfile of ['server/Dockerfile', 'Dockerfile.frontend']) {
+    let checked = 0;
+    for (const line of read(dockerfile).split(/\r?\n/)) {
+      if (!line.startsWith('COPY ') || line.includes('--from=')) continue;
+      const sources = line.slice(5).trim().split(/\s+/).slice(0, -1);
+      for (const source of sources) {
+        assert.ok(existsSync(resolve(root, source)), `${dockerfile}: missing COPY source ${source}`);
+        checked++;
+      }
+    }
+    assert.ok(checked > 0, `${dockerfile}: no local COPY instructions were checked`);
+  }
+});
+
+test('Compose entrypoints and proxy configuration are shipped with LF shell scripts', () => {
+  for (const path of ['compose.production.yml', 'deploy/Caddyfile', 'deploy/nginx-frontend.conf']) {
+    assert.ok(read(path).trim().length > 0, path);
+  }
+  for (const path of ['deploy/initdb/01-roles.sh', 'server/scripts/docker-migrate.sh']) {
+    const script = read(path);
+    assert.ok(script.startsWith('#!'), path);
+    assert.ok(!script.includes('\r'), `${path}: CRLF breaks Linux shebangs`);
+  }
+  assert.match(read('server/Dockerfile'), /COPY database\/migrations/);
+  assert.match(read('server/scripts/docker-migrate.sh'), /dist\/ops\/scripts\/migrate\.js/);
+  assert.match(read('.dockerignore'), /^\*\*\/\.env$/m);
+  assert.match(read('.dockerignore'), /^\*\*\/node_modules$/m);
+});

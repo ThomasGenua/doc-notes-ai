@@ -4,11 +4,11 @@
     "lib": ["ES2023"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "outDir": "../dist",
-    "rootDir": ".",
+    "outDir": "../dist/ops",
+    "rootDir": "..",
     "strict": true,
     "skipLibCheck": true,
     "esModuleInterop": true
   },
-  "include": ["migrate.ts"]
+  "include": ["migrate.ts", "grant-runtime-roles.ts", "check-document-tools.ts"]
 }
