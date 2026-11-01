@@ -20,6 +20,11 @@ const PatientPortal = lazy(() => import("./pages/PatientPortal"));
 const Terms = lazy(() => import("./pages/Terms"));
 const FindCare = lazy(() => import("./pages/FindCare"));
 const Privacy = lazy(() => import("./pages/Privacy"));
+const Contact = lazy(() => import('./pages/Contact'));
+const Pricing = lazy(() => import('./pages/Pricing'));
+const FAQ = lazy(() => import('./pages/FAQ'));
+const Features = lazy(() => import('./pages/Features'));
+const HowItWorks = lazy(() => import('./pages/HowItWorks'));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
@@ -36,6 +41,8 @@ const router=createBrowserRouter(createRoutesFromElements(
     <Route path="/app" element={<ScribeAppGate />} /><Route path="/setup" element={<ScribeAppGate revisit />} />
     <Route path="/auth" element={<Auth />} /><Route path="/portal" element={<PatientPortal />} />
     <Route path="/terms" element={<Terms />} /><Route path="/find-care" element={<FindCare />} />
+    <Route path="/contact" element={<Contact />} /><Route path="/pricing" element={<Pricing />} />
+    <Route path="/faq" element={<FAQ />} /><Route path="/features" element={<Features />} /><Route path="/how-it-works" element={<HowItWorks />} />
     <Route path="/privacy" element={<Privacy />} /><Route path="*" element={<NotFound />} />
   </Route>
 ));

@@ -1,6 +1,6 @@
 import { useContext, useState, useEffect, ReactNode } from "react";
 import { initialUiLanguage, UI_LANGUAGE_KEY, type Language } from '@/lib/uiLanguage';
-import { uiMessage, type UiParams } from '@/lib/uiMessages';
+import { inEnglish, type UiParams } from '@/lib/uiMessageFormat';
 import { LanguageContext } from '@/lib/uiLanguageContext';
 
 export type { Language } from '@/lib/uiLanguage';
@@ -231,6 +231,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
 };
 
 export const LanguageProvider = ({ children }: { children: ReactNode }) => {
+  const [catalog, setCatalog] = useState<typeof import('@/lib/uiMessages') | null>(null);
   const [language, setLanguageState] = useState<Language>(() => {
     if (typeof window === "undefined") return "en";
     let storage: Storage | null = null;
@@ -245,9 +246,19 @@ export const LanguageProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [language]);
 
+  useEffect(() => {
+    if (language === 'en' || catalog) return;
+    let active = true;
+    void import('@/lib/uiMessages').then(messages => { if (active) setCatalog(messages); }).catch(() => {
+      // Keep source English usable if a translation chunk cannot be downloaded.
+    });
+    return () => { active = false; };
+  }, [language, catalog]);
+
   const setLanguage = (lang: Language) => setLanguageState(lang);
   const t = (key: string) => translations[language]?.[key] ?? translations.en[key] ?? key;
-  const ui = (source: string, params?: UiParams) => uiMessage(language, source, params);
+  const ui = (source: string, params?: UiParams) => language === 'en' || !catalog
+    ? inEnglish(source, params) : catalog.uiMessage(language, source, params);
 
   return (
     <LanguageContext.Provider value={{ language, setLanguage, t, ui }}>

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Helmet } from "react-helmet-async";
-import { DemoTour } from "@/components/landing/DemoTour";
+const DemoTour = lazy(() => import("@/components/landing/DemoTour").then(m => ({ default: m.DemoTour })));
 import { Link, useNavigate } from "react-router-dom";
 import { LanguageToggle, LanguageCoverageNotice } from "@/components/LanguageToggle";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -11,12 +11,6 @@ import doctorTabletUrl from "@/assets/doctor-patient-tablet.webp";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import {
   Heart,
   Shield,
@@ -166,7 +160,7 @@ const Landing = () => {
             <div className={nav.bar}>
               <a href="#features" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
               <a href="#how-it-works" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
-              <a href="#pilot" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.pilot")}</a>
+              <Link to="/pricing" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{language === "fr" ? "Tarifs" : "Pricing"}</Link>
               <a href="#faq" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
               <Link to="/find-care" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.findcare")}</Link>
             </div>
@@ -205,7 +199,7 @@ const Landing = () => {
               {[
                 { href: "#features", label: t("nav.features") },
                 { href: "#how-it-works", label: t("nav.how") },
-                { href: "#pilot", label: t("nav.pilot") },
+                { href: "/pricing", label: language === "fr" ? "Tarifs" : "Pricing" },
                 { href: "#faq", label: t("nav.faq") },
               ].map((l) => (
                 <a
@@ -286,7 +280,7 @@ const Landing = () => {
           {/* Right — interactive dashboard demo */}
           <div className="relative">
             <div className="absolute -inset-6 bg-gradient-to-tr from-primary/20 via-transparent to-primary/20 blur-3xl -z-10" />
-            <DemoTour />
+            <Suspense fallback={null}><DemoTour /></Suspense>
             <p className="mt-3 text-center text-xs text-muted-foreground">
               {t("hero.preview.note")}
             </p>
@@ -443,18 +437,18 @@ const Landing = () => {
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("faq.title")}</h2>
             <p className="text-xl text-muted-foreground">{t("faq.subtitle")}</p>
           </div>
-          <Accordion type="single" collapsible className="space-y-4">
+          <div className="space-y-4">
             {faqs.map((faq, index) => (
-              <AccordionItem key={index} value={`item-${index}`} className="bg-card border border-border rounded-lg px-6">
-                <AccordionTrigger className="text-left text-foreground hover:no-underline py-4">
+              <details key={index} className="bg-card border border-border rounded-lg px-6">
+                <summary className="cursor-pointer text-left text-foreground py-4">
                   {faq.question}
-                </AccordionTrigger>
-                <AccordionContent className="text-muted-foreground pb-4">
+                </summary>
+                <p className="text-muted-foreground pb-4">
                   {faq.answer}
-                </AccordionContent>
-              </AccordionItem>
+                </p>
+              </details>
             ))}
-          </Accordion>
+          </div>
         </div>
       </section>
 
@@ -504,7 +498,7 @@ const Landing = () => {
               <h4 className="font-semibold text-foreground mb-4">{t("footer.company")}</h4>
               <ul className="space-y-2 text-muted-foreground">
                 {/* The contact the privacy policy publishes: no second address to keep in step with it. */}
-                <li><Link to="/privacy#contact" className="hover:text-foreground transition-colors">{t("footer.contact")}</Link></li>
+                <li><Link to="/contact" className="hover:text-foreground transition-colors">{t("footer.contact")}</Link></li>
               </ul>
             </div>
             <div>
