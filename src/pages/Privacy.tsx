@@ -18,19 +18,9 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-10-14T00:00:00Z");
+const LAST_UPDATED = new Date("2026-11-01T00:00:00Z");
 
-/**
- * Where data-subject requests go.
- *
- * Compiled in at build time (VITE_PRIVACY_CONTACT). An undeliverable contact
- * on a privacy policy is a compliance defect: PIPEDA requires a reachable
- * route for access, correction and erasure requests. The compose example
- * sets this to the operator of this repository. Override per deployment.
- */
-const PRIVACY_CONTACT =
-  (import.meta.env.VITE_PRIVACY_CONTACT as string | undefined)?.trim() ||
-  "[privacy contact not yet configured]";
+const PRIVACY_CONTACT = "privacy@gptdoc.ai";
 
 const Privacy = () => {
   const { language } = useLanguage();
@@ -75,7 +65,7 @@ const Privacy = () => {
 
             <h2>1. Données que nous collectons</h2>
             <ul>
-              <li><strong>Données de compte :</strong> nom, email, numéro NPI, spécialité, informations de facturation.</li>
+              <li><strong>Données de compte :</strong> nom, email, numéro de permis provincial (p. ex. numéro CPSO en Ontario), spécialité, informations de facturation.</li>
               <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, enregistrements audio et transcriptions des consultations, documents téléversés et le texte qui en est extrait, résultats de laboratoire, prescriptions, lettres et formulaires.</li>
               <li><strong>Données transmises par les patients :</strong> réponses à un questionnaire avant la visite, et leurs corrections, envoyées par le portail patient.</li>
               <li><strong>Au sein d'un cabinet :</strong> lorsqu'une clinicienne ou un clinicien confie une tâche à un collègue, ce collègue voit les consignes écrites pour lui, pas le dossier. Les dates d'absence et le remplaçant choisi, ainsi que les formulaires vierges publiés, sont visibles par les membres du même cabinet.</li>
@@ -88,25 +78,25 @@ const Privacy = () => {
               <li>Assurer la sécurité, la détection des fraudes et la conformité réglementaire.</li>
               <li>Fournir un support client.</li>
             </ul>
-            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. La passerelle par défaut envoie toutefois le contenu de la consultation — y compris l'enregistrement audio — à un sous-traitant d'inférence à l'extérieur du Canada. Un déploiement peut pointer <code>AI_GATEWAY_URL</code> vers un service résidant au Canada; jusqu'à ce que ce soit le cas, le transfert transfrontalier est le comportement réel, et le scribe exige un consentement exprès avant d'enregistrer. Les outils du dossier (poser une question au dossier, comparer la liste de médicaments d'un document, préremplir un formulaire) envoient au même service les notes et documents que le clinicien sélectionne, et seulement une fois le consentement du patient à ce traitement par l'IA enregistré.</p>
+            <p>Nous utilisons les services d’IA pour transcrire les enregistrements et préparer des brouillons à votre demande. Les données envoyées peuvent comprendre la voix du patient, des renseignements identifiants et les notes ou documents que vous sélectionnez. Ces traitements peuvent avoir lieu à l’extérieur du Canada, comme décrit à la section 9. Le clinicien doit confirmer le consentement du patient avant l’enregistrement et le traitement des données de la consultation.</p>
 
             <h2>3. Base légale (RGPD)</h2>
             <p>Nous traitons les données personnelles sur les bases légales suivantes : exécution du contrat, obligations légales, intérêts légitimes (sécurité), et consentement lorsque requis.</p>
 
             <h2>4. HIPAA</h2>
-            <p>Ce logiciel ne revendique pas la conformité HIPAA. Un déploiement américain exigerait un accord d'associé commercial, un hébergeur et des contrôles opérationnels qui ne font pas partie de ce dépôt.</p>
+            <p>GPTDoc ne revendique pas de certification HIPAA et ne garantit pas la conformité aux exigences américaines. Communiquez avec nous avant une utilisation soumise à ces exigences.</p>
 
             <h2>5. Conformité canadienne (LPRPDE et lois provinciales sur les renseignements de santé)</h2>
             <p>Pour les clients canadiens, GPTDoc est conçu pour se conformer à la <em>Loi sur la protection des renseignements personnels et les documents électroniques</em> (LPRPDE) fédérale et, le cas échéant, aux lois provinciales spécifiques aux renseignements de santé (p. ex. la <em>Loi sur la protection des renseignements personnels sur la santé</em> de l'Ontario, la <em>Health Information Act</em> de l'Alberta, ou les lois équivalentes du Manitoba et de la Nouvelle-Écosse).</p>
             <p>Lorsque GPTDoc traite des renseignements personnels sur la santé pour le compte d'un médecin ou d'une clinique, ce dernier demeure le dépositaire des renseignements de santé (ou l'équivalent) responsable de ces renseignements; GPTDoc agit comme fournisseur de services de gestion de l'information / mandataire, lié par contrat à n'utiliser ces renseignements que pour fournir le service.</p>
-            <p>Nous appliquons les 10 principes relatifs à l'équité dans le traitement de l'information de la LPRPDE, notamment la responsabilisation, la détermination des fins, la limitation de la collecte/utilisation/conservation, le consentement, l'exactitude, les mesures de sécurité, la transparence, l'accès aux renseignements personnels et la possibilité de contester notre conformité. Notre responsable désigné de la protection de la vie privée au Canada peut être joint à <strong>{PRIVACY_CONTACT}</strong>.</p>
+            <p>Nous appliquons les 10 principes relatifs à l'équité dans le traitement de l'information de la LPRPDE, notamment la responsabilisation, la détermination des fins, la limitation de la collecte/utilisation/conservation, le consentement, l'exactitude, les mesures de sécurité, la transparence, l'accès aux renseignements personnels et la possibilité de contester notre conformité. Notre responsable désigné de la protection de la vie privée au Canada peut être joint à <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a>.</p>
 
             <h2>6. Sous-traitants</h2>
             <p>Nous faisons appel aux sous-traitants suivants. Un accord de traitement des données doit être en place avec chacun d'eux avant tout traitement de renseignements de santé en production :</p>
             <ul>
               <li><strong>Base de données :</strong> PostgreSQL auto-hébergé, exploité par GPTDoc. Les données des clients canadiens doivent résider dans une région canadienne (ca-central-1).</li>
               <li><strong>Stockage de fichiers :</strong> stockage d'objets compatible S3, pour les documents téléversés et les enregistrements audio des consultations.</li>
-              <li><strong>Inférence IA :</strong> l'hôte explicitement configuré dans <code>AI_GATEWAY_URL</code>. Aucune passerelle externe n'est sélectionnée par défaut.</li>
+              <li><strong>Traitement par IA :</strong> des services de transcription et de rédaction reçoivent les données nécessaires à la fonction demandée. Voir la section 9 pour les transferts internationaux.</li>
               <li><strong>Vidéoconsultation :</strong> Jitsi Meet, pour les rendez-vous vidéo.</li>
             </ul>
 
@@ -117,13 +107,13 @@ const Privacy = () => {
             <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, vos dossiers et tout ce qui y est classé — notes, lettres, demandes de consultation, résumés pré-visite, signes vitaux, ordonnances, demandes et résultats de laboratoire, vaccins, rendez-vous, tâches et relais, rapports d'admission des patients, formulaires, documents et enregistrements — sont supprimés de façon permanente de nos systèmes, ainsi que vos fichiers téléversés. Nous conservons le journal d'audit (qui a consulté ou modifié un dossier), les enregistrements de connexion et l'historique des consentements à l'IA et des fusions de dossiers, dont aucun ne contient le contenu des dossiers. Les données des outils hors pilote (demandes de paiement, plans de soins, feuilles de suivi) ne sont pas supprimées automatiquement; communiquez avec nous pour les faire supprimer. Il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
 
             <h2>9. Transferts internationaux de données</h2>
-            <p>Il n'y a pas de service multi-régions dans ce dépôt. La base et le stockage d'objets sont là où l'exploitant les place; pour une clinique canadienne, l'évaluation de la vie privée exige le Canada. Indépendamment de cela, le chemin IA par défaut envoie le contenu identifiable de la consultation — y compris l'audio — à une passerelle hors du Canada. En production, ce transfert est refusé jusqu'à ce que l'exploitant consigne une évaluation de la frontière des données, et le scribe n'enregistre pas tant que le clinicien n'a pas confirmé le consentement du patient.</p>
+            <p>Les renseignements identifiants de la consultation, y compris la voix du patient et l’enregistrement audio, sont transmis à l’extérieur du Canada lorsque le service de transcription externe par défaut est utilisé. Les transcriptions, les notes et les documents sélectionnés peuvent aussi être envoyés à un fournisseur d’IA externe pour préparer des brouillons. Le traitement des données n’est donc pas limité au Canada. Le consentement du patient est requis; il ne change pas le lieu de traitement.</p><p>Les dossiers, documents et enregistrements conservés sont stockés dans les systèmes utilisés pour votre service. Le lieu de stockage et les fournisseurs d’IA dépendent du service convenu avec votre clinique. Nous ne garantissons pas ici un stockage ou un traitement exclusivement au Canada. Avant d’envoyer des renseignements de santé, demandez à <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a> la liste des fournisseurs et des pays de stockage et de traitement applicables à votre clinique.</p>
 
             <h2>10. Avis en cas d'atteinte</h2>
             <p>En cas d'atteinte aux mesures de sécurité touchant des renseignements personnels et présentant un risque réel de préjudice grave, nous aviserons les personnes touchées ainsi que le Commissariat à la protection de la vie privée du Canada (et tout autre organisme de réglementation requis), conformément à la LPRPDE et aux lois provinciales applicables, et conserverons un registre de ces atteintes pendant la période exigée par la loi.</p>
 
             <h2 id="contact">11. Contact</h2>
-            <p>Pour toute question : <strong>{PRIVACY_CONTACT}</strong></p>
+            <p>Pour toute question : <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a></p>
           </>
         ) : (
           <>
@@ -131,7 +121,7 @@ const Privacy = () => {
 
             <h2>1. Information we collect</h2>
             <ul>
-              <li><strong>Account data:</strong> name, email, NPI number, specialty, billing information.</li>
+              <li><strong>Account data:</strong> name, email, provincial medical licence number (for example, a CPSO number in Ontario), specialty, billing information.</li>
               <li><strong>Clinical data (PHI):</strong> patient records, notes, encounter audio and transcripts, uploaded documents and the text read from them, lab results, prescriptions, letters and forms.</li>
               <li><strong>Information patients send:</strong> answers to a pre-visit questionnaire, and corrections to it, submitted through the patient portal.</li>
               <li><strong>Within a practice:</strong> when a clinician hands a task to a colleague, the colleague sees the instructions written for them, not the chart. Away dates and the chosen backup, and blank forms published to the practice, are visible to members of the same practice.</li>
@@ -144,25 +134,25 @@ const Privacy = () => {
               <li>To ensure security, fraud detection, and regulatory compliance.</li>
               <li>To provide customer support.</li>
             </ul>
-            <p>We <strong>never</strong> train AI models on your patient data. The default gateway does send encounter content — including the audio recording — to an inference subprocessor outside Canada. A deployment can point <code>AI_GATEWAY_URL</code> at a Canadian-resident service; until it does, the cross-border transfer is what actually happens, and the scribe requires express consent before recording. The chart tools (asking a question of the chart, comparing a document's medication list, drafting a form) send the notes and documents the clinician selects to the same service, and only once the patient's consent to that AI processing is recorded.</p>
+            <p>We use AI services to transcribe recordings and prepare drafts at your request. Information sent for processing can include the patient’s voice, identifying details, and the notes or documents you select. This processing can take place outside Canada, as described in section 9. The clinician must confirm patient consent before recording and processing encounter information.</p>
 
             <h2>3. Legal basis (GDPR)</h2>
             <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
 
             <h2>4. HIPAA</h2>
-            <p>This software does not claim HIPAA compliance. A US deployment would need a Business Associate Agreement, a host, and operational controls that are not part of this repository. Encryption in transit and row-level security exist in the code; they are not a certification.</p>
+            <p>GPTDoc does not claim HIPAA certification or offer a US healthcare compliance guarantee. Contact us before using the service for care subject to US requirements.</p>
 
             <h2>5. Canadian privacy compliance (PIPEDA and provincial health information laws)</h2>
             <p>For Canadian customers, GPTDoc is designed to comply with the federal <em>Personal Information Protection and Electronic Documents Act</em> (PIPEDA) and, where applicable, provincial health-specific privacy legislation (e.g., Ontario's <em>Personal Health Information Protection Act</em>, Alberta's <em>Health Information Act</em>, and the equivalent statutes in Manitoba and Nova Scotia).</p>
             <p>Where GPTDoc processes personal health information on behalf of a physician or clinic, that physician or clinic remains the health information custodian (or equivalent) responsible for the information; GPTDoc acts as their information management service provider / agent, contractually bound to use the information only to provide the service.</p>
-            <p>We follow PIPEDA's 10 fair information principles, including accountability, identifying purposes, limiting collection/use/disclosure/retention, consent, accuracy, safeguards, openness, individual access, and the ability to challenge our compliance. Our designated Canadian Privacy Officer can be reached at <strong>{PRIVACY_CONTACT}</strong>.</p>
+            <p>We follow PIPEDA's 10 fair information principles, including accountability, identifying purposes, limiting collection/use/disclosure/retention, consent, accuracy, safeguards, openness, individual access, and the ability to challenge our compliance. Our designated Canadian Privacy Officer can be reached at <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a>.</p>
 
             <h2>6. Subprocessors</h2>
             <p>We use the following subprocessors. A data-processing agreement must be in place with each of them before any production processing of health information:</p>
             <ul>
               <li><strong>Database:</strong> self-hosted PostgreSQL, operated by GPTDoc. Canadian customer data must reside in a Canadian region (ca-central-1).</li>
               <li><strong>File storage:</strong> S3-compatible object storage, for uploaded documents and encounter audio recordings.</li>
-              <li><strong>AI inference:</strong> the host explicitly configured in <code>AI_GATEWAY_URL</code>. No external gateway is selected by default.</li>
+              <li><strong>AI processing:</strong> transcription and drafting services receive the information needed for the requested feature. See section 9 for international transfers.</li>
               <li><strong>Video visits:</strong> Jitsi Meet, for video appointments.</li>
             </ul>
 
@@ -173,13 +163,13 @@ const Privacy = () => {
             <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, your charts and everything filed in them — notes, letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, tasks and handoffs, patient intake reports, forms, documents and recordings — are permanently deleted from our systems, along with your uploaded files. We keep the audit log (who opened or changed a record), sign-in records and the AI-consent and chart-merge history, none of which contains chart content. Records from tools outside the pilot (billing claims, care plans, flowsheets) are not removed automatically; contact us to have them removed. Account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
 
             <h2>9. International data transfers</h2>
-            <p>There is no hosted multi-region service in this repository. The database and object store are wherever the operator puts them; the privacy assessment requires those to be in Canada for a Canadian clinic. Independently of that, the default AI path sends identifiable encounter content — including the consultation audio — to a gateway outside Canada. The scribe will not record until the clinician confirms the patient's consent. Pointing <code>AI_GATEWAY_URL</code> at a Canadian-resident service, and setting <code>AI_GATEWAY_RESIDES_IN_CANADA=true</code>, is how inference stays in Canada.</p>
+            <p>Identifiable encounter information, including the patient’s voice and consultation audio, is sent outside Canada when the default external transcription service is used. Transcripts, notes, and selected documents can also be sent to an external AI provider to prepare drafts. Processing is therefore not limited to Canada. Patient consent is required; consent does not change where processing takes place.</p><p>Retained records, documents, and recordings are stored in the systems used to provide your service. Storage locations and AI providers depend on the service agreed with your clinic. We do not promise Canada-only storage or processing here. Before submitting health information, contact <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a> for the providers and countries of storage and processing that apply to your clinic.</p>
 
             <h2>10. Breach notification</h2>
             <p>In the event of a breach of security safeguards involving personal information that creates a real risk of significant harm, we will notify affected individuals and the Office of the Privacy Commissioner of Canada (and any other required regulator) as required by PIPEDA and applicable provincial law, and will maintain records of all such breaches for the legally required period.</p>
 
             <h2 id="contact">11. Contact</h2>
-            <p>Questions? Email <strong>{PRIVACY_CONTACT}</strong>.</p>
+            <p>Questions? Email <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a>.</p>
           </>
         )}
       </article>
