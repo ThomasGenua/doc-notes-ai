@@ -82,8 +82,8 @@ test.describe('accessibility (WCAG 2.1 AA, axe)', () => {
           await page.keyboard.press('Escape');
           await nav(page, 'Patients')();
         }],
-        ['scribe', nav(page, 'Voice Notes')],
-        ['notes', nav(page, 'Patient Notes')],
+        ['scribe', nav(page, 'Consultations')],
+        ['notes', nav(page, 'Clinical Notes')],
         ['vitals', nav(page, 'Vitals')],
         ['end of day', nav(page, 'End of Day')],
         ['referral letters', () => openTool(page, 'Referral Letters')],
@@ -119,7 +119,7 @@ test.describe('accessibility (WCAG 2.1 AA, axe)', () => {
         ['ask this chart', workflow('Ask this chart')],
         ['results follow-up', workflow('Results follow-up')],
         ['an unsigned note', async () => {
-          await nav(page, 'Patient Notes')();
+          await nav(page, 'Clinical Notes')();
           await page.getByRole('button', { name: 'New Note' }).first().click();
           await page.locator('#note-patient').click();
           await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
@@ -167,7 +167,7 @@ test.describe('accessibility (WCAG 2.1 AA, axe)', () => {
       ['dashboard', async () => {}],
       ['daily schedule', nav(page, 'Daily Schedule')],
       ['patients', nav(page, 'Patients')],
-      ['notes', nav(page, 'Patient Notes')],
+      ['notes', nav(page, 'Clinical Notes')],
       ['security', nav(page, 'Security')],
     ]);
     await page.evaluate(() => window.localStorage.setItem('gptdoc-theme-v2', 'light'));

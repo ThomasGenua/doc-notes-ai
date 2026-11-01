@@ -5,7 +5,7 @@ import { test, expect, openApp, PATIENTS, listName } from './fixtures';
 test('visit preset is customized and saved without fictional example text', async ({ alicePage: page }) => {
   await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
   await openApp(page);
-  await page.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
   await page.getByRole('button', { name: 'Manage templates', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Visit type', { exact: true }).selectOption('mental-health');

@@ -59,7 +59,7 @@ test('a referral letter is written from the chart, released with a record, and b
   const complaint = uniqueComplaint();
   await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
   await openApp(page);
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await signedNoteFor(page, complaint);
 
   // ---- the screen is in the shipped build ------------------------------------

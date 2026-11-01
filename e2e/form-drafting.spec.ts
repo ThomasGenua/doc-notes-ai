@@ -47,7 +47,7 @@ async function openChart(page: Page, p: { first: string; last: string }) {
 }
 
 async function writeNote(page: Page, patient: { first: string; last: string }, complaint: string, body: string) {
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button', { name: 'New Note' }).first().click();
   await page.locator('#note-patient').click();
   await page.getByRole('option', { name: listName(patient) }).click();

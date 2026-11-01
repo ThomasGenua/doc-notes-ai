@@ -28,6 +28,15 @@ production deployment or a statement of clinical/privacy qualification.
   asynchronous default-bucket creation previously raced the helper and failed
   with `BucketAlreadyOwnedByYou`. CORS, SSE-S3, download equality and rejection
   of unsigned reads remain mandatory smoke checks.
+- Browser selectors follow the audited `Consultations` / `Clinical Notes`
+  labels. A failed test must not make every later test reuse a retired refresh
+  cookie: save the current synthetic session before closing each worker's
+  context. [Playwright replaces workers after failures](https://playwright.dev/docs/test-retries#failures),
+  even with retries disabled. These session files remain ignored and are not
+  included in uploaded artifacts.
+- Each CI browser invocation has a 15-minute global timeout inside a 40-minute
+  job budget, leaving room for setup, both builds and failure artifacts. No
+  assertion or per-test timeout is relaxed, and retries remain disabled.
 - Stable notification/calendar effect dependencies remove two lint warnings.
   Pilot interface identifiers are catalogued. Medication check-in questions
   retain their existing English template and now have an explicit language
@@ -72,6 +81,13 @@ That run exposed the MinIO bucket-creation race above; the remaining jobs and
 the updated branch still require their final results. This Windows environment
 has neither Docker nor a complete Poppler/Tesseract installation. Do not count
 mocked extraction tests as native qualification.
+
+Local Windows limitations: the full API run had 577 passes, one shell-fixture
+timeout and four optional skips. A later isolated shell run also exceeded its
+120-second subprocess limit; earlier focused coverage passed. The Linux API
+suite passed twice. A duplicate full Windows frontend run was stopped after
+the Linux frontend suite passed; focused local frontend/account/catalog tests
+passed. These interrupted/failed local runs are not reported as green.
 
 The Container images job now additionally checks compiled operations paths,
 PostgreSQL client version, all OCR language packs, first-boot migrations on a

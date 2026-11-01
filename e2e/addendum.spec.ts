@@ -47,7 +47,7 @@ test.describe('addenda', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await writeNote(page, complaint, 'Started on ramipril 25 mg once daily.');
 
     // ---- sign it ------------------------------------------------------------
@@ -92,7 +92,7 @@ test.describe('addenda', () => {
     // ---- and it survives a reload, so it is in Postgres ---------------------
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button').filter({ hasText: complaint }).first().click();
     await expect(page.getByRole('heading', { name: 'Filed in clinic EMR', exact: true })).toBeVisible({
       timeout: 20_000,

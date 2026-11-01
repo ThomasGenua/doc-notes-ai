@@ -35,7 +35,7 @@ test('a signed note starts a referral without opening the visit guide', async ({
   expect(saved.ok(), await saved.text()).toBeTruthy();
 
   await openApp(page);
-  await page.getByRole('button', { name: 'Patient Notes', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes', exact: true }).first().click();
   await page.getByText(complaint, { exact: true }).first().click();
   const guide = page.getByRole('button', { name: 'Finish this visit', exact: true });
   await expect(guide).toHaveAttribute('aria-expanded', 'false');

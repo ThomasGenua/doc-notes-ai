@@ -62,7 +62,7 @@ test('per-problem section edits and reviewed locks survive reloading a saved vis
   await openApp(page);
   const patient = await addPatient(page, 'Problems');
   const openVisit = async () => {
-    await page.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
     await page.locator('#scribe-patient').click();
     await page.getByRole('option', { name: listName(patient) }).click();
     await expect(page.getByText(/Loading saved visit/)).toHaveCount(0);

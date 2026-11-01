@@ -28,7 +28,7 @@ async function draftAndAttach(page: Page, patient: { first: string; last: string
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+  await page.getByRole('button', { name: 'Consultations' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
   await page.locator('#scribe-patient').click();
   await page.getByRole('option', { name: listName(patient) }).click();
@@ -41,7 +41,7 @@ async function draftAndAttach(page: Page, patient: { first: string; last: string
 }
 
 async function openNote(page: Page, id: string) {
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button').filter({ hasText: id }).first().click();
   await expect(page.getByRole('button', { name: 'Dictate an addition' })).toBeVisible({ timeout: 20_000 });
 }
