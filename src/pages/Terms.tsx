@@ -43,7 +43,7 @@ const Terms = () => {
             <p>En créant un compte ou en utilisant GPTDoc, vous acceptez d'être lié par ces conditions ainsi que par notre Politique de confidentialité.</p>
 
             <h2>2. Description du service</h2>
-            <p>GPTDoc est un espace de travail clinique destiné aux médecins autorisés au Canada, au Royaume-Uni et aux États-Unis, en pratique privée, en clinique et à l'hôpital. Il prépare des notes et soutient les tâches cliniques sans remplacer le DME officiel de l'organisation.</p>
+            <p>GPTDoc est un compagnon de documentation destiné d’abord aux cliniciens indépendants autorisés en Ontario. Il prépare des notes et soutient les tâches cliniques sans remplacer le DME officiel de l'organisation.</p>
 
             <h2>3. Comptes et responsabilité</h2>
             <ul>
@@ -87,7 +87,7 @@ const Terms = () => {
             <p>By creating an account or using GPTDoc, you agree to be bound by these Terms and our Privacy Policy.</p>
 
             <h2>2. Service description</h2>
-            <p>GPTDoc is a clinical workspace for licensed doctors in Canada, the United Kingdom, and the United States in private practice, clinics, and hospitals. It prepares notes and supports clinical workflows without replacing the organization's official EMR.</p>
+            <p>GPTDoc is an Ontario-first documentation companion for independent licensed clinicians. It prepares notes and supports clinical workflows without replacing the organization's official EMR.</p>
 
             <h2>3. Accounts and responsibility</h2>
             <ul>

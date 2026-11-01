@@ -76,10 +76,10 @@ const Landing = () => {
 
 
   const howItWorks = [
-    { icon: UserPlus, step: "01", title: language === "fr" ? "Compte clinicien" : "Clinician account", description: language === "fr" ? "Créez un compte et vérifiez votre courriel. Pas de carte, pas de forfait payant." : "Create an account and verify your email. No card, no paid plan." },
+    { icon: UserPlus, step: "01", title: language === "fr" ? "Compte clinicien" : "Clinician account", description: language === "fr" ? "Créez un compte et vérifiez votre courriel. Les fonctions cliniques payantes nécessitent un abonnement actif." : "Create an account and verify your email. Paid clinical features require an active subscription." },
     { icon: ClipboardCheck, step: "02", title: language === "fr" ? "La visite du jour" : "Today's visit", description: language === "fr" ? "Réservez, enregistrez l'arrivée, ouvrez le scripteur déjà lié au patient." : "Book, check in, and open the scribe already attached to the named patient." },
     { icon: FileText, step: "03", title: language === "fr" ? "Rédiger et approuver" : "Draft and approve", description: language === "fr" ? "Révisez le brouillon contre la transcription. L'approbation verrouille la note." : "Review the draft against the transcript. Approval locks the note." },
-    { icon: Rocket, step: "04", title: language === "fr" ? "Remise au DME" : "Hand off to the EMR", description: language === "fr" ? "Le DME certifié du cabinet reste le dossier officiel. GPTDoc suit la remise." : "The clinic's certified EMR remains the chart of record. GPTDoc tracks the handoff." },
+    { icon: Rocket, step: "04", title: language === "fr" ? "Transfert manuel" : "Manual export", description: language === "fr" ? "Copiez ou téléchargez la note approuvée et classez-la vous-même dans le DME. Aucune intégration active ni confirmation de livraison." : "Copy or download the approved note and file it yourself in your EMR. No live integration or delivery confirmation." },
   ];
 
   // The "SOC 2 Type II — Independently audited" badge was removed: no such
@@ -100,7 +100,7 @@ const Landing = () => {
     { question: "Does it diagnose or suggest treatment?", answer: "Not in the pilot. Clinical AI functions default off. The scribe formats what was said; the clinician remains the author of the note." },
     { question: "Where does the recording go, and does the patient have to consent?", answer: "To transcribe and draft, the visit audio is sent to an AI service. The app will not transcribe or draft until you confirm that the patient consented, and the wording you confirm says whether that service is hosted in Canada or processes data outside Canada. By default it processes outside Canada; a Canadian-resident or self-hosted service can be configured instead. Every such disclosure is written to the audit log before the data is sent. The privacy policy has the detail." },
     { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Clinical history is not migrated, and there is no live interface to Epic, TELUS, Oscar or any other vendor." },
-    { question: "What does it cost? Is there 24/7 support?", answer: "There are no paid plans and no 24/7 support line. The current offer is a design-partner pilot for independent Ontario clinicians." },
+    { question: "What does it cost? Is there 24/7 support?", answer: "Paid clinical features require an active subscription. Professional is CAD $50/month or $500/year. The five-day licence-verification target is not a free trial and pending verification does not automatically suspend access. There is no 24/7 support line." },
     { question: "Can I use it with several providers in one clinic?", answer: "Not as shared charts. Each chart belongs to one clinician, and colleagues cannot open it. If we set your clinic up as a practice, which we do on request, you can hand a task's written instructions to a colleague or staff member, name a backup for your away dates, and share blank forms." },
     { question: "Can I use GPTDoc on mobile devices?", answer: "The scribe is meant to run on a phone in the room. The clinic day — dashboard, today's book, recording, patients, notes, and vitals — works in the mobile browser. This is not a native app, and some denser screens are still easier on a tablet or desktop." },
   ];
@@ -111,7 +111,7 @@ const Landing = () => {
     { question: "Est-ce qu'il diagnostique ou propose un traitement ?", answer: "Pas dans le pilote. Les fonctions d'IA clinique sont éteintes par défaut. Le scripteur met en forme ce qui a été dit ; le clinicien reste l'auteur de la note." },
     { question: "Où va l'enregistrement, et le patient doit-il y consentir ?", answer: "Pour transcrire et rédiger, l'audio de la visite est envoyé à un service d'IA. L'application ne transcrit ni ne rédige tant que vous n'avez pas confirmé le consentement du patient, et le texte que vous confirmez indique si ce service est hébergé au Canada ou traite les données hors du Canada. Par défaut, le traitement se fait hors du Canada; un service résidant au Canada ou auto-hébergé peut être configuré à la place. Chaque divulgation de ce type est consignée dans le journal d'audit avant l'envoi des données. La politique de confidentialité donne le détail." },
     { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. L'historique clinique n'est pas migré, et il n'y a pas d'interface vers Epic, TELUS, Oscar ou un autre fournisseur." },
-    { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: "Il n'y a pas de forfaits payants ni de ligne 24/7. L'offre actuelle est un pilote auprès de cliniciennes et cliniciens indépendants en Ontario." },
+    { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: "Les fonctions cliniques payantes nécessitent un abonnement actif : 50 $ CAD/mois ou 500 $ CAD/an. Le délai de vérification visé de cinq jours n’est ni un essai gratuit ni une suspension automatique. Il n’y a pas de ligne 24/7." },
     { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas sous forme de dossiers partagés. Chaque dossier appartient à un seul clinicien, et ses collègues ne peuvent pas l'ouvrir. Si nous configurons votre clinique comme cabinet, ce que nous faisons sur demande, vous pouvez confier les consignes écrites d'une tâche à un collègue ou à un membre du personnel, désigner un remplaçant pour vos absences et partager des formulaires vierges." },
     { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Le scribe est conçu pour tourner sur un téléphone dans la salle. La journée de clinique — tableau de bord, agenda du jour, enregistrement, patients, notes et signes vitaux — fonctionne dans le navigateur mobile. Ce n'est pas une application native, et certains écrans plus denses restent plus faciles sur tablette ou ordinateur." },
   ];
@@ -123,13 +123,13 @@ const Landing = () => {
         "Documentation ambiante pour un clinicien indépendant",
         "L'IA clinique (diagnostic, traitement) reste éteinte",
         "Le DME certifié du cabinet reste le dossier officiel",
-        "Pas de forfait payant, pas de support 24/7, pas de télésanté opérationnelle",
+        "Abonnement actif requis; aucun essai gratuit ni support 24/7",
       ]
     : [
         "Ambient documentation for one independent clinician",
         "Clinical AI (diagnosis, treatment) stays off",
         "The clinic's certified EMR remains the system of record",
-        "No paid plans, no 24/7 support, no operational telehealth",
+        "Active subscription required; no free trial or 24/7 support",
       ];
 
   return (
