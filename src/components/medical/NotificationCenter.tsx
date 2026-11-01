@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CheckCircle2, Info, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,21 +20,15 @@ interface GptdocNotification {
  */
 export function NotificationCenter() {
   const { user } = useAuth();
+  const userId = user?.id;
   const [notifications, setNotifications] = useState<GptdocNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const loadSequence = useRef(0);
 
-  useEffect(() => {
-    setNotifications([]);
-    if (!user) { setLoading(false); return; }
-    void fetchNotifications();
-    return () => { loadSequence.current += 1; };
-  }, [user?.id]);
-
-  const fetchNotifications = async () => {
-    if (!user) return;
+  const fetchNotifications = useCallback(async () => {
+    if (!userId) return;
     const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadError(null);
@@ -44,7 +38,7 @@ export function NotificationCenter() {
       const { data: alerts, error: alertsError } = await api
         .from("clinical_alerts")
         .select("id, title, description, severity, created_at, is_dismissed")
-        .eq("physician_id", user.id)
+        .eq("physician_id", userId)
         .eq("is_dismissed", false)
         .order("created_at", { ascending: false })
         .limit(50);
@@ -72,7 +66,14 @@ export function NotificationCenter() {
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  };
+  }, [userId]);
+
+  useEffect(() => {
+    setNotifications([]); setActionError(null); setLoadError(null);
+    if (userId) void fetchNotifications();
+    else setLoading(false);
+    return () => { loadSequence.current += 1; };
+  }, [userId, fetchNotifications]);
 
   const dismiss = async (item: GptdocNotification) => {
     if (item.sourceTable !== "clinical_alerts") return;

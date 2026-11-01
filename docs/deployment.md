@@ -1,42 +1,47 @@
 # Deploying this
 
-> The images are built on every push (CI **Container images**), and both Compose
-> files are validated there. The repository now includes automatic TLS,
-> fail-closed production preflight and a live qualification drill. A real host
-> is not approved until `./deploy/qualify-production.sh --run` passes and the
-> sign-offs in `pilot-acceptance.md` are complete.
+> CI **Container images** builds both images, validates Compose/Caddy, tests
+> native PDF/OCR tools, and exercises first-boot migrations on a disposable
+> database. This is not a production qualification or a privacy attestation.
+> The older `bootstrap-env.sh`, `qualify-production.sh`, and `monitor.sh` helpers
+> are no longer present; do not rely on historical instructions invoking them.
+> Complete the operator checks below and the sign-offs in `pilot-acceptance.md`.
 
 Issue #17.
 
 `docker-compose.yml` at the repo root, with the first-boot role split in
 `deploy/initdb/` and a one-shot `migrate` service that applies every
 migration then grants `gptdoc_api` membership of `authenticated` /
-`service_role`. Generate `.env` first:
+`service_role`. Prepare `.env` first (do not overwrite an existing file):
 
 ```
-./deploy/bootstrap-env.sh
+test ! -e .env && cp deploy/compose.env.example .env
+chmod 600 .env
 ```
 
-That copies `deploy/compose.env.example` and fills the passwords, JWT,
-TOTP and cron secrets. It will not overwrite an existing `.env` unless
-you pass `--force`. Review `AI_GATEWAY_*` and `BACKUP_*` before `docker
-compose up` — the example leaves `BACKUP_ALLOW_PLAINTEXT=true` for demo
-only.
+Replace every placeholder and generate separate database passwords, JWT,
+TOTP and cron secrets using the commands in the example. Use URL-safe database
+passwords (for example base64url) because Compose embeds them in connection
+URLs. Review `AI_GATEWAY_*`, mail, clinical storage and `BACKUP_*` before
+starting anything. Set `BACKUP_ALLOW_PLAINTEXT=false` for any clinical use;
+the example's true value is for a disposable demonstration only.
 
 Production uses the TLS overlay:
 
 ```
-./deploy/qualify-production.sh
-./deploy/qualify-production.sh --run
+docker compose -f docker-compose.yml -f compose.production.yml config --quiet
+# After operator review, on the intended host:
+docker compose -f docker-compose.yml -f compose.production.yml up -d --build
 ```
 
-The first command refuses placeholder secrets, plaintext/local-only backups,
-the default non-Canadian gateway, incomplete boundary acknowledgement, missing
-DNS/TLS values, an unsafe tenancy claim, missing outbound mail, or a clinical
-object bucket that is the same as the backup destination. `--run` builds and starts
-`compose.production.yml`, waits for public TLS/readiness, takes and verifies an
-encrypted object-locked off-machine backup, restarts the API, and requires a
-current successful restore drill.
+`config --quiet` validates syntax and required substitutions only. It does not
+validate secrets, DNS, residency, mail, backups or clinical authorization. The
+operator must verify these explicitly: distinct clinical/backup buckets,
+encrypted off-machine backups and a successful restore drill, public TLS and
+readiness, outbound mail, and the selected AI processor's approved boundary.
+Do not set residency or acknowledgement flags merely to get the API to start.
+See `audit-deployment.md` for live alerts/WebSocket checks and
+`ops/release-pdf-verification.md` for the current verification limits.
 
 ## What runs
 
@@ -95,10 +100,16 @@ Migrations run from `server/`:
 npm run migrate
 ```
 
-The runner applies `server/migrations/0001`, then every `supabase/migrations/*`
+The runner applies `server/migrations/0001`, then every `database/migrations/*`
 in filename order, then `server/migrations/0002+`. It records a checksum per
 file; **editing an applied migration is a hard error**, which is deliberate and
 has caught a real mistake in this repository.
+
+The image compiles operations tools to `dist/ops/scripts/`. Its migrate
+entrypoint runs `migrate.js` then `grant-runtime-roles.js`, with `SERVER_ROOT`
+and `REPO_ROOT` set to `/app`. `deploy/initdb/01-roles.sh` runs only on a new
+Postgres volume. Existing databases require deliberate operator migrations;
+never delete a clinical database volume to rerun initialization.
 
 Deploy order matters and the safe pattern is expand/contract:
 
@@ -151,9 +162,9 @@ Rules that follow from the code rather than from taste:
   more length.
 - Mount secrets as files or inject them at runtime; do not bake them into an
   image layer, where they persist in the image history.
-- `./deploy/bootstrap-env.sh` is how a first boot gets values into `.env`.
-  It is not a secret store — copy the file off the machine or replace it
-  with whatever injects secrets in this environment.
+- The copied `.env` is not a secret store. Restrict its permissions and use
+  the deployment's secret manager where available; it is excluded from Docker
+  build contexts along with private keys, database dumps and local logs.
 
 ## The clinical bucket needs a CORS rule
 
@@ -262,9 +273,9 @@ And one that is not a probe:
   overdue from the first request and stay that way until something records a
   run — that is the correct answer, not a bug.
 
-Run `deploy/monitor.sh` from outside the deployment. It checks the frontend,
-health, readiness, TLS expiry, `/ops/status`, and optionally host disk pressure;
-it exits non-zero and can post a PHI-free message to `ALERT_WEBHOOK_URL`.
+Configure an external monitor for the frontend, health, readiness, TLS expiry,
+`/ops/status`, and host disk pressure. The old `deploy/monitor.sh` is absent;
+there is no repository-provided webhook monitor to schedule in this checkout.
 `/ops/status` adds database size and redacted failed-login counts to the
 scheduled-job state without exposing addresses or account names.
 
@@ -272,13 +283,6 @@ Compose uses Docker's `local` logging driver with bounded rotation, so logs
 survive process/container restarts without filling the disk. The production
 operator must still collect the Docker host's log store off-host according to
 its retention policy; a webhook alert is not a log archive.
-
-Example external schedule (put secrets in a mode-0600 environment file, not
-the crontab):
-
-```cron
-*/5 * * * * . /etc/gptdoc-monitor.env && /srv/gptdoc/deploy/monitor.sh
-```
 
 Force one failure before sign-off (for example, temporarily use a wrong API
 host) and confirm the named responder actually receives the page. A configured
@@ -307,7 +311,7 @@ That is a clinical and legal decision — see the RPO note in
 ## Staging
 
 There is no staging environment, and a green **Container images** CI job is
-not a staging deploy — it only proves the images build. When there is a
+not a staging deploy — it exercises synthetic container checks, not live care. When there is a
 staging host, the thing worth insisting
 on is that it uses **the same role split and the same `ENFORCE_DATABASE_RLS`
 setting as production** — a staging database where the API connects as a

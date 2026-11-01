@@ -1,0 +1,2 @@
+# Native/container launchers must work on both Windows checkouts and Linux CI.
+*.sh text eol=lf

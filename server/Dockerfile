@@ -2,12 +2,11 @@
 #
 #   docker build -f server/Dockerfile .
 #
-# The context is the repo, not server/, so supabase/migrations can be copied
+# The context is the repo, not server/, so database/migrations can be copied
 # in. Migrations used to live outside this build context, which is why compose
 # had no migrate service — a service that parsed and failed on first run.
 #
-# Verified by the CI "Container images" job. First successful build recorded
-# in docs/deployment.md.
+# Qualified by the CI "Container images" job; see docs/deployment.md for limits.
 
 FROM node:22-bookworm-slim AS build
 
@@ -20,7 +19,7 @@ COPY server/tsconfig.json ./
 COPY server/src ./src
 COPY server/scripts ./scripts
 COPY server/migrations ./migrations
-COPY supabase/migrations ./supabase/migrations
+COPY database/migrations ./database/migrations
 COPY server/assets ./assets
 RUN npm run build && npx tsc -p scripts/tsconfig.migrate.json
 
@@ -29,9 +28,15 @@ FROM node:22-bookworm-slim AS runtime
 
 # pg_dump / psql for backup.sh and the migrate grant step.
 # age so BACKUP_AGE_RECIPIENT can actually encrypt.
-# postgresql-client on bookworm is 15; it dumps Postgres 16 fine.
+# Match the Compose server's major version: pg_dump 15 cannot dump Postgres 16.
+# PGDG repository/key: https://www.postgresql.org/download/linux/debian/
 RUN apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client age ca-certificates poppler-utils tesseract-ocr \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && install -d /usr/share/postgresql-common/pgdg \
+ && curl --fail --proto '=https' --tlsv1.2 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+ && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client-16 age poppler-utils tesseract-ocr \
     tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-por \
     tesseract-ocr-chi-sim tesseract-ocr-jpn tesseract-ocr-ita \
  && rm -rf /var/lib/apt/lists/*
@@ -45,7 +50,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/migrations ./migrations
 COPY --from=build /app/scripts ./scripts
-COPY --from=build /app/supabase ./supabase
+COPY --from=build /app/database ./database
 COPY --from=build /app/assets ./assets
 COPY server/scripts/docker-migrate.sh ./scripts/docker-migrate.sh
 

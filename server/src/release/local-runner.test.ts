@@ -82,7 +82,7 @@ async function fixture(t: TestContext) {
   await mkdir(join(root, 'scripts'), { recursive: true });
   await mkdir(join(root, 'server'));
   await mkdir(bin); await mkdir(home);
-  for (const name of ['pre-merge-check.sh', 'pre-merge-evidence.mjs', 'pre-merge-storage.mjs', 'e2e-shipped.sh']) {
+  for (const name of ['pre-merge-check.sh', 'pre-merge-evidence.mjs', 'pre-merge-storage.mjs', 'preserve-browser-artifacts.mjs', 'e2e-shipped.sh']) {
     await copyFile(join(scripts, name), join(root, 'scripts', name));
   }
   await writeFile(join(root, 'scripts', 'lint-debt.mjs'), 'console.log("Synthetic command fixture, not a lint-debt check");\n');
@@ -167,6 +167,9 @@ test('Bash command harness records complete checks, isolates credentials and cle
   const storage = await readFile(join(setup.home, 'storage.txt'), 'utf8');
   assert.equal(storage.trim().split('\n').length, 3);
   assert.ok(storage.split('\n').filter(Boolean).every(line => line.endsWith(`gptdoc-check-${evidence.runId}`)));
+  for (const step of ['e2e-shipped', 'e2e-full', 'final']) {
+    assert.deepEqual(JSON.parse(await readFile(join(output, 'artifacts', step, 'manifest.json'), 'utf8')), { files: [], totalBytes: 0 });
+  }
   await assert.rejects(readFile(join(output, 'tree', 'server', 'fixture.txt')));
   assert.ok(!JSON.stringify(evidence).includes('must-not-inherit'));
 });

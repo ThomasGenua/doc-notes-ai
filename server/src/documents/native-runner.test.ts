@@ -53,7 +53,8 @@ describe('native parser subprocess lifecycle', () => {
 
   it('settles failed spawns only after close and keeps their errors private', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'gptdoc-native-missing-'));
-    try { await assert.rejects(runTool(join(folder, 'SYNTHETIC PRIVATE-missing-tool'), [], AbortSignal.timeout(15_000)), privateFailure); }
+    try { await assert.rejects(runTool(join(folder, 'SYNTHETIC PRIVATE-missing-tool'), [], AbortSignal.timeout(15_000)), error =>
+      error instanceof DocumentTextError && error.status === 503 && /unavailable/.test(error.message) && !error.message.includes('SYNTHETIC PRIVATE')); }
     finally { await rm(folder, { recursive: true, force: true }); }
   });
 

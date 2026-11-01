@@ -33,8 +33,8 @@ import { Client } from 'pg';
 import { databaseTls } from '../src/databaseTls.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-// When compiled into dist/migrate.js the layout is flattened (SERVER_ROOT=/app,
-// REPO_ROOT=/app). Via tsx from scripts/, the defaults match the checkout.
+// When compiled into dist/ops/scripts/migrate.js use SERVER_ROOT=/app,
+// REPO_ROOT=/app. Via tsx from scripts/, the defaults match the checkout.
 const serverRoot = process.env.SERVER_ROOT ?? join(here, '..');
 const repoRoot = process.env.REPO_ROOT ?? join(serverRoot, '..');
 

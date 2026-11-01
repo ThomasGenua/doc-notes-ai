@@ -125,6 +125,15 @@ jobs:
       # policies actually apply to it. Running these tests as postgres would
       # bypass RLS entirely and every isolation assertion would pass without
       # testing anything — a worse outcome than not having the job.
+      - name: Install PDF tools for database integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng
+          pdfinfo -v
+          pdftotext -v
+          pdftoppm -v
+          tesseract --version
+
       - name: Create roles and database
         working-directory: .
         run: |
@@ -420,6 +429,10 @@ jobs:
         run: docker build -f server/Dockerfile -t gptdoc-api .
       - name: Qualify local PDF and OCR tools with synthetic pages
         run: docker run --rm -e RUN_NATIVE_OCR_TESTS=true gptdoc-api node --test dist/documents/extract.test.js dist/documents/preview.test.js dist/documents/native-runner.test.js
+      - name: Verify compiled migration tools and PostgreSQL client
+        run: |
+          docker run --rm gptdoc-api sh -c 'test -f dist/ops/scripts/migrate.js && test -f dist/ops/scripts/grant-runtime-roles.js && test -f database/migrations/20260101193208_de0f5e13-1b45-4aeb-baf4-5cc9976e0e57.sql && pg_dump --version | grep " 16\."'
+          docker run --rm gptdoc-api node dist/ops/scripts/check-document-tools.js
       - name: Build the frontend image
         run: docker build -f Dockerfile.frontend --build-arg VITE_API_URL=http://localhost:8080 -t gptdoc-web .
       - name: Validate compose
@@ -443,9 +456,33 @@ jobs:
             -e TLS_EMAIL=ops@example.test \
             -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Fresh-volume migration and RLS role smoke test
+        env:
+          COMPOSE_PROJECT_NAME: gptdoc-release-${{ github.run_id }}
+        run: |
+          # This run owns this uniquely named, disposable project and volume.
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --wait postgres
+          docker compose run --rm --no-deps --build migrate
+          docker compose exec -T postgres psql -U postgres -d gptdoc -v ON_ERROR_STOP=1 -c "SELECT id FROM public.clinical_alerts LIMIT 0"
+          docker compose exec -T postgres psql -U postgres -d gptdoc -Atc "SELECT (NOT rolsuper AND NOT rolbypassrls AND rolcanlogin) FROM pg_roles WHERE rolname='gptdoc_api'" | grep -x t
+          docker compose exec -T postgres psql -U postgres -d gptdoc -Atc "SELECT pg_has_role('gptdoc_api','authenticated','MEMBER') AND pg_has_role('gptdoc_api','service_role','MEMBER')" | grep -x t
+      - name: Prerender and real HTTP 404 smoke test
+        run: |
+          docker run -d --name gptdoc-web-smoke -p 127.0.0.1:8090:80 gptdoc-web
+          trap 'docker rm -f gptdoc-web-smoke' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8090/health && break || sleep 1; done
+          curl -fsS http://127.0.0.1:8090/contact -o /tmp/gptdoc-contact.html
+          grep -q 'privacy@gptdoc.ai' /tmp/gptdoc-contact.html
+          curl -fsS http://127.0.0.1:8090/pricing -o /tmp/gptdoc-pricing.html
+          grep -q '<h1' /tmp/gptdoc-pricing.html
+          curl -fsS http://127.0.0.1:8090/app -o /tmp/gptdoc-app.html
+          grep -q '<title>GPTDoc</title>' /tmp/gptdoc-app.html
+          test "$(curl -sS -o /tmp/gptdoc-404.html -w '%{http_code}' http://127.0.0.1:8090/not-a-real-page)" = 404
+          grep -q noindex /tmp/gptdoc-404.html
       - name: Validate operations scripts
         run: |
-          bash -n deploy/*.sh server/scripts/*.sh
+          for script in deploy/*.sh deploy/initdb/*.sh server/scripts/*.sh; do bash -n "$script"; done
           node --check server/scripts/s3-upload.mjs
           node --check server/scripts/s3-download.mjs
 

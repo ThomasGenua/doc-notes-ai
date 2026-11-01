@@ -43,8 +43,10 @@ export function nativeEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
     TMPDIR: source.TMPDIR, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', OMP_THREAD_LIMIT: '1' };
 }
 export const runTool: ToolRunner = (tool, args, signal) => new Promise((resolve, reject) => {
-  let closed = false, outcomeReceived = false, failed = false, output = '';
-  const failure = () => new DocumentTextError(422, 'Document extraction failed. Check the original or try a smaller, unencrypted document.');
+  let closed = false, outcomeReceived = false, failed = false, unavailable = false, output = '';
+  const failure = () => unavailable
+    ? new DocumentTextError(503, 'Document processing is unavailable on this server. Contact support; your original has not changed.')
+    : new DocumentTextError(422, 'Document extraction failed. Check the original or try a smaller, unencrypted document.');
   const settle = () => {
     if (!closed || !outcomeReceived) return;
     if (failed || signal.aborted) reject(failure());
@@ -60,6 +62,7 @@ export const runTool: ToolRunner = (tool, args, signal) => new Promise((resolve,
       // native job slot or remove its scratch files until both are complete.
       outcomeReceived = true;
       failed ||= Boolean(error);
+      unavailable = ['ENOENT', 'EACCES', 'EPERM'].includes(String(error?.code ?? ''));
       if (!error) output = stdout;
       settle();
     });

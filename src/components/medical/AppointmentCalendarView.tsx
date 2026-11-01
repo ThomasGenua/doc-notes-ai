@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { canStartEncounter } from '@/lib/appointmentStatus';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -40,6 +40,7 @@ interface AppointmentCalendarViewProps {
 
 export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment, onOpenPatient, onStartConsultation }: AppointmentCalendarViewProps) {
   const { user } = useAuth();
+  const userId = user?.id;
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
@@ -48,14 +49,8 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
   const [starting, setStarting] = useState<string | null>(null);
   const sequence = useRef(0);
 
-  useEffect(() => {
-    if (user) void fetchMonthAppointments();
-    else setLoading(false);
-    return () => { sequence.current += 1; };
-  }, [user?.id, currentMonth]);
-
-  const fetchMonthAppointments = async () => {
-    if (!user) return;
+  const fetchMonthAppointments = useCallback(async () => {
+    if (!userId) return;
     const request = ++sequence.current;
     setLoading(true); setLoadError(false); setAppointments([]);
     
@@ -65,7 +60,7 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
     const { data, error } = await supabase
       .from('appointments')
       .select('*')
-      .eq('physician_id', user.id)
+      .eq('physician_id', userId)
       .gte('scheduled_at', start.toISOString())
       .lte('scheduled_at', end.toISOString())
       .order('scheduled_at', { ascending: true });
@@ -88,7 +83,14 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
         updatedAt: new Date(a.updated_at),
       })));
     }
-  };
+  }, [userId, currentMonth]);
+
+  useEffect(() => {
+    setAppointments([]);
+    if (userId) void fetchMonthAppointments();
+    else { setLoading(false); setLoadError(false); }
+    return () => { sequence.current += 1; };
+  }, [userId, fetchMonthAppointments]);
 
   const getTypeColor = (type: Appointment['appointmentType']) => {
     switch (type) {
