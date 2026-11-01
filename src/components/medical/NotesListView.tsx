@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
 
 interface NotesListViewProps {
   notes: PatientNote[];
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onSelectNote: (note: PatientNote) => void;
 }
 
@@ -32,7 +35,7 @@ function filterLabel(id: "all" | NoteStatus, ui: (source: string) => string): st
   }
 }
 
-export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
+export function NotesListView({ notes, onSelectNote, loading = false, error, onRetry }: NotesListViewProps) {
   const ui = useUiTranslation();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | NoteStatus>("all");
@@ -50,7 +53,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 md:p-6 border-b border-border space-y-4">
-        <h1 className="text-2xl font-semibold text-foreground">{ui("Patient Notes")}</h1>
+        <h1 className="text-2xl font-semibold text-foreground">{ui("Clinical Notes")}</h1>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
@@ -84,7 +87,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 scrollbar-thin">
-        {filteredNotes.length === 0 ? (
+        {loading ? <p role="status">{ui("Loading clinical notes…")}</p> : error ? <div role="alert">{error} <button type="button" onClick={onRetry} className="underline">{ui("Retry")}</button></div> : filteredNotes.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center animate-fade-in">
             <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-4">
               <FileText className="w-8 h-8 text-primary" />

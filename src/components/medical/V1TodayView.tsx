@@ -181,9 +181,9 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
             />
             <AttentionItem
               icon={FileText}
-              label="View reports"
+              label="Recent consultations"
               count={loading ? 0 : state.recent.length}
-              onClick={() => onNavigate("reports")}
+              onClick={() => onNavigate("notes")}
             />
           </div>
         </section>

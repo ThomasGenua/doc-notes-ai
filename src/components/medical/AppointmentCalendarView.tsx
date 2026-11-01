@@ -29,17 +29,22 @@ import {
 } from 'date-fns';
 import { Appointment } from '@/types/medical';
 import { cn } from '@/lib/utils';
+import { canStartEncounter } from '@/lib/appointmentStatus';
 
 interface AppointmentCalendarViewProps {
   onNewAppointment: () => void;
   onSelectAppointment: (appointment: Appointment) => void;
+  onStartEncounter?: (appointment: Appointment) => void;
+  onOpenPatient?: (patientId: string) => void;
 }
 
-export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment }: AppointmentCalendarViewProps) {
+export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment, onStartEncounter, onOpenPatient }: AppointmentCalendarViewProps) {
   const { user } = useAuth();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (user) fetchMonthAppointments();
@@ -47,17 +52,21 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
 
   const fetchMonthAppointments = async () => {
     if (!user) return;
+    setLoading(true);
+    setError(null);
     
     const start = startOfWeek(startOfMonth(currentMonth), { weekStartsOn: 0 });
     const end = endOfWeek(endOfMonth(currentMonth), { weekStartsOn: 0 });
 
-    const { data } = await supabase
+    const { data, error: readError } = await supabase
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)
       .gte('scheduled_at', start.toISOString())
       .lte('scheduled_at', end.toISOString())
       .order('scheduled_at', { ascending: true });
+    setLoading(false);
+    if (readError) { setError('Schedule could not be loaded. Please retry.'); return; }
 
     if (data) {
       setAppointments(data.map(a => ({
@@ -166,6 +175,8 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                 return (
                   <button
                     key={index}
+                    type="button"
+                    aria-label={format(day, 'EEEE, MMMM d, yyyy')}
                     onClick={() => setSelectedDate(day)}
                     className={cn(
                       "min-h-[80px] p-1 rounded-lg text-left transition-all border",
@@ -238,14 +249,14 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
             </CardTitle>
           </CardHeader>
           <CardContent className="flex-1 overflow-y-auto">
-            {selectedDate ? (
+            {loading ? <p role="status">Loading appointments…</p> : error ? <div role="alert">{error}<Button onClick={() => void fetchMonthAppointments()}>Retry</Button></div> : selectedDate ? (
               selectedDayAppointments.length > 0 ? (
                 <div className="space-y-3">
                   {selectedDayAppointments.map((appt) => {
                     const TypeIcon = getTypeIcon(appt.appointmentType);
                     return (
-                      <button
-                        key={appt.id}
+                      <div key={appt.id} className="space-y-2">
+                      <button type="button"
                         onClick={() => onSelectAppointment(appt)}
                         className="w-full p-3 rounded-lg border border-border hover:border-primary/30 hover:shadow-sm transition-all text-left"
                       >
@@ -277,6 +288,11 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                           {appt.status}
                         </Badge>
                       </button>
+                      <div className="flex flex-wrap gap-2">
+                        {appt.patientId && onOpenPatient && <Button size="sm" variant="outline" onClick={() => onOpenPatient(appt.patientId!)}>Open patient</Button>}
+                        {appt.patientId && onStartEncounter && canStartEncounter(appt.status) && <Button size="sm" onClick={() => onStartEncounter(appt)}>Start consultation</Button>}
+                      </div>
+                      </div>
                     );
                   })}
                 </div>
