@@ -77,8 +77,13 @@ Server build and operations compilation pass; 28 targeted server/release tests
 pass. In [CI run 41350461631](https://github.com/ThomasGenua/doc-notes-ai/actions/runs/41350461631),
 the API suite and Container images job pass, including real synthetic PDF/OCR,
 all language-pack probes, first-boot migrations, role checks and HTTP 404 tests.
-That run exposed the MinIO bucket-creation race above; the remaining jobs and
-the updated branch still require their final results. This Windows environment
+That run exposed the MinIO bucket-creation race above.
+On revision `d5bcd8ec`, [run 41351205102](https://github.com/ThomasGenua/doc-notes-ai/actions/runs/41351205102)
+also passed the full frontend and database jobs, including document delivery.
+The browser selector/session corrections and the isolated `/practice` Nginx
+route smoke test were added afterward; use PR #297's latest checks for their
+results. Browser tests still discover all 186 cases in 83 files and lint cleanly.
+This Windows environment
 has neither Docker nor a complete Poppler/Tesseract installation. Do not count
 mocked extraction tests as native qualification.
 
