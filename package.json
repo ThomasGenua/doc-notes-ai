@@ -7,7 +7,7 @@
     "predev": "tsx scripts/generate-sitemap.ts",
     "dev": "vite",
     "prebuild": "tsx scripts/generate-sitemap.ts",
-    "build": "vite build",
+    "build": "vite build && node scripts/prerender-marketing.mjs && node scripts/check-marketing.mjs",
     "build:dev": "vite build --mode development",
     "build:full-surface": "VITE_ENABLE_ALL_VIEWS=1 vite build --mode full-surface",
     "check:bundle-scope": "node scripts/check-bundle-scope.mjs",

@@ -166,7 +166,7 @@ const Landing = () => {
             <div className={nav.bar}>
               <a href="#features" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
               <a href="#how-it-works" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
-              <a href="#pilot" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.pilot")}</a>
+              <a href="/pricing" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.pricing")}</a>
               <a href="#faq" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
               <Link to="/find-care" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.findcare")}</Link>
             </div>
@@ -205,7 +205,7 @@ const Landing = () => {
               {[
                 { href: "#features", label: t("nav.features") },
                 { href: "#how-it-works", label: t("nav.how") },
-                { href: "#pilot", label: t("nav.pilot") },
+                { href: "/pricing", label: t("nav.pricing") },
                 { href: "#faq", label: t("nav.faq") },
               ].map((l) => (
                 <a
@@ -449,7 +449,7 @@ const Landing = () => {
                 <AccordionTrigger className="text-left text-foreground hover:no-underline py-4">
                   {faq.question}
                 </AccordionTrigger>
-                <AccordionContent className="text-muted-foreground pb-4">
+                <AccordionContent forceMount className="text-muted-foreground pb-4 data-[state=closed]:hidden">
                   {faq.answer}
                 </AccordionContent>
               </AccordionItem>
@@ -495,7 +495,7 @@ const Landing = () => {
               <ul className="space-y-2 text-muted-foreground">
                 <li><a href="#features" className="hover:text-foreground transition-colors">{t("nav.features")}</a></li>
                 <li><a href="#how-it-works" className="hover:text-foreground transition-colors">{t("nav.how")}</a></li>
-                <li><a href="#pilot" className="hover:text-foreground transition-colors">{t("nav.pilot")}</a></li>
+                <li><a href="/pricing" className="hover:text-foreground transition-colors">{t("nav.pricing")}</a></li>
                 <li><a href="#faq" className="hover:text-foreground transition-colors">{t("nav.faq")}</a></li>
                 <li><Link to="/find-care" className="hover:text-foreground transition-colors">{t("nav.findcare")}</Link></li>
               </ul>
@@ -504,7 +504,7 @@ const Landing = () => {
               <h4 className="font-semibold text-foreground mb-4">{t("footer.company")}</h4>
               <ul className="space-y-2 text-muted-foreground">
                 {/* The contact the privacy policy publishes: no second address to keep in step with it. */}
-                <li><Link to="/privacy#contact" className="hover:text-foreground transition-colors">{t("footer.contact")}</Link></li>
+                <li><Link to="/contact" className="hover:text-foreground transition-colors">{t("footer.contact")}</Link></li>
               </ul>
             </div>
             <div>
