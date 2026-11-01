@@ -127,6 +127,14 @@ const consentLookup = vi.fn(async (patientId: string) => ({ data: { active: cons
 const transcribeMock = vi.fn();
 vi.mock('@/lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/client')>()),
+  api: {
+    from: (table: string) => query(table),
+    rpc: async () => ({ data: [], error: null }),
+    functions: { invoke: (...args: unknown[]) => invoke(...args) },
+    channel: () => ({ on() { return this; }, subscribe() { return this; }, track: async () => {}, unsubscribe: async () => {} }),
+    getChannels: () => [],
+    removeChannel: () => {},
+  },
   fetchPatientAiConsent: (patientId: string) => consentLookup(patientId),
   transcribeAudio: (...args: unknown[]) => transcribeMock(...args),
   fetchAiBoundary: async () => clinicalFunctionsEnabled === null
@@ -270,7 +278,7 @@ describe('NoteDetailView — regeneration', () => {
 
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     const body = invoke.mock.calls[0][1].body;
-    expect(body.transcript).toContain('Clinician:');
+    expect(body.transcript).toContain('Doctor:');
     expect(body.patientId).toBe('pat-1');
   });
 
@@ -658,6 +666,7 @@ describe('NoteDetailView — clinical-decision AI functions', () => {
     await waitFor(() => expect(consentLookup).toHaveBeenCalled());
     await new Promise(resolve => setTimeout(resolve, 30));
     expect(screen.queryByText('AI Treatment Suggestions')).toBeNull();
+    expect(screen.getByText(state === false ? /AI treatment suggestions are disabled/ : /Checking whether AI treatment suggestions/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Suggest ICD-10 \/ CPT Codes/i })).toBeNull();
   });
 

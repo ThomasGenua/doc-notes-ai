@@ -66,6 +66,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
             const count = f.id === "all" ? notes.length : notes.filter((n) => (n.status || "approved") === f.id).length;
             return (
               <button
+                type="button"
                 key={f.id}
                 onClick={() => setStatusFilter(f.id)}
                 className={cn(
@@ -101,6 +102,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
               const meta = STATUS_META[status];
               return (
                 <button
+                  type="button"
                   key={note.id}
                   onClick={() => onSelectNote(note)}
                   className={cn(

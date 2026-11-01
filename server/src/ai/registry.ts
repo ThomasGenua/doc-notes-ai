@@ -239,6 +239,7 @@ Provide 3-5 diagnoses ranked by probability, including at least one "can't miss"
 
   'treatment-suggestions': {
     clinical: true,
+    requiresEncounterConsent: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are a clinical decision support AI. Produce evidence-based treatment suggestions for the patient described.

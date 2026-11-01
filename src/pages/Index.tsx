@@ -790,7 +790,7 @@ export default function Index() {
             />
           )}
           {currentView === "note-detail" && (
-            <NoteDetailView key={workbenchSeed?.documentId??'note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
+            <NoteDetailView key={workbenchSeed?.documentId ?? selectedNote?.id ?? 'new-note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
           )}
           {currentView === "patients" && (
             <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
