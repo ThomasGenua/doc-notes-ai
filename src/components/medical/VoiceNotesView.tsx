@@ -32,7 +32,7 @@ export function VoiceNotesView({ patients = [], appointmentId, appointmentPatien
     // when a phone is used for this. From md up there is room, and they stay.
     <div className="flex flex-col h-full animate-fade-in overflow-y-auto md:overflow-hidden">
       <div className="p-4 md:p-6 border-b border-border">
-        <h1 className="text-xl font-semibold">{ui("Voice-to-Note Generator")}</h1>
+        <h1 className="text-xl font-semibold">{ui("Consultations")}</h1>
         <p className="text-sm text-muted-foreground">
           {ui("Record clinical encounters and convert them to structured SOAP notes with AI. The transcript and recording are saved with the note so it can be checked against what was said.")}
         </p>

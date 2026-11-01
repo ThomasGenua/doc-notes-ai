@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { WebSocket } from 'ws';
 
+process.env.DATABASE_URL ??= 'postgresql://synthetic@127.0.0.1:1/unused';
+process.env.JWT_SIGNING_KEY ??= 'synthetic-realtime-unit-test-key';
+
 it('attaches the upgrade handler even when the initial database listener fails', async () => {
   const { changeListener } = await import('./listener.js');
   const { attachRealtime, closeRealtime } = await import('./routes.js');

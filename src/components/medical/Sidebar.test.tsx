@@ -109,7 +109,7 @@ describe("Sidebar main navigation", () => {
       .filter((t): t is string => Boolean(t));
 
     // Every pilot view expected is present...
-    for (const label of ["Dashboard", "Daily Schedule", "Patients", "Voice Notes", "Patient Notes", "Vitals", "End of Day"]) {
+      for (const label of ["Dashboard", "Daily Schedule", "Patients", "Consultations", "Clinical Notes", "Vitals", "End of Day"]) {
       expect(shown).toContain(label);
     }
     // ...and it is exactly seven links, not the ~24-item list this replaces.

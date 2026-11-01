@@ -11,7 +11,7 @@ const server = await createServer({ mode: 'production', optimizeDeps: { noDiscov
   ssr: { noExternal: ['react-helmet-async'] } });
 try {
   const { render, paths } = await server.ssrLoadModule('/src/prerender.tsx');
-  const template = await readFile('dist/index.html', 'utf8');
+  const template = await readFile('dist/app.html', 'utf8').catch(() => readFile('dist/index.html', 'utf8'));
   const manifest = JSON.parse(await readFile('dist/.vite/manifest.json', 'utf8'));
   for (const path of paths) {
     let { body, head } = render(path);

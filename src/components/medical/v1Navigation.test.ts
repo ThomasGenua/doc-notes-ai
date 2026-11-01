@@ -4,7 +4,7 @@ import { V1_ACCOUNT_NAVIGATION, V1_CONTEXTUAL_TOOLS, V1_NAVIGATION_IDS, V1_PRIMA
 describe("GPTDoc V1 navigation", () => {
   it("keeps the primary clinical journey with Schedule reinstated", () => {
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.label)).toEqual([
-      "Today", "Schedule", "Consultations", "Notes", "AI Assistant",
+      "Today", "Schedule", "Consultations", "Clinical Notes", "AI Assistant",
     ]);
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).toContain("appointment-calendar");
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).not.toContain("daily-schedule");

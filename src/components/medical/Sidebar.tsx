@@ -135,8 +135,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
     { id: "daily-schedule" as ViewType, label: "Daily Schedule", icon: ClipboardList },
     { id: "patients" as ViewType, label: "Patients", icon: Users },
-    { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
-    { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
+    { id: "voice-notes" as ViewType, label: "Consultations", icon: Mic },
+    { id: "notes" as ViewType, label: "Clinical Notes", icon: FileText },
     { id: "vitals" as ViewType, label: "Vitals", icon: Activity },
     { id: "day-closeout" as ViewType, label: "End of Day", icon: ListChecks },
   ];
