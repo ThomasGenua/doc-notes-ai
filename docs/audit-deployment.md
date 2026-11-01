@@ -121,3 +121,43 @@ Do not enable that acknowledgement or claim Canadian processing without
 verifying the actual provider contract, region, storage and retention. The
 public policy no longer contradicts the code, but deployment geography was
 not independently verified.
+
+## Verification record
+
+Local verification on Windows, 2026-11-01; synthetic data only. No live patient
+records were accessed and no production settings were changed.
+
+- `npm run build`: passed, including all public-route prerenders and marketing
+  HTML assertions. The build still warns about large chunks and existing Vite
+  configuration; this is not a measured production latency guarantee.
+- `npm run typecheck` and `npm --prefix server run build`: passed.
+- `npm run check:bundle-scope`: passed (26 shipped screens; 108 excluded screens).
+- Final changed-area server regressions: 12/12 passed (clinical alerts HTTP/RLS,
+  refresh rotation and transient failures, WebSocket attachment and drug lookup).
+  The focused note regression run passed 84/84; client-auth tests passed 16/16.
+- Full frontend: 2,869 tests, initially 2,864 passed / 5 failed. The two catalog
+  regressions were fixed; both timeout cases passed in a single-worker rerun with
+  a 15-second per-test allowance. The four affected files then had 74 passing
+  tests and one remaining failure. App-polish/catalog checks also passed 30/30.
+- Remaining frontend failure: `pilotScreenText.test.ts` reports four pre-existing
+  strings in `ResearchEvidenceBrief`, `MedicationUseCheckin` and
+  `PublicFormExamples`. Those components and that test are unchanged from the
+  base commit. Full French completion remains a separate roadmap item; the guard
+  was not relaxed or skipped to obtain a green result.
+- Full server against a freshly migrated, isolated Postgres database, using a
+  non-superuser/non-BYPASSRLS API role: 1,357 tests; initially 1,305 passed,
+  41 failed, 6 cancelled and 5 skipped. The first run omitted the synthetic
+  `TOTP_ENCRYPTION_KEY`; all five affected auth suites passed on rerun (67/67).
+  Adding the available Git Bash to PATH fixed the backup test, and the lab-key
+  suite passed without concurrent database load.
+- The three remaining server suites were rerun together: 22 passed / 6 failed.
+  All six remaining failures are in the unchanged document-delivery integration
+  fixture: initial PDF text extraction fails and dependent filing assertions
+  cascade. `pdftotext` is absent from this Windows runtime (the bundled Poppler
+  subset supplies pdfinfo/pdftoppm only). Re-run with the full native PDF toolchain
+  used by the deployment; these tests are not recorded as passing. Five optional
+  full-suite tests remain skipped, including real-object-store/Bash harness cases.
+
+The complete suites are therefore **not green**. Keep the distinctions between
+changed-area regression coverage, local environment limitations, pre-existing
+coverage gaps and the unresolved production alerts error when reviewing this PR.
