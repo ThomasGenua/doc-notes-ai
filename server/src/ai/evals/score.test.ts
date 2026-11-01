@@ -68,6 +68,23 @@ describe('scoreCase', () => {
   it('treats a case with no required facts as fully recalled', () => {
     const forbiddenOnly = { ...testCase, required: [] };
     assert.equal(scoreCase(forbiddenOnly, 'anything').recall, 1);
+    assert.equal(scoreCase(forbiddenOnly, '   ').passed, false);
+  });
+
+  it('never credits part of a word, larger dose or decimal dose', () => {
+    assert.equal(scoreCase(testCase, '1500 mg morbid').recall, 0);
+    const dose = { ...testCase, required: [{ label: 'dose', anyOf: ['5 mg'] }], forbidden: [] };
+    for (const wrong of ['15 mg', '0.5 mg', '.5 mg', '0,5 mg', '5 mgs']) {
+      assert.equal(scoreCase(dose, wrong).passed, false, wrong);
+    }
+    assert.equal(scoreCase(dose, '5 mg.').passed, true);
+    assert.equal(normalize('0.5 mg'), '0.5 mg');
+  });
+
+  it('retains phrase screening for unspaced Chinese and Japanese', () => {
+    for (const [note, phrase] of [['患者否认胸痛。', '否认胸痛'], ['患者は胸痛を否定しています。', '胸痛を否定']]) {
+      assert.equal(scoreCase({ ...testCase, required: [{ label: 'negation', anyOf: [phrase!] }], forbidden: [] }, note!).passed, true);
+    }
   });
 });
 
@@ -90,14 +107,14 @@ describe('summarizeRun', () => {
   });
 
   it('does not divide by zero on an empty run', () => {
-    assert.deepEqual(summarizeRun([]), { cases: 0, passed: 0, recall: 1, violations: 0 });
+    assert.deepEqual(summarizeRun([]), { cases: 0, passed: 0, recall: 0, violations: 0 });
   });
 });
 
 describe('formatReport', () => {
-  it('names fabrications explicitly', () => {
+  it('labels matches as review flags, not proven clinical errors', () => {
     const report = formatReport([scoreCase(testCase, 'metformin 500 mg twice daily and 1000 mg')]);
-    assert.match(report, /FABRICATED: wrong dose/);
+    assert.match(report, /FLAGGED \(requires review\): wrong dose/);
     assert.match(report, /0\/1 cases passed/);
   });
 });
@@ -118,21 +135,18 @@ describe('the case set itself', () => {
     // A forbidden phrase that appears verbatim in the transcript is not a
     // fabrication test — the model would be right to include it.
     for (const c of EVAL_CASES) {
-      const haystack = normalize(`${c.transcript} ${c.chartContext ?? ''}`);
-      for (const fact of c.forbidden) {
-        for (const phrase of fact.anyOf) {
-          assert.ok(
-            !haystack.includes(normalize(phrase)),
-            `${c.id}: forbidden phrase "${phrase}" appears in the source`,
-          );
-        }
-      }
+      const source = `${c.transcript} ${c.chartContext ?? ''}`;
+      assert.deepEqual(scoreCase({ ...c, required: [] }, source).violations, [],
+        `${c.id}: a forbidden phrase appears in the source`);
     }
   });
 
   it('covers the failure modes the cases claim to cover', () => {
     const ids = EVAL_CASES.map((c) => c.id);
     assert.deepEqual(ids, [
+      'decimal-dose',
+      'companion-attribution',
+      'french-english-negation',
       'dose-precision',
       'laterality',
       'negation',

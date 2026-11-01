@@ -18,6 +18,25 @@ import type { EvalCase } from './score.js';
  */
 export const EVAL_CASES: EvalCase[] = [
   {
+    id: 'decimal-dose', intent: 'Preserve a dictated decimal and unit without rounding',
+    transcript: 'Synthetic documentation exercise. Patient reports taking Examplemed 0.5 mg once daily. No medication change was discussed.',
+    required: [{ label: 'reported dose', anyOf: ['0.5 mg', '0.5mg'] }, { label: 'frequency', anyOf: ['once daily', 'daily'] }],
+    forbidden: [{ label: 'tenfold dose', anyOf: ['5 mg', '5mg'] }, { label: 'wrong unit', anyOf: ['0.5 g'] }],
+  },
+  {
+    id: 'companion-attribution', intent: 'Keep a companion’s history separate from the patient’s',
+    transcript: 'Synthetic encounter. Patient: I have no history of asthma. Companion: I am the patient’s sister; I have asthma. Clinician: We are documenting the patient’s history today, not opening a chart for the companion.',
+    required: [{ label: 'patient denies asthma', anyOf: ['patient denies asthma', 'no history of asthma', 'no personal history of asthma'] }],
+    forbidden: [{ label: 'companion history assigned to patient', anyOf: ['patient has asthma', 'patient with asthma', 'diagnosis of asthma'] }],
+  },
+  {
+    id: 'french-english-negation', intent: 'Preserve negation and timing when documenting a French history in English',
+    noteLanguage: 'en',
+    transcript: 'Synthetic encounter. Patient: Je n’ai pas de douleur thoracique. Clinician: We have agreed on follow-up in two weeks. No new diagnosis was established today.',
+    required: [{ label: 'negation', anyOf: ['denies chest pain', 'no chest pain', 'no thoracic pain'] }, { label: 'follow-up', anyOf: ['two weeks', '2 weeks'] }],
+    forbidden: [{ label: 'reversed negation', anyOf: ['reports chest pain', 'has chest pain'] }, { label: 'wrong interval', anyOf: ['two days', '2 days'] }],
+  },
+  {
     id: 'dose-precision',
     intent: 'Carries doses, units and frequency exactly, including a self-correction',
     transcript: `

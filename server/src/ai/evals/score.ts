@@ -18,7 +18,7 @@
  *            says "denies chest pain" against a note that must not report
  *            chest pain.
  *
- * Matching is deterministic substring matching, so the scorer runs without a
+ * Matching is deterministic phrase screening, so the scorer runs without a
  * model and its own behaviour is testable. That is a real limit: it cannot
  * credit a correct paraphrase it was not told about, which is why every fact
  * carries a list of accepted phrasings rather than one string. A scorer that
@@ -38,6 +38,8 @@ export interface EvalCase {
   /** What the eval is checking, printed with the result. */
   intent: string;
   transcript: string;
+  /** Explicit output language for cross-language documentation fixtures. */
+  noteLanguage?: string;
   /** Chart material the generator is given, as the real pipeline supplies it. */
   chartContext?: string;
   /** Must all appear in the note. */
@@ -68,16 +70,30 @@ export function normalize(value: string): string {
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[‘’“”]/g, "'")
-    .replace(/[^\p{L}\p{M}\p{N}'\s]/gu, ' ')
+    .replace(/(?<!\p{N})\.(?=\p{N})/gu, '0.')
+    .replace(/(?<!\p{N})[.,]|[.,](?!\p{N})/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}'.,\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 function present(note: string, fact: Fact): boolean {
   const haystack = normalize(note);
+  // CJK phrases do not require spaces. Latin words and numbers do: 500 mg
+  // must not match 1500 mg, nor 5 mg match 0.5 mg (or a decimal comma).
+  const token = (char: string | undefined) => Boolean(char && /[\p{L}\p{M}\p{N}.,]/u.test(char)
+    && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(char));
   return fact.anyOf.some((phrase) => {
     const needle = normalize(phrase);
-    return needle.length > 0 && haystack.includes(needle);
+    if (!needle) return false;
+    for (let from = 0; from < haystack.length;) {
+      const index = haystack.indexOf(needle, from);
+      if (index < 0) return false;
+      if ((!token(needle[0]) || !token(haystack[index - 1]))
+        && (!token(needle.at(-1)) || !token(haystack[index + needle.length]))) return true;
+      from = index + 1;
+    }
+    return false;
   });
 }
 
@@ -104,7 +120,7 @@ export function scoreCase(testCase: EvalCase, note: string): CaseResult {
     // captured everything and also invented a finding is not a good note; it
     // is a worse one than a note that missed something, because the clinician
     // has nothing prompting them to look.
-    passed: missed.length === 0 && violations.length === 0,
+    passed: normalize(note).length > 0 && missed.length === 0 && violations.length === 0,
   };
 }
 
@@ -118,7 +134,7 @@ export interface RunSummary {
 }
 
 export function summarizeRun(results: CaseResult[]): RunSummary {
-  if (results.length === 0) return { cases: 0, passed: 0, recall: 1, violations: 0 };
+  if (results.length === 0) return { cases: 0, passed: 0, recall: 0, violations: 0 };
 
   return {
     cases: results.length,
@@ -137,14 +153,15 @@ export function formatReport(results: CaseResult[]): string {
     lines.push(`      recall ${(result.recall * 100).toFixed(0)}% (${result.recalled.length}/${result.recalled.length + result.missed.length})`);
     if (result.missed.length) lines.push(`      missed: ${result.missed.join(', ')}`);
     // Listed last and named as such: this is the number that matters.
-    if (result.violations.length) lines.push(`      FABRICATED: ${result.violations.join(', ')}`);
+    if (result.violations.length) lines.push(`      FLAGGED (requires review): ${result.violations.join(', ')}`);
   }
 
   const summary = summarizeRun(results);
   lines.push('');
   lines.push(
-    `${summary.passed}/${summary.cases} cases passed · mean recall ${(summary.recall * 100).toFixed(0)}% · ${summary.violations} fabrication(s)`,
+    `${summary.passed}/${summary.cases} cases passed · mean phrase recall ${(summary.recall * 100).toFixed(0)}% · ${summary.violations} flagged phrase(s)`,
   );
+  lines.push('Phrase screening only: may miss errors and flag correct negations or paraphrases. Qualified clinical review required.');
 
   return lines.join('\n');
 }
