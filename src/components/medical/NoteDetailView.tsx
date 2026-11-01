@@ -2271,7 +2271,7 @@ export function NoteDetailView({
                 <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
                   <FileText className="w-5 h-5 text-accent-foreground" />
                 </div>
-                <h2 className="font-medium text-foreground">{ui("Clinical Notes")}</h2>
+                <h2 className="font-medium text-foreground">{ui("Clinical Note")}</h2>
               </div>
               {isSupported && !isLocked && (
                 <Button

@@ -187,7 +187,7 @@ describe('after a note is attached from the scribe', () => {
 });
 
 describe('New Consultation', () => {
-  it('opens the scribe while chat is not part of the pilot', async () => {
+  it('opens the scribe even when AI Assistant is available', async () => {
     mount();
     fireEvent.click(await screen.findByText('New Consultation'));
     await screen.findByText('scribe view');
@@ -229,6 +229,11 @@ describe('deleting a note', () => {
 });
 
 describe('a failed background permission refresh', () => {
+  it('shows a loading message while permissions are being loaded', async () => {
+    roles = { ...roles, loading: true };
+    mount();
+    expect(await screen.findByText('Loading view…')).toBeTruthy();
+  });
   it('leaves the open screen alone and shows a strip with a retry', async () => {
     const retry = vi.fn();
     roles = { ...roles, revalidationError: 'token refresh blip', retry };

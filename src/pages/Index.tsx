@@ -7,6 +7,7 @@ import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
 import { fetchPatients as fetchActivePatients, patientFromRow, type PatientRowShape, type PatientsClient } from '@/lib/patientRows';
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { PermissionsRefreshBanner } from "@/components/medical/PermissionsRefreshBanner";
+import { viewTitle } from "@/lib/viewTitle";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
@@ -175,7 +176,8 @@ const GroupVisitsView = lazy(() => import("@/components/medical/GroupVisitsView"
 
 function ViewLoader() {
   return (
-    <div className="flex-1 flex items-center justify-center">
+    <div role="status" className="flex-1 flex items-center justify-center gap-3 p-8">
+      <span>Loading view…</span>
       <Loader2 className="w-6 h-6 animate-spin text-primary" />
     </div>
   );
@@ -201,6 +203,9 @@ export default function Index() {
   const [workbenchSeed,setWorkbenchSeed]=useGuardedState<import('@/lib/clinicalWorkbench').WorkbenchEditorSeed|null>(null);
   useEffect(()=>{if(currentView!=='note-detail'&&currentView!=='referral-letter')setWorkbenchSeed(null);},[currentView,setWorkbenchSeed]);
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
+  const [notesLoading, setNotesLoading] = useState(true);
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const noteRead = useRef(0);
   const [notes, setNotes] = useState<PatientNote[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedNote, setSelectedNote, acknowledgeSavedNote] = useGuardedState<PatientNote | null>(null);
@@ -246,16 +251,19 @@ export default function Index() {
 
   const fetchNotes = async (): Promise<PatientNote[]> => {
     if (!effectiveUser) return [];
-    const { data } = await supabase
-      .from('patient_notes')
-      .select('*')
-      .eq('physician_id', effectiveUser.id)
-      .order('updated_at', { ascending: false });
-
-    if (!data) return [];
-    const mapped = data.map(noteFromRow);
-    setNotes(mapped);
-    return mapped;
+    const run = ++noteRead.current;
+    setNotesLoading(true);
+    setNotesError(null);
+    try {
+      const { data, error } = await supabase.from('patient_notes').select('*').eq('physician_id', effectiveUser.id).order('updated_at', { ascending: false });
+      if (error || !data) throw new Error('Notes could not be loaded. Please retry.');
+      const mapped = data.map(noteFromRow);
+      if (run === noteRead.current) setNotes(mapped);
+      return mapped;
+    } catch {
+      if (run === noteRead.current) setNotesError('Notes could not be loaded. Please retry.');
+      return [];
+    } finally { if (run === noteRead.current) setNotesLoading(false); }
   };
 
   const fetchPatients = async () => {
@@ -286,19 +294,12 @@ export default function Index() {
   }, [currentView, effectiveUserId]);
 
   /**
-   * The most prominent button in the shell. Chat is not part of the pilot, so
-   * where it is not enabled a new consultation is the one the pilot ships: the
-   * scribe, with nobody bound to it yet.
+   * New Consultation always opens the scribe. AI Assistant has its own navigation item.
    */
   const handleNewChat = useCallback(() => {
-    if (!isViewEnabled("chat")) {
-      setActiveEncounter(null);
-      setCurrentView("voice-notes");
-      return;
-    }
-    clearMessages();
-    setCurrentView("chat");
-  }, [clearMessages, setCurrentView]);
+    setActiveEncounter(null);
+    setCurrentView("voice-notes");
+  }, [setCurrentView]);
 
   const handleNewNote = useCallback(() => {
     setWorkbenchSeed(null);
@@ -546,10 +547,13 @@ export default function Index() {
 
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
-    if (!patient) return;
+    if (!patient) {
+      toast({ title: ui("Patient chart unavailable"), description: ui("Link this appointment to an active patient before starting a consultation."), variant: "destructive" });
+      return;
+    }
     setActiveEncounter({ appointmentId: appointment.id, patient });
     setCurrentView("voice-notes");
-  }, [patients, setCurrentView]);
+  }, [patients, setCurrentView, toast, ui]);
 
   /**
    * Starting an encounter from the end-of-day queue, which knows the
@@ -708,7 +712,7 @@ export default function Index() {
   return (
     <>
       <Helmet>
-        <title>Dashboard — GPTDoc</title>
+        <title>{viewTitle(currentView)} — GPTDoc</title>
         <meta name="description" content="Your GPTDoc dashboard: patients, notes, appointments, tasks, and clinical tools." />
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
@@ -739,6 +743,7 @@ export default function Index() {
               The sidebar filters its own links, which hides a route without
               refusing it — a dashboard widget, the global search or any in-app
               button sets currentView directly. */}
+          {rolesLoading && <ViewLoader />}
           {!isViewEnabled(currentView) && <ViewNotInPilot viewKey={currentView} />}
           {/* Permissions are decided here as well as in the sidebar, because
               only this refuses to render. Held until the role has loaded:
@@ -774,7 +779,7 @@ export default function Index() {
             <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
           )}
           {currentView === "notes" && (
-            <NotesListView notes={notes} onSelectNote={handleSelectNote} />
+            <NotesListView loading={notesLoading} error={notesError} onRetry={() => void fetchNotes()} notes={notes} onSelectNote={handleSelectNote} />
           )}
           {currentView === "day-closeout" && (
             <DayCloseoutView
@@ -850,7 +855,7 @@ export default function Index() {
           {currentView === "waitlist" && <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />}
           {currentView === "portal-messages" && <PortalMessagesView />}
           {currentView === "practice" && <PracticeManagementView />}
-          {currentView === "appointment-calendar" && <AppointmentCalendarView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />}
+          {currentView === "appointment-calendar" && <AppointmentCalendarView onStartEncounter={handleStartEncounter} onOpenPatient={handleOpenPatientById} onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />}
           {currentView === "medication-favorites" && <MedicationFavoritesView />}
           {currentView === "worklist" && (
             <WorklistView onNavigate={(view, id) => {

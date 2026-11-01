@@ -25,7 +25,8 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const queryClient = new QueryClient();
 
 const AppLoader = () => (
-  <div className="min-h-dvh flex items-center justify-center bg-background">
+  <div role="status" className="min-h-dvh flex items-center justify-center gap-3 bg-background">
+    <span>Loading GPTDoc…</span>
     <Loader2 className="w-8 h-8 animate-spin text-primary" />
   </div>
 );
