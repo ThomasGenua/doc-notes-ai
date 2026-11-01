@@ -84,7 +84,7 @@ test('an API restart mid-visit loses nothing and does not sign the clinician out
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+    await page.getByRole('button', { name: 'Consultations' }).first().click();
     await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
     await page.locator('#scribe-patient').click();
     await page.getByRole('option', { name: listName(patient) }).click();
@@ -116,7 +116,7 @@ test('an API restart mid-visit loses nothing and does not sign the clinician out
     // And it is in Postgres, not in the page.
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
   } finally {
     await context.close();

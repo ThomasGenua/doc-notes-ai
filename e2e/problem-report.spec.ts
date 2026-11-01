@@ -9,7 +9,7 @@ test('a problem reported from the scribe is stored as a kind and a screen, with 
   await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
   await openApp(page);
   const since = new Date(Date.now() - 60_000).toISOString();
-  await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+  await page.getByRole('button', { name: 'Consultations' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole('button', { name: 'Report a problem' }).click();

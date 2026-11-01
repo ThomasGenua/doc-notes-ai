@@ -140,7 +140,7 @@ test.describe('what changed since the last visit', () => {
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button').filter({ hasText: id }).first().click();
     await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();

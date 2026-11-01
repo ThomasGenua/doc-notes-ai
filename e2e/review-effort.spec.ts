@@ -22,7 +22,7 @@ test.describe('review-effort summary before signing', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button', { name: 'New Note' }).first().click();
     await page.locator('#note-patient').click();
     await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
@@ -33,7 +33,7 @@ test.describe('review-effort summary before signing', () => {
 
     // Reopen it: a fresh NoteDetailView mount with a real, saved note id --
     // the second review visit this feature is about.
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button').filter({ hasText: complaint }).first().click();
     await expect(page.getByRole('button', { name: 'Sign and lock' }).first()).toBeVisible({ timeout: 15_000 });
 

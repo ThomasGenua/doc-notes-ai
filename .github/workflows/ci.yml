@@ -212,7 +212,9 @@ jobs:
   e2e:
     name: End-to-end
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Leave room for two bounded browser runs, setup, and failure artifacts.
+    # A runner-level cancellation previously discarded the useful report.
+    timeout-minutes: 40
     # The jobs above prove the pieces work. This one proves they fit together,
     # which is a different claim and the one this project keeps getting wrong:
     # a count query returning undefined so every stat tile read zero, a
@@ -370,7 +372,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run end-to-end tests against the shipped build
-        run: npx playwright test --grep-invert @full-surface
+        run: npx playwright test --grep-invert @full-surface --global-timeout=900000
 
       # Prescribing is not in the pilot, and prescribing-safety.spec.ts covers
       # the drug-allergy interaction gate. Deleting that test to avoid a second
@@ -401,7 +403,7 @@ jobs:
         # boundary.
         env:
           AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
-        run: npx playwright test --grep @full-surface
+        run: npx playwright test --grep @full-surface --global-timeout=900000
 
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -478,6 +480,8 @@ jobs:
           grep -q '<h1' /tmp/gptdoc-pricing.html
           curl -fsS http://127.0.0.1:8090/app -o /tmp/gptdoc-app.html
           grep -q '<title>GPTDoc</title>' /tmp/gptdoc-app.html
+          curl -fsS http://127.0.0.1:8090/practice -o /tmp/gptdoc-practice.html
+          grep -q '<title>GPTDoc</title>' /tmp/gptdoc-practice.html
           test "$(curl -sS -o /tmp/gptdoc-404.html -w '%{http_code}' http://127.0.0.1:8090/not-a-real-page)" = 404
           grep -q noindex /tmp/gptdoc-404.html
       - name: Validate operations scripts

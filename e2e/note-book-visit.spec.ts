@@ -39,7 +39,7 @@ test('a note books the next visit for its patient', async ({ alicePage: page }) 
   const [note] = (await savedNote.json()) as Array<{ id: string }>;
 
   await openApp(page);
-  await page.getByRole('button', { name: 'Patient Notes', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes', exact: true }).first().click();
   await page.getByText(complaint, { exact: true }).first().click();
   await expect(page.getByText(/does not change this note/)).toBeVisible();
   await page.getByRole('button', { name: 'Book next visit' }).click();

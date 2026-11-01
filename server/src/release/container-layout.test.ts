@@ -45,3 +45,14 @@ test('browser storage setup has one bucket creator and retains security smoke ch
   assert.match(script, /anonymous_status.*== 403/);
   assert.match(script, /object storage allowed an unconfigured browser origin/);
 });
+
+test('Nginx serves the isolated practice entry and known app routes, not unknown pages', () => {
+  const route = read('deploy/nginx-frontend.conf').match(/location ~ (\S+) \{/);
+  assert.ok(route, 'No explicit SPA route pattern');
+  const pattern = new RegExp(route[1]!);
+  for (const path of ['/app', '/setup', '/auth', '/portal', '/companion', '/find-care', '/practice']) {
+    assert.ok(pattern.test(path), `Missing app entry: ${path}`);
+    assert.ok(pattern.test(path + '/'), `Missing trailing-slash entry: ${path}`);
+  }
+  for (const path of ['/not-a-page', '/practice/unknown', '/app/unknown']) assert.ok(!pattern.test(path));
+});

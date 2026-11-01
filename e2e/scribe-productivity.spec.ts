@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, openApp, listName } from './fixtures';
 
 async function openVisit(page: Page, patient: { first: string; last: string }) {
-  await page.getByRole('button', { name: 'Voice Notes', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
   await page.locator('#scribe-patient').click();
   await page.getByRole('option', { name: listName(patient) }).click();
   await expect(page.getByText(/Loading saved visit/)).toHaveCount(0);

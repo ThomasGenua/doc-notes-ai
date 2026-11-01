@@ -21,7 +21,7 @@ test.describe('visit packet', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button', { name: 'New Note' }).first().click();
     await page.locator('#note-patient').click();
     await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
@@ -30,7 +30,7 @@ test.describe('visit packet', () => {
     await page.getByRole('button', { name: 'Save Note' }).click();
     await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button').filter({ hasText: complaint }).first().click();
 
     await page.getByRole('button', { name: 'Visit packet' }).click();
@@ -52,7 +52,7 @@ test.describe('visit packet', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button', { name: 'New Note' }).first().click();
     await page.locator('#note-patient').click();
     await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
@@ -61,7 +61,7 @@ test.describe('visit packet', () => {
     await page.getByRole('button', { name: 'Save Note' }).click();
     await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
     await page.getByRole('button').filter({ hasText: complaint }).first().click();
     await page.getByRole('button', { name: 'Visit packet' }).click();
 

@@ -11,7 +11,7 @@ test('visit completion and research remain explicit and do not send patient cont
   const patient=(await (await http.get(`${API_URL}/data/patients?select=id&last_name=eq.${PATIENTS.alice[0].last}`,{headers})).json() as {id:string}[])[0]!.id;
   const title=`Synthetic workbench ${randomUUID()}`;
   const saved=await http.post(`${API_URL}/data/patient_notes`,{headers,data:{physician_id:auth.user.id,patient_id:patient,patient_name:'Synthetic fixture',chief_complaint:title,notes:'Plan:\nA fictional discussion only.',status:'draft'}});expect(saved.ok(),await saved.text()).toBeTruthy();
-  await openApp(page);await page.getByRole('button',{name:'Patient Notes',exact:true}).first().click();await page.getByText(title,{exact:true}).click();
+  await openApp(page);await page.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await page.getByText(title,{exact:true}).click();
   const guide=page.getByRole('region',{name:'Finish this visit',exact:true});await guide.getByRole('button',{name:'Finish this visit',exact:true}).click();
   await expect(guide.getByText('No filing confirmation',{exact:true})).toBeVisible();await expect(guide.getByText('Note still needs signing')).toBeVisible();
   await guide.getByRole('button',{name:'Open next review step'}).click();await expect(guide.getByRole('button',{name:'Open signing review'})).toBeVisible();
@@ -28,7 +28,7 @@ test('two browser devices pair real synthetic audio and stop on disconnect witho
   const patient={first:'Synthetic',last:`Companion-${randomUUID().slice(0,8)}`};
   await desktop.getByRole('button',{name:'Patients',exact:true}).first().click();await desktop.getByRole('button',{name:'Add Patient',exact:true}).first().click();
   await desktop.locator('#firstName').fill(patient.first);await desktop.locator('#lastName').fill(patient.last);await desktop.getByRole('button',{name:'Save',exact:true}).click();
-  await desktop.getByRole('button',{name:'Voice Notes',exact:true}).first().click();await desktop.locator('#scribe-patient').click();await desktop.getByRole('option',{name:`${patient.last}, ${patient.first}`}).click();
+  await desktop.getByRole('button',{name:'Consultations',exact:true}).first().click();await desktop.locator('#scribe-patient').click();await desktop.getByRole('option',{name:`${patient.last}, ${patient.first}`}).click();
   await desktop.getByText('Use a phone microphone (development)',{exact:true}).click();
   const created=desktop.waitForResponse(r=>r.url().endsWith('/companion/create')&&r.request().method()==='POST');await desktop.getByRole('button',{name:'Pair phone microphone',exact:true}).click();
   const response=await created;expect(response.ok(),await response.text()).toBeTruthy();const pair=await response.json() as {invite:string};

@@ -43,7 +43,7 @@ test.describe('mobile clinic shell', () => {
     await expect(page.getByRole('heading', { name: /clinical AI Assistant/ }).first()).toBeVisible();
 
     await nav.getByRole('button', { name: 'Notes', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Patient Notes' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Clinical Notes' })).toBeVisible();
 
     await nav.getByRole('button', { name: 'Today', exact: true }).click();
     await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();

@@ -123,7 +123,7 @@ test('a video visit is joined, scribed from the call and documented as one; a ph
   await expect(page.getByRole('checkbox', { name: /all call participants/ })).toBeVisible();
 
   // The note for the visit under way asks what happened on the call.
-  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+  await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button', { name: 'New Note' }).first().click();
   await page.locator('#note-patient').click();
   await page.getByRole('option', { name: listName(video) }).click();

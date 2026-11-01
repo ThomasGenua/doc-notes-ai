@@ -28,6 +28,15 @@ production deployment or a statement of clinical/privacy qualification.
   asynchronous default-bucket creation previously raced the helper and failed
   with `BucketAlreadyOwnedByYou`. CORS, SSE-S3, download equality and rejection
   of unsigned reads remain mandatory smoke checks.
+- Browser selectors follow the audited `Consultations` / `Clinical Notes`
+  labels. A failed test must not make every later test reuse a retired refresh
+  cookie: save the current synthetic session before closing each worker's
+  context. [Playwright replaces workers after failures](https://playwright.dev/docs/test-retries#failures),
+  even with retries disabled. These session files remain ignored and are not
+  included in uploaded artifacts.
+- Each CI browser invocation has a 15-minute global timeout inside a 40-minute
+  job budget, leaving room for setup, both builds and failure artifacts. No
+  assertion or per-test timeout is relaxed, and retries remain disabled.
 - Stable notification/calendar effect dependencies remove two lint warnings.
   Pilot interface identifiers are catalogued. Medication check-in questions
   retain their existing English template and now have an explicit language
@@ -68,10 +77,22 @@ Server build and operations compilation pass; 28 targeted server/release tests
 pass. In [CI run 41350461631](https://github.com/ThomasGenua/doc-notes-ai/actions/runs/41350461631),
 the API suite and Container images job pass, including real synthetic PDF/OCR,
 all language-pack probes, first-boot migrations, role checks and HTTP 404 tests.
-That run exposed the MinIO bucket-creation race above; the remaining jobs and
-the updated branch still require their final results. This Windows environment
+That run exposed the MinIO bucket-creation race above.
+On revision `d5bcd8ec`, [run 41351205102](https://github.com/ThomasGenua/doc-notes-ai/actions/runs/41351205102)
+also passed the full frontend and database jobs, including document delivery.
+The browser selector/session corrections and the isolated `/practice` Nginx
+route smoke test were added afterward; use PR #297's latest checks for their
+results. Browser tests still discover all 186 cases in 83 files and lint cleanly.
+This Windows environment
 has neither Docker nor a complete Poppler/Tesseract installation. Do not count
 mocked extraction tests as native qualification.
+
+Local Windows limitations: the full API run had 577 passes, one shell-fixture
+timeout and four optional skips. A later isolated shell run also exceeded its
+120-second subprocess limit; earlier focused coverage passed. The Linux API
+suite passed twice. A duplicate full Windows frontend run was stopped after
+the Linux frontend suite passed; focused local frontend/account/catalog tests
+passed. These interrupted/failed local runs are not reported as green.
 
 The Container images job now additionally checks compiled operations paths,
 PostgreSQL client version, all OCR language packs, first-boot migrations on a

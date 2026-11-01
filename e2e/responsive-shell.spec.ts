@@ -11,7 +11,7 @@ test.describe('responsive clinic shell', () => {
 
     const sidebar = page.getByRole('complementary');
     await expect(sidebar).toBeVisible();
-    for (const label of ['Dashboard', 'Daily Schedule', 'Patients', 'Voice Notes', 'Patient Notes']) {
+    for (const label of ['Dashboard', 'Daily Schedule', 'Patients', 'Consultations', 'Clinical Notes']) {
       await expect(sidebar.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
     await expect(sidebar.getByRole('button', { name: 'New Consultation' })).toBeVisible();
