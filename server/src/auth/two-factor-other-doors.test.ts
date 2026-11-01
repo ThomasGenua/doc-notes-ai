@@ -1,4 +1,4 @@
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -38,6 +38,9 @@ describe('two-factor at the OAuth and magic-link doors', { skip: !HAS_DB }, () =
   const accounts: string[] = [];
 
   before(async () => {
+    // Both sides run in this process. Freeze Date so a previous-step enrolment
+    // cannot become two steps old while its HTTP request crosses a boundary.
+    mock.timers.enable({ apis: ['Date'], now: Date.now() });
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     process.env.LOGIN_REQUESTS_PER_MINUTE = '10000';
 
@@ -53,6 +56,7 @@ describe('two-factor at the OAuth and magic-link doors', { skip: !HAS_DB }, () =
   });
 
   after(async () => {
+    mock.timers.reset();
     await db?.withoutActor(async (tx) => {
       await tx.query(`DELETE FROM public.login_attempts WHERE email = ANY($1)`, [accounts]);
       await tx.query(`DELETE FROM public.users WHERE email = ANY($1)`, [accounts]);
@@ -105,14 +109,17 @@ describe('two-factor at the OAuth and magic-link doors', { skip: !HAS_DB }, () =
       body: JSON.stringify({ action: 'setup' }),
     });
     const { secret } = (await setup.json()) as { secret: string };
+    assert.equal(setup.status, 200);
+    assert.equal(typeof secret, 'string');
 
-    await fetch(`${baseUrl}/auth/2fa`, {
+    const enrolled = await fetch(`${baseUrl}/auth/2fa`, {
       method: 'POST',
       headers: auth,
       // The step before this one: the code that enrols is spent, so the sign-in
       // that follows uses the current step.
       body: JSON.stringify({ action: 'verify-setup', code: currentCode(secret, -1) }),
     });
+    assert.equal(enrolled.status, 200, '2FA enrolment must succeed before testing a second-factor door');
     return secret;
   }
 

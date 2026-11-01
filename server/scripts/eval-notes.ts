@@ -1,125 +1,63 @@
-/**
- * Runs the note-generation evals against the real model and prints a report.
- *
- *   npm run eval
- *
- * Requires AI_GATEWAY_API_KEY, because the thing being measured is the model's
- * output. There is no stub mode: a run against a fake gateway would produce a
- * number that looks like a score and means nothing, and someone would
- * eventually quote it.
- *
- * This calls the registry directly rather than going through the HTTP route.
- * The route's job is authentication and the PHI disclosure, neither of which is
- * under test here, and requiring a signed-in physician and a database to
- * measure prompt quality would mean it never gets run.
- *
- * Exit code is 1 when any case fails, so it can gate a prompt change.
- *
- * Two honest limits:
- *
- * The cases are synthetic. They were written against the failure modes that
- * matter — doses, laterality, negation, numbers, invented objective findings,
- * allergy safety, discontinued medications, declined interventions, pain-scale
- * precision, family-history conflation, code status, and results reported
- * before they exist — but a dozen short encounters is a smoke test, not a
- * measurement of how this performs on real consultations. Growing it from real
- * (de-identified) transcripts is the obvious next step and cannot be done from
- * here.
- *
- * Scoring is substring matching, so it under-credits paraphrase. A falling
- * recall number is worth investigating; it is not proof the note got worse.
- */
+/** Synthetic note fidelity harness. Default mode makes NO network requests. */
+import { execFileSync } from 'node:child_process';
+import { open, readFile, stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { EVAL_CASES } from '../src/ai/evals/cases.js';
-import { scoreCase, formatReport, summarizeRun, type CaseResult } from '../src/ai/evals/score.js';
+import { captureNotes, gatewayUrl, manifestFor, qualityReport, reviewWorksheet } from '../src/ai/evals/note-quality.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? '';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
-
-if (!API_KEY) {
-  console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
-      'These evals measure what the model actually produces, so they need a real\n' +
-      'gateway. The scorer itself is covered by src/ai/evals/score.test.ts and\n' +
-      'runs without one.',
-  );
-  process.exit(2);
-}
-
-const spec = AI_FUNCTIONS['voice-to-note']!;
-
-async function generate(transcript: string, chartContext?: string): Promise<string> {
-  // Mirrors what the route sends, so the eval measures the prompt in the shape
-  // it is actually used in rather than an idealised one.
-  const body: Record<string, unknown> = { transcript };
-  if (chartContext) {
-    body.patientContext = {
-      allergies: pick(chartContext, 'Known allergies:'),
-      medications: pick(chartContext, 'Current medications:'),
-      problems: pick(chartContext, 'Active problems:'),
-    };
+async function main() {
+  const { values } = parseArgs({ options: {
+    preflight: { type: 'boolean' }, 'run-synthetic': { type: 'boolean' },
+    output: { type: 'string' }, report: { type: 'string' }, 'review-template': { type: 'string' },
+  } });
+  const modes = [values.preflight, values['run-synthetic'], Boolean(values.report)].filter(Boolean).length;
+  if (modes > 1 || (values.output && !values['run-synthetic']) || (values['review-template'] && !values.report)) {
+    throw new Error('Choose preflight, --run-synthetic --output NEW_FILE, or --report FILE [--review-template NEW_FILE].');
   }
-
-  const response = await fetch(GATEWAY, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: spec.model,
-      messages: [
-        { role: 'system', content: spec.systemPrompt },
-        { role: 'user', content: spec.buildUserMessage(body) },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`gateway ${response.status}: ${await response.text().catch(() => '')}`);
+  const cwd = fileURLToPath(new URL('../../', import.meta.url));
+  const git = (...args: string[]) => execFileSync('git', ['-c', `safe.directory=${cwd.replaceAll('\\', '/').replace(/\/$/, '')}`, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const revision = git('rev-parse', 'HEAD'), clean = !git('status', '--porcelain', '--untracked-files=normal');
+  const spec = AI_FUNCTIONS['voice-to-note']!;
+  const manifest = manifestFor(EVAL_CASES, spec, revision);
+  if (!values.report && !values['run-synthetic']) {
+    console.log(JSON.stringify({ mode: 'preflight_only', manifest, workingTreeClean: clean,
+      providerCallsMade: 0, clinicalReleaseReady: false, next: 'Commit changes, then explicitly approve the configured gateway and cost before --run-synthetic. See docs/note-quality-evaluation.md.' }, null, 2));
+    return clean ? 0 : 2;
   }
-
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  return data.choices?.[0]?.message?.content ?? '';
-}
-
-/** Pulls one labelled line out of a fixture's chart block back into a list. */
-function pick(chartContext: string, label: string): string[] {
-  const line = chartContext.split('\n').find((l) => l.startsWith(label));
-  if (!line) return [];
-  return line
-    .slice(label.length)
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-const results: CaseResult[] = [];
-
-for (const testCase of EVAL_CASES) {
-  process.stdout.write(`running ${testCase.id}… `);
+  if (!clean) throw new Error('Commit or separately preserve working changes first. Captures/reports must bind to a clean candidate.');
+  if (values.report) {
+    if ((await stat(values.report)).size > 8 * 1024 * 1024) throw new Error('Capture file exceeds 8 MiB.');
+    const input: unknown = JSON.parse(await readFile(values.report, 'utf8'));
+    const report = qualityReport(input, manifest, EVAL_CASES);
+    if (values['review-template']) {
+      if (report.integrityErrors.length) throw new Error('Cannot create a review worksheet from invalid evidence.');
+      const file = await open(values['review-template'], 'wx', 0o600);
+      try { await file.writeFile(JSON.stringify(reviewWorksheet(input as Parameters<typeof reviewWorksheet>[0]), null, 2)); }
+      finally { await file.close(); }
+    }
+    console.log(JSON.stringify(report, null, 2));
+    return report.automatedChecksPassed ? 0 : 1;
+  }
+  if (!values.output) throw new Error('Explicit capture requires --output NEW_FILE (never overwritten).');
+  const url = gatewayUrl(process.env.AI_GATEWAY_URL), apiKey = process.env.AI_GATEWAY_API_KEY;
+  if (!apiKey?.trim()) throw new Error('Set AI_GATEWAY_API_KEY in the operator environment, not in an argument or committed file.');
+  // Reserve before any paid call. Interruption leaves an empty, invalid capture,
+  // never a partial file that can pass. No default PHI or provider output in logs.
+  const file = await open(values.output, 'wx', 0o600);
   try {
-    const note = await generate(testCase.transcript, testCase.chartContext);
-    const result = scoreCase(testCase, note);
-    results.push(result);
-    console.log(result.passed ? 'pass' : 'FAIL');
-  } catch (err) {
-    console.log('error');
-    console.error(`  ${err instanceof Error ? err.message : String(err)}`);
-    // Recorded as a total failure rather than skipped. A case that could not
-    // run is not a case that passed, and a run that quietly drops it reports a
-    // better score than the system earned.
-    results.push({
-      id: testCase.id,
-      intent: testCase.intent,
-      recalled: [],
-      missed: testCase.required.map((f) => f.label),
-      violations: [],
-      recall: 0,
-      passed: false,
-    });
-  }
+    const capture = await captureNotes(manifest, EVAL_CASES, spec, { url, apiKey });
+    await file.writeFile(JSON.stringify(capture, null, 2));
+    const report = qualityReport(capture, manifest, EVAL_CASES);
+    console.log(JSON.stringify(report, null, 2));
+    return report.automatedChecksPassed ? 0 : 1;
+  } finally { await file.close(); }
 }
 
-console.log(`\n${formatReport(results)}`);
-
-process.exit(summarizeRun(results).passed === results.length ? 0 : 1);
+try { process.exitCode = await main(); }
+catch {
+  // Do not echo arbitrary CLI paths, git output, provider payloads or secrets.
+  console.error('Note evaluation setup failed. Check mode, clean checkout, HTTPS gateway settings and a new writable output path. See docs/note-quality-evaluation.md. No clinical qualification recorded.');
+  process.exitCode = 2;
+}

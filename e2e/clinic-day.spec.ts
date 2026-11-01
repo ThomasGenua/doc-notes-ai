@@ -146,7 +146,7 @@ test.describe('daily schedule', () => {
     // level 1: the generator's own card carries an h2 whose name contains the
     // same words, and accessible names match by substring.
     await expect(
-      page.getByRole('heading', { name: 'Voice-to-Note Generator', level: 1 }),
+      page.getByRole('heading', { name: 'Consultations', level: 1 }),
     ).toBeVisible({ timeout: 15_000 });
   });
 

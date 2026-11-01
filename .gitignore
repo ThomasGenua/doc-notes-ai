@@ -55,3 +55,6 @@ backups/
 tmp/
 output/pdf/
 desktop/release/
+
+# Private, operator-generated synthetic model captures and review worksheets.
+server/eval-artifacts/

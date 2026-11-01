@@ -36,7 +36,7 @@ test.describe('mobile clinic shell', () => {
     await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
 
     await nav.getByRole('button', { name: 'Consult', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Voice-to-Note Generator' }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Consultations', level: 1 })).toBeVisible();
     await expect(page.getByRole('button', { name: /Start Recording/ })).toBeVisible();
 
     await nav.getByRole('button', { name: 'AI', exact: true }).click();
@@ -121,7 +121,7 @@ test.describe('mobile clinic shell', () => {
     // away: pinned, the two took about half the phone above the controls.
     await expect(page.getByText(/Two-factor authentication isn't enabled/)).toHaveCount(0);
     await record.scrollIntoViewIfNeeded();
-    await expect(page.getByRole('heading', { name: 'Voice-to-Note Generator', level: 1 })).not.toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Consultations', level: 1 })).not.toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 });

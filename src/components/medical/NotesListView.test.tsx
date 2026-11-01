@@ -19,14 +19,14 @@ afterEach(() => { cleanup(); unsavedWork.abandon(); });
 describe('opening a note', () => {
   it('opens the selected note on one click without submitting a containing form', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open note for Synthetic Patient' }));
+    fireEvent.click(screen.getByRole('button', { name: /Synthetic Patient.*Review.*Open/ }));
     expect(screen.getByRole('heading').textContent).toBe('note-one');
   });
   it('completes the original click after unsaved work is discarded', async () => {
     let dirty = true;
     const unregister = unsavedWork.register({ dirty: () => dirty, save: async () => false, discard: async () => { dirty = false; } });
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open note for Synthetic Patient' }));
+    fireEvent.click(screen.getByRole('button', { name: /Synthetic Patient.*Review.*Open/ }));
     expect(screen.queryByText('note-one')).toBeNull();
     await act(() => unsavedWork.decide('discard'));
     expect(screen.getByRole('heading').textContent).toBe('note-one');
@@ -35,9 +35,9 @@ describe('opening a note', () => {
   it('leaves the list unchanged when navigation is cancelled', async () => {
     const unregister = unsavedWork.register({ dirty: () => true, save: async () => false, discard: async () => {} });
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open note for Synthetic Patient' }));
+    fireEvent.click(screen.getByRole('button', { name: /Synthetic Patient.*Review.*Open/ }));
     await act(() => unsavedWork.decide('stay'));
-    expect(screen.getByRole('button', { name: 'Open note for Synthetic Patient' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Synthetic Patient.*Review.*Open/ })).toBeTruthy();
     unregister();
   });
 });

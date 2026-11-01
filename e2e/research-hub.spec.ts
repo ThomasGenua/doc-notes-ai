@@ -27,8 +27,23 @@ test('standalone questions, compared evidence, due review and learning persist p
   await page.getByLabel('Canadian and local applicability, conflicts and missing evidence').fill('Full text and local applicability need review.');await page.getByLabel('Clinician assessment',{exact:true}).fill('No clinical recommendation from these synthetic sources.');
   await page.getByText('Save private evidence snapshot',{exact:true}).click();for(const [label,value] of [['Appraisal name',appraisal],['Content owner','Synthetic clinician'],['Province','Ontario'],['Appraisal date',today()],['Review by',today()]])await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('checkbox',{name:/I reviewed this exact snapshot, have permission/}).check();await page.getByRole('button',{name:'Save unapproved private snapshot'}).click();await expect(page.getByText('Saved privately under External evidence. Search the evidence library to reopen it; clinical use is not approved.',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Evidence review inbox',exact:true}).click();const inbox=page.getByRole('region',{name:'Evidence review inbox',exact:true});await inbox.getByRole('button',{name:'Load review inbox'}).click();
-  const card=inbox.locator('details').filter({has:page.locator('summary').filter({hasText:appraisal})}).first();for(let i=0;i<10&&!await card.count();i++){await inbox.getByRole('button',{name:'Next page'}).click();}await card.locator('summary').first().click();await expect(card.getByRole('table')).toContainText('Twenty adults');
+  await page.getByRole('button',{name:'Evidence review inbox',exact:true}).click();const inbox=page.getByRole('region',{name:'Evidence review inbox',exact:true});
+  async function loadReviewPage(buttonName:string){
+    const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/workbench-library/review-queue')&&r.request().method()==='POST');
+    await inbox.getByRole('button',{name:buttonName,exact:true}).click();
+    expect((await response).ok()).toBe(true);
+    // The response alone precedes React's commit; wait for busy to clear too.
+    await expect(inbox.getByRole('button',{name:'Load review inbox',exact:true})).toBeEnabled();
+    await expect(inbox.getByText(/^Clinic date:/)).toBeVisible();
+  }
+  await loadReviewPage('Load review inbox');
+  const card=inbox.locator('details').filter({has:page.locator('summary').filter({hasText:appraisal})}).first();
+  for(let i=0;i<10&&!await card.count();i++){
+    if(!await inbox.getByRole('button',{name:'Next page',exact:true}).count())break;
+    await loadReviewPage('Next page');
+  }
+  await expect(card,'The saved appraisal must be in the due-review queue').toBeVisible();
+  await card.locator('summary').first().click();await expect(card.getByRole('table')).toContainText('Twenty adults');
   await card.getByRole('table').screenshot({path:'test-results/research-comparison-desktop.png'});
   await page.setViewportSize({width:390,height:844});expect(await inbox.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);await card.getByRole('table').screenshot({path:'test-results/research-comparison-mobile.png'});await page.setViewportSize({width:1280,height:720});
   await card.getByRole('button',{name:'Recheck saved PubMed sources'}).click();await expect(card.getByText('Source changed — review the original publication.').first()).toBeVisible();await expect(card.getByText('Not available for clinical preparation',{exact:true})).toBeVisible();

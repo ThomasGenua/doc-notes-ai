@@ -184,7 +184,6 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
                   <button
                     key={index}
                     type="button"
-                    aria-label={format(day, 'yyyy-MM-dd')}
                     onClick={() => setSelectedDate(day)}
                     className={cn(
                       "min-h-[80px] p-1 rounded-lg text-left transition-all border",
@@ -193,6 +192,7 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
                       today && "bg-primary/5"
                     )}
                   >
+                    <span className="sr-only">{format(day, 'MMMM yyyy')}</span>{' '}
                     <span className={cn(
                       "text-sm font-medium block mb-1",
                       !isCurrentMonth && "text-muted-foreground/50",

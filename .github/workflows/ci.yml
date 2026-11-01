@@ -212,9 +212,9 @@ jobs:
   e2e:
     name: End-to-end
     runs-on: ubuntu-latest
-    # Leave room for two bounded browser runs, setup, and failure artifacts.
+    # Leave room for shipped/full-surface and three isolated storage runs.
     # A runner-level cancellation previously discarded the useful report.
-    timeout-minutes: 40
+    timeout-minutes: 60
     # The jobs above prove the pieces work. This one proves they fit together,
     # which is a different claim and the one this project keeps getting wrong:
     # a count query returning undefined so every stat tile read zero, a
@@ -358,6 +358,7 @@ jobs:
       # dev server: VITE_API_URL is inlined at build time, so the two genuinely
       # differ and only one of them is what a deployment serves.
       - name: Build the frontend as a clinic receives it
+        id: frontend-build
         run: npm run build
 
       # The default build, gate on. Everything except the specs that need a
@@ -369,10 +370,36 @@ jobs:
 
       # The development container ships browsers already; a CI runner does not.
       - name: Install Chromium
+        id: chromium
         run: npx playwright install --with-deps chromium
 
       - name: Run end-to-end tests against the shipped build
-        run: npx playwright test --grep-invert @full-surface --global-timeout=900000
+        # The serial suite now has 186 tests; the old 15-minute ceiling stopped
+        # it before all specs ran. Per-test timeouts and zero retries stay put.
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/shipped
+        run: npx playwright test --grep-invert '@full-surface|@own-storage' --global-timeout=1500000 --output=test-results/shipped
+
+      - name: Run isolated storage workflow specifications
+        if: ${{ !cancelled() && steps.frontend-build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        # These specs own servers with specific HEAD/PDF fixtures, not MinIO.
+        # A fresh API per invocation inherits its endpoint. Reseeding restores
+        # shared synthetic patients; all three runs contribute to the exit code.
+        run: |
+          status=0
+          for entry in clinic-workflow-actions:19009 document-delivery:19010 decision-consult:19011; do
+            spec="${entry%:*}"
+            port="${entry##*:}"
+            if ! (cd server && npx tsx scripts/seed-e2e.ts); then
+              status=1
+              continue
+            fi
+            S3_ENDPOINT="http://127.0.0.1:$port" \
+              PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$spec" \
+              npx playwright test "e2e/$spec.spec.ts" --grep @own-storage \
+                --global-timeout=240000 --output="test-results/$spec" || status=1
+          done
+          exit "$status"
 
       # Prescribing is not in the pilot, and prescribing-safety.spec.ts covers
       # the drug-allergy interaction gate. Deleting that test to avoid a second
@@ -403,7 +430,8 @@ jobs:
         # boundary.
         env:
           AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
-        run: npx playwright test --grep @full-surface --global-timeout=900000
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/full-surface
+        run: npx playwright test --grep @full-surface --global-timeout=480000 --output=test-results/full-surface
 
       - uses: actions/upload-artifact@v7
         if: failure()
