@@ -36,3 +36,12 @@ test('Compose entrypoints and proxy configuration are shipped with LF shell scri
   assert.match(read('.dockerignore'), /^\*\*\/\.env$/m);
   assert.match(read('.dockerignore'), /^\*\*\/node_modules$/m);
 });
+
+test('browser storage setup has one bucket creator and retains security smoke checks', () => {
+  const script = read('deploy/object-storage.sh');
+  assert.doesNotMatch(script, /-e MINIO_DEFAULT_BUCKETS=/);
+  assert.match(script, /s3 mb "s3:\/\/\$BUCKET"/);
+  assert.match(script, /server-side-encryption AES256/);
+  assert.match(script, /anonymous_status.*== 403/);
+  assert.match(script, /object storage allowed an unconfigured browser origin/);
+});

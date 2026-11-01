@@ -39,7 +39,6 @@ stop
 docker run -d --name "$NAME" -p 9000:9000 -p 9001:9001 \
   -e MINIO_ROOT_USER=minioadmin \
   -e MINIO_ROOT_PASSWORD=minioadmin \
-  -e MINIO_DEFAULT_BUCKETS="$BUCKET" \
   -e MINIO_KMS_SECRET_KEY="$KMS_KEY" \
   -e MINIO_API_CORS_ALLOW_ORIGIN="$CORS_ORIGINS" \
   "$IMAGE"
@@ -59,6 +58,9 @@ if [[ "$ready" != 1 ]]; then
 fi
 
 export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin AWS_DEFAULT_REGION="${AWS_REGION:-ca-central-1}"
+# One bucket creator only. MINIO_DEFAULT_BUCKETS runs asynchronously after
+# liveness and races this head/create pair (404 followed by AlreadyOwnedByYou).
+# The synchronous CLI call below must succeed before any browser checks run.
 aws --endpoint-url "$ENDPOINT" s3api head-bucket --bucket "$BUCKET" \
   || aws --endpoint-url "$ENDPOINT" s3 mb "s3://$BUCKET"
 

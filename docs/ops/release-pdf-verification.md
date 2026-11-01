@@ -24,6 +24,10 @@ production deployment or a statement of clinical/privacy qualification.
 - The release-runner fixture now copies its browser-artifact preservation
   helper. The checks and cleanup remain mandatory; missing evidence still
   blocks release.
+- MinIO test setup has a single synchronous bucket creator. The image's
+  asynchronous default-bucket creation previously raced the helper and failed
+  with `BucketAlreadyOwnedByYou`. CORS, SSE-S3, download equality and rejection
+  of unsigned reads remain mandatory smoke checks.
 - Stable notification/calendar effect dependencies remove two lint warnings.
   Pilot interface identifiers are catalogued. Medication check-in questions
   retain their existing English template and now have an explicit language
@@ -60,11 +64,14 @@ text still needs review before clinical use.
 ## Verification
 
 Local targeted frontend tests, lint-debt ledger and frontend typecheck pass.
-Server build and operations compilation pass; targeted native-runner,
-extraction and tool-preflight unit tests pass. Container and full native
-qualification require the Linux CI run: this Windows environment has neither
-Docker nor a complete Poppler/Tesseract installation. Do not count mocked
-extraction tests as native qualification.
+Server build and operations compilation pass; 28 targeted server/release tests
+pass. In [CI run 41350461631](https://github.com/ThomasGenua/doc-notes-ai/actions/runs/41350461631),
+the API suite and Container images job pass, including real synthetic PDF/OCR,
+all language-pack probes, first-boot migrations, role checks and HTTP 404 tests.
+That run exposed the MinIO bucket-creation race above; the remaining jobs and
+the updated branch still require their final results. This Windows environment
+has neither Docker nor a complete Poppler/Tesseract installation. Do not count
+mocked extraction tests as native qualification.
 
 The Container images job now additionally checks compiled operations paths,
 PostgreSQL client version, all OCR language packs, first-boot migrations on a
