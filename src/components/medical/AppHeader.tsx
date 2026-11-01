@@ -42,8 +42,12 @@ export function AppHeader({
   const initial = fullName.charAt(0).toUpperCase();
   const [recentNotifications, setRecentNotifications] = useState<HeaderNotification[]>([]);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState(false);
+  const [notificationRefresh, setNotificationRefresh] = useState(0);
 
   useEffect(() => {
+    setRecentNotifications([]);
+    setNotifError(false);
     if (!user?.id) return;
     let cancelled = false;
     void (async () => {
@@ -56,7 +60,8 @@ export function AppHeader({
           .eq("is_dismissed", false)
           .order("created_at", { ascending: false })
           .limit(3);
-        if (cancelled || error) return;
+        if (cancelled) return;
+        if (error) { setNotifError(true); return; }
         setRecentNotifications(
           (data ?? []).map((a) => ({
             id: a.id,
@@ -65,6 +70,8 @@ export function AppHeader({
             createdAt: new Date(a.created_at),
           })),
         );
+      } catch {
+        if (!cancelled) setNotifError(true);
       } finally {
         if (!cancelled) setNotifLoading(false);
       }
@@ -72,7 +79,7 @@ export function AppHeader({
     return () => {
       cancelled = true;
     };
-  }, [user?.id]);
+  }, [user?.id, notificationRefresh]);
 
   return (
     <header className="z-20 flex min-h-[68px] shrink-0 items-center gap-2 border-b border-border bg-card/95 px-3 backdrop-blur md:px-5">
@@ -127,7 +134,7 @@ export function AppHeader({
           <Search className="h-5 w-5" />
         </Button>
 
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={open => { if (open) setNotificationRefresh(value => value + 1); }}>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
@@ -148,6 +155,11 @@ export function AppHeader({
             <DropdownMenuSeparator />
             {notifLoading ? (
               <div className="px-2 py-6 text-center text-sm text-muted-foreground">Loading…</div>
+            ) : notifError ? (
+              <div role="alert" className="p-3 text-sm">
+                Notifications could not be loaded.
+                <Button variant="link" onClick={() => setNotificationRefresh(value => value + 1)}>Retry notifications</Button>
+              </div>
             ) : recentNotifications.length === 0 ? (
               <div className="px-2 py-6 text-center text-sm text-muted-foreground">You&apos;re all caught up</div>
             ) : (

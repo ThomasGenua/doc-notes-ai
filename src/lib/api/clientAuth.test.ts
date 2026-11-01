@@ -16,6 +16,33 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 type Responder = (url: string, init: RequestInit | undefined) => Response;
 
+describe('refresh resilience', () => {
+  it.each([429, 500, 503])('preserves an existing session after HTTP %s', async status => {
+    stubFetch(url => url.endsWith('/auth/login') ? refreshed() : json(status, { error: 'Temporary failure' }));
+    const { api, restoreSession } = await freshClient();
+    await api.auth.signInWithPassword({ email: 'dr@example.ca', password: 'test-password' });
+    expect((await restoreSession())?.access_token).toBe('fresh');
+  });
+  it('does not let a delayed 401 clear a newer sign-in', async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('/auth/refresh')
+      ? new Promise<Response>(resolve => { finish = resolve; }) : Promise.resolve(refreshed())));
+    const { api, restoreSession } = await freshClient();
+    const pending = restoreSession();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    await api.auth.signInWithPassword({ email: 'dr@example.ca', password: 'test-password' });
+    finish(json(401, { error: 'Old session expired' }));
+    expect((await pending)?.access_token).toBe('fresh');
+  });
+  it('deduplicates concurrent refresh requests', async () => {
+    const calls = stubFetch(() => refreshed());
+    const { restoreSession } = await freshClient();
+    const sessions = await Promise.all([restoreSession(), restoreSession(), restoreSession()]);
+    expect(calls).toHaveLength(1);
+    expect(sessions.every(session => session?.access_token === 'fresh')).toBe(true);
+  });
+});
+
 function stubFetch(responder: Responder) {
   const calls: Array<{ path: string; init: RequestInit | undefined }> = [];
   vi.stubGlobal(
