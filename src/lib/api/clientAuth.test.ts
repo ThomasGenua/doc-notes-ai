@@ -42,6 +42,31 @@ async function freshClient() {
 beforeEach(() => vi.unstubAllGlobals());
 afterEach(() => vi.unstubAllGlobals());
 
+describe('refresh resilience', () => {
+  it.each([429, 500, 503])('keeps the current session after a transient %s', async status => {
+    let nextStatus = 200;
+    stubFetch(() => nextStatus === 200 ? refreshed() : json(nextStatus, { error: 'Temporarily unavailable' }));
+    const { api, restoreSession } = await freshClient();
+    await restoreSession();
+    nextStatus = status;
+    await restoreSession();
+    expect((await api.auth.getSession()).data.session?.access_token).toBe('fresh');
+  });
+  it('still signs out when the refresh credential is rejected', async () => {
+    let reject = false;
+    stubFetch(() => reject ? json(401, { error: 'Expired' }) : refreshed());
+    const { api, restoreSession } = await freshClient();
+    await restoreSession(); reject = true; await restoreSession();
+    expect((await api.auth.getSession()).data.session).toBeNull();
+  });
+  it('shares a refresh exchange between concurrent callers', async () => {
+    const calls = stubFetch(() => refreshed());
+    const { restoreSession } = await freshClient();
+    await Promise.all([restoreSession(), restoreSession(), restoreSession()]);
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe('a 401 is replayed only when the access token was the problem', () => {
   it('does not resend a wrong password at sign-in', async () => {
     const calls = stubFetch((url) =>

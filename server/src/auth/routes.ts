@@ -162,9 +162,11 @@ export function authRoutes(app: Express): void {
         .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
         .json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
-      // Clear the cookie on any refresh failure. Leaving a dead token in the
-      // browser makes the client retry forever against a revoked family.
-      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+      // Only a definitive authentication refusal invalidates the cookie.
+      // A database outage must not destroy a valid refresh credential.
+      if (err instanceof AuthError && (err.status === 401 || err.status === 403)) {
+        res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+      }
       return sendAuthError(res, err);
     }
   });
