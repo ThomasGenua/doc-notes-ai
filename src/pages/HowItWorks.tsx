@@ -13,13 +13,13 @@ export default function HowItWorks() {
     ['Préparez votre journée', 'Importez ou ajoutez les patients et rendez-vous dont vous avez besoin, puis ouvrez la visite depuis votre horaire.'],
     ['Saisissez la consultation', 'Dictez ou enregistrez avec consentement. GPTDoc transforme la conversation en transcription et en note structurée.'],
     ['Révisez et approuvez', 'Vous gardez le contrôle clinique: vérifiez le texte, modifiez-le, puis approuvez la version finale.'],
-    ['Transférez vers votre DME', 'Copiez ou exportez la note et les documents pour les intégrer au système officiel de votre établissement.'],
+    ['Copiez dans votre DME', 'Copiez ou téléchargez la note approuvée, puis classez-la manuellement dans votre DME. Aucune intégration DME n’est en production.'],
   ] : [
     ['Create your doctor account', 'Choose your country and provide your region, regulator, and licence or registration number.'],
     ['Set up the clinical day', 'Import or add the patients and appointments you need, then open each visit from your schedule.'],
     ['Capture the encounter', 'Dictate or record with consent. GPTDoc turns the conversation into a transcript and structured note.'],
     ['Review and approve', 'You remain in clinical control: verify the text, edit it, then approve the final version.'],
-    ['Hand off to your EMR', 'Copy or export the note and documents into your organization’s official system of record.'],
+    ['Copy into your EMR', 'Copy or download the approved note and manually file it in your EMR. No live EMR integration is available.'],
   ];
   return <PublicShell><Helmet><title>How it works — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/how-it-works')} /></Helmet><main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-5xl"><div className="max-w-2xl"><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr?'Fonctionnement':'How it works'}</p><h1 className="mt-3 text-4xl font-bold sm:text-5xl">{fr?'Un flux clinique simple, du rendez-vous au DME':'A clear clinical workflow, from appointment to EMR'}</h1></div><div className="mt-14 space-y-4">{steps.map(([title,text],i)=><article key={title} className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-[64px_1fr]"><div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{i+1}</div><div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-2 leading-7 text-muted-foreground">{text}</p></div></article>)}</div><div className="mt-10 rounded-2xl bg-primary/10 p-6"><p className="flex gap-2 font-medium"><CheckCircle2 className="h-5 w-5 text-primary" />{fr?'Votre jugement clinique reste toujours l’étape finale.':'Your clinical judgment always remains the final step.'}</p></div><Button className="mt-10" size="lg" asChild><Link to="/auth?mode=signup">{fr?'Créer un compte':'Create account'}<ArrowRight className="ml-2 h-5 w-5" /></Link></Button></div></main></PublicShell>;
 }

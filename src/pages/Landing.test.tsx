@@ -46,6 +46,13 @@ function renderLanding(language: 'en' | 'fr' = 'en') {
 }
 
 describe('landing page claims', () => {
+  it('distinguishes paid clinical access from professional verification', () => {
+    renderLanding();
+    expect(screen.getAllByText(/CAD \$50\/month or \$500\/year/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/active subscription is required/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^No paid plans$/)).toBeNull();
+    expect(screen.getByText(/No live EMR integration is available/)).toBeTruthy();
+  });
   it('offers an Ontario-first documentation companion, not a certified EHR', () => {
     renderLanding();
     expect(screen.getAllByText(/Ontario-first ambient/i).length).toBeGreaterThan(0);
