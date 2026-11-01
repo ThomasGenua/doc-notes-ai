@@ -57,6 +57,17 @@ import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  // Standard identifiers retain their spelling in every interface language.
+  'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],
+  'SHA-256': ['SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256'],
+  'These medication questions are sent in English. Review the wording before assigning.': [
+    'Ces questions sur les médicaments sont envoyées en anglais. Vérifiez leur formulation avant de les attribuer.',
+    'Estas preguntas sobre medicamentos se envían en inglés. Revise la redacción antes de asignarlas.',
+    'Estas perguntas sobre medicamentos são enviadas em inglês. Revise o texto antes de atribuí-las.',
+    '这些用药问题将以英语发送。分配前请核对措辞。',
+    'これらの服薬に関する質問は英語で送信されます。割り当てる前に文面を確認してください。',
+    'Queste domande sui farmaci vengono inviate in inglese. Controlla il testo prima di assegnarle.',
+  ],
   'Consultations': ['Consultations', 'Consultas', 'Consultas', '诊疗', '診察', 'Consultazioni'],
   'Open note for {patient}': ['Ouvrir la note de {patient}', 'Abrir la nota de {patient}', 'Abrir a nota de {patient}', '打开 {patient} 的病历', '{patient} の診療記録を開く', 'Apri la nota di {patient}'],
   'Clinical AI treatment suggestions are disabled for this deployment. You can still edit and review your note.': [
