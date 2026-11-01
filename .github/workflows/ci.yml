@@ -480,6 +480,8 @@ jobs:
           grep -q '<h1' /tmp/gptdoc-pricing.html
           curl -fsS http://127.0.0.1:8090/app -o /tmp/gptdoc-app.html
           grep -q '<title>GPTDoc</title>' /tmp/gptdoc-app.html
+          curl -fsS http://127.0.0.1:8090/practice -o /tmp/gptdoc-practice.html
+          grep -q '<title>GPTDoc</title>' /tmp/gptdoc-practice.html
           test "$(curl -sS -o /tmp/gptdoc-404.html -w '%{http_code}' http://127.0.0.1:8090/not-a-real-page)" = 404
           grep -q noindex /tmp/gptdoc-404.html
       - name: Validate operations scripts
