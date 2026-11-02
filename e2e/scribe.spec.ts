@@ -125,6 +125,14 @@ async function draftFrom(page: Page, transcript: string) {
   await page.getByRole('button', { name: /Generate .* Note/ }).click();
 }
 
+function savedRecordingTranscript(page: Page) {
+  return page.waitForResponse(response => {
+    if (!response.url().endsWith('/scribe/workspace/save') || response.status() !== 200) return false;
+    const body = response.request().postDataJSON() as { payload?: { transcript?: string; includedSegments?: Record<string, number> } };
+    return body.payload?.transcript === 'stub transcription' && Object.values(body.payload.includedSegments ?? {}).some(count => count >= 1);
+  });
+}
+
 test.describe('the scribe workflow', () => {
   test('a failed recovery link retries the same upload and survives reload', async ({ alicePage: page }) => {
     test.setTimeout(90_000);
@@ -151,6 +159,7 @@ test.describe('the scribe workflow', () => {
       return route.continue();
     });
 
+    const persistedTranscript = savedRecordingTranscript(page);
     await page.getByRole('button', { name: 'Start Recording' }).click();
     await expect(page.getByText('Recording…')).toBeVisible();
     await page.waitForTimeout(2_000);
@@ -164,23 +173,26 @@ test.describe('the scribe workflow', () => {
     expect(linkAttempts).toBe(2);
     expect(new Set(completedIds).size).toBe(1);
     expect(uploads).toBe(1);
+    await persistedTranscript;
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible();
     await openScribe(page, patient);
-    await expect(page.getByText('An unfinished recording is waiting')).toBeVisible();
-    await page.getByRole('button', { name: 'Recover it' }).click();
     await expect(page.locator('#transcript')).toHaveValue('stub transcription');
+    await expect(page.getByText(/Recovered text is not saved yet/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Recover it' })).toHaveCount(0);
     expect(uploads).toBe(1);
   });
 
-  test('server reservations recover uploaded audio after the PUT acknowledgement and tab are lost', async ({ alicePage: page }) => {
+  for (const persistTranscript of [false, true]) test(`lost PUT acknowledgement restores ${persistTranscript ? 'saved text without duplicating it' : 'audio when no transcript was saved'}`, async ({ alicePage: page }) => {
     test.setTimeout(90_000);
     await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
     await openApp(page);
     const patient = { first: 'Synthetic', last: `LostAck-${caseMarker()}` };
     await createPatient(page, patient);
     await openScribe(page, patient);
+    const persistedTranscript = persistTranscript ? savedRecordingTranscript(page) : null;
+    if (!persistTranscript) await page.route('**/transcribe-audio', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic unavailable transcription' }) }));
     const endpoint = process.env.S3_ENDPOINT ?? 'http://localhost:9000';
     let uploads = 0;
     await page.route(`${endpoint}/**`, async route => {
@@ -197,11 +209,17 @@ test.describe('the scribe workflow', () => {
     await page.getByRole('button', { name: 'Finish Recording' }).click();
     await expect(page.getByText(/Some recovery audio is only in this tab/)).toBeVisible();
     expect(uploads).toBe(1);
+    if (persistedTranscript) await persistedTranscript;
     await page.reload();
+    if (!persistTranscript) await page.unroute('**/transcribe-audio');
     await expect(page.getByText('Welcome back')).toBeVisible();
     await openScribe(page, patient);
-    await page.getByRole('button', { name: 'Recover it' }).click();
+    if (!persistTranscript) await page.getByRole('button', { name: 'Recover it' }).click();
     await expect(page.locator('#transcript')).toHaveValue('stub transcription');
+    if (persistTranscript) {
+      await expect(page.getByText(/Recovered text is not saved yet/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Recover it' })).toHaveCount(0);
+    }
     expect(uploads).toBe(1);
   });
 

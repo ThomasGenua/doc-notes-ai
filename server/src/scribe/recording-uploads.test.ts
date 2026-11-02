@@ -43,6 +43,8 @@ describe('durable recording reservations under real RLS', { skip: !process.env.D
     if (!db) return;
     await db.withoutActor(async tx => {
       await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+      await tx.query('DELETE FROM public.scribe_workspaces WHERE physician_id=$1', [owner]);
+      await tx.query('DELETE FROM public.patient_notes WHERE physician_id=$1', [owner]);
       await tx.query('DELETE FROM public.recording_upload_reservations WHERE physician_id=ANY($1::uuid[])', [[owner, otherId]]);
       await tx.query('DELETE FROM public.encounter_recordings WHERE physician_id=ANY($1::uuid[])', [[owner, otherId]]);
       await tx.query('DELETE FROM public.patients WHERE id=$1', [patientId]);
@@ -117,6 +119,25 @@ describe('durable recording reservations under real RLS', { skip: !process.env.D
     // Retained receipts are rechecked after initial deletion as well.
     land(receipt); await retryCleanup(receipt.uploadId); await purge({ store });
     assert.equal(objects.has(receipt.key), false);
+  });
+  it('claims completed transcript coverage atomically, but refuses stale cleanup of an untranscribed tail', async () => {
+    const fullId = await create(), tailId = await create();
+    const full = await reserve(fullId), tail = await reserve(tailId); land(full); land(tail);
+    await assert.rejects(action(actor, 'close', { recordingId: fullId, status: 'claimed' }, store), { status: 409 });
+    const { workspaceAction } = await import('./workspaces.js');
+    const sessionId = randomUUID();
+    const payload = { transcript: 'Complete synthetic speech for the first recording only.', note: 'Plan: reviewed.', aiDraft: '', turns: [],
+      preferences: { templateId: null, encounterLanguage: null, noteLanguage: null }, sections: [], templateName: null,
+      isDraft: false, lockedSections: [], includedRecordingIds: [fullId, tailId], includedSegments: { [fullId]: 1, [tailId]: 0 }, review: null };
+    const workspace = await workspaceAction(actor, 'save', { patientId, sessionId, expectedVersion: 0, mutationId: randomUUID(), payload });
+    await workspaceAction(actor, 'attach', { id: workspace.id, patientId, sessionId, expectedVersion: workspace.version, mutationId: randomUUID(),
+      note: { chief_complaint: 'Synthetic review', notes: payload.note, diagnosis: null, treatment_plan: null, audio_path: null, audio_duration_seconds: null, sections: [] } });
+    assert.equal((await row(fullId)).status, 'claimed');
+    assert.equal((await row(tailId)).status, 'recording');
+    assert.equal(await uploadState(full.uploadId), 'pending', 'transcript coverage is not a fabricated storage verification');
+    await action(actor, 'close', { recordingId: fullId, status: 'claimed' }, store);
+    await assert.rejects(action(actor, 'close', { recordingId: tailId, status: 'claimed' }, store), { status: 409 });
+    assert.equal(objects.has(tail.key), true);
   });
   it('keeps durable references across recording deletion and failed storage cleanup', async () => {
     const recordingId = await create(), receipt = await reserve(recordingId); land(receipt);

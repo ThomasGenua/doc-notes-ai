@@ -25,6 +25,7 @@ let templateRows: unknown[] = [];
 /** Rows the recovery prompt will find. Set per test. */
 let recordingRows: unknown[] = [];
 let recordingReconcileError: { message: string; status: number } | null = null;
+let recordingReserveError: { message: string; status: number } | null = null;
 /** What `profiles` returns, so a test can put a saved note style in front of the screen. */
 let profileRow: Record<string, unknown> | null = null;
 /** Today's visits for the chosen patient, as the appointments table answers. */
@@ -204,7 +205,9 @@ vi.mock('@/lib/api/client', () => ({
     if (path === '/scribe/recordings/reconcile') return recordingReconcileError
       ? { data: null, error: recordingReconcileError }
       : { data: { verified: true, keys: body.expectedKeys }, error: null };
-    if (path === '/scribe/recordings/reserve') return { data: { verified: true, uploadId: 'synthetic-upload', key: 'seg-key', keys: [...body.priorKeys as string[], 'seg-key'] }, error: null };
+    if (path === '/scribe/recordings/reserve') return recordingReserveError
+      ? { data: null, error: recordingReserveError }
+      : { data: { verified: true, uploadId: 'synthetic-upload', key: 'seg-key', keys: [...body.priorKeys as string[], 'seg-key'] }, error: null };
     if (path === '/scribe/recordings/close') {
       // Simulate the server cleanup boundary; production sends only identity,
       // never a client-provided object list or generic pointer update.
@@ -312,6 +315,7 @@ beforeEach(() => {
   templateRows = [];
   recordingRows = [];
   recordingReconcileError = null;
+  recordingReserveError = null;
   profileRow = null;
   templateFetches = 0;
   noteInsertError = null;
@@ -1412,6 +1416,21 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     expect(updated.filter(row => row.table === 'encounter_recordings')).toHaveLength(0);
     expect(screen.getByText(/Recovered text is not saved yet/)).toBeTruthy();
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not attach' }));
+  });
+
+  it('persists completed transcript coverage even when the recovery upload acknowledgement is missing', async () => {
+    const view = render(<VoiceNoteGenerator {...bound} />);
+    await acceptConsent();
+    recordingReserveError = { status: 503, message: 'Synthetic lost acknowledgement' };
+    await act(async () => { expect(await flushCaptured!([new Int16Array(32_000)], 2)).toBe(false); });
+    await applyDictation({ transcript: 'Already transcribed synthetic speech.' }, () => view.rerender(<VoiceNoteGenerator {...bound} />));
+    await waitFor(() => {
+      const saves = workspaceRequests.filter(request => request.path.endsWith('/save'));
+      const payload = saves.at(-1)?.body.payload as { transcript?: string; includedSegments?: Record<string, number> } | undefined;
+      expect(payload?.transcript).toBe('Already transcribed synthetic speech.');
+      expect(payload?.includedSegments?.['rec-captured']).toBe(1);
+    });
+    expect(storageRemove).not.toHaveBeenCalled();
   });
 
   it('waits for the note-save acknowledgement before deleting either recovered or captured sources', async () => {

@@ -29,6 +29,8 @@ export interface RecordingHandle {
   id: string;
   segmentKeys: string[];
   durationSeconds: number;
+  /** Text may complete before this batch's storage acknowledgement arrives. */
+  pendingSegment?: boolean;
 }
 
 type Result<T> = { data: T | null; error: { message: string } | null };

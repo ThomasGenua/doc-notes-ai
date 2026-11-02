@@ -28,9 +28,15 @@ audio in the intended bucket; local MinIO is not AWS deployment qualification.
    completion. A 412 PUT response is not sufficient on its own.
 4. Reload recovery checks the full recording/patient snapshot and every managed
    segment before transcription. A missing tail blocks recovery; it is never
-   silently omitted. Attaching a note cannot claim a pending upload.
+   silently omitted. Already-completed transcript coverage is saved separately
+   from upload acknowledgement, so reloading must not transcribe it twice.
+   Attaching a reviewed note claims only recordings fully represented by that
+   saved transcript count, atomically with the note. This can include audio whose
+   PUT acknowledgement was lost: it does not mark that upload as verified.
 5. Closing uses server-owned references, not deletion keys supplied by the client.
    Existing signed PUTs cannot be revoked, so opaque cleanup receipts remain.
+   Claimed-audio cleanup refuses a recording the note transaction did not claim;
+   a stale tab cannot delete a newer, untranscribed tail.
 
 The ledger is private to the recording service, protected by RLS and absent
 from the generic data API. Managed pointer, status, duration and keepalive

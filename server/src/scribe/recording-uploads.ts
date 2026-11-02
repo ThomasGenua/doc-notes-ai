@@ -131,6 +131,7 @@ async function close(actor: Actor, body: unknown, store: RecordingObjectStore) {
   const input = parse(closeInput, body);
   const keys = await withActor(actor, async tx => {
     const recording = await lockedRecording(tx, actor, input.recordingId);
+    if (input.status === 'claimed' && recording.status !== 'claimed') fail(409, 'The note has not claimed this complete recording. Audio has been kept.');
     if (!['recording', input.status].includes(recording.status)) fail(409, 'Recording was closed differently. Reload before continuing.');
     if (!recording.segment_keys.every(key => ownsKey(key, actor.userId))) fail(403, 'Invalid recording storage reference');
     await allowWrite(tx);
