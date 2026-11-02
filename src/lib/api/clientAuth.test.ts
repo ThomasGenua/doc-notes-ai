@@ -146,9 +146,10 @@ describe('the rate-limit notice', () => {
     const heard = vi.fn();
     onRateLimited(heard);
 
-    await api.from('patients').select('*');
+    const { error } = await api.from('patients').select('*');
 
     expect(heard).toHaveBeenCalledWith(expect.objectContaining({ retryAfterSeconds: 30 }));
+    expect(error?.retryAfterSeconds).toBe(30);
   });
 
   it('is not raised for one account being locked out of signing in', async () => {

@@ -51,6 +51,7 @@ import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
 import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages';
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
+import { RECOVERY_MESSAGES } from './recoveryMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -106,6 +107,7 @@ export const UI_MESSAGES = {
   ...CLINICAL_ACTION_PACKAGE_MESSAGES,
   ...RESEARCH_LIBRARY_MESSAGES,
   ...RESEARCH_HUB_MESSAGES,
+  ...RECOVERY_MESSAGES,
   ...ENCOUNTER_DESK_MESSAGES,
   ...CLINIC_SETUP_MESSAGES,
   ...CAPTURE_REVIEW_MESSAGES,

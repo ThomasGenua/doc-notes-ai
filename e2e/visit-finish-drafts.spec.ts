@@ -75,14 +75,37 @@ test('documents started from this note are listed without their text and are not
   const api=await apiSession(page);
   expect(await api.rows<{sent_at:string|null}>(`referrals?select=sent_at&chart_letter_id=eq.${letterId}`)).toEqual([{sent_at:null}]);
 });
-test('selected signed source becomes an unsaved decision suggestion with no invented reason',async({alicePage:page})=>{
-  await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const s=await seed(page,true);
-  const boundary=await (await s.http.get(`${API_URL}/ai/boundary`,{headers:s.headers})).json() as {consentKind:string;consentNoticeVersion:string;careDraftsEnabled:boolean};expect(boundary.careDraftsEnabled).toBe(true);
-  const consent=await s.http.post(`${API_URL}/patients/${s.patient}/ai-consent`,{headers:s.headers,data:{action:'granted',expectedKind:boundary.consentKind,expectedNoticeVersion:boundary.consentNoticeVersion}});expect(consent.ok(),await consent.text()).toBeTruthy();
+async function decisionEditor(page:Page,s:Awaited<ReturnType<typeof seed>>){
   await openApp(page);await page.getByRole('button',{name:'Patients',exact:true}).first().click();await page.getByText(listName(PATIENTS.alice[0]),{exact:true}).first().click();await page.getByRole('tab',{name:'Clinical workflows',exact:true}).click();await page.getByRole('button',{name:'Clinical decision memory',exact:true}).click();await page.getByRole('button',{name:'New workspace',exact:true}).click();
   const editor=page.getByRole('article',{name:'Clinical decision memory',exact:true});await editor.getByLabel('Workspace title',{exact:true}).fill(s.title);await editor.getByLabel('Workspace follow-up date',{exact:true}).fill('2099-01-01');
   await editor.getByLabel('Search record names',{exact:true}).fill(s.title);await editor.getByRole('button',{name:'Search',exact:true}).click();await editor.getByRole('listitem').filter({hasText:s.title}).getByRole('button',{name:'Open source',exact:true}).click();await editor.getByRole('checkbox',{name:/I opened this record/}).check();await editor.getByRole('button',{name:'Link or refresh reviewed source',exact:true}).click();
-  await editor.getByText('Source-linked draft suggestions',{exact:true}).click();const drafts=editor.locator('details').filter({hasText:'Source-linked draft suggestions'});
+  await editor.getByText('Source-linked draft suggestions',{exact:true}).click();
+  return {editor,drafts:editor.locator('details').filter({hasText:'Source-linked draft suggestions'})};
+}
+
+test('shipped care drafts stay disabled while manual decision documentation remains usable',async({alicePage:page})=>{
+  await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const s=await seed(page,true);
+  const boundary=await (await s.http.get(`${API_URL}/ai/boundary`,{headers:s.headers})).json();expect(boundary.careDraftsEnabled).toBe(false);
+  const refused=await s.http.post(`${API_URL}/clinical/connected/care-drafts/generate`,{headers:s.headers,data:{}});
+  expect(refused.status()).toBe(503);
+  expect((await refused.json()).error).toBe('Draft suggestions are disabled pending clinic validation. Manual review remains available.');
+  const requests:string[]=[];page.on('request',r=>{if(r.url().includes('/care-drafts/'))requests.push(r.url());});
+  const {editor,drafts}=await decisionEditor(page,s);
+  await drafts.getByRole('combobox',{name:'Choose a linked source'}).selectOption(s.note);
+  await drafts.getByRole('checkbox').check();
+  await expect(drafts.getByText('Draft suggestions are disabled pending clinic validation. Manual review remains available.',{exact:true})).toBeVisible();
+  await expect(drafts.getByRole('button',{name:'Suggest draft passages'})).toBeDisabled();
+  for(const [label,value] of [['Decision made',s.choice],['Why this decision was made','Manually entered synthetic reason.'],['Alternatives discussed','Not discussed.'],['Patient preference as recorded','Not recorded.'],['When to revisit this decision','At the next synthetic appointment.']])await editor.getByRole('textbox',{name:label,exact:true}).fill(value);
+  await editor.getByRole('checkbox',{name:/I verified the patient, source links/}).check();await editor.getByRole('button',{name:'Save reviewed workspace',exact:true}).click();
+  await expect(editor.getByText('Workspace saved. No prescription, order, referral or message was sent.',{exact:true})).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test('selected signed source becomes an unsaved decision suggestion with no invented reason',{tag:'@care-drafts-enabled'},async({alicePage:page})=>{
+  await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const s=await seed(page,true);
+  const boundary=await (await s.http.get(`${API_URL}/ai/boundary`,{headers:s.headers})).json() as {consentKind:string;consentNoticeVersion:string;careDraftsEnabled:boolean;acknowledged:boolean};expect(boundary.careDraftsEnabled).toBe(true);expect(boundary.acknowledged).toBe(true);
+  const consent=await s.http.post(`${API_URL}/patients/${s.patient}/ai-consent`,{headers:s.headers,data:{action:'granted',expectedKind:boundary.consentKind,expectedNoticeVersion:boundary.consentNoticeVersion}});expect(consent.ok(),await consent.text()).toBeTruthy();
+  const {editor,drafts}=await decisionEditor(page,s);
   await drafts.getByRole('combobox',{name:'Choose a linked source'}).selectOption(s.note);const generate=drafts.getByRole('button',{name:'Suggest draft passages'});await expect(generate).toBeDisabled();await drafts.getByRole('checkbox').check();await generate.click();
   await expect(drafts.getByText(s.choice,{exact:true})).toBeVisible();await expect(editor.getByRole('textbox',{name:'Decision made',exact:true})).toHaveValue('');await drafts.screenshot({path:'test-results/care-draft-review.png'});
   await drafts.getByRole('button',{name:'Use as unsaved draft'}).click();await expect(editor.getByRole('textbox',{name:'Decision made',exact:true})).toHaveValue(s.choice);await expect(editor.getByRole('textbox',{name:'Why this decision was made',exact:true})).toHaveValue('');

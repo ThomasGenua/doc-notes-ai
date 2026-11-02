@@ -90,7 +90,10 @@ test('an API restart mid-visit loses nothing and does not sign the clinician out
     await page.getByRole('option', { name: listName(patient) }).click();
     const workspace = page.getByRole('status').filter({ hasText: /^Visit workspace:/ });
     await expect(workspace).toHaveText(/Ready to autosave|Visit saved on server/, { timeout: 15_000 });
+    const consentSaved = page.waitForResponse(response => /\/patients\/[^/]+\/ai-consent$/.test(new URL(response.url()).pathname) && response.request().method() === 'POST');
     await page.getByRole('checkbox', { name: /I have obtained/i }).check();
+    expect((await consentSaved).ok()).toBe(true);
+    await expect(page.getByText('Consent saved for this patient.', { exact: true })).toBeVisible();
 
     // ---- the server goes away mid-visit -----------------------------------
     await stopApi(api);

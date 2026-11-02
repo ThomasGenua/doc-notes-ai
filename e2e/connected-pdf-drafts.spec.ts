@@ -62,8 +62,35 @@ test('original PDF drafts survive reload and require a rendered, reviewed export
   await expect(exportButton).toBeDisabled();
   await editor.locator('canvas').screenshot({path:'test-results/connected-pdf-preview.png'});
   await approve.check();
-  const downloadReady = page.waitForEvent('download');
-  await exportButton.click();
+  // Inject one transport rate-limit response, not a rendered PDF. All actual
+  // preview/archive/download bytes still come from the real API and database.
+  const exportIds:string[]=[];
+  let refused=false;
+  await page.route('**/clinical/connected/pdf/export',async route=>{
+    exportIds.push(route.request().postDataJSON().id);
+    if(!refused){refused=true;return route.fulfill({status:429,headers:{'Retry-After':'2'},json:{error:'Synthetic rate limit',code:'rate_limited',retryAfterSeconds:2}});}
+    await route.continue();
+  });
+  const downloadReady = page.waitForEvent('download',{timeout:90000});
+  void downloadReady.catch(()=>{}); // assertion/teardown failures must not leave an unhandled waiter
+  let exported=false;
+  for(let attempt=0;attempt<3;attempt++){
+    const responseReady=page.waitForResponse(r=>r.url().endsWith('/pdf/export')&&r.request().method()==='POST');
+    await editor.getByRole('button',{name:attempt?'Retry PDF export':'Export reviewed original-layout PDF',exact:true}).click();
+    const response=await responseReady;
+    if(response.status()!==429){expect(response.ok(),await response.text()).toBe(true);exported=true;break;}
+    expect((await response.json()).code).toBe('rate_limited');
+    const retry=editor.getByRole('button',{name:'Retry PDF export',exact:true});
+    if(attempt===0)await expect(retry).toBeDisabled();
+    await expect(editor.getByText('Export was not confirmed. Your answers and review are kept. Retry uses the same copy.',{exact:true})).toBeVisible();
+    await expect(editor.getByRole('textbox',{name:'Answer',exact:true})).toHaveValue('Synthetic answer retained after reload.');
+    await expect(approve).toBeChecked();
+    // Explicit user retry only, after the real server's Retry-After interval.
+    await expect(retry).toBeEnabled({timeout:65000});
+    expect(exportIds).toHaveLength(attempt+1);
+  }
+  expect(exported,'The bounded, explicit rate-limit recovery must produce an export').toBe(true);
+  expect(new Set(exportIds).size).toBe(1);
   const download = await downloadReady;
   expect(await download.failure()).toBeNull();
   const approvedBytes=await readFile((await download.path())!);
