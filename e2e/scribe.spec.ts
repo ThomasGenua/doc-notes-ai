@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import { type Page, type Response } from '@playwright/test';
 import { test, expect, openApp, listName } from './fixtures';
 
 /**
@@ -67,21 +67,48 @@ async function openNote(page: import('@playwright/test').Page, id: string) {
  * then on, so choosing at attach time is no longer possible: the transcript
  * and the retained audio already belong to somebody.
  */
-async function openScribe(page: Page, patient?: { first: string; last: string }) {
-  await page.getByRole('button', { name: 'Consultations' }).first().click();
-  await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
-  if (patient) {
+async function openScribe(page: Page, patient: { first: string; last: string }) {
+  let refusedNotice: { response: Response; receivedAt: number } | undefined;
+  const observeNotice = (response: Response) => {
+    if (response.url().endsWith('/ai/boundary') && !response.ok()) {
+      refusedNotice = { response, receivedAt: Date.now() };
+    }
+  };
+  page.on('response', observeNotice);
+  try {
+    await page.getByRole('button', { name: 'Consultations' }).first().click();
+    await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
     await page.locator('#scribe-patient').click();
     await page.getByRole('option', { name: listName(patient) }).click();
+    await expect(page.getByRole('status').filter({ hasText: /Visit workspace: (Ready to autosave|An unfinished visit is available|Visit saved on server)/ })).toBeVisible();
+    const resume = page.getByRole('button', { name: 'Confirm patient and resume here' });
+    if (await resume.isVisible()) {
+      page.once('dialog', dialog => dialog.accept());
+      await resume.click();
+    }
+    const consent = page.getByRole('checkbox', { name: /I have obtained/i });
+    const retryNotice = page.getByRole('button', { name: 'Retry processing notice', exact: true });
+    await expect.poll(async () => await consent.isEnabled() || await retryNotice.isVisible()).toBe(true);
+    if (await retryNotice.isVisible()) {
+      // Repeated synthetic visits can exhaust the genuine notice-read allowance.
+      // Exercise the explicit recovery control, not a higher CI/production limit,
+      // automatic request replay, or a retry of the whole test. Other errors fail.
+      expect(refusedNotice?.response.status()).toBe(429);
+      expect((await refusedNotice!.response.json()).code).toBe('rate_limited');
+      const seconds = Number(refusedNotice!.response.headers()['retry-after']);
+      expect(Number.isFinite(seconds) && seconds >= 0 && seconds <= 60).toBe(true);
+      const remaining = Math.max(0, refusedNotice!.receivedAt + seconds * 1000 - Date.now());
+      test.setTimeout(test.info().timeout + remaining + 1000);
+      await page.waitForTimeout(remaining + 100);
+      await retryNotice.click();
+    }
+    // One explicit notice retry at most, then normal acknowledged consent.
+    await expect(consent).toBeEnabled();
+    await consent.check();
+    await expect(page.getByText('Consent saved for this patient.', { exact: true })).toBeVisible();
+  } finally {
+    page.off('response', observeNotice);
   }
-  if (patient) await expect(page.getByRole('status').filter({ hasText: /Visit workspace: (Ready to autosave|An unfinished visit is available|Visit saved on server)/ })).toBeVisible();
-  const resume = page.getByRole('button', { name: 'Confirm patient and resume here' });
-  if (await resume.isVisible()) {
-    page.once('dialog', dialog => dialog.accept());
-    await resume.click();
-  }
-  // The server refuses transcribe / voice-to-note without this.
-  await page.getByRole('checkbox', { name: /I have obtained/i }).check();
 }
 
 async function createPatient(page: Page, p: { first: string; last: string }) {

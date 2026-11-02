@@ -408,6 +408,9 @@ jobs:
         # disabled state and manual workflow; no production flag is changed.
         env:
           AI_CARE_DRAFTS_ENABLED: 'true'
+          # This acknowledges only the synthetic localhost gateway for this
+          # invocation. Production boundary approval remains a separate gate.
+          AI_DATA_BOUNDARY_ACKNOWLEDGED: 'true'
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/care-drafts-enabled
         run: |
           (cd server && npx tsx scripts/seed-e2e.ts)

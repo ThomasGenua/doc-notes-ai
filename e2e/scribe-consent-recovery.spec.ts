@@ -18,7 +18,9 @@ test('notice and consent outages recover explicitly without losing the transcrip
   noticeAvailable=true;await page.getByRole('button',{name:'Retry processing notice',exact:true}).click();
   await expect(checkbox).toBeEnabled();await expect(checkbox).not.toBeChecked();
   expect(consentAttempts).toBe(0);await expect(generate).toBeDisabled();
-  await checkbox.check();await expect(page.getByText('Consent save not confirmed. Recording and drafting remain blocked.',{exact:true})).toBeVisible();
+  // This save is deliberately refused and the checkbox resets. check() would
+  // incorrectly require a lasting checked state after the failed request.
+  await checkbox.click();await expect(page.getByText('Consent save not confirmed. Recording and drafting remain blocked.',{exact:true})).toBeVisible();
   await expect(generate).toBeDisabled();await expect(checkbox).not.toBeChecked();expect(consentAttempts).toBe(1);
   const response=page.waitForResponse(r=>/\/patients\/[^/]+\/ai-consent$/.test(new URL(r.url()).pathname)&&r.request().method()==='POST');
   await page.getByRole('button',{name:'Confirm consent and retry',exact:true}).click();expect((await response).ok()).toBe(true);

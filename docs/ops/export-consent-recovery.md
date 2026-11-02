@@ -48,6 +48,17 @@ the intermittent failure must not be described as a proven universal outage.
 
 ## Verification and release boundary
 
+Follow-up to run `41525458006`: all non-browser jobs passed, as did PDF
+recovery, the explicit consent-outage case and the isolated storage groups.
+The recording browser case hit the real notice-read allowance (429,
+Retry-After 11/10 seconds); its helper now performs one explicit UI retry after
+that deadline, waits for acknowledged consent and fails on any other error.
+Only that observed cooldown extends the test budget, not a whole-test retry.
+The separately enabled care-draft API also needs
+`AI_DATA_BOUNDARY_ACKNOWLEDGED=true` for its **localhost stub**. That flag is
+scoped to the one CI invocation and asserted before the UI action. Neither
+change alters a production default or qualifies a deployment's data boundary.
+
 Run frontend typecheck/build, consent/PDF/API-client/scribe/autosave regressions,
 server rate-policy tests and the complete Linux CI workflow. All browser groups
 must pass: shipped, three isolated storage groups, care-drafts-enabled, and

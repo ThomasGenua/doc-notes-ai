@@ -103,7 +103,7 @@ test('shipped care drafts stay disabled while manual decision documentation rema
 
 test('selected signed source becomes an unsaved decision suggestion with no invented reason',{tag:'@care-drafts-enabled'},async({alicePage:page})=>{
   await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const s=await seed(page,true);
-  const boundary=await (await s.http.get(`${API_URL}/ai/boundary`,{headers:s.headers})).json() as {consentKind:string;consentNoticeVersion:string;careDraftsEnabled:boolean};expect(boundary.careDraftsEnabled).toBe(true);
+  const boundary=await (await s.http.get(`${API_URL}/ai/boundary`,{headers:s.headers})).json() as {consentKind:string;consentNoticeVersion:string;careDraftsEnabled:boolean;acknowledged:boolean};expect(boundary.careDraftsEnabled).toBe(true);expect(boundary.acknowledged).toBe(true);
   const consent=await s.http.post(`${API_URL}/patients/${s.patient}/ai-consent`,{headers:s.headers,data:{action:'granted',expectedKind:boundary.consentKind,expectedNoticeVersion:boundary.consentNoticeVersion}});expect(consent.ok(),await consent.text()).toBeTruthy();
   const {editor,drafts}=await decisionEditor(page,s);
   await drafts.getByRole('combobox',{name:'Choose a linked source'}).selectOption(s.note);const generate=drafts.getByRole('button',{name:'Suggest draft passages'});await expect(generate).toBeDisabled();await drafts.getByRole('checkbox').check();await generate.click();
