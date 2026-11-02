@@ -374,11 +374,12 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run end-to-end tests against the shipped build
-        # The serial suite now has 186 tests; the old 15-minute ceiling stopped
+        # The serial suite has grown; the old 15-minute ceiling stopped
         # it before all specs ran. Per-test timeouts and zero retries stay put.
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/shipped
-        run: npx playwright test --grep-invert '@full-surface|@own-storage' --global-timeout=1500000 --output=test-results/shipped
+          AI_CARE_DRAFTS_ENABLED: 'false'
+        run: npx playwright test --grep-invert '@full-surface|@own-storage|@care-drafts-enabled' --global-timeout=1500000 --output=test-results/shipped
 
       - name: Run isolated storage workflow specifications
         if: ${{ !cancelled() && steps.frontend-build.outcome == 'success' && steps.chromium.outcome == 'success' }}
@@ -400,6 +401,17 @@ jobs:
                 --global-timeout=240000 --output="test-results/$spec" || status=1
           done
           exit "$status"
+
+      - name: Verify explicitly enabled care drafts against the local model stub
+        if: ${{ !cancelled() && steps.frontend-build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        # A separate test API only. The shipped run above proves the default
+        # disabled state and manual workflow; no production flag is changed.
+        env:
+          AI_CARE_DRAFTS_ENABLED: 'true'
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/care-drafts-enabled
+        run: |
+          (cd server && npx tsx scripts/seed-e2e.ts)
+          npx playwright test --grep @care-drafts-enabled --global-timeout=240000 --output=test-results/care-drafts-enabled
 
       # Prescribing is not in the pilot, and prescribing-safety.spec.ts covers
       # the drug-allergy interaction gate. Deleting that test to avoid a second
