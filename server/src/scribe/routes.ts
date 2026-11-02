@@ -5,8 +5,19 @@ import { InstructionError, uuid } from '../instructions/shared.js';
 import { workspaceAction } from './workspaces.js';
 import { workspaceFailure } from './failure.js';
 import { phraseInput } from './validation.js';
+import { recordingUploadAction } from './recording-uploads.js';
 
 export function scribeRoutes(app: Express): void {
+  app.post('/scribe/recordings/:action', authenticate, limiter(120, 60000), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await recordingUploadAction(req.actor, String(req.params.action), req.body ?? {})); }
+    catch (error) {
+      if (error instanceof InstructionError) return res.status(error.status).json({ error: error.message });
+      // Never emit signed URLs, keys, audio, patient IDs or provider bodies.
+      req.log.error('recording operation could not be confirmed');
+      res.status(503).json({ error: 'Recording operation could not be confirmed. Keep your audio and retry explicitly.' });
+    }
+  });
   app.post('/scribe/workspace/:action', authenticate, limiter(120, 60000), async (req, res) => {
     try { res.json(await workspaceAction(req.actor, String(req.params.action), req.body ?? {})); }
     catch (error) {

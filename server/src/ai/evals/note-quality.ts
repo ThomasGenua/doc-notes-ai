@@ -110,8 +110,10 @@ export function qualityReport(input: unknown, expected: Manifest, cases: EvalCas
 
 export function reviewWorksheet(capture: NoteCapture) {
   return { manifest: capture.manifest, limitation: LIMITATION, reviewStatus: 'NOT_PERFORMED',
-    cases: capture.entries.map(entry => ({ caseId: entry.id, outputHash: entry.status === 'completed' ? entry.noteHash : null,
-      reviewer: null, reviewedAt: null, unsupportedStatements: null, missingFacts: null,
-      wrongAttributionOrNegation: null, doseUnitOrTimingErrors: null, correctionMinutes: null,
-      decision: null, observations: null })) };
+    cases: capture.entries.map(entry => blankReview(entry.id, entry.status === 'completed' ? entry.noteHash : null)) };
+}
+
+export function blankReview(caseId: string, outputHash: string | null = null) {
+  return { caseId, outputHash, reviewer: null, reviewedAt: null, unsupportedStatements: null, missingFacts: null,
+    wrongAttributionOrNegation: null, doseUnitOrTimingErrors: null, correctionMinutes: null, decision: null, observations: null };
 }

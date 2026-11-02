@@ -18,6 +18,24 @@ not enter live patient information into a test environment.
 
 ## Preparation
 
+Generate an offline packet from a clean committed candidate:
+
+```sh
+cd server
+mkdir -p eval-artifacts
+npm run pilot:review-packet -- --output eval-artifacts/clinic-review-NEW
+```
+
+The new directory contains printable `review.html` and a companion `review.json`:
+15 synthetic source cases using the existing note-quality rubric, plus eight
+real-device/manual-EMR exercises. No model is called; generated outputs,
+reviewer decisions, device results and signatures remain blank. The packet is
+bound to the candidate SHA and fixture/prompt hashes. It refuses to overwrite
+an existing packet. Follow [note quality evaluation](./note-quality-evaluation.md)
+for separately authorized model capture; a prepared packet is not evidence of
+review or release approval. The clinic coordinator arranges reviewers and
+physical device checks. Use a qualified bilingual reviewer for the French case.
+
 - Use two synthetic clinician accounts with distinct patient charts and current
   consent records. Retain the existing ten-encounter acceptance gates.
 - Apply the current migrations, including `0036_document_text_review.sql`,

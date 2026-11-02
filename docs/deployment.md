@@ -186,7 +186,7 @@ Set it once on `S3_BUCKET` (not on the backup bucket), with the app's own origin
     {
       "AllowedOrigins": ["https://app.example.ca"],
       "AllowedMethods": ["PUT", "GET", "HEAD"],
-      "AllowedHeaders": ["Content-Type", "x-amz-server-side-encryption"],
+      "AllowedHeaders": ["Content-Type", "x-amz-server-side-encryption", "x-amz-checksum-sha256", "If-None-Match"],
       "ExposeHeaders": ["ETag"],
       "MaxAgeSeconds": 3000
     }
@@ -210,7 +210,7 @@ the bucket:
 curl -sS -i -X OPTIONS "https://<bucket-endpoint>/<key>" \
   -H "Origin: https://app.example.ca" \
   -H "Access-Control-Request-Method: PUT" \
-  -H "Access-Control-Request-Headers: content-type,x-amz-server-side-encryption"
+  -H "Access-Control-Request-Headers: content-type,x-amz-server-side-encryption,x-amz-checksum-sha256,if-none-match"
 ```
 
 The response must carry `Access-Control-Allow-Origin` with your origin and

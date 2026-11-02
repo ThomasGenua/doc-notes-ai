@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
+import { Blob as NodeBlob } from 'node:buffer';
+import { webcrypto } from 'node:crypto';
 import type { CapturedAudio } from '@/hooks/useVoiceDictation';
 
 /**
@@ -22,6 +24,8 @@ const updated: Array<{ table: string; row: unknown }> = [];
 let templateRows: unknown[] = [];
 /** Rows the recovery prompt will find. Set per test. */
 let recordingRows: unknown[] = [];
+let recordingReconcileError: { message: string; status: number } | null = null;
+let recordingReserveError: { message: string; status: number } | null = null;
 /** What `profiles` returns, so a test can put a saved note style in front of the screen. */
 let profileRow: Record<string, unknown> | null = null;
 /** Today's visits for the chosen patient, as the appointments table answers. */
@@ -198,6 +202,21 @@ let workspaceLoad: { data: unknown; error: { status?: number; message: string } 
 vi.mock('@/lib/api/client', () => ({
   apiPost: async (path: string, body: Record<string, unknown>) => {
     workspaceRequests.push({ path, body });
+    if (path === '/scribe/recordings/reconcile') return recordingReconcileError
+      ? { data: null, error: recordingReconcileError }
+      : { data: { verified: true, keys: body.expectedKeys }, error: null };
+    if (path === '/scribe/recordings/reserve') return recordingReserveError
+      ? { data: null, error: recordingReserveError }
+      : { data: { verified: true, uploadId: 'synthetic-upload', key: 'seg-key', keys: [...body.priorKeys as string[], 'seg-key'] }, error: null };
+    if (path === '/scribe/recordings/close') {
+      // Simulate the server cleanup boundary; production sends only identity,
+      // never a client-provided object list or generic pointer update.
+      const source = recordingRows.find(row => (row as { id: string }).id === body.recordingId) as { segment_keys: string[] } | undefined;
+      const result = await storageRemove(source?.segment_keys ?? ['seg-key']);
+      if (result.error) return { data: null, error: result.error };
+      updated.push({ table: 'encounter_recordings', row: { status: body.status } });
+      return { data: { closed: true }, error: null };
+    }
     if (path.endsWith('/load')) return workspaceLoad;
     if (path.endsWith('/takeover')) {
       // The row as the other device left it, now owned by this session.
@@ -295,6 +314,8 @@ beforeEach(() => {
   updated.length = 0;
   templateRows = [];
   recordingRows = [];
+  recordingReconcileError = null;
+  recordingReserveError = null;
   profileRow = null;
   templateFetches = 0;
   noteInsertError = null;
@@ -328,6 +349,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   // Explicit because testing-library only registers auto-cleanup when vitest
   // globals are on; without it each test mounts alongside the last one.
   cleanup();
@@ -1177,6 +1199,8 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
   });
 
   beforeEach(() => {
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.stubGlobal('crypto', webcrypto);
     globalThis.fetch = vi.fn(async () => new Response('audio')) as unknown as typeof fetch;
   });
 
@@ -1186,6 +1210,22 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
     // The duration is there so a clinician can tell which encounter it was.
     expect(screen.getByText(/Audio duration: 4:00/)).toBeTruthy();
+  });
+
+  it('blocks unverified recovery without promising that missing audio exists', async () => {
+    recordingRows = [openRow({ duration_seconds: 0 })];
+    recordingReconcileError = { status: 409, message: 'Audio upload is not complete.' };
+    render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /recover it/i })); });
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Could not recover the recording',
+      description: 'Recovery could not be verified. No partial transcript was used. Keep any original recording and retry.',
+    }));
+    expect(screen.getByRole('button', { name: /recover it/i }).hasAttribute('disabled')).toBe(false);
   });
 
   it('never offers a recording belonging to another patient', async () => {
@@ -1376,6 +1416,21 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     expect(updated.filter(row => row.table === 'encounter_recordings')).toHaveLength(0);
     expect(screen.getByText(/Recovered text is not saved yet/)).toBeTruthy();
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not attach' }));
+  });
+
+  it('persists completed transcript coverage even when the recovery upload acknowledgement is missing', async () => {
+    const view = render(<VoiceNoteGenerator {...bound} />);
+    await acceptConsent();
+    recordingReserveError = { status: 503, message: 'Synthetic lost acknowledgement' };
+    await act(async () => { expect(await flushCaptured!([new Int16Array(32_000)], 2)).toBe(false); });
+    await applyDictation({ transcript: 'Already transcribed synthetic speech.' }, () => view.rerender(<VoiceNoteGenerator {...bound} />));
+    await waitFor(() => {
+      const saves = workspaceRequests.filter(request => request.path.endsWith('/save'));
+      const payload = saves.at(-1)?.body.payload as { transcript?: string; includedSegments?: Record<string, number> } | undefined;
+      expect(payload?.transcript).toBe('Already transcribed synthetic speech.');
+      expect(payload?.includedSegments?.['rec-captured']).toBe(1);
+    });
+    expect(storageRemove).not.toHaveBeenCalled();
   });
 
   it('waits for the note-save acknowledgement before deleting either recovered or captured sources', async () => {

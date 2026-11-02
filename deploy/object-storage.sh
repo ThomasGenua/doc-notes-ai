@@ -73,10 +73,12 @@ for origin in "${origins[@]}"; do
   curl -fsS -D "$work_dir/preflight" -o /dev/null -X OPTIONS "$ENDPOINT/$BUCKET/cors-probe" \
     -H "Origin: $origin" \
     -H 'Access-Control-Request-Method: PUT' \
-    -H 'Access-Control-Request-Headers: content-type,x-amz-server-side-encryption'
+    -H 'Access-Control-Request-Headers: content-type,x-amz-server-side-encryption,x-amz-checksum-sha256,if-none-match'
   grep -iFx "access-control-allow-origin: $origin" < <(tr -d '\r' < "$work_dir/preflight") >/dev/null
   grep -i 'access-control-allow-headers:.*content-type' "$work_dir/preflight" >/dev/null
   grep -i 'access-control-allow-headers:.*x-amz-server-side-encryption' "$work_dir/preflight" >/dev/null
+  grep -i 'access-control-allow-headers:.*x-amz-checksum-sha256' "$work_dir/preflight" >/dev/null
+  grep -i 'access-control-allow-headers:.*if-none-match' "$work_dir/preflight" >/dev/null
   grep -i 'access-control-allow-methods:.*PUT' "$work_dir/preflight" >/dev/null
 done
 curl -sS -D "$work_dir/preflight" -o /dev/null -X OPTIONS "$ENDPOINT/$BUCKET/cors-probe" \

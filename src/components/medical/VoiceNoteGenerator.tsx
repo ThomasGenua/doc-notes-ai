@@ -505,7 +505,7 @@ export function VoiceNoteGenerator({
   const [localRecoveryBusy, setLocalRecoveryBusy] = useState(false);
   const handleFlushSegment = useCallback(
     async (chunks: Int16Array[], durationSeconds: number): Promise<boolean> => {
-      if (!user || !encounterPatientId) return false;
+      if (!user || !encounterPatientId || recoveryIdentityRef.current !== recoveryIdentity) return false;
       const bridge = desktopBridge();
       if (bridge) {
         // Native capture has a distinct, encrypted recovery queue. Never claim
@@ -524,26 +524,31 @@ export function VoiceNoteGenerator({
           patientId: encounterPatientId,
           appointmentId: appointmentId ?? null,
         });
-        if (opened.error || !opened.data) return false;
+        if (opened.error || !opened.data || recoveryIdentityRef.current !== recoveryIdentity) return false;
         handle = opened.data;
         recordingRef.current = handle;
       }
+      // The flush queue has at most one reserved, unconfirmed batch. Coverage
+      // of completed transcript text must not depend on its PUT acknowledgement.
+      handle = { ...handle, pendingSegment: true };
+      recordingRef.current = handle;
       const flushed = await flushSegment({
         recordingId: handle.id,
         chunks,
         priorKeys: handle.segmentKeys,
         durationSeconds: handle.durationSeconds + durationSeconds,
       });
-      if (flushed.error || !flushed.data) return false;
+      if (flushed.error || !flushed.data || recoveryIdentityRef.current !== recoveryIdentity) return false;
       const next: RecordingHandle = {
         id: handle.id,
         segmentKeys: flushed.data.keys,
         durationSeconds: handle.durationSeconds + durationSeconds,
+        pendingSegment: false,
       };
       recordingRef.current = next;
       return true;
     },
-    [appointmentId, encounterPatientId, user, desktop.ready, workspace.captureId],
+    [appointmentId, encounterPatientId, user, desktop.ready, workspace.captureId, recoveryIdentity],
   );
 
   /**
@@ -756,7 +761,9 @@ export function VoiceNoteGenerator({
       // text already; only what came after them is transcribed again.
       const done = includedRecordingIds.includes(source.id) ? Math.min(includedSegments[source.id] ?? 0, source.segment_keys.length) : 0;
       const { data, error, skipped } = await transcribeRecording({
-        segmentKeys: source.segment_keys.slice(done),
+        recordingId: source.id,
+        segmentKeys: source.segment_keys,
+        startIndex: done,
         patientId: encounterPatientId,
         language: preferences.encounterLanguage,
       });
@@ -766,7 +773,7 @@ export function VoiceNoteGenerator({
       if (error || !data?.trim()) {
         toast({
           title: ui("Could not recover the recording"),
-          description: ui("No complete transcript was recovered. The source recording has been kept."),
+          description: ui("Recovery could not be verified. No partial transcript was used. Keep any original recording and retry."),
           variant: "destructive",
         });
         return;
@@ -789,7 +796,7 @@ export function VoiceNoteGenerator({
     } catch {
       if (recoveryOperationRef.current === operation && recoveryIdentityRef.current === identity) {
         toast({ title: ui("Could not recover the recording"),
-          description: ui("No complete transcript was recovered. The source recording has been kept."), variant: "destructive" });
+          description: ui("Recovery could not be verified. No partial transcript was used. Keep any original recording and retry."), variant: "destructive" });
       }
     } finally {
       if (recoveryOperationRef.current === operation) {
@@ -1080,25 +1087,26 @@ export function VoiceNoteGenerator({
       const handle = recordingRef.current;
       if (handle) {
         setIncludedRecordingIds(previous => [...new Set([...previous, handle.id])]);
-        // What has been flushed so far. The settle effect below raises it to the
-        // final count once the last segment of this capture has landed.
-        setIncludedSegments(previous => ({ ...previous, [handle.id]: Math.max(previous[handle.id] ?? 0, handle.segmentKeys.length) }));
+        // Captured segments represented by this completed text, including a
+        // batch whose upload acknowledgement has not arrived yet.
+        const covered = handle.segmentKeys.length + (handle.pendingSegment ? 1 : 0);
+        setIncludedSegments(previous => ({ ...previous, [handle.id]: Math.max(previous[handle.id] ?? 0, covered) }));
       }
       setTranscript(prev => prev + (prev && !prev.endsWith(' ') ? ' ' : '') + liveTranscript);
       clearTranscript();
     }
   }, [liveTranscript, clearTranscript]);
 
-  // A capture is fully in the transcript once the encounter is over and nothing
-  // is waiting on the service — including its last segment, which the recorder
-  // flushes while it transcribes. Until then the segments after the counted ones
-  // are audio nobody has read, and attaching must not remove them.
+  // Coverage means words in the completed transcript, not confirmed storage.
+  // A frozen batch is counted even if its PUT reply was lost; this never marks
+  // its audio durable. A failed transcription still cannot advance coverage.
   useEffect(() => {
     const handle = recordingRef.current;
-    if (!handle || isActiveEncounter(recordingState) || isTranscribing || canRetryTranscription) return;
-    setIncludedSegments(previous => (previous[handle.id] ?? -1) >= handle.segmentKeys.length ? previous
-      : { ...previous, [handle.id]: handle.segmentKeys.length });
-  }, [recordingState, isTranscribing, canRetryTranscription, includedRecordingIds]);
+    if (!handle || !includedRecordingIds.includes(handle.id) || isActiveEncounter(recordingState) || isTranscribing || canRetryTranscription || isSavingRecovery) return;
+    const covered = handle.segmentKeys.length + (handle.pendingSegment ? 1 : 0);
+    setIncludedSegments(previous => (previous[handle.id] ?? -1) >= covered ? previous
+      : { ...previous, [handle.id]: covered });
+  }, [recordingState, isTranscribing, canRetryTranscription, includedRecordingIds, isSavingRecovery, flushFailed]);
 
   /**
    * Splits the transcript into speaker turns. Returns them rather than only

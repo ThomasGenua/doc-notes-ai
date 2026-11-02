@@ -37,6 +37,7 @@
     "check:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts --check",
     "check:queries": "tsx --env-file-if-exists=.env scripts/check-queries.ts",
     "pilot:report": "tsx --env-file-if-exists=.env scripts/pilot-report.ts",
+    "pilot:review-packet": "tsx scripts/prepare-clinic-review.ts",
     "lab-key:create": "tsx --env-file-if-exists=.env scripts/create-lab-integration-key.ts"
   },
   "dependencies": {

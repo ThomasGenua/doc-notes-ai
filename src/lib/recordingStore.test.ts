@@ -1,22 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ sign: vi.fn(), transcribe: vi.fn(), rows: vi.fn() }));
+const mocks = vi.hoisted(() => ({ sign: vi.fn(), transcribe: vi.fn(), rows: vi.fn(), post: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   storage: { from: () => ({ createSignedUrl: mocks.sign }) },
   from: () => ({ select: () => { const chain = { eq: () => chain, then: (resolve: (v: unknown) => void) => resolve(mocks.rows()) }; return chain; } }),
 } }));
-vi.mock('./api/client', () => ({ transcribeAudio: mocks.transcribe }));
+vi.mock('./api/client', () => ({ transcribeAudio: mocks.transcribe, apiPost: mocks.post }));
 import { fetchClaimedWithAudio, transcribeRecording } from './recordingStore';
 
 beforeEach(() => {
   vi.restoreAllMocks();
   mocks.sign.mockReset().mockResolvedValue({ data: { signedUrl: 'https://synthetic.invalid/audio' }, error: null });
   mocks.transcribe.mockReset().mockResolvedValue({ data: { text: 'synthetic words' }, error: null });
+  mocks.post.mockReset().mockImplementation(async (_path, body) => ({ data: { verified: true, keys: body.expectedKeys }, error: null }));
   vi.stubGlobal('fetch', vi.fn(async () => new Response('synthetic audio')));
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('complete recording recovery', () => {
-  const recover = (keys = ['first', 'second']) => transcribeRecording({ segmentKeys: keys, patientId: 'synthetic-patient', language: 'fr' });
+  const recover = (keys = ['first', 'second']) => transcribeRecording({ recordingId: 'synthetic-recording', segmentKeys: keys, patientId: 'synthetic-patient', language: 'fr' });
+  it('refuses any model request while a reserved segment is missing or changed', async () => {
+    mocks.post.mockResolvedValueOnce({ data: null, error: { message: 'An upload is unfinished' } });
+    expect((await recover()).error?.message).toBe('An upload is unfinished');
+    expect(mocks.sign).not.toHaveBeenCalled(); expect(mocks.transcribe).not.toHaveBeenCalled();
+    mocks.post.mockResolvedValueOnce({ data: { verified: true, keys: ['changed'] }, error: null });
+    expect((await recover()).data).toBeNull(); expect(mocks.transcribe).not.toHaveBeenCalled();
+  });
+  it('verifies the full recording before transcribing only the new suffix', async () => {
+    const result = await transcribeRecording({ recordingId: 'synthetic-recording', segmentKeys: ['first', 'second'], startIndex: 1, patientId: 'synthetic-patient' });
+    expect(result.error).toBeNull();
+    expect(mocks.post).toHaveBeenCalledWith('/scribe/recordings/reconcile', { recordingId: 'synthetic-recording', patientId: 'synthetic-patient', expectedKeys: ['first', 'second'] });
+    expect(mocks.sign.mock.calls.map(call => call[0])).toEqual(['second']);
+  });
   it('joins all segments in their stored order and passes the original patient and language', async () => {
     mocks.transcribe.mockResolvedValueOnce({ data: { text: 'first part' }, error: null })
       .mockResolvedValueOnce({ data: { text: 'second part' }, error: null });

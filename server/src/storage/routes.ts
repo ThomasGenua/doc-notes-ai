@@ -193,6 +193,12 @@ export function storageRoutes(app: Express): void {
       return void response.status(403).json({ error: 'Not your document' });
     }
 
+    const managedAudio = await withActor(request.actor, async tx => (await tx.query(
+      'SELECT id FROM public.recording_upload_reservations WHERE object_key=$1 AND physician_id=$2 LIMIT 1',
+      [key, request.actor.userId],
+    )).rowCount);
+    if (managedAudio) return void response.status(409).json({ error: 'Close managed recording audio through the recording workflow.' });
+
     const retained = await withActor(request.actor,async tx=>{
       await tx.query("SET LOCAL app.document_correction_read='on'");
       return (await tx.query(`SELECT f.id FROM public.document_intake_filings f JOIN public.patient_documents d ON d.id=f.document_id WHERE d.file_path=$1 AND f.physician_id=$2
