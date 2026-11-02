@@ -134,29 +134,19 @@ test.describe('the scribe workflow', () => {
     await createPatient(page, patient);
     await openScribe(page, patient);
 
-    // A browser/API/database integration test with deliberately fake object
-    // storage. It counts PUTs, not S3 durability or signature enforcement.
+    // Real local MinIO: the API must HEAD and validate the exact stored bytes.
+    // Only the first completion acknowledgement is refused by this test.
     let uploads = 0;
-    const objects = new Map<string, Buffer>();
     const endpoint = process.env.S3_ENDPOINT ?? 'http://localhost:9000';
-    await page.route(`${endpoint}/**`, async route => {
-      const request = route.request();
-      const path = new URL(request.url()).pathname;
-      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, PUT, OPTIONS',
-        'access-control-allow-headers': 'content-type,x-amz-server-side-encryption' };
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      if (request.method() === 'PUT') {
-        uploads++;
-        objects.set(path, request.postDataBuffer() ?? Buffer.alloc(0));
-        return route.fulfill({ status: 200, headers: cors });
-      }
-      const body = objects.get(path);
-      return route.fulfill({ status: body ? 200 : 404, headers: cors, contentType: 'audio/wav', body: body ?? '' });
+    page.on('request', request => {
+      if (request.url().startsWith(`${endpoint}/`) && request.method() === 'PUT') uploads++;
     });
     let linkAttempts = 0;
-    await page.route('**/data/encounter_recordings*', async route => {
-      if (route.request().method() === 'PATCH' && ++linkAttempts === 1) {
-        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic pointer-write failure' }) });
+    const completedIds: string[] = [];
+    await page.route('**/scribe/recordings/complete', async route => {
+      if (route.request().method() === 'POST') {
+        completedIds.push(route.request().postDataJSON().uploadId);
+        if (++linkAttempts === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic completion failure' }) });
       }
       return route.continue();
     });
@@ -172,12 +162,44 @@ test.describe('the scribe workflow', () => {
     await page.getByRole('button', { name: 'Retry recovery save' }).click();
     await expect(page.getByText(/Some recovery audio is only in this tab/)).toBeHidden();
     expect(linkAttempts).toBe(2);
+    expect(new Set(completedIds).size).toBe(1);
     expect(uploads).toBe(1);
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible();
     await openScribe(page, patient);
     await expect(page.getByText('An unfinished recording is waiting')).toBeVisible();
+    await page.getByRole('button', { name: 'Recover it' }).click();
+    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
+    expect(uploads).toBe(1);
+  });
+
+  test('server reservations recover uploaded audio after the PUT acknowledgement and tab are lost', async ({ alicePage: page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
+    await openApp(page);
+    const patient = { first: 'Synthetic', last: `LostAck-${caseMarker()}` };
+    await createPatient(page, patient);
+    await openScribe(page, patient);
+    const endpoint = process.env.S3_ENDPOINT ?? 'http://localhost:9000';
+    let uploads = 0;
+    await page.route(`${endpoint}/**`, async route => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      uploads++;
+      // Store the actual encrypted, checksummed object, then lose the reply.
+      const response = await route.fetch();
+      expect(response.ok()).toBeTruthy();
+      await route.abort('failed');
+    });
+    await page.getByRole('button', { name: 'Start Recording' }).click();
+    await expect(page.getByText('Recording…')).toBeVisible();
+    await page.waitForTimeout(2_000);
+    await page.getByRole('button', { name: 'Finish Recording' }).click();
+    await expect(page.getByText(/Some recovery audio is only in this tab/)).toBeVisible();
+    expect(uploads).toBe(1);
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible();
+    await openScribe(page, patient);
     await page.getByRole('button', { name: 'Recover it' }).click();
     await expect(page.locator('#transcript')).toHaveValue('stub transcription');
     expect(uploads).toBe(1);
@@ -219,8 +241,8 @@ test.describe('the scribe workflow', () => {
     wav.writeUInt32LE(32_000, 40);
     await page.route(`**/${key}?*`, route => route.fulfill({ status: 200, contentType: 'audio/wav', body: wav }));
     let attemptedDeletes = 0;
-    await page.route('**/storage/object?*', async route => {
-      if (route.request().method() !== 'DELETE') return route.continue();
+    await page.route('**/scribe/recordings/close', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
       attemptedDeletes++;
       // Never contact real storage, even if the premature-delete bug regresses.
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic cleanup failure' }) });

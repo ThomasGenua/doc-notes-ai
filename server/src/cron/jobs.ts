@@ -2,6 +2,7 @@ import { runEncounterAudioPurge } from './purge-encounter-audio.js';
 import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
 import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { runBackup } from './run-backup.js';
+import { purgeRecordingUploads } from '../scribe/recording-uploads.js';
 
 /**
  * What is supposed to run, how often, and who runs it.
@@ -45,6 +46,18 @@ export interface JobDefinition {
 }
 
 export const JOBS: readonly JobDefinition[] = [
+  {
+    name: 'purge-recording-uploads',
+    description: 'Reconciles retired, orphaned and abandoned working-audio upload receipts; retries storage cleanup without patient data in logs.',
+    intervalMs: 10 * MINUTE,
+    graceMs: 30 * MINUTE,
+    run: async () => {
+      const result = await purgeRecordingUploads();
+      // A normal return with failed deletions must not report a healthy job.
+      if (result.failed) throw new Error(`Working-audio cleanup failed for ${result.failed} receipt(s); references retained for retry.`);
+      return { detail: { ...result } };
+    },
+  },
   {
     name: 'purge-encounter-audio',
     description:

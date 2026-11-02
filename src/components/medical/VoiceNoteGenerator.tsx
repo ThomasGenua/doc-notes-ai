@@ -756,7 +756,9 @@ export function VoiceNoteGenerator({
       // text already; only what came after them is transcribed again.
       const done = includedRecordingIds.includes(source.id) ? Math.min(includedSegments[source.id] ?? 0, source.segment_keys.length) : 0;
       const { data, error, skipped } = await transcribeRecording({
-        segmentKeys: source.segment_keys.slice(done),
+        recordingId: source.id,
+        segmentKeys: source.segment_keys,
+        startIndex: done,
         patientId: encounterPatientId,
         language: preferences.encounterLanguage,
       });

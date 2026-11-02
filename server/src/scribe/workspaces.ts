@@ -141,8 +141,10 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
       // transcribed stays open, and stays recoverable.
       const included = saved.includedRecordingIds;
       if (included.length) {
+        await tx.query("SELECT set_config('app.recording_upload_write','on',true)");
         await tx.query(`UPDATE public.encounter_recordings SET status='claimed', updated_at=now()
           WHERE physician_id=$1 AND patient_id=$2 AND status='recording' AND id=ANY($3::uuid[])
+          AND NOT EXISTS (SELECT 1 FROM public.recording_upload_reservations u WHERE u.recording_id=encounter_recordings.id AND u.state<>'verified')
           AND cardinality(segment_keys) <= COALESCE(($4::jsonb ->> id::text)::int, cardinality(segment_keys))`,
         [actor.userId, patientId, included, JSON.stringify(saved.includedSegments ?? {})]);
       }

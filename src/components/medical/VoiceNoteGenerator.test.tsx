@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
+import { Blob as NodeBlob } from 'node:buffer';
+import { webcrypto } from 'node:crypto';
 import type { CapturedAudio } from '@/hooks/useVoiceDictation';
 
 /**
@@ -198,6 +200,17 @@ let workspaceLoad: { data: unknown; error: { status?: number; message: string } 
 vi.mock('@/lib/api/client', () => ({
   apiPost: async (path: string, body: Record<string, unknown>) => {
     workspaceRequests.push({ path, body });
+    if (path === '/scribe/recordings/reconcile') return { data: { verified: true, keys: body.expectedKeys }, error: null };
+    if (path === '/scribe/recordings/reserve') return { data: { verified: true, uploadId: 'synthetic-upload', key: 'seg-key', keys: [...body.priorKeys as string[], 'seg-key'] }, error: null };
+    if (path === '/scribe/recordings/close') {
+      // Simulate the server cleanup boundary; production sends only identity,
+      // never a client-provided object list or generic pointer update.
+      const source = recordingRows.find(row => (row as { id: string }).id === body.recordingId) as { segment_keys: string[] } | undefined;
+      const result = await storageRemove(source?.segment_keys ?? ['seg-key']);
+      if (result.error) return { data: null, error: result.error };
+      updated.push({ table: 'encounter_recordings', row: { status: body.status } });
+      return { data: { closed: true }, error: null };
+    }
     if (path.endsWith('/load')) return workspaceLoad;
     if (path.endsWith('/takeover')) {
       // The row as the other device left it, now owned by this session.
@@ -328,6 +341,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   // Explicit because testing-library only registers auto-cleanup when vitest
   // globals are on; without it each test mounts alongside the last one.
   cleanup();
@@ -1177,6 +1191,8 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
   });
 
   beforeEach(() => {
+    vi.stubGlobal('Blob', NodeBlob);
+    vi.stubGlobal('crypto', webcrypto);
     globalThis.fetch = vi.fn(async () => new Response('audio')) as unknown as typeof fetch;
   });
 

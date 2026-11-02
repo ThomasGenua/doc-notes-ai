@@ -3,6 +3,7 @@ import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { withoutActor } from '../db.js';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 import { ownsKey } from '../storage/ownsKey.js';
+import { purgeRecordingUploads } from '../scribe/recording-uploads.js';
 
 /**
  * Deletes encounter recordings past their physician's retention period.
@@ -47,6 +48,7 @@ export interface PurgeResult {
   dryRun: boolean;
   errors: string[];
   note?: string;
+  reservationCleanup: { eligible: number; deleted: number; failed: number };
 }
 
 /**
@@ -64,9 +66,10 @@ export async function runEncounterAudioPurge(
   // so there has to be a way to see its effect before trusting it — and the
   // first run on a real practice is exactly when that matters.
   const dryRun = options.dryRun ?? false;
+  const reservationCleanup = await purgeRecordingUploads({ dryRun });
 
   let purged = 0;
-  let failed = 0;
+  let failed = reservationCleanup.failed;
   const errors: string[] = [];
 
   {
@@ -90,11 +93,12 @@ export async function runEncounterAudioPurge(
       const orphans = await purgeAbandonedRecordings(dryRun);
       return {
         purged: orphans.purged,
-        failed: orphans.failed,
+        failed: orphans.failed + reservationCleanup.failed,
         physicians: 0,
         dryRun,
         errors: orphans.errors.slice(0, 20),
         note: 'No retention periods configured; abandoned recordings still purged.',
+        reservationCleanup,
       };
     }
 
@@ -184,6 +188,7 @@ export async function runEncounterAudioPurge(
       dryRun,
       // Truncated: a broken bucket would otherwise return one line per note.
       errors: errors.slice(0, 20),
+      reservationCleanup,
     };
   }
 }
@@ -226,6 +231,7 @@ async function purgeAbandonedRecordings(
          FROM public.encounter_recordings
         WHERE status = 'recording'
           AND updated_at < now() - make_interval(hours => $1::int)
+          AND NOT EXISTS (SELECT 1 FROM public.recording_upload_reservations u WHERE u.recording_id=encounter_recordings.id)
         LIMIT ${MAX_PER_RUN}`,
       [ABANDONED_RECORDING_HOURS],
     );

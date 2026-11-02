@@ -186,7 +186,7 @@ Set it once on `S3_BUCKET` (not on the backup bucket), with the app's own origin
     {
       "AllowedOrigins": ["https://app.example.ca"],
       "AllowedMethods": ["PUT", "GET", "HEAD"],
-      "AllowedHeaders": ["Content-Type", "x-amz-server-side-encryption"],
+      "AllowedHeaders": ["Content-Type", "x-amz-server-side-encryption", "x-amz-checksum-sha256", "If-None-Match"],
       "ExposeHeaders": ["ETag"],
       "MaxAgeSeconds": 3000
     }

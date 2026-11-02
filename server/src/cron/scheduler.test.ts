@@ -130,6 +130,9 @@ describe('scheduled jobs', { skip: !HAS_DB }, () => {
     const purge = await statusOf('purge-encounter-audio');
     assert.equal(purge?.overdue, false, 'the purge must have run');
     assert.ok(purge?.lastSuccessAt, 'and must be recorded as having run');
+    const uploads = await statusOf('purge-recording-uploads');
+    assert.ok(uploads?.lastSuccessAt, 'durable upload cleanup must be scheduled, not just exported');
+    assert.equal(jobs.JOBS.find(job => job.name === 'purge-recording-uploads')?.intervalMs, 10 * 60_000);
   });
 
   it('does not run a job that is not yet due', async () => {

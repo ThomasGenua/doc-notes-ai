@@ -6,22 +6,24 @@
  * believing the audio is safe, and finds out it was not only when they need it.
  */
 import { supabase } from '@/integrations/supabase/client';
-import { transcribeAudio } from './api/client';
+import { apiPost, transcribeAudio } from './api/client';
 import { encodeWav } from './audio';
 import type { OpenRecording } from './recordingRecovery';
 
 const BUCKET = 'patient-documents';
 
-// The queue retries the SAME immutable batch. If bytes landed but the row
-// update failed (or its acknowledgement was lost), retry that pointer write,
-// not a second object upload. Memory only: reload reconciliation still needs a
-// server-side upload ledger; this cache makes no crash-durability claim.
+// The server owns durable identity before PUT. This memory cache only avoids
+// redundant uploads during an in-tab retry; reload recovery uses its ledger.
 const uploadedBatches = new WeakMap<Int16Array[], {
   recordingId: string;
-  key: string;
   priorKeys: string;
   durationSeconds: number;
+  blob: Blob;
+  sha256: string;
+  uploadId?: string;
+  putConfirmed: boolean;
 }>();
+interface UploadReceipt { uploadId: string; key: string; keys: string[]; verified: boolean; url?: string; headers?: Record<string, string> }
 
 export interface RecordingHandle {
   id: string;
@@ -53,12 +55,8 @@ export async function openRecording(args: {
 }
 
 /**
- * Writes one segment and records where it landed.
- *
- * The key is whatever storage returns, never what was asked for: the upload
- * route mints its own. Storing the requested path would name an object that
- * does not exist, and the failure would only appear at recovery time, which is
- * the one moment it must not.
+ * Reserve an immutable position before PUT, then confirm size/checksum on the
+ * server. Lost reserve/PUT/complete acknowledgements all reuse that position.
  */
 export async function flushSegment(args: {
   recordingId: string;
@@ -74,23 +72,37 @@ export async function flushSegment(args: {
       return { data: null, error: { message: 'The recovery batch belongs to a different recording position.' } };
     }
     if (!uploaded) {
-      const upload = await supabase.storage.from(BUCKET)
-        .upload(`encounter-audio/${args.recordingId}.wav`, encodeWav(args.chunks), { contentType: 'audio/wav' });
-      if (upload.error || !upload.data?.path) {
-        return { data: null, error: { message: upload.error?.message ?? 'Segment upload failed' } };
-      }
-      uploaded = { recordingId: args.recordingId, key: upload.data.path, priorKeys, durationSeconds: args.durationSeconds };
+      const blob = encodeWav(args.chunks);
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+      uploaded = { recordingId: args.recordingId, priorKeys, durationSeconds: args.durationSeconds, blob,
+        sha256: Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join(''), putConfirmed: false };
       uploadedBatches.set(args.chunks, uploaded);
     }
-    const keys = [...args.priorKeys, uploaded.key];
-    const { error } = await supabase.from('encounter_recordings').update({
-      segment_keys: keys,
-      duration_seconds: Math.round(args.durationSeconds),
-      updated_at: new Date().toISOString(),
-    }).eq('id', args.recordingId);
-    if (error) return { data: null, error: { message: error.message } };
+    if (!uploaded.putConfirmed) {
+      const reserved = await apiPost<UploadReceipt>('/scribe/recordings/reserve', {
+        recordingId: args.recordingId, priorKeys: args.priorKeys, sha256: uploaded.sha256,
+        byteSize: uploaded.blob.size, durationSeconds: Math.round(args.durationSeconds),
+      });
+      if (reserved.error || !reserved.data) return { data: null, error: { message: reserved.error?.message ?? 'Audio reservation was not confirmed.' } };
+      if (reserved.data.verified) {
+        uploadedBatches.delete(args.chunks);
+        return { data: { key: reserved.data.key, keys: reserved.data.keys }, error: null };
+      }
+      if (!reserved.data.url || !reserved.data.headers) return { data: null, error: { message: 'Audio upload could not be prepared.' } };
+      uploaded.uploadId = reserved.data.uploadId;
+      const response = await fetch(reserved.data.url, { method: 'PUT', headers: reserved.data.headers, body: uploaded.blob, credentials: 'omit', redirect: 'error' });
+      // 412 can be the same immutable upload whose acknowledgement was lost.
+      // The server must still verify it. A 409 is not success; retry explicitly.
+      if (!response.ok && response.status !== 412) return { data: null, error: { message: 'Audio upload was not confirmed. Retry the recovery save.' } };
+      uploaded.putConfirmed = true;
+    }
+    const confirmed = await apiPost<UploadReceipt>('/scribe/recordings/complete', { recordingId: args.recordingId, uploadId: uploaded.uploadId });
+    if (confirmed.error || !confirmed.data?.verified) {
+      if (confirmed.error?.status === 409) uploaded.putConfirmed = false;
+      return { data: null, error: { message: confirmed.error?.message ?? 'Audio completion was not confirmed.' } };
+    }
     uploadedBatches.delete(args.chunks);
-    return { data: { key: uploaded.key, keys }, error: null };
+    return { data: { key: confirmed.data.key, keys: confirmed.data.keys }, error: null };
   } catch {
     return { data: null, error: { message: 'The recovery segment could not be saved.' } };
   }
@@ -127,31 +139,17 @@ export async function fetchClaimedWithAudio(physicianId: string): Promise<Result
 }
 
 /**
- * Closes a recording, and removes its audio.
- *
- * The retention purge follows `patient_notes.audio_path`, which these segments
- * never had — so nothing else would ever collect them. Deleting on the way out
- * is what keeps an abandoned encounter from leaving consultation audio in
- * storage indefinitely.
+ * Close through the server, never by deleting a client-snapshotted list.
+ * Confirmed closure prevents new uploads. A cleanup receipt survives until
+ * outstanding upload URLs expire and a final server deletion is confirmed.
  */
 export async function closeRecording(args: {
   recordingId: string;
   status: 'claimed' | 'discarded';
   segmentKeys: string[];
 }): Promise<Result<true>> {
-  if (args.segmentKeys.length > 0) {
-    const { error } = await supabase.storage.from(BUCKET).remove(args.segmentKeys);
-    if (error) {
-      // Reported rather than swallowed: audio left behind is a retention
-      // problem, and the row must stay open so a later pass can try again.
-      return { data: null, error: { message: error.message } };
-    }
-  }
-  const { error } = await supabase
-    .from('encounter_recordings')
-    .update({ status: args.status, segment_keys: [], updated_at: new Date().toISOString() })
-    .eq('id', args.recordingId);
-  if (error) return { data: null, error: { message: error.message } };
+  const { data, error } = await apiPost<{ closed: boolean }>('/scribe/recordings/close', { recordingId: args.recordingId, status: args.status });
+  if (error || !data?.closed) return { data: null, error: { message: error?.message ?? 'Recording closure was not confirmed.' } };
   return { data: true, error: null };
 }
 
@@ -183,21 +181,36 @@ export async function fetchSegment(key: string): Promise<Result<Blob>> {
  * clinician is told exactly which part had nothing rather than left to assume.
  */
 export async function transcribeRecording(args: {
+  recordingId: string;
   segmentKeys: string[];
+  startIndex?: number;
   patientId: string | null;
   language?: string | null;
 }): Promise<Result<string> & { skipped: number[] }> {
   if (!args.segmentKeys.length) return { data: null, error: { message: 'The recording has no audio segments.' }, skipped: [] };
+  // Reconcile the FULL immutable snapshot before skipping already-transcribed
+  // segments. An unfinished tail must not be hidden by a partial transcript.
+  try {
+    const checked = await apiPost<{ verified: boolean; keys: string[] }>('/scribe/recordings/reconcile', {
+      recordingId: args.recordingId, patientId: args.patientId, expectedKeys: args.segmentKeys,
+    });
+    if (checked.error || !checked.data?.verified || JSON.stringify(checked.data.keys) !== JSON.stringify(args.segmentKeys)) {
+      return { data: null, error: { message: checked.error?.message ?? 'Recording contents could not be verified.' }, skipped: [] };
+    }
+  } catch { return { data: null, error: { message: 'Recording recovery could not be confirmed.' }, skipped: [] }; }
+  const start = args.startIndex ?? 0;
+  if (!Number.isInteger(start) || start < 0 || start >= args.segmentKeys.length) return { data: null, error: { message: 'No new complete audio segments are available.' }, skipped: [] };
+  const keys = args.segmentKeys.slice(start);
   const pieces: string[] = [];
   const skipped: number[] = [];
-  for (let i = 0; i < args.segmentKeys.length; i++) {
+  for (let i = 0; i < keys.length; i++) {
     try {
-      const segment = await fetchSegment(args.segmentKeys[i]);
+      const segment = await fetchSegment(keys[i]);
       if (segment.error || !segment.data) {
         return {
           data: null,
           error: {
-            message: `${segment.error?.message ?? 'Segment missing'} (part ${i + 1} of ${args.segmentKeys.length})`,
+            message: `${segment.error?.message ?? 'Segment missing'} (part ${i + 1} of ${keys.length})`,
           },
           skipped: [],
         };
@@ -212,14 +225,14 @@ export async function transcribeRecording(args: {
       if (error) {
         return {
           data: null,
-          error: { message: `${error.message} (part ${i + 1} of ${args.segmentKeys.length})` },
+          error: { message: `${error.message} (part ${i + 1} of ${keys.length})` },
           skipped: [],
         };
       }
       if (!data?.text?.trim()) { skipped.push(i + 1); continue; }
       pieces.push(data.text.trim());
     } catch {
-      return { data: null, error: { message: `Recording recovery failed (part ${i + 1} of ${args.segmentKeys.length})` }, skipped: [] };
+      return { data: null, error: { message: `Recording recovery failed (part ${i + 1} of ${keys.length})` }, skipped: [] };
     }
   }
   if (!pieces.length) return { data: null, error: { message: 'No speech was returned' }, skipped: [] };

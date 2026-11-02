@@ -164,6 +164,10 @@ export const ACCOUNT_DELETION_TABLES: readonly string[] = [
  * that is in neither list, so a new table cannot be forgotten by default.
  */
 export const RETAINED_AFTER_DELETION: readonly string[] = [
+  // Temporary opaque audio-cleanup receipts survive outstanding signed PUTs.
+  // The retention job removes orphan receipts after confirmed deletion and
+  // seven days of rechecks; no transcript, patient name or audio is in them.
+  'recording_upload_reservations',
   // Audit and security records.
   'audit_logs', 'break_glass_access', 'login_history', 'login_attempts', 'patient_ai_consent_events',
   'patient_merge_events', 'command_idempotency',
