@@ -52,6 +52,7 @@ export interface ApiError {
   message: string;
   code?: string;
   status?: number;
+  retryAfterSeconds?: number;
 }
 
 export interface Result<T> {
@@ -481,7 +482,7 @@ export function onRateLimited(listener: RateLimitListener): () => void {
   return () => rateLimitListeners.delete(listener);
 }
 
-function announceRateLimit(response: Response, body: unknown, path: string): void {
+function announceRateLimit(response: Response, body: unknown, path: string): number {
   // The header is authoritative; the body duplicates it because a browser can
   // only read Retry-After when the server exposes it via CORS, and a
   // misconfigured deployment should still be able to say *something*.
@@ -502,6 +503,7 @@ function announceRateLimit(response: Response, body: unknown, path: string): voi
       // rejection inside whatever request happened to trip it.
     }
   }
+  return retryAfterSeconds;
 }
 
 /**
@@ -588,7 +590,8 @@ async function request<T>(
       // Not for a sign-in or two-factor lockout ('too_many_attempts'): that is
       // one account's wrong answers, the screen that asked already says so,
       // and "some information on screen may be missing" is not true of it.
-      if (response.status === 429 && isRequestLimit(body)) announceRateLimit(response, body, path);
+      const retryAfterSeconds = response.status === 429 && isRequestLimit(body)
+        ? announceRateLimit(response, body, path) : undefined;
 
       return {
         data: null,
@@ -596,6 +599,7 @@ async function request<T>(
           message: body?.error ?? `Request failed (${response.status})`,
           code: body?.code,
           status: response.status,
+          ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
         },
       };
     }

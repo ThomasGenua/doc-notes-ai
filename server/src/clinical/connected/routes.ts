@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter } from '../../middleware.js';
+import { connectedRateBucket } from './rate-policy.js';
 import { WorkflowError, id, parse } from './shared.js';
 import { askChart, readSources, sourceCatalog, selection } from './sources.js';
 import { withActor } from '../../db.js';
@@ -42,11 +43,10 @@ export function connectedWorkflowRoutes(app: Express) {
   // Navigating several queues must not exhaust the allowance for an explicit
   // send or filing. Expensive extraction/rendering and clinical writes keep
   // the stricter budget. These buckets do not bypass global authenticated limits.
-  const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options','history','timeline','review-queue','prior-list','prior-read','board','encounter-packs','encounter-pack']);
   app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>{
     const action=String(req.params.action),group=String(req.params.group);
-    const draft=(group==='pdf'&&action==='save-draft')||(['conversations','document-messages','document-intake'].includes(group)&&action==='save')||(group==='document-intake'&&action==='position');
-    return (draft?autosaveLimit:reads.has(action)?readLimit:workflowLimit)(req,res,next);
+    const bucket=connectedRateBucket(group,action);
+    return (bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit)(req,res,next);
   }, async (req, res) => {
     res.set('Cache-Control','no-store');
     try {
