@@ -768,7 +768,7 @@ export function VoiceNoteGenerator({
       if (error || !data?.trim()) {
         toast({
           title: ui("Could not recover the recording"),
-          description: ui("No complete transcript was recovered. The source recording has been kept."),
+          description: ui("Recovery could not be verified. No partial transcript was used. Keep any original recording and retry."),
           variant: "destructive",
         });
         return;
@@ -791,7 +791,7 @@ export function VoiceNoteGenerator({
     } catch {
       if (recoveryOperationRef.current === operation && recoveryIdentityRef.current === identity) {
         toast({ title: ui("Could not recover the recording"),
-          description: ui("No complete transcript was recovered. The source recording has been kept."), variant: "destructive" });
+          description: ui("Recovery could not be verified. No partial transcript was used. Keep any original recording and retry."), variant: "destructive" });
       }
     } finally {
       if (recoveryOperationRef.current === operation) {

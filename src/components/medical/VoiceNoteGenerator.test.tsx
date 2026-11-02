@@ -24,6 +24,7 @@ const updated: Array<{ table: string; row: unknown }> = [];
 let templateRows: unknown[] = [];
 /** Rows the recovery prompt will find. Set per test. */
 let recordingRows: unknown[] = [];
+let recordingReconcileError: { message: string; status: number } | null = null;
 /** What `profiles` returns, so a test can put a saved note style in front of the screen. */
 let profileRow: Record<string, unknown> | null = null;
 /** Today's visits for the chosen patient, as the appointments table answers. */
@@ -200,7 +201,9 @@ let workspaceLoad: { data: unknown; error: { status?: number; message: string } 
 vi.mock('@/lib/api/client', () => ({
   apiPost: async (path: string, body: Record<string, unknown>) => {
     workspaceRequests.push({ path, body });
-    if (path === '/scribe/recordings/reconcile') return { data: { verified: true, keys: body.expectedKeys }, error: null };
+    if (path === '/scribe/recordings/reconcile') return recordingReconcileError
+      ? { data: null, error: recordingReconcileError }
+      : { data: { verified: true, keys: body.expectedKeys }, error: null };
     if (path === '/scribe/recordings/reserve') return { data: { verified: true, uploadId: 'synthetic-upload', key: 'seg-key', keys: [...body.priorKeys as string[], 'seg-key'] }, error: null };
     if (path === '/scribe/recordings/close') {
       // Simulate the server cleanup boundary; production sends only identity,
@@ -308,6 +311,7 @@ beforeEach(() => {
   updated.length = 0;
   templateRows = [];
   recordingRows = [];
+  recordingReconcileError = null;
   profileRow = null;
   templateFetches = 0;
   noteInsertError = null;
@@ -1202,6 +1206,22 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
     // The duration is there so a clinician can tell which encounter it was.
     expect(screen.getByText(/Audio duration: 4:00/)).toBeTruthy();
+  });
+
+  it('blocks unverified recovery without promising that missing audio exists', async () => {
+    recordingRows = [openRow({ duration_seconds: 0 })];
+    recordingReconcileError = { status: 409, message: 'Audio upload is not complete.' };
+    render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /recover it/i })); });
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Could not recover the recording',
+      description: 'Recovery could not be verified. No partial transcript was used. Keep any original recording and retry.',
+    }));
+    expect(screen.getByRole('button', { name: /recover it/i }).hasAttribute('disabled')).toBe(false);
   });
 
   it('never offers a recording belonging to another patient', async () => {

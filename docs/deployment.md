@@ -210,7 +210,7 @@ the bucket:
 curl -sS -i -X OPTIONS "https://<bucket-endpoint>/<key>" \
   -H "Origin: https://app.example.ca" \
   -H "Access-Control-Request-Method: PUT" \
-  -H "Access-Control-Request-Headers: content-type,x-amz-server-side-encryption"
+  -H "Access-Control-Request-Headers: content-type,x-amz-server-side-encryption,x-amz-checksum-sha256,if-none-match"
 ```
 
 The response must carry `Access-Control-Allow-Origin` with your origin and
