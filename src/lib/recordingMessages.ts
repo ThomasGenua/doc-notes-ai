@@ -10,13 +10,13 @@ export const RECORDING_MESSAGES = {
   ],
   'Retry recovery save': ['Réessayer la sauvegarde de récupération', 'Reintentar guardar el audio de recuperación', 'Tentar salvar o áudio de recuperação novamente', '重试保存恢复录音', '復元用音声の保存を再試行', 'Riprova a salvare l’audio da recuperare'],
   'Saving recovery audio…': ['Sauvegarde de l’audio de récupération…', 'Guardando el audio de recuperación…', 'Salvando o áudio de recuperação…', '正在保存恢复录音…', '復元用音声を保存中…', 'Salvataggio dell’audio da recuperare…'],
-  'No complete transcript was recovered. The source recording has been kept.': [
-    'Aucune transcription complète n’a été récupérée. L’enregistrement source a été conservé.',
-    'No se recuperó una transcripción completa. Se ha conservado la grabación original.',
-    'Nenhuma transcrição completa foi recuperada. A gravação original foi mantida.',
-    '未恢复完整转录。原始录音已保留。',
-    '完全な文字起こしを復元できませんでした。元の録音は保持されています。',
-    'Non è stata recuperata una trascrizione completa. La registrazione originale è stata conservata.',
+  'Recovery could not be verified. No partial transcript was used. Keep any original recording and retry.': [
+    'La récupération n’a pas pu être vérifiée. Aucune transcription partielle n’a été utilisée. Conservez tout enregistrement original disponible et réessayez.',
+    'No se pudo verificar la recuperación. No se utilizó ninguna transcripción parcial. Conserve cualquier grabación original disponible y vuelva a intentarlo.',
+    'Não foi possível verificar a recuperação. Nenhuma transcrição parcial foi usada. Preserve qualquer gravação original disponível e tente novamente.',
+    '无法验证恢复结果。未使用不完整的转录。请保留任何可用的原始录音，然后重试。',
+    '復元結果を確認できませんでした。不完全な文字起こしは使用されていません。元の録音がある場合は保存したまま、もう一度お試しください。',
+    'Non è stato possibile verificare il recupero. Non è stata utilizzata alcuna trascrizione parziale. Conserva l’eventuale registrazione originale e riprova.',
   ],
   'Recovered text is not saved yet. Attach the note to save it. The source recording remains available within the recovery window.': [
     'Le texte récupéré n’est pas encore enregistré. Joignez la note pour l’enregistrer. L’enregistrement source reste disponible pendant la période de récupération.',
