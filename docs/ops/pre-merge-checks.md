@@ -78,10 +78,12 @@ The shipped browser tests run through `scripts/e2e-shipped.sh`. Specs tagged
 start their own synthetic object store on a fixed loopback port and refuse any
 other endpoint, so each runs in its own pass with the API pointed at the port
 its guard names, writing its failure artifacts under
-`test-results/own-storage/<spec>` so the shared pass's are kept. The shipped passes also set `AI_CARE_DRAFTS_ENABLED=true`
-and `AI_DATA_BOUNDARY_ACKNOWLEDGED=true`, so source-linked draft suggestions
-are tested; the stub gateway answers them. CI's end-to-end job still runs one
-pass without those settings and has not been changed to match.
+`test-results/own-storage/<spec>` so the shared pass's are kept. Source-linked
+draft suggestions stay off in those passes, as they ship, and the shared pass
+checks that. Specs tagged `@care-drafts-enabled` then run in a last pass of their
+own on freshly seeded data, with `AI_CARE_DRAFTS_ENABLED=true` and
+`AI_DATA_BOUNDARY_ACKNOWLEDGED=true`, answered by the stub gateway and writing to
+`test-results/care-drafts-enabled`. CI's end-to-end job runs the same passes.
 
 Not mirrored: the container image builds/native OCR checks, the Deno edge-function
 typecheck, CodeQL, and the manual language-release workflow. Run `docker build` and

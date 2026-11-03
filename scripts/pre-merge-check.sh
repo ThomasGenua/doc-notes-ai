@@ -248,10 +248,10 @@ TEST_ENV=(
   "SCHEDULER_DISABLED=true" "RATE_LIMIT_MAX_PER_MINUTE=5000" "REFRESH_REQUESTS_PER_MINUTE=5000"
   "AI_GATEWAY_URL=http://127.0.0.1:8788/v1/chat/completions" "AI_GATEWAY_API_KEY=stub-key-not-used-by-the-stub-gateway"
   "AI_CLINICAL_FUNCTIONS_ENABLED=false" "S3_ENDPOINT=$CHECK_STORAGE_ENDPOINT" "S3_BUCKET=$BUCKET"
-  # Source-linked draft suggestions, answered by the stub gateway above. Their
-  # screens also want the deployment's data-boundary acknowledgement, which a
-  # localhost stub given synthetic records satisfies.
-  "AI_CARE_DRAFTS_ENABLED=true" "AI_DATA_BOUNDARY_ACKNOWLEDGED=true"
+  # Source-linked draft suggestions stay off, as they ship, and the shared
+  # browser pass checks that. scripts/e2e-shipped.sh turns them on only for the
+  # specs tagged @care-drafts-enabled, against the stub gateway above.
+  "AI_CARE_DRAFTS_ENABLED=false"
   "AWS_ACCESS_KEY_ID=$CHECK_STORAGE_ACCESS_KEY" "AWS_SECRET_ACCESS_KEY=$CHECK_STORAGE_SECRET_KEY"
   "AWS_REGION=ca-central-1" "AWS_EC2_METADATA_DISABLED=true" "MAIL_CAPTURE_DIR=$WORK/mail"
 )

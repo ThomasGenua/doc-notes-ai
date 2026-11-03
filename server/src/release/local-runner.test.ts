@@ -100,6 +100,7 @@ if [[ -n "\${AI_GATEWAY_URL:-}" && "$AI_GATEWAY_URL" != http://127.0.0.1:8788/v1
 if [[ -n "\${DATABASE_URL:-}" && "$DATABASE_URL" != postgres://gptdoc_api_* ]]; then exit 92; fi
 printf '%s\\n' "$*" >> "$HOME/npm.txt"
 printf '%s ca=%s proxy=%s\\n' "$*" "\${NODE_EXTRA_CA_CERTS:-}" "\${HTTPS_PROXY:-}" >> "$HOME/npm-network.txt"
+printf '%s drafts=%s ack=%s\\n' "$*" "\${AI_CARE_DRAFTS_ENABLED:-}" "\${AI_DATA_BOUNDARY_ACKNOWLEDGED:-}" >> "$HOME/npm-drafts.txt"
 if [[ -f "$HOME/fail-build" && "$*" == "run build" ]]; then exit 9; fi
 echo 'Synthetic command fixture, not a real application check'`);
   await executable('psql', `
@@ -183,6 +184,17 @@ test('Bash command harness records complete checks, isolates credentials and cle
   const others = network.filter(line => !line.startsWith('ci '));
   assert.ok(others.length > 0);
   assert.ok(others.every(line => line.endsWith(' ca= proxy=')), others.join('\n'));
+  // Draft suggestions stay off, as shipped, except in the one browser pass for
+  // the specs that turn them on, which runs on freshly seeded data.
+  const drafts = (await readFile(join(setup.home, 'npm-drafts.txt'), 'utf8')).trim().split('\n');
+  const browser = drafts.filter(line => line.includes(' playwright test '));
+  const enabled = browser.filter(line => line.includes('--grep @care-drafts-enabled'));
+  assert.equal(enabled.length, 1, browser.join('\n'));
+  const enabledPass = enabled[0]!;
+  assert.ok(enabledPass.endsWith(' drafts=true ack=true'), enabledPass);
+  assert.ok(browser.filter(line => line !== enabledPass).every(line => line.endsWith(' drafts=false ack=')), browser.join('\n'));
+  assert.ok(browser.find(line => line.includes('--grep-invert'))?.includes('@care-drafts-enabled'));
+  assert.match(drafts[drafts.indexOf(enabledPass) - 1]!, /^exec --no -- tsx scripts\/seed-e2e\.ts /);
 });
 
 test('Bash command harness keeps skipped browsers, unavailable services and failed grants blocking', {
