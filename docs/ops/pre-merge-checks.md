@@ -118,7 +118,13 @@ permission to retry until it appears green.
 No paid AI service is called: browser tests use `e2e/stub-gateway.mjs`.
 Child commands receive an allowlisted environment, synthetic keys and captured
 mail rather than inherited production provider settings. Dependency installation
-in the fresh checkout still requires access to the configured npm registry.
+in the fresh checkout still requires access to the configured npm registry. The
+two installs, and nothing else, also receive the machine's network settings when
+they are set: `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `HTTPS_PROXY`,
+`HTTP_PROXY` and `NO_PROXY` (either case), and npm's own `cafile`, `proxy`,
+`https-proxy`, `noproxy`, `registry` and `userconfig` settings. Behind a proxy
+that inspects TLS, npm otherwise cannot verify the registry, and every package
+it has not already cached fails to download.
 
 ## Turning hosted CI back on for less (proposal, not applied)
 

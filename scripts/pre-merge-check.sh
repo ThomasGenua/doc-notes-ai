@@ -51,6 +51,17 @@ BASE_ENV=("PATH=$PATH")
 for name in HOME TMPDIR TMP TEMP SYSTEMROOT SystemRoot WINDIR COMSPEC PATHEXT APPDATA LOCALAPPDATA USERPROFILE USER LOGNAME; do
   [[ -v "$name" ]] && BASE_ENV+=("$name=${!name}")
 done
+# Installing needs this machine's own network settings. Behind a proxy that
+# inspects TLS (a cloud sandbox, a clinic or corporate network) npm has to trust
+# the proxy's certificate, so without them every package not already in npm's
+# cache fails to download. Only the two installs receive them; every other step
+# still runs with the bare environment above.
+INSTALL_ENV=()
+for name in NODE_EXTRA_CA_CERTS SSL_CERT_FILE HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy \
+  npm_config_cafile NPM_CONFIG_CAFILE npm_config_https_proxy NPM_CONFIG_HTTPS_PROXY npm_config_proxy NPM_CONFIG_PROXY \
+  npm_config_noproxy NPM_CONFIG_NOPROXY npm_config_registry NPM_CONFIG_REGISTRY npm_config_userconfig NPM_CONFIG_USERCONFIG; do
+  [[ -v "$name" ]] && INSTALL_ENV+=("$name=${!name}")
+done
 TEST_ENV=()
 
 record() { node "$HELPER" "$EVIDENCE" "$@" || { echo "Evidence write failed" >&2; exit 2; }; }
@@ -133,8 +144,8 @@ else
   record finish checkout 1
   exit 1
 fi
-step install-web "$WT" npm ci --no-audit --no-fund || exit 1
-step install-api "$WT/server" npm ci --no-audit --no-fund || exit 1
+step install-web "$WT" env "${INSTALL_ENV[@]}" npm ci --no-audit --no-fund || exit 1
+step install-api "$WT/server" env "${INSTALL_ENV[@]}" npm ci --no-audit --no-fund || exit 1
 
 step lint "$WT" npm exec --no -- eslint .
 step lint-debt "$WT" node scripts/lint-debt.mjs

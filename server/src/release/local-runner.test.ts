@@ -99,6 +99,7 @@ if [[ -v RESEND_API_KEY || -v AWS_SESSION_TOKEN || -v PRIVATE_PROVIDER_KEY ]]; t
 if [[ -n "\${AI_GATEWAY_URL:-}" && "$AI_GATEWAY_URL" != http://127.0.0.1:8788/v1/chat/completions ]]; then exit 91; fi
 if [[ -n "\${DATABASE_URL:-}" && "$DATABASE_URL" != postgres://gptdoc_api_* ]]; then exit 92; fi
 printf '%s\\n' "$*" >> "$HOME/npm.txt"
+printf '%s ca=%s proxy=%s\\n' "$*" "\${NODE_EXTRA_CA_CERTS:-}" "\${HTTPS_PROXY:-}" >> "$HOME/npm-network.txt"
 if [[ -f "$HOME/fail-build" && "$*" == "run build" ]]; then exit 9; fi
 echo 'Synthetic command fixture, not a real application check'`);
   await executable('psql', `
@@ -127,6 +128,7 @@ done`);
     CHECK_STORAGE_SECRET_KEY: 'synthetic-key', RESEND_API_KEY: 'must-not-inherit',
     AWS_SESSION_TOKEN: 'must-not-inherit', PRIVATE_PROVIDER_KEY: 'must-not-inherit',
     AI_GATEWAY_URL: 'https://must-not-contact.invalid', DATABASE_URL: 'postgres://must-not-contact.invalid/production',
+    NODE_EXTRA_CA_CERTS: '/synthetic/proxy-ca.pem', HTTPS_PROXY: 'http://proxy.invalid:3128',
   };
   const run = async (name: string, args: string[] = [], env = environment) => {
     const output = join(path, name);
@@ -172,6 +174,15 @@ test('Bash command harness records complete checks, isolates credentials and cle
   }
   await assert.rejects(readFile(join(output, 'tree', 'server', 'fixture.txt')));
   assert.ok(!JSON.stringify(evidence).includes('must-not-inherit'));
+  // Behind a proxy that inspects TLS the installs need its certificate and
+  // address; the steps that test still get neither.
+  const network = (await readFile(join(setup.home, 'npm-network.txt'), 'utf8')).trim().split('\n');
+  const installs = network.filter(line => line.startsWith('ci '));
+  assert.equal(installs.length, 2);
+  assert.ok(installs.every(line => line.endsWith(' ca=/synthetic/proxy-ca.pem proxy=http://proxy.invalid:3128')), installs.join('\n'));
+  const others = network.filter(line => !line.startsWith('ci '));
+  assert.ok(others.length > 0);
+  assert.ok(others.every(line => line.endsWith(' ca= proxy=')), others.join('\n'));
 });
 
 test('Bash command harness keeps skipped browsers, unavailable services and failed grants blocking', {
