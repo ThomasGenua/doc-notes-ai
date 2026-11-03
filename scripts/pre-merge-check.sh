@@ -51,6 +51,17 @@ BASE_ENV=("PATH=$PATH")
 for name in HOME TMPDIR TMP TEMP SYSTEMROOT SystemRoot WINDIR COMSPEC PATHEXT APPDATA LOCALAPPDATA USERPROFILE USER LOGNAME; do
   [[ -v "$name" ]] && BASE_ENV+=("$name=${!name}")
 done
+# Installing needs this machine's own network settings. Behind a proxy that
+# inspects TLS (a cloud sandbox, a clinic or corporate network) npm has to trust
+# the proxy's certificate, so without them every package not already in npm's
+# cache fails to download. Only the two installs receive them; every other step
+# still runs with the bare environment above.
+INSTALL_ENV=()
+for name in NODE_EXTRA_CA_CERTS SSL_CERT_FILE HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy \
+  npm_config_cafile NPM_CONFIG_CAFILE npm_config_https_proxy NPM_CONFIG_HTTPS_PROXY npm_config_proxy NPM_CONFIG_PROXY \
+  npm_config_noproxy NPM_CONFIG_NOPROXY npm_config_registry NPM_CONFIG_REGISTRY npm_config_userconfig NPM_CONFIG_USERCONFIG; do
+  [[ -v "$name" ]] && INSTALL_ENV+=("$name=${!name}")
+done
 TEST_ENV=()
 
 record() { node "$HELPER" "$EVIDENCE" "$@" || { echo "Evidence write failed" >&2; exit 2; }; }
@@ -133,8 +144,8 @@ else
   record finish checkout 1
   exit 1
 fi
-step install-web "$WT" npm ci --no-audit --no-fund || exit 1
-step install-api "$WT/server" npm ci --no-audit --no-fund || exit 1
+step install-web "$WT" env "${INSTALL_ENV[@]}" npm ci --no-audit --no-fund || exit 1
+step install-api "$WT/server" env "${INSTALL_ENV[@]}" npm ci --no-audit --no-fund || exit 1
 
 step lint "$WT" npm exec --no -- eslint .
 step lint-debt "$WT" node scripts/lint-debt.mjs
@@ -237,10 +248,10 @@ TEST_ENV=(
   "SCHEDULER_DISABLED=true" "RATE_LIMIT_MAX_PER_MINUTE=5000" "REFRESH_REQUESTS_PER_MINUTE=5000"
   "AI_GATEWAY_URL=http://127.0.0.1:8788/v1/chat/completions" "AI_GATEWAY_API_KEY=stub-key-not-used-by-the-stub-gateway"
   "AI_CLINICAL_FUNCTIONS_ENABLED=false" "S3_ENDPOINT=$CHECK_STORAGE_ENDPOINT" "S3_BUCKET=$BUCKET"
-  # Source-linked draft suggestions, answered by the stub gateway above. Their
-  # screens also want the deployment's data-boundary acknowledgement, which a
-  # localhost stub given synthetic records satisfies.
-  "AI_CARE_DRAFTS_ENABLED=true" "AI_DATA_BOUNDARY_ACKNOWLEDGED=true"
+  # Source-linked draft suggestions stay off, as they ship, and the shared
+  # browser pass checks that. scripts/e2e-shipped.sh turns them on only for the
+  # specs tagged @care-drafts-enabled, against the stub gateway above.
+  "AI_CARE_DRAFTS_ENABLED=false"
   "AWS_ACCESS_KEY_ID=$CHECK_STORAGE_ACCESS_KEY" "AWS_SECRET_ACCESS_KEY=$CHECK_STORAGE_SECRET_KEY"
   "AWS_REGION=ca-central-1" "AWS_EC2_METADATA_DISABLED=true" "MAIL_CAPTURE_DIR=$WORK/mail"
 )
