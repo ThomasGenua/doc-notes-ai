@@ -12,7 +12,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { CaptureSourcePicker } from './CaptureSourcePicker';
-import { CallAudioCheck } from './CallAudioCheck';
+import { ClinicReadinessCheck } from './ClinicReadinessCheck';
 import {PhoneMicrophone} from './PhoneMicrophone';
 import {usePhoneMicrophone} from '@/hooks/usePhoneMicrophone';
 import { callAudioAvailable, type CaptureMode } from '@/lib/captureSources';
@@ -1436,6 +1436,7 @@ export function VoiceNoteGenerator({
       <div className="flex justify-end">
         <ReportProblemButton screen="scribe" sessionId={metricSessionRef.current} noteId={workspace.row?.note_id ?? null} />
       </div>
+      <ClinicReadinessCheck deviceId={microphoneId} mode={captureMode} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />
       {encounterPatientId && <div className="space-y-2 rounded border p-3 text-sm">
         <p role="status">{ui('Visit workspace')}: {({ idle: ui('Ready to autosave'), loading: ui('Loading saved visit…'), resume: ui('An unfinished visit is available'), unsaved: ui('Unsaved changes'), saving: ui('Saving…'), saved: ui('Visit saved on server'), failed: ui('Visit save not confirmed'), conflict: ui('Another device changed this visit'), closed: ui('Visit workspace closed'), unavailable: ui('Saved visits unavailable') })[workspace.status]}</p>
         {workspace.localOnly ? (
@@ -1617,6 +1618,7 @@ export function VoiceNoteGenerator({
               it from somewhere nobody selected. Changing it while paused is
               deliberate and allowed — that is what the pause is for. */}
           <MicrophoneSetup
+            showTest={false}
             deviceId={microphoneId}
             onDeviceChange={setMicrophoneId}
             canChange={canChangeDevice(recordingState) && !busy&&!phone.selected}
@@ -1626,7 +1628,6 @@ export function VoiceNoteGenerator({
             confirmed={callConsent} onConfirm={setCallConsent} visit={visitKind}
             disabled={encounterActive || busy || sessionStarted || phone.selected}
             recording={isRecording} levels={sourceLevels} />
-          {captureMode === 'telehealth' && <CallAudioCheck deviceId={microphoneId} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />}
           {captureMode==='microphone'&&<PhoneMicrophone phone={phone} patientName={encounterPatientName??''} disabled={!canChangeDevice(recordingState)||busy||!encounterPatientId||!workspace.captureId||Boolean(desktop.available&&!desktop.ready)}/>}
 
           {/* Consent is not obtainable before the patient is known. Ticked with

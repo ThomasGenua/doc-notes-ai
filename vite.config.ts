@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import { fileURLToPath } from "node:url";
 import { pilotSurfacePlugin } from "./build/pilotSurfacePlugin";
+import { buildIdentity } from './build/buildIdentity';
 
 /**
  * The full view surface is a TEST artifact, never a shippable one.
@@ -33,6 +34,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const legacy = (process.env.VITE_ENABLE_LEGACY_VIEWS ?? env.VITE_ENABLE_LEGACY_VIEWS) === "true";
   return {
+    define: { __GPTDOC_BUILD__: JSON.stringify(buildIdentity()) },
     build: { manifest: true },
     server: {
       host: "::",

@@ -9,6 +9,7 @@ import { useDemoMode } from "@/hooks/useDemoMode";
 import { useToast } from "@/hooks/use-toast";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { PROBLEM_KINDS, reportProblem, type ProblemKind, type ProblemScreen } from "@/lib/problemReports";
+import { SupportDiagnosticReport } from './SupportDiagnosticReport';
 
 interface ReportProblemButtonProps {
   screen: ProblemScreen;
@@ -80,7 +81,7 @@ export function ReportProblemButton({ screen, noteId = null, sessionId = null }:
         {ui('Report a problem')}
       </Button>
       <Dialog open={open} onOpenChange={close}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{ui('Report a problem')}</DialogTitle>
             <DialogDescription>
@@ -105,6 +106,7 @@ export function ReportProblemButton({ screen, noteId = null, sessionId = null }:
             ))}
           </RadioGroup>
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+          <SupportDiagnosticReport key={user.id} screen={screen} />
           <DialogFooter>
             <Button variant="outline" onClick={() => close(false)} disabled={sending}>{ui('Cancel')}</Button>
             <Button onClick={() => void send()} disabled={!kind || sending}>
