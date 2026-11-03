@@ -52,12 +52,14 @@ import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages'
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 import { RECOVERY_MESSAGES } from './recoveryMessages';
+import { CLINIC_READINESS_MESSAGES } from './clinicReadinessMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...CLINIC_READINESS_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
   'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],
   'SHA-256': ['SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256'],

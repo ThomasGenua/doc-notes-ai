@@ -134,6 +134,27 @@ function savedRecordingTranscript(page: Page) {
 }
 
 test.describe('the scribe workflow', () => {
+  test('clinic check verifies synthetic storage and exports a previewed identifier-free report', async ({ alicePage: page }) => {
+    await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
+    await openApp(page);
+    await page.getByRole('button', { name: 'Consultations' }).first().click();
+    await page.getByText('Ready for clinic', { exact: true }).click();
+    const response = page.waitForResponse(r => r.url().endsWith('/scribe/clinic-check') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Check connections', exact: true }).click();
+    const result = await response;
+    expect(result.request().postDataJSON()).toEqual({}); expect(result.ok()).toBe(true);
+    expect(await result.json()).toEqual({ schemaVersion: 1, storage: 'passed' });
+    await expect(page.getByText('Synthetic write, verification and cleanup passed', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Report a problem', exact: true }).click();
+    await page.getByRole('button', { name: 'Preview technical report', exact: true }).click();
+    const preview = await page.getByLabel('Technical report preview', { exact: true }).innerText();
+    const report = JSON.parse(preview);
+    expect(report.schemaVersion).toBe(1); expect(report.clinicCheck.storage).toBe('passed');
+    expect(preview).not.toMatch(/access_token|patientId|noteId|sessionId|https?:|Bearer /);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download technical report', exact: true }).click();
+    expect((await download).suggestedFilename()).toBe('gptdoc-technical-report.json');
+  });
   test('a failed recovery link retries the same upload and survives reload', async ({ alicePage: page }) => {
     test.setTimeout(90_000);
     await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
@@ -626,13 +647,15 @@ test.describe('the scribe workflow', () => {
     await shot(page, '1-microphone-setup');
 
     // The local input test: a meter, and copy that does not overclaim.
+    await page.getByText('Ready for clinic', { exact: true }).click();
+    await page.getByRole('checkbox', { name: /Everyone present agrees to this local audio check/ }).check();
     await page.getByRole('button', { name: 'Test microphone' }).click();
-    await expect(page.getByRole('meter', { name: /input level/i })).toBeVisible({
+    await expect(page.getByRole('meter', { name: 'Test microphone level', exact: true })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(/not a check of\s+transcription accuracy/i)).toBeVisible();
+    await expect(page.getByText(/Sound detected does not verify speaker identity or transcription accuracy/)).toBeVisible();
     await shot(page, '2-microphone-test');
-    await page.getByRole('button', { name: 'Stop test' }).click();
+    await page.getByRole('button', { name: 'Stop audio check' }).click();
 
     await expect(page.locator('#transcript')).toHaveValue('');
 

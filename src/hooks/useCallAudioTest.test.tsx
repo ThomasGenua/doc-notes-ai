@@ -50,3 +50,26 @@ it('fails visibly and cleans up if Web Audio cannot initialize', async () => {
   const hook = renderHook(() => useCallAudioTest(null, true)); await act(async () => { await hook.result.current.start(); });
   expect(hook.result.current.error).toBe(true); expect(stopped).toHaveBeenCalled();
 });
+it('supports microphone-only checks without requesting call capture and invalidates a device/mode change', async () => {
+  capture.acquire.mockResolvedValue({ ...sources, call: null });
+  const hook = renderHook(({ mode }: { mode: 'microphone' | 'telehealth' }) => useCallAudioTest('mic', true, mode), { initialProps: { mode: 'microphone' } });
+  await act(async () => { await hook.result.current.start(); });
+  expect(capture.acquire).toHaveBeenCalledWith('microphone', { audio: { deviceId: { exact: 'mic' } } });
+  act(() => capture.connect.mock.calls[0][3]({ microphone: 0.4, call: 0 }));
+  expect(hook.result.current.heard.microphone).toBe(true);
+  hook.rerender({ mode: 'telehealth' });
+  expect(hook.result.current.active).toBe(false); expect(hook.result.current.heard.microphone).toBe(false);
+});
+it('keeps a live input after permission reveals its label, but stops if that input disappears', async () => {
+  const enumerateDevices = vi.fn().mockResolvedValue([{ kind: 'audioinput', deviceId: 'actual-mic' }]);
+  const media = Object.assign(new EventTarget(), { enumerateDevices });
+  vi.stubGlobal('navigator', { mediaDevices: media });
+  Object.assign(tracks[0], { getSettings: () => ({ deviceId: 'actual-mic' }) });
+  const hook = renderHook(() => useCallAudioTest(null, true, 'microphone'));
+  await act(async () => { await hook.result.current.start(); });
+  await act(async () => { media.dispatchEvent(new Event('devicechange')); });
+  expect(hook.result.current.active).toBe(true);
+  enumerateDevices.mockResolvedValue([]);
+  await act(async () => { media.dispatchEvent(new Event('devicechange')); });
+  expect(hook.result.current.active).toBe(false); expect(hook.result.current.error).toBe(true);
+});

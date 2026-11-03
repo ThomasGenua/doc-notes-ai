@@ -15,6 +15,7 @@
  */
 
 import type { Database } from '@/integrations/supabase/types';
+import { recordRequestFailure, resetSupportSession, recordDiagnostic, type ConnectionResult } from '@/lib/supportDiagnostics';
 
 export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 const WS_URL = API_URL.replace(/^http/, 'ws');
@@ -360,6 +361,7 @@ function toSessionUser(raw: any): SessionUser {
 }
 
 function setSessionState(next: Session | null, event: AuthEvent): void {
+  if (session?.user.id !== next?.user.id || event === 'SIGNED_OUT') { diagnosticsEpoch++; resetSupportSession(); }
   sessionVersion += 1;
   session = next;
   emit(event);
@@ -530,12 +532,14 @@ function isRequestLimit(body: unknown): boolean {
   return code === undefined || code === 'rate_limited';
 }
 
+let diagnosticsEpoch = 0;
 async function request<T>(
   path: string,
   init: RequestInit = {},
   retryOn401 = true,
   responseFormat: 'json' | 'image' = 'json',
 ): Promise<Result<T>> {
+  const observedEpoch = diagnosticsEpoch;
   try {
     const headers = new Headers(init.headers);
     headers.set('Content-Type', 'application/json');
@@ -585,6 +589,7 @@ async function request<T>(
     const body = await response.json().catch(() => null);
 
     if (!response.ok) {
+      if (observedEpoch === diagnosticsEpoch) recordRequestFailure(path, response.status, init.method ?? 'GET');
       // Announced before returning, so the notice appears even though the
       // caller is about to discard this error — which almost all of them do.
       // Not for a sign-in or two-factor lockout ('too_many_attempts'): that is
@@ -606,6 +611,7 @@ async function request<T>(
 
     return { data: body as T, error: null, count };
   } catch (err) {
+    if (observedEpoch === diagnosticsEpoch && !init.signal?.aborted) recordRequestFailure(path, undefined, init.method ?? 'GET');
     return {
       data: null,
       error: { message: err instanceof Error ? err.message : 'Network error' },
@@ -758,6 +764,7 @@ export async function transcribeAudio(
   aiConsent = false,
   retryOn401 = true,
 ): Promise<Result<{ text: string }>> {
+  const observedEpoch = diagnosticsEpoch;
   try {
     const form = new FormData();
     form.append('file', file, filename);
@@ -786,6 +793,7 @@ export async function transcribeAudio(
 
     const body = await response.json().catch(() => null);
     if (!response.ok) {
+      if (observedEpoch === diagnosticsEpoch) recordRequestFailure('/transcribe-audio', response.status);
       return {
         data: null,
         error: {
@@ -797,6 +805,7 @@ export async function transcribeAudio(
 
     return { data: body as { text: string }, error: null };
   } catch (err) {
+    if (observedEpoch === diagnosticsEpoch) recordRequestFailure('/transcribe-audio');
     return {
       data: null,
       error: { message: err instanceof Error ? err.message : 'Network error' },
@@ -853,8 +862,36 @@ export function apiDelete<T = null>(path: string): Promise<Result<T>> {
   return request<T>(path, { method: 'DELETE' });
 }
 
-export function apiPost<T>(path: string, body: unknown): Promise<Result<T>> {
-  return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+export function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<Result<T>> {
+  return request<T>(path, { method: 'POST', body: JSON.stringify(body), signal });
+}
+
+/** A separate, bounded handshake; never subscribes to patient events or disturbs
+ * the application's live socket. No URLs or tokens enter diagnostics. */
+export function checkRealtimeConnection(signal: AbortSignal): Promise<ConnectionResult> {
+  if (!session) return Promise.resolve('auth_required');
+  if (signal.aborted) return Promise.resolve('unavailable');
+  const observedEpoch = diagnosticsEpoch;
+  return new Promise(resolve => {
+    let socket: WebSocket | undefined;
+    let done = false;
+    const finish = (result: ConnectionResult) => {
+      if (done) return;
+      done = true; clearTimeout(timer); signal.removeEventListener('abort', cancel);
+      if (socket) { socket.onopen = null; socket.onerror = null; socket.onclose = null; try { socket.close(); } catch { /* Already closed. */ } }
+      if (!signal.aborted && observedEpoch === diagnosticsEpoch) recordDiagnostic('realtime', result === 'connected' ? 'connected' : result === 'timeout' ? 'timeout' : 'unavailable');
+      resolve(result);
+    };
+    const cancel = () => finish('unavailable');
+    const timer = setTimeout(() => finish('timeout'), 5000);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      socket = new WebSocket(`${WS_URL}/realtime?token=${encodeURIComponent(session!.access_token)}`);
+      socket.onopen = () => finish('connected');
+      socket.onerror = () => finish('unavailable');
+      socket.onclose = () => finish('unavailable');
+    } catch { finish('unavailable'); }
+  });
 }
 
 /** Same authentication, refresh and rate-limit handling; only safe raster bytes. */

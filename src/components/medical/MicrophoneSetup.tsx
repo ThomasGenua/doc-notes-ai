@@ -43,6 +43,8 @@ interface MicrophoneSetupProps {
   canChange: boolean;
   /** Copy explaining why the picker is locked, when it is. */
   lockedReason?: string;
+  /** The consultation's bounded clinic check can own the local test instead. */
+  showTest?: boolean;
 }
 
 export function MicrophoneSetup({
@@ -50,11 +52,14 @@ export function MicrophoneSetup({
   onDeviceChange,
   canChange,
   lockedReason,
+  showTest = true,
 }: MicrophoneSetupProps) {
   const ui = useUiTranslation();
   const [devices, setDevices] = useState<AudioInput[]>([]);
   const [missingRemembered, setMissingRemembered] = useState(false);
   const test = useMicrophoneTest(deviceId);
+  const stopTest = test.stop;
+  useEffect(() => { if (!canChange || !showTest) stopTest(); }, [canChange, showTest, stopTest]);
 
   const refresh = useCallback(async () => {
     const found = await listAudioInputs();
@@ -134,8 +139,9 @@ export function MicrophoneSetup({
           </SelectContent>
         </Select>
 
-        <Button
+        {showTest && <Button
           type="button"
+          disabled={!canChange}
           variant="outline"
           size="sm"
           onClick={() => (test.testing ? test.stop() : void test.start())}
@@ -146,7 +152,7 @@ export function MicrophoneSetup({
           ) : (
             <><Mic className="w-4 h-4" />{ui("Test microphone")}</>
           )}
-        </Button>
+        </Button>}
       </div>
 
       {!canChange && lockedReason && (

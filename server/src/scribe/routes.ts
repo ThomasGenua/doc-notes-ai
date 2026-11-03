@@ -6,8 +6,10 @@ import { workspaceAction } from './workspaces.js';
 import { workspaceFailure } from './failure.js';
 import { phraseInput } from './validation.js';
 import { recordingUploadAction } from './recording-uploads.js';
+import { clinicCheckRoutes } from './clinic-check.js';
 
 export function scribeRoutes(app: Express): void {
+  clinicCheckRoutes(app, authenticate, limiter(3, 60000));
   app.post('/scribe/recordings/:action', authenticate, limiter(120, 60000), async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try { res.json(await recordingUploadAction(req.actor, String(req.params.action), req.body ?? {})); }
