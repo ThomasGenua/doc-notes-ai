@@ -50,7 +50,7 @@ OS full-disk encryption, managed accounts, endpoint security and clinical privac
 
 ## Shortcuts and release limits
 
-Ctrl/Cmd+Shift+Space brings the app forward and focuses an already-open scribe. It never starts recording globally and does not inject text into another application. Global shortcut registration can be unavailable when another program has claimed it.
+Ctrl/Cmd+Shift+Space brings the app forward and focuses the recording controls in an already-open scribe; it does not navigate to the scribe. It never starts recording; use the on-screen controls to start and finish a consented, patient-bound recording. After transcription, review the transcript and choose **Copy transcript for another app**, then switch to the intended field and paste manually. Copying is explicit and can expose patient text to other apps or clipboard managers. The desktop client does not monitor the active window, paste automatically, or inject text into another application. Global shortcut registration can be unavailable when another program has claimed it.
 
 Automatic updates are disabled. `npm run check:release` intentionally fails: signed release/update verification is not implemented, signing identities are unavailable, and hardware evidence is missing. Development packaging explicitly disables signing and publishing. Do not publish these artifacts as a clinical product.
 
@@ -60,7 +60,7 @@ Automatic updates are disabled. `npm run check:release` intentionally fails: sig
 
 `npm run check:signature -- <artifact> <expected-identity>` is a read-only preparation tool for future signed artifacts. On Windows supply the independently verified certificate thumbprint; it requires a valid Authenticode signature and timestamp. On macOS supply the Apple Team ID for a signed `.app`; it checks codesign's designated requirement, Gatekeeper and stapled notarization. Unit tests use injected command outputs; they are **not** evidence that a release was signed. See [qualification checklist](qualification.md).
 
-Still outstanding: Apple/Windows signing and notarization, a verified update channel with rollback, Windows/macOS physical-device qualification, native iOS/Android clients, automatic durable cross-device audio synchronization, cross-app dictation, and human-reviewed translations of the new development-only copy. Existing web/PWA behavior is unchanged; it is not an offline PHI store. Live Canadian EMR filing remains disabled pending a specific approved vendor sandbox/API contract.
+Still outstanding: Apple/Windows signing and notarization, a verified update channel with rollback, Windows/macOS physical-device qualification including clipboard behavior, native iOS/Android clients, automatic durable cross-device audio synchronization, native OS-level text injection, and human-reviewed translations of the new development-only copy. Existing web/PWA behavior is unchanged; it is not an offline PHI store. Live Canadian EMR filing remains disabled pending a specific approved vendor sandbox/API contract.
 
 ## Validation matrix before any pilot
 

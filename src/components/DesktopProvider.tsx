@@ -45,7 +45,7 @@ export function DesktopProvider({ children }: { children: ReactNode }) {
   return <DesktopContext.Provider value={{ available: Boolean(bridge), ready, error, unlock }}>
     {bridge && <aside aria-label="Desktop development status" className="border-b bg-muted px-4 py-2 text-sm">
       <span>Desktop development build · {ready ? 'encrypted local recovery unlocked' : 'recovery locked'} · no automatic updates.</span>
-      <span className="ml-2">Ctrl/Cmd+Shift+Space focuses the open scribe; recording still requires a click.</span>
+      <span className="ml-2">Ctrl/Cmd+Shift+Space focuses an already-open scribe; recording requires a click. Cross-app handoff uses reviewed clipboard copy and manual paste.</span>
       {!ready && user && <button className="ml-3 underline" onClick={() => void unlock()}>Unlock online</button>}
       {error && <p role="alert">{error}</p>}
       <span className="sr-only">API: {API_URL}</span>
