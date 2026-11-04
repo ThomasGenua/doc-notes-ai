@@ -307,7 +307,7 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
 
     const doctorList = await call(doctor.token, '/oscar/integrations');
     const doctorBody = await doctorList.json() as { integrations: Array<{ id: string }> };
-    assert.deepEqual(doctorBody.integrations.map((row) => row.id), [integrationId]);
+    assert.deepEqual(doctorBody.integrations.map((row) => row.id), [liveIntegrationId, integrationId]);
     const outsiderList = await call(outsider.token, '/oscar/integrations');
     const outsiderBody = await outsiderList.json() as { integrations: Array<{ id: string }> };
     assert.deepEqual(outsiderBody.integrations.map((row) => row.id), [outsideIntegrationId]);
