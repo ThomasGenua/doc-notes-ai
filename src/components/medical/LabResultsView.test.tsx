@@ -27,6 +27,11 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 vi.mock('./LabTrendChart', () => ({ LabTrendChart: () => null }));
+vi.mock('./ResultFollowthroughPanel', () => ({
+  ResultFollowthroughPanel: ({ patientId, initialSource }: { patientId: string; initialSource: { id: string } }) => {
+    return <p>Follow-up source: {initialSource.id} for patient {patientId}</p>;
+  },
+}));
 
 import { LabResultsView } from './LabResultsView';
 
@@ -89,6 +94,13 @@ describe('lab results load state', () => {
     render(<LabResultsView onNewLab={vi.fn()} />);
     expect(await screen.findByText('0 mmol/L')).toBeTruthy();
     expect(state.requests[0]).toEqual({ table: 'lab_results', owner: 'physician-a' });
+  });
+
+  it('opens the existing follow-up workflow for the exact patient-linked lab', async () => {
+    state.responses.push({ data: [result()], error: null });
+    render(<LabResultsView onNewLab={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open result follow-up for Glucose' }));
+    expect(await screen.findByText('Follow-up source: lab-1 for patient patient-1')).toBeTruthy();
   });
 
   it('does not display the previous physician’s lab results after account change', async () => {

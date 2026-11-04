@@ -21,9 +21,12 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
   const newLab = async () => (await db.withActor(doctor, tx => tx.query<{ id: string }>(`INSERT INTO public.lab_results(physician_id,patient_id,patient_name,test_name,test_date,value)
     VALUES($1,$2,'Synthetic Workflow','Synthetic test',current_date,'5') RETURNING id`, [doctor.userId, patient]))).rows[0]!.id;
   async function startResult() {
-    const sourceId = await newLab(); const source = await results.resultAction(doctor, 'source', { patientId: patient, kind: 'lab', sourceId }) as { hash: string };
+    const sourceId = await newLab(); const source = await results.resultAction(doctor, 'source', { patientId: patient, kind: 'lab', sourceId }) as { hash: string; existingId: string | null };
+    assert.equal(source.existingId, null);
     const body = { id: randomUUID(), patientId: patient, kind: 'lab', sourceId, sourceHash: source.hash, version: 0, mutationId: randomUUID(), confirmed: true };
     const data = await results.resultAction(doctor, 'start', body) as { item: { id: string; version: number; state: string } };
+    const currentSource = await results.resultAction(doctor, 'source', { patientId: patient, kind: 'lab', sourceId }) as { existingId: string | null };
+    assert.equal(currentSource.existingId, data.item.id);
     return { body, item: data.item };
   }
   before(async () => {
