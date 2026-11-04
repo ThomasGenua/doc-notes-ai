@@ -1,8 +1,18 @@
 import { addDays, format } from 'date-fns';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { toCalendarDate } from './calendarDate';
+import type { Language } from './uiLanguage';
 
 const DEFAULT_CLINIC_TIME_ZONE = 'America/Toronto';
+const UI_DATE_LOCALES: Record<Language, string> = {
+  en: 'en-CA',
+  es: 'es',
+  fr: 'fr-CA',
+  'pt-BR': 'pt-BR',
+  'zh-Hans': 'zh-Hans',
+  ja: 'ja',
+  it: 'it',
+};
 
 function validTimeZone(value: string | undefined): string {
   if (!value) return DEFAULT_CLINIC_TIME_ZONE;
@@ -88,6 +98,24 @@ export function formatDocumentCalendarDate(value: Date | string): string {
   const [y, m, d] = day.split('-').map(Number);
   if (!y || !m || !d) return '';
   return formatInTimeZone(new Date(Date.UTC(y, m - 1, d)), 'UTC', 'MMMM d, yyyy');
+}
+
+/** A calendar date formatted for the interface; invalid dates throw rather than disappear. */
+export function formatUiCalendarDate(value: Date | string, language: Language): string {
+  const day = typeof value === 'string' ? value.slice(0, 10) : calendarDayOf(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) throw new RangeError('Invalid calendar date for interface display');
+  const [, year, month, date] = match;
+  const utcDate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(date)));
+  if (utcDate.getUTCFullYear() !== Number(year) || utcDate.getUTCMonth() !== Number(month) - 1 || utcDate.getUTCDate() !== Number(date)) {
+    throw new RangeError('Invalid calendar date for interface display');
+  }
+  return new Intl.DateTimeFormat(UI_DATE_LOCALES[language], {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(utcDate);
 }
 
 /**

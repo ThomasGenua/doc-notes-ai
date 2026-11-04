@@ -116,16 +116,21 @@ with qualified reviewers before relying on a localized real-patient workflow.
    profile and settings~~ — done above, gated by test. Still open:
    authentication/recovery subcomponents and server errors, and the legal
    text. The dialogs and widgets reached from the pilot screens are done and
-   held at zero untranslated strings by `pilotScreenText.test.ts`; dates in
-   them still use English month names (item 4).
+   checked by `pilotScreenText.test.ts`; some date displays still use English
+   month names or the browser locale rather than the selected language (item 4).
 2. Replace the legacy landing dictionary and English/French inline branches with
    fully covered seven-language catalogs. Have legal owners supply reviewed
    translations of Terms/Privacy; do not silently translate legal obligations.
 3. Migrate the gated/non-pilot surfaces and patient portal separately. Do not
    enable gated features just to expose translated screens.
-4. Add locale-aware display formatting without changing database date-only
-   values, clinic timezone semantics, parsing or medication units. Distinguish
-   pt-BR/pt-PT and Simplified/Traditional Chinese if the target clinics need them.
+4. Continue locale-aware display formatting without changing database date-only
+   values, clinic timezone semantics, parsing or medication units. Dashboard and
+   note-workflow due dates and dates of birth now use the selected interface
+   locale while preserving the stored calendar day; other date displays remain
+   to be reviewed. Invalid dates fail explicitly rather than silently rendering
+   blank or rolling into another day. Exported document formatting is unchanged.
+   Distinguish pt-BR/pt-PT and Simplified/Traditional Chinese if the target
+   clinics need them.
 5. Provide separately reviewed multilingual fictional encounters, preserving
    each source/draft pair and deliberate discrepancy, rather than translating a
    real chart or mutating the existing exercise when the selector changes.

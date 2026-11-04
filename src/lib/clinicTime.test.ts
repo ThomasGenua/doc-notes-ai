@@ -5,6 +5,7 @@ import {
   formatClinicTime,
   formatDocumentCalendarDate,
   formatDocumentDate,
+  formatUiCalendarDate,
 } from './clinicTime';
 
 describe('clinic timezone', () => {
@@ -64,5 +65,44 @@ describe('dates on documents that leave the clinic', () => {
     // visit a day late on the summary the patient takes home.
     const eveningVisit = new Date('2026-03-05T02:30:00Z');
     expect(formatDocumentDate(eveningVisit)).toBe('March 4, 2026');
+  });
+});
+
+describe('interface calendar dates', () => {
+  it.each([
+    ['en', 'March 4, 2026'],
+    ['fr', '4 mars 2026'],
+    ['es', '4 de marzo de 2026'],
+    ['pt-BR', '4 de março de 2026'],
+    ['zh-Hans', '2026年3月4日'],
+    ['ja', '2026年3月4日'],
+    ['it', '4 marzo 2026'],
+  ] as const)('uses the selected %s locale without shifting any supported date representation', (language, expected) => {
+    expect(formatUiCalendarDate('2026-03-04', language)).toBe(expected);
+    expect(formatUiCalendarDate(new Date('2026-03-04'), language)).toBe(expected);
+    expect(formatUiCalendarDate(new Date(2026, 2, 4), language)).toBe(expected);
+  });
+
+  it.each([
+    ['2024-02-29', '29 février 2024'],
+    ['2026-03-08', '8 mars 2026'],
+    ['2026-11-01', '1 novembre 2026'],
+    ['2026-12-31', '31 décembre 2026'],
+  ])('preserves the calendar day for %s across leap years and DST boundaries', (day, expected) => {
+    expect(formatUiCalendarDate(day, 'fr')).toBe(expected);
+    expect(formatUiCalendarDate(new Date(day), 'fr')).toBe(expected);
+  });
+
+  it.each(['2026-13-04', '2026-02-29', '2026-04-31', '2026-00-04', 'not-a-date', '', new Date(NaN)])(
+    'rejects invalid input instead of hiding or normalizing it: %s',
+    (value) => {
+      expect(() => formatUiCalendarDate(value, 'fr')).toThrow('Invalid calendar date for interface display');
+    },
+  );
+
+  it('does not change document dates when the interface is localized', () => {
+    expect(formatUiCalendarDate('1980-03-04', 'fr')).toBe('4 mars 1980');
+    expect(formatDocumentCalendarDate('1980-03-04')).toBe('March 4, 1980');
+    expect(formatDocumentDate(new Date('2026-03-05T02:30:00Z'))).toBe('March 4, 2026');
   });
 });
