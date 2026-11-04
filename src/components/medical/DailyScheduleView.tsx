@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { Appointment, Patient } from "@/types/medical";
 import { CheckInDialog } from "./CheckInDialog";
 import { BookAppointmentDialog } from "./BookAppointmentDialog";
+import { AppointmentImportButton } from "./AppointmentImportDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
@@ -440,6 +441,7 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
             }}
             className="w-full sm:w-auto min-h-11"
           >{ui("New Appointment")}</Button>
+          <AppointmentImportButton onImported={() => void fetchAppointments()} />
         </div>
       </div>
 
