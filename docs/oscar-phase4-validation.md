@@ -26,6 +26,7 @@ The audit found these reliability gaps:
 - Superadmin monitoring did not show note-write success/failure counts;
 - downstream OSCAR `401` could be confused with an expired GPTDoc session;
 - common snake-case response variants were not normalized consistently.
+- live integration setup and access were not behind a qualification gate.
 
 The implementation was strengthened in place. Existing functioning recording,
 transcription, note editing, history, billing, and focused V1 navigation were
@@ -142,6 +143,17 @@ Authentication/authorization failures clear stored access tokens and show
 Transient timeout/unavailability degrades the installation without destroying a
 valid provider authorization; a passing connection test restores it.
 
+A send left in `SENDING` for more than two minutes becomes `UNKNOWN` rather
+than being reclaimed for automatic resend. The doctor-facing retry remains
+blocked until OSCAR is checked. This release has no operator reconciliation
+endpoint.
+
+Live integration creation and all live access routes are blocked by default.
+`OSCAR_LIVE_MODE_ENABLED` defaults to `false`; only clinic/vendor authorization
+and reviewed designated-sandbox evidence can justify enabling it. Mock/Test
+results are automated evidence about GPTDoc route and state behavior only, not
+evidence that a clinic's OSCAR installation is compatible or qualified.
+
 ## 12. Superadmin improvements
 
 Superadmin can view organization/integration status, mode, base path, configured
@@ -199,10 +211,12 @@ transcript body.
 The final command-by-command results belong in the handoff response. Core Phase
 4 coverage includes URL/subpath security, OAuth signatures, response
 normalization, appointment-token tampering/expiry, two-tenant ID manipulation,
-OAuth persistence/reconnect/disconnect, connection test, timeout recovery,
-patient no-match, transactional consultation deduplication, encrypted external
-references, draft refusal, cross-tenant note denial, atomic concurrent send, and
-confirmed-send replay.
+OAuth persistence/reconnect/disconnect in Mock/Test mode, connection test,
+timeout recovery, patient no-match, transactional consultation deduplication,
+encrypted external references, draft refusal, cross-tenant note denial, atomic
+concurrent send, confirmed-send replay, stale-send-to-`UNKNOWN` handling, and
+the default-off live-mode gate. These are automated Mock/Test or route-boundary
+results only; they do not prove compatibility with any real OSCAR installation.
 
 Live-installation results are not included in automated test counts.
 
@@ -262,32 +276,33 @@ credentials supplied**. These cannot be replaced by mock results.
 
 | # | Live validation step | Current result |
 |---:|---|---|
-| 1 | Configure exact OSCAR base URL | Not run |
-| 2 | Register GPTDoc REST client | Not run |
-| 3 | Connect GPTDoc | Not run |
-| 4 | Complete OAuth | Not run |
-| 5 | Verify provider | Not run |
-| 6 | Retrieve today's appointments | Not run |
-| 7 | Select designated test appointment | Not run |
-| 8 | Resolve designated test patient | Not run |
-| 9 | Verify patient reference | Not run |
-| 10 | Start GPTDoc consultation | Not run |
-| 11 | Record test consultation | Not run |
-| 12 | Transcribe | Not run |
-| 13 | Generate AI note | Not run |
-| 14 | Doctor review | Not run |
-| 15 | Doctor finalization | Not run |
-| 16 | Send finalized note to OSCAR | Not run; deliberately disabled |
-| 17 | Verify successful response | Not run |
-| 18 | Verify note in OSCAR | Not run |
-| 19 | Record returned OSCAR note reference | Not run |
-| 20 | Simulate OSCAR unavailable | Not run |
-| 21 | Verify GPTDoc preserves finalized note | Not run |
-| 22 | Retry after recovery | Not run |
-| 23 | Verify no duplicate OSCAR note | Not run |
-| 24 | Disconnect/revoke OAuth | Not run |
-| 25 | Verify invalid connection detection | Not run |
-| 26 | Reauthorize | Not run |
+| 1 | Obtain clinic/vendor authorization and identify a designated non-production target | Not run |
+| 2 | Configure exact OSCAR base URL | Not run |
+| 3 | Register GPTDoc REST client | Not run |
+| 4 | Connect GPTDoc | Not run |
+| 5 | Complete OAuth | Not run |
+| 6 | Verify provider | Not run |
+| 7 | Retrieve today's appointments | Not run |
+| 8 | Select designated test appointment | Not run |
+| 9 | Resolve designated test patient | Not run |
+| 10 | Verify patient reference | Not run |
+| 11 | Start GPTDoc consultation | Not run |
+| 12 | Record test consultation | Not run |
+| 13 | Transcribe | Not run |
+| 14 | Generate AI note | Not run |
+| 15 | Doctor review | Not run |
+| 16 | Doctor finalization | Not run |
+| 17 | Send finalized note to OSCAR | Not run; deliberately disabled |
+| 18 | Verify successful response | Not run |
+| 19 | Verify note in OSCAR | Not run |
+| 20 | Record returned OSCAR note reference | Not run |
+| 21 | Simulate OSCAR unavailable | Not run |
+| 22 | Verify GPTDoc preserves finalized note | Not run |
+| 23 | Retry after recovery | Not run |
+| 24 | Verify no duplicate OSCAR note | Not run |
+| 25 | Disconnect/revoke OAuth | Not run |
+| 26 | Verify invalid connection detection | Not run |
+| 27 | Reauthorize | Not run |
 
 The endpoint model used for implementation is described by the official
 [OSCAR web-services manual](https://oscarmanual.org/15/developers/web-services/).

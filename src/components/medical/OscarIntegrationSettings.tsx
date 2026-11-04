@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 
 export function OscarIntegrationSettings() {
   const [integrations, setIntegrations] = useState<OscarIntegrationSummary[]>([]);
+  const [liveModeEnabled, setLiveModeEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -21,6 +22,7 @@ export function OscarIntegrationSettings() {
     setLoading(false);
     if (result.error) { setError(result.error.message); return; }
     setIntegrations(result.data?.integrations ?? []);
+    setLiveModeEnabled(result.data?.liveModeEnabled ?? false);
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -69,6 +71,11 @@ export function OscarIntegrationSettings() {
         {loading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading OSCAR connections…</div>}
         {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
         {message && <div role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm text-primary">{message}</div>}
+        {!liveModeEnabled && integrations.some((integration) => integration.mode === 'live') && (
+          <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            Live OSCAR is disabled until an authorized clinic installation completes vendor and sandbox qualification. No live credentials are accepted while this gate is closed.
+          </div>
+        )}
         {!loading && integrations.length === 0 && <div className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">No OSCAR installation is configured for your organization. Ask your clinic or GPTDoc administrator to register it first.</div>}
         {integrations.map((integration) => {
           const connected = integration.connection_status === 'connected';
@@ -89,10 +96,10 @@ export function OscarIntegrationSettings() {
                   {integration.last_connection_test_at && <p className="mt-1 text-xs text-muted-foreground">Connection test {integration.last_connection_test_status ?? 'completed'} · {new Date(integration.last_connection_test_at).toLocaleString()}</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {connected && <Button variant="outline" disabled={busy} onClick={() => void testConnection(integration)}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Test connection</Button>}
+                  {connected && <Button variant="outline" disabled={busy || (integration.mode === 'live' && !liveModeEnabled)} onClick={() => void testConnection(integration)}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Test connection</Button>}
                   {connected
                     ? <Button variant="outline" disabled={busy} onClick={() => void disconnect(integration)}><Link2Off className="mr-2 h-4 w-4" />Disconnect</Button>
-                    : <Button disabled={busy} onClick={() => void connect(integration)}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ExternalLink className="mr-2 h-4 w-4" />}{needsAttention ? 'Reconnect OSCAR Pro' : 'Connect OSCAR Pro'}</Button>}
+                    : <Button disabled={busy || (integration.mode === 'live' && !liveModeEnabled)} onClick={() => void connect(integration)}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ExternalLink className="mr-2 h-4 w-4" />}{needsAttention ? 'Reconnect OSCAR Pro' : 'Connect OSCAR Pro'}</Button>}
                 </div>
               </div>
               {needsAttention && <div role="alert" className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>OSCAR connection needs attention. Reconnect before loading appointments or sending notes.</span></div>}

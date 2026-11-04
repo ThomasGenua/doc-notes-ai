@@ -1407,7 +1407,7 @@ export const api = {
       const suffix = query.toString() ? `?${query.toString()}` : '';
       return request(`/admin/organizations${suffix}`);
     },
-    integrations(): Promise<Result<{ integrations: AdminIntegrationSummary[] }>> { return request('/admin/integrations'); },
+    integrations(): Promise<Result<{ integrations: AdminIntegrationSummary[]; liveModeEnabled: boolean }>> { return request('/admin/integrations'); },
     createIntegration(input: {
       practiceId: string; displayName: string; baseUrl: string; mode: 'live' | 'test';
       timeZone: string; adapterProfile?: 'oscar_rest_v1'; clientKey?: string; clientSecret?: string; apiVersion?: string;
@@ -1444,7 +1444,7 @@ export const api = {
     },
   },
   oscar: {
-    integrations(): Promise<Result<{ integrations: OscarIntegrationSummary[] }>> {
+    integrations(): Promise<Result<{ integrations: OscarIntegrationSummary[]; liveModeEnabled: boolean }>> {
       return request('/oscar/integrations');
     },
     initiate(integrationId: string): Promise<Result<{ authorizationUrl: string; mode: 'live' | 'test' }>> {

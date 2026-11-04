@@ -75,13 +75,20 @@ export function oscarRoutes(app: Express): void {
         ORDER BY p.name,i.display_name`,
       [req.actor.userId],
     );
-    res.json({ integrations: rows });
+    const integrations = rows.map((row) => ({
+      ...row,
+      capabilities: row.mode === 'live' && !config.OSCAR_LIVE_MODE_ENABLED
+        ? initialOscarCapabilities('live')
+        : row.capabilities,
+    }));
+    res.json({ integrations, liveModeEnabled: config.OSCAR_LIVE_MODE_ENABLED });
   });
 
   app.post('/oscar/integrations/:id/oauth/initiate', authenticate, requirePaidSubscription, async (req, res) => {
     const integrationId = uuid.parse(req.params.id);
     const integration = await authorizedIntegration(req.actor.userId, integrationId);
     if (!integration) { res.status(404).json({ error: 'OSCAR integration not found' }); return; }
+    if (denyDisabledLiveMode(integration.mode, res)) return;
     if (integration.mode === 'test' && !config.OSCAR_TEST_MODE_ENABLED) {
       res.status(403).json({ error: 'The Mock/Test OSCAR adapter is disabled' }); return;
     }
@@ -189,6 +196,8 @@ export function oscarRoutes(app: Express): void {
     } finally {
       client.release();
     }
+
+    if (denyDisabledLiveMode(transaction.mode, res)) return;
 
     try {
       const requestTokenSecret = decryptOscarCredential(transaction.request_token_secret_ciphertext, `oauth:${transaction.id}:request-secret`);
@@ -302,6 +311,7 @@ export function oscarRoutes(app: Express): void {
       });
       return;
     }
+    if (denyDisabledLiveMode(integration.mode, res)) return;
     const input = connectionTestInput.parse(req.body ?? {});
     try {
       if (input.simulate) {
@@ -364,6 +374,7 @@ export function oscarRoutes(app: Express): void {
     if (!isCalendarDate(date)) { res.status(400).json({ error: 'Use a valid date in YYYY-MM-DD format' }); return; }
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration) { res.status(404).json({ error: 'Connected OSCAR integration not found' }); return; }
+    if (denyDisabledLiveMode(integration.mode, res)) return;
     try {
       const rawAppointments = integration.mode === 'test'
         ? getTestSchedule(date, integration.time_zone)
@@ -395,6 +406,7 @@ export function oscarRoutes(app: Express): void {
   app.get('/oscar/integrations/:id/patients/search', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration) { res.status(404).json({ error: 'Connected OSCAR integration not found' }); return; }
+    if (denyDisabledLiveMode(integration.mode, res)) return;
     const searchQuery = z.string().trim().min(2).max(120).parse(req.query.q);
     if (integration.mode === 'live') {
       try {
@@ -425,6 +437,7 @@ export function oscarRoutes(app: Express): void {
   app.get('/oscar/integrations/:id/patients/:reference', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration) { res.status(404).json({ error: 'Connected OSCAR integration not found' }); return; }
+    if (denyDisabledLiveMode(integration.mode, res)) return;
     const reference = z.string().min(1).max(200).parse(req.params.reference);
     try {
       const patient = integration.mode === 'test' ? getTestPatient(reference) : await getLivePatient(connectionCredentials(integration), reference);
@@ -441,6 +454,7 @@ export function oscarRoutes(app: Express): void {
   app.post('/oscar/integrations/:id/consultations', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration?.connection_id) { res.status(404).json({ error: 'Connected OSCAR integration not found' }); return; }
+    if (denyDisabledLiveMode(integration.mode, res)) return;
     const input = consultationInput.parse(req.body);
     if (input.noteId && !(await ownsNote(req.actor.userId, input.noteId))) {
       res.status(404).json({ error: 'Note not found' }); return;
@@ -629,6 +643,7 @@ export function oscarRoutes(app: Express): void {
     );
     const record = rows[0];
     if (!record) { res.status(404).json({ error: 'OSCAR-linked note not found' }); return; }
+    if (denyDisabledLiveMode(record.mode, res)) return;
     if (record.note_status !== 'approved' || !record.signed_at || !record.content_hash) {
       res.status(409).json({ error: 'Finalize and sign the note before sending it to OSCAR Pro', code: 'note_not_finalized' });
       return;
@@ -668,12 +683,19 @@ export function oscarRoutes(app: Express): void {
       });
       return;
     }
+    await adminPool.query(
+      `UPDATE public.oscar_note_syncs
+          SET status='UNKNOWN',error_category='stale_send_outcome',
+              error_detail='A previous send attempt did not record a confirmed outcome. Verify OSCAR before retrying.',
+              updated_at=now()
+        WHERE id=$1 AND status='SENDING' AND last_attempt_at < now()-interval '2 minutes'`,
+      [sync.id],
+    );
     const { rows: claimedRows } = await adminPool.query<{ id: string }>(
       `UPDATE public.oscar_note_syncs
           SET status='SENDING',attempt_count=attempt_count+1,last_attempt_at=now(),
               error_category=NULL,error_detail=NULL,updated_at=now()
-        WHERE id=$1 AND status NOT IN ('SENT','UNKNOWN')
-          AND (status<>'SENDING' OR last_attempt_at < now()-interval '2 minutes')
+        WHERE id=$1 AND status IN ('NOT_SENT','FAILED')
         RETURNING id`,
       [sync.id],
     );
@@ -684,6 +706,13 @@ export function oscarRoutes(app: Express): void {
       );
       if (currentRows[0]?.status === 'SENT') {
         res.json({ status: 'SENT', duplicatePrevented: true });
+        return;
+      }
+      if (currentRows[0]?.status === 'UNKNOWN') {
+        res.status(409).json({
+          error: 'OSCAR may already contain this note. Confirm the OSCAR record before retrying.',
+          code: 'sync_outcome_unknown',
+        });
         return;
       }
       res.status(409).json({ error: 'This note is already being sent', code: 'sync_in_progress' });
@@ -913,6 +942,15 @@ async function setCapability(
 
 function capabilitySupported(mode: 'live' | 'test'): OscarCapabilityState {
   return mode === 'test' ? 'test_supported' : 'supported';
+}
+
+function denyDisabledLiveMode(mode: 'live' | 'test', res: Response): boolean {
+  if (mode !== 'live' || config.OSCAR_LIVE_MODE_ENABLED) return false;
+  res.status(503).json({
+    error: 'Live OSCAR is disabled until an authorized clinic installation completes vendor and sandbox qualification.',
+    code: 'live_mode_disabled',
+  });
+  return true;
 }
 
 function simulatedConnectionFailure(
