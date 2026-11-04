@@ -436,6 +436,36 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Transcript copied to clipboard' }));
   });
 
+  it('blocks desktop clipboard handoff without consent or unlock and while capture is unfinished', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const surface = (ready = true) => (
+      <DesktopContext.Provider value={{ available: true, ready, error: '', unlock: async () => {} }}>
+        <VoiceNoteGenerator {...ENCOUNTER} />
+      </DesktopContext.Provider>
+    );
+    const view = render(surface());
+    fireEvent.change(view.container.querySelector('#transcript')!, { target: { value: 'Synthetic reviewed transcript.' } });
+    const copy = () => screen.getByRole('button', { name: /Copy transcript for another app/i });
+    expect(copy().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(copy());
+    await acceptConsent();
+    expect(copy().hasAttribute('disabled')).toBe(false);
+
+    view.rerender(surface(false));
+    expect(copy().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(copy());
+    for (const recordingState of ['starting', 'recording', 'paused', 'interrupted', 'finishing']) {
+      await applyDictation({ recordingState, isListening: recordingState === 'recording' }, () => view.rerender(surface()));
+      expect(copy().hasAttribute('disabled')).toBe(true);
+      fireEvent.click(copy());
+    }
+    await applyDictation({ recordingState: 'ready', isListening: false, isTranscribing: true }, () => view.rerender(surface()));
+    expect(copy().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(copy());
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('does not send the note for billing codes where clinical AI is off, and does not promise them', async () => {
     await ambientVisit();
     await screen.findByText(/SUBJECTIVE: chest tightness/);
