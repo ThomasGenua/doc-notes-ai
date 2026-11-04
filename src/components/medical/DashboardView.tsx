@@ -24,7 +24,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { format } from "date-fns";
-import { clinicDayRange, clinicToday, formatClinicTime, formatDocumentCalendarDate } from "@/lib/clinicTime";
+import { clinicDayRange, clinicToday, formatClinicTime, formatUiCalendarDate } from "@/lib/clinicTime";
 import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient, Appointment } from "@/types/medical";
 import { BookAppointmentDialog } from "./BookAppointmentDialog";
@@ -56,7 +56,7 @@ import {ClinicPilotPanel} from './ClinicPilotPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
 import { PracticeInvitations } from './PracticeInvitations';
 import { ReviewTimeSummary } from './ReviewTimeSummary';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
@@ -108,6 +108,7 @@ interface RecentActivity {
 
 export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote, onStartVisit, onCheckIn, onFinishVisit, onRoomPatient, onNoShow, onCheckout, onCancel, patients = [] }: DashboardViewProps) {
   const ui = useUiTranslation();
+  const interfaceLanguage = useUiLanguage();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -894,8 +895,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         {task.dueDate && (
                           <span className={`text-xs ${isOverdue(task) ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
                             {isOverdue(task)
-                              ? ui('Overdue: {date}', { date: formatDocumentCalendarDate(task.dueDate) })
-                              : formatDocumentCalendarDate(task.dueDate)}
+                              ? ui('Overdue: {date}', { date: formatUiCalendarDate(task.dueDate, interfaceLanguage) })
+                              : formatUiCalendarDate(task.dueDate, interfaceLanguage)}
                           </span>
                         )}
                       </div>

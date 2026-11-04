@@ -49,9 +49,9 @@ import {
 } from "@/lib/followUpReview";
 import { resolveTiming } from "@/lib/followUpDates";
 import { possibleDuplicateCommitments } from '@/lib/possibleDuplicateCommitments';
-import { formatDocumentCalendarDate } from "@/lib/clinicTime";
+import { formatUiCalendarDate } from "@/lib/clinicTime";
 import type { ReviewSource } from "@/lib/sourceLocator";
-import { useUiTranslation } from "@/hooks/useUiTranslation";
+import { useUiLanguage, useUiTranslation } from "@/hooks/useUiTranslation";
 
 /**
  * Reviewing the follow-up actions a note documents, before any of them become
@@ -128,6 +128,7 @@ export function FollowUpReviewDialog({
    */
   const idempotencyRef = useRef<string>(crypto.randomUUID());
   const ui = useUiTranslation();
+  const interfaceLanguage = useUiLanguage();
 
   const noteSource: ReviewSource = {
     id: "note",
@@ -363,7 +364,7 @@ export function FollowUpReviewDialog({
                     </Badge>
                     <span className="text-foreground">{task.title}</span>
                     {task.due_date && (
-                      <span>{ui("due {date}", { date: formatDocumentCalendarDate(task.due_date) })}</span>
+                      <span>{ui("due {date}", { date: formatUiCalendarDate(task.due_date, interfaceLanguage) })}</span>
                     )}
                     {task.source_changed && (
                       <Badge className="bg-warning/15 text-warning-foreground border-warning/30 text-xs">
@@ -428,6 +429,7 @@ export function FollowUpReviewDialog({
             <ProposalRow
               key={draft.proposal.id}
               draft={draft}
+              interfaceLanguage={interfaceLanguage}
               encounterDate={encounterDate}
               noteSource={noteSource}
               occurrence={occurrences[draft.proposal.id] ?? 0}
@@ -613,6 +615,7 @@ function Banner({
 
 function ProposalRow({
   draft,
+  interfaceLanguage,
   encounterDate,
   noteSource,
   occurrence,
@@ -620,6 +623,7 @@ function ProposalRow({
   onChange,
 }: {
   draft: Draft;
+  interfaceLanguage: ReturnType<typeof useUiLanguage>;
   /** What the draft's timing was resolved against. */
   encounterDate: string;
   noteSource: ReviewSource;
@@ -757,7 +761,7 @@ function ProposalRow({
                   {
                     quote: <span className="font-medium">{proposal.timingText}</span>,
                     date: draft.dueDate ? (
-                      <span className="font-medium">{formatDocumentCalendarDate(draft.dueDate)}</span>
+                      <span className="font-medium">{formatUiCalendarDate(draft.dueDate, interfaceLanguage)}</span>
                     ) : null,
                   },
                 )}

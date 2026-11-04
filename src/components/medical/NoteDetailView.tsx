@@ -97,7 +97,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { formatClinicTime, formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
+import { formatClinicTime, formatDocumentDate, formatUiCalendarDate } from "@/lib/clinicTime";
 import { TranslatedInstructionsButton } from "@/components/medical/TranslatedInstructionsButton";
 import { WorkbenchDraftImport } from './WorkbenchDraftImport';
 import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
@@ -1747,7 +1747,7 @@ export function NoteDetailView({
               {/* Spelled, never numeric: 03/04 has two readings a month apart,
                   and a DOB is the identifier another clinic matches on. */}
               {patientData.dateOfBirth
-                ? formatDocumentCalendarDate(patientData.dateOfBirth)
+                ? formatUiCalendarDate(patientData.dateOfBirth, interfaceLanguage)
                 : ui("Not recorded")}
             </dd>
 

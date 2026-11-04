@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api/client";
-import { formatDocumentCalendarDate } from "@/lib/clinicTime";
+import { formatUiCalendarDate } from "@/lib/clinicTime";
 import { clinicTodayDate, isOverdueDate, isTodayDate, type CalendarDate } from "@/lib/followUpDates";
 import {
   ACTION_LABELS,
@@ -25,7 +25,7 @@ import {
   type FollowUpAction,
 } from "@/lib/followUpLifecycle";
 import type { ExistingTask } from "@/lib/followUpReview";
-import { useUiTranslation } from "@/hooks/useUiTranslation";
+import { useUiLanguage, useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 
 /**
@@ -98,6 +98,7 @@ export interface LifecycleDraft {
 
 export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
   const ui = useUiTranslation();
+  const interfaceLanguage = useUiLanguage();
   const [tasks, setTasks] = useState<ExistingTask[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -298,7 +299,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
                   >
                     {isTodayDate(task.due_date)
                       ? ui("due today")
-                      : `${ui("due")} ${formatDocumentCalendarDate(task.due_date)}`}
+                      : `${ui("due")} ${formatUiCalendarDate(task.due_date, interfaceLanguage)}`}
                     {overdue && ` (${ui("overdue")})`}
                   </span>
                 )}
@@ -541,4 +542,3 @@ function TaskHistoryList({
     </ol>
   );
 }
-

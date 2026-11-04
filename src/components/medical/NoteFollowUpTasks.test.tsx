@@ -96,6 +96,36 @@ describe('NoteFollowUpTasks', () => {
     await waitFor(() => expect(screen.getByText(/September 30, 2026/)).toBeTruthy());
   });
 
+  it('switches the displayed date without changing clinical text or writing data', async () => {
+    const row = task({ due_date: '2026-09-30' });
+    rpc.mockResolvedValue({ data: [row], error: null });
+    const panel = (language: 'en' | 'fr') => (
+      <LanguageContext.Provider value={{
+        language,
+        setLanguage: () => {},
+        t: (key) => key,
+        ui: (source, params) => uiMessage(language, source, params),
+      }}>
+        <NoteFollowUpTasks noteId="note-1" epoch={0} />
+      </LanguageContext.Provider>
+    );
+    const { rerender } = render(panel('en'));
+    await screen.findByText(/September 30, 2026/);
+
+    rerender(panel('fr'));
+    await screen.findByText(/30 septembre 2026/);
+    expect(screen.getByText('Refer to cardiology')).toBeTruthy();
+    expect(screen.getByText(/I will refer him to cardiology/)).toBeTruthy();
+    expect(row.due_date).toBe('2026-09-30');
+
+    rerender(panel('en'));
+    await screen.findByText(/September 30, 2026/);
+    // The existing language-dependent loader can re-read, but must never write.
+    for (const call of rpc.mock.calls) {
+      expect(call).toEqual(['note_follow_up_tasks', { p_note_id: 'note-1' }]);
+    }
+  });
+
   it('calls a task due today due today, not overdue', async () => {
     rpc.mockResolvedValue({ data: [task({ due_date: '2026-09-22' })], error: null });
     mount();
