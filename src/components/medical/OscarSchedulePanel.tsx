@@ -27,6 +27,7 @@ export function OscarSchedulePanel({
   onStartPatientConsultation,
 }: OscarSchedulePanelProps) {
   const [integrations, setIntegrations] = useState<OscarIntegrationSummary[]>([]);
+  const [liveModeEnabled, setLiveModeEnabled] = useState(false);
   const [appointments, setAppointments] = useState<LinkedAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -46,7 +47,11 @@ export function OscarSchedulePanel({
       return;
     }
     const available = connections.data?.integrations ?? [];
-    const connected = available.filter((item) => item.connection_status === 'connected');
+    const liveEnabled = connections.data?.liveModeEnabled ?? false;
+    setLiveModeEnabled(liveEnabled);
+    const connected = available.filter((item) => (
+      item.connection_status === 'connected' && (item.mode === 'test' || liveEnabled)
+    ));
     setIntegrations(available);
     const results = await Promise.all(connected.map(async (integration) => ({
       integration,
@@ -63,7 +68,10 @@ export function OscarSchedulePanel({
   useEffect(() => { void load(); }, [load]);
 
   const attention = integrations.filter((item) => item.connection_status === 'requires_reauth');
-  const connected = integrations.filter((item) => item.connection_status === 'connected');
+  const connected = integrations.filter((item) => (
+    item.connection_status === 'connected' && (item.mode === 'test' || liveModeEnabled)
+  ));
+  const liveBlocked = !liveModeEnabled && integrations.some((item) => item.mode === 'live');
   const searchable = connected.filter((item) => item.capabilities.patient_search !== 'unsupported');
 
   const searchPatients = async (event: FormEvent) => {
@@ -98,7 +106,7 @@ export function OscarSchedulePanel({
     }))));
   };
 
-  if (!loading && connected.length === 0 && attention.length === 0 && !scheduleError) return null;
+  if (!loading && connected.length === 0 && attention.length === 0 && !scheduleError && !liveBlocked) return null;
 
   return (
     <Card>
@@ -118,6 +126,11 @@ export function OscarSchedulePanel({
           <div role="alert" className="flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>OSCAR connection needs attention. Reconnect it under Settings → Integrations before loading appointments.</span>
+          </div>
+        )}
+        {liveBlocked && (
+          <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            Live OSCAR access is disabled until an authorized clinic installation completes vendor and sandbox qualification.
           </div>
         )}
         {scheduleError && (

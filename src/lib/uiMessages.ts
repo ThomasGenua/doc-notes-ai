@@ -1,4 +1,5 @@
 import type { Language } from './uiLanguage';
+import { APPOINTMENT_IMPORT_MESSAGES } from './appointmentImportMessages';
 import { CONNECTED_WORKFLOW_MESSAGES } from './connectedWorkflowMessages';
 import { CONTINUITY_MESSAGES } from './continuityMessages';
 import { CLINIC_ACTION_MESSAGES } from './clinicActionMessages';
@@ -51,6 +52,7 @@ import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
 import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages';
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
+import {RESEARCH_CANADIAN_MESSAGES} from './researchCanadianMessages';
 import { RECOVERY_MESSAGES } from './recoveryMessages';
 import { CLINIC_READINESS_MESSAGES } from './clinicReadinessMessages';
 
@@ -59,6 +61,7 @@ import { CLINIC_READINESS_MESSAGES } from './clinicReadinessMessages';
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...APPOINTMENT_IMPORT_MESSAGES,
   ...CLINIC_READINESS_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
   'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],
@@ -109,6 +112,7 @@ export const UI_MESSAGES = {
   ...CLINICAL_ACTION_PACKAGE_MESSAGES,
   ...RESEARCH_LIBRARY_MESSAGES,
   ...RESEARCH_HUB_MESSAGES,
+  ...RESEARCH_CANADIAN_MESSAGES,
   ...RECOVERY_MESSAGES,
   ...ENCOUNTER_DESK_MESSAGES,
   ...CLINIC_SETUP_MESSAGES,

@@ -241,6 +241,8 @@ export type Database = {
           documenting_note_id: string | null
           duration_minutes: number
           id: string
+          import_payload: Json | null
+          import_source_id: string | null
           is_recurring: boolean | null
           last_event_reason: string | null
           notes: string | null
@@ -265,6 +267,8 @@ export type Database = {
           documenting_note_id?: string | null
           duration_minutes?: number
           id?: string
+          import_payload?: Json | null
+          import_source_id?: string | null
           is_recurring?: boolean | null
           last_event_reason?: string | null
           notes?: string | null
@@ -289,6 +293,8 @@ export type Database = {
           documenting_note_id?: string | null
           duration_minutes?: number
           id?: string
+          import_payload?: Json | null
+          import_source_id?: string | null
           is_recurring?: boolean | null
           last_event_reason?: string | null
           notes?: string | null

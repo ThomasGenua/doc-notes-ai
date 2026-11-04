@@ -1381,6 +1381,25 @@ export function VoiceNoteGenerator({
     toast({ title: ui("Copied to clipboard") });
   };
 
+  const handleCopyTranscript = async () => {
+    if (!desktop.available || !desktop.ready || !encounterPatientId || !aiConsented ||
+      encounterActive || isGenerating || isDiarizing || isTranscribing || isSavingRecovery ||
+      recovering || discarding || isAttaching || localRecoveryBusy || !transcript.trim()) return;
+    try {
+      await navigator.clipboard.writeText(transcript);
+      toast({
+        title: ui('Transcript copied to clipboard'),
+        description: ui('Switch to the target app and paste it into the intended field.'),
+      });
+    } catch {
+      toast({
+        title: ui('Could not copy transcript'),
+        description: ui('No text was copied. Check clipboard access and try again.'),
+        variant: 'destructive',
+      });
+    }
+  };
+
   const handleClear = async () => {
     if (attachingRef.current || recoveryOperationRef.current || isActiveEncounter(recordingState) || isSavingRecovery) return;
     if ((transcript || generatedNote) && !attachedId && !window.confirm(ui('Discard this unfinished visit workspace? Retained recording recovery is kept separately.'))) return;
@@ -1913,6 +1932,18 @@ export function VoiceNoteGenerator({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <Label>{ui("Transcript")}</Label>
               <div className="flex items-center gap-2">
+                {desktop.available && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleCopyTranscript()}
+                    disabled={!desktop.ready || !encounterPatientId || !aiConsented || encounterActive || busy || !transcript.trim()}
+                    className="gap-1 h-8"
+                  >
+                    <Copy className="w-3 h-3" />{ui('Copy transcript for another app')}
+                  </Button>
+                )}
                 <TabsList className="h-8">
                   <TabsTrigger value="raw" className="text-xs">{ui("Raw")}</TabsTrigger>
                   <TabsTrigger value="speakers" className="text-xs gap-1">
@@ -1929,6 +1960,11 @@ export function VoiceNoteGenerator({
                   {isDiarizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}{ui("Identify speakers")}</Button>
               </div>
             </div>
+            {desktop.available && (
+              <p className="text-xs text-muted-foreground">
+                {ui('Review the transcript before copying. The clipboard may be visible to other apps or clipboard managers. This does not paste or type into another app; switch to the intended field and paste manually.')}
+              </p>
+            )}
 
             <TabsContent value="raw" className="mt-0">
               <Textarea

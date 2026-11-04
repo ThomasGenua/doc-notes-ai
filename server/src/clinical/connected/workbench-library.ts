@@ -3,6 +3,7 @@ import type { Actor } from '../../db.js';
 import { digest, id, parse, WorkflowError, writing, type Tx } from './shared.js';
 import { practiceTransaction } from './practice-work.js';
 import { libraryContent, type LibraryItem } from './workbench-model.js';
+import {validCanadianReference} from './research-canadian-reference.js';
 export const libraryAccess = `(physician_id=auth.uid() OR (approved AND NOT withdrawn AND public.workbench_provider(practice_id,auth.uid()) AND public.workbench_provider(practice_id,physician_id)))`;
 export async function linkedLibrary(tx: Tx, references: {id:string;hash:string}[]) {
   const items: LibraryItem[] = [];
@@ -51,6 +52,7 @@ export async function workbenchLibraryAction(actor:Actor, action:string, raw:unk
   if(action!=='save')throw new WorkflowError(400,'Unknown library action.');
   const body=parse(z.object({id,familyId:id,previousVersion:z.number().int().nonnegative(),kind:z.enum(['playbook','evidence','recipe']),name:z.string().trim().min(1).max(180),practiceId:id.nullable(),content:libraryContent,approved:z.boolean(),confirmed:z.literal(true)}).strict(),raw);
   if(body.content.studyComparison&&body.kind!=='evidence')throw new WorkflowError(400,'Study comparisons belong to evidence entries.');
+  if(body.content.canadianReference&&body.kind!=='evidence')throw new WorkflowError(400,'Canadian references belong to evidence entries.');
   if((body.kind==='recipe')!==Boolean(body.content.steps.length))throw new WorkflowError(400,'Only recipes require preparation steps.');
   return practiceTransaction(actor,async tx=>{
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`workbench-library:${actor.userId}:${body.familyId}`]);
@@ -59,6 +61,7 @@ export async function workbenchLibraryAction(actor:Actor, action:string, raw:unk
     const prior=(await tx.query('SELECT version,kind FROM public.workbench_library WHERE family_id=$1 AND physician_id=$2 ORDER BY version DESC LIMIT 1',[body.familyId,actor.userId])).rows[0];
     if((prior?.version??0)!==body.previousVersion||(prior&&prior.kind!==body.kind))throw new WorkflowError(409,'Library family changed. Reload its latest version.');
     const today=(await tx.query('SELECT public.clinic_today()::text AS day')).rows[0].day;
+    if(body.content.canadianReference&&!validCanadianReference(body.content.canadianReference,today))throw new WorkflowError(400,'Check the Canadian source metadata and access date. Future access dates are not accepted.');
     if(body.content.publishedOn>today||body.content.reviewBy<body.content.publishedOn)throw new WorkflowError(400,'Check publication and review dates.');
     if(body.approved&&(!body.content.approvalReference||body.content.reviewBy<today))throw new WorkflowError(400,'Approval requires a clinic approval reference and a current review date.');
     if(body.practiceId&&!(await tx.query('SELECT public.workbench_provider($1,$2) AS ok',[body.practiceId,actor.userId])).rows[0]?.ok)throw new WorkflowError(403,'Active provider membership is required for a practice library.');

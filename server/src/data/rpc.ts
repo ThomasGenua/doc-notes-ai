@@ -48,6 +48,10 @@ interface RpcSpec {
  * that should be a build failure rather than a runtime one.
  */
 export const FUNCTIONS: Record<string, RpcSpec> = {
+  review_appointment_import: {
+    params: ['p_rows', 'p_time_zone', 'p_confirm'],
+    required: ['p_rows', 'p_time_zone'],
+  },
   complete_scribe_setup: {
     params: ['p_skip', 'p_full_name', 'p_specialty', 'p_license', 'p_country',
       'p_practice_name', 'p_npi', 'p_note_length', 'p_note_format',

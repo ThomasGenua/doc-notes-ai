@@ -10,7 +10,7 @@ function inspect(env: Record<string, string> = {}) {
     const { mailDeliveryConfigured, ADMIN_VERIFICATION_RECIPIENTS, templates } = await import(${JSON.stringify(new URL('./email/mailer.ts', import.meta.url).href)});
     const notice = templates.doctorVerificationSubmitted({ accountEmail: 'doctor@example.ca', submittedAt: '2026-10-26', licence: 'do-not-email-this-licence' });
     const suspension = templates.accountSuspended({ accountEmail: 'doctor@example.ca', reason: 'Security review' });
-    console.log(JSON.stringify({ testMode: config.OSCAR_TEST_MODE_ENABLED, mailReady: mailDeliveryConfigured(), recipients: ADMIN_VERIFICATION_RECIPIENTS, notice, suspension }));
+    console.log(JSON.stringify({ liveMode: config.OSCAR_LIVE_MODE_ENABLED, testMode: config.OSCAR_TEST_MODE_ENABLED, mailReady: mailDeliveryConfigured(), recipients: ADMIN_VERIFICATION_RECIPIENTS, notice, suspension }));
   `;
   return JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
     env: {
@@ -25,8 +25,9 @@ function inspect(env: Record<string, string> = {}) {
 }
 
 describe('optional integration configuration', () => {
-  it('defaults to no test connector, no mail delivery and no administrator recipients', () => {
+  it('defaults to disabled OSCAR modes, no mail delivery and no administrator recipients', () => {
     const state = inspect();
+    assert.equal(state.liveMode, false);
     assert.equal(state.testMode, false);
     assert.equal(state.mailReady, false);
     assert.deepEqual(state.recipients, []);
@@ -34,6 +35,7 @@ describe('optional integration configuration', () => {
 
   it('accepts explicit test mode and a canonical 32-byte key', () => {
     assert.equal(inspect({ OSCAR_TEST_MODE_ENABLED: 'true', OSCAR_CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') }).testMode, true);
+    assert.equal(inspect({ OSCAR_LIVE_MODE_ENABLED: 'true' }).liveMode, true);
   });
 
   it('rejects malformed keys, flags and non-web callbacks at boot', () => {
@@ -41,6 +43,7 @@ describe('optional integration configuration', () => {
       { OSCAR_CREDENTIAL_ENCRYPTION_KEY: 'too-short' },
       { OSCAR_CREDENTIAL_ENCRYPTION_KEY: `${Buffer.alloc(32).toString('base64')}!` },
       { OSCAR_TEST_MODE_ENABLED: 'yes' },
+      { OSCAR_LIVE_MODE_ENABLED: 'yes' },
       { OSCAR_CALLBACK_URL: 'javascript:alert(1)' },
       { ADMIN_VERIFICATION_RECIPIENTS: 'not-an-email' },
     ];

@@ -544,11 +544,24 @@ app.get('/admin/users', async (req, res) => {
         ) s ON true
        ORDER BY i.created_at DESC
     `);
-    res.json({ integrations: rows });
+    const integrations = rows.map((row) => ({
+      ...row,
+      capabilities: row.mode === 'live' && !config.OSCAR_LIVE_MODE_ENABLED
+        ? initialOscarCapabilities('live')
+        : row.capabilities,
+    }));
+    res.json({ integrations, liveModeEnabled: config.OSCAR_LIVE_MODE_ENABLED });
   });
 
   app.post('/admin/integrations', async (req, res) => {
     const input = integrationCreate.parse(req.body);
+    if (input.mode === 'live' && !config.OSCAR_LIVE_MODE_ENABLED) {
+      res.status(403).json({
+        error: 'Live OSCAR is disabled until an authorized clinic installation completes vendor and sandbox qualification.',
+        code: 'live_mode_disabled',
+      });
+      return;
+    }
     if (input.mode === 'test' && !config.OSCAR_TEST_MODE_ENABLED) {
       res.status(403).json({ error: 'The Mock/Test OSCAR adapter is not enabled on this server' });
       return;

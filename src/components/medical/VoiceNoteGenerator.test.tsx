@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { Blob as NodeBlob } from 'node:buffer';
 import { webcrypto } from 'node:crypto';
 import type { CapturedAudio } from '@/hooks/useVoiceDictation';
+import { DesktopContext } from '@/hooks/useDesktop';
 
 /**
  * The ambient pipeline is the part of this screen that cannot be checked by
@@ -365,6 +366,11 @@ async function applyDictation(patch: Partial<typeof dictation>, rerender: () => 
 }
 
 describe('VoiceNoteGenerator — ambient pipeline', () => {
+  it('keeps the cross-app clipboard handoff out of the web experience', () => {
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    expect(screen.queryByRole('button', { name: /Copy transcript for another app/i })).toBeNull();
+  });
+
   // Ambient mode asked for billing codes on every stop — sending the finished
   // note to the AI service, with a disclosure recorded against the patient —
   // and read the answer under names the function does not return, so in the
@@ -380,6 +386,85 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     await waitFor(() => expect(invoke.mock.calls.some((c) => c[0] === 'voice-to-note')).toBe(true));
     return utils;
   }
+
+  it('copies only an explicitly requested reviewed transcript in the desktop client', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const desktop = { available: true, ready: true, error: '', unlock: async () => {} };
+    const utils = render(
+      <DesktopContext.Provider value={desktop}>
+        <VoiceNoteGenerator {...ENCOUNTER} />
+      </DesktopContext.Provider>,
+    );
+    await acceptConsent();
+    const transcript = 'Patient reports a headache since yesterday.';
+    fireEvent.change(utils.container.querySelector('#transcript')!, { target: { value: transcript } });
+    const copy = screen.getByRole('button', { name: /Copy transcript for another app/i });
+    expect(copy.hasAttribute('disabled')).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
+
+    fireEvent.click(copy);
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(transcript));
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Transcript copied to clipboard',
+      description: 'Switch to the target app and paste it into the intended field.',
+    }));
+    expect(screen.getByText(/clipboard may be visible to other apps or clipboard managers/i)).toBeTruthy();
+    utils.unmount();
+  });
+
+  it('reports a clipboard failure without claiming the transcript was copied', async () => {
+    const writeText = vi.fn(async () => { throw new Error('clipboard denied'); });
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const desktop = { available: true, ready: true, error: '', unlock: async () => {} };
+    render(
+      <DesktopContext.Provider value={desktop}>
+        <VoiceNoteGenerator {...ENCOUNTER} />
+      </DesktopContext.Provider>,
+    );
+    await acceptConsent();
+    fireEvent.change(document.querySelector('#transcript')!, { target: { value: 'Reviewed dictation.' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy transcript for another app/i }));
+
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Could not copy transcript',
+      description: 'No text was copied. Check clipboard access and try again.',
+      variant: 'destructive',
+    })));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Transcript copied to clipboard' }));
+  });
+
+  it('blocks desktop clipboard handoff without consent or unlock and while capture is unfinished', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const surface = (ready = true) => (
+      <DesktopContext.Provider value={{ available: true, ready, error: '', unlock: async () => {} }}>
+        <VoiceNoteGenerator {...ENCOUNTER} />
+      </DesktopContext.Provider>
+    );
+    const view = render(surface());
+    fireEvent.change(view.container.querySelector('#transcript')!, { target: { value: 'Synthetic reviewed transcript.' } });
+    const copy = () => screen.getByRole('button', { name: /Copy transcript for another app/i });
+    expect(copy().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(copy());
+    await acceptConsent();
+    expect(copy().hasAttribute('disabled')).toBe(false);
+
+    view.rerender(surface(false));
+    expect(copy().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(copy());
+    for (const recordingState of ['starting', 'recording', 'paused', 'interrupted', 'finishing']) {
+      await applyDictation({ recordingState, isListening: recordingState === 'recording' }, () => view.rerender(surface()));
+      expect(copy().hasAttribute('disabled')).toBe(true);
+      fireEvent.click(copy());
+    }
+    await applyDictation({ recordingState: 'ready', isListening: false, isTranscribing: true }, () => view.rerender(surface()));
+    expect(copy().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(copy());
+    expect(writeText).not.toHaveBeenCalled();
+  });
 
   it('does not send the note for billing codes where clinical AI is off, and does not promise them', async () => {
     await ambientVisit();

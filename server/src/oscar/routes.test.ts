@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 /**
  * Exercises the deterministic OSCAR adapter through the real HTTP routes and
@@ -24,15 +24,19 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
   let outsidePracticeId = '';
   let integrationId = '';
   let outsideIntegrationId = '';
+  let liveIntegrationId = '';
   let consultationId = '';
   let patientId = '';
   let noteId = '';
+  let liveGateNoteId = '';
+  let liveGatePatientId = '';
   let state = '';
   let requestToken = '';
   let appointmentSelectionToken = '';
 
   before(async () => {
     process.env.NODE_ENV = 'test';
+    process.env.OSCAR_LIVE_MODE_ENABLED = 'false';
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     const { buildApp } = await import('../app.js');
     db = await import('../db.js');
@@ -66,6 +70,7 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
     outsidePracticeId = randomUUID();
     integrationId = randomUUID();
     outsideIntegrationId = randomUUID();
+    liveIntegrationId = randomUUID();
 
     await db.withoutActor(async (tx) => {
       await tx.query(
@@ -82,12 +87,24 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
            (id,practice_id,display_name,base_url,time_zone,mode,status,capabilities)
          VALUES
            ($1,$2,'OSCAR Mock/Test A','https://test.invalid/oscar','America/Toronto','test','ready',$5::jsonb),
-           ($3,$4,'OSCAR Mock/Test B','https://test.invalid/kaiemr','Europe/London','test','ready',$5::jsonb)`,
+           ($3,$4,'OSCAR Mock/Test B','https://test.invalid/kaiemr','Europe/London','test','ready',$5::jsonb),
+           ($6,$2,'OSCAR Existing Live','https://live.invalid/oscar','America/Toronto','live','ready',$7::jsonb)`,
         [integrationId, practiceId, outsideIntegrationId, outsidePracticeId, JSON.stringify({
           oauth: 'test_supported', provider: 'test_supported', schedule: 'test_supported',
           patient_exact: 'test_supported', patient_search: 'test_supported',
           note_writeback: 'test_supported', record_ux: 'unsupported',
+        }), liveIntegrationId, JSON.stringify({
+          oauth: 'unverified', provider: 'unverified', schedule: 'unverified',
+          patient_exact: 'unverified', patient_search: 'unverified',
+          note_writeback: 'unverified', record_ux: 'unverified',
         })],
+      );
+      await tx.query(
+        `INSERT INTO public.oscar_provider_connections
+           (integration_id,user_id,status,provider_reference,provider_display_name,
+            access_token_ciphertext,access_token_secret_ciphertext)
+         VALUES ($1,$2,'connected','unverified-provider','Unverified Provider','not-used','not-used')`,
+        [liveIntegrationId, doctor.id],
       );
     });
   });
@@ -99,9 +116,10 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
         [doctor?.id, outsider?.id].filter(Boolean),
         [practiceId, outsidePracticeId].filter(Boolean),
       ]);
-      await tx.query(`DELETE FROM public.oscar_integrations WHERE id = ANY($1)`, [[integrationId, outsideIntegrationId].filter(Boolean)]);
+      await tx.query(`DELETE FROM public.oscar_integrations WHERE id = ANY($1)`, [[integrationId, outsideIntegrationId, liveIntegrationId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.patient_notes WHERE id=$1`, [noteId || null]);
-      await tx.query(`DELETE FROM public.patients WHERE id=$1`, [patientId || null]);
+      await tx.query(`DELETE FROM public.patient_notes WHERE id=$1`, [liveGateNoteId || null]);
+      await tx.query(`DELETE FROM public.patients WHERE id=ANY($1)`, [[patientId, liveGatePatientId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.practice_members WHERE practice_id = ANY($1)`, [[practiceId, outsidePracticeId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.practices WHERE id = ANY($1)`, [[practiceId, outsidePracticeId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.users WHERE id = ANY($1)`, [[doctor?.id, outsider?.id].filter(Boolean)]);
@@ -130,8 +148,13 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
   it('exposes only integrations belonging to the caller organization', async () => {
     const doctorResponse = await call(doctor.token, '/oscar/integrations');
     assert.equal(doctorResponse.status, 200);
-    const doctorBody = await doctorResponse.json() as { integrations: Array<{ id: string }> };
-    assert.deepEqual(doctorBody.integrations.map((row) => row.id), [integrationId]);
+    const doctorBody = await doctorResponse.json() as {
+      integrations: Array<{ id: string; capabilities: Record<string, string> }>;
+      liveModeEnabled: boolean;
+    };
+    assert.equal(doctorBody.liveModeEnabled, false);
+    assert.deepEqual(doctorBody.integrations.map((row) => row.id), [liveIntegrationId, integrationId]);
+    assert.equal(doctorBody.integrations[0]?.capabilities.schedule, 'unverified');
 
     const outsiderResponse = await call(outsider.token, '/oscar/integrations');
     assert.equal(outsiderResponse.status, 200);
@@ -140,6 +163,84 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
 
     const guessedTable = await call(doctor.token, '/data/oscar_integrations');
     assert.equal(guessedTable.status, 403, 'the generic data API must not expose integration metadata');
+  });
+
+  it('blocks every live OSCAR access path while qualification is disabled', async () => {
+    const initiate = await call(doctor.token, `/oscar/integrations/${liveIntegrationId}/oauth/initiate`, {
+      method: 'POST', body: '{}',
+    });
+    assert.equal(initiate.status, 503);
+    assert.equal((await initiate.json() as { code: string }).code, 'live_mode_disabled');
+
+    const schedule = await call(doctor.token, `/oscar/integrations/${liveIntegrationId}/schedule?date=2026-09-14`);
+    assert.equal(schedule.status, 503);
+    assert.equal((await schedule.json() as { code: string }).code, 'live_mode_disabled');
+
+    const patientSearch = await call(doctor.token, `/oscar/integrations/${liveIntegrationId}/patients/search?q=Test`);
+    assert.equal(patientSearch.status, 503);
+    assert.equal((await patientSearch.json() as { code: string }).code, 'live_mode_disabled');
+
+    const patientExact = await call(doctor.token, `/oscar/integrations/${liveIntegrationId}/patients/test-demographic-001`);
+    assert.equal(patientExact.status, 503);
+    assert.equal((await patientExact.json() as { code: string }).code, 'live_mode_disabled');
+
+    const connectionTest = await call(doctor.token, `/oscar/integrations/${liveIntegrationId}/connection-test`, {
+      method: 'POST', body: '{}',
+    });
+    assert.equal(connectionTest.status, 503);
+    assert.equal((await connectionTest.json() as { code: string }).code, 'live_mode_disabled');
+
+    const consultation = await call(doctor.token, `/oscar/integrations/${liveIntegrationId}/consultations`, {
+      method: 'POST', body: '{}',
+    });
+    assert.equal(consultation.status, 503);
+    assert.equal((await consultation.json() as { code: string }).code, 'live_mode_disabled');
+
+    const oauthState = randomUUID();
+    const requestToken = randomUUID();
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+    await db.adminPool.query(
+      `INSERT INTO public.oscar_oauth_transactions
+         (integration_id,user_id,state_hash,request_token_hash,request_token_secret_ciphertext,expires_at)
+       VALUES ($1,$2,$3,$4,'not-used',now()+interval '10 minutes')`,
+      [liveIntegrationId, doctor.id, hash(oauthState), hash(requestToken)],
+    );
+    const callback = await call(doctor.token, '/oscar/oauth/callback', {
+      method: 'POST',
+      body: JSON.stringify({ state: oauthState, oauthToken: requestToken, oauthVerifier: 'not-used' }),
+    });
+    assert.equal(callback.status, 503);
+    assert.equal((await callback.json() as { code: string }).code, 'live_mode_disabled');
+
+    liveGatePatientId = randomUUID();
+    liveGateNoteId = randomUUID();
+    await db.adminPool.query(
+      `INSERT INTO public.patients (id,physician_id,first_name,last_name)
+       VALUES ($1,$2,'Synthetic','Gate Test')`,
+      [liveGatePatientId, doctor.id],
+    );
+    await db.adminPool.query(
+      `INSERT INTO public.patient_notes
+         (id,physician_id,patient_id,patient_name,chief_complaint,notes,status)
+       VALUES ($1,$2,$3,'Synthetic Gate Test','Qualification gate','No clinical data','draft')`,
+      [liveGateNoteId, doctor.id, liveGatePatientId],
+    );
+    const { rows: connectionRows } = await db.adminPool.query<{ id: string }>(
+      `SELECT id FROM public.oscar_provider_connections WHERE integration_id=$1 AND user_id=$2`,
+      [liveIntegrationId, doctor.id],
+    );
+    await db.adminPool.query(
+      `INSERT INTO public.oscar_consultation_links
+         (physician_id,practice_id,integration_id,provider_connection_id,patient_id,note_id,
+          demographic_reference_ciphertext,demographic_reference_hash)
+       VALUES ($1,$2,$3,$4,$5,$6,'synthetic-reference-ciphertext','synthetic-reference-hash')`,
+      [doctor.id, practiceId, liveIntegrationId, connectionRows[0]!.id, liveGatePatientId, liveGateNoteId],
+    );
+    const noteSend = await call(doctor.token, `/oscar/notes/${liveGateNoteId}/send`, {
+      method: 'POST', body: '{}',
+    });
+    assert.equal(noteSend.status, 503);
+    assert.equal((await noteSend.json() as { code: string }).code, 'live_mode_disabled');
   });
 
   it('binds the one-time OAuth transaction to the provider and verifies the test identity', async () => {
@@ -206,7 +307,7 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
 
     const doctorList = await call(doctor.token, '/oscar/integrations');
     const doctorBody = await doctorList.json() as { integrations: Array<{ id: string }> };
-    assert.deepEqual(doctorBody.integrations.map((row) => row.id), [integrationId]);
+    assert.deepEqual(doctorBody.integrations.map((row) => row.id), [liveIntegrationId, integrationId]);
     const outsiderList = await call(outsider.token, '/oscar/integrations');
     const outsiderBody = await outsiderList.json() as { integrations: Array<{ id: string }> };
     assert.deepEqual(outsiderBody.integrations.map((row) => row.id), [outsideIntegrationId]);
@@ -353,6 +454,27 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
       [noteId],
     );
     assert.deepEqual(rows[0], { status: 'SENT', attempt_count: 1 });
+
+    await db.adminPool.query(
+      `UPDATE public.oscar_note_syncs
+          SET status='SENDING',last_attempt_at=now()-interval '3 minutes'
+        WHERE note_id=$1`,
+      [noteId],
+    );
+    const staleRetry = await send();
+    assert.equal(staleRetry.status, 409);
+    assert.equal((await staleRetry.json() as { code: string }).code, 'sync_outcome_unknown');
+    const { rows: staleRows } = await db.adminPool.query<{
+      status: string; attempt_count: number; error_category: string;
+    }>(
+      `SELECT status,attempt_count,error_category FROM public.oscar_note_syncs WHERE note_id=$1`,
+      [noteId],
+    );
+    assert.deepEqual(staleRows[0], {
+      status: 'UNKNOWN',
+      attempt_count: 1,
+      error_category: 'stale_send_outcome',
+    });
   });
 
   it('degrades on timeout without deleting a valid provider authorization and recovers after a passing test', async () => {

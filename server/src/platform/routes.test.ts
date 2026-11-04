@@ -21,17 +21,20 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
   let superadmin: { id: string; email: string; token: string };
   let doctor: { id: string; email: string; token: string };
   const practiceId = randomUUID();
-  let integrationId = '';
+  const integrationId = randomUUID();
   const clientKey = `admin-test-key-${randomUUID()}`;
   const clientSecret = `admin-test-secret-${randomUUID()}`;
 
   before(async () => {
     process.env.NODE_ENV = 'test';
+    process.env.OSCAR_LIVE_MODE_ENABLED = 'false';
     process.env.TOTP_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64');
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     const { buildApp } = await import('../app.js');
     const { issueAccessToken } = await import('../auth/tokens.js');
     db = await import('../db.js');
+    const { encryptOscarCredential } = await import('../oscar/credentials.js');
+    const { recordPlatformAudit } = await import('./audit.js');
 
     const makeUser = async (label: string, role: 'doctor' | 'superadmin') => {
       const id = randomUUID();
@@ -66,6 +69,32 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
         [doctor.id, `cus_test_${doctor.id}`, `sub_test_${doctor.id}`],
       );
     });
+    await db.adminPool.query(
+      `INSERT INTO public.oscar_integrations
+         (id,practice_id,display_name,base_url,time_zone,mode,status,adapter_profile,
+          client_key_ciphertext,client_secret_ciphertext,api_version,configured_by,capabilities)
+       VALUES ($1,$2,'Existing Test OSCAR','https://example.invalid/kaiemr','America/Toronto',
+               'live','ready','unverified',$3,$4,'test-only',$5,
+               '{"oauth":"unverified","provider":"unverified","schedule":"unverified",
+                 "patient_exact":"unverified","patient_search":"unverified",
+                 "note_writeback":"unverified","record_ux":"unverified"}'::jsonb)`,
+      [
+        integrationId,
+        practiceId,
+        encryptOscarCredential(clientKey, `integration:${integrationId}:client-key`),
+        encryptOscarCredential(clientSecret, `integration:${integrationId}:client-secret`),
+        superadmin.id,
+      ],
+    );
+    await recordPlatformAudit({
+      actorUserId: superadmin.id,
+      eventType: 'OSCAR_CONNECTION_CREATED',
+      targetType: 'oscar_integration',
+      targetId: integrationId,
+      practiceId,
+      outcome: 'success',
+      detail: { mode: 'live', displayName: 'Existing Test OSCAR' },
+    });
 
     const { platformAdminRoutes } = await import('./routes.js');
     api = createServer(buildApp({ testOnlyRoutes: platformAdminRoutes }));
@@ -81,9 +110,7 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
           WHERE actor_user_id = ANY($1) OR target_id = ANY($1) OR practice_id=$2`,
         [[superadmin?.id, doctor?.id].filter(Boolean), practiceId],
       );
-      if (integrationId) {
-        await tx.query(`DELETE FROM public.oscar_integrations WHERE id=$1`, [integrationId]);
-      }
+      await tx.query(`DELETE FROM public.oscar_integrations WHERE id=$1`, [integrationId]);
       await tx.query(`DELETE FROM public.practice_members WHERE practice_id=$1`, [practiceId]);
       await tx.query(`DELETE FROM public.practices WHERE id=$1`, [practiceId]);
       await tx.query(
@@ -235,7 +262,7 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
     assert.equal((await system.json() as { database: string }).database, 'reachable');
   });
 
-  it('stores live OSCAR credentials encrypted and never returns secrets from admin APIs', async () => {
+  it('refuses live OSCAR setup until vendor and sandbox qualification are approved', async () => {
     const created = await call('/admin/integrations', superadmin.token, {
       method: 'POST',
       body: JSON.stringify({
@@ -244,25 +271,32 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
         baseUrl: 'https://example.invalid/kaiemr/',
         timeZone: 'America/Toronto',
         mode: 'live',
-        clientKey,
-        clientSecret,
         apiVersion: 'test-only',
       }),
     });
-    assert.equal(created.status, 201);
-    const createdText = await created.text();
-    assert.doesNotMatch(createdText, new RegExp(clientKey));
-    assert.doesNotMatch(createdText, new RegExp(clientSecret));
-    assert.doesNotMatch(createdText, /ciphertext/i);
-    integrationId = (JSON.parse(createdText) as { id: string }).id;
+    assert.equal(created.status, 403);
+    assert.deepEqual(await created.json(), {
+      error: 'Live OSCAR is disabled until an authorized clinic installation completes vendor and sandbox qualification.',
+      code: 'live_mode_disabled',
+    });
+    const { rows } = await db.adminPool.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+         FROM public.oscar_integrations
+        WHERE practice_id=$1 AND display_name='Platform Test OSCAR'`,
+      [practiceId],
+    );
+    assert.equal(rows[0]?.count, 0, 'disabled live setup must not create an installation');
+  });
 
+  it('keeps existing OSCAR client credentials encrypted and redacted from admin APIs', async () => {
     const listed = await call('/admin/integrations', superadmin.token);
     assert.equal(listed.status, 200);
     const listedText = await listed.text();
     assert.doesNotMatch(listedText, new RegExp(clientKey));
     assert.doesNotMatch(listedText, new RegExp(clientSecret));
     assert.doesNotMatch(listedText, /client_key|client_secret|access_token|ciphertext/i);
-    const listedIntegration = (JSON.parse(listedText) as {
+    const listedBody = JSON.parse(listedText) as {
+      liveModeEnabled: boolean;
       integrations: Array<{
         id: string;
         time_zone: string;
@@ -271,12 +305,14 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
         failed_note_writes: number;
         capabilities: Record<string, string>;
       }>;
-    }).integrations.find((row) => row.id === integrationId);
-    assert.equal(listedIntegration?.time_zone, 'America/Toronto');
-    assert.equal(listedIntegration?.requires_reauth, false);
-    assert.equal(listedIntegration?.successful_note_writes, 0);
-    assert.equal(listedIntegration?.failed_note_writes, 0);
-    assert.equal(listedIntegration?.capabilities.note_writeback, 'unverified');
+    };
+    assert.equal(listedBody.liveModeEnabled, false);
+    const integration = listedBody.integrations.find((row) => row.id === integrationId);
+    assert.equal(integration?.time_zone, 'America/Toronto');
+    assert.equal(integration?.requires_reauth, false);
+    assert.equal(integration?.successful_note_writes, 0);
+    assert.equal(integration?.failed_note_writes, 0);
+    assert.equal(integration?.capabilities.note_writeback, 'unverified');
 
     const { rows } = await db.adminPool.query<{
       client_key_ciphertext: string;
