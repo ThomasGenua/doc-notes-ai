@@ -3,6 +3,7 @@ import { digest, id, parse, WorkflowError } from './shared.js';
 import { calendarDay } from './daily-shared.js';
 import type { CareSource } from './care-cases.js';
 import {comparisonFields,comparisonText} from './research-comparison-model.js';
+import {canadianReferenceRevision,canadianReferenceText,validCanadianReference} from './research-canadian-reference.js';
 
 const text = z.string().trim().max(2000);
 const unique = <T extends { id: string }>(items: T[]) => new Set(items.map(i => i.id)).size === items.length;
@@ -32,7 +33,16 @@ export const libraryContent = z.object({
   steps: z.array(z.enum(steps)).max(4).refine(v => new Set(v).size === v.length),
   requiredSources: z.array(z.enum(['note','document','lab','prescription','referral'])).max(5).refine(v => new Set(v).size === v.length),
   studyComparison:studyComparison.optional(),
-}).strict().refine(v=>!v.studyComparison?.length||v.body.includes(comparisonText(v.studyComparison)),{message:'Comparison text and structured rows must match the saved snapshot.'});
+  canadianReference:z.object({
+    kind:z.literal('canada-ca-manual'),url:z.string().max(1000),title:z.string().max(300),
+    sourceRevision:z.string().max(180),sourceDate:z.string().max(10),accessedOn:z.string().max(10),
+    locator:z.string().max(500),applicability:z.string().max(1200),assessment:z.string().max(2000),
+  }).strict().optional(),
+}).strict().refine(v=>!v.studyComparison?.length||v.body.includes(comparisonText(v.studyComparison)),{message:'Comparison text and structured rows must match the saved snapshot.'})
+  .refine(v=>!v.canadianReference||(
+    validCanadianReference(v.canadianReference,'9999-12-31')&&v.sourceUrl===v.canadianReference.url&&
+    v.revision===canadianReferenceRevision&&v.body===canadianReferenceText(v.canadianReference)&&!v.studyComparison?.length
+  ),{message:'Canadian reference provenance must match the exact clinician-entered snapshot.'});
 export interface LibraryItem { id: string; kind: 'playbook'|'evidence'|'recipe'; name: string; content: z.infer<typeof libraryContent>; hash: string; version: number }
 export interface Prepared { text: string; hash: string }
 export function exactPassage(content: string | undefined, quote: string) {

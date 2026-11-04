@@ -12,6 +12,102 @@ Technical qualification: 2026-10-29. This extends the [saved research appraisal 
 
 Editors remain mounted across Research tabs and use the existing unsaved-work guard when leaving the workspace or replacing an appraisal. Account changes remount the workspace. Saved questions and journal entries are immutable snapshots: save a separate entry for changed content. Archive is recoverable hiding, not deletion. Normal account-deletion coverage includes the reused owner-only store.
 
+## Canadian guidance references: external discovery and manual citations
+
+The Research workspace also contains **Canadian guidance reference (manual)**.
+This is a bounded, clinician-controlled pathway using the existing evidence
+library, not a second retrieval provider. No permissioned Canadian guideline
+feed or full-text redistribution agreement is configured in this repository.
+Public availability alone does not grant ingestion or redistribution rights.
+
+Three fixed, official English-language entry links were inspected on **2026-11-04**:
+
+| External entry link | Publisher | Purpose |
+|---|---|---|
+| [Canadian Immunization Guide](https://www.canada.ca/en/public-health/services/canadian-immunization-guide.html) | Public Health Agency of Canada | Discover the guide and its chapter/update references |
+| [NACI statements and publications](https://www.canada.ca/en/public-health/services/immunization/national-advisory-committee-on-immunization-naci.html) | Public Health Agency of Canada | Discover statements, summaries and archived publications |
+| [MedEffect Canada](https://www.canada.ca/en/health-canada/services/drugs-health-products/medeffect-canada.html) | Health Canada | Discover health-product safety information |
+
+These are **external reference links, not retrieved evidence**. Selecting one
+opens its fixed URL in a new tab without a referrer. No PICO question, query,
+patient/chart context or clinician notes are appended or sent. The app does not
+prefetch, embed, search, scrape, cache, monitor or summarize these pages.
+Inspection of an entry link is not verification of the publications it links
+to, their currency, or any clinical claim. Links may later move or become
+unavailable; there is no silent fallback to another source.
+
+After personally reviewing a specific original page, the clinician can record
+its URL, title, source revision (or an explicit “not stated”), optional source
+publication/update date, access date, section/recommendation locator, local
+applicability/gaps and **their own** review notes. Do not copy source text or
+enter patient information. Supported citation URLs are direct HTTPS
+`www.canada.ca/en/health-canada/services/...html`,
+`www.canada.ca/en/public-health/services/...html`, and the corresponding
+`fr/sante-canada` and `fr/sante-publique` paths. Query strings, fragments,
+credentials, redirects/search URLs, PDFs, other hosts and other departments
+are not supported. Other material reached from the entry pages must be reviewed
+externally; this feature does not import it. The publisher label is inferred
+from the URL path, **not independently verified**.
+URL validation is syntactic: it does not check reachability or detect server-side
+redirects. A page that fails to open must remain unverified, not be treated as
+retrieved evidence.
+
+The exact citation must be attested patient-free before its user-entered link is
+exposed for opening or the snapshot becomes saveable. The existing separate
+permission/exact-snapshot confirmation is still required to save. Changes to
+source metadata or notes invalidate both confirmations. Unsupported URLs and
+incomplete/impossible/future dates keep saving blocked; an unknown source date
+must remain blank, not be invented. Server checks also use the clinic date to
+reject future access dates. These are human attestations, not PHI detection or
+de-identification.
+
+Saving retains structured provenance and a matching human-readable citation
+in `workbench_library` as a private, unapproved `evidence` version, with the
+existing owner, province, appraisal/review dates and permission checks. The
+server rejects mismatched citation text/URL/revision, unknown chart fields and
+non-evidence use. The existing library hash identifies the **saved metadata and
+notes**, not a downloaded document or proof of authenticity. No full text,
+abstract, clinical recommendation, model finding or patient association is added.
+Existing access control, immutable-version/idempotency checks, audit metadata,
+withdrawal and account-deletion boundaries apply. No migration or new storage
+permission is needed. Later clinic approval/sharing remain separate explicit
+library actions.
+
+Reopen the reference through the saved evidence library or review inbox. The
+inbox explicitly shows that an automated check is **unavailable**, and offers
+the original external link rather than a PubMed recheck. The API also refuses
+automatic rechecks of these references before any provider call, even if notes
+contain a PubMed-looking reference block. Review-date/owner/approval metadata
+can be revised as a new immutable library version while preserving source
+provenance. To change the original source or notes, create a new manual Canadian
+reference; the generic editor locks those source fields rather than retaining
+inconsistent structured metadata. A new review date is not a new source check.
+Source withdrawal, updates and applicability require the clinician's explicit
+review and revision/withdrawal decisions; nothing automatically renews approval.
+
+Automated Canadian retrieval remains an external dependency: select a specific
+provider/feed and obtain documented API access, permitted retention/display and
+redistribution terms, operational limits, update/withdrawal semantics, and
+privacy/clinical release approval before adding ingestion. No proprietary
+guideline support, full-text licence or always-current Canadian recommendations
+are claimed by this link-and-citation workflow.
+
+### Canadian-reference qualification (2026-11-04)
+
+Focused local runs passed **27 frontend tests** and **26 backend tests**, including
+10 real restricted-role PostgreSQL persistence/isolation tests covering this
+pathway and existing research-notebook behavior. Coverage includes canonical
+URL restrictions, exact provenance/text agreement, dates, source/permission
+confirmation invalidation, idempotent retry, late-save edits, private ownership,
+review revisions, withdrawal and refusing automated manual-source checks before
+network access. Six-language catalog coverage, frontend/server typechecks,
+changed-file lint and the production frontend build passed.
+
+The three official entry pages were inspected directly; that is link
+qualification only, not a clinical content review. No new browser end-to-end,
+native-language clinician acceptance, source-content validation, production
+deployment or production migration is claimed for this extension.
+
 ## PubMed rechecks and evidence limits
 
 The recheck request accepts only the owned saved evidence ID/hash and explicit confirmation. The server extracts up to five unique canonical PubMed ID/hash reference blocks from the stored appraisal, including the previous saved-appraisal format. It accepts neither arbitrary caller URLs nor chart context. Invalid/ambiguous reference sets require manual source review.
