@@ -67,7 +67,10 @@ export async function researchAction(actor:Actor,action:string,raw:unknown){
     const body=parse(z.object({libraryId:id,libraryHash:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.literal(true)}).strict(),raw);
     const read=()=>withActor(actor,async tx=>{
       const row=(await tx.query("SELECT content FROM public.workbench_library WHERE id=$1 AND hash=$2 AND physician_id=$3 AND kind='evidence' AND NOT withdrawn",[body.libraryId,body.libraryHash,actor.userId])).rows[0];
-      if(!row)throw new WorkflowError(404,'Owned evidence version is unavailable.');return row.content as {body:string};
+      if(!row)throw new WorkflowError(404,'Owned evidence version is unavailable.');
+      const content=row.content as {body:string;canadianReference?:unknown};
+      if(content.canadianReference)throw new WorkflowError(400,'Clinician-entered Canada.ca references require manual review of the original source. No automated recheck is available.');
+      return content;
     });
     const references=savedResearchReferences((await read()).body);
     const sources=await withProvider(actor,async()=>parseMedline(await retrieve('efetch',{id:references.map(r=>r.pmid).join(','),rettype:'medline',retmode:'text'}),references.map(r=>r.pmid)));

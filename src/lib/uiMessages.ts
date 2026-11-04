@@ -51,6 +51,7 @@ import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
 import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages';
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
+import {RESEARCH_CANADIAN_MESSAGES} from './researchCanadianMessages';
 import { RECOVERY_MESSAGES } from './recoveryMessages';
 import { CLINIC_READINESS_MESSAGES } from './clinicReadinessMessages';
 
@@ -109,6 +110,7 @@ export const UI_MESSAGES = {
   ...CLINICAL_ACTION_PACKAGE_MESSAGES,
   ...RESEARCH_LIBRARY_MESSAGES,
   ...RESEARCH_HUB_MESSAGES,
+  ...RESEARCH_CANADIAN_MESSAGES,
   ...RECOVERY_MESSAGES,
   ...ENCOUNTER_DESK_MESSAGES,
   ...CLINIC_SETUP_MESSAGES,

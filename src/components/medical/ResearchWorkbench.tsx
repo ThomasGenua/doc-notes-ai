@@ -6,6 +6,7 @@ import {appraisalWorksheet,emptyAppraisal,emptyResearchQuestion,pubmedLink,pubme
 import {ResearchEvidenceBrief} from './ResearchEvidenceBrief';
 import {WorkbenchLibrary} from './WorkbenchLibrary';
 import {ResearchQuestions} from './ResearchQuestions';
+import {ResearchCanadianReference} from './ResearchCanadianReference';
 const input='block w-full rounded border bg-background p-2';
 export function ResearchWorkbench({scope,standalone=false}:{scope:string;standalone?:boolean}) {return <Workbench key={scope} scope={scope} standalone={standalone}/>;}
 function Workbench({scope,standalone}:{scope:string;standalone:boolean}) {
@@ -30,6 +31,7 @@ function Workbench({scope,standalone}:{scope:string;standalone:boolean}) {
     {approved&&query?<a className="inline-block rounded border p-2 underline" href={pubmedLink(query)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{ui('Open PubMed search')}</a>:<Button disabled variant="outline">{ui('Open PubMed search')}</Button>}
     <p className="text-sm text-muted-foreground">{ui('Narrow filters can miss relevant evidence. A search result is not a clinical recommendation; check the original publication and current local guidance.')}</p>
     <ResearchEvidenceBrief scope={scope} query={query} approved={approved} onSaved={savedQuery=>{if(current.current.query===savedQuery&&!Object.values(current.current.appraisal).some(value=>value.trim()))dirty.current=false;}}/>
+    <ResearchCanadianReference scope={scope}/>
     <details className="rounded border p-3"><summary>{ui('Saved evidence library')}</summary><p>{ui('Private snapshots appear under External evidence. Reopen or revise them here; clinic approval and practice sharing are separate actions.')}</p><WorkbenchLibrary initialKind="evidence" scope={`research-library:${scope}`}/></details>
     <details className="space-y-3"><summary>{ui('Critically appraise a source')}</summary>
       {([
