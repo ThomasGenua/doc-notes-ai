@@ -57,7 +57,8 @@ const schema = z.object({
         `Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`,
     }),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
-  // Optional connector configuration; neither credentials nor test mode enable live filing.
+  // Live OSCAR stays disabled until an authorized installation passes sandbox qualification.
+  OSCAR_LIVE_MODE_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   OSCAR_TEST_MODE_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   OSCAR_CREDENTIAL_ENCRYPTION_KEY: z.string().optional().refine(
     v => v === undefined || (Buffer.from(v, 'base64').length === 32 && Buffer.from(v, 'base64').toString('base64') === v),

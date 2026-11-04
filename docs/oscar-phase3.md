@@ -22,7 +22,10 @@ No live OSCAR installation was available during implementation. In particular,
 the request schema for `/notes/{demo}/save` or `/notes/{demo}/saveIssueNote` was
 not verifiable. GPTDoc therefore refuses live note write-back with
 `live_schema_unverified`; it does not manufacture a payload or report a false
-success. The test adapter exercises the finalized-note, status, retry, and
+success. Live OSCAR operations and live integration creation are additionally
+blocked by default with `OSCAR_LIVE_MODE_ENABLED=false`; the gate must not be
+enabled until clinic/vendor authorization and sandbox qualification are
+documented. The test adapter exercises the finalized-note, status, retry, and
 idempotency workflow without making a clinical-system network request.
 
 ## Architecture
@@ -53,13 +56,16 @@ Configure the API in `server/.env` from `server/.env.example`. The OSCAR-specifi
 application values are:
 
 ```dotenv
+# Keep false until the authorized installation and sandbox checklist below pass.
+OSCAR_LIVE_MODE_ENABLED=false
+
 # A dedicated base64-encoded 32-byte AES-256 key. Do not reuse the JWT or TOTP key.
 OSCAR_CREDENTIAL_ENCRYPTION_KEY=
 
 # The public frontend callback registered with OSCAR.
 OSCAR_CALLBACK_URL=https://app.example.ca/oscar/callback
 
-# Development/test only unless an operator has intentionally enabled it.
+# Mock/Test mode is separate from live qualification.
 OSCAR_TEST_MODE_ENABLED=false
 ```
 
@@ -231,8 +237,13 @@ each result.
     duplicate note.
 15. Confirm synchronization status and redacted audit events, then disconnect.
 
+Keep `OSCAR_LIVE_MODE_ENABLED=false` until the clinic/vendor authorization and
+designated sandbox evidence are recorded and reviewed. Mock/Test success does
+not satisfy this gate. Until then, live integration creation, OAuth, schedule,
+patient lookup, consultation association, connection tests, and note sending
+are blocked server-side; existing live connections can still be disconnected.
 Until all applicable steps pass, describe the connector as unqualified for
-live clinical write-back.
+live clinical use.
 
 ## Superadmin privacy and authorization boundary
 

@@ -699,7 +699,8 @@ function Integrations() {
   const [page, setPage] = useState(1);
   const { data, loading, error } = useAdminLoad(() => api.admin.integrations(), String(reload));
   const organizations = useAdminLoad(() => api.admin.organizations({ page: 1, pageSize: 100 }));
-  const [form, setForm] = useState({ practiceId: '', displayName: 'OSCAR Pro', baseUrl: '', timeZone: 'UTC', mode: 'live' as 'live' | 'test', adapterProfile: 'oscar_rest_v1' as const, clientKey: '', clientSecret: '', apiVersion: '' });
+  const [form, setForm] = useState({ practiceId: '', displayName: 'OSCAR Pro', baseUrl: '', timeZone: 'UTC', mode: 'test' as 'live' | 'test', adapterProfile: 'oscar_rest_v1' as const, clientKey: '', clientSecret: '', apiVersion: '' });
+  const liveModeEnabled = data?.liveModeEnabled ?? false;
   const [saving, setSaving] = useState(false);
   const create = async () => {
     setSaving(true);
@@ -715,6 +716,7 @@ function Integrations() {
       <Card>
         <CardHeader><CardTitle className="text-base">Add OSCAR installation</CardTitle></CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
+          {!liveModeEnabled && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 md:col-span-2">Live OSCAR setup is disabled until clinic/vendor authorization and sandbox qualification are documented. Client credentials are not accepted or stored while disabled. Mock/Test never contacts its configured URL.</p>}
           <Field label="Organization">
             <Select value={form.practiceId} onValueChange={(value) => setForm({ ...form, practiceId: value })}>
               <SelectTrigger><SelectValue placeholder="Choose organization" /></SelectTrigger>
@@ -727,10 +729,10 @@ function Integrations() {
           <Field label="Mode">
             <Select value={form.mode} onValueChange={(value) => setForm({ ...form, mode: value as 'live' | 'test' })}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="live">Live OSCAR</SelectItem><SelectItem value="test">Mock/Test OSCAR</SelectItem></SelectContent>
+              <SelectContent>{liveModeEnabled && <SelectItem value="live">Live OSCAR</SelectItem>}<SelectItem value="test">Mock/Test OSCAR</SelectItem></SelectContent>
             </Select>
           </Field>
-          {form.mode === 'live' && (
+          {form.mode === 'live' && liveModeEnabled && (
             <>
               <Field label="Connector profile">
                 <Select value={form.adapterProfile}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="oscar_rest_v1">OSCAR REST v1 (OAuth 1.0a)</SelectItem></SelectContent></Select>
@@ -741,7 +743,7 @@ function Integrations() {
           )}
           <Field label="OSCAR version (optional)"><Input value={form.apiVersion} onChange={(event) => setForm({ ...form, apiVersion: event.target.value })} /></Field>
           <div className="flex items-end">
-            <Button disabled={saving || !form.practiceId || !form.baseUrl || !form.timeZone} onClick={() => void create()}>
+            <Button disabled={saving || !form.practiceId || !form.baseUrl || !form.timeZone || (form.mode === 'live' && !liveModeEnabled)} onClick={() => void create()}>
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save installation
             </Button>
           </div>
