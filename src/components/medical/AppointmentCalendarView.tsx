@@ -30,6 +30,7 @@ import {
 } from 'date-fns';
 import { Appointment } from '@/types/medical';
 import { cn } from '@/lib/utils';
+import { AppointmentImportButton } from './AppointmentImportDialog';
 
 interface AppointmentCalendarViewProps {
   onNewAppointment: () => void;
@@ -140,10 +141,13 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
           <h1 className="text-2xl font-semibold text-foreground">Calendar</h1>
           <p className="text-muted-foreground">View and manage appointments</p>
         </div>
-        <Button onClick={onNewAppointment}>
-          <Plus className="w-4 h-4 mr-2" />
-          New Appointment
-        </Button>
+        <div className="flex gap-2">
+          <AppointmentImportButton onImported={() => void fetchMonthAppointments()} />
+          <Button onClick={onNewAppointment}>
+            <Plus className="w-4 h-4 mr-2" />
+            New Appointment
+          </Button>
+        </div>
       </div>
 
       {loading && <p role="status" className="mb-4">Loading appointments…</p>}

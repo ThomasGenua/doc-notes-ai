@@ -1,4 +1,5 @@
 import type { Language } from './uiLanguage';
+import { APPOINTMENT_IMPORT_MESSAGES } from './appointmentImportMessages';
 import { CONNECTED_WORKFLOW_MESSAGES } from './connectedWorkflowMessages';
 import { CONTINUITY_MESSAGES } from './continuityMessages';
 import { CLINIC_ACTION_MESSAGES } from './clinicActionMessages';
@@ -59,6 +60,7 @@ import { CLINIC_READINESS_MESSAGES } from './clinicReadinessMessages';
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...APPOINTMENT_IMPORT_MESSAGES,
   ...CLINIC_READINESS_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
   'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],
