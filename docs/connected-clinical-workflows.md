@@ -191,6 +191,11 @@ result document. The **Finish my day** worklist lists explicitly tracked results
 twenty at a time, including due dates and overdue labels. Neither list claims
 to represent every result received by the clinic.
 
+The lab results list opens this same workflow for an individual patient-linked
+lab. It loads the current result from the server and opens its existing workflow
+when already tracked; otherwise, the clinician must confirm the patient/source
+match before adding it. Results without a linked patient cannot be tracked here.
+
 The accountable clinician records each step: received, reviewed, communication
 recorded, follow-up open, completed. A follow-up requires a plan and due date;
 completion requires an outcome or a reason no further action is needed.

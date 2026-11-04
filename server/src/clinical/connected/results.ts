@@ -84,7 +84,11 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
   }
   if (action === 'source') {
     const body = parse(z.object({ patientId: id, kind: z.enum(['lab','document']), sourceId: id }).strict(), raw);
-    return withActor(actor, tx => readResult(tx, actor, body.patientId, body.kind, body.sourceId));
+    return withActor(actor, async tx => {
+      const source = await readResult(tx, actor, body.patientId, body.kind, body.sourceId);
+      const existing = (await tx.query<{ id: string }>('SELECT id FROM public.result_followthrough WHERE physician_id=$1 AND patient_id=$2 AND source_kind=$3 AND source_id=$4', [actor.userId, body.patientId, body.kind, body.sourceId])).rows[0];
+      return { ...source, existingId: existing?.id ?? null };
+    });
   }
   const body = parse(z.object({ patientId: id, id, version: z.number().int().nonnegative(), mutationId: id,
     kind: z.enum(['lab','document']).optional(), sourceId: id.optional(), state: z.enum(resultStates).optional(),

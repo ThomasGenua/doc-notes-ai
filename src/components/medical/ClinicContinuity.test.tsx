@@ -9,6 +9,7 @@ import {ReportCatalog} from './ReportCatalog';
 import {ResultNextActions} from './ResultNextActions';
 import {CorrectionEditor} from './CorrectionResolutionPanel';
 import {PatientConversationInbox} from './PatientConversationInbox';
+import {ResultFollowthroughPanel} from './ResultFollowthroughPanel';
 beforeEach(()=>api.post.mockReset());afterEach(()=>{unsavedWork.abandon();cleanup();vi.restoreAllMocks();});
 describe('clinic workflow continuity controls',()=>{
   it('pages reports with the original filters and clears the selected source on filter changes',async()=>{
@@ -53,5 +54,29 @@ describe('clinic workflow continuity controls',()=>{
     render(<PatientConversationInbox/>);fireEvent.change(screen.getByLabelText('Search conversations'),{target:{value:'Synthetic question'}});fireEvent.click(screen.getByLabelText('Follow-up due'));
     api.post.mockResolvedValueOnce({data:{items:[],nextCursor:null}});fireEvent.click(screen.getByRole('button',{name:'Refresh conversations'}));await screen.findByText('No conversations on this page.');
     expect(api.post).toHaveBeenCalledOnce();expect(api.post).toHaveBeenCalledWith('/clinical/connected/conversations/list',{state:'needs_action',query:'Synthetic question',dueOnly:true,waitingOnly:false});
+  });
+  it('opens the existing workflow from a directly selected lab instead of creating a duplicate',async()=>{
+    const item={id:'tracked-result',patient_id:'patient',title:'Glucose',state:'received',plan:'',communication:'',due_date:null,version:1};
+    api.post.mockResolvedValueOnce({data:{title:'Glucose',hash:'hash',content:'Current lab source',existingId:'tracked-result'}})
+      .mockResolvedValueOnce({data:{item,source:{title:'Glucose',hash:'hash',content:'Current lab source'},sourceCurrent:true,events:[]}})
+      .mockResolvedValueOnce({data:{source:{hash:'hash'},sourceCurrent:true,sourceStamp:null,linkedTaskId:null,responseDraft:null}});
+    render(<ResultFollowthroughPanel patientId="patient" initialSource={{id:'lab-source',kind:'lab',label:'Glucose'}}/>);
+    await screen.findByText('Glucose · Received — review needed');
+    expect(api.post).toHaveBeenNthCalledWith(1,'/clinical/connected/results/source',{patientId:'patient',kind:'lab',sourceId:'lab-source'});
+    expect(api.post).toHaveBeenNthCalledWith(2,'/clinical/connected/results/read',{patientId:'patient',id:'tracked-result'});
+    expect(screen.queryByRole('button',{name:'Add result to worklist'})).toBeNull();
+  });
+  it('requires explicit confirmation before adding a directly selected result',async()=>{
+    api.post.mockResolvedValueOnce({data:{title:'Glucose',hash:'hash',content:'Current lab source',existingId:null}})
+      .mockResolvedValueOnce({data:{item:{id:'tracked-result',patient_id:'patient',title:'Glucose',state:'received',plan:'',communication:'',due_date:null,version:1}}});
+    render(<ResultFollowthroughPanel patientId="patient" initialSource={{id:'lab-source',kind:'lab',label:'Glucose'}}/>);
+    await screen.findByText('Current lab source');
+    const add=screen.getByRole('button',{name:'Add result to worklist'}) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('This source belongs to this patient and I want to track its follow-up.'));
+    fireEvent.click(add);
+    await waitFor(()=>expect(api.post).toHaveBeenNthCalledWith(2,'/clinical/connected/results/start',expect.objectContaining({
+      patientId:'patient',kind:'lab',sourceId:'lab-source',sourceHash:'hash',confirmed:true,
+    })));
   });
 });

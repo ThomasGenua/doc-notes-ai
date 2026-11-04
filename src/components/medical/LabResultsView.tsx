@@ -31,6 +31,8 @@ import { LabTrendChart } from "./LabTrendChart";
 import { toast } from "sonner";
 import { exportLabResultsToCSV } from "@/utils/exportUtils";
 import { printLabResults } from "@/utils/printUtils";
+import { unsavedWork } from "@/lib/unsavedWork";
+import { ResultFollowthroughPanel } from "./ResultFollowthroughPanel";
 import {
   Select,
   SelectContent,
@@ -66,6 +68,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   const [showTrendChart, setShowTrendChart] = useState(false);
   const [editingNote, setEditingNote] = useState<string | null>(null);
   const [noteText, setNoteText] = useState('');
+  const [activeFollowthroughId, setActiveFollowthroughId] = useState<string | null>(null);
   const labs = useMemo(() => result?.owner === owner ? result.labs : [], [owner, result]);
 
   useEffect(() => {
@@ -407,7 +410,28 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                             >
                               <MessageSquare className={cn("w-4 h-4", lab.physicianNotes ? "text-primary" : "text-muted-foreground")} />
                             </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={!lab.patientId}
+                              aria-label={`Open result follow-up for ${lab.testName}`}
+                              title={lab.patientId ? undefined : "Link this result to a patient before tracking follow-up"}
+                              onClick={() => void unsavedWork.request(() => setActiveFollowthroughId(lab.id))}
+                            >
+                              Open result follow-up
+                            </Button>
                           </div>
+                          {activeFollowthroughId === lab.id && lab.patientId && (
+                            <div className="mt-4 border-t border-border pt-4">
+                              <ResultFollowthroughPanel
+                                key={`${lab.patientId}:${lab.id}`}
+                                patientId={lab.patientId}
+                                initialSource={{ id: lab.id, kind: 'lab', label: lab.testName }}
+                                onClose={() => setActiveFollowthroughId(null)}
+                              />
+                            </div>
+                          )}
                           {editingNote === lab.id && (
                             <div className="mt-3 pt-3 border-t border-border space-y-2">
                               <Textarea
