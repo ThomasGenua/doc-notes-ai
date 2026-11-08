@@ -107,7 +107,7 @@ test.describe('practice modules', () => {
     await dialog.getByRole('button', { name: 'Create Session' }).click();
 
     await page.getByText(title).first().click();
-    await expect(page.getByText('Feb 12, 2027 at 2:30 PM')).toBeVisible();
+    await expect(page.getByText('Feb 12, 2027 at 2:30 PM · 0 on roster')).toBeVisible();
     const roster = page.getByLabel('Add patient to roster');
     for (const p of [margaret, desmond]) {
       await roster.selectOption({ label: optionName(p) });
