@@ -2,7 +2,7 @@ import { useUiTranslation, useUiLanguage } from '@/hooks/useUiTranslation';
 import { isViewEnabled } from '@/lib/viewReadiness';
 import { UI_LANGUAGES, type Language } from '@/lib/uiLanguage';
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles, Zap } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { DictationSupplementDialog } from "./DictationSupplementDialog";
@@ -99,6 +99,11 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatClinicTime, formatDocumentDate, formatUiCalendarDate } from "@/lib/clinicTime";
 import { TranslatedInstructionsButton } from "@/components/medical/TranslatedInstructionsButton";
+import { SmartPhrasesDialog } from "./SmartPhrasesDialog";
+import { NoteSignBar } from "./NoteSignBar";
+import { useSmartPhrases } from "@/hooks/useSmartPhrases";
+import { useSmartPhraseKeys } from "@/hooks/useSmartPhraseKeys";
+import { nextBlank, unfilledBlanks } from "@/lib/smartPhrases";
 import { WorkbenchDraftImport } from './WorkbenchDraftImport';
 import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 import {
@@ -370,6 +375,7 @@ export function NoteDetailView({
   const [handoffRefreshKey, setHandoffRefreshKey] = useState(0);
   const [showSignDialog, setShowSignDialog] = useState(false);
   const [attested, setAttested] = useState(false);
+  const [showPhrases, setShowPhrases] = useState(false);
   const [signing, setSigning] = useState(false);
   // Fetched fresh each time the sign dialog opens, not kept live: this is
   // read once, at the moment that matters, not polled while the clinician is
@@ -1158,6 +1164,9 @@ export function NoteDetailView({
   };
 
   const handleApprove = async () => {
+    // A smart phrase left a "***" for the doctor to fill. Signing it would lock
+    // a placeholder into the legal record, so the dialog refuses until it's gone.
+    if (unfilledBlanks(formData.notes) > 0) return;
     // Closed before the save, not after: 'approved' is the true reason this
     // visit ended, and the row this closes is itself one of the sessions the
     // merge just below reads back.
@@ -1803,6 +1812,16 @@ export function NoteDetailView({
             );
           })()}
 
+          {signBlanks > 0 && (
+            <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm space-y-2">
+              <p className="font-medium text-foreground">
+                {ui(signBlanks === 1 ? 'There is 1 unfilled blank (***) in this note.' : 'There are {count} unfilled blanks (***) in this note.', { count: signBlanks })}
+              </p>
+              <p className="text-muted-foreground">{ui('Fill them in or delete them before signing.')}</p>
+              <Button type="button" size="sm" variant="outline" onClick={goToFirstBlank}>{ui('Go to first blank')}</Button>
+            </div>
+          )}
+
           <label className="flex items-start gap-2 text-sm cursor-pointer">
             <Checkbox
               id="sign-attestation"
@@ -1816,7 +1835,7 @@ export function NoteDetailView({
           <div className="flex gap-2">
             {/* Disabled until attested: the checkbox is the act, not a formality
                 to click past. */}
-            <Button type="button" onClick={handleApprove} disabled={!attested || signing}>
+            <Button type="button" onClick={handleApprove} disabled={!attested || signing || signBlanks > 0}>
               {signing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}{ui("Sign and lock")}</Button>
             <Button type="button" variant="ghost" onClick={() => setShowSignDialog(false)}>{ui("Keep editing")}</Button>
           </div>
@@ -2372,7 +2391,17 @@ export function NoteDetailView({
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="notes">{ui("Notes")}</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="notes">{ui("Notes")}</Label>
+                {!isLocked && (
+                  <div className="flex items-center gap-2">
+                    <span className="hidden sm:inline text-xs text-muted-foreground">{ui("Type .htn then Space to expand")}</span>
+                    <Button type="button" size="sm" variant="ghost" className="h-8 gap-1.5" onClick={() => setShowPhrases(true)}>
+                      <Zap className="w-3.5 h-3.5" />{ui("Smart phrases")}
+                    </Button>
+                  </div>
+                )}
+              </div>
               <Textarea
                 id="notes"
                 ref={notesRef}
@@ -2387,6 +2416,7 @@ export function NoteDetailView({
                 onChange={(e) =>
                   setFormData({ ...formData, notes: e.target.value })
                 }
+                onKeyDown={phraseKeys.onKeyDown}
                 placeholder={ui("Enter clinical notes, observations, assessment, and plan...")}
                 className="min-h-[300px] resize-y"
                 disabled={isLocked}
@@ -2582,7 +2612,21 @@ export function NoteDetailView({
               <p>{ui("Last updated:")} {note.updatedAt.toLocaleString()}</p>
             </div>
           )}
+
+          {!isLocked && (
+            <NoteSignBar
+              patientName={chartPatientName || null}
+              blanks={signBlanks}
+              wordCount={formData.notes.trim() ? formData.notes.trim().split(/\s+/).length : 0}
+              onSign={openSignDialog}
+              onSignNext={onNextReview ? () => { openSignDialog(); setAdvanceAfterSign(true); } : undefined}
+              onGoToBlank={goToFirstBlank}
+              onSave={() => void handleSave(true)}
+            />
+          )}
         </div>
+
+        <SmartPhrasesDialog open={showPhrases} onOpenChange={setShowPhrases} onInsert={phraseKeys.insert} />
       </div>
     </div>
   );
