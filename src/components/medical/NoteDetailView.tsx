@@ -1188,6 +1188,8 @@ export function NoteDetailView({
     if (isLocked) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        // Any open dialog (this one included) owns its own keys.
+        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
         e.preventDefault();
         openSignRef.current();
       }
