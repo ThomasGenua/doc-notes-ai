@@ -19,6 +19,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { api } from "@/lib/api/client";
+import { countSignoffs, type SignoffCounts } from "@/lib/noteSignoff";
 import { useAuth } from "@/hooks/useAuth";
 import { format, subDays, startOfDay, endOfDay, startOfWeek, differenceInMinutes, eachDayOfInterval, eachWeekOfInterval, isSameDay, isSameWeek } from "date-fns";
 import {
@@ -66,6 +67,7 @@ interface AnalyticsData {
   gapBurndown: GapWeek[];
   claimsFunnel: ClaimsFunnel;
   denialRate: number;
+  signoff: SignoffCounts;
 }
 
 const COLORS = ['hsl(var(--primary))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))', 'hsl(var(--chart-4))', 'hsl(var(--chart-5))'];
@@ -99,6 +101,7 @@ export function AnalyticsView() {
     gapBurndown: [],
     claimsFunnel: { submitted: 0, paid: 0, denied: 0, pending: 0 },
     denialRate: 0,
+    signoff: { signedThisWeek: 0, signedLastWeek: 0, waitingToSign: 0 },
   });
 
   useEffect(() => {
@@ -275,6 +278,7 @@ export function AnalyticsView() {
       gapBurndown,
       claimsFunnel,
       denialRate,
+      signoff: countSignoffs(noteRows ?? [], now),
     });
 
     setLoading(false);
@@ -312,6 +316,9 @@ export function AnalyticsView() {
     : (data.notesThisWeek > 0 ? 100 : 0);
 
   const buildSnapshot = (): AnalyticsSnapshotRow[] => [
+    { group: "Sign-off", label: "Notes signed this week", value: data.signoff.signedThisWeek },
+    { group: "Sign-off", label: "Notes signed last week", value: data.signoff.signedLastWeek },
+    { group: "Sign-off", label: "Waiting to sign (30d)", value: data.signoff.waitingToSign },
     { group: "Productivity", label: "Notes this week", value: data.notesThisWeek },
     { group: "Productivity", label: "Notes last week", value: data.notesLastWeek },
     { group: "Productivity", label: "WoW change", value: `${wowDelta >= 0 ? "+" : ""}${wowDelta.toFixed(1)}%` },
@@ -374,6 +381,25 @@ export function AnalyticsView() {
           </Button>
         </div>
       </div>
+
+      {/* North star: notes signed per week */}
+      <Card className="border-primary/40">
+        <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">Notes signed this week</p>
+            <p className="text-3xl font-bold text-primary mt-1">{data.signoff.signedThisWeek}</p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">Signed last week</p>
+            <p className="text-3xl font-bold text-foreground mt-1">{data.signoff.signedLastWeek}</p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">Waiting for your signature</p>
+            <p className={`text-3xl font-bold mt-1 ${data.signoff.waitingToSign > 0 ? "text-warning" : "text-foreground"}`}>{data.signoff.waitingToSign}</p>
+            <p className="text-xs text-muted-foreground mt-1">drafts from the last 30 days</p>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Productivity KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

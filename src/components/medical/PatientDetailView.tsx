@@ -15,7 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Patient, PatientNote, LabResult, Prescription } from '@/types/medical';
 import { parseCalendarDate, ageFromCalendarDate } from '@/lib/calendarDate';
-import { buildPatientWrite, formFromPatient, type PatientFormState } from '@/lib/patientForm';
+import { buildPatientWrite, formFromPatient, healthCardProblem, type PatientFormState } from '@/lib/patientForm';
+import { PROVINCES } from '@/lib/provinces';
 import { isViewEnabled } from '@/lib/viewReadiness';
 import { useAiClinicalFunctions } from '@/hooks/useAiClinicalFunctions';
 import { useToast } from '@/hooks/use-toast';
@@ -90,6 +91,11 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
         description: ui("Please fill in first and last name."),
         variant: 'destructive',
       });
+      return;
+    }
+    const cardProblem = healthCardProblem(formData);
+    if (cardProblem) {
+      toast({ title: ui("Check the health card"), description: ui(cardProblem), variant: 'destructive' });
       return;
     }
 
@@ -569,6 +575,26 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                 <div className="space-y-2">
                   <Label htmlFor="address">{ui("Address")}</Label>
                   <Input id="address" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="hc-province">{ui("Health card province")}</Label>
+                    <Select value={formData.healthCardProvince} onValueChange={(v) => setFormData({ ...formData, healthCardProvince: v })}>
+                      <SelectTrigger id="hc-province"><SelectValue placeholder={ui("Select")} /></SelectTrigger>
+                      <SelectContent>
+                        {PROVINCES.map((p) => <SelectItem key={p.code} value={p.code}>{p.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="hc-number">{ui("Health card number")}</Label>
+                    <Input id="hc-number" value={formData.healthCardNumber} autoComplete="off"
+                      aria-invalid={Boolean(healthCardProblem(formData))}
+                      onChange={(e) => setFormData({ ...formData, healthCardNumber: e.target.value.toUpperCase() })} />
+                    {formData.healthCardNumber.trim() && healthCardProblem(formData) && (
+                      <p className="text-xs text-destructive">{ui(healthCardProblem(formData) as string)}</p>
+                    )}
+                  </div>
                 </div>
               </div>
 

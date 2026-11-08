@@ -108,6 +108,10 @@ export interface Patient {
   retentionUntil?: Date;
   /** Storage key of the chart photo (patients.photo_url), not a URL. */
   photoUrl?: string;
+  /** Provincial health card number, normalized (no spaces). */
+  healthCardNumber?: string;
+  /** Province that issued the card, e.g. 'ON'. */
+  healthCardProvince?: string;
 }
 
 export interface Prescription {
