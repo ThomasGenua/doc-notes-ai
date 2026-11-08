@@ -92,7 +92,8 @@ test.describe('practice modules', () => {
     const api = await apiSession(page);
     const [row] = await api.rows<{ status: string; billed_code: string | null }>(
       `econsults?select=status,billed_code&clinical_question=eq.${encodeURIComponent(question)}`);
-    expect(row).toEqual({ status: 'closed', billed_code: '99446' });
+    // Alice practises in Ontario: the default is the OHIP code, never US CPT 99446.
+    expect(row).toEqual({ status: 'closed', billed_code: 'K738' });
   });
 
   test('group visit roster, attendance and shared note persist @full-surface', async ({ alicePage: page }) => {
