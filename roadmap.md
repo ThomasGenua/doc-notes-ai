@@ -4,11 +4,12 @@
 - [x] Health card number + province on the patient chart, checked before saving
 - [x] "Notes signed this week" / "waiting for your signature" panel in Analytics
 - [x] Health card (0078) and smart phrase (0079) database changes apply cleanly on a fresh test database
-- [ ] Run the server migrations on the deployed API database, then test the chart's health card in the preview — waits on a deploy of the standalone API
+- [ ] Live server update so health cards (0078) and smart phrases (0079) save there — live API at api.gptdoc.ai is still the Sep 29 build; the update runs the migrations automatically, but needs whoever hosts it to redeploy
 - [ ] Live sign-up test (Canada + province, US + state)
-- [ ] Pilot-ready sign-off for Annual Exams, E-Consults, Group Visits, Instructions — waits on clinical approval from the user
+- [x] Pilot sign-off for Annual Exams, E-Consults, Group Visits, translated instructions (approved 2026-11-08)
 - [ ] Review remaining unreviewed screens
-- [ ] BC/AB/QC billing codes — waits on confirmed codes from the user
+- [x] AB (03.01R) and QC (15894) e-consult codes, BC group visit ranges as hints
+- [ ] BC e-consult, AB and QC group visit codes — not found in published sources; doctors enter their own
 - [x] Faster sign-off: sticky Review & sign bar, Ctrl/Cmd+Enter, blanks block signing
 - [x] Personal smart phrases (.htn style) with starter set, F2 blank jumping, e2e coverage
 - [ ] Portal pre-charting
