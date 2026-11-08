@@ -75,7 +75,8 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
         p_note_organization: style.organization, p_clinic_time_zone: CLINIC_TIME_ZONE,
       });
       if (!skip && profile.country === 'CA' && province !== user.user_metadata?.province) {
-        await supabase.auth.updateUser({ data: { province } });
+        // Best effort: province only tunes billing-code suggestions.
+        try { await supabase.auth.updateUser?.({ data: { province } }); } catch { /* keep setup going */ }
       }
       const savedSetup = readScribeSetup(result.data);
       if (result.error || !savedSetup || (!skip && savedSetup.status !== 'completed')) {
