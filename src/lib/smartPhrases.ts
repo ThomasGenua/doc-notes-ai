@@ -137,29 +137,35 @@ export function expandAtCaret(
   const start = caret - typed.length;
   const inserted = phrase.expansion + suffix;
   const next = text.slice(0, start) + inserted + text.slice(caret);
-  const blankAt = phrase.expansion.indexOf(BLANK);
-  if (blankAt >= 0) {
-    return { text: next, selectionStart: start + blankAt, selectionEnd: start + blankAt + BLANK.length };
+  const blank = nextBlank(phrase.expansion, 0);
+  if (blank) {
+    return { text: next, selectionStart: start + blank.start, selectionEnd: start + blank.end };
   }
   const end = start + inserted.length;
   return { text: next, selectionStart: end, selectionEnd: end };
 }
 
+/**
+ * A blank is a free-standing "***". Touching a letter or another "*" it is
+ * markdown emphasis ("***important***"), which a pasted or AI-written note may
+ * contain, and must not stop a note from being signed.
+ */
+const BLANK_RE = /(?<![*\p{L}\p{N}])\*\*\*(?![*\p{L}\p{N}])/gu;
+
+function blankPositions(text: string): number[] {
+  if (!text) return [];
+  return [...text.matchAll(BLANK_RE)].map((m) => m.index ?? 0);
+}
+
 /** The next "***" at or after `from`, wrapping to the top; null when none is left. */
 export function nextBlank(text: string, from: number): { start: number; end: number } | null {
-  let at = text.indexOf(BLANK, from);
-  if (at < 0) at = text.indexOf(BLANK);
-  return at < 0 ? null : { start: at, end: at + BLANK.length };
+  const all = blankPositions(text);
+  if (!all.length) return null;
+  const at = all.find((p) => p >= from) ?? all[0];
+  return { start: at, end: at + BLANK.length };
 }
 
 /** How many "***" blanks are still in the text. A note with any cannot be signed. */
 export function unfilledBlanks(text: string): number {
-  if (!text) return 0;
-  let count = 0;
-  let at = text.indexOf(BLANK);
-  while (at >= 0) {
-    count++;
-    at = text.indexOf(BLANK, at + BLANK.length);
-  }
-  return count;
+  return blankPositions(text).length;
 }
