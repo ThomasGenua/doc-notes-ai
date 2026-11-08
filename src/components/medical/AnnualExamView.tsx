@@ -27,6 +27,7 @@ import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useToast } from "@/hooks/use-toast";
 import { Stethoscope, Plus, Loader2, CalendarCheck, CheckCircle2, ClipboardCheck } from "lucide-react";
 import { format } from "date-fns";
+import { parseCalendarDate } from "@/lib/calendarDate";
 
 interface ExamRow {
   id: string;
@@ -238,7 +239,8 @@ export function AnnualExamView() {
                           <Badge className="ml-auto">{r.status.replace("_", " ")}</Badge>
                         </CardTitle>
                         <p className="text-xs text-muted-foreground">
-                          Exam date {r.exam_date ? format(new Date(r.exam_date), "MMM d, yyyy") : "not set"}
+                          {/* exam_date is a calendar day; new Date() reads it as UTC midnight and shows the day before west of Greenwich. */}
+                          Exam date {parseCalendarDate(r.exam_date) ? format(parseCalendarDate(r.exam_date)!, "MMM d, yyyy") : "not set"}
                         </p>
                       </CardHeader>
                       <CardContent className="space-y-3">
