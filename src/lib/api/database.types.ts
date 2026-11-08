@@ -5931,6 +5931,33 @@ export type Database = {
           },
         ]
       }
+      smart_phrases: {
+        Row: {
+          created_at: string
+          expansion: string
+          id: string
+          physician_id: string
+          trigger: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          expansion: string
+          id?: string
+          physician_id: string
+          trigger: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          expansion?: string
+          id?: string
+          physician_id?: string
+          trigger?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       staff_schedules: {
         Row: {
           created_at: string
