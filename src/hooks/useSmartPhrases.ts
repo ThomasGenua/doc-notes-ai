@@ -69,28 +69,28 @@ export function useSmartPhrases() {
   /** Saves a new phrase or replaces the doctor's phrase with the same shortcut. */
   const save = useCallback(
     async (trigger: string, expansion: string, id?: string): Promise<string | null> => {
-      if (!userId) return 'Sign in to save shortcuts.';
-      const problem = phraseProblem(trigger, expansion);
+      if (!userId) return ui('Sign in to save shortcuts.');
+      const problem = phraseProblem(trigger, expansion, ui);
       if (problem) return problem;
       const t = normalizeTrigger(trigger);
       if (own.some((p) => p.trigger === t && p.id !== id)) {
-        return `You already have a ${t} shortcut. Edit that one instead.`;
+        return ui('You already have a {trigger} shortcut. Edit that one instead.', { trigger: t });
       }
       const { error } = id
         ? await supabase.from('smart_phrases').update({ trigger: t, expansion }).eq('id', id)
         : await supabase.from('smart_phrases').insert({ physician_id: userId, trigger: t, expansion });
-      if (error) return error.message || 'The shortcut could not be saved.';
+      if (error) return error.message || ui('The shortcut could not be saved.');
       await load(userId);
       return null;
     },
-    [own, userId],
+    [own, userId, ui],
   );
 
   const remove = useCallback(
     async (id: string): Promise<string | null> => {
-      if (!userId) return 'Sign in to delete shortcuts.';
+      if (!userId) return ui('Sign in to delete shortcuts.');
       const { error } = await supabase.from('smart_phrases').delete().eq('id', id);
-      if (error) return error.message || 'The shortcut could not be deleted.';
+      if (error) return error.message || ui('The shortcut could not be deleted.');
       await load(userId);
       return null;
     },

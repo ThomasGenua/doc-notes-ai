@@ -49,7 +49,7 @@ export function SmartPhrasesDialog({ open, onOpenChange, onInsert }: Props) {
     const problem = await save(draft.trigger, draft.expansion, draft.id);
     setBusy(false);
     if (problem) {
-      toast.error(ui(problem));
+      toast.error(problem);
       return;
     }
     toast.success(ui('Shortcut saved'));
@@ -58,11 +58,11 @@ export function SmartPhrasesDialog({ open, onOpenChange, onInsert }: Props) {
 
   const del = async (id: string) => {
     const problem = await remove(id);
-    if (problem) toast.error(ui(problem));
+    if (problem) toast.error(problem);
     else toast.success(ui('Shortcut deleted'));
   };
 
-  const draftProblem = draft ? phraseProblem(draft.trigger, draft.expansion) : null;
+  const draftProblem = draft ? phraseProblem(draft.trigger, draft.expansion, ui) : null;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) setDraft(null); onOpenChange(o); }}>
@@ -101,7 +101,7 @@ export function SmartPhrasesDialog({ open, onOpenChange, onInsert }: Props) {
               />
             </div>
             {draftProblem && (draft.trigger || draft.expansion) && (
-              <p className="text-sm text-muted-foreground">{ui(draftProblem)}</p>
+              <p className="text-sm text-muted-foreground">{draftProblem}</p>
             )}
             <div className="flex gap-2 justify-end">
               <Button variant="ghost" onClick={() => setDraft(null)}>{ui('Cancel')}</Button>

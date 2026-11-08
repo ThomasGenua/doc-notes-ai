@@ -42,7 +42,4 @@ export const GROUP_VISIT_MESSAGES = {
   'Location (optional)': ['Lieu (facultatif)', 'Ubicación (opcional)', 'Local (opcional)', '地点（可选）', '場所（任意）', 'Luogo (facoltativo)'],
   'Room or video link': ['Salle ou lien vidéo', 'Sala o enlace de vídeo', 'Sala ou link de vídeo', '房间或视频链接', '部屋またはビデオ通話リンク', 'Stanza o link video'],
   'Create Session': ['Créer la séance', 'Crear sesión', 'Criar sessão', '创建场次', 'セッションを作成', 'Crea sessione'],
-  // Sidebar labels for the practice modules.
-  'Annual Exams': ['Examens annuels', 'Exámenes anuales', 'Exames anuais', '年度体检', '年次健診', 'Visite annuali'],
-  'E-Consults': ['Consultations électroniques', 'Interconsultas electrónicas', 'Teleconsultorias', '电子会诊', '電子コンサルト', 'Consulti elettronici'],
 } as const;
