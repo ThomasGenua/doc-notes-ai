@@ -57,7 +57,7 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
       const orderedPatients = patientIds
         .map(id => patients?.find(p => p.id === id))
         .filter((p): p is NonNullable<typeof p> => Boolean(p))
-        .map(patientFromRow)
+        .map((p) => patientFromRow(p as unknown as Parameters<typeof patientFromRow>[0]))
         .slice(0, 5);
       setPinnedPatients(orderedPatients);
     } else {

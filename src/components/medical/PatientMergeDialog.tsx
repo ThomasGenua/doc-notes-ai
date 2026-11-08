@@ -70,7 +70,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
         .eq('physician_id', user.id)
         .is('archived_at', null)
         .order('id')
-        .range(from, to),
+        .range(from, to) as unknown as PromiseLike<PageResult<ScanRow>>,
     );
 
     if (error || !data) {
