@@ -23,6 +23,8 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useCountry } from "@/hooks/useCountry";
+import { defaultBillingCode, billingCodeHint } from "@/lib/provinces";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useToast } from "@/hooks/use-toast";
 import { MessagesSquare, Plus, Loader2, Send, XCircle, DollarSign } from "lucide-react";
@@ -62,6 +64,10 @@ const SPECIALTIES = [
 
 export function EconsultsView() {
   const { user } = useAuth();
+  const { country } = useCountry();
+  const regionProvince = typeof user?.user_metadata?.province === "string" ? user.user_metadata.province : "ON";
+  const regionDefaultCode = defaultBillingCode("econsult", country, regionProvince);
+  const regionCodeHint = billingCodeHint("econsult", country, regionProvince);
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
   const { toast } = useToast();
@@ -75,7 +81,7 @@ export function EconsultsView() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [billCodeFor, setBillCodeFor] = useState<string | null>(null);
-  const [billCode, setBillCode] = useState("99446");
+  const [billCode, setBillCode] = useState(regionDefaultCode);
   const [newConsult, setNewConsult] = useState({
     patientId: "",
     specialty: "",
@@ -550,7 +556,7 @@ export function EconsultsView() {
           <DialogHeader>
             <DialogTitle>Close and bill this e-consult</DialogTitle>
             <DialogDescription>
-              CMS billing codes for e-consults: 99446 (under 30 min) through 99449.
+              {regionCodeHint}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -568,10 +574,10 @@ export function EconsultsView() {
             </Button>
             <Button
               className="min-h-11"
-              disabled={!billCodeFor}
+              disabled={!billCodeFor || !billCode.trim()}
               onClick={() => {
                 const row = rows.find((r) => r.id === billCodeFor);
-                if (row) closeConsult(row, billCode.trim() || "99446");
+                if (row) closeConsult(row, billCode.trim());
               }}
             >
               Close & Bill
