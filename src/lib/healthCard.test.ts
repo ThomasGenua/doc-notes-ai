@@ -9,7 +9,7 @@ describe('validateHealthCard', () => {
     expect(validateHealthCard('ON', '9876543218').valid).toBe(false);
   });
   it('accepts a valid BC PHN and rejects one not starting with 9', () => {
-    expect(validateHealthCard('BC', '9123456785').valid).toBe(true);
+    expect(validateHealthCard('BC', '9123400001').valid).toBe(true);
     expect(validateHealthCard('BC', '1123456785').valid).toBe(false);
   });
   it('requires 4 letters + 8 digits in Quebec', () => {
