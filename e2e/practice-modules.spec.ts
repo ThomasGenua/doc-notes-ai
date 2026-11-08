@@ -29,12 +29,24 @@ async function pickOption(page: Page, trigger: ReturnType<Page['getByRole']>, na
 }
 
 // West of Greenwich, where `new Date('YYYY-MM-DD')` shows the day before.
-// Set per page: alicePage comes from a context shared across specs, which
-// test.use({ timezoneId }) never reaches.
-test.beforeEach(async ({ alicePage }) => {
-  const cdp = await alicePage.context().newCDPSession(alicePage);
-  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Toronto' });
+// alicePage comes from a context shared across specs, which test.use({
+// timezoneId }) never reaches, so the date test signs in once in its own
+// Toronto context.
+
+test.describe('practice modules', () => {
+  test('annual exam keeps its chosen date, checklist ticks and notes @full-surface', async ({ browser }) => {
+    const context = await browser.newContext({ timezoneId: 'America/Toronto' });
+    const page = await context.newPage();
+    try {
+      await signIn(page, 'alice');
+      await annualExamFlow(page);
+    } finally {
+      await context.close();
+    }
+  });
 });
+
+async function annualExamFlow(page: Page) {
 
 test.describe('practice modules', () => {
   test('annual exam keeps its chosen date, checklist ticks and notes @full-surface', async ({ alicePage: page }) => {
