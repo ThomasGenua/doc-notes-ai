@@ -104,6 +104,8 @@ import { NoteSignBar } from "./NoteSignBar";
 import { useSmartPhrases } from "@/hooks/useSmartPhrases";
 import { useSmartPhraseKeys } from "@/hooks/useSmartPhraseKeys";
 import { nextBlank, unfilledBlanks } from "@/lib/smartPhrases";
+import { VISIT_TEMPLATES, applyTemplateText, customTemplateBody, expandTemplatePhrases, templateNeedsConfirm, visitTemplateLabels, type TemplateMode } from "@/lib/visitTemplates";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { WorkbenchDraftImport } from './WorkbenchDraftImport';
 import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 import {
@@ -175,35 +177,6 @@ interface NoteCosignRow {
 /** Select cannot hold an empty string, so "no visit" needs a value of its own. */
 const NO_VISIT = "__no_visit__";
 
-const DEFAULT_TEMPLATES: Omit<NoteTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
-  {
-    name: 'Annual Physical',
-    templateType: 'annual-physical',
-    subjective: 'Patient presents for annual wellness visit. No acute complaints.',
-    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___, SpO2 ___\nGeneral: Well-appearing, NAD\nHEENT: NCAT, PERRL, EOMI\nCardiac: RRR, no murmurs\nLungs: CTA bilaterally\nAbdomen: Soft, NT, ND',
-    assessment: '1. Annual wellness examination\n2. Health maintenance',
-    plan: '1. Routine labs ordered\n2. Age-appropriate screenings discussed\n3. Immunizations updated\n4. Follow up in 1 year',
-    isDefault: true,
-  },
-  {
-    name: 'Acute Visit',
-    templateType: 'acute-visit',
-    subjective: 'Chief Complaint: ___\nOnset: ___\nDuration: ___\nSeverity: ___/10\nAssociated symptoms: ___',
-    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___, SpO2 ___\nGeneral: ___\nPertinent exam: ___',
-    assessment: '1. ',
-    plan: '1. \n2. Follow up as needed',
-    isDefault: true,
-  },
-  {
-    name: 'Follow-up Visit',
-    templateType: 'follow-up',
-    subjective: 'Patient returns for follow-up of ___.\nSymptoms since last visit: ___\nMedication compliance: ___',
-    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___\nPertinent exam findings: ___',
-    assessment: '1. ___ - stable/improved/worsening',
-    plan: '1. Continue current medications\n2. Follow up in ___',
-    isDefault: true,
-  },
-];
 
 export function NoteDetailView({
   note,
@@ -743,18 +716,6 @@ export function NoteDetailView({
     }
   };
 
-  const applyTemplate = (template: Omit<NoteTemplate, 'id' | 'physicianId' | 'createdAt' | 'updatedAt'> | NoteTemplate) => {
-    if (isLocked) return;
-    const soapNote = `SUBJECTIVE:\n${template.subjective || ''}\n\nOBJECTIVE:\n${template.objective || ''}\n\nASSESSMENT:\n${template.assessment || ''}\n\nPLAN:\n${template.plan || ''}`;
-    setFormData(prev => ({
-      ...prev,
-      notes: soapNote,
-    }));
-    toast({
-      title: ui("Template Applied"),
-      description: `${template.name} template loaded.`,
-    });
-  };
 
   /**
    * The dictation this note carries.
@@ -1167,6 +1128,29 @@ export function NoteDetailView({
   const setNotesText = useCallback((next: string) => setFormData((prev) => ({ ...prev, notes: next })), []);
   const phraseKeys = useSmartPhraseKeys(notesRef, formData.notes, setNotesText, smartPhrases);
   const signBlanks = unfilledBlanks(formData.notes);
+  const templateLabels = visitTemplateLabels(ui);
+  const [pendingTemplate, setPendingTemplate] = useState<{ name: string; body: string } | null>(null);
+  const putTemplate = (name: string, body: string, mode: TemplateMode) => {
+    const next = applyTemplateText(formData.notes, body, mode);
+    setFormData((prev) => ({ ...prev, notes: next }));
+    setPendingTemplate(null);
+    toast({ title: ui("Template Applied"), description: ui('{template} template loaded.', { template: name }) });
+    // Land on the template's first blank, so the doctor can start typing.
+    const offset = mode === 'append' && templateNeedsConfirm(formData.notes) ? next.length - body.length : 0;
+    const blank = nextBlank(next, offset);
+    requestAnimationFrame(() => {
+      const field = notesRef.current;
+      if (!field) return;
+      field.focus();
+      if (blank) field.setSelectionRange(blank.start, blank.end);
+    });
+  };
+  const chooseTemplate = (name: string, rawBody: string) => {
+    if (isLocked) return;
+    const body = expandTemplatePhrases(rawBody, smartPhrases);
+    if (templateNeedsConfirm(formData.notes)) setPendingTemplate({ name, body });
+    else putTemplate(name, body, 'replace');
+  };
   const goToFirstBlank = () => {
     setShowSignDialog(false);
     const blank = nextBlank(formData.notes, 0);
@@ -1596,17 +1580,18 @@ export function NoteDetailView({
                 <Button variant="outline">
                   <LayoutTemplate className="w-4 h-4 mr-2" />{ui("Templates")}</Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {DEFAULT_TEMPLATES.map((t, i) => (
-                  <DropdownMenuItem key={i} onClick={() => applyTemplate(t)}>
-                    {t.name}
+              <DropdownMenuContent align="end" className="w-64">
+                {VISIT_TEMPLATES.map((t) => (
+                  <DropdownMenuItem key={t.id} onClick={() => chooseTemplate(templateLabels[t.id].name, t.body)} className="flex-col items-start gap-0.5">
+                    <span>{templateLabels[t.id].name}</span>
+                    <span className="text-xs text-muted-foreground">{templateLabels[t.id].description}</span>
                   </DropdownMenuItem>
                 ))}
                 {templates.length > 0 && (
                   <>
                     <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground border-t">{ui("Custom Templates")}</div>
                     {templates.map((t) => (
-                      <DropdownMenuItem key={t.id} onClick={() => applyTemplate(t)}>
+                      <DropdownMenuItem key={t.id} onClick={() => chooseTemplate(t.name, customTemplateBody(t))}>
                         {t.name}
                       </DropdownMenuItem>
                     ))}
