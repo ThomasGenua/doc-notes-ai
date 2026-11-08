@@ -34,6 +34,14 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   const sequence = useRef(0);
   useEffect(() => () => { sequence.current++; }, []);
   const notify = (text: string) => setMessage(text);
+  const statusLabel = (status: AppointmentImportResult['status']) => {
+    switch (status) {
+      case 'ready': return ui('ready');
+      case 'duplicate': return ui('duplicate');
+      case 'error': return ui('error');
+      case 'imported': return ui('imported');
+    }
+  };
   const errorMessage = (value: string) => {
     const record = /^Record (\d+): expected 7 columns\.$/.exec(value);
     if (record) return ui('Record {record}: expected 7 columns.', { record: record[1] });
@@ -149,7 +157,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
               <td className="p-2">{row.scheduled_at}</td>
               <td className="p-2">{ui('{minutes} min', { minutes: row.duration_minutes })} / {row.appointment_type}</td>
               <td className="p-2 whitespace-pre-wrap break-words max-w-xs">{row.notes}</td>
-              <td className="p-2">{result ? `${ui(result.status)}: ${errorMessage(result.message)}` : ui('Preview unavailable - cannot save')}</td>
+              <td className="p-2">{result ? `${statusLabel(result.status)}: ${errorMessage(result.message)}` : ui('Preview unavailable - cannot save')}</td>
             </tr>;
           })}</tbody>
         </table>
