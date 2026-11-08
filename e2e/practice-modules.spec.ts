@@ -29,7 +29,12 @@ async function pickOption(page: Page, trigger: ReturnType<Page['getByRole']>, na
 }
 
 // West of Greenwich, where `new Date('YYYY-MM-DD')` shows the day before.
-test.use({ timezoneId: 'America/Toronto' });
+// Set per page: alicePage comes from a context shared across specs, which
+// test.use({ timezoneId }) never reaches.
+test.beforeEach(async ({ alicePage }) => {
+  const cdp = await alicePage.context().newCDPSession(alicePage);
+  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Toronto' });
+});
 
 test.describe('practice modules', () => {
   test('annual exam keeps its chosen date, checklist ticks and notes @full-surface', async ({ alicePage: page }) => {
