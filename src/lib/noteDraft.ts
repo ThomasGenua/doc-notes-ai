@@ -1,3 +1,4 @@
+import { inEnglish, type Translate } from './uiMessages';
 /**
  * Unsaved edits to a note.
  *
@@ -109,18 +110,19 @@ export function settleSaveState(state: SaveState, dirty: boolean): SaveState {
   return state === 'unsaved' && !dirty ? 'clean' : state;
 }
 
-export function describeSaveState(state: SaveState): string {
+/** `ui` translates the status for the screen; it defaults to English. */
+export function describeSaveState(state: SaveState, ui: Translate = inEnglish): string {
   switch (state) {
     case 'unsaved':
-      return 'Unsaved changes';
+      return ui('Unsaved changes');
     case 'saving':
-      return 'Saving…';
+      return ui('Saving…');
     case 'saved':
-      return 'Draft saved';
+      return ui('Draft saved');
     case 'failed':
       // Named as a failure to keep, not a failure to save: the text is still on
       // screen, and the clinician needs to know it would not survive a crash.
-      return 'Not saved — this would be lost if the tab closes';
+      return ui('Not saved — this would be lost if the tab closes');
     case 'clean':
     default:
       return '';

@@ -30,10 +30,11 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   const [selected, setSelected] = useState<number[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ key: string; values?: UiParams } | null>(null);
+  // Held already in the doctor's language: every caller passes a literal ui() string or errorMessage().
+  const [message, setMessage] = useState<string | null>(null);
   const sequence = useRef(0);
   useEffect(() => () => { sequence.current++; }, []);
-  const notify = (key: string, values?: UiParams) => setMessage({ key, values });
+  const notify = (text: string) => setMessage(text);
   const errorMessage = (value: string) => {
     const record = /^Record (\d+): expected 7 columns\.$/.exec(value);
     if (record) return ui('Record {record}: expected 7 columns.', { record: record[1] });
@@ -73,9 +74,9 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
       }
       if (request !== sequence.current) return;
       setResults([...local, ...remote]);
-      notify('Preview only. Nothing has been saved. Select each reviewed appointment below.');
+      notify(ui('Preview only. Nothing has been saved. Select each reviewed appointment below.'));
     } catch (error) {
-      if (request === sequence.current) notify(error instanceof Error ? error.message : 'CSV could not be read.');
+      if (request === sequence.current) notify(error instanceof Error ? errorMessage(error.message) : ui('CSV could not be read.'));
     } finally {
       if (request === sequence.current) setBusy(false);
     }
@@ -94,15 +95,15 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
     if (request !== sequence.current) return;
     setBusy(false); setConfirmed(false);
     if (error || !data) {
-      notify('Import was not confirmed. Retry the same file with unchanged external IDs after a connection failure. {detail}', { detail: error ? errorMessage(error.message) : ui('No response received') });
+      notify(ui('Import was not confirmed. Retry the same file with unchanged external IDs after a connection failure. {detail}', { detail: error ? errorMessage(error.message) : ui('No response received') }));
       return;
     }
     setResults(previous => previous.map(result => data.find(next => next.row_number === result.row_number) ?? result));
     setSelected([]);
     if (data.some(result => result.status === 'error')) {
-      notify('No appointments were saved by this attempt. Review the row errors; the schedule may have changed.');
+      notify(ui('No appointments were saved by this attempt. Review the row errors; the schedule may have changed.'));
     } else {
-      notify('{imported} appointments imported; {duplicates} duplicates skipped.', {
+      notify(ui('{imported} appointments imported; {duplicates} duplicates skipped.', {
         imported: data.filter(result => result.status === 'imported').length,
         duplicates: data.filter(result => result.status === 'duplicate').length,
       });
@@ -130,11 +131,11 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
       <Input id="appointment-csv" type="file" accept=".csv,text/csv" disabled={busy}
         onChange={event => { void loadFile(event.target.files?.[0]); event.target.value = ''; }} />
       {busy && <p role="status">{ui('Checking or saving appointments...')}</p>}
-      {message && <p role={results.some(result => result.status === 'error') || !results.length ? 'alert' : 'status'}>{message.values ? ui(message.key, message.values) : errorMessage(message.key)}</p>}
+      {message && <p role={results.some(result => result.status === 'error') || !results.length ? 'alert' : 'status'}>{message}</p>}
       {rows.length > 0 && <div className="overflow-auto">
         <table className="w-full text-sm text-left">
           <caption className="sr-only">{ui('Appointment import review')}</caption>
-          <thead><tr>{['Review', 'Record / source ID', 'Patient / chart ID', 'Start', 'Duration / type', 'Notes', 'Result'].map(title => <th key={title} className="p-2">{ui(title)}{title === 'Start' ? ` (${CLINIC_TIME_ZONE})` : ''}</th>)}</tr></thead>
+          <thead><tr>{[ui('Review'), ui('Record / source ID'), ui('Patient / chart ID'), `${ui('Start')} (${CLINIC_TIME_ZONE})`, ui('Duration / type'), ui('Notes'), ui('Result')].map(title => <th key={title} className="p-2">{title}</th>)}</tr></thead>
           <tbody>{rows.map(row => {
             const result = results.find(item => item.row_number === row.row_number);
             return <tr key={row.row_number} className="border-t">
