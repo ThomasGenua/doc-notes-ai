@@ -300,7 +300,7 @@ export function GroupVisitsView() {
                   <CardHeader className="pb-2">
                     <CardTitle className="text-base flex flex-wrap items-center gap-2">
                       {selectedVisit.title}
-                      <Badge className="ml-auto" variant={selectedVisit.status === "completed" ? "outline" : "default"}>
+                      <Badge className="ml-auto capitalize" variant={selectedVisit.status === "completed" ? "outline" : "default"}>
                         {selectedVisit.status}
                       </Badge>
                     </CardTitle>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { canReplyToEconsult } from "@/lib/econsultStatus";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -185,6 +186,10 @@ export function EconsultsView() {
 
   async function postReply(role: "requesting" | "specialist") {
     if (!selected || !reply.trim()) return;
+    // A reply flips status back to awaiting/answered, which would silently
+    // reopen a consult that has already been closed and billed.
+    const current = rows.find((r) => r.id === selected);
+    if (current && !canReplyToEconsult(current.status)) return;
     setPosting(true);
     const { error } = await supabase.from("econsult_messages").insert({
       econsult_id: selected,
@@ -324,7 +329,12 @@ export function EconsultsView() {
                 ) : (
                   <div className="space-y-2">
                     {closed.map((r) => (
-                      <div key={r.id} className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-muted/50">
+                      <button
+                        type="button"
+                        key={r.id}
+                        onClick={() => openThread(r.id)}
+                        className={`w-full text-left flex flex-wrap items-center gap-2 p-3 min-h-11 rounded-lg bg-muted/50 border transition-colors ${selected === r.id ? "border-primary" : "border-transparent hover:border-primary/40"}`}
+                      >
                         <span className="text-sm font-medium truncate">{r.patient_name || "Unknown"}</span>
                         <Badge variant="outline">{r.specialty}</Badge>
                         {r.billed_code && (
@@ -334,7 +344,7 @@ export function EconsultsView() {
                           </span>
                         )}
                         <span className="text-xs text-muted-foreground ml-auto">{statusBadge(r.status)}</span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -381,6 +391,12 @@ export function EconsultsView() {
                       )}
                     </div>
 
+                    {!canReplyToEconsult(selectedRow.status) ? (
+                      <p className="text-sm text-muted-foreground border-t pt-3">
+                        This e-consult is {selectedRow.status}. Start a new e-consult to ask a follow-up question.
+                      </p>
+                    ) : (
+                    <>
                     <Textarea
                       placeholder="Write a reply… use “Record specialist answer” to paste the specialist's response."
                       value={reply}
@@ -428,6 +444,8 @@ export function EconsultsView() {
                         </>
                       )}
                     </div>
+                    </>
+                    )}
                   </CardContent>
                 </Card>
               )}
