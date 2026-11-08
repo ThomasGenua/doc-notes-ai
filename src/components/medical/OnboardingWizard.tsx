@@ -20,6 +20,7 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const [profile, setProfile] = useState({ fullName: '', specialty: '', license: '', country: 'CA' });
+  const [province, setProvince] = useState<string>(DEFAULT_PROVINCE);
   const [style, setStyle] = useState<NoteStyle>(DEFAULT_NOTE_STYLE);
   const [practiceName, setPracticeName] = useState('');
   const [npi, setNpi] = useState('');
@@ -51,6 +52,7 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
       setProfile({ fullName: saved.data?.full_name ?? user.user_metadata.full_name ?? '',
         specialty: saved.data?.specialty ?? '', license: saved.data?.license_number ?? '',
         country: saved.data?.country ?? user.user_metadata.country ?? 'CA' });
+      setProvince(typeof user.user_metadata?.province === 'string' ? user.user_metadata.province : DEFAULT_PROVINCE);
       setStyle(parseNoteStyle(saved.data));
       setHasPractice(!!memberships.data?.length);
       setLoaded(true);
@@ -71,6 +73,9 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
         p_note_length: style.length, p_note_format: style.format,
         p_note_organization: style.organization, p_clinic_time_zone: CLINIC_TIME_ZONE,
       });
+      if (!skip && profile.country === 'CA' && province !== user.user_metadata?.province) {
+        await supabase.auth.updateUser({ data: { province } });
+      }
       const savedSetup = readScribeSetup(result.data);
       if (result.error || !savedSetup || (!skip && savedSetup.status !== 'completed')) {
         setError('Setup was not confirmed. Your entries are still here; retry is safe, even if the connection dropped after saving.');
@@ -107,9 +112,13 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1"><Label htmlFor="setup-specialty">{ui("Specialty (optional)")}</Label>
                   <Input id="setup-specialty" maxLength={100} value={profile.specialty} onChange={e => setProfile({ ...profile, specialty: e.target.value })} /></div>
-                <div className="space-y-1"><Label htmlFor="setup-license">{ui("License / registration (optional)")}</Label>
+                <div className="space-y-1"><Label htmlFor="setup-license">{licenseLabel(profile.country, province)}</Label>
                   <Input id="setup-license" maxLength={100} value={profile.license} onChange={e => setProfile({ ...profile, license: e.target.value })} /></div>
               </div>
+              {profile.country === 'CA' && <div className="space-y-1"><Label htmlFor="setup-province">Province or territory</Label>
+                <select id="setup-province" className="w-full border rounded-md p-2 bg-background" value={province} onChange={e => setProvince(e.target.value)}>
+                  {PROVINCES.map(p => <option key={p.code} value={p.code}>{p.name}</option>)}
+                </select></div>}
               <p className="text-sm">{ui('Account region: {region}. Clinic timezone: {timezone}.', { region: profile.country === 'US' ? ui('United States') : ui('Canada'), timezone: CLINIC_TIME_ZONE })}
                 <span className="block text-muted-foreground">{ui("The clinic timezone is deployment-wide. Ask your administrator to change it if it is incorrect.")}</span></p>
               {hasPractice ? <p className="text-sm">{ui("Your existing practice membership will be kept.")}</p> : <>
