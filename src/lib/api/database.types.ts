@@ -4316,6 +4316,8 @@ export type Database = {
           external_reference: string | null
           first_name: string
           gender: string | null
+          health_card_number: string | null
+          health_card_province: string | null
           id: string
           language_preference: string | null
           last_name: string
@@ -4347,6 +4349,8 @@ export type Database = {
           external_reference?: string | null
           first_name: string
           gender?: string | null
+          health_card_number?: string | null
+          health_card_province?: string | null
           id?: string
           language_preference?: string | null
           last_name: string
@@ -4378,6 +4382,8 @@ export type Database = {
           external_reference?: string | null
           first_name?: string
           gender?: string | null
+          health_card_number?: string | null
+          health_card_province?: string | null
           id?: string
           language_preference?: string | null
           last_name?: string

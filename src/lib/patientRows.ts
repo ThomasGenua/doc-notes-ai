@@ -24,6 +24,8 @@ export interface PatientRowShape {
   legal_hold: boolean | null;
   retention_until: string | null;
   photo_url: string | null;
+  health_card_number?: string | null;
+  health_card_province?: string | null;
 }
 
 /**
@@ -55,6 +57,8 @@ export function patientFromRow(p: PatientRowShape): Patient {
     legalHold: Boolean(p.legal_hold),
     retentionUntil: parseCalendarDate(p.retention_until) ?? undefined,
     photoUrl: p.photo_url || undefined,
+    healthCardNumber: p.health_card_number || undefined,
+    healthCardProvince: p.health_card_province || undefined,
   };
 }
 
