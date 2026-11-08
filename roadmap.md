@@ -5,6 +5,7 @@
 - [x] "Notes signed this week" / "waiting for your signature" panel in Analytics
 - [x] Health card (0078) and smart phrase (0079) database changes apply cleanly on a fresh test database
 - [ ] Live server update so health cards (0078) and smart phrases (0079) save there — live API at api.gptdoc.ai is still the Sep 29 build; the update runs the migrations automatically, but needs whoever hosts it to redeploy
+  - Redeploy checklist written (Files: live-server-redeploy-checklist.md)
 - [ ] Live sign-up test (Canada + province, US + state)
 - [x] Pilot sign-off for Annual Exams, E-Consults, Group Visits, translated instructions (approved 2026-11-08)
 - [x] Annual Exams, E-Consults, Group Visits, smart phrases, sign bar and health card text in all six interface languages (machine drafts, not native-speaker reviewed)
@@ -20,3 +21,7 @@
 - [ ] Order bundles, requisitions, referral letters (video visit links exist)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
+- [x] Translation review spreadsheet for native speakers (Files: translation-review.csv)
+- [ ] Visit-type note templates; unsigned-notes reminder; dictation to draft note
+- [ ] Fee code manager for clinic admins; OHIP billing file export
+- [ ] Pre-visit intake forms into the note
