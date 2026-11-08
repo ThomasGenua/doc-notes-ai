@@ -4,7 +4,14 @@ import { fromDbStatus } from './noteStatus';
 import { normalizeTurns } from './scribe';
 import { SECTION_ROLES, type SectionRole } from './noteTemplate';
 
-export type PatientNoteRow = Database['public']['Tables']['patient_notes']['Row'];
+// The generated table type lags the standalone API's schema; these columns
+// exist server-side (server/migrations) and are optional here until it catches up.
+export type PatientNoteRow = Database['public']['Tables']['patient_notes']['Row'] & {
+  transcript_turns?: unknown; appointment_id?: string | null; audio_path?: string | null;
+  template_name?: string | null; encounter_language?: string | null; note_language?: string | null;
+  signed_at?: string | null; signed_by?: string | null; content_hash?: string | null; version?: number | null;
+  ai_draft?: unknown; sections?: unknown; [key: string]: unknown;
+};
 
 /**
  * The note's own sections, as stored: `{ heading, text }` pairs in template
