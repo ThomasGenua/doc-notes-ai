@@ -49,6 +49,7 @@ import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 import { OnboardingChecklist } from "./OnboardingChecklist";
 import { FirstVisitGuide } from "./FirstVisitGuide";
 import { DueTaskReminders } from './DueTaskReminders';
+import { UnsignedNotesReminder } from './UnsignedNotesReminder';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { PracticeWorkPanel } from './PracticeWorkPanel';
 import { WorkbenchConsultInbox } from './WorkbenchConsultInbox';
@@ -437,6 +438,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       {!isDemoMode && patientsCounted && stats.totalPatients === 0 && (
         <FirstVisitGuide onAddPatient={() => onNavigate('patients')} onOpenSchedule={() => onNavigate('daily-schedule')} />
       )}
+      {!isDemoMode && onOpenNote && <UnsignedNotesReminder onOpenNote={onOpenNote} />}
       {!isDemoMode && onOpenNote && <DueTaskReminders onOpenNote={onOpenNote} />}
 
       {isViewEnabled('daily-schedule') && (
