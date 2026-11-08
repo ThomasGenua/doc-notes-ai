@@ -353,6 +353,8 @@ export function GroupVisitsView() {
                                   value={a.billed_code || defaultBillCode}
                                   onChange={(e) => updateAttendee(a.id, { billed_code: e.target.value })}
                                   className="w-20 h-9 text-xs"
+                                  placeholder="Fee code"
+                                  title={regionCodeHint}
                                   aria-label={`Billing code for ${a.patient_name || "patient"}`}
                                 />
                                 <label className="flex items-center gap-1 text-xs cursor-pointer px-1">
