@@ -188,7 +188,7 @@ export function EconsultsView() {
     // A reply flips status back to awaiting/answered, which would silently
     // reopen a consult that has already been closed and billed.
     const current = rows.find((r) => r.id === selected);
-    if (current && (current.status === "closed" || current.status === "cancelled")) return;
+    if (current && !canReplyToEconsult(current.status)) return;
     setPosting(true);
     const { error } = await supabase.from("econsult_messages").insert({
       econsult_id: selected,
@@ -385,7 +385,7 @@ export function EconsultsView() {
                       )}
                     </div>
 
-                    {selectedRow.status === "closed" || selectedRow.status === "cancelled" ? (
+                    {!canReplyToEconsult(selectedRow.status) ? (
                       <p className="text-sm text-muted-foreground border-t pt-3">
                         This e-consult is {selectedRow.status}. Start a new e-consult to ask a follow-up question.
                       </p>
