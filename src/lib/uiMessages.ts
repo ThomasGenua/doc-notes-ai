@@ -59,6 +59,7 @@ import { ANNUAL_EXAM_MESSAGES } from './annualExamMessages';
 import { ECONSULT_MESSAGES } from './econsultMessages';
 import { GROUP_VISIT_MESSAGES } from './groupVisitMessages';
 import { NOTE_SPEED_MESSAGES } from './noteSpeedMessages';
+import { UNSIGNED_NOTES_MESSAGES } from './unsignedNotesMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -71,6 +72,7 @@ export const UI_MESSAGES = {
   ...ECONSULT_MESSAGES,
   ...GROUP_VISIT_MESSAGES,
   ...NOTE_SPEED_MESSAGES,
+  ...UNSIGNED_NOTES_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
   'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],
   'SHA-256': ['SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256'],

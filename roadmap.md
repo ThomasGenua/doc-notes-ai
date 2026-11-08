@@ -25,3 +25,12 @@
 - [ ] Visit-type note templates; unsigned-notes reminder; dictation to draft note
 - [ ] Fee code manager for clinic admins; OHIP billing file export
 - [ ] Pre-visit intake forms into the note
+
+## Next steps plan (2026-11-08)
+- [x] Unsigned-notes reminder on dashboard (>24h, oldest first, Review & sign)
+- [ ] Note templates by visit type — check existing Template Management screen first
+- [ ] Dictation to draft note — check existing Voice Note Generator first
+- [ ] Fee code manager — check existing Fee Schedule screen first
+- [ ] Ontario billing export — check existing OHIP Claims / EDI Export screens first
+- [ ] Pre-visit intake forms — check existing visit intake review first
+- [ ] Blocked: live server redeploy, live sign-up test, translation review, BC/AB/QC missing codes
