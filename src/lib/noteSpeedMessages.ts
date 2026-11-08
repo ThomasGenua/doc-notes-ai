@@ -70,4 +70,8 @@ export const NOTE_SPEED_MESSAGES = {
   // Sidebar
   'Annual Exams': ['Examens annuels', 'Exámenes anuales', 'Exames anuais', '年度体检', '年次健診', 'Visite annuali'],
   'E-Consults': ['Consultations électroniques', 'Interconsultas electrónicas', 'Teleconsultorias', '电子会诊', '電子コンサルト', 'Consulti elettronici'],
+  // Common buttons
+  'Select': ['Sélectionner', 'Seleccionar', 'Selecionar', '选择', '選択', 'Seleziona'],
+  'Create': ['Créer', 'Crear', 'Criar', '创建', '作成', 'Crea'],
+  'Send': ['Envoyer', 'Enviar', 'Enviar', '发送', '送信', 'Invia'],
 } as const;
