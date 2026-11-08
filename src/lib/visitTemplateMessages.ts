@@ -1,0 +1,20 @@
+// Visit-type starter notes on the note screen: names, descriptions and the
+// confirm dialog. Static UI text only — never the note body.
+// Order: French, Spanish, Brazilian Portuguese, Simplified Chinese, Japanese, Italian.
+// Implementation drafts, not native-speaker clinical sign-off.
+export const VISIT_TEMPLATE_MESSAGES = {
+  'Annual health exam': ['Examen médical annuel', 'Examen de salud anual', 'Exame de saúde anual', '年度健康检查', '年次健康診断', 'Visita annuale di controllo'],
+  'History, preventive care discussed, exam and plan': ['Antécédents, prévention abordée, examen et plan', 'Antecedentes, prevención comentada, exploración y plan', 'História, prevenção discutida, exame e plano', '病史、讨论的预防保健、检查和计划', '病歴、話し合った予防ケア、診察、計画', 'Anamnesi, prevenzione discussa, esame e piano'],
+  'Follow-up visit': ['Visite de suivi', 'Visita de seguimiento', 'Consulta de retorno', '复诊', '再診', 'Visita di controllo'],
+  'Interval change, medications, status and plan': ['Évolution, médicaments, état et plan', 'Cambios, medicamentos, estado y plan', 'Evolução, medicamentos, estado e plano', '期间变化、用药、状态和计划', '経過、服薬、状態、計画', 'Evoluzione, farmaci, stato e piano'],
+  'Presenting complaint, exam, plan and return precautions': ['Motif de consultation, examen, plan et consignes de retour', 'Motivo de consulta, exploración, plan y signos de alarma', 'Queixa principal, exame, plano e sinais de alerta', '主诉、检查、计划和复诊注意事项', '主訴、診察、計画、再受診の目安', 'Disturbo presentato, esame, piano e indicazioni per il ritorno'],
+  'Reported symptoms, observations and safety discussion': ['Symptômes rapportés, observations et discussion sur la sécurité', 'Síntomas referidos, observaciones y conversación sobre seguridad', 'Sintomas relatados, observações e conversa sobre segurança', '自述症状、观察和安全讨论', '訴えのある症状、観察、安全についての話し合い', 'Sintomi riferiti, osservazioni e colloquio sulla sicurezza'],
+  'Gestation, symptoms, measurements and next visit': ['Grossesse, symptômes, mesures et prochaine visite', 'Gestación, síntomas, mediciones y próxima visita', 'Gestação, sintomas, medidas e próxima consulta', '孕周、症状、测量和下次就诊', '妊娠週数、症状、計測、次回受診', 'Gestazione, sintomi, misurazioni e prossima visita'],
+  '{template} template loaded.': ['Modèle {template} chargé.', 'Plantilla {template} cargada.', 'Modelo {template} carregado.', '已载入 {template} 模板。', '{template} テンプレートを読み込みました。', 'Modello {template} caricato.'],
+  'Start from a visit template': ['Partir d’un modèle de visite', 'Empezar con una plantilla de visita', 'Começar com um modelo de consulta', '从就诊模板开始', '受診テンプレートから始める', 'Inizia da un modello di visita'],
+  'Start from a visit template. Each *** is a blank to fill in before signing.': ['Partez d’un modèle de visite. Chaque *** est un champ vide à remplir avant de signer.', 'Empiece con una plantilla de visita. Cada *** es un espacio en blanco por completar antes de firmar.', 'Comece com um modelo de consulta. Cada *** é uma lacuna a preencher antes de assinar.', '从就诊模板开始。每个 *** 都是签署前需要填写的空白。', '受診テンプレートから始めましょう。*** は署名前に記入する空欄です。', 'Inizia da un modello di visita. Ogni *** è uno spazio da compilare prima della firma.'],
+  'This note already has text': ['Cette note contient déjà du texte', 'Esta nota ya tiene texto', 'Esta nota já tem texto', '此记录已有内容', 'このノートにはすでに文章があります', 'Questa nota contiene già del testo'],
+  'Add the {template} template below what you wrote, or replace the note with it?': ['Ajouter le modèle {template} sous votre texte, ou remplacer la note par celui-ci ?', '¿Añadir la plantilla {template} debajo de lo que escribió o reemplazar la nota con ella?', 'Adicionar o modelo {template} abaixo do que você escreveu ou substituir a nota por ele?', '将 {template} 模板添加到已写内容下方，还是用它替换此记录？', '{template} テンプレートを入力済みの文章の下に追加しますか、それともノートを置き換えますか？', 'Aggiungere il modello {template} sotto il testo scritto o sostituire la nota?'],
+  'Replace note': ['Remplacer la note', 'Reemplazar nota', 'Substituir nota', '替换记录', 'ノートを置き換える', 'Sostituisci nota'],
+  'Add below': ['Ajouter en dessous', 'Añadir debajo', 'Adicionar abaixo', '添加到下方', '下に追加', 'Aggiungi sotto'],
+} as const;

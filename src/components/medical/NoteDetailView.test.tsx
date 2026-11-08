@@ -999,3 +999,30 @@ describe('NoteDetailView — link to visit', () => {
     expect(link.textContent).toMatch(/Not linked to a visit/);
   });
 });
+
+describe('visit templates', () => {
+  it('offers visit templates on an empty new note and fills the note with blanks to complete', async () => {
+    render(<NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />);
+    const starters = screen.getByRole('group', { name: 'Start from a visit template' });
+    for (const name of ['Annual health exam', 'Follow-up visit', 'Acute visit', 'Mental health visit', 'Prenatal visit']) {
+      expect(within(starters).getByRole('button', { name })).toBeTruthy();
+    }
+    fireEvent.click(within(starters).getByRole('button', { name: 'Prenatal visit' }));
+    const editor = screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toContain('Gestational age: ***'));
+    // Once the note has text, the starter row goes away.
+    expect(screen.queryByRole('group', { name: 'Start from a visit template' })).toBeNull();
+  });
+
+  it('asks before a template touches text the doctor already wrote', async () => {
+    renderNote({ ...baseNote, status: 'draft' });
+    const editor = (await screen.findByLabelText(/^notes$/i)) as HTMLTextAreaElement;
+    // Radix opens menus on keyboard or pointer-down, not a synthetic click.
+    fireEvent.keyDown(screen.getByRole('button', { name: /templates/i }), { key: 'Enter' });
+    fireEvent.click(await screen.findByText('Acute visit'));
+    expect(await screen.findByText('This note already has text')).toBeTruthy();
+    expect(editor.value).toBe(baseNote.notes);
+    fireEvent.click(screen.getByRole('button', { name: 'Add below' }));
+    await waitFor(() => expect(editor.value.startsWith(`${baseNote.notes}\n\nSUBJECTIVE:\nPresenting complaint: ***`)).toBe(true));
+  });
+});
