@@ -37,6 +37,8 @@ test.describe('practice modules', () => {
     const note = `Colon screening discussed ${run}`;
 
     await openApp(page);
+    // The date check only means something west of Greenwich.
+    expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe('America/Toronto');
     await openTool(page, 'Annual Exams');
     await page.getByRole('button', { name: 'Start Exam' }).click();
     const dialog = page.getByRole('dialog');
