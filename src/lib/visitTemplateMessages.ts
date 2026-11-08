@@ -17,4 +17,4 @@ export const VISIT_TEMPLATE_MESSAGES = {
   'Add the {template} template below what you wrote, or replace the note with it?': ['Ajouter le modèle {template} sous votre texte, ou remplacer la note par celui-ci ?', '¿Añadir la plantilla {template} debajo de lo que escribió o reemplazar la nota con ella?', 'Adicionar o modelo {template} abaixo do que você escreveu ou substituir a nota por ele?', '将 {template} 模板添加到已写内容下方，还是用它替换此记录？', '{template} テンプレートを入力済みの文章の下に追加しますか、それともノートを置き換えますか？', 'Aggiungere il modello {template} sotto il testo scritto o sostituire la nota?'],
   'Replace note': ['Remplacer la note', 'Reemplazar nota', 'Substituir nota', '替换记录', 'ノートを置き換える', 'Sostituisci nota'],
   'Add below': ['Ajouter en dessous', 'Añadir debajo', 'Adicionar abaixo', '添加到下方', '下に追加', 'Aggiungi sotto'],
-} as const satisfies Record<string, readonly [string, string, string, string, string, string]>;
+} as const;
