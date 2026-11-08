@@ -1017,7 +1017,8 @@ describe('visit templates', () => {
   it('asks before a template touches text the doctor already wrote', async () => {
     renderNote({ ...baseNote, status: 'draft' });
     const editor = (await screen.findByLabelText(/^notes$/i)) as HTMLTextAreaElement;
-    fireEvent.click(screen.getByRole('button', { name: /templates/i }));
+    // Radix opens menus on keyboard or pointer-down, not a synthetic click.
+    fireEvent.keyDown(screen.getByRole('button', { name: /templates/i }), { key: 'Enter' });
     fireEvent.click(await screen.findByText('Acute visit'));
     expect(await screen.findByText('This note already has text')).toBeTruthy();
     expect(editor.value).toBe(baseNote.notes);
