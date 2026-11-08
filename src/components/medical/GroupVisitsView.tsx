@@ -1,3 +1,4 @@
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -49,6 +50,9 @@ interface AttendeeRow {
 }
 
 export function GroupVisitsView() {
+  const ui = useUiTranslation();
+  const statusLabel = (status: string) =>
+    status === "scheduled" ? ui("Scheduled") : status === "completed" ? ui("Completed") : status === "cancelled" ? ui("Cancelled") : status;
   const { user } = useAuth();
   const { country } = useCountry();
   const regionProvince = typeof user?.user_metadata?.province === "string" ? user.user_metadata.province : "ON";
@@ -112,7 +116,7 @@ export function GroupVisitsView() {
       .select("*, patients(first_name, last_name)")
       .eq("group_visit_id", selected);
     if (error) {
-      toast({ title: "Could not load the roster", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not load the roster"), description: error.message, variant: "destructive" });
       setAttendees([]);
       return;
     }
@@ -122,7 +126,7 @@ export function GroupVisitsView() {
         patient_name: a.patient_name || (a.patients ? `${a.patients.first_name} ${a.patients.last_name}` : undefined),
       })),
     );
-  }, [selected, toast]);
+  }, [selected, toast, ui]);
 
   useEffect(() => {
     void loadAttendees();
@@ -143,12 +147,12 @@ export function GroupVisitsView() {
     });
     setSaving(false);
     if (error) {
-      toast({ title: "Could not create group visit", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not create group visit"), description: error.message, variant: "destructive" });
       return;
     }
     setDialogOpen(false);
     setNewVisit({ title: "", topic: "", date: "", time: "10:00", duration: "60", location: "" });
-    toast({ title: "Group visit created", description: "Add patients to the roster next." });
+    toast({ title: ui("Group visit created"), description: ui("Add patients to the roster next.") });
     fetchData();
   }
 
@@ -158,7 +162,7 @@ export function GroupVisitsView() {
     const { error } = await supabase.from("group_visits").update(patch).eq("id", id);
     if (error) {
       setVisits(prev);
-      toast({ title: "Could not save session", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not save session"), description: error.message, variant: "destructive" });
     }
   }
 
@@ -166,7 +170,7 @@ export function GroupVisitsView() {
     if (!selected || !addingPatient) return;
     const already = attendees.some((a) => a.patient_id === addingPatient);
     if (already) {
-      toast({ title: "That patient is already on the roster" });
+      toast({ title: ui("That patient is already on the roster") });
       return;
     }
     const { error } = await supabase.from("group_visit_attendees").insert({
@@ -174,7 +178,7 @@ export function GroupVisitsView() {
       patient_id: addingPatient,
     });
     if (error) {
-      toast({ title: "Could not add patient", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not add patient"), description: error.message, variant: "destructive" });
       return;
     }
     setAddingPatient("");
@@ -187,7 +191,7 @@ export function GroupVisitsView() {
     const { error } = await supabase.from("group_visit_attendees").update(patch).eq("id", id);
     if (error) {
       setAttendees(prev);
-      toast({ title: "Could not update roster", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not update roster"), description: error.message, variant: "destructive" });
     }
   }
 
@@ -195,14 +199,14 @@ export function GroupVisitsView() {
     setAttendees((as) => as.filter((a) => a.id !== id));
     const { error } = await supabase.from("group_visit_attendees").delete().eq("id", id);
     if (error) {
-      toast({ title: "Could not remove patient", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not remove patient"), description: error.message, variant: "destructive" });
       loadAttendees();
     }
   }
 
   async function completeSession(visit: GroupVisitRow) {
     await updateVisit(visit.id, { status: "completed" });
-    toast({ title: "Session marked complete" });
+    toast({ title: ui("Session marked complete") });
     loadAttendees();
   }
 
@@ -216,14 +220,14 @@ export function GroupVisitsView() {
         <div className="flex flex-wrap items-center gap-3">
           <Users className="w-5 h-5 text-primary shrink-0" />
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg font-semibold">Group Visits</h1>
+            <h1 className="text-lg font-semibold">{ui("Group Visits")}</h1>
             <p className="text-xs text-muted-foreground">
-              Shared medical appointments with a roster, shared note and per-attendee billing
+              {ui("Shared medical appointments with a roster, shared note and per-attendee billing")}
             </p>
           </div>
           <Button className="min-h-11" onClick={() => setDialogOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />
-            New Session
+            {ui("New Session")}
           </Button>
         </div>
       </div>
@@ -238,10 +242,10 @@ export function GroupVisitsView() {
             <section className="space-y-6">
               <div>
                 <h2 className="text-sm font-medium mb-3 text-muted-foreground">
-                  Scheduled ({upcoming.length})
+                  {ui("Scheduled ({count})", { count: upcoming.length })}
                 </h2>
                 {upcoming.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No sessions scheduled.</p>
+                  <p className="text-sm text-muted-foreground">{ui("No sessions scheduled.")}</p>
                 ) : (
                   <div className="space-y-3">
                     {upcoming.map((v) => (
@@ -253,10 +257,10 @@ export function GroupVisitsView() {
                         <CardHeader className="pb-2">
                           <CardTitle className="text-base flex flex-wrap items-center gap-2">
                             <span className="truncate">{v.title}</span>
-                            <Badge className="ml-auto">Scheduled</Badge>
+                            <Badge className="ml-auto">{ui("Scheduled")}</Badge>
                           </CardTitle>
                           <p className="text-xs text-muted-foreground">
-                            {format(new Date(v.session_date), "EEE, MMM d, yyyy 'at' h:mm a")} · {v.duration_minutes} min
+                            {format(new Date(v.session_date), "EEE, MMM d, yyyy 'at' h:mm a")} · {ui("{count} min", { count: v.duration_minutes })}
                             {v.location ? ` · ${v.location}` : ""}
                           </p>
                         </CardHeader>
@@ -272,9 +276,9 @@ export function GroupVisitsView() {
               </div>
 
               <div>
-                <h2 className="text-sm font-medium mb-3 text-muted-foreground">Past ({past.length})</h2>
+                <h2 className="text-sm font-medium mb-3 text-muted-foreground">{ui("Past ({count})", { count: past.length })}</h2>
                 {past.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No past sessions.</p>
+                  <p className="text-sm text-muted-foreground">{ui("No past sessions.")}</p>
                 ) : (
                   <div className="space-y-2">
                     {past.map((v) => (
@@ -284,7 +288,7 @@ export function GroupVisitsView() {
                         onClick={() => setSelected(v.id)}
                       >
                         <span className="text-sm font-medium truncate">{v.title}</span>
-                        <Badge variant="outline" className="capitalize">{v.status}</Badge>
+                        <Badge variant="outline" className="capitalize">{statusLabel(v.status)}</Badge>
                         <span className="text-xs text-muted-foreground ml-auto">
                           {format(new Date(v.session_date), "MMM d, yyyy")}
                         </span>
@@ -299,7 +303,7 @@ export function GroupVisitsView() {
               {!selectedVisit ? (
                 <div className="text-center py-12 text-muted-foreground">
                   <Users className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                  <p className="text-sm">Select a session to manage its roster.</p>
+                  <p className="text-sm">{ui("Select a session to manage its roster.")}</p>
                 </div>
               ) : (
                 <Card>
@@ -307,20 +311,20 @@ export function GroupVisitsView() {
                     <CardTitle className="text-base flex flex-wrap items-center gap-2">
                       {selectedVisit.title}
                       <Badge className="ml-auto capitalize" variant={selectedVisit.status === "completed" ? "outline" : "default"}>
-                        {selectedVisit.status}
+                        {statusLabel(selectedVisit.status)}
                       </Badge>
                     </CardTitle>
                     <p className="text-xs text-muted-foreground">
-                      {format(new Date(selectedVisit.session_date), "MMM d, yyyy 'at' h:mm a")} · {attendees.length} on roster
+                      {format(new Date(selectedVisit.session_date), "MMM d, yyyy 'at' h:mm a")} · {ui("{count} on roster", { count: attendees.length })}
                     </p>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {/* Shared group note */}
                     <div className="space-y-2">
-                      <Label htmlFor="shared-note">Shared session note</Label>
+                      <Label htmlFor="shared-note">{ui("Shared session note")}</Label>
                       <Textarea
                         id="shared-note"
-                        placeholder="Topics covered, questions from the group, handouts given…"
+                        placeholder={ui("Topics covered, questions from the group, handouts given…")}
                         value={selectedVisit.shared_note || ""}
                         onChange={(e) =>
                           setVisits((vs) =>
@@ -334,9 +338,9 @@ export function GroupVisitsView() {
 
                     {/* Roster */}
                     <div className="space-y-2">
-                      <Label>Roster & attendance</Label>
+                      <Label>{ui("Roster & attendance")}</Label>
                       {attendees.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No patients added yet.</p>
+                        <p className="text-sm text-muted-foreground">{ui("No patients added yet.")}</p>
                       ) : (
                         <div className="space-y-2">
                           {attendees.map((a) => (
@@ -346,30 +350,30 @@ export function GroupVisitsView() {
                                 onCheckedChange={(v) => updateAttendee(a.id, { attended: !!v })}
                               />
                               <span className={`text-sm truncate ${a.attended ? "" : "text-muted-foreground"}`}>
-                                {a.patient_name || "Unknown"}
+                                {a.patient_name || ui("Unknown")}
                               </span>
                               <div className="flex items-center gap-1 ml-auto">
                                 <Input
                                   value={a.billed_code || defaultBillCode}
                                   onChange={(e) => updateAttendee(a.id, { billed_code: e.target.value })}
                                   className="w-20 h-9 text-xs"
-                                  placeholder="Fee code"
+                                  placeholder={ui("Fee code")}
                                   title={regionCodeHint}
-                                  aria-label={`Billing code for ${a.patient_name || "patient"}`}
+                                  aria-label={ui("Billing code for {name}", { name: a.patient_name || ui("patient") })}
                                 />
                                 <label className="flex items-center gap-1 text-xs cursor-pointer px-1">
                                   <Checkbox
                                     checked={a.billed}
                                     onCheckedChange={(v) => updateAttendee(a.id, { billed: !!v })}
                                   />
-                                  Billed
+                                  {ui("Billed")}
                                 </label>
                                 <Button
                                   size="icon"
                                   variant="ghost"
                                   className="h-9 w-9 text-muted-foreground hover:text-destructive"
                                   onClick={() => removeAttendee(a.id)}
-                                  aria-label={`Remove ${a.patient_name || "patient"} from roster`}
+                                  aria-label={ui("Remove {name} from roster", { name: a.patient_name || ui("patient") })}
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </Button>
@@ -386,9 +390,9 @@ export function GroupVisitsView() {
                         value={addingPatient}
                         onChange={(e) => setAddingPatient(e.target.value)}
                         className="flex-1 min-h-11 rounded-md border border-input bg-background px-3 text-sm"
-                        aria-label="Add patient to roster"
+                        aria-label={ui("Add patient to roster")}
                       >
-                        <option value="">Add a patient…</option>
+                        <option value="">{ui("Add a patient…")}</option>
                         {patients
                           .filter((p) => !attendees.some((a) => a.patient_id === p.id))
                           .map((p) => (
@@ -399,7 +403,7 @@ export function GroupVisitsView() {
                       </select>
                       <Button variant="outline" className="min-h-11" disabled={!addingPatient} onClick={addAttendee}>
                         <UserPlus className="w-4 h-4 mr-2" />
-                        Add
+                        {ui("Add")}
                       </Button>
                     </div>
 
@@ -407,7 +411,7 @@ export function GroupVisitsView() {
                       <div className="flex justify-end">
                         <Button className="min-h-11" onClick={() => completeSession(selectedVisit)}>
                           <CheckCircle2 className="w-4 h-4 mr-1" />
-                          Complete Session
+                          {ui("Complete Session")}
                         </Button>
                       </div>
                     )}
@@ -422,25 +426,25 @@ export function GroupVisitsView() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>New group visit session</DialogTitle>
-            <DialogDescription>Schedule the session now and build the roster from it.</DialogDescription>
+            <DialogTitle>{ui("New group visit session")}</DialogTitle>
+            <DialogDescription>{ui("Schedule the session now and build the roster from it.")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="gv-title">Session title</Label>
+              <Label htmlFor="gv-title">{ui("Session title")}</Label>
               <Input
                 id="gv-title"
-                placeholder="e.g. Diabetes Group Visit — Session 3"
+                placeholder={ui("e.g. Diabetes Group Visit — Session 3")}
                 className="min-h-11"
                 value={newVisit.title}
                 onChange={(e) => setNewVisit((s) => ({ ...s, title: e.target.value }))}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="gv-topic">Topic / curriculum</Label>
+              <Label htmlFor="gv-topic">{ui("Topic / curriculum")}</Label>
               <Textarea
                 id="gv-topic"
-                placeholder="What the session will cover"
+                placeholder={ui("What the session will cover")}
                 className="min-h-16"
                 value={newVisit.topic}
                 onChange={(e) => setNewVisit((s) => ({ ...s, topic: e.target.value }))}
@@ -448,7 +452,7 @@ export function GroupVisitsView() {
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div className="space-y-2">
-                <Label htmlFor="gv-date">Date</Label>
+                <Label htmlFor="gv-date">{ui("Date")}</Label>
                 <Input
                   id="gv-date"
                   type="date"
@@ -458,7 +462,7 @@ export function GroupVisitsView() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="gv-time">Time</Label>
+                <Label htmlFor="gv-time">{ui("Time")}</Label>
                 <Input
                   id="gv-time"
                   type="time"
@@ -468,7 +472,7 @@ export function GroupVisitsView() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="gv-duration">Minutes</Label>
+                <Label htmlFor="gv-duration">{ui("Minutes")}</Label>
                 <Input
                   id="gv-duration"
                   type="number"
@@ -480,10 +484,10 @@ export function GroupVisitsView() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="gv-location">Location (optional)</Label>
+              <Label htmlFor="gv-location">{ui("Location (optional)")}</Label>
               <Input
                 id="gv-location"
-                placeholder="Room or video link"
+                placeholder={ui("Room or video link")}
                 className="min-h-11"
                 value={newVisit.location}
                 onChange={(e) => setNewVisit((s) => ({ ...s, location: e.target.value }))}
@@ -492,11 +496,11 @@ export function GroupVisitsView() {
           </div>
           <DialogFooter>
             <Button variant="outline" className="min-h-11" onClick={() => setDialogOpen(false)}>
-              Cancel
+              {ui("Cancel")}
             </Button>
             <Button className="min-h-11" disabled={!newVisit.title || !newVisit.date || saving} onClick={createVisit}>
               {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Create Session
+              {ui("Create Session")}
             </Button>
           </DialogFooter>
         </DialogContent>
