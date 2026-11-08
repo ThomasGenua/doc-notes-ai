@@ -329,7 +329,12 @@ export function EconsultsView() {
                 ) : (
                   <div className="space-y-2">
                     {closed.map((r) => (
-                      <div key={r.id} className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-muted/50">
+                      <button
+                        type="button"
+                        key={r.id}
+                        onClick={() => openThread(r.id)}
+                        className={`w-full text-left flex flex-wrap items-center gap-2 p-3 min-h-11 rounded-lg bg-muted/50 border transition-colors ${selected === r.id ? "border-primary" : "border-transparent hover:border-primary/40"}`}
+                      >
                         <span className="text-sm font-medium truncate">{r.patient_name || "Unknown"}</span>
                         <Badge variant="outline">{r.specialty}</Badge>
                         {r.billed_code && (
@@ -339,7 +344,7 @@ export function EconsultsView() {
                           </span>
                         )}
                         <span className="text-xs text-muted-foreground ml-auto">{statusBadge(r.status)}</span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
