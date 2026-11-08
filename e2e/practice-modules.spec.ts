@@ -89,7 +89,7 @@ test.describe('practice modules', () => {
 
     const api = await apiSession(page);
     const [row] = await api.rows<{ status: string; billed_code: string | null }>(
-      `econsults?select=status,billed_code&question=eq.${encodeURIComponent(question)}`);
+      `econsults?select=status,billed_code&clinical_question=eq.${encodeURIComponent(question)}`);
     expect(row).toEqual({ status: 'closed', billed_code: '99446' });
   });
 
