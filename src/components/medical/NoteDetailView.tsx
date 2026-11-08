@@ -2422,6 +2422,19 @@ export function NoteDetailView({
                   </div>
                 )}
               </div>
+              {!isLocked && !formData.notes.trim() && (
+                <div className="rounded-lg border border-dashed bg-muted/30 p-3 space-y-2" role="group" aria-label={ui("Start from a visit template")}>
+                  <p className="text-xs text-muted-foreground">{ui("Start from a visit template. Each *** is a blank to fill in before signing.")}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {VISIT_TEMPLATES.map((t) => (
+                      <Button key={t.id} type="button" size="sm" variant="outline" className="h-8" title={templateLabels[t.id].description}
+                        onClick={() => chooseTemplate(templateLabels[t.id].name, t.body)}>
+                        {templateLabels[t.id].name}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <Textarea
                 id="notes"
                 ref={notesRef}
@@ -2647,6 +2660,19 @@ export function NoteDetailView({
         </div>
 
         <SmartPhrasesDialog open={showPhrases} onOpenChange={setShowPhrases} onInsert={phraseKeys.insert} />
+        <AlertDialog open={pendingTemplate !== null} onOpenChange={(open) => { if (!open) setPendingTemplate(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{ui("This note already has text")}</AlertDialogTitle>
+              <AlertDialogDescription>{ui("Add the {template} template below what you wrote, or replace the note with it?", { template: pendingTemplate?.name ?? '' })}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="gap-2">
+              <AlertDialogCancel>{ui("Cancel")}</AlertDialogCancel>
+              <Button variant="outline" onClick={() => pendingTemplate && putTemplate(pendingTemplate.name, pendingTemplate.body, 'replace')}>{ui("Replace note")}</Button>
+              <Button onClick={() => pendingTemplate && putTemplate(pendingTemplate.name, pendingTemplate.body, 'append')}>{ui("Add below")}</Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   );
