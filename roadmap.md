@@ -7,6 +7,7 @@
 - [ ] Live server update so health cards (0078) and smart phrases (0079) save there — live API at api.gptdoc.ai is still the Sep 29 build; the update runs the migrations automatically, but needs whoever hosts it to redeploy
 - [ ] Live sign-up test (Canada + province, US + state)
 - [x] Pilot sign-off for Annual Exams, E-Consults, Group Visits, translated instructions (approved 2026-11-08)
+- [x] Annual Exams, E-Consults, Group Visits, smart phrases, sign bar and health card text in all six interface languages (machine drafts, not native-speaker reviewed)
 - [ ] Review remaining unreviewed screens
 - [x] AB (03.01R) and QC (15894) e-consult codes, BC group visit ranges as hints
 - [ ] BC e-consult, AB and QC group visit codes — not found in published sources; doctors enter their own
