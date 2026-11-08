@@ -185,6 +185,10 @@ export function EconsultsView() {
 
   async function postReply(role: "requesting" | "specialist") {
     if (!selected || !reply.trim()) return;
+    // A reply flips status back to awaiting/answered, which would silently
+    // reopen a consult that has already been closed and billed.
+    const current = rows.find((r) => r.id === selected);
+    if (current && (current.status === "closed" || current.status === "cancelled")) return;
     setPosting(true);
     const { error } = await supabase.from("econsult_messages").insert({
       econsult_id: selected,
@@ -381,6 +385,12 @@ export function EconsultsView() {
                       )}
                     </div>
 
+                    {selectedRow.status === "closed" || selectedRow.status === "cancelled" ? (
+                      <p className="text-sm text-muted-foreground border-t pt-3">
+                        This e-consult is {selectedRow.status}. Start a new e-consult to ask a follow-up question.
+                      </p>
+                    ) : (
+                    <>
                     <Textarea
                       placeholder="Write a reply… use “Record specialist answer” to paste the specialist's response."
                       value={reply}
@@ -428,6 +438,8 @@ export function EconsultsView() {
                         </>
                       )}
                     </div>
+                    </>
+                    )}
                   </CardContent>
                 </Card>
               )}
