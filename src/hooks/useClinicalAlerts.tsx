@@ -262,7 +262,7 @@ async function raiseVitalSignAlerts(physicianId: string): Promise<void> {
     .eq('alert_type', 'abnormal-vital')
     .in('patient_id', patientIds);
   if (existingError) return;
-  const existing = (existingRows ?? []) as ExistingVitalAlert[];
+  const existing = (existingRows ?? []) as unknown as ExistingVitalAlert[];
 
   const sourceIds = [...new Set(existing.map((a) => a.source_id).filter((s): s is string => Boolean(s)))];
   const sourceEnteredAt = new Map<string, number>();

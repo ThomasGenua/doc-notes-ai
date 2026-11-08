@@ -72,7 +72,7 @@ export function ReferralAttention({ onOpenPatient }: { onOpenPatient?: (patientI
             .range(offset, end);
           if (cancelled) return;
           if (error) throw new Error('Referral read failed');
-          const page = (data ?? []) as ReferralRecord[];
+          const page = (data ?? []) as unknown as ReferralRecord[];
           referrals.push(...page);
           if (page.length < end - offset + 1) break;
         }
