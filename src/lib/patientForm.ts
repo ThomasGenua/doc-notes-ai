@@ -1,6 +1,7 @@
 import type { Patient } from '@/types/medical';
 import { toCalendarDate } from './calendarDate';
 import { validateHealthCard } from './healthCard';
+import { inEnglish, type Translate } from './uiMessages';
 
 /**
  * The chart form, and what saving it writes.

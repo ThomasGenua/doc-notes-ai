@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { mergePhrases, normalizeTrigger, phraseProblem, type SmartPhrase } from '@/lib/smartPhrases';
 
 /**
@@ -51,6 +52,7 @@ function ensureLoaded(userId: string) {
  * personal phrases could not be loaded.
  */
 export function useSmartPhrases() {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const userId = user?.id;
   const [, setTick] = useState(0);
@@ -94,7 +96,7 @@ export function useSmartPhrases() {
       await load(userId);
       return null;
     },
-    [userId],
+    [userId, ui],
   );
 
   return { phrases, own, loading: !mine?.loaded, loadFailed: Boolean(mine?.failed), save, remove };
