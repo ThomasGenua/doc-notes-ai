@@ -1163,6 +1163,39 @@ export function NoteDetailView({
     }
   };
 
+  const { phrases: smartPhrases } = useSmartPhrases();
+  const setNotesText = useCallback((next: string) => setFormData((prev) => ({ ...prev, notes: next })), []);
+  const phraseKeys = useSmartPhraseKeys(notesRef, formData.notes, setNotesText, smartPhrases);
+  const signBlanks = unfilledBlanks(formData.notes);
+  const goToFirstBlank = () => {
+    setShowSignDialog(false);
+    const blank = nextBlank(formData.notes, 0);
+    const field = notesRef.current;
+    if (!blank || !field) return;
+    // After the dialog has released focus, or it takes the focus back.
+    requestAnimationFrame(() => {
+      field.scrollIntoView({ block: 'center' });
+      field.focus();
+      field.setSelectionRange(blank.start, blank.end);
+    });
+  };
+
+  // Ctrl/Cmd+Enter opens the sign dialog from anywhere on the note. It only
+  // opens the read-back; signing still needs the attestation tick.
+  const openSignRef = useRef(openSignDialog);
+  openSignRef.current = openSignDialog;
+  useEffect(() => {
+    if (isLocked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        openSignRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isLocked]);
+
   const handleApprove = async () => {
     // A smart phrase left a "***" for the doctor to fill. Signing it would lock
     // a placeholder into the legal record, so the dialog refuses until it's gone.
