@@ -28,6 +28,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Stethoscope, Plus, Loader2, CalendarCheck, CheckCircle2, ClipboardCheck } from "lucide-react";
 import { format } from "date-fns";
 import { parseCalendarDate } from "@/lib/calendarDate";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 interface ExamRow {
   id: string;
@@ -89,6 +90,39 @@ function parseChecklist(raw: unknown): { id: string; label: string; done: boolea
 }
 
 export function AnnualExamView() {
+  const ui = useUiTranslation();
+  // Known checklist labels translate; a label stored by an older version or
+  // edited by hand is clinical record content and shows as recorded.
+  const checklistLabel = (label: string) => {
+    switch (label) {
+      case "Blood pressure check": return ui("Blood pressure check");
+      case "Lipid panel review": return ui("Lipid panel review");
+      case "Diabetes screening / HbA1c review": return ui("Diabetes screening / HbA1c review");
+      case "Age-appropriate cancer screening": return ui("Age-appropriate cancer screening");
+      case "Immunizations up to date": return ui("Immunizations up to date");
+      case "Depression screening": return ui("Depression screening");
+      case "Vision and hearing review": return ui("Vision and hearing review");
+      case "Diet, exercise, tobacco, alcohol review": return ui("Diet, exercise, tobacco, alcohol review");
+      default: return label;
+    }
+  };
+  const examTypeLabel = (type: string) => {
+    switch (type) {
+      case "annual": return ui("Annual");
+      case "periodic": return ui("Periodic");
+      case "well-child": return ui("Well-child");
+      case "medicare-awv": return ui("Medicare AWV");
+      default: return type.replace("-", " ");
+    }
+  };
+  const examStatusLabel = (status: string) => {
+    switch (status) {
+      case "planned": return ui("planned");
+      case "in_progress": return ui("in progress");
+      case "completed": return ui("completed");
+      default: return status.replace("_", " ");
+    }
+  };
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -150,12 +184,12 @@ export function AnnualExamView() {
     });
     setSaving(false);
     if (error) {
-      toast({ title: "Could not start exam", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not start exam"), description: error.message, variant: "destructive" });
       return;
     }
     setDialogOpen(false);
     setNewExam({ patientId: "", examDate: "", examType: "annual" });
-    toast({ title: "Exam started", description: "Work through the checklist to complete it." });
+    toast({ title: ui("Exam started"), description: ui("Work through the checklist to complete it.") });
     fetchData();
   }
 
@@ -167,7 +201,7 @@ export function AnnualExamView() {
     const { error } = await supabase.from("health_exams").update(patch).eq("id", id);
     if (error) {
       setRows(prev);
-      toast({ title: "Could not save exam", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not save exam"), description: error.message, variant: "destructive" });
     }
   }
 
@@ -183,7 +217,7 @@ export function AnnualExamView() {
       status: "completed",
       completed_at: new Date().toISOString(),
     });
-    toast({ title: "Exam marked complete" });
+    toast({ title: ui("Exam marked complete") });
   }
 
   const planned = rows.filter((r) => r.status !== "completed");
@@ -201,14 +235,14 @@ export function AnnualExamView() {
         <div className="flex flex-wrap items-center gap-3">
           <Stethoscope className="w-5 h-5 text-primary shrink-0" />
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg font-semibold">Annual & Periodic Exams</h1>
+            <h1 className="text-lg font-semibold">{ui("Annual & Periodic Exams")}</h1>
             <p className="text-xs text-muted-foreground">
-              Guided preventive-care checklist with screening, immunization and care-gap review
+              {ui("Guided preventive-care checklist with screening, immunization and care-gap review")}
             </p>
           </div>
           <Button className="min-h-11" onClick={() => setDialogOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />
-            Start Exam
+            {ui("Start Exam")}
           </Button>
         </div>
       </div>
@@ -222,25 +256,25 @@ export function AnnualExamView() {
           <>
             <section>
               <h2 className="text-sm font-medium mb-3 text-muted-foreground">
-                In progress ({planned.length})
+                {ui("In progress ({count})", { count: planned.length })}
               </h2>
               {planned.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No exams in progress.</p>
+                <p className="text-sm text-muted-foreground">{ui("No exams in progress.")}</p>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {planned.map((r) => (
                     <Card key={r.id}>
                       <CardHeader className="pb-2">
                         <CardTitle className="text-base flex flex-wrap items-center gap-2">
-                          <span className="truncate">{r.patient_name || "Unknown patient"}</span>
+                          <span className="truncate">{r.patient_name || ui("Unknown patient")}</span>
                           <Badge variant="outline" className="capitalize">
-                            {r.exam_type.replace("-", " ")}
+                            {examTypeLabel(r.exam_type)}
                           </Badge>
-                          <Badge className="ml-auto">{r.status.replace("_", " ")}</Badge>
+                          <Badge className="ml-auto">{examStatusLabel(r.status)}</Badge>
                         </CardTitle>
                         <p className="text-xs text-muted-foreground">
                           {/* exam_date is a calendar day; new Date() reads it as UTC midnight and shows the day before west of Greenwich. */}
-                          Exam date {parseCalendarDate(r.exam_date) ? format(parseCalendarDate(r.exam_date)!, "MMM d, yyyy") : "not set"}
+                          {ui("Exam date {date}", { date: parseCalendarDate(r.exam_date) ? format(parseCalendarDate(r.exam_date)!, "MMM d, yyyy") : ui("not set") })}
                         </p>
                       </CardHeader>
                       <CardContent className="space-y-3">
@@ -255,7 +289,7 @@ export function AnnualExamView() {
                                 onCheckedChange={() => toggleChecklistItem(r, item.id)}
                               />
                               <span className={item.done ? "text-muted-foreground line-through" : ""}>
-                                {item.label}
+                                {checklistLabel(item.label)}
                               </span>
                             </label>
                           ))}
@@ -267,26 +301,26 @@ export function AnnualExamView() {
                               checked={r.screenings_reviewed}
                               onCheckedChange={(v) => updateExam(r.id, { screenings_reviewed: !!v })}
                             />
-                            Screenings
+                            {ui("Screenings")}
                           </label>
                           <label className="flex items-center gap-2 text-sm cursor-pointer">
                             <Checkbox
                               checked={r.immunizations_reviewed}
                               onCheckedChange={(v) => updateExam(r.id, { immunizations_reviewed: !!v })}
                             />
-                            Immunizations
+                            {ui("Immunizations")}
                           </label>
                           <label className="flex items-center gap-2 text-sm cursor-pointer">
                             <Checkbox
                               checked={r.care_gaps_reviewed}
                               onCheckedChange={(v) => updateExam(r.id, { care_gaps_reviewed: !!v })}
                             />
-                            Care gaps
+                            {ui("Care gaps")}
                           </label>
                         </div>
 
                         <Textarea
-                          placeholder="Exam notes (recommended next steps, patient concerns…)"
+                          placeholder={ui("Exam notes (recommended next steps, patient concerns…)")}
                           value={r.notes || ""}
                           onChange={(e) => setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, notes: e.target.value } : x)))}
                           onBlur={(e) => updateExam(r.id, { notes: e.target.value })}
@@ -296,11 +330,11 @@ export function AnnualExamView() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-muted-foreground flex items-center gap-1">
                             <ClipboardCheck className="w-3.5 h-3.5" />
-                            {progressLabel(r)} checklist items done
+                            {ui("{progress} checklist items done", { progress: progressLabel(r) })}
                           </span>
                           <Button size="sm" className="min-h-11" onClick={() => completeExam(r)}>
                             <CheckCircle2 className="w-4 h-4 mr-1" />
-                            Complete Exam
+                            {ui("Complete Exam")}
                           </Button>
                         </div>
                       </CardContent>
@@ -312,21 +346,22 @@ export function AnnualExamView() {
 
             <section>
               <h2 className="text-sm font-medium mb-3 text-muted-foreground">
-                Completed ({done.length})
+                {ui("Completed ({count})", { count: done.length })}
               </h2>
               {done.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No completed exams yet.</p>
+                <p className="text-sm text-muted-foreground">{ui("No completed exams yet.")}</p>
               ) : (
                 <div className="space-y-2">
                   {done.map((r) => (
                     <div key={r.id} className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-muted/50">
                       <CalendarCheck className="w-4 h-4 text-primary shrink-0" />
-                      <span className="text-sm font-medium truncate">{r.patient_name || "Unknown"}</span>
-                      <Badge variant="outline" className="capitalize">{r.exam_type.replace("-", " ")}</Badge>
+                      <span className="text-sm font-medium truncate">{r.patient_name || ui("Unknown")}</span>
+                      <Badge variant="outline" className="capitalize">{examTypeLabel(r.exam_type)}</Badge>
                       <span className="text-xs text-muted-foreground ml-auto">
-                        Completed{" "}
-                        {r.completed_at ? format(new Date(r.completed_at), "MMM d, yyyy") : "—"} ·{" "}
-                        {progressLabel(r)} items
+                        {ui("Completed {date} · {progress} items", {
+                          date: r.completed_at ? format(new Date(r.completed_at), "MMM d, yyyy") : "—",
+                          progress: progressLabel(r),
+                        })}
                       </span>
                     </div>
                   ))}
@@ -340,17 +375,17 @@ export function AnnualExamView() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Start an exam</DialogTitle>
+            <DialogTitle>{ui("Start an exam")}</DialogTitle>
             <DialogDescription>
-              Creates a planned exam with the preventive-care checklist attached.
+              {ui("Creates a planned exam with the preventive-care checklist attached.")}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="exam-patient">Patient</Label>
+              <Label htmlFor="exam-patient">{ui("Patient")}</Label>
               <Select value={newExam.patientId} onValueChange={(v) => setNewExam((s) => ({ ...s, patientId: v }))}>
                 <SelectTrigger id="exam-patient" className="min-h-11">
-                  <SelectValue placeholder="Select patient" />
+                  <SelectValue placeholder={ui("Select patient")} />
                 </SelectTrigger>
                 <SelectContent>
                   {patients.map((p) => (
@@ -363,7 +398,7 @@ export function AnnualExamView() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label htmlFor="exam-date">Exam date</Label>
+                <Label htmlFor="exam-date">{ui("Exam date")}</Label>
                 <Input
                   id="exam-date"
                   type="date"
@@ -373,16 +408,16 @@ export function AnnualExamView() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="exam-type">Type</Label>
+                <Label htmlFor="exam-type">{ui("Type")}</Label>
                 <Select value={newExam.examType} onValueChange={(v) => setNewExam((s) => ({ ...s, examType: v }))}>
                   <SelectTrigger id="exam-type" className="min-h-11">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="annual">Annual</SelectItem>
-                    <SelectItem value="periodic">Periodic</SelectItem>
-                    <SelectItem value="well-child">Well-child</SelectItem>
-                    <SelectItem value="medicare-awv">Medicare AWV</SelectItem>
+                    <SelectItem value="annual">{ui("Annual")}</SelectItem>
+                    <SelectItem value="periodic">{ui("Periodic")}</SelectItem>
+                    <SelectItem value="well-child">{ui("Well-child")}</SelectItem>
+                    <SelectItem value="medicare-awv">{ui("Medicare AWV")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -390,11 +425,11 @@ export function AnnualExamView() {
           </div>
           <DialogFooter>
             <Button variant="outline" className="min-h-11" onClick={() => setDialogOpen(false)}>
-              Cancel
+              {ui("Cancel")}
             </Button>
             <Button className="min-h-11" disabled={!newExam.patientId || !newExam.examDate || saving} onClick={createExam}>
               {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Start Exam
+              {ui("Start Exam")}
             </Button>
           </DialogFooter>
         </DialogContent>

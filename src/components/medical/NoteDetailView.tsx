@@ -2023,7 +2023,7 @@ export function NoteDetailView({
                       : 'text-sm text-muted-foreground'
                   }
                 >
-                  {ui(describeSaveState(saveState))}
+                  {describeSaveState(saveState, ui)}
                 </p>
               )}
 

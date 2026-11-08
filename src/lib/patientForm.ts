@@ -1,6 +1,7 @@
 import type { Patient } from '@/types/medical';
 import { toCalendarDate } from './calendarDate';
 import { validateHealthCard } from './healthCard';
+import { inEnglish, type Translate } from './uiMessages';
 
 /**
  * The chart form, and what saving it writes.
@@ -137,10 +138,10 @@ export function buildPatientWrite(form: PatientFormState, original: Patient | nu
  * every patient has one at registration); a number needs its province and the
  * province's format.
  */
-export function healthCardProblem(form: PatientFormState): string | null {
+export function healthCardProblem(form: PatientFormState, ui: Translate = inEnglish): string | null {
   const number = form.healthCardNumber.trim();
   if (!number) return null;
-  if (!form.healthCardProvince) return 'Choose the province that issued the health card.';
-  const result = validateHealthCard(form.healthCardProvince, number);
-  return result.valid ? null : result.message ?? 'Check the health card number.';
+  if (!form.healthCardProvince) return ui('Choose the province that issued the health card.');
+  const result = validateHealthCard(form.healthCardProvince, number, ui);
+  return result.valid ? null : result.message ?? ui('Check the health card number.');
 }

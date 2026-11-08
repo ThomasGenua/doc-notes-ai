@@ -1,3 +1,4 @@
+import { inEnglish, type Translate } from './uiMessages';
 /**
  * Smart phrases: a doctor types a short shortcut such as ".htn" in a note and
  * presses Space, Tab or Enter; the shortcut is replaced with saved text.
@@ -27,13 +28,14 @@ export function normalizeTrigger(raw: string): string {
 }
 
 /** Why a phrase cannot be saved, or null when it can. */
-export function phraseProblem(trigger: string, expansion: string): string | null {
+/** Why a phrase cannot be saved, or null. Pass the screen's `ui` to get it in the doctor's language. */
+export function phraseProblem(trigger: string, expansion: string, ui: Translate = inEnglish): string | null {
   const t = normalizeTrigger(trigger);
   if (!TRIGGER_RE.test(t)) {
-    return 'Shortcuts start with a letter or number, use only letters, numbers, - or _, and are at most 24 characters.';
+    return ui('Shortcuts start with a letter or number, use only letters, numbers, - or _, and are at most 24 characters.');
   }
-  if (!expansion.trim()) return 'Add the text this shortcut should expand into.';
-  if (expansion.length > MAX_EXPANSION_LENGTH) return `Keep the text under ${MAX_EXPANSION_LENGTH} characters.`;
+  if (!expansion.trim()) return ui('Add the text this shortcut should expand into.');
+  if (expansion.length > MAX_EXPANSION_LENGTH) return ui('Keep the text under {max} characters.', { max: MAX_EXPANSION_LENGTH });
   return null;
 }
 

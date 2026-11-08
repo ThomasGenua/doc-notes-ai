@@ -93,9 +93,9 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       });
       return;
     }
-    const cardProblem = healthCardProblem(formData);
+    const cardProblem = healthCardProblem(formData, ui);
     if (cardProblem) {
-      toast({ title: ui("Check the health card"), description: ui(cardProblem), variant: 'destructive' });
+      toast({ title: ui("Check the health card"), description: cardProblem, variant: 'destructive' });
       return;
     }
 
@@ -592,7 +592,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                       aria-invalid={Boolean(healthCardProblem(formData))}
                       onChange={(e) => setFormData({ ...formData, healthCardNumber: e.target.value.toUpperCase() })} />
                     {formData.healthCardNumber.trim() && healthCardProblem(formData) && (
-                      <p className="text-xs text-destructive">{ui(healthCardProblem(formData) as string)}</p>
+                      <p className="text-xs text-destructive">{healthCardProblem(formData, ui)}</p>
                     )}
                   </div>
                 </div>

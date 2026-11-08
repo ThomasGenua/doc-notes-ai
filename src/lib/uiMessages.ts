@@ -55,6 +55,10 @@ import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 import {RESEARCH_CANADIAN_MESSAGES} from './researchCanadianMessages';
 import { RECOVERY_MESSAGES } from './recoveryMessages';
 import { CLINIC_READINESS_MESSAGES } from './clinicReadinessMessages';
+import { ANNUAL_EXAM_MESSAGES } from './annualExamMessages';
+import { ECONSULT_MESSAGES } from './econsultMessages';
+import { GROUP_VISIT_MESSAGES } from './groupVisitMessages';
+import { NOTE_SPEED_MESSAGES } from './noteSpeedMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -63,6 +67,10 @@ type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
   ...APPOINTMENT_IMPORT_MESSAGES,
   ...CLINIC_READINESS_MESSAGES,
+  ...ANNUAL_EXAM_MESSAGES,
+  ...ECONSULT_MESSAGES,
+  ...GROUP_VISIT_MESSAGES,
+  ...NOTE_SPEED_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
   'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],
   'SHA-256': ['SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256'],
