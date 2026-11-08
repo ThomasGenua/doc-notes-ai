@@ -44,13 +44,24 @@ export function licenseLabel(country: string, province?: string | null): string 
 export type BillableService = 'econsult' | 'group_visit';
 
 /**
- * Suggested default code. US uses CPT; Ontario uses OHIP schedule codes.
- * Other provinces have no built-in default: the clinician enters their own.
+ * Suggested default codes per province, from the published schedules:
+ * - ON: OHIP K738 (referring e-consult), K040 (group counselling).
+ * - AB: SOMB 03.01R (physician-to-physician e-consultation, referring).
+ * - QC: RAMQ 15894 (omnipraticien communication with a specialist via eConsult).
+ * BC group visits are 13763–13781 (in person) / 13783–13810 (virtual), chosen
+ * by group size and time, so there is no single code to pre-fill.
+ * A province or service missing here has no default: the clinician enters one.
  */
+const PROVINCIAL_CODES: Partial<Record<ProvinceCode, Partial<Record<BillableService, string>>>> = {
+  ON: { econsult: 'K738', group_visit: 'K040' },
+  AB: { econsult: '03.01R' },
+  QC: { econsult: '15894' },
+};
+
+/** Suggested default code. US uses CPT; Canada uses the province's own schedule. */
 export function defaultBillingCode(service: BillableService, country: string, province?: string | null): string {
   if (country === 'US') return service === 'econsult' ? '99446' : '99078';
-  if (province === 'ON') return service === 'econsult' ? 'K738' : 'K040';
-  return '';
+  return PROVINCIAL_CODES[province as ProvinceCode]?.[service] ?? '';
 }
 
 export function billingCodeHint(service: BillableService, country: string, province?: string | null): string {
@@ -64,6 +75,15 @@ export function billingCodeHint(service: BillableService, country: string, provi
     return service === 'econsult'
       ? 'OHIP suggestion: K738 (referring physician e-consult). Confirm against the current Schedule of Benefits.'
       : 'OHIP suggestion: K040 (group counselling). Confirm against the current Schedule of Benefits.';
+  }
+  if (province === 'AB' && service === 'econsult') {
+    return 'AHCIP suggestion: 03.01R (referring physician e-consult). Confirm against the current Schedule of Medical Benefits.';
+  }
+  if (province === 'QC' && service === 'econsult') {
+    return 'RAMQ suggestion: 15894 (communication with a specialist via eConsult). Confirm against the current RAMQ manual.';
+  }
+  if (province === 'BC' && service === 'group_visit') {
+    return 'MSP group medical visit codes: 13763–13781 in person, 13783–13810 virtual or hybrid, by group size and time. Enter the one that applies.';
   }
   return `Enter the ${p ? p.plan : 'provincial'} fee code for this service.`;
 }
