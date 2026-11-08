@@ -25,7 +25,7 @@ interface AuthContextType {
   user: SessionUser | null;
   session: Session | null;
   loading: boolean;
-  signUp: (email: string, password: string, fullName: string, country: Country) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, fullName: string, country: Country, province?: string) => Promise<{ error: Error | null }>;
   signIn: (
     email: string,
     password: string,
