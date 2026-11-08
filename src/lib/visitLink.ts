@@ -91,7 +91,7 @@ export async function fetchLinkableVisits(args: {
   if (notesError) return [];
 
   const documented = new Set(
-    ((notes ?? []) as Array<{ id: string; appointment_id: string | null; status: string }>)
+    ((notes ?? []) as unknown as Array<{ id: string; appointment_id: string | null; status: string }>)
       .filter((note) => note.id !== args.ownNoteId && documentsVisit(note))
       .map((note) => note.appointment_id),
   );

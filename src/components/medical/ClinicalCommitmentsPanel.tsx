@@ -40,7 +40,7 @@ export function ClinicalCommitmentsPanel({ onOpenNote, onOpenPatient }: {
           if (error) throw new Error('Task read failed');
           // A `date` column arrives as 'YYYY-MM-DD' or as a timestamp at UTC
           // midnight; either is the same day, read here as one.
-          const page = ((data ?? []) as ClinicalCommitment[]).map(row => ({
+          const page = ((data ?? []) as unknown as ClinicalCommitment[]).map(row => ({
             ...row,
             due_date: row.due_date === null ? null : toCalendarDate(row.due_date) ?? row.due_date,
           }));

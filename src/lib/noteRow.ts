@@ -4,7 +4,14 @@ import { fromDbStatus } from './noteStatus';
 import { normalizeTurns } from './scribe';
 import { SECTION_ROLES, type SectionRole } from './noteTemplate';
 
-export type PatientNoteRow = Database['public']['Tables']['patient_notes']['Row'];
+// The generated table type lags the standalone API's schema; these columns
+// exist server-side (server/migrations) and are optional here until it catches up.
+export type PatientNoteRow = Database['public']['Tables']['patient_notes']['Row'] & {
+  transcript_turns?: unknown; appointment_id?: string | null; audio_path?: string | null;
+  template_name?: string | null; encounter_language?: string | null; note_language?: string | null;
+  signed_at?: string | null; signed_by?: string | null; content_hash?: string | null; version?: number | null;
+  ai_draft?: unknown; sections?: unknown; [key: string]: unknown;
+};
 
 /**
  * The note's own sections, as stored: `{ heading, text }` pairs in template
@@ -51,10 +58,10 @@ export function noteFromRow(n: PatientNoteRow): PatientNote {
     transcript: n.transcript || undefined,
     transcriptTurns: turns.length ? turns : undefined,
     audioPath: n.audio_path || undefined,
-    audioDurationSeconds: n.audio_duration_seconds ?? undefined,
+    audioDurationSeconds: (n.audio_duration_seconds as number | null | undefined) ?? undefined,
     rejectionReason: n.rejection_reason || undefined,
     regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
-    aiDraft: n.ai_draft || undefined,
+    aiDraft: (n.ai_draft as string | null | undefined) || undefined,
     sections: storedSections(n.sections),
     templateName: n.template_name || undefined,
     encounterLanguage: n.encounter_language || undefined,

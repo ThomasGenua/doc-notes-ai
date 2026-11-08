@@ -161,7 +161,7 @@ export function FormDraftingView() {
         .eq("patient_id", forPatient)
         .order("uploaded_at", { ascending: false }),
     ]);
-    const loadedNotes = (noteRows as NoteRow[]) ?? [];
+    const loadedNotes = (noteRows as unknown as NoteRow[]) ?? [];
     setNotes(loadedNotes);
     setDocuments((docRows as DocumentRow[]) ?? []);
 

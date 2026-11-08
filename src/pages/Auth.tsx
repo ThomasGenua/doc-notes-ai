@@ -23,6 +23,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { publicSiteUrl } from '@/lib/publicSite';
 import { fetchAuthProviders } from '@/lib/api/client';
 import type { Translate } from '@/lib/uiMessages';
+import { PROVINCES, DEFAULT_PROVINCE } from '@/lib/provinces';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
 
@@ -95,6 +96,7 @@ function AuthForm() {
     // Canada unless the clinician says otherwise; this is a Canadian product,
     // and the server makes the same choice when none is sent.
     country: 'CA' as Country,
+    province: DEFAULT_PROVINCE as string,
     acceptedTerms: false,
   });
   // Offered only once the server says it can finish one. Shown unconditionally,
@@ -416,7 +418,7 @@ function AuthForm() {
           return;
         }
 
-        const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country);
+        const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country, formData.province);
         if (error) {
           toast({
             title: ui('Sign Up Failed'),
@@ -676,22 +678,34 @@ function AuthForm() {
                     <SelectValue placeholder={ui('Select your country')} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="US">
-                      <div className="flex items-center gap-2">
-                        <span className="text-lg">🇺🇸</span>
-                        <span>{ui("United States")}</span>
-                      </div>
-                    </SelectItem>
                     <SelectItem value="CA">
                       <div className="flex items-center gap-2">
                         <span className="text-lg">🇨🇦</span>
                         <span>{ui("Canada")}</span>
                       </div>
                     </SelectItem>
+                    <SelectItem value="US">
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg">🇺🇸</span>
+                        <span>{ui("United States")}</span>
+                      </div>
+                    </SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">{ui("The country your account and practice are created in. The pilot is built for Canada.")}</p>
               </div>
+              {formData.country === 'CA' && (
+                <div className="space-y-2">
+                  <Label htmlFor="province">Province or territory</Label>
+                  <Select value={formData.province} onValueChange={(value) => setFormData({ ...formData, province: value })}>
+                    <SelectTrigger id="province" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {PROVINCES.map((p) => <SelectItem key={p.code} value={p.code}>{p.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">Used to suggest your provincial fee codes and licensing body.</p>
+                </div>
+              )}
             </>
           )}
 

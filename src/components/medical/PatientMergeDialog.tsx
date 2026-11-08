@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { fetchAllRows } from "@/lib/fetchAllRows";
+import { fetchAllRows, type PageResult } from "@/lib/fetchAllRows";
 import { parseCalendarDate } from "@/lib/calendarDate";
 import {
   findDuplicateGroups,
@@ -70,7 +70,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
         .eq('physician_id', user.id)
         .is('archived_at', null)
         .order('id')
-        .range(from, to),
+        .range(from, to) as unknown as PromiseLike<PageResult<ScanRow>>,
     );
 
     if (error || !data) {

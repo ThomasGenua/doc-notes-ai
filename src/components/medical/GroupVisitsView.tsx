@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useCountry } from "@/hooks/useCountry";
+import { defaultBillingCode, billingCodeHint } from "@/lib/provinces";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useToast } from "@/hooks/use-toast";
 import { Users, Plus, Loader2, UserPlus, CheckCircle2, Trash2 } from "lucide-react";
@@ -48,6 +50,10 @@ interface AttendeeRow {
 
 export function GroupVisitsView() {
   const { user } = useAuth();
+  const { country } = useCountry();
+  const regionProvince = typeof user?.user_metadata?.province === "string" ? user.user_metadata.province : "ON";
+  const regionDefaultCode = defaultBillingCode("group_visit", country, regionProvince);
+  const regionCodeHint = billingCodeHint("group_visit", country, regionProvince);
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
   const { toast } = useToast();
@@ -59,7 +65,7 @@ export function GroupVisitsView() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [addingPatient, setAddingPatient] = useState("");
-  const [defaultBillCode, setDefaultBillCode] = useState("99456");
+  const [defaultBillCode, setDefaultBillCode] = useState(regionDefaultCode);
   const [newVisit, setNewVisit] = useState({
     title: "",
     topic: "",
@@ -347,6 +353,8 @@ export function GroupVisitsView() {
                                   value={a.billed_code || defaultBillCode}
                                   onChange={(e) => updateAttendee(a.id, { billed_code: e.target.value })}
                                   className="w-20 h-9 text-xs"
+                                  placeholder="Fee code"
+                                  title={regionCodeHint}
                                   aria-label={`Billing code for ${a.patient_name || "patient"}`}
                                 />
                                 <label className="flex items-center gap-1 text-xs cursor-pointer px-1">
