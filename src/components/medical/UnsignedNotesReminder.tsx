@@ -37,7 +37,7 @@ export function UnsignedNotesReminder({ onOpenNote }: { onOpenNote: (id: string)
     return () => { live = false; };
   }, [user?.id]);
 
-  if (failed) return <section className="rounded-lg border p-4"><p role="alert">{ui('Unsigned notes could not be checked.')}</p></section>;
+  if (failed) return <section className="rounded-lg border p-4"><p role="status" className="text-sm text-destructive">{ui('Unsigned notes could not be checked.')}</p></section>;
   if (!rows || rows.length === 0) return null;
   const now = new Date();
   return (
