@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { fetchAllRows } from "@/lib/fetchAllRows";
+import { fetchAllRows, type PageResult } from "@/lib/fetchAllRows";
 import { parseCalendarDate } from "@/lib/calendarDate";
 import {
   findDuplicateGroups,
