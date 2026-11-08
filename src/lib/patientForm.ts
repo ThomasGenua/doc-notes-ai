@@ -1,5 +1,6 @@
 import type { Patient } from '@/types/medical';
 import { toCalendarDate } from './calendarDate';
+import { validateHealthCard } from './healthCard';
 
 /**
  * The chart form, and what saving it writes.
@@ -32,6 +33,10 @@ export interface PatientFormState {
   photoUrl: string;
   /** 'YYYY-MM-DD' from the date input, or ''. */
   retentionUntil: string;
+  /** As typed; normalized on save. */
+  healthCardNumber: string;
+  /** Province code, or ''. */
+  healthCardProvince: string;
 }
 
 export const EMPTY_PATIENT_FORM: PatientFormState = {
@@ -49,6 +54,8 @@ export const EMPTY_PATIENT_FORM: PatientFormState = {
   emergencyContactPhone: '',
   photoUrl: '',
   retentionUntil: '',
+  healthCardNumber: '',
+  healthCardProvince: '',
 };
 
 export function formFromPatient(patient: Patient | null): PatientFormState {
@@ -69,6 +76,8 @@ export function formFromPatient(patient: Patient | null): PatientFormState {
     emergencyContactPhone: patient.emergencyContactPhone || '',
     photoUrl: patient.photoUrl || '',
     retentionUntil: patient.retentionUntil ? toCalendarDate(patient.retentionUntil) : '',
+    healthCardNumber: patient.healthCardNumber || '',
+    healthCardProvince: patient.healthCardProvince || '',
   };
 }
 
@@ -90,6 +99,9 @@ export type PatientWrite = {
   photo_url?: string | null;
   /** Present only when the date was changed. */
   retention_until?: string | null;
+  /** Present only when the health card changed. */
+  health_card_number?: string | null;
+  health_card_province?: string | null;
 };
 
 export function buildPatientWrite(form: PatientFormState, original: Patient | null, physicianId: string): PatientWrite {
@@ -112,5 +124,23 @@ export function buildPatientWrite(form: PatientFormState, original: Patient | nu
   const before = original ? formFromPatient(original) : EMPTY_PATIENT_FORM;
   if (form.photoUrl !== before.photoUrl) write.photo_url = form.photoUrl || null;
   if (form.retentionUntil !== before.retentionUntil) write.retention_until = form.retentionUntil || null;
+  if (form.healthCardNumber !== before.healthCardNumber || form.healthCardProvince !== before.healthCardProvince) {
+    const number = form.healthCardNumber.trim();
+    write.health_card_number = number ? validateHealthCard(form.healthCardProvince, number).normalized : null;
+    write.health_card_province = number ? form.healthCardProvince || null : null;
+  }
   return write;
+}
+
+/**
+ * Why the health card cannot be saved, or null. An empty card is fine (not
+ * every patient has one at registration); a number needs its province and the
+ * province's format.
+ */
+export function healthCardProblem(form: PatientFormState): string | null {
+  const number = form.healthCardNumber.trim();
+  if (!number) return null;
+  if (!form.healthCardProvince) return 'Choose the province that issued the health card.';
+  const result = validateHealthCard(form.healthCardProvince, number);
+  return result.valid ? null : result.message ?? 'Check the health card number.';
 }
