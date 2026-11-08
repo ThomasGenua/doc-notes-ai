@@ -44,7 +44,17 @@ const SHOWN_ATTRIBUTES = new Set(['placeholder', 'title', 'alt', 'aria-label', '
 const LABEL_PROPERTIES = new Set(['label', 'title', 'description', 'text', 'heading', 'message', 'subtitle']);
 const CATALOGUED = new Set(Object.keys(UI_MESSAGES));
 /** Proper nouns that are the same in every language and must not be translated. */
-const NOT_TRANSLATED = new Set(['GPTDoc', 'DELETE', 'https://...']);
+// Machine values shown verbatim: the product name, a word to type, a URL
+// pattern, the source site's domain, a shortcut trigger the doctor types, and
+// the appointment-type codes the import file must contain exactly.
+const NOT_TRANSLATED = new Set([
+  'GPTDoc',
+  'DELETE',
+  'https://...',
+  '· www.canada.ca',
+  '.copd',
+  'new-patient, follow-up, urgent, telehealth, annual-physical',
+]);
 
 /**
  * Rendered on the dashboard without any interaction — what a clinician sees
