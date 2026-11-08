@@ -1,10 +1,49 @@
-import { useCallback, useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { mergePhrases, normalizeTrigger, phraseProblem, type SmartPhrase } from '@/lib/smartPhrases';
 
-const KEY = (userId: string | undefined) => ['smart-phrases', userId ?? 'signed-out'];
+/**
+ * One copy per signed-in doctor, shared by every note editor and the
+ * shortcuts dialog, so a phrase saved in the dialog expands in the note at once.
+ */
+interface Cache {
+  userId: string;
+  own: SmartPhrase[];
+  failed: boolean;
+  loaded: boolean;
+}
+let cache: Cache | null = null;
+let inflight: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+
+async function load(userId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from('smart_phrases')
+    .select('id, trigger, expansion')
+    .eq('physician_id', userId)
+    .order('trigger', { ascending: true });
+  cache = {
+    userId,
+    loaded: true,
+    failed: Boolean(error),
+    own: error
+      ? cache?.userId === userId ? cache.own : []
+      : (data ?? []).map((r: { id: string; trigger: string; expansion: string }) => ({
+          id: r.id,
+          trigger: r.trigger,
+          expansion: r.expansion,
+        })),
+  };
+  notify();
+}
+
+function ensureLoaded(userId: string) {
+  if (cache?.userId === userId && cache.loaded) return;
+  if (inflight) return;
+  inflight = load(userId).finally(() => { inflight = null; });
+}
 
 /**
  * The doctor's own shortcuts merged over the starter ones. A failed read still
@@ -14,30 +53,18 @@ const KEY = (userId: string | undefined) => ['smart-phrases', userId ?? 'signed-
 export function useSmartPhrases() {
   const { user } = useAuth();
   const userId = user?.id;
-  const queryClient = useQueryClient();
+  const [, setTick] = useState(0);
 
-  const query = useQuery({
-    queryKey: KEY(userId),
-    enabled: Boolean(userId),
-    staleTime: 5 * 60_000,
-    queryFn: async (): Promise<SmartPhrase[]> => {
-      const { data, error } = await supabase
-        .from('smart_phrases')
-        .select('id, trigger, expansion')
-        .eq('physician_id', userId!)
-        .order('trigger', { ascending: true });
-      if (error) throw error;
-      return (data ?? []).map((r: { id: string; trigger: string; expansion: string }) => ({
-        id: r.id,
-        trigger: r.trigger,
-        expansion: r.expansion,
-      }));
-    },
-  });
+  useEffect(() => {
+    const l = () => setTick((t) => t + 1);
+    listeners.add(l);
+    if (userId) ensureLoaded(userId);
+    return () => { listeners.delete(l); };
+  }, [userId]);
 
-  const own = query.data ?? [];
+  const mine = cache && cache.userId === userId ? cache : null;
+  const own = useMemo(() => mine?.own ?? [], [mine?.own]);
   const phrases = useMemo(() => mergePhrases(own), [own]);
-  const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: KEY(userId) }), [queryClient, userId]);
 
   /** Saves a new phrase or replaces the doctor's phrase with the same shortcut. */
   const save = useCallback(
@@ -46,27 +73,29 @@ export function useSmartPhrases() {
       const problem = phraseProblem(trigger, expansion);
       if (problem) return problem;
       const t = normalizeTrigger(trigger);
-      const clash = own.find((p) => p.trigger === t && p.id !== id);
-      if (clash) return `You already have a ${t} shortcut. Edit that one instead.`;
+      if (own.some((p) => p.trigger === t && p.id !== id)) {
+        return `You already have a ${t} shortcut. Edit that one instead.`;
+      }
       const { error } = id
         ? await supabase.from('smart_phrases').update({ trigger: t, expansion }).eq('id', id)
         : await supabase.from('smart_phrases').insert({ physician_id: userId, trigger: t, expansion });
       if (error) return error.message || 'The shortcut could not be saved.';
-      await refresh();
+      await load(userId);
       return null;
     },
-    [own, refresh, userId],
+    [own, userId],
   );
 
   const remove = useCallback(
     async (id: string): Promise<string | null> => {
+      if (!userId) return 'Sign in to delete shortcuts.';
       const { error } = await supabase.from('smart_phrases').delete().eq('id', id);
       if (error) return error.message || 'The shortcut could not be deleted.';
-      await refresh();
+      await load(userId);
       return null;
     },
-    [refresh],
+    [userId],
   );
 
-  return { phrases, own, loading: query.isLoading, loadFailed: query.isError, save, remove };
+  return { phrases, own, loading: !mine?.loaded, loadFailed: Boolean(mine?.failed), save, remove };
 }
