@@ -25,6 +25,7 @@ export const APPOINTMENT_IMPORT_MESSAGES = {
   'Review record {record} and save unlinked without a chart': ['Vérifier la ligne {record} et enregistrer sans lien au dossier', 'Revisar registro {record} y guardar sin historia vinculada', 'Revisar registro {record} e salvar sem prontuário vinculado', '审核记录 {record} 并保存为未关联病历的预约', 'レコード{record}を確認し、カルテに連携せず保存', 'Verifica riga {record} e salva senza cartella collegata'],
   'UNLINKED - identity review required': ['SANS LIEN - identité à vérifier', 'SIN VÍNCULO - verificar identidad', 'SEM VÍNCULO - verificar identidade', '未关联 — 需要核实身份', '未連携 - 本人確認が必要', 'NON COLLEGATO - verifica identità richiesta'],
   'ready': ['prêt', 'listo', 'pronto', '可导入', '準備完了', 'pronto'],
+  'duplicate': ['doublon', 'duplicado', 'duplicado', '重复', '重複', 'duplicato'],
   'error': ['erreur', 'error', 'erro', '错误', 'エラー', 'errore'],
   'imported': ['importé', 'importado', 'importado', '已导入', 'インポート済み', 'importato'],
   'Preview unavailable - cannot save': ['Aperçu indisponible - enregistrement impossible', 'Vista previa no disponible: no se puede guardar', 'Prévia indisponível - não é possível salvar', '预览不可用 — 无法保存', 'プレビュー不可 - 保存できません', 'Anteprima non disponibile - impossibile salvare'],
