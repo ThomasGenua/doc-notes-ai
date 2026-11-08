@@ -24,7 +24,7 @@ export function NoteSignBar({ patientName, blanks, wordCount, onSign, onSignNext
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   return (
     <div
-      className="sticky bottom-0 z-20 -mx-4 sm:mx-0 border-t sm:border border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85 sm:rounded-xl shadow-card px-4 py-3"
+      className="sticky bottom-2 z-20 border border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85 rounded-xl shadow-card px-4 py-3"
       role="region"
       aria-label={ui('Sign this note')}
     >
