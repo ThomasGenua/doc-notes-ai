@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Patient } from '@/types/medical';
-import { buildPatientWrite, EMPTY_PATIENT_FORM, formFromPatient } from './patientForm';
+import { buildPatientWrite, EMPTY_PATIENT_FORM, formFromPatient, healthCardProblem } from './patientForm';
 
 const chart = (over: Partial<Patient> = {}): Patient => ({
   id: 'p1', firstName: 'Ada', lastName: 'Okoye', dateOfBirth: new Date(1962, 3, 11), allergies: ['Penicillin'],
@@ -74,5 +74,25 @@ describe('what saving writes', () => {
     );
     expect(write.allergies).toEqual(['Penicillin', 'Latex']);
     expect(write.medical_history).toEqual(['Asthma', 'Gout']);
+  });
+});
+
+describe('health card on the chart', () => {
+  const original = chart();
+  it('saves an Ontario card without spaces, with its province', () => {
+    const form = { ...formFromPatient(original), healthCardNumber: '9876 543 217 ab', healthCardProvince: 'ON' };
+    const write = buildPatientWrite(form, original, 'doc');
+    expect(write.health_card_number).toBe('9876543217AB');
+    expect(write.health_card_province).toBe('ON');
+  });
+  it('refuses a number with no province, or one that fails the format', () => {
+    expect(healthCardProblem({ ...EMPTY_PATIENT_FORM, healthCardNumber: '9876543217' })).not.toBeNull();
+    expect(healthCardProblem({ ...EMPTY_PATIENT_FORM, healthCardNumber: '9876543218', healthCardProvince: 'ON' })).not.toBeNull();
+  });
+  it('allows a chart with no health card', () => {
+    expect(healthCardProblem(EMPTY_PATIENT_FORM)).toBeNull();
+  });
+  it('leaves the card out of the update when it was not touched', () => {
+    expect('health_card_number' in buildPatientWrite(formFromPatient(original), original, 'doc')).toBe(false);
   });
 });
