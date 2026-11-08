@@ -1,4 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { PROVINCES, DEFAULT_PROVINCE, licenseLabel } from "@/lib/provinces";
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
