@@ -28,7 +28,7 @@
 
 ## Next steps plan (2026-11-08)
 - [x] Unsigned-notes reminder on dashboard (>24h, oldest first, Review & sign)
-- [ ] Note templates by visit type — check existing Template Management screen first
+- [x] Note templates by visit type — annual, follow-up, acute, mental health, prenatal starters with *** blanks on the note screen; asks before replacing text; saved templates' ___ blanks now block signing; smart phrases expand inside templates
 - [ ] Dictation to draft note — check existing Voice Note Generator first
 - [ ] Fee code manager — check existing Fee Schedule screen first
 - [ ] Ontario billing export — check existing OHIP Claims / EDI Export screens first
