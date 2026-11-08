@@ -52,9 +52,14 @@ describe('the view readiness inventory', () => {
     // about what the product sells and it should be visible in a diff here
     // rather than only in the registry.
     expect([...PILOT_VIEWS].sort()).toEqual([
+      // Practice modules clinically approved for the pilot on 2026-11-08,
+      // covered by e2e/practice-modules.spec.ts.
+      'annual-exam',
       'daily-schedule',
       'dashboard',
       'day-closeout',
+      'econsults',
+      'group-visits',
       'note-detail',
       'notes',
       'patient-detail',
