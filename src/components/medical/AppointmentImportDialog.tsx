@@ -5,7 +5,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import type { UiParams } from '@/lib/uiMessages';
 import { supabase } from '@/integrations/supabase/client';
 import { CLINIC_TIME_ZONE } from '@/lib/clinicTime';
 import {
@@ -106,7 +105,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
       notify(ui('{imported} appointments imported; {duplicates} duplicates skipped.', {
         imported: data.filter(result => result.status === 'imported').length,
         duplicates: data.filter(result => result.status === 'duplicate').length,
-      });
+      }));
       onImported();
     }
   };
