@@ -499,6 +499,15 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: ownedByPhysician,
   },
 
+  // A doctor's own note shortcuts (".htn"). Patient-free, owner-only, the same
+  // rule as the RLS policy in server/migrations/0079.
+  smart_phrases: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
   // Practice vaccine stock. No patient is named in any row — the record of who
   // received a lot is in immunizations — so this is the one clinical-adjacent
   // table here that carries no PHI.

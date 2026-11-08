@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, PATIENTS, openApp, openTool, apiSession } from './fixtures';
+import { test, expect, PATIENTS, openApp, openTool, apiSession, signIn } from './fixtures';
 
 /**
  * Annual exams, e-consults and group visits — three screens that are NOT in
@@ -29,37 +29,45 @@ async function pickOption(page: Page, trigger: ReturnType<Page['getByRole']>, na
 }
 
 // West of Greenwich, where `new Date('YYYY-MM-DD')` shows the day before.
-test.use({ timezoneId: 'America/Toronto' });
+// alicePage comes from a context shared across specs, which
+// test.use({ timezoneId }) never reaches, so the date test signs in once in
+// its own Toronto context.
 
 test.describe('practice modules', () => {
-  test('annual exam keeps its chosen date, checklist ticks and notes @full-surface', async ({ alicePage: page }) => {
-    const { iso, label } = uniqueExamDay();
-    const note = `Colon screening discussed ${run}`;
+  test('annual exam keeps its chosen date, checklist ticks and notes @full-surface', async ({ browser }) => {
+    const context = await browser.newContext({ timezoneId: 'America/Toronto' });
+    const page = await context.newPage();
+    try {
+      await signIn(page, 'alice');
+      const { iso, label } = uniqueExamDay();
+      const note = `Colon screening discussed ${run}`;
 
-    await openApp(page);
-    // The date check only means something west of Greenwich.
-    expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe('America/Toronto');
-    await openTool(page, 'Annual Exams');
-    await page.getByRole('button', { name: 'Start Exam' }).click();
-    const dialog = page.getByRole('dialog');
-    await pickOption(page, dialog.getByRole('combobox').first(), optionName(margaret));
-    await dialog.getByLabel('Exam date').fill(iso);
-    await dialog.getByRole('button', { name: 'Start Exam' }).click();
+      // The date check only means something west of Greenwich.
+      expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe('America/Toronto');
+      await openTool(page, 'Annual Exams');
+      await page.getByRole('button', { name: 'Start Exam' }).click();
+      const dialog = page.getByRole('dialog');
+      await pickOption(page, dialog.getByRole('combobox').first(), optionName(margaret));
+      await dialog.getByLabel('Exam date').fill(iso);
+      await dialog.getByRole('button', { name: 'Start Exam' }).click();
 
-    // The date shown is the date picked — not the evening before.
-    const card = page.locator('div').filter({ hasText: `Exam date ${label}` })
-      .filter({ has: page.getByRole('button', { name: 'Complete Exam' }) }).last();
-    await expect(card).toBeVisible();
-    await card.getByRole('checkbox').first().click();
-    await card.getByPlaceholder(/Exam notes/).fill(note);
-    await page.getByRole('heading', { name: 'Annual & Periodic Exams' }).click(); // blur saves notes
+      // The date shown is the date picked — not the evening before.
+      const card = page.locator('div').filter({ hasText: `Exam date ${label}` })
+        .filter({ has: page.getByRole('button', { name: 'Complete Exam' }) }).last();
+      await expect(card).toBeVisible();
+      await card.getByRole('checkbox').first().click();
+      await card.getByPlaceholder(/Exam notes/).fill(note);
+      await page.getByRole('heading', { name: 'Annual & Periodic Exams' }).click(); // blur saves notes
 
-    const api = await apiSession(page);
-    await expect.poll(async () => {
-      const rows = await api.rows<{ exam_date: string; notes: string; preventive_items: { done: boolean }[] }>(
-        `health_exams?select=exam_date,notes,preventive_items&notes=eq.${encodeURIComponent(note)}`);
-      return rows[0] ? { date: rows[0].exam_date.slice(0, 10), done: rows[0].preventive_items.filter(i => i.done).length } : null;
-    }).toEqual({ date: iso, done: 1 });
+      const api = await apiSession(page);
+      await expect.poll(async () => {
+        const rows = await api.rows<{ exam_date: string; notes: string; preventive_items: { done: boolean }[] }>(
+          `health_exams?select=exam_date,notes,preventive_items&notes=eq.${encodeURIComponent(note)}`);
+        return rows[0] ? { date: rows[0].exam_date.slice(0, 10), done: rows[0].preventive_items.filter(i => i.done).length } : null;
+      }).toEqual({ date: iso, done: 1 });
+    } finally {
+      await context.close();
+    }
   });
 
   test('a closed, billed e-consult stays closed and keeps its thread readable @full-surface', async ({ alicePage: page }) => {
@@ -92,7 +100,8 @@ test.describe('practice modules', () => {
     const api = await apiSession(page);
     const [row] = await api.rows<{ status: string; billed_code: string | null }>(
       `econsults?select=status,billed_code&clinical_question=eq.${encodeURIComponent(question)}`);
-    expect(row).toEqual({ status: 'closed', billed_code: '99446' });
+    // Alice practises in Ontario: the default is the OHIP code, never US CPT 99446.
+    expect(row).toEqual({ status: 'closed', billed_code: 'K738' });
   });
 
   test('group visit roster, attendance and shared note persist @full-surface', async ({ alicePage: page }) => {
