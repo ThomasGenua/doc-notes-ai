@@ -84,7 +84,10 @@ test.describe('practice modules', () => {
     await dialog.getByLabel('Clinical question').fill(question);
     await dialog.getByRole('button', { name: 'Create' }).click();
 
-    await expect(page.getByText(question)).toBeVisible();
+    // The list preview also contains the question. Assert the opened thread's
+    // first message, not an arbitrary match that races the list refresh.
+    const thread = page.locator('section').filter({ has: page.getByPlaceholder(/Write a reply/) });
+    await expect(thread.getByText(question, { exact: true })).toBeVisible();
     await page.getByPlaceholder(/Write a reply/).fill(answer);
     await page.getByRole('button', { name: 'Record specialist answer' }).click();
     await expect(page.getByText(answer)).toBeVisible();
