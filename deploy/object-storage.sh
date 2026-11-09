@@ -13,6 +13,7 @@
 # published for anonymous pull, pinned by digest so a moved tag cannot swap
 # the binary. It is a temporary CI dependency, not a production datastore.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/storage-request.sh"
 
 IMAGE="${OBJECT_STORAGE_IMAGE:-bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20}"
 NAME="${OBJECT_STORAGE_CONTAINER:-gptdoc-object-storage}"
@@ -70,7 +71,7 @@ work_dir=$(mktemp -d)
 trap 'rm -f "$work_dir/preflight" "$work_dir/smoke.bin" "$work_dir/download.bin"; rmdir "$work_dir"' EXIT
 IFS=',' read -r -a origins <<< "$CORS_ORIGINS"
 for origin in "${origins[@]}"; do
-  curl -fsS -D "$work_dir/preflight" -o /dev/null -X OPTIONS "$ENDPOINT/$BUCKET/cors-probe" \
+  storage_request -fsS -D "$work_dir/preflight" -o /dev/null -X OPTIONS "$ENDPOINT/$BUCKET/cors-probe" \
     -H "Origin: $origin" \
     -H 'Access-Control-Request-Method: PUT' \
     -H 'Access-Control-Request-Headers: content-type,x-amz-server-side-encryption,x-amz-checksum-sha256,if-none-match'
@@ -81,7 +82,7 @@ for origin in "${origins[@]}"; do
   grep -i 'access-control-allow-headers:.*if-none-match' "$work_dir/preflight" >/dev/null
   grep -i 'access-control-allow-methods:.*PUT' "$work_dir/preflight" >/dev/null
 done
-curl -sS -D "$work_dir/preflight" -o /dev/null -X OPTIONS "$ENDPOINT/$BUCKET/cors-probe" \
+storage_request -sS -D "$work_dir/preflight" -o /dev/null -X OPTIONS "$ENDPOINT/$BUCKET/cors-probe" \
   -H 'Origin: https://unapproved.example.test' \
   -H 'Access-Control-Request-Method: PUT'
 if grep -qi 'access-control-allow-origin:' "$work_dir/preflight"; then
