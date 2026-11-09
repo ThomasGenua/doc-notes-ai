@@ -15,23 +15,24 @@
 - [x] Faster sign-off: sticky Review & sign bar, Ctrl/Cmd+Enter, blanks block signing
 - [x] Personal smart phrases (.htn style) with starter set, F2 blank jumping, e2e coverage
 - [ ] Portal pre-charting
-- [ ] PHIPA/PIPEDA/Law 25 consent + breach log (privacy page and incident reports exist; workflow missing)
+- [x] PHIPA/PIPEDA/Law 25 consent + breach log (Privacy Records screen)
 - [x] Session timeout setting (already built: 5–120 min auto-lock in Security settings)
 - [ ] Patient data export/deletion requests (export screen exists)
 - [ ] Order bundles, requisitions, referral letters (video visit links exist)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
 - [x] Translation review spreadsheet for native speakers (Files: translation-review.csv)
-- [ ] Visit-type note templates; unsigned-notes reminder; dictation to draft note
-- [ ] Fee code manager for clinic admins; OHIP billing file export
-- [ ] Pre-visit intake forms into the note
+- [x] Visit-type note templates; unsigned-notes reminder; dictation to draft note
+- [x] Fee code manager; OHIP claims from signed notes
+- [x] Pre-visit intake forms into the note
 
 ## Next steps plan (2026-11-08)
 - [x] Unsigned-notes reminder on dashboard (>24h, oldest first, Review & sign)
 - [x] Note templates by visit type — annual, follow-up, acute, mental health, prenatal starters with *** blanks on the note screen; asks before replacing text; saved templates' ___ blanks now block signing; smart phrases expand inside templates
 - [x] Dictation to draft note — already saves as unsigned "pending review"; now sections nothing was said for get *** blanks so they block signing
-- [ ] Pre-visit intake into typed notes — scribe already uses it; add "Add to Subjective" (labelled patient-reported) on the note screen
-- [ ] Fee code manager — schedule entries can be marked as the clinic's e-consult / group visit code; used when the province has no default
-- [ ] Ontario billing — signed notes with no OHIP claim listed on the OHIP Claims screen with "Start claim" prefill
-- [ ] Privacy workflow — breach log (PHIPA/PIPEDA/Law 25) and patient consent directives
-- [ ] Blocked: live server redeploy, live sign-up test, translation review, BC/AB/QC missing codes
+- [x] Pre-visit intake into typed notes — "Load patient intake" / "Add to Subjective" on notes linked to a visit, labelled patient-reported
+- [x] Fee code manager — Fee Schedule entries can be marked as the doctor's e-consult / group visit code; E-Consults and Group Visits suggest it (covers BC/AB/QC gaps)
+- [x] Ontario billing — "Signed visits not billed yet" on OHIP Claims (6-month window), Start claim fills patient, card, visit date; claim linked to the note
+- [x] Privacy workflow — Privacy Records screen: breach log with province rules + consent directives, warning on the chart
+- [ ] Blocked: live server redeploy (now includes 0080, 0081 — checklist v2), live sign-up test, translation review
+- [ ] Turn on OHIP Claims, Fee Schedules, Privacy Records for pilot doctors — after live server update and a live test (checklist v2 steps 8–10)
