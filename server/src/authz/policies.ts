@@ -788,8 +788,8 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   consent_directives: {
     select: ownedByPhysician,
-    insert: and(ownedByPhysician, (alias, actor, p) => viaPatientOwnership(alias, actor, p)),
-    update: and(ownedByPhysician, (alias, actor, p) => viaPatientOwnership(alias, actor, p)),
+    insert: and(ownedByPhysician, viaPatientOwnership),
+    update: and(ownedByPhysician, viaPatientOwnership),
   },
   fhir_subscription_deliveries: {
     select: ownedByPhysician,
