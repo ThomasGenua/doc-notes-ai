@@ -29,6 +29,17 @@ import {
   type OhipProviderParticulars,
   type OhipServiceItem,
 } from '@/lib/ohip';
+import {
+  OHIP_STALE_WARNING_DAYS,
+  claimPrefill,
+  daysUntilStale,
+  ontarioDate,
+  serviceDateFor,
+  unbilledCutoff,
+  unbilledSignedNotes,
+  type ClaimPatient,
+  type SignedNoteRow,
+} from '@/lib/ohipFromNote';
 
 /**
  * OHIP claims and the MC EDT file.
@@ -47,6 +58,8 @@ interface PatientOption {
 }
 
 interface ClaimForm {
+  /** The signed note this claim bills, when started from one. */
+  noteId: string;
   patientId: string;
   healthNumber: string;
   versionCode: string;
@@ -66,6 +79,7 @@ const EMPTY_ITEM: OhipServiceItem = {
 };
 
 const EMPTY_FORM: ClaimForm = {
+  noteId: '',
   patientId: '',
   healthNumber: '',
   versionCode: '',
@@ -99,13 +113,20 @@ export function OhipClaimsView() {
   // Batch file content exists only at generation time; the ledger keeps the
   // hash. Kept here so the download button works until the screen unmounts.
   const [lastFile, setLastFile] = useState<{ batchId: string; fileName: string; content: string } | null>(null);
+  // Signed notes in the last six months with no claim yet, and what the chart
+  // holds to pre-fill a claim for each.
+  const [unbilled, setUnbilled] = useState<SignedNoteRow[]>([]);
+  const [claimPatients, setClaimPatients] = useState<Map<string, ClaimPatient>>(new Map());
+  const [visitTimes, setVisitTimes] = useState<Map<string, string>>(new Map());
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [claimsResult, batchesResult, patientsResult] = await Promise.all([
+    const [claimsResult, batchesResult, patientsResult, notesResult] = await Promise.all([
       fetchClaims(),
       fetchBatches(),
-      supabase.from('patients').select('id, first_name, last_name, date_of_birth').order('last_name'),
+      supabase.from('patients').select('id, first_name, last_name, date_of_birth, health_card_number, health_card_province').order('last_name'),
+      supabase.from('patient_notes').select('id, patient_id, appointment_id, signed_at, created_at')
+        .not('signed_at', 'is', null).gte('signed_at', unbilledCutoff(new Date())).order('created_at').limit(200),
     ]);
     if (claimsResult.error) toast({ title: 'Could not load claims', description: claimsResult.error, variant: 'destructive' });
     setClaims(claimsResult.data);
@@ -113,6 +134,16 @@ export function OhipClaimsView() {
     setBatches(batchesResult.data);
     const patientRows = (patientsResult.data ?? []) as { id: string; first_name: string; last_name: string; date_of_birth: string | null }[];
     setPatients(patientRows.map((p) => ({ id: p.id, name: `${p.last_name}, ${p.first_name}`, dob: p.date_of_birth })));
+    setClaimPatients(new Map((patientRows as unknown as ClaimPatient[]).map((p) => [p.id, p])));
+    if (notesResult.error) toast({ title: 'Could not load signed notes', description: notesResult.error.message, variant: 'destructive' });
+    // Without the claims list every signed note would look unbilled.
+    const open = claimsResult.error ? [] : unbilledSignedNotes((notesResult.data ?? []) as SignedNoteRow[], claimsResult.data);
+    setUnbilled(open);
+    const visitIds = [...new Set(open.map((n) => n.appointment_id).filter((v): v is string => Boolean(v)))];
+    if (visitIds.length) {
+      const { data: visits } = await supabase.from('appointments').select('id, scheduled_at').in('id', visitIds);
+      setVisitTimes(new Map(((visits ?? []) as { id: string; scheduled_at: string }[]).map((v) => [v.id, v.scheduled_at])));
+    } else setVisitTimes(new Map());
     setLoading(false);
   }, [toast]);
 
@@ -178,6 +209,7 @@ export function OhipClaimsView() {
       referring_provider_number: form.referringProviderNumber,
       items: form.items,
       status: markReady ? 'ready' : 'draft',
+      note_id: form.noteId || null,
     });
     setSaving(false);
     if (error) {
@@ -252,6 +284,22 @@ export function OhipClaimsView() {
     void load();
   };
 
+  const startClaimFromNote = (note: SignedNoteRow) => {
+    const patient = note.patient_id ? claimPatients.get(note.patient_id) : undefined;
+    if (!patient) return;
+    const prefill = claimPrefill(note, patient, note.appointment_id ? visitTimes.get(note.appointment_id) : null);
+    setForm({
+      ...EMPTY_FORM,
+      noteId: prefill.noteId,
+      patientId: prefill.patientId,
+      healthNumber: prefill.healthNumber,
+      versionCode: prefill.versionCode,
+      patientDob: prefill.patientDob,
+      items: [{ ...EMPTY_ITEM, serviceDate: prefill.serviceDate }],
+    });
+    setDialogOpen(true);
+  };
+
   const updateItem = (index: number, patch: Partial<OhipServiceItem>) => {
     setForm((prev) => ({
       ...prev,
@@ -270,7 +318,7 @@ export function OhipClaimsView() {
             outcomes from the remittance advice.
           </p>
         </div>
-        <Button className="min-h-11" onClick={() => setDialogOpen(true)}>
+        <Button className="min-h-11" onClick={() => { setForm({ ...EMPTY_FORM, items: [{ ...EMPTY_ITEM }] }); setDialogOpen(true); }}>
           <Plus className="w-4 h-4 mr-2" />
           New Claim
         </Button>
@@ -314,6 +362,47 @@ export function OhipClaimsView() {
               placeholder="Letter"
               onChange={(e) => setParticulars({ ...particulars, mohOfficeCode: e.target.value.toUpperCase() })} />
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Signed visits not billed yet</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Signed notes from the last six months with no OHIP claim. Start claim fills in the patient,
+            health card and visit date from the chart; you add the fee and diagnostic codes.
+          </p>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : unbilled.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Every signed note from the last six months has a claim.</p>
+          ) : (
+            <ul className="divide-y divide-border" aria-label="Signed visits not billed yet">
+              {unbilled.map((note) => {
+                const serviceDate = serviceDateFor(note, note.appointment_id ? visitTimes.get(note.appointment_id) : null);
+                const left = daysUntilStale(serviceDate, ontarioDate(new Date().toISOString()));
+                const patient = note.patient_id ? claimPatients.get(note.patient_id) : undefined;
+                const noCard = !patient?.health_card_number || patient.health_card_province !== 'ON';
+                return (
+                  <li key={note.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{note.patient_id ? patientName(note.patient_id) : 'Unknown patient'}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Visit {serviceDate}
+                        {noCard && ' · no Ontario health card on file'}
+                        {left <= OHIP_STALE_WARNING_DAYS && <span className="text-destructive"> · {left} days left to bill</span>}
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" className="min-h-11" disabled={!patient} onClick={() => startClaimFromNote(note)}>
+                      Start claim
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </CardContent>
       </Card>
 
