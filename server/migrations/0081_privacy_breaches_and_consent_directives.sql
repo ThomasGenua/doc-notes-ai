@@ -73,7 +73,8 @@ CREATE POLICY own_consent_directives_insert ON public.consent_directives FOR INS
   WITH CHECK (physician_id = auth.uid()
     AND EXISTS (SELECT 1 FROM public.patients p WHERE p.id = patient_id AND p.physician_id = auth.uid()));
 CREATE POLICY own_consent_directives_update ON public.consent_directives FOR UPDATE TO authenticated
-  USING (physician_id = auth.uid()) WITH CHECK (physician_id = auth.uid());
+  USING (physician_id = auth.uid()) WITH CHECK (physician_id = auth.uid()
+    AND EXISTS (SELECT 1 FROM public.patients p WHERE p.id = patient_id AND p.physician_id = auth.uid()));
 
 CREATE INDEX consent_directives_patient ON public.consent_directives (patient_id, effective_on DESC);
 
