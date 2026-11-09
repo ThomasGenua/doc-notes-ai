@@ -1854,6 +1854,7 @@ export type Database = {
           id: string
           payer_id: string | null
           physician_id: string
+          service_key: string | null
           termination_date: string | null
           updated_at: string
         }
@@ -1866,6 +1867,7 @@ export type Database = {
           id?: string
           payer_id?: string | null
           physician_id: string
+          service_key?: string | null
           termination_date?: string | null
           updated_at?: string
         }
@@ -1878,6 +1880,7 @@ export type Database = {
           id?: string
           payer_id?: string | null
           physician_id?: string
+          service_key?: string | null
           termination_date?: string | null
           updated_at?: string
         }
