@@ -69,7 +69,8 @@ one-use upload. Configure expiration **and noncurrent-version expiration** for
 `gptdoc-diagnostics/`, separately from clinical retention. Never apply that short
 lifecycle to patient objects. This change does not apply it automatically.
 
-The browser permits the configured Canadian S3 virtual-host destination only;
+The browser permits Canadian S3 ca-central-1 regional destinations only (virtual
+host or path style);
 loopback object storage is permitted only when the app itself is on loopback,
 for isolated development/E2E. Configure bucket CORS for the exact app origin,
 PUT, and Content-Type, x-amz-server-side-encryption and If-None-Match headers

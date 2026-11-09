@@ -9,7 +9,9 @@ export function diagnosticDestination(value: unknown): value is string {
   try {
     const url = new URL(value);
     if (url.username || url.password || url.hash) return false;
-    const aws = url.protocol === 'https:' && !url.port && /^[a-z0-9.-]+\.s3\.ca-central-1\.amazonaws\.com$/.test(url.hostname);
+    // S3 uses regional path-style URLs for some valid bucket names (e.g. dots).
+    const awsHost = url.hostname === 's3.ca-central-1.amazonaws.com' || /^[a-z0-9.-]+\.s3\.ca-central-1\.amazonaws\.com$/.test(url.hostname);
+    const aws = url.protocol === 'https:' && !url.port && awsHost;
     const loopback = ['localhost', '127.0.0.1', '[::1]'];
     const local = typeof location !== 'undefined' && loopback.includes(location.hostname) && url.protocol === 'http:' && loopback.includes(url.hostname);
     return (aws || local) && url.pathname.includes('/gptdoc-diagnostics/browser/') && url.searchParams.get('X-Amz-Expires') === '45';

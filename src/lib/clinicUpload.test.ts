@@ -39,6 +39,7 @@ it('never passes after cleanup failure or an unknown protocol response', async (
 });
 it('rejects non-Canadian, credentialed and arbitrary destinations', () => {
   expect(diagnosticDestination(url)).toBe(true);
+  expect(diagnosticDestination(url.replace('synthetic.s3', 's3').replace('/gptdoc-diagnostics/', '/synthetic.bucket/gptdoc-diagnostics/'))).toBe(true);
   for (const value of [url.replace('ca-central-1', 'us-east-1'), url.replace('amazonaws.com', 'amazonaws.com.attacker.invalid'),
     url.replace('https://', 'https://user:pass@'), url.replace('https:', 'http:'), url.replace('45', '900'), url + '#private', 'not a URL']) {
     expect(diagnosticDestination(value)).toBe(false);
