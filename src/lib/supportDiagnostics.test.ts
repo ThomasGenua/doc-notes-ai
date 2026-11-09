@@ -6,7 +6,7 @@ afterEach(() => { resetSupportSession(); vi.useRealTimers(); });
 describe('allowlisted local support report', () => {
   it('does not copy source objects, patient details, IDs, URLs, raw errors or arbitrary build strings', () => {
     const poison = 'PATIENT-SECRET https://storage.invalid/signed?token=SECRET';
-    rememberClinicSnapshot({ checkedAt: '2026-11-03T00:00:00.000Z', api: poison, storage: poison, realtime: poison,
+    rememberClinicSnapshot({ checkedAt: '2026-11-03T00:00:00.000Z', api: poison, storage: poison, browserUpload: poison, realtime: poison,
       patient: poison } as unknown as ClinicSnapshot);
     recordDiagnostic(poison as 'workspace', 'http_error', 500);
     recordRequestFailure(`/data/patients?id=${poison}`, 500);
@@ -17,6 +17,7 @@ describe('allowlisted local support report', () => {
     expect(report.observations).toHaveLength(1);
     expect(report.observations[0]).toMatchObject({ operation: 'workspace', outcome: 'http_error', httpStatus: 503 });
     expect(report.clinicCheck?.storage).toBe('unavailable');
+    expect(report.clinicCheck?.browserUpload).toBe('not_checked');
     expect(report.client.browser).toBe('chrome');
   });
   it('bounds observations to twenty, drops old history and resets across sessions', () => {
@@ -38,6 +39,6 @@ describe('allowlisted local support report', () => {
     expect(report.clinicCheck?.stale).toBe(true);
     expect(report.client.recovery).toBe('unlocked_not_tested');
     expect(supportReport({ ...input, desktop: true, recoveryReady: true, recoveryError: true }).client.recovery).toBe('unavailable');
-    expect(report.limits).toContain('browser_upload_cors_not_tested');
+    expect(report.limits).toContain('synthetic_upload_not_real_recording');
   });
 });
