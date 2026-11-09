@@ -1222,7 +1222,9 @@ export function VoiceNoteGenerator({
 
       if (error) throw error;
 
-      const soapNote = extractSoapNote(data);
+      const rawNote = extractSoapNote(data);
+      // Sections nothing was said for become *** blanks so the draft cannot be signed with them silently empty.
+      const soapNote = rawNote ? markEmptySections(rawNote, activeSections.map((s) => s.heading)) : rawNote;
       if (soapNote) {
         const parsed = splitByHeadings(soapNote, activeSections.map((s) => s.heading));
         const ignored = Object.keys(parsed.sections).length === 0;

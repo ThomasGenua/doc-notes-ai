@@ -315,3 +315,29 @@ export function orderedSections(
 ): Array<{ heading: string; text: string; role?: SectionRole }> {
   return sections.map((s) => ({ heading: s.heading, text: split.sections[s.heading] ?? '', ...(retainRoles && s.role ? { role: s.role } : {}) }));
 }
+
+/**
+ * Marks every section the dictation left empty or skipped with a `***` blank,
+ * so a draft built from a recording can never be signed with a section
+ * silently missing. Leaves a note that ignored the structure untouched (the
+ * clinician sees the raw text and the structure-ignored warning instead).
+ */
+export function markEmptySections(note: string, headings: readonly string[]): string {
+  const wanted = headings.map((h) => h.trim()).filter(Boolean);
+  const hits = locateHeadings(note, wanted);
+  if (hits.length === 0) return note;
+  let out = '';
+  let cursor = 0;
+  for (let i = 0; i < hits.length; i++) {
+    const nextStart = hits[i + 1]?.start ?? note.length;
+    const body = note.slice(hits[i].end, nextStart);
+    out += note.slice(cursor, hits[i].end);
+    out += body.trim() ? body : ` ***\n${i + 1 < hits.length ? '\n' : ''}`;
+    cursor = nextStart;
+  }
+  out += note.slice(cursor);
+  const found = new Set(hits.map((h) => h.heading));
+  const missing = wanted.filter((h) => !found.has(h));
+  for (const h of missing) out = `${out.trimEnd()}\n\n${h}: ***`;
+  return out;
+}
