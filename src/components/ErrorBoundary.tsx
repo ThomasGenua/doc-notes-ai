@@ -47,9 +47,8 @@ export class ErrorBoundary extends Component<Props, State> {
     return { error };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("ErrorBoundary caught:", error, info);
-    trackError(error, "react", { componentStack: info.componentStack });
+  componentDidCatch(error: Error, _info: ErrorInfo) {
+    trackError(undefined, "react");
     // A screen whose code could not be fetched comes back only with a page
     // load: React keeps the failed import, so "Try again" would fail again.
     if (isChunkLoadFailure(error)) reloadForCurrentBuild();

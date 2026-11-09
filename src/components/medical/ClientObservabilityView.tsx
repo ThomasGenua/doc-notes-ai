@@ -122,7 +122,7 @@ export function ClientObservabilityView() {
             <CardTitle className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4" /> Recent errors
             </CardTitle>
-            <CardDescription>Newest first · in-memory ring buffer (last 100)</CardDescription>
+            <CardDescription>Newest first · last 100 fixed error categories, without messages, stacks or patient details</CardDescription>
           </div>
           <Button size="sm" variant="outline" onClick={clearTrackedErrors} disabled={!errors.length}>
             <Trash2 className="w-4 h-4 mr-2" /> Clear
@@ -149,21 +149,7 @@ export function ClientObservabilityView() {
                           </span>
                         </div>
                         <p className="text-sm font-medium break-words">{e.message}</p>
-                        {e.context && Object.keys(e.context).length > 0 && (
-                          <pre className="text-[11px] text-muted-foreground mt-1 overflow-x-auto">
-                            {JSON.stringify(e.context, null, 2)}
-                          </pre>
-                        )}
-                        {e.stack && (
-                          <details className="mt-1">
-                            <summary className="text-xs text-muted-foreground cursor-pointer">
-                              Stack
-                            </summary>
-                            <pre className="text-[11px] mt-1 overflow-x-auto whitespace-pre-wrap break-all">
-                              {e.stack}
-                            </pre>
-                          </details>
-                        )}
+                        <code className="text-xs text-muted-foreground">{e.code}</code>
                       </div>
                     </div>
                   </div>

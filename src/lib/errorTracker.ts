@@ -1,158 +1,88 @@
 /**
- * Client-side error tracker.
- *
- * Captures runtime errors, unhandled promise rejections, and manually reported
- * errors into an in-memory ring buffer for the Observability view, AND reports
- * them to the API server so they reach somewhere a human will actually look.
- *
- * The buffer alone was the whole mechanism until now: 100 entries, wiped on
- * refresh, visible only in the devtools of the machine that crashed. A
- * physician hitting an error mid-encounter produced no signal the team could
- * see, which is why the ClinicalAlertsWidget crash found during the cutover had
- * to be found by driving a browser rather than by being told about it.
+ * Fixed diagnostic categories only, in memory and on the wire. Error text is
+ * deliberately not inspected: names and clinical prose cannot be regex-scrubbed
+ * reliably. No raw errors, context, URLs, headers or stacks are retained here.
  */
-import { scrubError } from './errorScrub';
-
-export type TrackedErrorSource =
-  | "window"
-  | "unhandledrejection"
-  | "react"
-  | "manual"
-  | "retry";
-
+const SOURCE_DETAILS = {
+  window: { code: 'runtime_error', message: 'A browser runtime error occurred.' },
+  unhandledrejection: { code: 'unhandled_rejection', message: 'An operation failed unexpectedly.' },
+  react: { code: 'render_error', message: 'A view could not be rendered.' },
+  manual: { code: 'manual_error', message: 'An application error was reported.' },
+  retry: { code: 'retry_failed', message: 'An operation required a retry.' },
+} as const;
+export type TrackedErrorSource = keyof typeof SOURCE_DETAILS;
 export interface TrackedError {
-  id: string;
-  message: string;
-  source: TrackedErrorSource;
-  stack?: string;
-  context?: Record<string, unknown>;
-  url: string;
-  userAgent: string;
-  timestamp: string;
+  readonly id: string;
+  readonly code: typeof SOURCE_DETAILS[TrackedErrorSource]['code'];
+  readonly message: string;
+  readonly source: TrackedErrorSource;
+  readonly timestamp: string;
 }
-
 type Listener = (errors: TrackedError[]) => void;
-
 const MAX_ENTRIES = 100;
 const buffer: TrackedError[] = [];
 const listeners = new Set<Listener>();
 let installed = false;
+let sequence = 0;
+// Deduplicate by a fixed category, never by a hash or copy of clinical text.
+// At most five automatic reports per page load; failures are not retried.
+const reported = new Set<TrackedError['code']>();
 
-function emit() {
-  const snapshot = [...buffer];
-  listeners.forEach((l) => {
-    try {
-      l(snapshot);
-    } catch {
-      /* ignore listener errors */
-    }
-  });
+function notify(listener: Listener) {
+  try { listener([...buffer]); } catch { /* A diagnostic must not cause a crash. */ }
 }
 
-const API_URL = import.meta.env.VITE_API_URL ?? '';
-
-/**
- * Messages already sent this session. A component that throws on every render
- * produces an error per render, and without this the first crash loop would
- * turn a diagnostic into a denial of service against the server's log — and
- * against the endpoint's own rate limit, which would then drop the errors that
- * came after it.
- */
-const reported = new Set<string>();
-const MAX_DISTINCT_REPORTS = 25;
-
-/**
- * Sends an error to the server, scrubbed. Deliberately fire-and-forget and
- * silent: the reporting path must never throw, never retry, and never surface
- * anything to the clinician, because it exists to observe a failure and would
- * otherwise become a second one.
- *
- * `context` is NOT sent. It is an arbitrary object supplied by whichever call
- * site reported the error, and on this app that is as likely to be a patient
- * record as it is a line number.
- */
 function report(entry: TrackedError): void {
-  if (!API_URL) return;
-
+  const apiUrl = import.meta.env.VITE_API_URL;
+  if (!apiUrl || reported.has(entry.code)) return;
+  reported.add(entry.code);
   try {
-    const key = `${entry.source}:${entry.message}`;
-    if (reported.has(key) || reported.size >= MAX_DISTINCT_REPORTS) return;
-    reported.add(key);
-
-    const scrubbed = scrubError({
-      message: entry.message,
-      stack: entry.stack,
-      url: entry.url,
-      source: entry.source,
-    });
-
-    void fetch(`${API_URL}/client-errors`, {
+    const revision = typeof __GPTDOC_BUILD__ === 'undefined' ? null : __GPTDOC_BUILD__.revision;
+    const payload = {
+      schemaVersion: 1,
+      code: entry.code,
+      buildRevision: typeof revision === 'string' && revision.length === 40 && /^[a-f0-9]{40}$/.test(revision) ? revision : null,
+    };
+    void fetch(`${apiUrl}/client-errors`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(scrubbed),
-      // Survives the page being torn down, which is exactly when a fatal error
-      // is most likely to be reported.
+      body: JSON.stringify(payload),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+      // Do not follow a misconfigured endpoint to another host.
+      redirect: 'error',
       keepalive: true,
-    }).catch(() => {
-      /* Reporting failed. There is nothing useful to do about it here. */
-    });
-  } catch {
-    /* Never let the reporter throw. */
-  }
+    }).catch(() => { /* No retry and no recursive error reporting. */ });
+  } catch { /* Reporting must never become a second failure. */ }
 }
 
-export function trackError(
-  err: unknown,
-  source: TrackedErrorSource = "manual",
-  context?: Record<string, unknown>
-) {
-  const error = err instanceof Error ? err : new Error(String(err));
-  const entry: TrackedError = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    message: error.message || "Unknown error",
-    source,
-    stack: error.stack,
-    context,
-    url: typeof window !== "undefined" ? window.location.href : "",
-    userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
-    timestamp: new Date().toISOString(),
-  };
+/** Signature retained for callers; neither error nor context is read or stored. */
+export function trackError(_error: unknown, source: TrackedErrorSource = 'manual', _context?: Record<string, unknown>) {
+  const safeSource = typeof source === 'string' && Object.prototype.hasOwnProperty.call(SOURCE_DETAILS, source) ? source : 'manual';
+  const { code, message } = SOURCE_DETAILS[safeSource];
+  const entry: TrackedError = Object.freeze({
+    id: String(++sequence), code, message, source: safeSource, timestamp: new Date().toISOString(),
+  });
   buffer.unshift(entry);
   if (buffer.length > MAX_ENTRIES) buffer.length = MAX_ENTRIES;
-  emit();
-  // Mirror to console for dev visibility
-  if (typeof console !== "undefined") {
-    console.warn(`[errorTracker:${source}]`, entry.message, context ?? "");
-  }
+  listeners.forEach(notify);
+  // Only fixed codes. Framework/browser-generated console logs are separate.
+  console.warn('[errorTracker]', entry.code);
   report(entry);
 }
 
-export function getTrackedErrors(): TrackedError[] {
-  return [...buffer];
-}
-
-export function clearTrackedErrors() {
-  buffer.length = 0;
-  emit();
-}
-
+export function getTrackedErrors(): TrackedError[] { return [...buffer]; }
+export function clearTrackedErrors() { buffer.length = 0; listeners.forEach(notify); }
 export function subscribeTrackedErrors(listener: Listener): () => void {
   listeners.add(listener);
-  listener([...buffer]);
-  return () => listeners.delete(listener);
+  notify(listener);
+  return () => { listeners.delete(listener); };
 }
-
 export function installGlobalErrorHandlers() {
-  if (installed || typeof window === "undefined") return;
+  if (installed || typeof window === 'undefined') return;
   installed = true;
-  window.addEventListener("error", (event) => {
-    trackError(event.error ?? event.message, "window", {
-      filename: event.filename,
-      lineno: event.lineno,
-      colno: event.colno,
-    });
-  });
-  window.addEventListener("unhandledrejection", (event) => {
-    trackError(event.reason, "unhandledrejection");
-  });
+  // Do not dereference event.reason/error: they can hold arbitrary objects.
+  window.addEventListener('error', () => { trackError(undefined, 'window'); });
+  window.addEventListener('unhandledrejection', () => { trackError(undefined, 'unhandledrejection'); });
 }

@@ -54,7 +54,10 @@ describe('strict appointment fields and clinic timezone', () => {
   });
   it('uses the configured clinic zone, not the browser zone', () => {
     expect(validateImportRow(row(), 'America/Vancouver')).not.toBeNull();
-    expect(validateImportRow({ ...row(), scheduled_at: '2026-11-04T09:00:00-08:00' }, 'America/Vancouver')).toBeNull();
+    // Test zone selection with a settled historical offset. Vancouver stopped
+    // falling back in 2026; older and newer ICU databases disagree on that year.
+    // https://news.gov.bc.ca/releases/2026AG0013-000209
+    expect(validateImportRow({ ...row(), scheduled_at: '2025-11-04T09:00:00-08:00' }, 'America/Vancouver')).toBeNull();
     expect(validateImportRow({ ...row(), scheduled_at: '2026-11-04T09:00:00+00:00' }, 'UTC')).toBeNull();
   });
 });
