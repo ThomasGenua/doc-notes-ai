@@ -35,6 +35,8 @@ CREATE TABLE public.privacy_breaches (
 
 GRANT SELECT, INSERT, UPDATE ON public.privacy_breaches TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.privacy_breaches TO service_role;
+-- Default privileges may already grant more; take delete away explicitly.
+REVOKE DELETE, TRUNCATE ON public.privacy_breaches FROM authenticated, anon;
 
 ALTER TABLE public.privacy_breaches ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own_privacy_breaches_select ON public.privacy_breaches FOR SELECT TO authenticated
@@ -65,6 +67,7 @@ CREATE TABLE public.consent_directives (
 
 GRANT SELECT, INSERT, UPDATE ON public.consent_directives TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.consent_directives TO service_role;
+REVOKE DELETE, TRUNCATE ON public.consent_directives FROM authenticated, anon;
 
 ALTER TABLE public.consent_directives ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own_consent_directives_select ON public.consent_directives FOR SELECT TO authenticated
