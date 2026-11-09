@@ -26,6 +26,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useCountry } from "@/hooks/useCountry";
 import { defaultBillingCode, billingCodeHint } from "@/lib/provinces";
+import { useOwnBillingCode } from "@/hooks/useOwnBillingCode";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useToast } from "@/hooks/use-toast";
 import { MessagesSquare, Plus, Loader2, Send, XCircle, DollarSign } from "lucide-react";
@@ -72,6 +73,9 @@ export function EconsultsView() {
   const regionCodeHint = billingCodeHint("econsult", country, regionProvince);
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
+  // The doctor's own marked fee schedule code wins over the provincial default.
+  const ownCode = useOwnBillingCode("econsult", user?.id, isDemoMode);
+  const codeHint = ownCode ? ui("Suggested from your fee schedule: {code}.", { code: ownCode }) : regionCodeHint;
   const { toast } = useToast();
   const [rows, setRows] = useState<ConsultRow[]>([]);
   const [patients, setPatients] = useState<{ id: string; name: string }[]>([]);
@@ -84,6 +88,7 @@ export function EconsultsView() {
   const [saving, setSaving] = useState(false);
   const [billCodeFor, setBillCodeFor] = useState<string | null>(null);
   const [billCode, setBillCode] = useState(regionDefaultCode);
+  useEffect(() => { if (ownCode) setBillCode((c) => (c === regionDefaultCode ? ownCode : c)); }, [ownCode, regionDefaultCode]);
   const [newConsult, setNewConsult] = useState({
     patientId: "",
     specialty: "",
@@ -579,7 +584,7 @@ export function EconsultsView() {
           <DialogHeader>
             <DialogTitle>{ui("Close and bill this e-consult")}</DialogTitle>
             <DialogDescription>
-              {regionCodeHint}
+              {codeHint}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

@@ -158,6 +158,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "care-plans": ["view_patients"],
   "mips-dashboard": ["view_analytics"],
   "incident-reports": ["manage_practice"],
+  "privacy-records": ["manage_practice"],
   "payment-plans": ["manage_billing"],
   "recall-management": ["view_appointments"],
   "audit-analytics": ["view_audit_log"],

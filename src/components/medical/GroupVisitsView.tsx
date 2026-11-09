@@ -19,6 +19,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useCountry } from "@/hooks/useCountry";
 import { defaultBillingCode, billingCodeHint } from "@/lib/provinces";
+import { useOwnBillingCode } from "@/hooks/useOwnBillingCode";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useToast } from "@/hooks/use-toast";
 import { Users, Plus, Loader2, UserPlus, CheckCircle2, Trash2 } from "lucide-react";
@@ -60,6 +61,9 @@ export function GroupVisitsView() {
   const regionCodeHint = billingCodeHint("group_visit", country, regionProvince);
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
+  // The doctor's own marked fee schedule code wins over the provincial default.
+  const ownCode = useOwnBillingCode("group_visit", user?.id, isDemoMode);
+  const codeHint = ownCode ? ui("Suggested from your fee schedule: {code}.", { code: ownCode }) : regionCodeHint;
   const { toast } = useToast();
   const [visits, setVisits] = useState<GroupVisitRow[]>([]);
   const [attendees, setAttendees] = useState<AttendeeRow[]>([]);
@@ -70,6 +74,7 @@ export function GroupVisitsView() {
   const [saving, setSaving] = useState(false);
   const [addingPatient, setAddingPatient] = useState("");
   const [defaultBillCode, setDefaultBillCode] = useState(regionDefaultCode);
+  useEffect(() => { if (ownCode) setDefaultBillCode((c) => (c === regionDefaultCode ? ownCode : c)); }, [ownCode, regionDefaultCode]);
   const [newVisit, setNewVisit] = useState({
     title: "",
     topic: "",
@@ -358,7 +363,7 @@ export function GroupVisitsView() {
                                   onChange={(e) => updateAttendee(a.id, { billed_code: e.target.value })}
                                   className="w-20 h-9 text-xs"
                                   placeholder={ui("Fee code")}
-                                  title={regionCodeHint}
+                                  title={codeHint}
                                   aria-label={ui("Billing code for {name}", { name: a.patient_name || ui("patient") })}
                                 />
                                 <label className="flex items-center gap-1 text-xs cursor-pointer px-1">

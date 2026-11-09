@@ -139,6 +139,7 @@ const ReferralTrackingView = lazy(() => import("@/components/medical/ReferralTra
 const ClaimScrubberView = lazy(() => import("@/components/medical/ClaimScrubberView").then(m => ({ default: m.ClaimScrubberView })));
 const CarePlanBuilderView = lazy(() => import("@/components/medical/CarePlanBuilderView").then(m => ({ default: m.CarePlanBuilderView })));
 const MIPSDashboardView = lazy(() => import("@/components/medical/MIPSDashboardView").then(m => ({ default: m.MIPSDashboardView })));
+const PrivacyRecordsView = lazy(() => import("@/components/medical/PrivacyRecordsView").then(m => ({ default: m.PrivacyRecordsView })));
 const IncidentReportingView = lazy(() => import("@/components/medical/IncidentReportingView").then(m => ({ default: m.IncidentReportingView })));
 const PaymentPlanView = lazy(() => import("@/components/medical/PaymentPlanView").then(m => ({ default: m.PaymentPlanView })));
 const RecallManagementView = lazy(() => import("@/components/medical/RecallManagementView").then(m => ({ default: m.RecallManagementView })));
@@ -1232,6 +1233,7 @@ export default function Index() {
           {currentView === "care-plans" && <CarePlanBuilderView />}
           {currentView === "mips-dashboard" && <MIPSDashboardView />}
           {currentView === "incident-reports" && <IncidentReportingView />}
+          {currentView === "privacy-records" && <PrivacyRecordsView />}
           {currentView === "payment-plans" && <PaymentPlanView />}
           {currentView === "recall-management" && <RecallManagementView />}
           {currentView === "audit-analytics" && <AuditAnalyticsView />}

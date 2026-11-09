@@ -11,6 +11,12 @@ import { useToast } from '@/hooks/use-toast';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { format } from 'date-fns';
+import type { BillableService } from '@/lib/provinces';
+
+/** Services a code can be marked as the suggestion for, on the E-Consults and Group Visits screens. */
+const SERVICE_LABELS: Record<BillableService, string> = { econsult: 'E-consult', group_visit: 'Group visit' };
+const NO_SERVICE = 'none';
+const NO_PAYER = 'default';
 
 interface FeeSchedule {
   id: string;
@@ -21,6 +27,7 @@ interface FeeSchedule {
   contractedRate: number;
   effectiveDate?: Date;
   terminationDate?: Date;
+  serviceKey?: BillableService;
 }
 
 interface Payer {
@@ -45,6 +52,7 @@ export function FeeScheduleView() {
     contractedRate: '',
     effectiveDate: '',
     terminationDate: '',
+    serviceKey: NO_SERVICE as string,
   });
 
   useEffect(() => {
@@ -97,6 +105,7 @@ export function FeeScheduleView() {
         contractedRate: parseFloat(String(f.contracted_rate)),
         effectiveDate: f.effective_date ? new Date(f.effective_date) : undefined,
         terminationDate: f.termination_date ? new Date(f.termination_date) : undefined,
+        serviceKey: f.service_key === 'econsult' || f.service_key === 'group_visit' ? f.service_key : undefined,
       })));
     }
     setLoading(false);
@@ -111,6 +120,7 @@ export function FeeScheduleView() {
       contractedRate: '',
       effectiveDate: '',
       terminationDate: '',
+      serviceKey: NO_SERVICE,
     });
     setDialogOpen(true);
   };
@@ -124,24 +134,26 @@ export function FeeScheduleView() {
       contractedRate: String(fee.contractedRate),
       effectiveDate: fee.effectiveDate ? format(fee.effectiveDate, 'yyyy-MM-dd') : '',
       terminationDate: fee.terminationDate ? format(fee.terminationDate, 'yyyy-MM-dd') : '',
+      serviceKey: fee.serviceKey ?? NO_SERVICE,
     });
     setDialogOpen(true);
   };
 
   const handleSave = async () => {
     if (!user || !formData.cptCode || !formData.contractedRate) {
-      toast({ title: 'Missing Information', description: 'CPT code and rate are required', variant: 'destructive' });
+      toast({ title: 'Missing Information', description: 'Fee code and rate are required', variant: 'destructive' });
       return;
     }
 
     const feeData = {
       physician_id: user.id,
-      payer_id: formData.payerId || null,
+      payer_id: formData.payerId && formData.payerId !== NO_PAYER ? formData.payerId : null,
       cpt_code: formData.cptCode.toUpperCase(),
       description: formData.description || null,
       contracted_rate: parseFloat(formData.contractedRate),
       effective_date: formData.effectiveDate || null,
       termination_date: formData.terminationDate || null,
+      service_key: formData.serviceKey === NO_SERVICE ? null : formData.serviceKey,
     };
 
     if (editingFee) {
@@ -198,7 +210,7 @@ export function FeeScheduleView() {
       <div className="flex items-center justify-between p-6 border-b border-border">
         <div>
           <h1 className="text-xl font-semibold text-foreground">Fee Schedules</h1>
-          <p className="text-sm text-muted-foreground">Manage contracted rates by payer and CPT code</p>
+          <p className="text-sm text-muted-foreground">Your fee codes and rates. Mark a code as your e-consult or group visit code and those screens suggest it.</p>
         </div>
         <Button onClick={openNewDialog}>
           <Plus className="w-4 h-4 mr-2" />
@@ -210,7 +222,7 @@ export function FeeScheduleView() {
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Search CPT code or description..."
+            placeholder="Search fee code or description..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-10"
@@ -239,7 +251,7 @@ export function FeeScheduleView() {
           <div className="flex flex-col items-center justify-center h-48 text-center">
             <DollarSign className="w-12 h-12 text-muted-foreground mb-4" />
             <h3 className="font-medium text-muted-foreground">No Fee Schedules Found</h3>
-            <p className="text-sm text-muted-foreground mt-1">Add contracted rates for CPT codes</p>
+            <p className="text-sm text-muted-foreground mt-1">Add your fee codes, e.g. OHIP, MSP, AHCIP, RAMQ or CPT</p>
             <Button onClick={openNewDialog} className="mt-4">
               <Plus className="w-4 h-4 mr-2" />
               Add First Fee
@@ -250,9 +262,10 @@ export function FeeScheduleView() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>CPT Code</TableHead>
+                  <TableHead>Fee code</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead>Payer</TableHead>
+                  <TableHead>Suggested for</TableHead>
                   <TableHead className="text-right">Rate</TableHead>
                   <TableHead>Effective</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -264,6 +277,7 @@ export function FeeScheduleView() {
                     <TableCell className="font-mono font-medium">{fee.cptCode}</TableCell>
                     <TableCell className="max-w-[200px] truncate">{fee.description || '-'}</TableCell>
                     <TableCell>{fee.payerName || 'Default'}</TableCell>
+                    <TableCell>{fee.serviceKey ? SERVICE_LABELS[fee.serviceKey] : '-'}</TableCell>
                     <TableCell className="text-right font-medium">${fee.contractedRate.toFixed(2)}</TableCell>
                     <TableCell>
                       {fee.effectiveDate ? format(fee.effectiveDate, 'MM/dd/yyyy') : '-'}
@@ -298,12 +312,12 @@ export function FeeScheduleView() {
           <div className="grid gap-4 py-4">
             <div className="space-y-2">
               <Label htmlFor="payerId">Payer (Optional)</Label>
-              <Select value={formData.payerId} onValueChange={(v) => setFormData({ ...formData, payerId: v })}>
+              <Select value={formData.payerId || NO_PAYER} onValueChange={(v) => setFormData({ ...formData, payerId: v })}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select payer or leave for default" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">Default (All Payers)</SelectItem>
+                  <SelectItem value={NO_PAYER}>Default (All Payers)</SelectItem>
                   {payers.map(p => (
                     <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                   ))}
@@ -313,12 +327,12 @@ export function FeeScheduleView() {
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="cptCode">CPT Code *</Label>
+                <Label htmlFor="cptCode">Fee code *</Label>
                 <Input
                   id="cptCode"
                   value={formData.cptCode}
                   onChange={(e) => setFormData({ ...formData, cptCode: e.target.value })}
-                  placeholder="99213"
+                  placeholder="K738"
                   className="font-mono"
                 />
               </div>
@@ -333,6 +347,22 @@ export function FeeScheduleView() {
                   placeholder="85.00"
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="serviceKey">Suggest this code for</Label>
+              <Select value={formData.serviceKey} onValueChange={(v) => setFormData({ ...formData, serviceKey: v })}>
+                <SelectTrigger id="serviceKey">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_SERVICE}>Nothing — just keep it in my list</SelectItem>
+                  {(Object.keys(SERVICE_LABELS) as BillableService[]).map((k) => (
+                    <SelectItem key={k} value={k}>{SERVICE_LABELS[k]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Pre-filled on that screen instead of the provincial default. You can still change it each time.</p>
             </div>
 
             <div className="space-y-2">

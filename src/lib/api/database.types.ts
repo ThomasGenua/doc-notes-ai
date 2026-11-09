@@ -1172,6 +1172,53 @@ export type Database = {
           },
         ]
       }
+      consent_directives: {
+        Row: {
+          created_at: string
+          directive: string
+          effective_on: string
+          id: string
+          instructed_by: string
+          patient_id: string
+          physician_id: string
+          scope: string
+          updated_at: string
+          withdrawn_on: string | null
+        }
+        Insert: {
+          created_at?: string
+          directive: string
+          effective_on?: string
+          id?: string
+          instructed_by?: string
+          patient_id: string
+          physician_id: string
+          scope: string
+          updated_at?: string
+          withdrawn_on?: string | null
+        }
+        Update: {
+          created_at?: string
+          directive?: string
+          effective_on?: string
+          id?: string
+          instructed_by?: string
+          patient_id?: string
+          physician_id?: string
+          scope?: string
+          updated_at?: string
+          withdrawn_on?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "consent_directives_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       consent_forms: {
         Row: {
           created_at: string
@@ -1854,6 +1901,7 @@ export type Database = {
           id: string
           payer_id: string | null
           physician_id: string
+          service_key: string | null
           termination_date: string | null
           updated_at: string
         }
@@ -1866,6 +1914,7 @@ export type Database = {
           id?: string
           payer_id?: string | null
           physician_id: string
+          service_key?: string | null
           termination_date?: string | null
           updated_at?: string
         }
@@ -1878,6 +1927,7 @@ export type Database = {
           id?: string
           payer_id?: string | null
           physician_id?: string
+          service_key?: string | null
           termination_date?: string | null
           updated_at?: string
         }
@@ -4891,6 +4941,72 @@ export type Database = {
           tax_id?: string | null
           updated_at?: string
           website?: string | null
+        }
+        Relationships: []
+      }
+      privacy_breaches: {
+        Row: {
+          closed_on: string | null
+          containment: string | null
+          created_at: string
+          discovered_on: string
+          harm_rationale: string | null
+          id: string
+          information_involved: string | null
+          ipc_criteria_met: boolean | null
+          kind: string
+          occurred_on: string | null
+          patients_notified_on: string | null
+          people_affected: number | null
+          physician_id: string
+          province: string | null
+          regulator_notified_on: string | null
+          regulator_reference: string | null
+          significant_harm: string
+          summary: string
+          updated_at: string
+        }
+        Insert: {
+          closed_on?: string | null
+          containment?: string | null
+          created_at?: string
+          discovered_on: string
+          harm_rationale?: string | null
+          id?: string
+          information_involved?: string | null
+          ipc_criteria_met?: boolean | null
+          kind: string
+          occurred_on?: string | null
+          patients_notified_on?: string | null
+          people_affected?: number | null
+          physician_id: string
+          province?: string | null
+          regulator_notified_on?: string | null
+          regulator_reference?: string | null
+          significant_harm?: string
+          summary: string
+          updated_at?: string
+        }
+        Update: {
+          closed_on?: string | null
+          containment?: string | null
+          created_at?: string
+          discovered_on?: string
+          harm_rationale?: string | null
+          id?: string
+          information_involved?: string | null
+          ipc_criteria_met?: boolean | null
+          kind?: string
+          occurred_on?: string | null
+          patients_notified_on?: string | null
+          people_affected?: number | null
+          physician_id?: string
+          province?: string | null
+          regulator_notified_on?: string | null
+          regulator_reference?: string | null
+          significant_harm?: string
+          summary?: string
+          updated_at?: string
         }
         Relationships: []
       }
