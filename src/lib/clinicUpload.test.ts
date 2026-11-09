@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('./api/client', () => ({ apiPost: api }));
-import { checkBrowserUpload, diagnosticDestination, DIAGNOSTIC_CONTENT } from './clinicUpload';
+import { checkBrowserUpload, diagnosticDestination, DIAGNOSTIC_CONTENT, DIAGNOSTIC_CHECKSUM } from './clinicUpload';
 const url = 'https://synthetic.s3.ca-central-1.amazonaws.com/gptdoc-diagnostics/browser/opaque.txt?X-Amz-Expires=45';
 beforeEach(() => {
   api.mockReset().mockResolvedValueOnce({ data: { schemaVersion: 1, url, ticket: 'synthetic-ticket' } })
@@ -10,10 +11,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 it('uploads only fixed bytes without credentials and confirms cleanup', async () => {
+  expect(DIAGNOSTIC_CHECKSUM).toBe(createHash('sha256').update(DIAGNOSTIC_CONTENT).digest('base64'));
   expect(await checkBrowserUpload(new AbortController().signal)).toBe('passed');
   expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ body: DIAGNOSTIC_CONTENT, method: 'PUT',
     credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', headers: {
-      'Content-Type': 'text/plain', 'x-amz-server-side-encryption': 'AES256', 'If-None-Match': '*',
+      'Content-Type': 'text/plain', 'x-amz-server-side-encryption': 'AES256',
+      'x-amz-checksum-sha256': DIAGNOSTIC_CHECKSUM, 'If-None-Match': '*',
     } }));
   expect(api).toHaveBeenNthCalledWith(2, '/scribe/clinic-upload/complete', { ticket: 'synthetic-ticket' }, expect.any(AbortSignal));
 });
