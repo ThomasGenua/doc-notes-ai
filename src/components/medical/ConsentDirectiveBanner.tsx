@@ -2,7 +2,19 @@ import { useEffect, useState } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { DIRECTIVE_LABELS, activeDirectives, type DirectiveKind } from '@/lib/privacyRules';
+import { activeDirectives, type DirectiveKind } from '@/lib/privacyRules';
+import type { Translate } from '@/lib/uiMessages';
+
+/** Same wording as DIRECTIVE_LABELS, as literal catalog keys. */
+const directiveLabel = (kind: DirectiveKind, ui: Translate) => {
+  switch (kind) {
+    case 'withhold_all': return ui('Withhold all of the record from other providers');
+    case 'withhold_from_people': return ui('Withhold from named people or providers');
+    case 'withhold_records': return ui('Withhold specific records (e.g. a visit, a test, a diagnosis)');
+    case 'withdraw_consent_to_share': return ui('Withdraw consent to share for care (no implied consent)');
+    default: return kind;
+  }
+};
 
 interface Row { id: string; directive: DirectiveKind; scope: string; effective_on: string; withdrawn_on: string | null }
 
@@ -29,7 +41,7 @@ export function ConsentDirectiveBanner({ patientId }: { patientId: string }) {
       <p className="font-medium flex items-center gap-2"><LockKeyhole className="w-4 h-4 shrink-0" />{ui('Consent directive in force — check before sharing this record')}</p>
       {rows.map((r) => (
         <p key={r.id} className="break-words">
-          {ui(DIRECTIVE_LABELS[r.directive] ?? r.directive)}: {r.scope}
+          {directiveLabel(r.directive, ui)}: {r.scope}
         </p>
       ))}
     </div>

@@ -83,3 +83,11 @@ describe('consent directives', () => {
     expect(activeDirectives(list, '2026-11-09')).toEqual([list[1]]);
   });
 });
+
+describe('directive wording', () => {
+  it('the chart warning uses the same wording as the privacy screen', async () => {
+    const { DIRECTIVE_LABELS } = await import('./privacyRules');
+    const { UI_MESSAGES } = await import('./uiMessages');
+    for (const label of Object.values(DIRECTIVE_LABELS)) expect(UI_MESSAGES).toHaveProperty([label]);
+  });
+});

@@ -2,8 +2,21 @@ import { useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { intakeKeys, intakeLabels, useWorkflowClient, type IntakeKey } from '@/lib/connectedWorkflows';
+import { intakeKeys, useWorkflowClient, type IntakeKey } from '@/lib/connectedWorkflows';
+import type { Translate } from '@/lib/uiMessages';
 import { patientReportedBlock } from '@/lib/intakeNote';
+
+/** Literal catalog keys, so the translation check can see every label. */
+const fieldLabel = (key: IntakeKey, ui: Translate) => {
+  switch (key) {
+    case 'concerns': return ui('Main concerns');
+    case 'timeline': return ui('When symptoms started and how they changed');
+    case 'medications': return ui('Medicines you report taking');
+    case 'allergies': return ui('Allergies you report');
+    case 'changes': return ui('Other changes since your last visit');
+    case 'questions': return ui('Questions for your clinician');
+  }
+};
 
 interface Intake { id: string; answers: Partial<Record<IntakeKey, string>>; language: string; created_at: string; reviewed_at?: string | null }
 
@@ -37,7 +50,7 @@ export function NoteIntakeInsert({ patientId, appointmentId, onInsert }: { patie
           </Button>
         )}
       </div>
-      {client.error && <p role="alert" className="text-xs text-destructive">{ui(client.error)}</p>}
+      {client.error && <p role="alert" className="text-xs text-destructive">{ui('The patient intake could not be loaded. Try again.')}</p>}
       {intake === null && <p className="text-xs">{ui('No intake was submitted for this visit.')}</p>}
       {intake && (
         <div className="space-y-2">
@@ -48,7 +61,7 @@ export function NoteIntakeInsert({ patientId, appointmentId, onInsert }: { patie
             <label key={key} className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-1" checked={fields.includes(key)}
                 onChange={(e) => setFields(e.target.checked ? [...fields, key] : fields.filter((k) => k !== key))} />
-              <span className="min-w-0 break-words"><span className="font-medium">{ui(intakeLabels[key])}:</span> {intake.answers[key]}</span>
+              <span className="min-w-0 break-words"><span className="font-medium">{fieldLabel(key, ui)}:</span> {intake.answers[key]}</span>
             </label>
           ))}
           <Button type="button" size="sm" className="h-8" disabled={!fields.length}
