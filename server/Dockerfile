@@ -42,6 +42,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
+ARG APP_VERSION=unknown
+ENV APP_VERSION=$APP_VERSION
 WORKDIR /app
 
 COPY server/package.json server/package-lock.json ./

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { reloadBlocked } from '@/lib/updateSafety';
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: null } }) } },
@@ -232,6 +233,8 @@ describe('pause and resume', () => {
 
     expect(result.current.recordingState).toBe('paused');
     expect(result.current.isRecording).toBe(false);
+    // Paused is not safe to reload: the current encounter still owns audio.
+    expect(reloadBlocked()).toBe(true);
     expect(tracks[0].stopped).toBe(true);
     expect(contexts[0].closed).toBe(true);
     expect(recognition!.started).toBe(false);
@@ -400,6 +403,7 @@ describe('pause and resume', () => {
     const done = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(done);
     expect(done.defaultPrevented).toBe(false);
+    expect(reloadBlocked()).toBe(false); // The retry confirmed the entire audio write.
   });
 
   it('an explicit Clear releases a failed recovery buffer without another upload', async () => {

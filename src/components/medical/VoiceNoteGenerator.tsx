@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { useReloadBlocker } from '@/hooks/useReloadBlocker';
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { CaptureSourcePicker } from './CaptureSourcePicker';
 import { ClinicReadinessCheck } from './ClinicReadinessCheck';
@@ -658,6 +659,7 @@ export function VoiceNoteGenerator({
    * their words to someone else's chart.
    */
   const sessionStarted = Boolean(patientLocked(recordingState) || transcript.trim() || generatedNote || audio || flushFailed || isSavingRecovery || recovering || discarding || isAttaching);
+  useReloadBlocker(() => isGenerating || isDiarizing || isTranscribing || isSavingRecovery || recovering || discarding || isAttaching || localRecoveryBusy);
   /**
    * The audio source follows the kind of visit until anything is captured: a
    * linked video visit listens to the call from the start. Once a session is

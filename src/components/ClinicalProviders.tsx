@@ -9,11 +9,12 @@ import { Toaster } from '@/components/ui/toaster';
 import { Toaster as Sonner } from '@/components/ui/sonner';
 import { RateLimitNotice } from '@/components/RateLimitNotice';
 import { UnsavedWorkGuard } from '@/components/UnsavedWorkGuard';
+import { DeploymentUpdateNotice } from '@/components/DeploymentUpdateNotice';
 
 const client = new QueryClient();
 export default function ClinicalProviders() {
   return <QueryClientProvider client={client}><AuthProvider><DesktopProvider><CountryProvider><TooltipProvider>
-    <Toaster /><Sonner /><RateLimitNotice /><UnsavedWorkGuard />
+    <Toaster /><Sonner /><RateLimitNotice /><UnsavedWorkGuard /><DeploymentUpdateNotice />
     <Suspense fallback={<p role="status" className="p-8">Loading your workspace…</p>}><Outlet /></Suspense>
   </TooltipProvider></CountryProvider></DesktopProvider></AuthProvider></QueryClientProvider>;
 }
