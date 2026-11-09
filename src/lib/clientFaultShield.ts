@@ -36,7 +36,7 @@ export function installClientFaultShield(): void {
   window.addEventListener('unhandledrejection', (event) => {
     if (!isChunkLoadFailure(event.reason)) return;
     event.preventDefault();
-    console.error('Chunk load failure (hidden from UI)', event.reason);
+    console.error('Chunk load failure');
     // Soft recovery: full reload clears stale Vite module URLs after a restart.
     reloadForCurrentBuild();
   });
@@ -44,7 +44,7 @@ export function installClientFaultShield(): void {
   window.addEventListener('error', (event) => {
     if (!isChunkLoadFailure(event.error ?? event.message)) return;
     event.preventDefault();
-    console.error('Script load failure (hidden from UI)', event.error ?? event.message);
+    console.error('Script load failure');
     reloadForCurrentBuild();
   });
 }

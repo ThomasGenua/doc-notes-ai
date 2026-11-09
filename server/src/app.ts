@@ -69,6 +69,17 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   app.set('query parser', 'simple');
 
   app.use(
+    cors({
+      origin: config.CORS_ORIGINS,
+      credentials: true,
+      exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],
+    }),
+  );
+  // Own bounded parser, limiter and logger. Must precede the ordinary request
+  // logger/parser so rejected legacy reports and malformed JSON cannot leak.
+  observabilityRoutes(app);
+
+  app.use(
     pinoHttp({
       level: isProduction ? 'info' : 'debug',
       serializers: {
@@ -102,18 +113,6 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
         ],
         remove: true,
       },
-    }),
-  );
-
-  app.use(
-    cors({
-      origin: config.CORS_ORIGINS,
-      credentials: true,
-      // Without this the browser hides Retry-After from fetch() on a
-      // cross-origin response, so the client cannot tell the user how long to
-      // wait — see the 429 handler in middleware.ts. The RateLimit-* headers
-      // are exposed for the same reason.
-      exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],
     }),
   );
 
@@ -233,7 +232,6 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   cronRoutes(app);
   citationRoutes(app);
   companionRoutes(app);
-  observabilityRoutes(app);
 
   // Prepared modules can be exercised with the real middleware/error handling
   // without mounting them in the shipped app or adding an activation env flag.

@@ -1,66 +1,45 @@
-import { Router, type Express } from 'express';
+import express, { Router, type Express, type ErrorRequestHandler } from 'express';
+import pino, { type Logger } from 'pino';
+import { z } from 'zod';
 import { limiter } from '../middleware.js';
 
-/**
- * Receives client-side errors so they reach somewhere a human can see.
- *
- * The frontend caught runtime errors, unhandled rejections and React render
- * failures into a 100-entry in-memory ring buffer that was wiped on refresh,
- * and called console.error. A physician hitting a crash mid-encounter therefore
- * produced no signal at all outside their own devtools — the team would learn
- * about it from a phone call, if ever.
- *
- * This logs them through pino to stdout, which is where any log shipper already
- * collects the server's own output. Deliberately NOT written to a table: these
- * are unauthenticated, client-controlled strings, and putting them in the
- * database would mean a retention obligation and an audit story for data whose
- * whole purpose is to be read once and acted on.
- *
- * Unauthenticated on purpose. The errors most worth seeing are the ones that
- * happen before or during sign-in — a crash on the auth page produces no
- * session to attach. The trade is that it is a public write endpoint, so it is
- * rate limited hard, bounded in size, and accepts a fixed shape rather than
- * arbitrary JSON.
+// Separate frontend/API builds validate the wire contract at both boundaries.
+// Never accept messages, stacks, URLs, context or arbitrary tags.
+const reportSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  code: z.enum(['runtime_error', 'unhandled_rejection', 'render_error', 'manual_error', 'retry_failed']),
+  buildRevision: z.string().length(40).regex(/^[a-f0-9]{40}$/).nullable(),
+});
+
+/** Mount BEFORE the general request logger and body parsers (after CORS).
+ * A truncated/scrubbed message is still patient text. Even rejecting it is not
+ * enough if a parser error or request headers reach the ordinary logger.
+ * This router terminates every request within its mount; it never logs requests
+ * or parser errors, and sends only validated fields to an independent logger.
  */
-export function observabilityRoutes(app: Express): void {
+export function observabilityRoutes(app: Express, logger: Pick<Logger, 'warn'> = pino({ base: null })): void {
   const router = Router();
-
-  router.post(
-    '/client-errors',
-    // Tighter than anything else on the server. A browser in a crash loop can
-    // emit hundreds of these per minute, and this endpoint needs no
-    // credentials, so it is the easiest thing here to point a flood at.
-    limiter(20, 60_000),
-    (request, response) => {
-      const body = (request.body ?? {}) as Record<string, unknown>;
-
-      const message = typeof body.message === 'string' ? body.message.slice(0, 500) : '';
-      if (!message) {
-        return void response.status(400).json({ error: 'message is required' });
-      }
-
-      // Re-truncated server-side rather than trusted. The client scrubs and
-      // caps before sending (src/lib/errorScrub.ts), but this endpoint is
-      // reachable by anything that can make an HTTP request, so the limits have
-      // to hold here too.
-      request.log.warn(
-        {
-          clientError: {
-            message,
-            source: typeof body.source === 'string' ? body.source.slice(0, 32) : 'unknown',
-            url: typeof body.url === 'string' ? body.url.slice(0, 200) : undefined,
-            stack: typeof body.stack === 'string' ? body.stack.slice(0, 4000) : undefined,
-            userAgent: request.headers['user-agent']?.slice(0, 200),
-          },
-        },
-        'client error',
-      );
-
-      // 204 rather than a body: nothing the client can do with a response, and
-      // the reporting path must never itself become a source of errors.
-      return void response.status(204).end();
-    },
-  );
-
-  app.use(router);
+  router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+  router.post('/', limiter(20, 60_000), express.json({ limit: '1kb', inflate: false }), (req, res) => {
+    const parsed = reportSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'invalid_diagnostic_report' });
+      return;
+    }
+    // Reconstruct rather than spreading input. This logger has no request
+    // bindings, headers, IP address, cookies or caller-controlled request ID.
+    const { code, buildRevision } = parsed.data;
+    logger.warn({ clientError: { schemaVersion: 1, code, buildRevision } }, 'client error');
+    res.status(204).end();
+  });
+  router.use((_req, res) => { res.set('Allow', 'POST').status(405).json({ error: 'method_not_allowed' }); });
+  const refuse: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+    // body-parser's SyntaxError can contain the entire body. Do not inspect,
+    // return or log its message, stack, body, type or validation issue details.
+    const status = (error as { status?: number } | null)?.status;
+    const responseStatus = status === 400 || status === 413 || status === 415 ? status : 503;
+    if (!res.headersSent) res.status(responseStatus).json({ error: 'diagnostic_report_rejected' });
+  };
+  router.use(refuse);
+  app.use('/client-errors', router);
 }

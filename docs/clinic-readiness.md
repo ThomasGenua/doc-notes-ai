@@ -82,3 +82,40 @@ be correlated with other records. Share only with the intended support/operator
 contact and follow clinic retention policy. Automated tests verify field allowlists,
 failure states, cancellation and synthetic storage protocol behavior; they do not
 replace independent privacy review or real hardware tests.
+
+## Automatic error categories (separate from the downloadable report)
+
+The legacy automatic `/client-errors` path now accepts only version 1 of a
+strict contract: one of `runtime_error`, `unhandled_rejection`, `render_error`,
+`manual_error`, or `retry_failed`, plus a validated 40-character frontend commit
+revision (or null). No original message, stack, URL, user agent, patient identifier
+or caller-supplied context is copied into the browser history or this payload.
+Browser history is capped at 100 fixed-category entries; uploads are capped at
+one per category per page load, without retries. Clearing local history does not
+reset that upload budget. Console output added by this tracker is also fixed-code
+only; this is not a guarantee about browser/framework logs or other app code.
+
+Requests omit credentials and referrer, do not follow redirects, and are not
+cached. The API deliberately remains unauthenticated so pre-login crashes can be
+counted. Treat its reports as untrusted signals, not verified incidents or usage
+metrics. A dedicated router is mounted after CORS but before the normal request
+logger, body parsers and authentication/global-limit middleware. It has its own
+20-per-minute address limiter and 1 KiB JSON limit, refuses compressed bodies,
+rejects unknown/legacy fields, and terminates its own failures. Only successful
+schema validation reaches its independent logger; malformed JSON, rejection
+details and request headers never reach the normal application logger. The
+logger still supplies an operational timestamp. No database migration is needed.
+
+Deploy the API first, then the matching frontend. Old open tabs can continue to
+send their old payload until they reload; the updated API refuses those reports
+without logging their contents. This temporarily loses those error reports, not
+clinical functionality. Do not force a reload during a consultation. An old API
+rejects the new fixed-code payload, so deploy both pieces to restore reporting.
+
+This patch cannot remove historical logs or control a reverse proxy, browser
+extension, infrastructure access logs or third-party log collection. Operators
+must separately verify those systems do not capture request bodies, sensitive
+headers or query strings, and restrict log access/retention. Do not delete old
+logs or assume a breach based solely on this code finding; any historical review
+needs the clinic's authorized process. The boundary follows the data-exclusion
+principle in the [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).

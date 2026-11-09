@@ -37,7 +37,7 @@ describe('scrubUrl', () => {
 describe('scrubError', () => {
   const base = { source: 'react', url: 'https://app.example/app' };
 
-  it('redacts a patient name carried in an error message', () => {
+  it('cannot redact an unknown name; must not be used for automatic telemetry', () => {
     // It cannot: a name is not a pattern. This test documents the limit
     // honestly rather than implying a guarantee the scrubber does not provide —
     // the control for this case is not writing PHI into error messages.

@@ -1,6 +1,6 @@
 /**
- * Strips identifiers out of an error before it is reported off the user's
- * machine.
+ * Legacy, best-effort identifier redaction. NOT a privacy boundary and NOT used
+ * by automatic error reporting (which accepts fixed codes only).
  *
  * Client errors currently reach an in-memory ring buffer and `console.error`,
  * so a physician hitting a crash mid-encounter produces no signal anywhere the
@@ -14,7 +14,7 @@
  * real control is not writing PHI into an error message in the first place;
  * this exists because that will not hold forever across 257 components.
  *
- * So the rules below are deliberately aggressive and lossy. Losing a
+ * The rules below are deliberately aggressive and lossy. Losing a
  * potentially useful detail is the correct trade against transmitting a patient
  * identifier to a log aggregator that has none of the audit, retention or
  * residency guarantees the database has.
