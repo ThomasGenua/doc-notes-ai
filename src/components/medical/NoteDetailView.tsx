@@ -7,6 +7,8 @@ import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { DictationSupplementDialog } from "./DictationSupplementDialog";
 import { NoteIntakeContext } from './NoteIntakeContext';
+import { NoteIntakeInsert } from './NoteIntakeInsert';
+import { insertIntoSubjective } from '@/lib/intakeNote';
 import { ReportProblemButton } from "./ReportProblemButton";
 import { type NoteSupplement } from "@/lib/noteSupplement";
 import type { NoteAddendum } from "@/lib/addenda";
@@ -2434,6 +2436,13 @@ export function NoteDetailView({
                     ))}
                   </div>
                 </div>
+              )}
+              {!isLocked && notePatientId && linkedVisitId && (
+                <NoteIntakeInsert key={`${notePatientId}:${linkedVisitId}`} patientId={notePatientId} appointmentId={linkedVisitId}
+                  onInsert={(block) => {
+                    setFormData((prev) => ({ ...prev, notes: insertIntoSubjective(prev.notes, block) }));
+                    toast({ title: ui('Patient intake added'), description: ui('Added to Subjective as patient-reported.') });
+                  }} />
               )}
               <Textarea
                 id="notes"
