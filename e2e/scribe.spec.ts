@@ -146,7 +146,10 @@ test.describe('the scribe workflow', () => {
     const result = await response;
     expect(result.request().postDataJSON()).toEqual({}); expect(result.ok()).toBe(true);
     expect(await result.json()).toEqual({ schemaVersion: 1, storage: 'passed' });
-    expect((await upload).ok()).toBe(true);
+    const stored = await upload;
+    expect(stored.ok()).toBe(true);
+    expect(stored.request().headers()['x-amz-checksum-sha256']).toBe('2RMc6vE6ApNca8+PniACidZeAaAxMqMkNoss5PXdNWI=');
+    expect(new URL(stored.url()).searchParams.has('x-amz-checksum-sha256')).toBe(false);
     expect(await (await completion).json()).toEqual({ schemaVersion: 1, storage: 'passed' });
     await expect(page.getByText('Synthetic write, verification and cleanup passed', { exact: true })).toHaveCount(2);
     await page.getByRole('button', { name: 'Report a problem', exact: true }).click();

@@ -37,8 +37,8 @@ it('signs only the fixed payload checksum, length, encryption and short TTL (no 
   try {
     const url = new URL(await implementation.signDiagnosticUpload('gptdoc-diagnostics/browser/synthetic.txt'));
     assert.equal(url.searchParams.get('X-Amz-Expires'), '45');
-    assert.equal(url.searchParams.get('x-amz-checksum-sha256'), constants.CHECKSUM);
-    for (const header of ['content-length', 'x-amz-server-side-encryption', 'if-none-match']) assert.ok(url.searchParams.get('X-Amz-SignedHeaders')?.split(';').includes(header));
+    assert.equal(url.searchParams.has('x-amz-checksum-sha256'), false);
+    for (const header of ['content-length', 'x-amz-checksum-sha256', 'x-amz-server-side-encryption', 'if-none-match']) assert.ok(url.searchParams.get('X-Amz-SignedHeaders')?.split(';').includes(header));
   } finally {
     for (const [name, value] of Object.entries({ S3_ENDPOINT: prior.endpoint, S3_BUCKET: prior.bucket, AWS_ACCESS_KEY_ID: prior.key, AWS_SECRET_ACCESS_KEY: prior.secret })) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

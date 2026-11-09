@@ -4,6 +4,7 @@ import { STORAGE_RESULTS, type StorageResult } from './supportDiagnostics';
 // Deliberately fixed and non-clinical. Never accept a caller-supplied Blob,
 // microphone capture, filename or body. The signature binds these exact bytes.
 export const DIAGNOSTIC_CONTENT = 'GPTDoc synthetic storage connectivity check. No clinical data.';
+export const DIAGNOSTIC_CHECKSUM = '2RMc6vE6ApNca8+PniACidZeAaAxMqMkNoss5PXdNWI=';
 export function diagnosticDestination(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   try {
@@ -28,7 +29,8 @@ export async function checkBrowserUpload(signal: AbortSignal): Promise<StorageRe
   try {
     if (!signal.aborted) {
       const response = await fetch(data.url, { method: 'PUT', body: DIAGNOSTIC_CONTENT,
-        headers: { 'Content-Type': 'text/plain', 'x-amz-server-side-encryption': 'AES256', 'If-None-Match': '*' },
+        headers: { 'Content-Type': 'text/plain', 'x-amz-server-side-encryption': 'AES256',
+          'x-amz-checksum-sha256': DIAGNOSTIC_CHECKSUM, 'If-None-Match': '*' },
         credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store',
         signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
       uploaded = response.ok;

@@ -73,7 +73,7 @@ The browser permits Canadian S3 ca-central-1 regional destinations only (virtual
 host or path style);
 loopback object storage is permitted only when the app itself is on loopback,
 for isolated development/E2E. Configure bucket CORS for the exact app origin,
-PUT, and Content-Type, x-amz-server-side-encryption and If-None-Match headers
+PUT, and Content-Type, x-amz-server-side-encryption, x-amz-checksum-sha256 and If-None-Match headers
 (or the existing approved wildcard header policy). This is a diagnostic upload,
 not qualification of every recording header/codec or clinic device.
 

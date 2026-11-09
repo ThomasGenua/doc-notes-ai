@@ -32,7 +32,10 @@ export async function signDiagnosticUpload(key: string): Promise<string> {
   try {
     return await getSignedUrl(s3, new PutObjectCommand({ ...clinicalObject(key), ContentType: 'text/plain',
       ContentLength: CONTENT.length, ChecksumSHA256: CHECKSUM, ServerSideEncryption: 'AES256', IfNoneMatch: '*' }),
-    { expiresIn: 45 });
+    // Keep the checksum in the signed request headers, as for recordings. Some
+    // S3-compatible stores accept the query-hoisted value without retaining a
+    // checksum that HEAD can verify.
+    { expiresIn: 45, unhoistableHeaders: new Set(['x-amz-checksum-sha256']) });
   } finally { s3.destroy(); }
 }
 
