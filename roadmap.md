@@ -30,7 +30,8 @@
 - [x] Unsigned-notes reminder on dashboard (>24h, oldest first, Review & sign)
 - [x] Note templates by visit type — annual, follow-up, acute, mental health, prenatal starters with *** blanks on the note screen; asks before replacing text; saved templates' ___ blanks now block signing; smart phrases expand inside templates
 - [x] Dictation to draft note — already saves as unsigned "pending review"; now sections nothing was said for get *** blanks so they block signing
-- [ ] Fee code manager — check existing Fee Schedule screen first
-- [ ] Ontario billing export — check existing OHIP Claims / EDI Export screens first
-- [ ] Pre-visit intake forms — check existing visit intake review first
+- [ ] Pre-visit intake into typed notes — scribe already uses it; add "Add to Subjective" (labelled patient-reported) on the note screen
+- [ ] Fee code manager — schedule entries can be marked as the clinic's e-consult / group visit code; used when the province has no default
+- [ ] Ontario billing — signed notes with no OHIP claim listed on the OHIP Claims screen with "Start claim" prefill
+- [ ] Privacy workflow — breach log (PHIPA/PIPEDA/Law 25) and patient consent directives
 - [ ] Blocked: live server redeploy, live sign-up test, translation review, BC/AB/QC missing codes
