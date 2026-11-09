@@ -37,6 +37,7 @@ import { PatientInsuranceView } from './PatientInsuranceView';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 import { PatientAiConsent } from './PatientAiConsent';
+import { ConsentDirectiveBanner } from './ConsentDirectiveBanner';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -461,6 +462,8 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
             : ui("Legal hold is on. This chart cannot be archived or merged until the hold is released.")}
         </div>
       )}
+
+      {!isNew && patient?.id && <div className="mx-6 mt-2"><ConsentDirectiveBanner key={patient.id} patientId={patient.id} /></div>}
 
       {/* Tabs for Details / Timeline */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
