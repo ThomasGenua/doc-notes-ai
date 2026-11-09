@@ -29,7 +29,7 @@
 ## Next steps plan (2026-11-08)
 - [x] Unsigned-notes reminder on dashboard (>24h, oldest first, Review & sign)
 - [x] Note templates by visit type — annual, follow-up, acute, mental health, prenatal starters with *** blanks on the note screen; asks before replacing text; saved templates' ___ blanks now block signing; smart phrases expand inside templates
-- [ ] Dictation to draft note — check existing Voice Note Generator first
+- [x] Dictation to draft note — already saves as unsigned "pending review"; now sections nothing was said for get *** blanks so they block signing
 - [ ] Fee code manager — check existing Fee Schedule screen first
 - [ ] Ontario billing export — check existing OHIP Claims / EDI Export screens first
 - [ ] Pre-visit intake forms — check existing visit intake review first

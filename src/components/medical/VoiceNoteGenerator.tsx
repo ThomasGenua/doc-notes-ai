@@ -83,6 +83,7 @@ import { extractSoapNote, formatDuration, gatewayErrorMessage, normalizeTurns, t
 import {
   BUILT_IN_SECTIONS, SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings,
   textForRole,
+  markEmptySections,
 } from "@/lib/noteTemplate";
 import { languageLabel } from "@/lib/languages";
 import { cn } from "@/lib/utils";
@@ -1222,7 +1223,9 @@ export function VoiceNoteGenerator({
 
       if (error) throw error;
 
-      const soapNote = extractSoapNote(data);
+      const rawNote = extractSoapNote(data);
+      // Sections nothing was said for become *** blanks so the draft cannot be signed with them silently empty.
+      const soapNote = rawNote ? markEmptySections(rawNote, activeSections.map((s) => s.heading)) : rawNote;
       if (soapNote) {
         const parsed = splitByHeadings(soapNote, activeSections.map((s) => s.heading));
         const ignored = Object.keys(parsed.sections).length === 0;
