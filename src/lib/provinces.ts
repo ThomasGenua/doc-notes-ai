@@ -87,3 +87,35 @@ export function billingCodeHint(service: BillableService, country: string, provi
   }
   return `Enter the ${p ? p.plan : 'provincial'} fee code for this service.`;
 }
+
+/** A fee schedule entry, as far as choosing a suggested code needs it. */
+export interface ScheduleEntry {
+  cpt_code: string;
+  service_key: string | null;
+  payer_id: string | null;
+  effective_date: string | null;
+  termination_date: string | null;
+}
+
+/**
+ * The code a doctor marked in their own fee schedule as the one to suggest for
+ * a service, or '' when none is marked or in effect on `today` (YYYY-MM-DD).
+ * An entry for all payers wins over a payer-specific one; among those, the one
+ * that took effect most recently.
+ */
+export function scheduleBillingCode(entries: readonly ScheduleEntry[], service: BillableService, today: string): string {
+  const active = entries.filter((e) => e.service_key === service && e.cpt_code.trim()
+    && (!e.effective_date || e.effective_date <= today) && (!e.termination_date || e.termination_date >= today));
+  active.sort((a, b) => Number(a.payer_id != null) - Number(b.payer_id != null)
+    || (b.effective_date ?? '').localeCompare(a.effective_date ?? ''));
+  return active[0]?.cpt_code.trim() ?? '';
+}
+
+/**
+ * The code to pre-fill: the doctor's own marked code first (it is their
+ * deliberate choice, e.g. a specialist's code instead of the referring one),
+ * then the province's published default, else '' for the doctor to enter.
+ */
+export function suggestedBillingCode(service: BillableService, country: string, province: string | null | undefined, entries: readonly ScheduleEntry[], today: string): string {
+  return scheduleBillingCode(entries, service, today) || defaultBillingCode(service, country, province);
+}

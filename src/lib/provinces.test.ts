@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { billingCodeHint, defaultBillingCode, licenseLabel, PROVINCES } from './provinces';
+import { billingCodeHint, defaultBillingCode, licenseLabel, PROVINCES, scheduleBillingCode, suggestedBillingCode } from './provinces';
 
 describe('regional billing defaults', () => {
   it('suggests OHIP K738 for Ontario e-consults', () => {
@@ -36,5 +36,45 @@ describe('regional billing defaults', () => {
   });
   it('lists all 13 provinces and territories', () => {
     expect(PROVINCES).toHaveLength(13);
+  });
+});
+
+describe('fee schedule codes', () => {
+  const entry = (over: Partial<import('./provinces').ScheduleEntry>) => ({ cpt_code: 'X1', service_key: 'econsult', payer_id: null, effective_date: null, termination_date: null, ...over });
+  const today = '2026-11-09';
+
+  it('fills the BC e-consult code from the doctor’s own fee schedule, where the province has none', () => {
+    expect(defaultBillingCode('econsult', 'CA', 'BC')).toBe('');
+    expect(suggestedBillingCode('econsult', 'CA', 'BC', [entry({ cpt_code: 'G10001' })], today)).toBe('G10001');
+  });
+
+  it('fills AB and QC group visit codes the same way', () => {
+    const own = [entry({ cpt_code: '03.05JA', service_key: 'group_visit' })];
+    expect(suggestedBillingCode('group_visit', 'CA', 'AB', own, today)).toBe('03.05JA');
+    expect(suggestedBillingCode('group_visit', 'CA', 'QC', [], today)).toBe('');
+  });
+
+  it('prefers the doctor’s marked code over the provincial default', () => {
+    expect(suggestedBillingCode('econsult', 'CA', 'ON', [entry({ cpt_code: 'K739' })], today)).toBe('K739');
+    expect(suggestedBillingCode('econsult', 'CA', 'ON', [], today)).toBe('K738');
+  });
+
+  it('ignores entries for another service, not yet in effect, or ended', () => {
+    const entries = [
+      entry({ cpt_code: 'A', service_key: 'group_visit' }),
+      entry({ cpt_code: 'B', effective_date: '2026-12-01' }),
+      entry({ cpt_code: 'C', termination_date: '2026-11-08' }),
+      entry({ cpt_code: 'D', service_key: null }),
+    ];
+    expect(scheduleBillingCode(entries, 'econsult', today)).toBe('');
+  });
+
+  it('prefers an all-payer entry, then the most recent one', () => {
+    const entries = [
+      entry({ cpt_code: 'PAYER', payer_id: 'p1', effective_date: '2026-10-01' }),
+      entry({ cpt_code: 'OLD', effective_date: '2025-01-01' }),
+      entry({ cpt_code: 'NEW', effective_date: '2026-04-01' }),
+    ];
+    expect(scheduleBillingCode(entries, 'econsult', today)).toBe('NEW');
   });
 });
