@@ -44,6 +44,7 @@ import { documentationPreferenceRoutes } from './documentation/preferences.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { globalLimiters } from './middleware.js';
 import { pool } from './db.js';
+import { versionRoutes } from './version.js';
 
 export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = {}): Express {
   if (options.testOnlyRoutes && config.NODE_ENV !== 'test') {
@@ -78,6 +79,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   // Own bounded parser, limiter and logger. Must precede the ordinary request
   // logger/parser so rejected legacy reports and malformed JSON cannot leak.
   observabilityRoutes(app);
+  versionRoutes(app);
 
   app.use(
     pinoHttp({

@@ -21,14 +21,21 @@ requires the existing local-check consent checkbox. No AI call is made.
 - A separate authenticated WebSocket connects after the normal API refresh path
   completes. It closes immediately after opening, subscribes to no topics and
   never replaces the application's live socket. The handshake is bounded to
-  five seconds; the complete frontend check is bounded to 24 seconds. Cancellation,
+  five seconds; the complete frontend check is bounded to 45 seconds. Cancellation,
   account change, network change, panel closure and capture disable late results.
 - Desktop recovery reports the existing vault's locked/unlocked/error state.
   It does not list files, read patient metadata or claim disk writes were tested.
   The browser is explicitly distinguished: unsent audio is not protected by the
   server's recovery ledger. Connection results become stale after five minutes.
 
-This does **not** test browser-to-bucket upload CORS, sustained network capacity,
+- A separate authenticated `/scribe/clinic-upload/start` issues a 45-second PUT
+  URL bound to fixed synthetic text, its SHA-256, length and AES256 encryption.
+  This browser uploads the text, then `/scribe/clinic-upload/complete` verifies
+  the object and deletes its actual version. A pass requires both a readable
+  successful browser PUT response and server verification/cleanup. A server HEAD
+  alone is not proof that browser CORS worked. No real audio is used.
+
+This does **not** test sustained network capacity, real recording formats,
 event delivery/reconnection, transcription accuracy, clinical AI, consent adequacy,
 storage geography, backups, EMR filing, or release approval. Continue the existing
 production and clinic-device qualification procedures. A successful handshake is
@@ -47,8 +54,28 @@ This code does not configure a bucket lifecycle or change a production server.
 
 The synthetic probe uses the existing S3 region/endpoint safeguards and expected
 bucket owner. Each storage request has a four-second abort signal and no retry.
-It is a server-side storage probe, not a presigned browser upload test. A failed
-cleanup is not presented as a passing check.
+The server and browser probes are shown separately. A failed cleanup is not
+presented as a passing check. Browser PUT has a ten-second bound, and cleanup
+uses a fresh twelve-second signal even after cancellation. Closing a tab,
+signing out, expiry, a delayed PUT or a storage outage can still prevent cleanup.
+
+Browser probe tickets are actor-bound HMACs, valid for ten minutes, with no
+account IDs in the ticket or key. Clients cannot supply content, keys or target
+URLs to the API. Start and completion use separate rate limits (3 and 12 per
+minute), leaving cleanup capacity after the start limit. Tickets and signed URLs
+are transport credentials, not exported support data. A signed PUT can be replayed
+until its 45-second expiry, but only with the same fixed bytes; it is not a
+one-use upload. Configure expiration **and noncurrent-version expiration** for
+`gptdoc-diagnostics/`, separately from clinical retention. Never apply that short
+lifecycle to patient objects. This change does not apply it automatically.
+
+The browser permits Canadian S3 ca-central-1 regional destinations only (virtual
+host or path style);
+loopback object storage is permitted only when the app itself is on loopback,
+for isolated development/E2E. Configure bucket CORS for the exact app origin,
+PUT, and Content-Type, x-amz-server-side-encryption and If-None-Match headers
+(or the existing approved wildcard header policy). This is a diagnostic upload,
+not qualification of every recording header/codec or clinic device.
 
 Build identity is embedded in the frontend, not fetched from a possibly newer
 server at report time. Builds accept a full commit SHA through VITE_APP_REVISION,
@@ -119,3 +146,48 @@ headers or query strings, and restrict log access/retention. Do not delete old
 logs or assume a breach based solely on this code finding; any historical review
 needs the clinic's authorized process. The boundary follows the data-exclusion
 principle in the [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
+
+## Recording-safe deployment updates
+
+Chunk-load failures no longer reload the page automatically. A visible notice
+offers a deliberate reload. The normal workspace action first checks the
+recording/recovery blocker, then the existing Save / Discard / Stay workflow,
+and rechecks the blocker after asynchronous saving. Paused/interrupted audio,
+pending transcription/recovery, retryable audio and unprotected retained buffers
+block the update button until resolved. Browser navigation gets a beforeunload
+warning where supported; browsers can still be force-closed. This is not a new
+durable audio store and cannot guarantee recovery of unsent audio.
+
+A render-error fallback may have unmounted its editor and cannot promise to save
+that draft. It never automatically reloads and explicitly warns of potential
+unsaved-work loss before a user requests a reload. Recover/check server or native
+recovery first. An error notice is not evidence that an encounter was saved.
+
+The unauthenticated, no-store `GET /version` returns only schemaVersion and a
+validated full commit revision (or null). The clinical shell checks on mount,
+every five minutes, and on focus (at most once a minute), with no credentials,
+referrer or patient content. Unknown, invalid and unavailable responses are not
+treated as mismatches. Differing commits warn only: they do not prove API
+incompatibility and never force reload or disable a consultation.
+
+For Compose builds, set `APP_VERSION` to the full commit being deployed before
+building both services, e.g. `export APP_VERSION="$(git rev-parse HEAD)"` on the
+Linux server. Compose passes it to API `APP_VERSION` and frontend
+`VITE_APP_REVISION`. With standalone Docker, pass those respective build arguments.
+For a non-container API, set APP_VERSION in its process environment. Do not label
+an old binary with a new commit. Verify `/version` after deploy; null means build
+identity is unavailable, not a matched release. No new secret or migration is
+required. Keep old immutable frontend assets during rollout where practical;
+a version warning cannot repair a deleted chunk. The separate production
+`/realtime` routing issue still requires home-server inspection.
+
+## Dependency maintenance in this change
+
+Runtime updates include DOMPurify (jsPDF dependency), body-parser, qs and
+ip-address. Unused frontend Zod and its unused form-resolver package are removed;
+API Zod remains in use. A same-major override updates typography's pinned
+postcss-selector-parser. Audit severity alone does not demonstrate an exploitable
+clinical workflow. In particular, DOMPurify's advisory is configuration-specific.
+The remaining minimatch advisory is in the TypeScript ESLint development-tool
+chain; do not silently force its major-version upgrade or downgrade the lint
+toolchain merely to get a zero count. Track the upstream compatible fix.

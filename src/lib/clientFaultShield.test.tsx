@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lazy, Suspense } from 'react';
 import { render, screen } from '@testing-library/react';
-import { isChunkLoadFailure, reloadForCurrentBuild } from './clientFaultShield';
+import { isChunkLoadFailure, installClientFaultShield } from './clientFaultShield';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 const CHUNK = new TypeError('Failed to fetch dynamically imported module: http://localhost/assets/Sidebar-abc.js');
@@ -19,35 +19,26 @@ describe('a chunk that could not be fetched', () => {
     expect(isChunkLoadFailure(undefined)).toBe(false);
   });
 
-  it('reloads the page once a minute at most', () => {
-    vi.useFakeTimers({ now: new Date('2026-10-27T12:00:00Z') });
-    const reload = vi.fn();
-    expect(reloadForCurrentBuild(reload)).toBe(true);
-    // Straight after a reload, another one would only loop.
-    vi.setSystemTime(new Date('2026-10-27T12:00:30Z'));
-    expect(reloadForCurrentBuild(reload)).toBe(false);
-    vi.setSystemTime(new Date('2026-10-27T12:01:01Z'));
-    expect(reloadForCurrentBuild(reload)).toBe(true);
-    expect(reload).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not reload when it cannot remember having reloaded', () => {
-    const reload = vi.fn();
-    const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-    expect(reloadForCurrentBuild(reload)).toBe(false);
-    expect(reload).not.toHaveBeenCalled();
-    blocked.mockRestore();
+  it('handles script failures without attempting reload or requiring session storage', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const storage = vi.spyOn(Storage.prototype, 'setItem');
+    installClientFaultShield();
+    const event = new ErrorEvent('error', { error: CHUNK, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(storage).not.toHaveBeenCalled(); storage.mockRestore();
   });
 });
 
 describe('the error boundary', () => {
-  it('reloads for a screen whose code could not be fetched, and only for that', async () => {
+  it('shows an explicit recovery choice without reloading for a failed import or render', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const Missing = lazy(() => Promise.reject(CHUNK));
     const { unmount } = render(<ErrorBoundary><Suspense fallback={null}><Missing /></Suspense></ErrorBoundary>);
     await screen.findByText('Server is busy');
     // The reload itself is the browser's; what the boundary decides is recorded.
-    expect(sessionStorage.getItem('gptdoc_busy_reload')).not.toBeNull();
+    expect(sessionStorage.getItem('gptdoc_busy_reload')).toBeNull();
+    expect(screen.getByText(/Your tab has not been reloaded/)).toBeTruthy();
     unmount();
 
     sessionStorage.clear();

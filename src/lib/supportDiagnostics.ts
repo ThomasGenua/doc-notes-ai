@@ -29,7 +29,7 @@ export const STORAGE_RESULTS = ['not_checked', 'passed', 'not_configured', 'writ
 export type StorageResult = typeof STORAGE_RESULTS[number];
 export const CONNECTION_RESULTS = ['not_checked', 'connected', 'auth_required', 'rate_limited', 'unavailable', 'timeout'] as const;
 export type ConnectionResult = typeof CONNECTION_RESULTS[number];
-export interface ClinicSnapshot { checkedAt: string; api: ConnectionResult; storage: StorageResult; realtime: ConnectionResult }
+export interface ClinicSnapshot { checkedAt: string; api: ConnectionResult; storage: StorageResult; browserUpload?: StorageResult; realtime: ConnectionResult }
 let clinicSnapshot: ClinicSnapshot | null = null;
 export function rememberClinicSnapshot(value: ClinicSnapshot | null): void { clinicSnapshot = value; }
 
@@ -64,12 +64,13 @@ export function supportReport(input: {
       checkedAt: iso(checks.checkedAt), stale: Date.now() - Date.parse(checks.checkedAt) > 5 * 60_000,
       api: listed(CONNECTION_RESULTS, checks.api, 'unavailable'),
       storage: listed(STORAGE_RESULTS, checks.storage, 'unavailable'),
+      browserUpload: listed(STORAGE_RESULTS, checks.browserUpload, 'not_checked'),
       realtime: listed(CONNECTION_RESULTS, checks.realtime, 'unavailable'),
     } : null,
     observations: observations.filter(row => Date.parse(row.at) >= cutoff).map(row => ({
       at: row.at, operation: row.operation, outcome: row.outcome, httpStatus: row.httpStatus,
     })),
-    limits: ['technical_snapshot_only', 'browser_upload_cors_not_tested', 'no_model_or_clinical_quality_test', 'no_emr_filing_test'],
+    limits: ['technical_snapshot_only', 'synthetic_upload_not_real_recording', 'no_model_or_clinical_quality_test', 'no_emr_filing_test'],
   };
 }
 

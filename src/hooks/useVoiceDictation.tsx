@@ -4,6 +4,7 @@ import { RecordingFlushQueue } from '@/lib/recordingFlushQueue';
 import { acquireCaptureSources, connectTelehealthAudio, type CaptureMode, type CaptureSources, type CaptureLevels } from '@/lib/captureSources';
 import { transcribeAudio } from '@/lib/api/client';
 import { holdSessionActive } from '@/lib/sessionActivity';
+import { useReloadBlocker } from './useReloadBlocker';
 import {
   canFinish,
   isActiveEncounter,
@@ -352,6 +353,8 @@ export function useVoiceDictation({
    */
   const [recordingState, setRecordingState] = useState<RecordingState>('ready');
   const stateRef = useRef<RecordingState>('ready');
+  useReloadBlocker(() => isActiveEncounter(stateRef.current) || startingRef.current || isListening ||
+    isTranscribing || isSavingRecovery || flushFailed || canRetry || (Boolean(audio) && !onFlushSegment));
 
   /** Why capture stopped on its own, when it did. Null while nothing is wrong. */
   const [interruption, setInterruption] = useState<InterruptionReason | null>(null);

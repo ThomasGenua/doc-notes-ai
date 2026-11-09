@@ -3,8 +3,8 @@ import { S3Client, PutObjectCommand, HeadObjectCommand, DeleteObjectCommand } fr
 import type { Express, RequestHandler } from 'express';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 
-const CONTENT = Buffer.from('GPTDoc synthetic storage connectivity check. No clinical data.');
-const CHECKSUM = createHash('sha256').update(CONTENT).digest('base64');
+export const CONTENT = Buffer.from('GPTDoc synthetic storage connectivity check. No clinical data.');
+export const CHECKSUM = createHash('sha256').update(CONTENT).digest('base64');
 export type StorageCheck = 'passed' | 'not_configured' | 'write_failed' | 'verify_failed' | 'cleanup_failed';
 export interface ProbeStore {
   put(key: string): Promise<void>;
