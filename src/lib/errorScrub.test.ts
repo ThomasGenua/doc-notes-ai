@@ -2,11 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { scrubError, scrubIdentifiers, scrubUrl } from './errorScrub';
 
 /**
- * These tests are the reason the reporting exists at all. Sending client errors
- * somewhere visible is easy; sending them without leaking patient data off a
- * clinical system is the part that needed doing carefully, and a regression
- * here is silent — it produces working error reports that happen to contain a
- * health card number.
+ * Legacy redaction behavior and its limits. Automatic telemetry no longer
+ * uses this helper; its fixed-field boundary is covered by errorTracker.test.ts.
  */
 describe('scrubUrl', () => {
   it('drops the query string entirely rather than redacting it', () => {
@@ -89,7 +86,7 @@ describe('scrubError', () => {
     expect(out.stack).toContain('<uuid>');
   });
 
-  it('caps the message and the stack so a payload cannot be smuggled through', () => {
+  it('bounds legacy output without making the retained text safe for telemetry', () => {
     const out = scrubError({
       ...base,
       message: 'x'.repeat(5000),
