@@ -18,7 +18,7 @@ export function useOwnBillingCode(service: BillableService, physicianId: string 
       .then(({ data, error }) => {
         if (!live) return;
         const today = new Date().toLocaleDateString('en-CA');
-        setCode(error || !data ? '' : scheduleBillingCode(data as ScheduleEntry[], service, today));
+        setCode(error || !data ? '' : scheduleBillingCode(data as unknown as ScheduleEntry[], service, today));
       });
     return () => { live = false; };
   }, [service, physicianId, disabled]);

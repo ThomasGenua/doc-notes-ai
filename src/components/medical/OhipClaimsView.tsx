@@ -137,7 +137,7 @@ export function OhipClaimsView() {
     setClaimPatients(new Map((patientRows as unknown as ClaimPatient[]).map((p) => [p.id, p])));
     if (notesResult.error) toast({ title: 'Could not load signed notes', description: notesResult.error.message, variant: 'destructive' });
     // Without the claims list every signed note would look unbilled.
-    const open = claimsResult.error ? [] : unbilledSignedNotes((notesResult.data ?? []) as SignedNoteRow[], claimsResult.data);
+    const open = claimsResult.error ? [] : unbilledSignedNotes((notesResult.data ?? []) as unknown as SignedNoteRow[], claimsResult.data);
     setUnbilled(open);
     const visitIds = [...new Set(open.map((n) => n.appointment_id).filter((v): v is string => Boolean(v)))];
     if (visitIds.length) {
