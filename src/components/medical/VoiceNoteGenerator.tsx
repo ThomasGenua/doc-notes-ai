@@ -83,6 +83,7 @@ import { extractSoapNote, formatDuration, gatewayErrorMessage, normalizeTurns, t
 import {
   BUILT_IN_SECTIONS, SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings,
   textForRole,
+  markEmptySections,
 } from "@/lib/noteTemplate";
 import { languageLabel } from "@/lib/languages";
 import { cn } from "@/lib/utils";
