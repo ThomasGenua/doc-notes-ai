@@ -78,6 +78,7 @@ const byPatient = (table: string): DeletionStep => ({
  *   patient_notes before appointments a signed note cannot lose its visit
  */
 const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
+  byPhysician('smart_phrases'),
   byPhysician('result_followthrough_events'),
   byPhysician('clinic_action_links'),
   byPhysician('clinic_work_coverage'),
@@ -170,6 +171,8 @@ export const RETAINED_AFTER_DELETION: readonly string[] = [
   'recording_upload_reservations',
   // Audit and security records.
   'audit_logs', 'break_glass_access', 'login_history', 'login_attempts', 'patient_ai_consent_events',
+  // Privacy breach records: PIPEDA keeps them 24 months, Quebec Law 25 five years.
+  'privacy_breaches',
   'patient_merge_events', 'command_idempotency',
   // Billing and remittance.
   'claims', 'claim_payments', 'claim_scrub_results', 'era_batches', 'payment_plans', 'fee_schedules', 'payers',

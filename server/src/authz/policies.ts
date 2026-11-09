@@ -778,6 +778,19 @@ const POLICIES: Record<string, TablePolicy> = {
   },
 
   // --- Simple physician ownership, partial action set (no policy = deny) -----
+  // Privacy breach log and consent directives (server/migrations/0081). No
+  // delete: a breach record must outlive its 24-month / five-year retention,
+  // and a directive ends by withdrawn_on so the chart shows what was in force.
+  privacy_breaches: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  consent_directives: {
+    select: ownedByPhysician,
+    insert: and(ownedByPhysician, (alias, actor, p) => viaPatientOwnership(alias, actor, p)),
+    update: and(ownedByPhysician, (alias, actor, p) => viaPatientOwnership(alias, actor, p)),
+  },
   fhir_subscription_deliveries: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
