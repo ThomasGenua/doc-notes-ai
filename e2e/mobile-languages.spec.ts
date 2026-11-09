@@ -188,7 +188,9 @@ test('a note keeps its own language when the interface changes', async ({ aliceP
     // The complaint is a field value, exactly as typed; its label is Japanese.
     await expect(page.locator('#chiefComplaint')).toHaveValue(complaint);
     await expect(page.getByText(uiMessage('ja', 'Chief Complaint'), { exact: true })).toBeVisible();
-    await expect(page.getByText('Margaret Adeyemi')).toBeVisible();
+    // Exact patient identity, not the translated "notes for" heading that also
+    // contains this name. Keep strict uniqueness instead of choosing .first().
+    await expect(page.getByText('Margaret Adeyemi', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   } finally {
     await chooseLanguage(page, 'ja', 'en');
