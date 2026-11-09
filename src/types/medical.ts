@@ -454,6 +454,7 @@ export type ViewType =
   | 'care-plans'
   | 'mips-dashboard'
   | 'incident-reports'
+  | 'privacy-records'
   | 'payment-plans'
   | 'recall-management'
   | 'audit-analytics'

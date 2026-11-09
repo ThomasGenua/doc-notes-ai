@@ -219,6 +219,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "care-plans" as ViewType, label: "Care Plans", icon: Activity },
     { id: "mips-dashboard" as ViewType, label: "MIPS Dashboard", icon: BarChart3 },
     { id: "incident-reports" as ViewType, label: "Incident Reports", icon: AlertTriangle },
+    { id: "privacy-records" as ViewType, label: "Privacy Records", icon: Shield },
     { id: "payment-plans" as ViewType, label: "Payment Plans", icon: DollarSign },
     { id: "recall-management" as ViewType, label: "Recall System", icon: Bell },
     { id: "audit-analytics" as ViewType, label: "Audit Analytics", icon: BarChart3 },
