@@ -32,6 +32,7 @@
     "eval:review": "tsx --env-file-if-exists=.env scripts/eval-note-review.ts",
     "_comment_eval_follow_up": "Measures how a documented plan is CLASSIFIED. The unit tests prove a considered action is never pre-selected; only this says whether the model calls a weighed referral a consideration in the first place, and whether it ever invents an action the note does not contain.",
     "eval:follow-up": "tsx --env-file-if-exists=.env scripts/eval-follow-up-actions.ts",
+    "billing:check": "tsx --env-file-if-exists=.env scripts/check-billing-config.ts",
     "check:schema": "tsx --env-file-if-exists=.env scripts/check-schema.ts",
     "generate:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts",
     "check:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts --check",
@@ -54,6 +55,7 @@
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "stripe": "^23.1.0",
     "ws": "^8.22.1",
     "zod": "^4.6.7"
   },

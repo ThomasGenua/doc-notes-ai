@@ -24,9 +24,10 @@ const { Client } = createRequire(new URL('../server/package.json', import.meta.u
  * clinicians. Registration is limited to five an hour from one address; this
  * spec uses two and the password-reset spec one.
  *
- * A new account has no plan. Setup has to work without one; the chart does
- * not, so the plan is activated after setup has loaded, as Stripe's
- * confirmation would leave it. Checkout itself is not run here.
+ * A new account has no plan and no card: it has its free notes. Setup ends by
+ * saying how many, and the dashboard counts them. A second account is given a
+ * plan after setup has loaded, as Stripe's confirmation would leave it, and is
+ * not shown the step. Checkout itself is not run here.
  */
 
 const CAPTURE_DIR = path.resolve('e2e/.mail-capture');
@@ -100,12 +101,19 @@ test.describe('a new clinician', () => {
     await expect(page.getByRole('heading', { name: 'Make the scribe yours' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/Account region: Canada\./)).toBeVisible();
     await expect(page.getByText(/invite/i)).toHaveCount(0);
-    await activatePlan(email);
     await page.getByRole('checkbox').first().check();
     await page.getByRole('button', { name: 'Save setup', exact: true }).click();
 
+    // Before the workspace: what the account has, and what it costs afterwards.
+    await expect(page.getByRole('heading', { name: /^Your first \d+ notes are free$/ })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/No card is needed to start\./)).toBeVisible();
+    await expect(page.getByText(/After that, GPTDoc is CAD 50 a month or CAD 500 a year\./)).toBeVisible();
+    await page.getByRole('button', { name: 'Start with my free notes' }).click();
+
     const guide = page.getByTestId('first-visit-guide');
     await expect(guide).toBeVisible({ timeout: 20_000 });
+    // The dashboard counts them, and leads to the plans.
+    await expect(page.getByText(/^Free notes left: (\d+) of \1\.$/)).toBeVisible();
     await expect(guide).toContainText('Press Start Encounter');
     await guide.getByRole('button', { name: 'Add a patient' }).click();
     await page.getByRole('button', { name: 'Add Patient' }).first().click();
@@ -118,6 +126,18 @@ test.describe('a new clinician', () => {
     await page.getByRole('button', { name: 'Dashboard' }).first().click();
     await expect(page.getByText('Total Patients')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('first-visit-guide')).toHaveCount(0);
+
+    // From the count to the Subscription screen, which shows the trial as one.
+    await page.getByRole('button', { name: 'See plans' }).click();
+    await expect(page.getByRole('heading', { name: 'Subscription' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/^Free notes used: 0 of \d+$/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible();
+
+    // A plan arrives, as Stripe's confirmation would leave it: the count goes.
+    await activatePlan(email);
+    await page.reload();
+    await expect(page.getByText('Total Patients')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Free notes left/)).toHaveCount(0);
   });
 
   test('who reads French is answered in French, on a phone', async ({ browser }) => {

@@ -7,6 +7,7 @@ import { readSpokenLanguage } from './language.js';
 import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { config } from '../config.js';
+import { aiAccessRefusal } from '../billing/access.js';
 import { timingForModel, transcriptionFields, validatedProviderSegments, type ProviderTiming, type ProviderSegment } from './transcribe-capabilities.js';
 export { providerDiarization } from './transcribe-capabilities.js';
 export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.js';
@@ -78,6 +79,8 @@ export interface UpstreamTranscription {
 export interface UpstreamRefusal {
   status: number;
   error: string;
+  /** Set when the account, not the audio, is why: the screen offers the plans. */
+  code?: string;
 }
 
 /**
@@ -115,6 +118,11 @@ export async function transcribeUpstream(options: {
     log.error('AI_GATEWAY_API_KEY is not configured');
     return { status: 503, error: 'Transcription is not configured' };
   }
+
+  // Asked before the disclosure is written: a refused account discloses
+  // nothing, and the trail must not say audio left when it did not.
+  const unpaid = await aiAccessRefusal(actor.userId);
+  if (unpaid) return { status: unpaid.status, ...unpaid.body };
 
   try {
     await withActor(actor, async (tx) => {
@@ -353,7 +361,9 @@ export function transcribeRoutes(app: Express): void {
         log: request.log,
       });
       if (isRefusal(result)) {
-        return void response.status(result.status).json({ error: result.error });
+        return void response
+          .status(result.status)
+          .json(result.code ? { error: result.error, code: result.code } : { error: result.error });
       }
       return void response.json({ text: result.text });
     },

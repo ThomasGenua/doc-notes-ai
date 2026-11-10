@@ -3,6 +3,7 @@ import {withActor,type Actor} from '../../db.js';
 import {config} from '../../config.js';
 import {dataBoundaryRefusal,gatewayHost,gatewayUrl} from '../../ai/boundary.js';
 import {digest,id,parse,WorkflowError} from './shared.js';
+import {assertAiAccess} from '../../billing/access.js';
 const pmid=z.string().regex(/^[1-9][0-9]{0,8}$/);
 const ids=z.array(pmid).min(1).max(5).refine(v=>new Set(v).size===v.length);
 const query=z.string().trim().min(5).max(1200).refine(v=>Array.from(v).every(c=>c.charCodeAt(0)>=32&&c.charCodeAt(0)!==127));
@@ -91,6 +92,8 @@ export async function researchAction(actor:Actor,action:string,raw:unknown){
   if(!config.AI_RESEARCH_BRIEFS_ENABLED)throw new WorkflowError(503,'AI research briefs are disabled pending validation. Source retrieval and clinician appraisal remain available.');
   const refusal=dataBoundaryRefusal();if(refusal)throw new WorkflowError(503,refusal);
   const key=process.env.AI_GATEWAY_API_KEY;if(!key)throw new WorkflowError(503,'The research model is not configured.');
+  // Retrieving and reading sources is free; the brief is a paid model call.
+  await assertAiAccess(actor.userId);
   const sources=await withProvider(actor,async()=>parseMedline(await retrieve('efetch',{id:body.ids.join(','),rettype:'medline',retmode:'text'}),body.ids));
   if(sources.some(s=>s.hash!==body.hashes[s.pmid]||!s.abstract))throw new WorkflowError(409,'A selected abstract changed or is missing. Retrieve and review the current sources.');
   let rawBrief:unknown;

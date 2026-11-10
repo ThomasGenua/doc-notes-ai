@@ -9,6 +9,7 @@ import { schedulerStatus } from './scheduler.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { reviewedAssessmentAndPlan } from '../clinical/note-body.js';
+import { accountAccess, aiAllowanceRemains, aiEntryRefusal, aiSpendRefusal, type AccountAccess } from '../billing/access.js';
 
 const GATEWAY = gatewayUrl();
 
@@ -33,6 +34,25 @@ const GATEWAY = gatewayUrl();
  * these with the X-Cron-Secret header set to CRON_SECRET. Unset the secret
  * and both routes refuse every request — fail closed, not open.
  */
+/**
+ * Which of these clinicians' accounts may spend on a model call.
+ *
+ * These jobs run for everybody at once, with no request to refuse, so an
+ * account whose subscription had ended, or that never had one, went on getting
+ * a paid brief before every appointment. Asked up front and used to choose the
+ * work, not to skip it afterwards: the queries below take the oldest rows
+ * first, and rows that can never be processed would otherwise sit at the head
+ * of the queue and hold everybody else's back.
+ */
+async function accountsThatMaySpend(physicianIds: string[]): Promise<Map<string, AccountAccess>> {
+  const allowed = new Map<string, AccountAccess>();
+  for (const id of new Set(physicianIds)) {
+    const access = await accountAccess(id);
+    if (!aiEntryRefusal(access) && (await aiAllowanceRemains(id, access))) allowed.set(id, access);
+  }
+  return allowed;
+}
+
 export function cronRoutes(app: Express): void {
   app.post('/cron/briefs', requireCronSecret, async (req, res) => {
     const boundary = dataBoundaryRefusal();
@@ -48,11 +68,19 @@ export function cronRoutes(app: Express): void {
       const now = new Date();
       const horizon = new Date(now.getTime() + 60 * 60_000);
 
+      const { rows: owners } = await client.query<{ physician_id: string }>(
+        `SELECT DISTINCT physician_id FROM public.appointments
+          WHERE scheduled_at >= $1 AND scheduled_at <= $2 AND status IN ('scheduled', 'confirmed')`,
+        [now.toISOString(), horizon.toISOString()],
+      );
+      const spending = await accountsThatMaySpend(owners.map((o) => o.physician_id));
+
       const { rows: upcoming } = await client.query(
         `SELECT id, patient_id, physician_id, appointment_type, notes, scheduled_at
            FROM public.appointments
           WHERE scheduled_at >= $1 AND scheduled_at <= $2
             AND status IN ('scheduled', 'confirmed')
+            AND physician_id = ANY($4::uuid[])
             AND (
               SELECT e.action = 'granted' AND e.consent_kind = $3
                 FROM public.patient_ai_consent_events e
@@ -61,7 +89,7 @@ export function cronRoutes(app: Express): void {
                LIMIT 1
             ) = true
           LIMIT 50`,
-        [now.toISOString(), horizon.toISOString(), consentKindForCurrentGateway()],
+        [now.toISOString(), horizon.toISOString(), consentKindForCurrentGateway(), [...spending.keys()]],
       );
 
       const ids = upcoming.map((a) => a.id);
@@ -124,6 +152,10 @@ export function cronRoutes(app: Express): void {
               created_at: n.created_at,
             })),
           };
+
+          // Counted against a trial's allowance, and stopped at it, before
+          // the disclosure: a brief that is not sent is not recorded as sent.
+          if (await aiSpendRefusal(appt.physician_id, spending.get(appt.physician_id)!)) continue;
 
           // Record the disclosure before making it. There is no session here,
           // so it is attributed to the appointment's physician with a null
@@ -208,9 +240,15 @@ export function cronRoutes(app: Express): void {
     const errors: string[] = [];
 
     try {
+      const { rows: owners } = await client.query<{ physician_id: string }>(
+        `SELECT DISTINCT physician_id FROM public.portal_messages WHERE sender_type = 'patient' AND triaged_at IS NULL`,
+      );
+      const spending = await accountsThatMaySpend(owners.map((o) => o.physician_id));
+
       const { rows: messages } = await client.query(
         `SELECT id, subject, content, physician_id, patient_id FROM public.portal_messages
           WHERE sender_type = 'patient' AND triaged_at IS NULL
+            AND physician_id = ANY($2::uuid[])
             AND (
               SELECT e.action = 'granted' AND e.consent_kind = $1
                 FROM public.patient_ai_consent_events e
@@ -219,10 +257,11 @@ export function cronRoutes(app: Express): void {
                LIMIT 1
             ) = true
           ORDER BY created_at ASC LIMIT 25`,
-        [consentKindForCurrentGateway()],
+        [consentKindForCurrentGateway(), [...spending.keys()]],
       );
 
       for (const m of messages) {
+        if (await aiSpendRefusal(m.physician_id, spending.get(m.physician_id)!)) continue;
         try {
           await client.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
             m.physician_id,

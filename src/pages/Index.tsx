@@ -5,7 +5,7 @@ import { viewTitle } from '@/lib/viewTitle';
 import {ReviewQueueStart} from '@/components/medical/NoteReviewQueue';
 import {nextReviewNote} from '@/lib/noteReviewQueue';
 import { Helmet } from "react-helmet-async";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, Vitals } from "@/types/medical";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
 import { fetchPatients as fetchActivePatients, patientFromRow, type PatientRowShape, type PatientsClient } from '@/lib/patientRows';
@@ -37,6 +37,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DemoBanner } from "@/components/DemoBanner";
+import { PlanAccessNotices } from "@/components/medical/PlanAccessNotices";
 
 // Lazy-load layout components to break circular dependency chains
 const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ default: m.Sidebar })));
@@ -209,7 +210,13 @@ export default function Index() {
     timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
-  const [currentView, setCurrentView, commitCurrentView] = useGuardedState<ViewType>("dashboard");
+  // Stripe sends the clinician back to /app?billing=…, and the step after
+  // setup sends them to /app?billing=plans: both are for the Subscription
+  // screen, which reads the outcome and clears the address itself.
+  const openedWith = useLocation().search;
+  const [currentView, setCurrentView, commitCurrentView] = useGuardedState<ViewType>(
+    () => (new URLSearchParams(openedWith).has("billing") ? "subscription" : "dashboard"),
+  );
   const [reviewQueue,setReviewQueue]=useState(false);
   useEffect(()=>setReviewQueue(false),[user?.id]);
   const [workbenchSeed,setWorkbenchSeed,commitWorkbenchSeed]=useGuardedState<import('@/lib/clinicalWorkbench').WorkbenchEditorSeed|null>(null);
@@ -993,6 +1000,7 @@ export default function Index() {
         <Suspense fallback={null}>
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
+        <PlanAccessNotices view={currentView} onSeePlans={() => setCurrentView("subscription")} />
         <Suspense fallback={<ViewLoader />}>
           {/* Gated where views are dispatched, not only where they are listed.
               The sidebar filters its own links, which hides a route without

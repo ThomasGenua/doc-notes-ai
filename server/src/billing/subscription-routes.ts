@@ -1,0 +1,361 @@
+import express, { type Express, type Request } from 'express';
+import type Stripe from 'stripe';
+import { z } from 'zod';
+import { adminPool } from '../db.js';
+import { config } from '../config.js';
+import { authenticate, limiter } from '../middleware.js';
+import { accountAccess, COUNTED_USAGE } from './access.js';
+import { isManageableSubscriptionStatus } from './plans.js';
+import { appReturnUrl, checkoutAvailable, monthlyPriceId, stripe, yearlyPriceId } from './stripe.js';
+import { syncSubscription, type SyncOutcome } from './subscription-sync.js';
+
+/**
+ * GPTDoc's own subscription: what the account has, checkout, the customer
+ * portal, and the webhook Stripe reports payment through.
+ *
+ * Stripe is the record of what was paid. gptdoc_subscriptions is a copy this
+ * server keeps so that deciding access never waits on Stripe, and the copy is
+ * only ever written from a subscription fetched from Stripe with the secret
+ * key: never from the browser, and never from the body of an event.
+ */
+
+const NOT_CONFIGURED = { error: 'Subscription billing is not set up on this server yet.', code: 'billing_not_configured' };
+
+interface SubscriptionRow {
+  plan_key: string;
+  status: string;
+  current_period_start: Date | null;
+  current_period_end: Date | null;
+  cancel_at_period_end: boolean;
+  stripe_customer_id: string | null;
+}
+
+async function subscriptionRow(userId: string): Promise<SubscriptionRow | null> {
+  const { rows } = await adminPool.query<SubscriptionRow>(
+    `SELECT plan_key, status, current_period_start, current_period_end, cancel_at_period_end, stripe_customer_id
+       FROM public.gptdoc_subscriptions WHERE user_id = $1`,
+    [userId],
+  );
+  return rows[0] ?? null;
+}
+
+const isPaidPlan = (key: string | undefined): key is 'pro_monthly' | 'pro_yearly' =>
+  key === 'pro_monthly' || key === 'pro_yearly';
+
+/** Stripe's own word for why a call failed; never its message, which can quote what was sent. */
+function stripeFailure(error: unknown): string {
+  const e = error as { type?: unknown; code?: unknown };
+  return [e.type, e.code].filter((part): part is string => typeof part === 'string').join(':') || 'error';
+}
+
+const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
+
+export function subscriptionRoutes(app: Express): void {
+  /**
+   * What a new account is offered, for the public pages. No account needed and
+   * nothing about one returned: the number of free notes is a setting of this
+   * deployment, and a pricing page that printed its own number would be wrong
+   * the day the setting changed.
+   */
+  app.get('/billing/offer', limiter(60, 60_000), (_req, res) => {
+    res.json({ trialNoteLimit: config.TRIAL_NOTE_LIMIT });
+  });
+
+  app.get('/billing/status', authenticate, async (req, res) => {
+    const userId = req.actor.userId;
+    const [plans, row, usage, access] = await Promise.all([
+      adminPool.query<{
+        key: string;
+        name: string;
+        amount_cents: number;
+        currency: string;
+        billing_interval: 'month' | 'year' | null;
+        monthly_note_limit: number | null;
+        monthly_audio_minutes: number | null;
+        features: unknown;
+      }>(
+        `SELECT key, name, amount_cents, currency, billing_interval, monthly_note_limit, monthly_audio_minutes, features
+           FROM public.gptdoc_plans
+          WHERE is_active = true AND key IN ('pro_monthly', 'pro_yearly')
+          ORDER BY amount_cents`,
+      ),
+      subscriptionRow(userId),
+      adminPool.query<{ usage_type: string; used: number }>(
+        `SELECT e.usage_type, COALESCE(sum(e.units), 0)::int AS used
+           FROM public.gptdoc_usage_events e
+          WHERE e.user_id = $1
+            AND e.usage_type IN ('ai_note', 'transcription_second')
+            AND e.created_at >= date_trunc('month', now())
+            AND ${COUNTED_USAGE}
+          GROUP BY e.usage_type`,
+        [userId],
+      ),
+      accountAccess(userId),
+    ]);
+    const used = (type: string) => usage.rows.find((u) => u.usage_type === type)?.used ?? 0;
+    const established = row && isPaidPlan(row.plan_key) ? row : null;
+
+    res.json({
+      plans: plans.rows.map((plan) => ({
+        key: plan.key,
+        name: plan.name,
+        amount: plan.amount_cents / 100,
+        currency: plan.currency,
+        interval: plan.billing_interval,
+        monthlyNoteLimit: plan.monthly_note_limit,
+        monthlyAudioMinutes: plan.monthly_audio_minutes,
+        features: Array.isArray(plan.features) ? plan.features.filter((f): f is string => typeof f === 'string') : [],
+      })),
+      subscription: {
+        plan_key: established?.plan_key ?? null,
+        status: established?.status ?? 'inactive',
+        current_period_start: established?.current_period_start ?? null,
+        current_period_end: established?.current_period_end ?? null,
+        cancel_at_period_end: established?.cancel_at_period_end ?? false,
+      },
+      usage: { notesUsed: used('ai_note'), audioSecondsUsed: used('transcription_second') },
+      // What the account may do now and why, so the screens can say it before
+      // a request is refused: free notes left, a payment that is due, a plan
+      // that has ended.
+      access: { level: access.level, reason: access.reason, paymentDueBy: access.paymentDueBy },
+      trial: access.trial,
+      checkoutAvailable: checkoutAvailable(),
+      portalAvailable: Boolean(stripe() && row?.stripe_customer_id),
+    });
+  });
+
+  app.post('/billing/checkout', authenticate, limiter(10, 60_000), async (req, res) => {
+    const client = stripe();
+    if (!client || !checkoutAvailable()) return void res.status(503).json(NOT_CONFIGURED);
+
+    const parsed = z.object({ plan: z.enum(['pro_monthly', 'pro_yearly']).default('pro_monthly') }).safeParse(req.body ?? {});
+    if (!parsed.success) return void res.status(400).json({ error: 'Choose the monthly or the yearly plan.' });
+    const price = parsed.data.plan === 'pro_yearly' ? yearlyPriceId() : monthlyPriceId();
+
+    const userId = req.actor.userId;
+    const row = await subscriptionRow(userId);
+    if (row && isPaidPlan(row.plan_key) && isManageableSubscriptionStatus(row.status)) {
+      // A second subscription would be a second charge every month. One that
+      // is behind on payment is fixed in the portal, not by buying another.
+      return void res.status(409).json(
+        row.status === 'active'
+          ? { error: 'This account already has a subscription. Use Manage billing to change it.', code: 'already_subscribed' }
+          : { error: 'This subscription needs a payment before it can continue. Use Manage billing to update it.', code: 'subscription_needs_payment' },
+      );
+    }
+
+    const base: Stripe.Checkout.SessionCreateParams = {
+      mode: 'subscription',
+      line_items: [{ price: price!, quantity: 1 }],
+      // The account this payment is for, written where only this server's key
+      // can write it. The webhook reads it back from the subscription.
+      client_reference_id: userId,
+      metadata: { user_id: userId },
+      subscription_data: { metadata: { user_id: userId } },
+      success_url: `${appReturnUrl('success')}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: appReturnUrl('cancelled'),
+    };
+    try {
+      let session: Stripe.Checkout.Session;
+      try {
+        session = await client.checkout.sessions.create(
+          row?.stripe_customer_id ? { ...base, customer: row.stripe_customer_id } : { ...base, customer_email: req.actor.email },
+        );
+      } catch (error) {
+        // The customer on file was deleted in Stripe. Start again without it.
+        if (!row?.stripe_customer_id || !isMissing(error)) throw error;
+        session = await client.checkout.sessions.create({ ...base, customer_email: req.actor.email });
+      }
+      if (!session.url) throw new Error('no_url');
+      res.json({ url: session.url });
+    } catch (error) {
+      req.log.error({ stripe: stripeFailure(error) }, 'billing: checkout could not be opened');
+      res.status(502).json({ error: 'Checkout could not be opened. Nothing was charged. Try again in a moment.' });
+    }
+  });
+
+  /**
+   * The return from checkout. The webhook is what keeps a subscription
+   * current, but it can lag the redirect by seconds, or be misconfigured on a
+   * new deployment, and a doctor who has just paid would be looking at "no
+   * plan". The session is fetched from Stripe and must name this account.
+   */
+  app.post('/billing/checkout/confirm', authenticate, limiter(20, 60_000), async (req, res) => {
+    const client = stripe();
+    if (!client) return void res.status(503).json(NOT_CONFIGURED);
+    const parsed = z.object({ sessionId: z.string().regex(/^cs_[A-Za-z0-9_]{8,250}$/) }).safeParse(req.body ?? {});
+    if (!parsed.success) return void res.status(400).json({ error: 'That checkout reference is not valid.' });
+
+    let outcome: SyncOutcome | 'not_paid' = 'not_paid';
+    try {
+      const session = await client.checkout.sessions.retrieve(parsed.data.sessionId);
+      if (session.client_reference_id !== req.actor.userId) {
+        return void res.status(404).json({ error: 'That checkout was not found for this account.' });
+      }
+      if (session.mode === 'subscription' && session.status === 'complete' && session.subscription) {
+        const id = typeof session.subscription === 'string' ? session.subscription : session.subscription.id;
+        outcome = await syncSubscription(await client.subscriptions.retrieve(id), req.actor.userId);
+      }
+    } catch (error) {
+      if (isMissing(error)) return void res.status(404).json({ error: 'That checkout was not found for this account.' });
+      req.log.error({ stripe: stripeFailure(error) }, 'billing: checkout could not be confirmed');
+      return void res.status(502).json({ error: 'The payment could not be confirmed yet. It will appear here as soon as Stripe reports it.' });
+    }
+    if (outcome !== 'synced' && outcome !== 'not_paid') {
+      req.log.warn({ outcome }, 'billing: a confirmed checkout was not applied to the account');
+    }
+    res.json({ confirmed: outcome === 'synced' });
+  });
+
+  app.post('/billing/portal', authenticate, limiter(10, 60_000), async (req, res) => {
+    const client = stripe();
+    if (!client) return void res.status(503).json(NOT_CONFIGURED);
+    const row = await subscriptionRow(req.actor.userId);
+    if (!row?.stripe_customer_id) {
+      return void res.status(409).json({ error: 'There is no billing account to manage yet. Subscribe first.', code: 'no_billing_account' });
+    }
+    try {
+      const session = await client.billingPortal.sessions.create({
+        customer: row.stripe_customer_id,
+        return_url: appReturnUrl('portal'),
+      });
+      res.json({ url: session.url });
+    } catch (error) {
+      req.log.error({ stripe: stripeFailure(error) }, 'billing: portal could not be opened');
+      res.status(502).json({ error: 'Billing settings could not be opened. Try again in a moment.' });
+    }
+  });
+}
+
+/** The subscription an invoice is for; newer API versions moved it under `parent`. */
+function invoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
+  const legacy = (invoice as unknown as { subscription?: string | { id: string } | null }).subscription;
+  const parent = (invoice as unknown as {
+    parent?: { subscription_details?: { subscription?: string | { id: string } | null } | null } | null;
+  }).parent?.subscription_details?.subscription;
+  const found = legacy ?? parent ?? null;
+  return typeof found === 'string' ? found : found?.id ?? null;
+}
+
+type Handled = SyncOutcome | 'ignored';
+
+async function handleEvent(client: Stripe, event: Stripe.Event): Promise<Handled> {
+  let subscriptionId: string | null = null;
+  let hintedUserId: string | null = null;
+  switch (event.type) {
+    case 'checkout.session.completed': {
+      const session = event.data.object;
+      if (session.mode !== 'subscription' || !session.subscription) return 'ignored';
+      subscriptionId = typeof session.subscription === 'string' ? session.subscription : session.subscription.id;
+      hintedUserId = session.client_reference_id ?? null;
+      break;
+    }
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
+    case 'customer.subscription.deleted':
+    case 'customer.subscription.paused':
+    case 'customer.subscription.resumed':
+      subscriptionId = event.data.object.id;
+      break;
+    case 'invoice.payment_failed':
+    case 'invoice.paid':
+      subscriptionId = invoiceSubscriptionId(event.data.object);
+      break;
+    default:
+      return 'ignored';
+  }
+  if (!subscriptionId) return 'ignored';
+  // Fetched now, not read from the event: events arrive more than once and
+  // out of order, and what the account gets is what Stripe holds at this
+  // moment. A deleted subscription is still returned, as canceled.
+  return syncSubscription(await client.subscriptions.retrieve(subscriptionId), hintedUserId);
+}
+
+/** Outcomes that a retry cannot change. Recorded as failed, answered 200. */
+const UNRESOLVABLE = new Set<Handled>(['unknown_user', 'unknown_price', 'conflict']);
+
+/**
+ * Stripe's webhook. Registered before the JSON body parser: the signature is
+ * over the exact bytes Stripe sent, and a parsed-and-reserialised body does
+ * not verify.
+ */
+export function stripeWebhookRoute(app: Express): void {
+  app.post(
+    '/billing/webhook',
+    limiter(600, 60_000),
+    express.raw({ type: () => true, limit: '1mb' }),
+    async (req: Request, res) => {
+      const client = stripe();
+      const secret = config.STRIPE_WEBHOOK_SECRET;
+      if (!client || !secret) return void res.status(503).json(NOT_CONFIGURED);
+
+      const signature = req.headers['stripe-signature'];
+      let event: Stripe.Event;
+      try {
+        if (typeof signature !== 'string' || !Buffer.isBuffer(req.body)) throw new Error('unsigned');
+        event = client.webhooks.constructEvent(req.body, signature, secret);
+      } catch {
+        // No detail: this route answers anyone, and the only caller with a
+        // use for the reason can read it in the Stripe dashboard.
+        return void res.status(400).json({ error: 'Signature could not be verified.' });
+      }
+
+      // One delivery of an event works on it at a time. A delivery that
+      // failed, or one that was claimed and never finished, can be claimed
+      // again; a finished one is acknowledged without repeating it.
+      const claimed = await adminPool.query(
+        `INSERT INTO public.stripe_webhook_events AS e (event_id, event_type, status, received_at)
+         VALUES ($1, $2, 'processing', now())
+         ON CONFLICT (event_id) DO UPDATE
+           SET status = 'processing', last_error = NULL, received_at = now(), processed_at = NULL
+         WHERE e.status = 'failed'
+            OR (e.status = 'processing' AND e.received_at < now() - interval '5 minutes')
+         RETURNING e.event_id`,
+        [event.id, event.type],
+      );
+      if (claimed.rowCount !== 1) {
+        const { rows } = await adminPool.query<{ status: string }>(
+          'SELECT status FROM public.stripe_webhook_events WHERE event_id = $1',
+          [event.id],
+        );
+        // Still being worked on by another delivery: not acknowledged, so
+        // Stripe sends it again if that one fails.
+        if (rows[0]?.status === 'processing') return void res.status(409).json({ error: 'This event is being processed.' });
+        return void res.json({ received: true, duplicate: true });
+      }
+
+      const finish = (status: 'processed' | 'failed', reason: string | null) =>
+        adminPool.query(
+          `UPDATE public.stripe_webhook_events
+              SET status = $2, last_error = $3, processed_at = now()
+            WHERE event_id = $1`,
+          [event.id, status, reason],
+        );
+
+      let handled: Handled;
+      try {
+        handled = await handleEvent(client, event);
+      } catch (error) {
+        const reason = stripeFailure(error);
+        await finish('failed', reason).catch(() => undefined);
+        if (isMissing(error)) {
+          // The subscription no longer exists at Stripe. Nothing to apply.
+          req.log.warn({ eventId: event.id, eventType: event.type }, 'billing: webhook names a subscription Stripe no longer has');
+          return void res.json({ received: true, outcome: 'missing' });
+        }
+        // Stripe was unreachable, or the database was. Not acknowledged, so
+        // the event is delivered again.
+        req.log.error({ eventId: event.id, eventType: event.type, reason }, 'billing: webhook could not be applied');
+        return void res.status(500).json({ error: 'The event could not be applied yet.' });
+      }
+
+      if (UNRESOLVABLE.has(handled)) {
+        await finish('failed', handled);
+        req.log.warn({ eventId: event.id, eventType: event.type, outcome: handled }, 'billing: webhook was not applied to any account');
+      } else {
+        await finish('processed', null);
+      }
+      res.json({ received: true, outcome: handled });
+    },
+  );
+}

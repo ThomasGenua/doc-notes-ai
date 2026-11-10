@@ -1,5 +1,5 @@
 import { Router, type Express, type Request } from 'express';
-import { authenticate, requirePaidSubscription } from '../middleware.js';
+import { authenticate, requireRecordAccess } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { ParamBuilder } from '../authz/scopes.js';
 import { isTableExposed, scopeFor, type Action } from '../authz/policies.js';
@@ -7,6 +7,7 @@ import { BadRequest, parseFilter, parseOr, parseOrder, quoteIdent, renderOrder }
 import { encodeJson, jsonColumns } from './column-types.js';
 import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
 import { planLimitMessage, releaseUsage, reserveUsage } from '../billing/entitlements.js';
+import { accessRefusal } from '../billing/access.js';
 
 /** Query params that configure the request rather than filtering rows. */
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'count', 'head', 'on_conflict']);
@@ -42,7 +43,7 @@ function allowSetupWithoutSubscription(request: Request, response: import('expre
     next();
     return;
   }
-  requirePaidSubscription(request, response, next);
+  requireRecordAccess(request, response, next);
 }
 
 export function dataRoutes(app: Express): void {
@@ -162,9 +163,13 @@ export function dataRoutes(app: Express): void {
       ? await reserveUsage(request.actor.userId, 'ai_note', rows.length)
       : null;
     if (reservation && !reservation.allowed) {
+      // The trial's notes are used up. Said as that, so the screen can offer the
+      // plans instead of a monthly limit this account never had.
+      const trialEnded = reservation.planKey === 'trial';
       response.status(402).json({
-        error: planLimitMessage('ai_note'),
-        code: 'plan_limit_reached',
+        ...(trialEnded
+          ? accessRefusal({ reason: 'trial_ended' })
+          : { error: planLimitMessage('ai_note'), code: 'plan_limit_reached' }),
         planKey: reservation.planKey,
         used: reservation.used,
         limit: reservation.limit,

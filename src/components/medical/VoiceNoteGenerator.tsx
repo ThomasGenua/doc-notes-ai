@@ -10,6 +10,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { announcePlanRefused, newVisitRefusal } from "@/lib/planAccess";
+import { usePlanStatus } from "@/lib/planStatusStore";
 import { useReloadBlocker } from '@/hooks/useReloadBlocker';
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { CaptureSourcePicker } from './CaptureSourcePicker';
@@ -561,6 +563,9 @@ export function VoiceNoteGenerator({
    * with, which is the whole point of letting it be chosen.
    */
   const [microphoneId, setMicrophoneId] = useState<string | null>(null);
+  // What the account's plan would refuse a new recording for, if anything.
+  // Null while the plan is not known: the server decides, not a guess here.
+  const planRefusal = newVisitRefusal(usePlanStatus().status);
   const [captureMode, setCaptureMode] = useState<CaptureMode>(() => captureModeFor(visitKind, callAudioAvailable()));
   const [callConsent, setCallConsent] = useState(false);
   const phone=usePhoneMicrophone(encounterPatientId,workspace.captureId,user?.id??null);
@@ -1745,6 +1750,12 @@ export function VoiceNoteGenerator({
               variant={encounterActive ? "destructive" : "medical"}
               size="lg"
               onClick={() => {
+                // Asked before the visit, not after it: the server would refuse
+                // the transcription once the recording is over and waiting.
+                if (!encounterActive && planRefusal) {
+                  announcePlanRefused({ code: planRefusal, acted: true });
+                  return;
+                }
                 if (!encounterActive && (!aiConsented || (captureMode === 'telehealth' && !callConsent))) {
                   toast({
                     title: ui("Consent required"),

@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { enqueueInstruction, instructionAction, retryInstruction, listInstructions, editInstruction, instructionHistory, InstructionError } from './service.js';
 import { instructionDraft } from './drafts.js';
+import { AiAccessError } from '../billing/access.js';
 
 export function instructionRoutes(app: Express): void {
   app.post('/instructions/:action', authenticate, limiter(120, 60_000), async (req, res) => {
@@ -16,6 +17,7 @@ export function instructionRoutes(app: Express): void {
       return res.json(await instructionAction(req.actor, body.id, String(req.params.action), body));
     } catch (error) {
       if (error instanceof InstructionError) return res.status(error.status).json({ error: error.message });
+      if (error instanceof AiAccessError) return res.status(error.status).json({ error: error.message, code: error.code });
       req.log.error('instruction operation failed');
       return res.status(500).json({ error: 'Instruction operation could not be confirmed' });
     }

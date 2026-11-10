@@ -4,6 +4,7 @@ import { resolveSources, type ResolvedSource, type SourceKind } from '../../form
 import { dataBoundaryRefusal, gatewayUrl } from '../../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../../ai/consent.js';
 import { chart, digest, id, parse, WorkflowError, type Tx } from './shared.js';
+import { assertAiAccess } from '../../billing/access.js';
 
 export const selection = z.array(z.object({ id, kind: z.enum(['note','document','chart']) }).strict()).min(1).max(10)
   .refine(items => new Set(items.map(x => `${x.kind}:${x.id}`)).size === items.length);
@@ -49,6 +50,8 @@ export async function requireConsent(tx: Tx, patientId: string) {
 export async function groundedModel(actor: Actor, patientId: string, selected: Selection, purpose: string, system: string, request: unknown) {
   const key = process.env.AI_GATEWAY_API_KEY;
   if (!key) throw new WorkflowError(503, 'AI service is not configured. Manual review remains available.');
+  // Before the disclosure below: an account that may not spend sends nothing.
+  await assertAiAccess(actor.userId);
   const sources = await withActor(actor, async tx => {
     const data = await readSources(tx, actor, patientId, selected);
     await requireConsent(tx, patientId);

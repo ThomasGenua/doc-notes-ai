@@ -80,6 +80,11 @@ vi.mock('@/components/medical/KeyboardShortcutsDialog', () => ({ KeyboardShortcu
 vi.mock('@/components/medical/SessionTimeoutWarning', () => ({ SessionTimeoutWarning: () => null }));
 vi.mock('@/components/auth/TwoFactorNudge', () => ({ TwoFactorNudge: () => null }));
 vi.mock('@/components/DemoBanner', () => ({ DemoBanner: () => null }));
+vi.mock('@/components/medical/PlanAccessNotices', () => ({
+  PlanAccessNotices: ({ view, onSeePlans }: { view: string; onSeePlans: () => void }) => (
+    <button data-testid="plan-notices" data-view={view} onClick={onSeePlans}>plans</button>
+  ),
+}));
 vi.mock('@/components/medical/DashboardView', () => ({
   DashboardView: (props: { onOpenNote: (id: string) => void }) => (
     <button onClick={() => props.onOpenNote('note-new')}>open note note-new</button>
@@ -110,6 +115,7 @@ vi.mock('@/components/medical/VoiceNotesView', () => ({
 vi.mock('@/components/medical/VitalsFormView', () => ({ VitalsFormView: () => <p>vitals form</p> }));
 vi.mock('@/components/medical/DailyScheduleView', () => ({ DailyScheduleView: () => <p>schedule</p> }));
 vi.mock('@/components/medical/ChatView', () => ({ ChatView: () => <p>chat view</p> }));
+vi.mock('@/components/medical/SubscriptionView', () => ({ SubscriptionView: () => <p>subscription view</p> }));
 
 const { default: Index } = await import('./Index');
 
@@ -121,7 +127,7 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
   transcript: null, transcript_turns: null, treatment_plan: null, updated_at: '2026-09-01T10:05:00Z', version: 1, ...over,
 });
 
-const mount = () => render(<HelmetProvider><MemoryRouter><Index /></MemoryRouter></HelmetProvider>);
+const mount = (at = '/app') => render(<HelmetProvider><MemoryRouter initialEntries={[at]}><Index /></MemoryRouter></HelmetProvider>);
 
 beforeEach(() => {
   noteRows = []; byIdRow = null; byIdError = null; reads.length = 0; patientReads = 0; noteListReads = 0; deleteResult = { error: null };
@@ -129,6 +135,26 @@ beforeEach(() => {
   roles = { permissions: ['view_dashboard', 'view_notes', 'view_patients', 'view_vitals', 'view_appointments', 'create_notes', 'edit_notes'], loading: false, error: null, revalidationError: null, retry: vi.fn() };
 });
 afterEach(() => cleanup());
+
+describe('the way to the Subscription screen', () => {
+  it('opens on the dashboard, and on Subscription when Stripe or setup sends the clinician back', async () => {
+    mount();
+    expect((await screen.findByTestId('plan-notices')).getAttribute('data-view')).toBe('dashboard');
+    cleanup();
+    for (const address of ['/app?billing=success&session_id=cs_test_1', '/app?billing=cancelled', '/app?billing=plans']) {
+      mount(address);
+      await screen.findByText('subscription view');
+      expect(screen.getByTestId('plan-notices').getAttribute('data-view')).toBe('subscription');
+      cleanup();
+    }
+  });
+
+  it('takes the clinician there from the plan notice', async () => {
+    mount();
+    fireEvent.click(await screen.findByTestId('plan-notices'));
+    await screen.findByText('subscription view');
+  });
+});
 
 describe('opening a note the list has not read', () => {
   it('reads the row itself instead of silently doing nothing', async () => {

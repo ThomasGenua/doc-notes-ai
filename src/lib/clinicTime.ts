@@ -119,6 +119,28 @@ export function formatUiCalendarDate(value: Date | string, language: Language): 
 }
 
 /**
+ * The day an instant falls on in the clinic's zone, written for the interface.
+ * For a deadline held as a timestamp: "until November 24, 2026".
+ */
+export function formatUiInstantDate(instant: Date | string, language: Language): string {
+  return formatUiCalendarDate(formatClinicTime(new Date(instant), 'yyyy-MM-dd'), language);
+}
+
+/**
+ * A price with its currency code, placed as the language places it:
+ * "CAD 50" in English, "50 CAD" in French. The code and not a symbol, because
+ * "$" alone does not say whose dollars.
+ */
+export function formatUiPrice(amount: number, currency: string, language: Language): string {
+  return new Intl.NumberFormat(UI_DATE_LOCALES[language], {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    currencyDisplay: 'code',
+    maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+  }).format(amount);
+}
+
+/**
  * The calendar day a Date names. A Date that stands for a day is held at LOCAL
  * midnight (parseCalendarDate), so its day is its local parts. Older callers
  * still build them with `new Date('YYYY-MM-DD')`, which is UTC midnight: read

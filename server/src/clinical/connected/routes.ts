@@ -38,6 +38,7 @@ import { workbenchReconcileAction } from './workbench-reconcile.js';
 import { encounterWorkAction } from './encounter-work.js';
 import {researchAction} from './research.js';
 import {researchNotebookAction} from './research-notebook.js';
+import {AiAccessError} from '../../billing/access.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
@@ -98,6 +99,8 @@ export function connectedWorkflowRoutes(app: Express) {
       throw new WorkflowError(400, 'Unknown clinical workflow.');
     } catch (error) {
       if (error instanceof WorkflowError) return res.status(error.status).json({ error: error.message });
+      // The account, not the record, is why: the code lets the screen offer the plans.
+      if (error instanceof AiAccessError) return res.status(error.status).json({ error: error.message, code: error.code });
       req.log.error('Connected clinical workflow could not be confirmed');
       return res.status(409).json({ error: 'Operation could not be confirmed. Reload the current record before changing it.' });
     }

@@ -10,6 +10,7 @@ import { terminologyHint } from '../terminology/routes.js';
 import { documentationPreferencePrompt } from '../documentation/preferences.js';
 import { intakePrompt, savedIntakePrompt } from '../clinical/connected/intake.js';
 import { WorkflowError } from '../clinical/connected/shared.js';
+import { accountAccess, aiEntryRefusal, aiSpendRefusal } from '../billing/access.js';
 
 // One resolution of the gateway URL for every caller (boundary.ts). The `??`
 // this replaced kept an empty AI_GATEWAY_URL — what docker-compose passes when
@@ -39,6 +40,16 @@ export function aiRoutes(app: Express): void {
       const { function: name } = request.params as { function: string };
       if (!isAiFunction(name)) {
         return void response.status(404).json({ error: 'No such function' });
+      }
+
+      // Every function here is a model call the operator pays for, and none of
+      // them asked whether the account may spend on one: any signed-in
+      // account could, subscribed or not. Asked first, so an account whose
+      // trial has ended is told that, not that a consent is missing.
+      const access = await accountAccess(request.actor.userId);
+      const unpaid = aiEntryRefusal(access);
+      if (unpaid) {
+        return void response.status(unpaid.status).json(unpaid.body);
       }
 
       const boundary = dataBoundaryRefusal();
@@ -140,6 +151,14 @@ export function aiRoutes(app: Express): void {
       const history = readHistory(body, Boolean(spec.acceptsHistory));
       if (typeof history === 'string') {
         return void response.status(400).json({ error: history });
+      }
+
+      // Counted last, once nothing else can refuse the request, and before the
+      // disclosure is written: a trial that has used its allowance sends
+      // nothing, so nothing is recorded as sent.
+      const overAllowance = await aiSpendRefusal(request.actor.userId, access);
+      if (overAllowance) {
+        return void response.status(overAllowance.status).json(overAllowance.body);
       }
 
       try {
