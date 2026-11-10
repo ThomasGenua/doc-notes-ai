@@ -1,7 +1,8 @@
 # Legacy feature surface
 
-GPTDoc V1 intentionally exposes only the consultation/documentation workflow defined in
-`src/components/medical/v1Navigation.ts`.
+GPTDoc V1 intentionally exposes only the consultation/documentation workflow listed in
+`V1_ENABLED_VIEWS` in `src/lib/viewReadiness.ts`. The sidebar that offers it is
+`src/components/medical/Sidebar.tsx`.
 
 The other view components and their data models are preserved in their existing locations because
 physically moving more than one hundred interconnected components would create import risk without
