@@ -122,9 +122,15 @@ first (below), so it can be installed from the store or by the clinic's IT.
 Not done, and not something this repository can do: it needs the product
 owner's developer account.
 
-1. Zip the contents of this folder, without `README.md` if you like (it is not
+1. Take the development addresses out first: the `localhost` and `127.0.0.1`
+   lines in `content_scripts[0].matches` in `manifest.json`, and the same lines
+   in `GPTDOC_ORIGINS` in `lib/protocol.js`. They are there so the helper can be
+   tried against a development copy of GPTDoc. In a published helper they
+   would let any program serving a page on those ports hand it text under a
+   patient's name. The two lists must still agree; a test compares them.
+2. Zip the contents of this folder, without `README.md` if you like (it is not
    used).
-2. In the Chrome Web Store developer dashboard, create an item and upload the
+3. In the Chrome Web Store developer dashboard, create an item and upload the
    zip. The store asks what each permission is for:
 
    | Permission | What it is for |
@@ -137,10 +143,10 @@ owner's developer account.
    | `contextMenus` | The right-click menu, for EMR windows that have no toolbar |
    | Optional site access | Asked for one site at a time, when the clinician presses "Always allow" |
 
-3. The store's privacy form: the helper handles health information, on the
+4. The store's privacy form: the helper handles health information, on the
    clinician's own machine, and collects and transmits none of it. The store
    will want a privacy policy that says the same.
-4. Edge Add-ons is a separate listing, from the same folder.
+5. Edge Add-ons is a separate listing, from the same folder.
 
 Bump `version` in `manifest.json` for every upload.
 
