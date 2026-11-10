@@ -1,6 +1,6 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, Upload } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, TextCursorInput, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -24,6 +24,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { ADDENDA_CARRYING_LABELS, filedCopyState, type NoteAddendum } from '@/lib/addenda';
 import { splitByHeadings } from '@/lib/noteTemplate';
+import { offerToEmrHelper, pingEmrHelper } from '@/lib/emrHelper';
 
 /**
  * Approval completes the visit. It is not proof the note reached the clinic's
@@ -67,6 +68,16 @@ import { splitByHeadings } from '@/lib/noteTemplate';
  * for the pass; recording one per section would show four "retries" for one
  * filing. A corrected note offers only the whole-note copy, because a section
  * copied on its own cannot carry the addenda.
+ *
+ * AND, WHERE THE EMR HELPER IS INSTALLED, WITHOUT THE CLIPBOARD
+ *
+ * The EMR helper is a browser extension (extension/) that types the note into
+ * the field the clinician clicks in a web EMR. When it answers on this page,
+ * one more button sends it the same formatted note and the same sections, under
+ * the same rule for a corrected note. A browser without the helper shows
+ * nothing new. Sending is recorded on the ledger as "Typed / pasted into EMR",
+ * once per send; it is still an attempt, and Confirm still waits for the
+ * clinician to have seen the note in the EMR.
  */
 
 const METHODS: { value: EmrExportMethod; label: string }[] = [
@@ -105,6 +116,19 @@ export function EmrHandoffCard({
   const [showSteps, setShowSteps] = useState(false);
   const [copiedSections, setCopiedSections] = useState<string[]>([]);
   const sectionAttemptRecorded = useRef(false);
+  const [helperInstalled, setHelperInstalled] = useState(false);
+  const sendingToHelper = useRef(false);
+
+  // Asked once when the card appears. No helper means no answer and no button.
+  useEffect(() => {
+    let cancelled = false;
+    void pingEmrHelper().then((version) => {
+      if (!cancelled) setHelperInstalled(version !== null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const load = useCallback(async () => {
     const { data } = await fetchEmrHandoff(noteId);
@@ -228,6 +252,40 @@ export function EmrHandoffCard({
       sectionAttemptRecorded.current = true;
       // A failed ledger write leaves the pass unrecorded, so the next section copied tries again.
       if (!(await recordAttemptFor('clipboard', profile.destination))) sectionAttemptRecorded.current = false;
+    }
+  };
+
+  const sendToHelper = async () => {
+    // One send at a time: a second press while the first is in flight would
+    // record two attempts for one handoff.
+    if (!outgoing || sendingToHelper.current) return;
+    sendingToHelper.current = true;
+    try {
+      const taken = await offerToEmrHelper({
+        noteId,
+        // The helper shows this beside its Insert buttons, so the note goes into the right chart.
+        patientLabel: outgoing.patientName.trim() || '—',
+        encounterDate: outgoing.encounterDate,
+        profileLabel: profile.label,
+        whole: profile.format(outgoing),
+        // The rule section copy follows: one section on its own cannot carry the corrections.
+        sections: sections.length > 1 && !hasCorrections ? sections : [],
+      });
+      if (!taken) {
+        toast({
+          title: ui('The EMR helper did not take the note'),
+          description: ui('Use Copy or Download instead.'),
+          variant: 'destructive',
+        });
+        return;
+      }
+      toast({
+        title: ui('Sent to the EMR helper'),
+        description: ui('Click a field in {profile}, then press Insert in the helper.', { profile: profile.label }),
+      });
+      await recordAttemptFor('manual', profile.destination);
+    } finally {
+      sendingToHelper.current = false;
     }
   };
 
@@ -370,6 +428,12 @@ export function EmrHandoffCard({
               <Download className="w-4 h-4 mr-2" />
               {ui('Download .txt')}
             </Button>
+            {helperInstalled && (
+              <Button variant="outline" size="sm" className="min-h-11" onClick={() => void sendToHelper()}>
+                <TextCursorInput className="w-4 h-4 mr-2" />
+                {ui('Send to EMR helper')}
+              </Button>
+            )}
             <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setShowSteps((s) => !s)}>
               {ui(showSteps ? 'Hide filing steps' : 'Filing steps')}
             </Button>
@@ -413,6 +477,11 @@ export function EmrHandoffCard({
           <p className="text-xs text-muted-foreground">
             {ui('Copy or download records an export attempt automatically. Confirm below only after you can see the note filed in {profile}.', { profile: profile.label })}
           </p>
+          {helperInstalled && (
+            <p className="text-xs text-muted-foreground">
+              {ui('Sending to the EMR helper records an export attempt too. The helper types the note into the field you click in {profile} and forgets it after 15 minutes.', { profile: profile.label })}
+            </p>
+          )}
         </div>
       )}
 

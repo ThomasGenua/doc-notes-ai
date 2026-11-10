@@ -8,6 +8,7 @@ import type { Session, SessionUser } from '@/lib/api/client';
 import { supabase } from '@/integrations/supabase/client';
 import { clearPhiBrowserStorage } from '@/lib/phiStorage';
 import { clearServiceWorkerCaches } from '@/lib/serviceWorker';
+import { clearEmrHelper } from '@/lib/emrHelper';
 import { unsavedWork } from '@/lib/unsavedWork';
 import { DEMO_USER } from '@/hooks/useDemoMode';
 
@@ -71,6 +72,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === 'SIGNED_OUT' && signedInRef.current) {
         unsavedWork.abandon();
         clearPhiBrowserStorage();
+        // The EMR helper extension is one per browser, not per tab, and nothing
+        // has told it yet when the session was revoked from elsewhere.
+        clearEmrHelper();
       }
       signedInRef.current = Boolean(session);
       setSession(session);
@@ -146,6 +150,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // sign-out on a shared workstation is not something to leave resting on
     // "should".
     clearServiceWorkerCaches();
+    // And the EMR helper extension, where one is installed: it holds the last
+    // note it was sent for up to fifteen minutes, and the workstation can
+    // change hands sooner than that.
+    clearEmrHelper();
 
     try {
       await supabase.auth.signOut();
