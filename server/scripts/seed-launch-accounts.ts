@@ -1,11 +1,17 @@
-﻿import { randomUUID } from 'node:crypto';
+﻿/**
+ * Seeds the platform admin and the first doctor into an empty database.
+ * Set ADMIN_PASSWORD and DEMO_PASSWORD (the doctor's) in the environment: the
+ * passwords are not kept in the repository.
+ */
+import { randomUUID } from 'node:crypto';
 import { hashPassword } from '../src/auth/password.js';
+import { passwordFromEnvironment } from '../src/auth/seed-passwords.js';
 import { adminPool, pool, withoutActor } from '../src/db.js';
 
 const ADMIN_EMAIL = 'gptdocadmin@gptdoc.ai';
-const ADMIN_PASSWORD = 'Oodler321!!!';
+const ADMIN_PASSWORD = passwordFromEnvironment('ADMIN_PASSWORD');
 const DOCTOR_EMAIL = 'thomas@oodler.ca';
-const DOCTOR_PASSWORD = 'Oodler321!';
+const DOCTOR_PASSWORD = passwordFromEnvironment('DEMO_PASSWORD');
 
 async function seed() {
   const n = (await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM public.users')).rows[0].n;
