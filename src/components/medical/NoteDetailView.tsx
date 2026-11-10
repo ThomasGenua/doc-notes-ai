@@ -82,6 +82,7 @@ import { setLetterHandoff } from '@/lib/letterHandoff';
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
 import { EmrHandoffCard } from "./EmrHandoffCard";
+import { WriteFromVisitCard } from "./WriteFromVisitCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { isEmrExportTemplate } from "@/utils/pdfGenerator";
 import { formatChartContext } from "@/lib/chartContext";
@@ -1715,6 +1716,20 @@ export function NoteDetailView({
       {/* Prescriptions the signed plan writes out, drafted word for word. */}
       {isLocked && note?.id && (
         <PrescriptionDraftsCard noteText={note.notes ?? ''} sections={note.sections ?? []} hasCorrections={noteAddenda.length > 0} />
+      )}
+
+      {/* Any other document the visit calls for, asked for in the clinician's
+          own words. A draft on screen: it changes nothing in the note. */}
+      {!isNew && note?.id && (
+        <WriteFromVisitCard
+          key={note.id}
+          patientId={note.patientId ?? null}
+          note={formData.notes || note.notes || ''}
+          transcript={formData.transcript || note.transcript || null}
+          noteLanguage={note.noteLanguage ?? null}
+          signed={isLocked}
+          fileStem={`visit-document-${formatClinicTime(note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt), 'yyyy-MM-dd')}`}
+        />
       )}
 
       {note && (

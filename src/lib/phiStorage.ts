@@ -169,6 +169,10 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   'gptdoc.ohipProviderParticulars',
   // Which EMR the practice files notes into. A product name.
   'gptdoc.emrExportProfile',
+  // Whether the scribe offers a patient's earlier signed visits as background
+  // for a new note: "on" or "off". The clinician's standing choice, the same
+  // for every patient, and nothing from any visit.
+  'gptdoc-scribe-previous-visits',
   // Which microphone the scribe records from on this workstation. An opaque
   // device id the browser re-randomises when site data is cleared — it names a
   // piece of hardware in the room, never a patient or a clinician.

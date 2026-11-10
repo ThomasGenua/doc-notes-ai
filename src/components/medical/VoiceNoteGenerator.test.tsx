@@ -54,6 +54,9 @@ const transcribe = vi.fn<() => Promise<{ data: { text: string } | null; error: {
 const toastMock = vi.fn();
 const persistenceEvents: string[] = [];
 let workspaceVersion = 0;
+/** The patient's earlier signed notes and consent directives, as the scribe reads them for background. */
+let signedNoteRows: Array<{ created_at: string; notes: string; sections: unknown }> = [];
+let directiveRows: Array<{ effective_on: string; withdrawn_on: string | null }> = [];
 let flushCaptured: ((chunks: Int16Array[], seconds: number) => Promise<boolean>) | null = null;
 /** What the screen last asked the dictation hook for. */
 let dictationOptions: { browserPreview?: boolean; aiConsent?: boolean } = {};
@@ -96,6 +99,8 @@ vi.mock('@/integrations/supabase/client', () => ({
           if (table === 'encounter_recordings') return { data: recordingRows, error: null };
           if (table === 'appointments') { appointmentReads++; if (appointmentGate) await appointmentGate; return { data: appointmentRows, error: null }; }
           if (table === 'profiles') return { data: profileRow, error: null };
+          if (table === 'consent_directives') return { data: directiveRows, error: null };
+          if (table === 'patient_notes') return { data: signedNoteRows, error: null };
           return { data: table === 'note_templates' ? templateRows : null, error: null };
         };
         // Chainable without limit. The builder previously stopped after one
@@ -110,7 +115,7 @@ vi.mock('@/integrations/supabase/client', () => ({
           // `profiles` has no rows here, which reads as the default style.
           maybeSingle: result,
         };
-        for (const method of ['eq', 'is', 'in', 'gte', 'lt', 'not', 'order', 'limit']) {
+        for (const method of ['eq', 'is', 'in', 'gte', 'lt', 'not', 'or', 'order', 'limit']) {
           chain[method] = () => chain;
         }
         return chain;
@@ -314,6 +319,8 @@ beforeEach(() => {
   inserted.length = 0;
   updated.length = 0;
   templateRows = [];
+  signedNoteRows = [];
+  directiveRows = [];
   recordingRows = [];
   recordingReconcileError = null;
   recordingReserveError = null;
@@ -1666,6 +1673,72 @@ describe('the clinician’s note style', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Note style' }));
     });
   }
+
+  describe('earlier signed visits as background', () => {
+    const SIGNED = [
+      { created_at: '2026-10-02T15:00:00Z', notes: 'Assessment: Hypertension, above target.\nPlan: Ramipril 5 mg daily. Recheck in 4 weeks.', sections: null },
+      { created_at: '2026-09-01T15:00:00Z', notes: 'Subjective: Headaches.\nAssessment: New hypertension.\nPlan: Start ramipril 2.5 mg.', sections: null },
+      { created_at: '2026-06-01T15:00:00Z', notes: 'Assessment: Well adult.\nPlan: Routine follow-up.', sections: null },
+    ];
+    const generate = async () => {
+      await act(async () => {
+        fireEvent.change(screen.getByPlaceholderText(/speak or type/i), { target: { value: 'Patient: the same dose is fine. Blood pressure 132 over 84 today.' } });
+      });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /generate .* note/i })); });
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+      const call = invoke.mock.calls.find(([name]) => name === 'voice-to-note');
+      return (call?.[1] as { body: Record<string, unknown> }).body;
+    };
+
+    it('sends the assessment and plan of the last two, and nothing else from them', async () => {
+      signedNoteRows = SIGNED;
+      render(<VoiceNoteGenerator {...ENCOUNTER} />);
+      await acceptConsent();
+      expect(await screen.findByLabelText('Use the last signed visits as background (2026-10-02, 2026-09-01)')).toBeTruthy();
+      const body = await generate();
+      expect(body.previousVisits).toEqual([
+        { date: '2026-10-02', assessment: 'Hypertension, above target.', plan: 'Ramipril 5 mg daily. Recheck in 4 weeks.' },
+        { date: '2026-09-01', assessment: 'New hypertension.', plan: 'Start ramipril 2.5 mg.' },
+      ]);
+      expect(JSON.stringify(body.previousVisits)).not.toContain('Headaches');
+    });
+
+    it('sends none when the clinician turns it off, and remembers that for the next visit', async () => {
+      signedNoteRows = SIGNED;
+      render(<VoiceNoteGenerator {...ENCOUNTER} />);
+      await acceptConsent();
+      fireEvent.click(await screen.findByRole('switch', { name: /Use the last signed visits as background/ }));
+      const body = await generate();
+      expect(body).not.toHaveProperty('previousVisits');
+      expect(localStorage.getItem('gptdoc-scribe-previous-visits')).toBe('off');
+      cleanup();
+      invoke.mockClear();
+      render(<VoiceNoteGenerator {...ENCOUNTER} />);
+      await acceptConsent();
+      expect((await screen.findByRole('switch', { name: /Use the last signed visits as background/ })).getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('offers none while a consent directive is in force, and says why', async () => {
+      signedNoteRows = SIGNED;
+      directiveRows = [{ effective_on: '2026-01-01', withdrawn_on: null }];
+      render(<VoiceNoteGenerator {...ENCOUNTER} />);
+      await acceptConsent();
+      expect(await screen.findByText(/Previous visits are not used as background for this note: a consent directive is in force/)).toBeTruthy();
+      expect(screen.queryByRole('switch', { name: /Use the last signed visits as background/ })).toBeNull();
+      const body = await generate();
+      expect(body).not.toHaveProperty('previousVisits');
+    });
+
+    it('says nothing for a patient with no signed note, and one that was withdrawn no longer counts', async () => {
+      directiveRows = [{ effective_on: '2026-01-01', withdrawn_on: '2026-02-01' }];
+      render(<VoiceNoteGenerator {...ENCOUNTER} />);
+      await acceptConsent();
+      const body = await generate();
+      expect(body).not.toHaveProperty('previousVisits');
+      expect(screen.queryByText(/Previous visits/)).toBeNull();
+      expect(screen.queryByRole('switch', { name: /Use the last signed visits as background/ })).toBeNull();
+    });
+  });
 
   it('generates in the shape the saved organisation asks for', async () => {
     // Problem-oriented is a different set of headings, and the section list is
