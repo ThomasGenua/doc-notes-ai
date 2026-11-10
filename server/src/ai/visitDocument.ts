@@ -38,7 +38,7 @@ const MAX_TRANSCRIPT_CHARS = 200_000;
 
 const filled = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
-export function validateWriteFromVisit(body: Record<string, any>): string | null {
+export function validateWriteFromVisit(body: Record<string, unknown>): string | null {
   if (!filled(body.request)) return 'say what to write';
   if (body.request.length > MAX_REQUEST_CHARS) return 'the request is too long';
   if (!filled(body.note)) return 'a note is required';
@@ -48,7 +48,7 @@ export function validateWriteFromVisit(body: Record<string, any>): string | null
   return noteLanguageName(body.noteLanguage).error;
 }
 
-export function writeFromVisitPrompt(body: Record<string, any>): string {
+export function writeFromVisitPrompt(body: Record<string, unknown>): string {
   if (!filled(body.request) || !filled(body.note)) return '';
   const { name } = noteLanguageName(body.noteLanguage);
   const transcript = filled(body.transcript)
