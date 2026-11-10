@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPTDoc EMR helper</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <main>
+      <h1>GPTDoc EMR helper</h1>
+
+      <section id="empty" hidden>
+        <p>No note is held.</p>
+        <p>In GPTDoc, open a signed note and press <strong>Send to EMR helper</strong>.</p>
+      </section>
+
+      <section id="held" aria-labelledby="held-title" hidden>
+        <h2 id="held-title"></h2>
+        <p id="held-meta" class="quiet"></p>
+        <ol class="steps">
+          <li>Click into the field in your EMR.</li>
+          <li>Press Insert here.</li>
+        </ol>
+        <ul id="choices"></ul>
+        <button id="clear" type="button" class="plain">Clear</button>
+      </section>
+
+      <p id="status" role="status" aria-live="polite"></p>
+      <p id="allow" hidden><button id="allow-button" type="button"></button></p>
+
+      <p class="quiet promise">
+        The text goes only into the field you clicked. The helper sends nothing anywhere else, and forgets the note
+        after 15 minutes or when you press Clear.
+      </p>
+    </main>
+    <script type="module" src="boot.js"></script>
+  </body>
+</html>

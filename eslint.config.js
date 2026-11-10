@@ -37,6 +37,19 @@ export default tseslint.config(
     },
   },
   {
+    // The EMR helper extension is plain JavaScript that the browser loads as
+    // written: no TypeScript and no build step, so nothing else checks it. A
+    // misspelt name there would only show up as a helper that does nothing
+    // in a clinician's browser.
+    extends: [js.configs.recommended],
+    files: ["extension/**/*.js"],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: "module",
+      globals: { ...globals.browser, ...globals.webextensions },
+    },
+  },
+  {
     // The end-to-end suite is Node, not React. The react-hooks rules match on
     // the *name* of a called function, and Playwright's fixture API is
     // `async ({ ... }, use) => { await use(value) }` — so every fixture reads

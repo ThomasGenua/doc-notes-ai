@@ -3,10 +3,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { EmrHandoffCard } from './EmrHandoffCard';
 import type { NoteAddendum } from '@/lib/addenda';
+import type { EmrHelperOffer } from '@/lib/emrHelper';
 
 const fetchEmrHandoff = vi.fn();
 const recordEmrExportAttempt = vi.fn();
 const confirmEmrExport = vi.fn();
+const pingEmrHelper = vi.fn();
+const offerToEmrHelper = vi.fn();
+const toast = vi.fn();
 
 vi.mock('@/lib/emrHandoff', async () => {
   const actual = await vi.importActual<typeof import('@/lib/emrHandoff')>('@/lib/emrHandoff');
@@ -18,7 +22,14 @@ vi.mock('@/lib/emrHandoff', async () => {
   };
 });
 
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+// The browser extension's side is src/lib/emrHelper.test.ts and
+// emrHelperExtension.test.ts. Here it is only "installed" or "not".
+vi.mock('@/lib/emrHelper', () => ({
+  pingEmrHelper: (...args: unknown[]) => pingEmrHelper(...args),
+  offerToEmrHelper: (...args: unknown[]) => offerToEmrHelper(...args),
+}));
+
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: (...args: unknown[]) => toast(...args) }) }));
 
 const approved = {
   id: 'h1',
@@ -51,6 +62,9 @@ describe('EmrHandoffCard', () => {
       data: { ...approved, status: 'export_confirmed', confirmed_at: '2026-08-25T00:02:00Z' },
       error: null,
     });
+    // No EMR helper in this browser, which is the usual case.
+    pingEmrHelper.mockResolvedValue(null);
+    offerToEmrHelper.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -356,5 +370,170 @@ describe('EmrHandoffCard', () => {
     });
     expect(text).toContain('Dose corrected to 2.5 mg.');
     expect(text).toContain('Reason for correction: Transcription error');
+  });
+
+  // ---- the EMR helper, in a browser that has it ----------------------------
+
+  const sentToHelper = () => offerToEmrHelper.mock.calls.map((call) => call[0] as EmrHelperOffer);
+
+  it('offers nothing new in a browser without the EMR helper', async () => {
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Copy for/ })).toBeTruthy());
+    await waitFor(() => expect(pingEmrHelper).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByRole('button', { name: 'Send to EMR helper' })).toBeNull();
+    expect(screen.queryByText(/EMR helper/)).toBeNull();
+  });
+
+  it('offers to send the note once the helper has answered, and says what the helper does with it', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+
+    expect(await screen.findByRole('button', { name: 'Send to EMR helper' })).toBeTruthy();
+    expect(screen.getByText(/records an export attempt too.*forgets it after 15 minutes/)).toBeTruthy();
+  });
+
+  it('sends the helper exactly what Copy would have copied, with the sections, and records one attempt', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    recordEmrExportAttempt.mockResolvedValue({
+      data: { ...approved, status: 'export_attempted', method: 'manual', attempted_at: '2026-08-25T00:01:00Z' },
+      error: null,
+    });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to EMR helper' }));
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(1));
+
+    const practiceEmr = (screen.getByLabelText('Practice EMR') as HTMLSelectElement).selectedOptions[0]!.textContent;
+    expect(sentToHelper()).toEqual([
+      {
+        noteId: 'note-1',
+        // So the helper can say whose note it holds before anything is typed into a chart.
+        patientLabel: 'Jane Doe',
+        encounterDate: '2026-08-25',
+        profileLabel: practiceEmr,
+        whole: expect.stringContaining('Viral upper respiratory infection.'),
+        sections: [
+          { heading: 'Subjective', text: 'Cough for three days.' },
+          { heading: 'Assessment', text: 'Viral upper respiratory infection.' },
+          { heading: 'Plan', text: 'Fluids. Return if breathing worsens.' },
+        ],
+      },
+    ]);
+    // On the ledger as typed into the EMR, under the same document as any other export.
+    expect(recordEmrExportAttempt.mock.calls[0]![0]).toMatchObject({ noteId: 'note-1', method: 'manual', documentHash: 'abc123' });
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent to the EMR helper' }));
+    // Still an attempt: the clinician confirms after seeing the note in the EMR.
+    await waitFor(() => expect(screen.getByText('Export attempted')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy for/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(sentToHelper()[0]!.whole).toBe(String((writeText.mock.calls[0] as unknown[])[0]));
+  });
+
+  it('sends a corrected note whole, corrections included, and offers the helper no section to type on its own', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    render(
+      <EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} addenda={[correction({ id: 'a1' })]} />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to EMR helper' }));
+    await waitFor(() => expect(offerToEmrHelper).toHaveBeenCalledTimes(1));
+    const [sent] = sentToHelper();
+    // The rule section copy follows: a section typed on its own would leave the correction out.
+    expect(sent!.sections).toEqual([]);
+    expect(sent!.whole).toContain('Fluids. Return if breathing worsens.');
+    expect(sent!.whole).toContain('Dose corrected to 2.5 mg.');
+    expect(sent!.whole).toContain('Reason for correction: Transcription error');
+  });
+
+  it('sends no sections when the note does not carry its headings', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={exportNote} headings={['History', 'Plan']} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to EMR helper' }));
+    await waitFor(() => expect(offerToEmrHelper).toHaveBeenCalledTimes(1));
+    expect(sentToHelper()[0]!.sections).toEqual([]);
+  });
+
+  it('never sends the helper a note with no one named on it', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={{ ...exportNote, patientName: '   ' }} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to EMR helper' }));
+    await waitFor(() => expect(offerToEmrHelper).toHaveBeenCalledTimes(1));
+    expect(sentToHelper()[0]!.patientLabel).toBe('—');
+  });
+
+  it('records nothing, and says to copy instead, when the helper does not take the note', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    offerToEmrHelper.mockResolvedValue(false);
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to EMR helper' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: 'The EMR helper did not take the note',
+        description: 'Use Copy or Download instead.',
+        variant: 'destructive',
+      }),
+    );
+    // Nothing reached the helper, so nothing reached the EMR, so there is no attempt to record.
+    expect(recordEmrExportAttempt).not.toHaveBeenCalled();
+    expect(screen.getByText('Awaiting EMR handoff')).toBeTruthy();
+  });
+
+  it('records one attempt for one send, however the button is pressed, and another for a later send', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    const answers: Array<(taken: boolean) => void> = [];
+    offerToEmrHelper.mockImplementation(() => new Promise<boolean>((resolve) => answers.push(resolve)));
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+
+    const send = await screen.findByRole('button', { name: 'Send to EMR helper' });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]!(true);
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(1));
+    expect(offerToEmrHelper).toHaveBeenCalledTimes(1);
+
+    // Sent again later, say after the helper's fifteen minutes ran out: a second attempt, as it is.
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sent to the EMR helper' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to EMR helper' }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!(true);
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the helper out of a handoff that is filed and current', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    fetchEmrHandoff.mockResolvedValue({ data: confirmed, error: null });
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} addenda={[]} />);
+
+    await waitFor(() => expect(screen.getByText('Filed in clinic EMR')).toBeTruthy());
+    await waitFor(() => expect(pingEmrHelper).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Send to EMR helper' })).toBeNull();
+  });
+
+  it('offers the helper again when a filed note was corrected afterwards', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    fetchEmrHandoff.mockResolvedValue({ data: confirmed, error: null });
+    render(
+      <EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} addenda={[correction({ id: 'a1' })]} />,
+    );
+
+    await waitFor(() => expect(screen.getByText(/amended since/i)).toBeTruthy());
+    expect(await screen.findByRole('button', { name: 'Send to EMR helper' })).toBeTruthy();
+  });
+
+  it('has nothing to send when the card was given no note', async () => {
+    pingEmrHelper.mockResolvedValue('0.1.0');
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" />);
+
+    await waitFor(() => expect(screen.getByText('Awaiting EMR handoff')).toBeTruthy());
+    await waitFor(() => expect(pingEmrHelper).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Send to EMR helper' })).toBeNull();
   });
 });

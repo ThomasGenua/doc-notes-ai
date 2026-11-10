@@ -1,0 +1,111 @@
+:root {
+  color-scheme: light dark;
+  --text: #16202a;
+  --quiet: #55616d;
+  --line: #c9d1d9;
+  --surface: #ffffff;
+  --accent: #0b6e69;
+  --accent-text: #ffffff;
+  --done: #1d6b3a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6edf3;
+    --quiet: #9aa7b4;
+    --line: #3a4652;
+    --surface: #12181f;
+    --accent: #3fb8b0;
+    --accent-text: #06201f;
+    --done: #6fcf97;
+  }
+}
+
+/* Set on body, not the root: the browser gives an extension's own pages a
+   body size of 75%, which would shrink everything that did not say otherwise. */
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  padding: 16px;
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+p {
+  margin: 8px 0;
+}
+
+.quiet {
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+
+.steps {
+  margin: 10px 0;
+  padding-left: 20px;
+}
+
+#choices {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+button {
+  font: inherit;
+  min-height: 40px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+button.plain,
+#allow-button {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line);
+}
+
+button:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+button[data-inserted="true"] {
+  background: transparent;
+  color: var(--done);
+  border-color: var(--done);
+}
+
+#status {
+  min-height: 1.45em;
+  font-weight: 600;
+}
+
+.promise {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
