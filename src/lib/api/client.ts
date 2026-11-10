@@ -16,6 +16,7 @@
 
 import type { Database } from '@/integrations/supabase/types';
 import { recordRequestFailure, resetSupportSession, recordDiagnostic, type ConnectionResult } from '@/lib/supportDiagnostics';
+import { announcePlanRefused, announcePlanUsageChanged, planRefusalCode, type PlanAccess } from '@/lib/planAccess';
 
 export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 const WS_URL = API_URL.replace(/^http/, 'ws');
@@ -108,7 +109,7 @@ export interface BillingPlan {
   features: string[];
 }
 
-export interface BillingStatus {
+export interface BillingStatus extends PlanAccess {
   plans: BillingPlan[];
   subscription: {
     plan_key: BillingPlan['key'] | null;
@@ -116,11 +117,24 @@ export interface BillingStatus {
     current_period_start: string | null;
     current_period_end: string | null;
     cancel_at_period_end: boolean;
-    stripe_customer_id: string | null;
   };
   usage: { notesUsed: number; audioSecondsUsed: number };
   checkoutAvailable: boolean;
   portalAvailable: boolean;
+}
+
+/**
+ * Says so when a response was refused for the account's plan, and hands the
+ * code back so the caller's own error carries it too.
+ *
+ * Announced from here because almost every caller discards the error it is
+ * given: a refused save would otherwise look like a save that did nothing.
+ */
+function notePlanRefusal(status: number, body: unknown, method = 'GET'): string | undefined {
+  const code = (body as { code?: unknown } | null)?.code;
+  const refusal = planRefusalCode(status, code);
+  if (refusal) announcePlanRefused({ code: refusal, acted: method !== 'GET' && method !== 'HEAD' });
+  return typeof code === 'string' ? code : undefined;
 }
 
 export interface OscarIntegrationSummary {
@@ -597,6 +611,7 @@ async function request<T>(
       // and "some information on screen may be missing" is not true of it.
       const retryAfterSeconds = response.status === 429 && isRequestLimit(body)
         ? announceRateLimit(response, body, path) : undefined;
+      notePlanRefusal(response.status, body, init.method);
 
       return {
         data: null,
@@ -608,6 +623,9 @@ async function request<T>(
         },
       };
     }
+
+    // A saved note is what a trial counts, so the notes left have changed.
+    if (init.method === 'POST' && path.startsWith('/data/patient_notes')) announcePlanUsageChanged();
 
     return { data: body as T, error: null, count };
   } catch (err) {
@@ -658,11 +676,13 @@ export async function streamAi(
 
     if (!response.ok) {
       const parsed = await response.json().catch(() => null);
+      const code = notePlanRefusal(response.status, parsed, 'POST');
       return {
         response: null,
         error: {
           message: parsed?.error ?? `Request failed (${response.status})`,
           status: response.status,
+          ...(code ? { code } : {}),
         },
       };
     }
@@ -794,11 +814,13 @@ export async function transcribeAudio(
     const body = await response.json().catch(() => null);
     if (!response.ok) {
       if (observedEpoch === diagnosticsEpoch) recordRequestFailure('/transcribe-audio', response.status);
+      const code = notePlanRefusal(response.status, body, 'POST');
       return {
         data: null,
         error: {
           message: body?.error ?? `Transcription failed (${response.status})`,
           status: response.status,
+          ...(code ? { code } : {}),
         },
       };
     }
@@ -1330,6 +1352,13 @@ export const api = {
     },
     portal(): Promise<Result<{ url: string }>> {
       return request<{ url: string }>('/billing/portal', { method: 'POST' });
+    },
+    /** On return from checkout: has the server apply the payment now, without waiting for Stripe's own report. */
+    confirm(sessionId: string): Promise<Result<{ confirmed: boolean }>> {
+      return request<{ confirmed: boolean }>('/billing/checkout/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ sessionId }),
+      });
     },
   },
 

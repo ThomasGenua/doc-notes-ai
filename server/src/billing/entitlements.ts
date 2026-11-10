@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { adminPool } from '../db.js';
+import { ACCOUNT_FACTS_SQL, COUNTED_USAGE, decideAccess, factsFor, type AccountRow } from './access.js';
 
 export type UsageType = 'ai_note' | 'transcription_second';
 
@@ -18,11 +19,16 @@ export type UsageReservation =
       limit: number;
     };
 
+const NO_PLAN: UsageReservation = { allowed: false, planKey: 'none', used: 0, limit: 0 };
+
 /**
  * Atomically reserves plan capacity for one outbound paid-provider request.
  *
- * Only an active paid subscription may reserve AI/transcription capacity.
- * There is no free plan and no trial. Other Stripe states are denied.
+ * Who may reserve is the same rule that opens the chart (billing/access.ts):
+ * a subscription that is paid for, or inside the grace period after a failed
+ * renewal, reserves against its plan's monthly limit. An account that has never
+ * subscribed reserves notes against its trial, counted for the life of the
+ * account and not per month. Every other state is denied.
  */
 export async function reserveUsage(
   userId: string,
@@ -37,80 +43,70 @@ export async function reserveUsage(
       userId,
       usageType,
     ]);
-
-    const { rows } = await client.query<{
-      plan_key: string;
-      usage_limit: number | null;
-      used: number;
-    }>(
-      `WITH subscription AS (
-         SELECT s.plan_key
-           FROM public.gptdoc_subscriptions s
-          WHERE s.user_id=$1
-            AND s.status = 'active'
-            AND s.plan_key IN ('pro_monthly','pro_yearly')
-       ),
-       effective_plan AS (
-         SELECT p.key,
-                CASE
-                  WHEN $2='ai_note' THEN p.monthly_note_limit
-                  ELSE CASE WHEN p.monthly_audio_minutes IS NULL THEN NULL ELSE p.monthly_audio_minutes * 60 END
-                END AS usage_limit
-           FROM public.gptdoc_plans p
-          WHERE p.key=(SELECT plan_key FROM subscription)
-            AND p.is_active=true
-       )
-       SELECT ep.key AS plan_key,ep.usage_limit,
-              COALESCE((
-                SELECT sum(e.units)::int
-                  FROM public.gptdoc_usage_events e
-                 WHERE e.user_id=$1
-                   AND e.usage_type=$2
-                   AND e.created_at >= date_trunc('month',now())
-                   AND (
-                     e.status='consumed'
-                     OR (e.status='reserved' AND e.reserved_until>now())
-                   )
-              ),0)::int AS used
-         FROM effective_plan ep`,
-      [userId, usageType],
-    );
-
-    const plan = rows[0];
-    if (!plan) {
+    const settle = async (reservation: UsageReservation): Promise<UsageReservation> => {
       await client.query('COMMIT');
-      return {
-        allowed: false,
-        planKey: 'none',
-        used: 0,
-        limit: 0,
-      };
-    }
-    if (plan.usage_limit !== null && plan.used + requested > plan.usage_limit) {
-      await client.query('COMMIT');
-      return {
-        allowed: false,
-        planKey: plan.plan_key,
-        used: plan.used,
-        limit: plan.usage_limit,
-      };
-    }
-
-    const id = randomUUID();
-    await client.query(
-      `INSERT INTO public.gptdoc_usage_events
-         (id,user_id,plan_key,usage_type,units,status,reserved_until)
-       VALUES ($1,$2,$3,$4,$5,'reserved',now()+interval '15 minutes')`,
-      [id, userId, plan.plan_key, usageType, requested],
-    );
-    await client.query('COMMIT');
-    return {
-      allowed: true,
-      id,
-      planKey: plan.plan_key,
-      used: plan.used,
-      limit: plan.usage_limit,
+      return reservation;
     };
+    const reserve = async (planKey: string, used: number, limit: number | null): Promise<UsageReservation> => {
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO public.gptdoc_usage_events
+           (id,user_id,plan_key,usage_type,units,status,reserved_until)
+         VALUES ($1,$2,$3,$4,$5,'reserved',now()+interval '15 minutes')`,
+        [id, userId, planKey, usageType, requested],
+      );
+      return settle({ allowed: true, id, planKey, used, limit });
+    };
+
+    const account = (await client.query<AccountRow>(ACCOUNT_FACTS_SQL, [userId])).rows[0];
+    if (!account) return await settle(NO_PLAN);
+    // The administrator role opens the admin screens; it is not a plan. An
+    // administrator who writes a note is counted like any other account.
+    const facts = { ...factsFor(account, new Date()), platformRole: null };
+
+    if (decideAccess(facts).reason === 'subscription') {
+      const { rows } = await client.query<{ plan_key: string; usage_limit: number | null; used: number }>(
+        `SELECT p.key AS plan_key,
+                CASE WHEN $2='ai_note' THEN p.monthly_note_limit
+                     ELSE p.monthly_audio_minutes * 60
+                END AS usage_limit,
+                COALESCE((
+                  SELECT sum(e.units)::int
+                    FROM public.gptdoc_usage_events e
+                   WHERE e.user_id=$1
+                     AND e.usage_type=$2
+                     AND e.created_at >= date_trunc('month',now())
+                     AND ${COUNTED_USAGE}
+                ),0)::int AS used
+           FROM public.gptdoc_plans p
+          WHERE p.key=$3 AND p.is_active=true`,
+        [userId, usageType, account.plan_key],
+      );
+      const plan = rows[0];
+      if (!plan) return await settle(NO_PLAN);
+      if (plan.usage_limit !== null && plan.used + requested > plan.usage_limit) {
+        return await settle({ allowed: false, planKey: plan.plan_key, used: plan.used, limit: plan.usage_limit });
+      }
+      return await reserve(plan.plan_key, plan.used, plan.usage_limit);
+    }
+
+    // The trial counts notes and nothing else. Under the same lock, so two
+    // notes saved together cannot both take the last free one.
+    if (usageType !== 'ai_note') return await settle(NO_PLAN);
+    const { rows } = await client.query<{ used: number }>(
+      `SELECT COALESCE(sum(e.units),0)::int AS used
+         FROM public.gptdoc_usage_events e
+        WHERE e.user_id=$1 AND e.usage_type='ai_note' AND ${COUNTED_USAGE}`,
+      [userId],
+    );
+    const used = rows[0]?.used ?? 0;
+    const access = decideAccess({ ...facts, notesUsed: used });
+    if (!access.trial) return await settle(NO_PLAN);
+    const limit = access.trial.noteLimit;
+    if (access.reason !== 'trial' || used + requested > limit) {
+      return await settle({ allowed: false, planKey: 'trial', used, limit });
+    }
+    return await reserve('trial', used, limit);
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;

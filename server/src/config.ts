@@ -282,6 +282,43 @@ const schema = z.object({
   FAX_SENDER_EMAIL: z.string().optional(),
   FAX_SENDER_FAX: z.string().optional(),
   /**
+   * Stripe, for GPTDoc's own subscription. This is not patient billing.
+   *
+   * All optional. Without the secret key and both price IDs the Subscription
+   * screen says checkout is not configured, and without the webhook secret the
+   * webhook refuses every delivery; nothing else changes. Empty counts as
+   * unset, because that is what compose passes for a variable nobody set, and
+   * an empty secret used to stop the server booting.
+   *
+   * STRIPE_PRO_PRICE_ID is the monthly price's older name and is read only
+   * when STRIPE_PRO_MONTHLY_PRICE_ID is unset.
+   */
+  STRIPE_SECRET_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^(sk|rk)_(test|live)_/, 'STRIPE_SECRET_KEY must be a Stripe secret or restricted key').optional()),
+  STRIPE_WEBHOOK_SECRET: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^whsec_/, 'STRIPE_WEBHOOK_SECRET must be a Stripe endpoint signing secret').optional()),
+  STRIPE_PRO_MONTHLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  STRIPE_PRO_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  STRIPE_PRO_YEARLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /**
+   * How many notes a new account may write before it has to subscribe.
+   *
+   * A doctor cannot judge a scribe without using it on real visits, and the
+   * alternative on offer elsewhere is free to start. The cap is on notes, with
+   * allowances for the model calls and audio behind them (billing/access.ts),
+   * because each one is paid for by the operator. 0 turns the trial off, and
+   * an account without a subscription is then refused as before.
+   */
+  TRIAL_NOTE_LIMIT: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).max(500).default(10)),
+  /**
+   * How long a subscriber keeps working after a renewal payment fails.
+   *
+   * Stripe marks the subscription past_due the minute a card is declined and
+   * then retries for days. Without a grace period that minute can fall in the
+   * middle of a clinic, and a doctor who has paid every month until now cannot
+   * save the note they are writing. Counted from the start of the unpaid
+   * period. 0 ends access at the first failed payment, as it did before.
+   */
+  BILLING_PAST_DUE_GRACE_DAYS: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).max(30).default(7)),
+  /**
    * Where the browser app lives. Every link this server mails points at it.
    *
    * It was read straight out of process.env in four places in auth/oauth.ts and

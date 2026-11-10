@@ -33,6 +33,7 @@ import { publicSymptomCheckerRoutes } from './public/symptomChecker.js';
 import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
 import { billingRoutes } from './billing/routes.js';
+import { stripeWebhookRoute, subscriptionRoutes } from './billing/subscription-routes.js';
 import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import {companionRoutes} from './companion/routes.js';
@@ -117,6 +118,10 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
       },
     }),
   );
+
+  // Before the JSON parser: Stripe signs the exact bytes it sent, and the
+  // route reads them unparsed (billing/subscription-routes.ts).
+  stripeWebhookRoute(app);
 
   // 10MB matches the previous bodyLimit. Uploads do not pass through here —
   // storage issues presigned S3 URLs and the file goes straight to the bucket —
@@ -223,6 +228,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   reminderRoutes(app);
   interopRoutes(app);
   billingRoutes(app);
+  subscriptionRoutes(app);
   faxRoutes(app);
   accountRoutes(app);
   directoryListingRoutes(app);

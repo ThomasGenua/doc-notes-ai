@@ -1,0 +1,56 @@
+import Stripe from 'stripe';
+import { config } from '../config.js';
+import { checkoutIsConfigured } from './plans.js';
+
+/**
+ * The one Stripe client, for GPTDoc's own subscription.
+ *
+ * Null when no secret key is configured: every caller treats that as "billing
+ * is not set up here" and says so, instead of failing at the first request.
+ */
+type ApiBase = { host: string; port: number; protocol: 'http' | 'https' };
+let standIn: ApiBase | null = null;
+let client: Stripe | null = null;
+
+export function stripe(): Stripe | null {
+  if (!config.STRIPE_SECRET_KEY) return null;
+  client ??= new Stripe(config.STRIPE_SECRET_KEY, { maxNetworkRetries: 1, timeout: 20_000, ...(standIn ?? {}) });
+  return client;
+}
+
+/**
+ * Points the client at a stand-in for Stripe's API. For tests: nothing reads
+ * this from the environment, so a deployment cannot be aimed anywhere else.
+ */
+export function useStripeStandIn(base: ApiBase | null): void {
+  standIn = base;
+  client = null;
+}
+
+/** STRIPE_PRO_PRICE_ID is the monthly price's older name. */
+export function monthlyPriceId(): string | undefined {
+  return config.STRIPE_PRO_MONTHLY_PRICE_ID ?? config.STRIPE_PRO_PRICE_ID;
+}
+
+export function yearlyPriceId(): string | undefined {
+  return config.STRIPE_PRO_YEARLY_PRICE_ID;
+}
+
+/**
+ * Checkout needs the webhook secret as well as the key and prices: a payment
+ * the webhook cannot confirm is money taken for access that never arrives.
+ */
+export function checkoutAvailable(): boolean {
+  return checkoutIsConfigured(
+    config.STRIPE_SECRET_KEY,
+    config.STRIPE_WEBHOOK_SECRET,
+    monthlyPriceId(),
+    yearlyPriceId(),
+  );
+}
+
+/** Where the browser app lives, for the pages Stripe sends the clinician back to. */
+export function appReturnUrl(outcome: 'success' | 'cancelled' | 'portal'): string {
+  const base = (config.APP_URL ?? 'http://localhost:5173').replace(/\/$/, '');
+  return `${base}/app?billing=${outcome}`;
+}

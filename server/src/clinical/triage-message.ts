@@ -3,6 +3,7 @@ import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { patientConsentRefusal } from '../ai/consent.js';
+import { accountAccess, aiEntryRefusal, aiSpendRefusal } from '../billing/access.js';
 
 const GATEWAY = gatewayUrl();
 
@@ -61,6 +62,12 @@ export function triageMessageRoutes(app: Express): void {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
+    // One paid model call per message below. Whether the account may make any
+    // is asked once here; each call is counted where it is sent.
+    const access = await accountAccess(req.actor.userId);
+    const unpaid = aiEntryRefusal(access);
+    if (unpaid) return res.status(unpaid.status).json(unpaid.body);
+
     const messages = await withActor(req.actor, (tx) =>
       Array.isArray(messageIds) && messageIds.length > 0
         ? tx
@@ -96,6 +103,10 @@ export function triageMessageRoutes(app: Express): void {
           req.log.warn({ messageId: m.id }, 'triage-message: no recorded AI consent, skipping');
           return false;
         }
+
+        // A trial that has used its allowance sends nothing further, and
+        // nothing is recorded as sent.
+        if (await aiSpendRefusal(req.actor.userId, access)) return false;
 
         // The disclosure commits in its own transaction before the message
         // text reaches the provider. Keeping the fetch inside this transaction

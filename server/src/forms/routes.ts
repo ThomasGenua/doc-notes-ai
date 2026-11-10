@@ -7,6 +7,7 @@ import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
 import { checkProposal, type CheckedProposal } from './evidence.js';
 import { renderApprovedForm } from './render-document.js';
+import { aiAccessRefusal } from '../billing/access.js';
 
 const GATEWAY = gatewayUrl();
 const MODEL = 'google/gemini-2.5-flash';
@@ -124,6 +125,12 @@ export function formDraftingRoutes(app: Express): void {
         return { kind: 'nothing_to_draft' as const };
       }
 
+      // A paid model call follows. Asked after everything else that can
+      // refuse the request and before the disclosure, so a refused account
+      // discloses nothing.
+      const unpaid = await aiAccessRefusal(req.actor.userId);
+      if (unpaid) return { kind: 'unpaid' as const, refusal: unpaid };
+
       // Recorded before it is made. Field labels and source ids only — the
       // audit says what left and about whom, and copying the clinical content
       // into the log would create a second copy of the chart in a place with
@@ -169,6 +176,8 @@ export function formDraftingRoutes(app: Express): void {
         return res.status(400).json({ error: 'This form has no factual fields to draft.' });
       case 'audit_failed':
         return res.status(500).json({ error: 'Unable to record disclosure; request refused' });
+      case 'unpaid':
+        return res.status(prepared.refusal.status).json(prepared.refusal.body);
       default:
         break;
     }

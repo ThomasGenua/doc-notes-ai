@@ -35,6 +35,7 @@ import {
   Rocket,
 } from "lucide-react";
 import { publicSiteUrl } from "@/lib/publicSite";
+import { useTrialOffer } from "@/hooks/useTrialOffer";
 
 // Decorative: it always sits next to the visible word "GPTDoc", so a screen
 // reader reading "GPTDoc logo GPTDoc" twice helps nobody.
@@ -54,6 +55,8 @@ const Landing = () => {
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
   const { t, language } = useLanguage();
+  // A server setting, zero where no free notes are offered; said only once known.
+  const freeNotes = useTrialOffer();
 
   // The full navigation bar needs more room in French, whose labels run about a
   // third longer: at 1366px it fit in English with 105px to spare and had none
@@ -123,13 +126,13 @@ const Landing = () => {
         "Documentation ambiante pour un clinicien indépendant",
         "L'IA clinique (diagnostic, traitement) reste éteinte",
         "Le DME certifié du cabinet reste le dossier officiel",
-        "Abonnement actif requis; aucun essai gratuit ni support 24/7",
+        freeNotes ? `${freeNotes} premières notes gratuites, puis abonnement; aucun support 24/7` : "Abonnement actif requis; aucun support 24/7",
       ]
     : [
         "Ambient documentation for one independent clinician",
         "Clinical AI (diagnosis, treatment) stays off",
         "The clinic's certified EMR remains the system of record",
-        "Active subscription required; no free trial or 24/7 support",
+        freeNotes ? `First ${freeNotes} notes free, then a subscription; no 24/7 support` : "Active subscription required; no 24/7 support",
       ];
 
   return (

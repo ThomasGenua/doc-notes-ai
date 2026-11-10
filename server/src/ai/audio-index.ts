@@ -5,6 +5,7 @@ import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { config } from '../config.js';
+import { accountAccess, aiEntryRefusal } from '../billing/access.js';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 import { ownsKey } from '../storage/ownsKey.js';
 import { dataBoundaryRefusal } from './boundary.js';
@@ -16,6 +17,7 @@ import {
   transcribeModel,
   transcribeUpstream,
   type ProviderSegment,
+  type UpstreamRefusal,
 } from './transcribe.js';
 import { MAX_AUDIO_BYTES, MAX_SEGMENTS, SEGMENT_SECONDS, WavReviewError, wavLayout, wavPiece, pieceWav, type WavLayout } from './wav-review.js';
 export { SAMPLE_RATE, MAX_SEGMENTS, SEGMENT_SECONDS, wavSegments } from './wav-review.js';
@@ -276,8 +278,8 @@ async function runBuild(actor: Actor, id: string, log: { error: (o: unknown, m?:
         durationSeconds: segment.end - segment.start,
         signal: controller.signal,
         log,
-      }).catch((err: unknown) => {
-        if (controller.signal.aborted) return { status: 499, error: 'cancelled' } as const;
+      }).catch((err: unknown): UpstreamRefusal => {
+        if (controller.signal.aborted) return { status: 499, error: 'cancelled' };
         throw err;
       });
 
@@ -402,6 +404,11 @@ export function audioIndexRoutes(app: Express): void {
     }
     const boundary = dataBoundaryRefusal();
     if (boundary) return void response.status(503).json({ error: boundary });
+    // Each segment is a paid transcription and is counted where it is sent
+    // (transcribeUpstream). Asked here as well so an account that may not
+    // spend is told so now, not by a job that fails on its first segment.
+    const unpaid = aiEntryRefusal(await accountAccess(request.actor.userId));
+    if (unpaid) return void response.status(unpaid.status).json(unpaid.body);
     const consentFlag = requestConsentRefusal(body, true);
     if (consentFlag) return void response.status(403).json({ error: consentFlag });
 

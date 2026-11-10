@@ -7,6 +7,7 @@ import {practiceTransaction} from './practice-work.js';
 import {requireConsent} from './sources.js';
 import {confirmedPatientIdentity,id,parse,WorkflowError,type Tx} from './shared.js';
 import {verifyWorkbenchSuggestions,WORKBENCH_DRAFT_PROMPT} from './workbench-model.js';
+import {assertAiAccess} from '../../billing/access.js';
 
 const reference=z.object({id,kind:z.enum(['note','document']),hash:z.string().length(64)}).strict();
 const input=z.object({patientId:id,patientIdentityHash:z.string().length(64),sources:z.array(reference).min(1).max(5).refine(s=>new Set(s.map(r=>r.id)).size===s.length),confirmed:z.literal(true)}).strict();
@@ -23,6 +24,8 @@ export async function workbenchDraftAction(actor:Actor,action:string,raw:unknown
   const body=parse(input,raw);
   if(action==='verify')return practiceTransaction(actor,async tx=>{await current(tx,actor,body);return {current:true};});
   const key=process.env.AI_GATEWAY_API_KEY;if(!key)throw new WorkflowError(503,'AI service is not configured.');
+  // Before the disclosure below: an account that may not spend sends nothing.
+  await assertAiAccess(actor.userId);
   const sources=await practiceTransaction(actor,async tx=>{const selected=await current(tx,actor,body);
     await tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)',[actor.userId,body.patientId,'ai:workbench-draft',JSON.stringify({provider:`google/gemini-2.5-flash via ${new URL(gatewayUrl()).host}`,source_ids:selected.map(s=>s.id)})]);return selected;});
   let output:unknown;

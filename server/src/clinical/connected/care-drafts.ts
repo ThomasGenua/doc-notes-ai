@@ -5,6 +5,7 @@ import {gatewayUrl} from '../../ai/boundary.js';
 import {careSource,type CareSource} from './care-cases.js';
 import {requireConsent} from './sources.js';
 import {confirmedPatientIdentity,id,parse,WorkflowError,type Tx} from './shared.js';
+import {assertAiAccess} from '../../billing/access.js';
 
 const reference=z.object({id,kind:z.enum(['note','document','referral','lab','prescription','checkin']),hash:z.string().length(64)}).strict();
 const input=z.object({patientId:id,patientIdentityHash:z.string().length(64),kind:z.enum(['decision','consultation','discrepancy']),sources:z.array(reference).min(1).max(2),confirmed:z.literal(true)}).strict();
@@ -63,6 +64,8 @@ export async function careDraftAction(actor:Actor,action:string,raw:unknown){
   if(action==='verify')return withActor(actor,async tx=>{await current(tx,actor,body);await requireConsent(tx,body.patientId);return {current:true};});
   const key=process.env.AI_GATEWAY_API_KEY;
   if(!key)throw new WorkflowError(503,'AI service is not configured. Manual review remains available.');
+  // Before the disclosure below: an account that may not spend sends nothing.
+  await assertAiAccess(actor.userId);
   const sources=await withActor(actor,async tx=>{
     const selected=await current(tx,actor,body);await requireConsent(tx,body.patientId);
     await tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)',[actor.userId,body.patientId,`ai:care-draft:${body.kind}`,JSON.stringify({provider:`google/gemini-2.5-flash via ${new URL(gatewayUrl()).host}`,source_ids:selected.map(s=>s.id)})]);

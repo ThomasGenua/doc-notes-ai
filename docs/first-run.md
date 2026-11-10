@@ -8,8 +8,9 @@ What a clinician meets between the landing page and their first signed note, and
 2. **Sign up**: name, country (Canada by default), email, password, agreement to the terms and privacy policy.
 3. **Verify the email**: the link in the message opens `/auth`, verifies the address, and says so.
 4. **Sign in → scribe setup** ("Make the scribe yours"): name, specialty, licence, note style, an acknowledgement, an optional microphone check and an optional practice visit with a fictional patient.
-5. **The dashboard**, which for an empty practice shows **Your first visit**: add the patient, book them today and check them in, Start Encounter, then review, sign and record the handoff.
-6. **The visit**: Start Encounter opens the scribe bound to that patient; after Attach, *Open the note* leads to Sign and lock and the EMR handoff.
+5. **What the account has**: how many notes are free and what GPTDoc costs afterwards, with *Start with my free notes* and *See plans*. An account that already has a plan goes straight through. See `docs/subscription-and-trial.md`.
+6. **The dashboard**, which for an empty practice shows **Your first visit**: add the patient, book them today and check them in, Start Encounter, then review, sign and record the handoff.
+7. **The visit**: Start Encounter opens the scribe bound to that patient; after Attach, *Open the note* leads to Sign and lock and the EMR handoff.
 
 ## Rules
 

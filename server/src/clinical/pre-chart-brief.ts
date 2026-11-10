@@ -9,6 +9,7 @@ import type { ChartChange, CoverageNote } from './chart-changes.js';
 import {digest,id} from './connected/shared.js';
 import {resolveSources} from '../forms/sources.js';
 import {currentIntake} from './connected/intake.js';
+import { aiAccessRefusal } from '../billing/access.js';
 
 const GATEWAY = gatewayUrl();
 
@@ -186,6 +187,13 @@ export function preChartBriefRoutes(app: Express): void {
         tx, patientId, req.actor.userId, scheduledAt, priorAppointmentId ?? null,
       );
 
+      // A cached brief above costs nothing and is shown to any account that
+      // may read the chart. Writing a new one is a paid model call: asked
+      // here, after everything else that can refuse it and before the
+      // disclosure, so a refused account discloses nothing.
+      const unpaid = await aiAccessRefusal(req.actor.userId);
+      if (unpaid) return { kind: 'unpaid' as const, refusal: unpaid };
+
       // Record the disclosure before making it. The payload is the change
       // list and the previous encounter's assessment and plan — named by
       // category and by source id, not copied into the audit.
@@ -247,6 +255,9 @@ export function preChartBriefRoutes(app: Express): void {
     }
     if (prepared.kind === 'audit_failed') {
       return res.status(500).json({ error: 'Unable to record disclosure; request refused' });
+    }
+    if (prepared.kind === 'unpaid') {
+      return res.status(prepared.refusal.status).json(prepared.refusal.body);
     }
 
     // The disclosure is durable before this point, and the transaction that

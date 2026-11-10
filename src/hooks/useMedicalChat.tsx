@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { ChatMessage } from '@/types/medical';
 import { streamAi } from '@/lib/api/client';
+import { planRefusalCode } from '@/lib/planAccess';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
 
@@ -64,7 +65,12 @@ async function streamChat({
         return;
       }
       if (error.status === 402) {
-        onError('An active GPTDoc subscription is required to use the AI Assistant.');
+        // The account's plan, in the server's own words: free notes used, a
+        // subscription that ended. A 402 with no plan code is the model
+        // provider's, and a subscription would not fix it.
+        onError(planRefusalCode(error.status, error.code)
+          ? error.message
+          : 'The AI service is not available right now. Please try again later.');
         return;
       }
       onError(error.message || 'Failed to connect to AI service.');

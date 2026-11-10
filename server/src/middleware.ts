@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ipKeyGenerator, rateLimit, type Options } from 'express-rate-limit';
 import { verifyAccessToken } from './auth/tokens.js';
-import { isPaidSubscriptionStatus } from './billing/plans.js';
+import { accessRefusal, accountAccess, aiAccessRefusal, type AccessLevel } from './billing/access.js';
 import type { Actor } from './db.js';
 import { adminPool } from './db.js';
 
@@ -193,37 +193,47 @@ export function globalLimiters(max: number, windowMs: number) {
   return [limit(max * 10, windowMs, byAddress), limit(max, windowMs, signedInOrAddress)];
 }
 
-/** Paid clinical features require an active Stripe-synced subscription. */
-export function requirePaidSubscription(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction): void {
-  void adminPool
-    .query<{ status: string; plan_key: string; platform_role: string }>(
-      `SELECT u.platform_role, s.status, s.plan_key
-       FROM public.users u
-       LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
-       WHERE u.id=$1`,
-      [req.actor.userId],
-    )
-    .then(({ rows }) => {
-      const row = rows[0];
-      if (row?.platform_role === 'superadmin') {
-        next();
-        return;
-      }
-      const paid =
-        Boolean(row)
-        && isPaidSubscriptionStatus(row?.status)
-        && (row?.plan_key === 'pro_monthly' || row?.plan_key === 'pro_yearly');
-      if (!paid) {
-        res.status(402).json({
-          error: 'An active GPTDoc subscription is required.',
-          code: 'subscription_required',
-        });
-        return;
-      }
-      next();
-    })
-    .catch(next);
+type Handler = (req: Request, res: Response, next: NextFunction) => void;
+
+/** Lets the request through when the account's access is one of `levels`; 402 says why otherwise. */
+function requireAccess(levels: (method: string) => readonly AccessLevel[]): Handler {
+  return (req, res, next) => {
+    void accountAccess(req.actor.userId)
+      .then((access) => {
+        if (levels(req.method).includes(access.level)) next();
+        else res.status(402).json(accessRefusal(access));
+      })
+      .catch(next);
+  };
 }
+
+/**
+ * Paid clinical features: an active subscription, or a trial with notes left
+ * (billing/access.ts). Everything that sends, orders or connects asks this.
+ */
+export const requirePaidSubscription = requireAccess(() => ['full']);
 
 /** Same rule as requirePaidSubscription — prefer this name on clinical mounts. */
 export const requireClinicalAccess = requirePaidSubscription;
+
+/**
+ * The chart itself. Reading stays open to an account whose trial or
+ * subscription has ended: these are its patients' records. Writing needs
+ * access that is current, or a trial still inside its finishing window.
+ */
+export const requireRecordAccess = requireAccess((method) =>
+  method === 'GET' || method === 'HEAD' ? ['full', 'finishing', 'read_only'] : ['full', 'finishing'],
+);
+
+/**
+ * A model call the operator pays for. Refused unless the account may spend on
+ * one, and counted against the allowance when the account is on a trial.
+ */
+export const requireAiAccess: Handler = (req, res, next) => {
+  void aiAccessRefusal(req.actor.userId)
+    .then((refusal) => {
+      if (refusal) res.status(refusal.status).json(refusal.body);
+      else next();
+    })
+    .catch(next);
+};

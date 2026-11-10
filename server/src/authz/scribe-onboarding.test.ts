@@ -19,6 +19,10 @@ describe('scribe setup transaction under RLS', { skip: !HAS_DB }, () => {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${auth}` }, body: JSON.stringify(value),
   });
   before(async () => {
+    // No free notes on offer here: the account below has no plan of any kind,
+    // which is the state setup has to work in before one is chosen. With the
+    // trial on, a new account opens the chart (billing/subscription-routes.test.ts).
+    process.env.TRIAL_NOTE_LIMIT = '0';
     db = await import('../db.js');
     const { buildApp } = await import('../app.js');
     const { issueAccessToken } = await import('../auth/tokens.js');

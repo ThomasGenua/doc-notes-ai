@@ -5,6 +5,7 @@ import { patientConsentRefusal, consentKindForCurrentGateway } from '../ai/conse
 import { instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM, validateInstructionTranslation } from '../ai/instructionTranslation.js';
 import { InstructionError, uuid, requireInstructionChart, lockDraftScope } from './shared.js';
 import type { InstructionDraft } from './drafts.js';
+import { accountAccess, aiAccessRefusal, aiEntryRefusal, AiAccessError } from '../billing/access.js';
 
 export { InstructionError, uuid } from './shared.js';
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -33,6 +34,16 @@ export async function listInstructions(actor: Actor, patientId: string, noteId?:
     AND ($3::uuid IS NULL OR i.note_id=$3) ORDER BY i.created_at DESC LIMIT 100`, [actor.userId, patientId, noteId ?? null])).rows.map(row => row.row));
 }
 
+/**
+ * Queuing a translation is asking for a paid model call. Refused here for an
+ * account that may not make one, so it is told now, not by a job that fails.
+ * The call itself is counted in the worker, where it is sent.
+ */
+async function requireTranslationAccess(actor: Actor): Promise<void> {
+  const refusal = aiEntryRefusal(await accountAccess(actor.userId));
+  if (refusal) throw new AiAccessError(refusal.body.code, refusal.body.error);
+}
+
 async function requireConsent(actor: Actor, patientId: string): Promise<void> {
   const refusal = dataBoundaryRefusal() ?? await patientConsentRefusal(actor, patientId);
   if (refusal) throw new InstructionError(403, refusal);
@@ -46,6 +57,7 @@ export async function enqueueInstruction(actor: Actor, body: Record<string, unkn
   if (body.aiConsent !== true) throw new InstructionError(403, 'Consent is required');
   const invalid = validateInstructionTranslation(body);
   if (invalid) throw new InstructionError(400, invalid);
+  await requireTranslationAccess(actor);
   await requireConsent(actor, patientId);
   const requestHash = hash([patientId, noteId ?? null, sourceText, targetLanguage]);
   return withActor(actor, async tx => {
@@ -138,6 +150,7 @@ export async function retryInstruction(actor: Actor, id: string, body: Record<st
   if (!uuid(id) || body.aiConsent !== true) throw new InstructionError(403, 'Consent and a valid instruction are required');
   const row = await withActor(actor, async tx => (await tx.query<{ patient_id: string }>('SELECT patient_id FROM public.patient_instructions WHERE id=$1 AND physician_id=$2', [id, actor.userId])).rows[0]);
   if (!row) throw new InstructionError(404, 'Instructions not found');
+  await requireTranslationAccess(actor);
   await requireConsent(actor, row.patient_id);
   await withActor(actor, async tx => {
     const instruction = (await tx.query<{ hash: string; released_to_patient: boolean }>('SELECT public.instruction_content_hash(i) AS hash,released_to_patient FROM public.patient_instructions i WHERE id=$1 AND physician_id=$2 FOR UPDATE', [id, actor.userId])).rows[0];
@@ -172,6 +185,10 @@ export async function processNextInstruction(): Promise<boolean> {
     if (!row || row.released_to_patient) throw new Error('instruction_unavailable');
     if (job.boundary_fingerprint !== boundaryFingerprint()) { code = 'boundary_changed'; throw new Error(code); }
     await requireConsent(actor, row.patient_id);
+    // The translation is a paid model call, counted here where it is sent and
+    // before the disclosure: the account may have lapsed since it was queued.
+    const unpaid = await aiAccessRefusal(actor.userId);
+    if (unpaid) { code = unpaid.body.code; throw new Error(code); }
     const prompt = instructionTranslationPrompt({ sourceText: row.source_text, targetLanguage: row.language });
     await withActor(actor, tx => tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)', [actor.userId, row.patient_id, 'ai:translate-patient-instructions', JSON.stringify({ provider: 'google/gemini-2.5-flash via ' + new URL(gatewayUrl()).host, prompt_chars: prompt.length, job_id: job.id })]));
     const response = await fetch(gatewayUrl(), { method: 'POST', signal: AbortSignal.timeout(60_000),

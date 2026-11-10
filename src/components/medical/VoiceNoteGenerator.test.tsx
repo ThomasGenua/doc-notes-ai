@@ -1028,6 +1028,35 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     ).toBe(true);
   });
 
+  it('does not start a visit the plan would refuse at the end of it, and says why instead', async () => {
+    // The transcription is refused once the recording is over and waiting to
+    // be sent: the worst moment to learn the free notes ran out.
+    const { planStatusStore } = await import('@/lib/planStatusStore');
+    const { onPlanRefused } = await import('@/lib/planAccess');
+    const refused = vi.fn();
+    const stop = onPlanRefused(refused);
+    try {
+      planStatusStore.set({
+        access: { level: 'finishing', reason: 'trial_ended', paymentDueBy: null },
+        trial: { noteLimit: 10, notesUsed: 10, notesLeft: 0, endedAt: '2026-11-10T15:00:00.000Z', finishUntil: '2026-11-24T15:00:00.000Z' },
+      } as Parameters<typeof planStatusStore.set>[0]);
+      render(<VoiceNoteGenerator {...ENCOUNTER} />);
+      await acceptConsent();
+      const record = screen.getByRole('button', { name: /start recording/i });
+      await waitFor(() => expect(record.hasAttribute('disabled')).toBe(false));
+      fireEvent.click(record);
+      expect(dictation.toggleListening).not.toHaveBeenCalled();
+      expect(refused).toHaveBeenCalledWith({ code: 'trial_ended', acted: true });
+
+      // Free notes left, or a plan that could not be read: the recording starts.
+      planStatusStore.clear();
+      await waitFor(() => { fireEvent.click(record); expect(dictation.toggleListening).toHaveBeenCalledOnce(); });
+    } finally {
+      stop();
+      planStatusStore.clear();
+    }
+  });
+
   it('requires every-call-participant confirmation in addition to patient consent for telehealth', async () => {
     render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();

@@ -103,9 +103,16 @@ describe('useMedicalChat', () => {
     await act(async () => { await result.current.sendMessage('hello'); });
     expect(result.current.error).toMatch(/rate limit/i);
 
-    streamAi.mockResolvedValue({ response: null, error: { message: 'nope', status: 402 } });
+    // Refused for the account's plan: said in the server's words.
+    streamAi.mockResolvedValue({ response: null, error: { message: 'Your free notes are used. Subscribe to keep documenting.', status: 402, code: 'trial_ended' } });
     await act(async () => { await result.current.sendMessage('hello'); });
-    expect(result.current.error).toMatch(/subscription|credits/i);
+    expect(result.current.error).toBe('Your free notes are used. Subscribe to keep documenting.');
+
+    // The model provider's own 402 is not the clinician's to pay.
+    streamAi.mockResolvedValue({ response: null, error: { message: 'AI credits exhausted.', status: 402 } });
+    await act(async () => { await result.current.sendMessage('hello'); });
+    expect(result.current.error).toMatch(/not available right now/i);
+    expect(result.current.error).not.toMatch(/subscription/i);
   });
 
   it('sends no patient unless one was named', async () => {

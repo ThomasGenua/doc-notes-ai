@@ -1,9 +1,10 @@
-import { lazy } from 'react';
+import { lazy, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useDemoMode } from '@/hooks/useDemoMode';
 import { useScribeOnboarding } from '@/hooks/useScribeOnboarding';
 import { OnboardingWizard } from './OnboardingWizard';
+import { PlanStep } from './PlanStep';
 import { Button } from '@/components/ui/button';
 
 const Index = lazy(() => import('@/pages/Index'));
@@ -13,6 +14,7 @@ export default function ScribeAppGate({ revisit = false }: { revisit?: boolean }
   const { user, loading } = useAuth();
   const { isDemoMode } = useDemoMode();
   const progress = useScribeOnboarding();
+  const [setupJustSaved, setSetupJustSaved] = useState(false);
   if (loading) return <p role="status" className="p-8">Loading your account…</p>;
   if (isDemoMode) return revisit ? <Navigate to="/app" replace /> : <Index />;
   if (!user) return <Navigate to="/auth" replace />;
@@ -25,9 +27,20 @@ export default function ScribeAppGate({ revisit = false }: { revisit?: boolean }
       <Button variant="outline" asChild><a href="/practice">Try the offline practice encounter</a></Button>
     </main>
   );
-  if (!progress.data || revisit) return <OnboardingWizard
-    completed={progress.data?.status === 'completed'}
-    onComplete={() => { window.location.assign('/app'); }}
+  // After setup is saved for the first time, and before the workspace: what
+  // the account has and what it costs afterwards. `billing=plans` opens the
+  // workspace on the Subscription screen (pages/Index.tsx).
+  if (setupJustSaved) return <PlanStep
+    onContinue={() => { window.location.assign('/app'); }}
+    onSeePlans={() => { window.location.assign('/app?billing=plans'); }}
   />;
+  if (!progress.data || revisit) {
+    const completed = progress.data?.status === 'completed';
+    return <OnboardingWizard
+      completed={completed}
+      // Returning from a setup that was already complete saved nothing.
+      onComplete={() => { if (completed) window.location.assign('/app'); else setSetupJustSaved(true); }}
+    />;
+  }
   return <Index />;
 }
