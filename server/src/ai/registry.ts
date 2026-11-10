@@ -15,6 +15,8 @@ import { styleSpec, validateStyleBody } from './style.js';
 import { readSupplement, supplementToPrompt, validateSupplementBody } from './supplement.js';
 import { STYLE_PREVIEW_TRANSCRIPT } from './noteStylePreview.js';
 import { validateInstructionTranslation, instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM } from './instructionTranslation.js';
+import { validateWriteFromVisit, writeFromVisitPrompt, WRITE_FROM_VISIT_SYSTEM } from './visitDocument.js';
+import { previousVisitsToPrompt } from './previousVisits.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -181,7 +183,9 @@ Your responses are clinical decision support only. The treating physician is res
       const header = ctx
         ? `Patient Context:\n- Name: ${ctx.name ?? 'Unknown'}\n- Age: ${ctx.age ?? 'Unknown'}\n- Known Allergies: ${ctx.allergies?.join(', ') || 'None documented'}\n- Current Medications: ${ctx.medications?.join(', ') || 'None documented'}\n- Active Problems: ${ctx.problems?.join(', ') || 'None documented'}\n\n`
         : '';
-      return `${header}${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
+      // Earlier signed visits, when the caller sends them: background for
+      // today's note, labelled as that (ai/previousVisits.ts).
+      return `${header}${previousVisitsToPrompt(b.previousVisits)}${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
     },
     // From the context when one is sent, since the prompt is written from it.
     // Otherwise from patientId: a patient picked on the scribe screen has no
@@ -426,6 +430,20 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
       if (!b.noteText) return '';
       return `Patient: ${b.patientName ?? 'Unknown'}\nChief Complaint: ${b.chiefComplaint ?? 'Not documented'}\n\nClinical Notes:\n${b.noteText}`;
     },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
+  /**
+   * A document the clinician asks for in their own words, written from one
+   * visit's note and transcript (ai/visitDocument.ts). A draft for the screen:
+   * nothing saves it or sends it.
+   */
+  'write-from-visit': {
+    requiresEncounterConsent: true,
+    model: FLASH,
+    systemPrompt: WRITE_FROM_VISIT_SYSTEM,
+    validate: validateWriteFromVisit,
+    buildUserMessage: writeFromVisitPrompt,
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
