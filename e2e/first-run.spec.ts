@@ -107,7 +107,7 @@ test.describe('a new clinician', () => {
     // Before the workspace: what the account has, and what it costs afterwards.
     await expect(page.getByRole('heading', { name: /^Your first \d+ notes are free$/ })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/No card is needed to start\./)).toBeVisible();
-    await expect(page.getByText(/After that, GPTDoc is CAD 50 a month or CAD 500 a year\./)).toBeVisible();
+    await expect(page.getByText(/After that, GPTDoc is CAD\s50 a month or CAD\s500 a year\./)).toBeVisible();
     await page.getByRole('button', { name: 'Start with my free notes' }).click();
 
     const guide = page.getByTestId('first-visit-guide');
@@ -129,7 +129,7 @@ test.describe('a new clinician', () => {
 
     // From the count to the Subscription screen, which shows the trial as one.
     await page.getByRole('button', { name: 'See plans' }).click();
-    await expect(page.getByRole('heading', { name: 'Subscription' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/^Free notes used: 0 of \d+$/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible();
 

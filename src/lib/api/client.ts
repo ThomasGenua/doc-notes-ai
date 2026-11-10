@@ -1344,10 +1344,6 @@ export const api = {
     status(): Promise<Result<BillingStatus>> {
       return request<BillingStatus>('/billing/status');
     },
-    /** What a new account is offered. Public: the pricing pages ask before anyone has signed in. */
-    offer(): Promise<Result<{ trialNoteLimit: number }>> {
-      return request<{ trialNoteLimit: number }>('/billing/offer');
-    },
     checkout(plan: 'pro_monthly' | 'pro_yearly' = 'pro_monthly'): Promise<Result<{ url: string }>> {
       return request<{ url: string }>('/billing/checkout', {
         method: 'POST',

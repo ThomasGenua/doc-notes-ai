@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/api/client';
 
 /**
  * How many free notes a new account gets on this deployment, for the public
@@ -8,21 +7,31 @@ import { api } from '@/lib/api/client';
  * The number is a server setting and can be zero. A page must therefore be
  * true without it: say what is always the case, and add the free notes only
  * once this returns a number above zero.
+ *
+ * A plain fetch, and deliberately not the API client. The public pages are
+ * rendered to HTML when the site is built (src/prerender.tsx), and the client
+ * opens a channel between browser tabs as it loads: imported here, it kept
+ * the build from ever finishing. src/prerender.scope.test.ts holds that line.
  */
+const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+
 let known: number | null = null;
 let asked: Promise<number | null> | null = null;
 
 function ask(): Promise<number | null> {
-  asked ??= api.billing.offer().then(
-    (result) => {
-      const limit = result.data?.trialNoteLimit;
+  asked ??= fetch(`${API_URL}/billing/offer`)
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body: { trialNoteLimit?: unknown } | null) => {
+      const limit = body?.trialNoteLimit;
       known = typeof limit === 'number' && Number.isInteger(limit) && limit >= 0 ? limit : null;
-      // A failed answer may be a server that is starting; the next page asks again.
+      // No answer may be a server that is starting; the next page asks again.
       if (known === null) asked = null;
       return known;
-    },
-    () => { asked = null; return null; },
-  );
+    })
+    .catch(() => {
+      asked = null;
+      return null;
+    });
   return asked;
 }
 
