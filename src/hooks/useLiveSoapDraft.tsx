@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { extractSoapNote } from '@/lib/scribe';
 import type { NoteFormat, NoteLength } from '@/lib/noteStyle';
+import type { PreviousVisit } from '@/lib/previousVisits';
 
 /**
  * Keeps a provisional SOAP note in step with a recording that is still running.
@@ -61,6 +62,8 @@ interface UseLiveSoapDraftArgs {
   noteLanguage?: string | null;
   noteLength?: NoteLength;
   noteFormat?: NoteFormat;
+  /** Earlier signed visits sent as background, the same ones the final pass sends. */
+  previousVisits?: readonly PreviousVisit[];
 }
 
 export function useLiveSoapDraft({
@@ -73,6 +76,7 @@ export function useLiveSoapDraft({
   noteLanguage = null,
   noteLength,
   noteFormat,
+  previousVisits,
 }: UseLiveSoapDraftArgs) {
   const [isDrafting, setIsDrafting] = useState(false);
   const inFlightRef = useRef(false);
@@ -86,6 +90,8 @@ export function useLiveSoapDraft({
   const contextRef = useRef(patientContext);
   const patientIdRef = useRef(patientId);
   const shapeRef = useRef({ sections, noteLanguage, noteLength, noteFormat });
+  const previousVisitsRef = useRef(previousVisits);
+  previousVisitsRef.current = previousVisits;
   transcriptRef.current = transcript;
   onDraftRef.current = onDraft;
   contextRef.current = patientContext;
@@ -122,6 +128,7 @@ export function useLiveSoapDraft({
             noteLanguage: shapeRef.current.noteLanguage,
             noteLength: shapeRef.current.noteLength,
             noteFormat: shapeRef.current.noteFormat,
+            ...(previousVisitsRef.current?.length ? { previousVisits: previousVisitsRef.current } : {}),
             aiConsent: true,
           },
         });

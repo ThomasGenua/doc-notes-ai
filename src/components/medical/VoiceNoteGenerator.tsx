@@ -11,6 +11,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { announcePlanRefused, newVisitRefusal } from "@/lib/planAccess";
+import { usePreviousVisits } from "@/hooks/usePreviousVisits";
+import { formatPreviousVisits } from "@/lib/previousVisits";
 import { usePlanStatus } from "@/lib/planStatusStore";
 import { useReloadBlocker } from '@/hooks/useReloadBlocker';
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
@@ -103,6 +105,9 @@ interface PatientContext {
   medications?: string[];
   problems?: string[];
 }
+
+/** The clinician's standing choice about earlier visits as background. A preference, not patient data. */
+const PREVIOUS_VISITS_PREFERENCE = 'gptdoc-scribe-previous-visits';
 
 interface VoiceNoteGeneratorProps {
   patients?: Patient[];
@@ -563,6 +568,14 @@ export function VoiceNoteGenerator({
    * with, which is the whole point of letting it be chosen.
    */
   const [microphoneId, setMicrophoneId] = useState<string | null>(null);
+  // The patient's last signed visits, offered as background for this note.
+  // The choice is the clinician's and is kept for the next visit: it says
+  // nothing about any patient.
+  const previous = usePreviousVisits(encounterPatientId);
+  const [usePrevious, setUsePrevious] = useState(() => {
+    try { return window.localStorage.getItem(PREVIOUS_VISITS_PREFERENCE) !== 'off'; } catch { return true; }
+  });
+  const previousVisits = useMemo(() => (usePrevious ? previous.visits : []), [usePrevious, previous.visits]);
   // What the account's plan would refuse a new recording for, if anything.
   // Null while the plan is not known: the server decides, not a guess here.
   const planRefusal = newVisitRefusal(usePlanStatus().status);
@@ -1214,6 +1227,9 @@ export function VoiceNoteGenerator({
           // encounter started by picking a patient here; the server refuses
           // an encounter that names nobody.
           patientId: encounterPatientId,
+          // Background from the patient's last signed visits, when the
+          // clinician has left that on. The server labels it as background.
+          ...(previousVisits.length ? { previousVisits } : {}),
           aiConsent: true,
           // Sent as data, not as prompt text: the server renders the wording
           // and rejects a malformed template rather than quietly falling back
@@ -1290,7 +1306,7 @@ export function VoiceNoteGenerator({
     // was selected when the screen opened, including the SOAP default that is
     // in place before the templates have loaded.
   }, [
-    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, toast, transcript, turns, intakeSelection, appointmentId,
+    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, previousVisits, toast, transcript, turns, intakeSelection, appointmentId,
     activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat, mixedNeedsNoteLanguage, ui,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
@@ -1309,6 +1325,7 @@ export function VoiceNoteGenerator({
     active: isRecording && ambientMode && !mixedNeedsNoteLanguage && !problemAgendaInvalid && lockedSections.length === 0 && !intakeSelection,
     patientContext,
     patientId: encounterPatientId,
+    previousVisits,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
     noteLanguage: preferences.noteLanguage,
     // Same style as the final pass, so the draft a clinician watches build is
@@ -1512,6 +1529,32 @@ export function VoiceNoteGenerator({
               <span className="font-medium">{ui("Encounter:")}</span> {patientContext.name}
               {patientContext.age && ` (${ui('{age} years old', { age: patientContext.age })})`}
               {scheduledAppointmentId && <> · {ui('Started from the daily schedule')}</>}
+            </div>
+          )}
+
+          {encounterPatientId && (previous.visits.length > 0 || previous.withheld === 'directive') && (
+            <div className="rounded-lg border border-border p-3 text-sm">
+              {previous.withheld === 'directive' ? (
+                <p className="text-muted-foreground">{ui("Previous visits are not used as background for this note: a consent directive is in force for this patient.")}</p>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="scribe-previous-visits" className="cursor-pointer font-medium">
+                      {ui("Use the last signed visits as background ({dates})", { dates: previous.visits.map((visit) => visit.date).join(", ") })}
+                    </Label>
+                    <Switch
+                      id="scribe-previous-visits"
+                      checked={usePrevious}
+                      disabled={encounterActive || isGenerating}
+                      onCheckedChange={(on) => {
+                        setUsePrevious(on);
+                        try { window.localStorage.setItem(PREVIOUS_VISITS_PREFERENCE, on ? 'on' : 'off'); } catch { /* the choice lasts for this visit only */ }
+                      }}
+                    />
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">{ui("Only their assessment and plan are sent with this visit. The note is told to use them to understand what is said today, never to record them as today's findings.")}</p>
+                </>
+              )}
             </div>
           )}
 
@@ -2177,7 +2220,10 @@ export function VoiceNoteGenerator({
         <NoteGroundingPanel
           transcript={transcript}
           note={generatedNote}
-          chartContext={formatChartContext(patientContext)}
+          // The earlier visits were in front of the generator, so they are in
+          // front of the check: a line that came from one is shown as chart
+          // material, not as something nobody said.
+          chartContext={[formatChartContext(patientContext), formatPreviousVisits(previousVisits)].filter(Boolean).join('\n')}
           patientId={encounterPatientId}
           intakeSelection={intakeSelection}
           appointmentId={appointmentId}

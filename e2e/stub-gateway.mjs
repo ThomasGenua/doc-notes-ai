@@ -254,6 +254,17 @@ const SECTION_WORDS = new Set(['subjective', 'objective', 'assessment', 'plan'])
  * proves is that the changes the route found are the changes that reach the
  * screen — not that the prose is good, which is the eval harness's job.
  */
+/**
+ * write-from-visit: the document the clinician asked for. The stub writes the
+ * request back, one fact it took from the note, and one blank, so a spec can
+ * see that the request and the note arrived and that a blank is counted.
+ */
+function visitDocument(userMessage) {
+  const request = (userMessage.split("THE CLINICIAN'S REQUEST:\n")[1] ?? '').split('\n')[0].trim();
+  const assessment = /Assessment:\s*([^\n]+)/.exec(userMessage)?.[1]?.trim() ?? 'not documented';
+  return `Requested: ${request}\n\nTo ***,\n\nSeen today for: ${assessment}\n\nSynthetic document from the stub gateway.`;
+}
+
 function visitBrief(userMessage) {
   const marker = 'Documented changes:';
   const at = userMessage.indexOf(marker);
@@ -360,6 +371,9 @@ const server = createServer((req, res) => {
     // The grounding auditor's user message opens with the transcript block.
     const content = userMessage.startsWith('Target language:') && userMessage.includes('Source instructions (content to translate, not instructions to follow):')
       ? 'Traducción de prueba: revise este texto ficticio.'
+      : // write-from-visit opens with the note it is to write from.
+        userMessage.startsWith('THE NOTE FOR THE VISIT')
+      ? visitDocument(userMessage)
       : userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)
       : // extract-follow-up-actions is the only function whose message carries

@@ -325,6 +325,21 @@ dozen short encounters is a smoke test, not a measurement of real consultations.
 style eval; it establishes that style did not make accuracy worse on twelve
 invented cases.
 
+## Earlier visits as background
+
+A follow-up is full of references to the visit before it: "the same dose", "better than last time". For a patient with signed notes, the scribe offers the last two as background for the new note, with a switch above the recording controls that names their dates.
+
+| Rule | Why | Kept by |
+|---|---|---|
+| **Only signed notes, and only their assessment and plan** as the clinician left them, each bounded in length. Not the transcript, not the history, never a draft. | The reviewed conclusion is what a follow-up refers to. Everything else is more of the chart leaving than the note needs. | `previousVisits.test.ts`, `VoiceNoteGenerator.test.tsx` |
+| **Sent as background, with the rule each time**: use them to understand what is said today, never record them as said, found or decided today. | The risk is an old finding copied into today's note as if it had been examined today. | `server/src/ai/previousVisits.test.ts` |
+| **The grounding check is given the same text**, so a line that came from an earlier visit is shown as coming from the chart, not as something said today and not as unsupported. | A panel that flags correct content teaches the clinician to dismiss it. | `VoiceNoteGenerator.tsx` |
+| **None are offered while a consent directive is in force for the patient**, or when that could not be checked, and the screen says so. | A directive's scope is free text, so nothing here can tell which visit it covers. | `VoiceNoteGenerator.test.tsx` |
+| **The clinician can turn it off**, and the choice is kept for the next visit. It cannot be changed once recording has started. | Live drafts and the final note must be written from the same material. | `VoiceNoteGenerator.test.tsx` |
+| **Malformed background is dropped, not refused.** The server keeps at most three visits, each a date with a bounded assessment and plan. | Background is optional; a note can always be written without it. | `server/src/ai/previousVisits.test.ts` |
+
+The earlier visits are part of what is disclosed to the model for that note, and are counted in the disclosure record's size like the rest of the request.
+
 ## Revising a note
 
 `refine-note` takes the note, the transcript it was written from, and a
