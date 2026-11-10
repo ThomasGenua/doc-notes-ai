@@ -4,7 +4,7 @@
  * Marketing pages, the sitemap and Open Graph tags used to point at a previous application platform
  * preview hostname. That URL is not the product. Production canonicals are
  * `https://gptdoc.ai` unless the operator overrides them at build time with
- * `VITE_PUBLIC_SITE_URL` (Compose sets this from APP_DOMAIN).
+ * `VITE_PUBLIC_SITE_URL` (Compose passes it through from `.env`).
  */
 
 export const DEFAULT_PUBLIC_SITE_ORIGIN = 'https://gptdoc.ai';
