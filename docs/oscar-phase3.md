@@ -247,9 +247,11 @@ live clinical use.
 
 ## Superadmin privacy and authorization boundary
 
-The separate frontend routes are `/admin`, `/admin/dashboard`, `/admin/users`,
-`/admin/organizations`, `/admin/integrations`, `/admin/subscriptions`,
-`/admin/system`, and `/admin/audit`. They are not linked from doctor navigation.
+The console is one page, `/admin`, with its section in the query string
+(`docs/admin-console.md` describes what is switched on). Organizations and
+OSCAR integrations are written and tested but not served: their routes are in
+`preparedPlatformAdminRoutes`, which the running server does not register. The
+console is linked only from the sidebar of an administrator's own account.
 Frontend guarding is only a usability layer: every `/admin/*` API request must
 pass normal authentication and a fresh database-backed `platform_role =
 superadmin` check.

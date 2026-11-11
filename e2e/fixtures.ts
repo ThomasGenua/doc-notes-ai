@@ -49,6 +49,16 @@ export const ACCEPTANCE_ACCOUNTS = {
   twoFactor: { email: 'e2e.twofactor@example.test', fullName: 'Tomas Ferreira' },
 } as const;
 
+/**
+ * The administrator console's accounts, kept in step with the seed: the
+ * operator, and a clinician whose licence is waiting to be checked. The spec
+ * signs in to both for real, and the seed puts the clinician back each run.
+ */
+export const CONSOLE_ACCOUNTS = {
+  owner: { email: 'e2e.owner@example.test', fullName: 'Olive Marchetti' },
+  applicant: { email: 'e2e.applicant@example.test', fullName: 'Kwame Asante', licence: 'CPSO-104729' },
+} as const;
+
 /** Where auth.setup.ts saves each clinician's session. */
 export function STATE_FILE(who: Who): string {
   return `e2e/.auth/${who}.json`;

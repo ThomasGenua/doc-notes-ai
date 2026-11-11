@@ -177,36 +177,29 @@ export interface AdminDashboardData {
     total_users: number;
     active_users: number;
     active_subscriptions: number;
-    free_users?: number;
-    pro_users?: number;
-    unsubscribed_users?: number;
+    signups_last_7_days: number;
+    /** Doctor accounts that have never held a paid plan: on free notes, or with none left. */
+    never_subscribed: number;
+    past_due_subscriptions: number;
+    ended_subscriptions: number;
+    /** Doctor accounts waiting, with a licence number to check. */
+    pending_verifications: number;
+    /** Doctor accounts waiting that gave no number: nothing to check yet. */
+    no_licence_number: number;
+    verified_doctors: number;
+    rejected_doctors: number;
+    suspended_doctors: number;
     monthly_subscriptions?: number;
     annual_subscriptions?: number;
-    pending_verifications?: number;
-    verified_doctors?: number;
-    rejected_doctors?: number;
-    suspended_doctors?: number;
-    connected_oscar_installations: number;
-    successful_oscar_connections: number;
-    failed_oscar_connections: number;
   };
-  recentIntegrationActivity: Array<{
-    event_type: string;
-    outcome: string;
-    error_category: string | null;
-    created_at: string;
-    integration_name: string;
-    organization_name: string;
-  }>;
   recentSystemIssues: Array<{ source: string; category: string; occurred_at: string }>;
 }
 
 export interface AdminUserDetailResponse {
   user: AdminUserSummary & {
     professional_verification_notes?: string | null;
-    email_confirmed_at?: string | null;
-    user_metadata?: Record<string, unknown>;
     current_period_end?: string | null;
+    cancel_at_period_end?: boolean | null;
     stripe_customer_id?: string | null;
     stripe_subscription_id?: string | null;
   };
@@ -216,16 +209,22 @@ export interface AdminUserDetailResponse {
     failure_reason: string | null;
     ip_address: string | null;
   }>;
-  uploads: Array<{
-    id: string;
-    file_name?: string | null;
-    content_type?: string | null;
-    created_at: string;
-    storage_path?: string | null;
-  }>;
 }
 
-export interface AdminUserSummary {
+/**
+ * What the account may do, decided by the same rule that answers its requests
+ * (server/src/billing/access-rule.ts) and sent with every account row.
+ */
+export interface AdminAccountAccess {
+  access_level: 'full' | 'finishing' | 'read_only' | 'none';
+  access_reason: 'superadmin' | 'subscription' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
+  trial_note_limit: number | null;
+  trial_notes_used: number | null;
+  trial_finish_until: string | null;
+  payment_due_by: string | null;
+}
+
+export interface AdminUserSummary extends AdminAccountAccess {
   id: string;
   email: string;
   name: string | null;
@@ -234,57 +233,27 @@ export interface AdminUserSummary {
   professional_verification_status: string;
   professional_verification_deadline: string;
   professional_verified_at: string | null;
+  email_confirmed_at?: string | null;
   specialty: string | null;
   country: string | null;
   province: string | null;
   licensing_college: string | null;
   license_number: string | null;
+  /** The number an administrator last verified, when there was one. */
+  last_verified_license_number: string | null;
   created_at: string;
   last_sign_in_at: string | null;
   plan_key: string;
   subscription_status: string;
-  organizations: string[];
-  connected_integrations: number;
 }
 
-export interface AdminOrganizationSummary {
-  id: string;
-  name: string;
-  country: string | null;
-  subdivision: string | null;
-  created_at: string;
-  member_count: number;
-  integration_count: number;
-  connected_integrations: number;
-}
+/** A row of the licence queue: the same account, with its status under the queue's name. */
+export type AdminVerificationRow = Omit<AdminUserSummary, 'professional_verification_status' | 'platform_role' | 'last_sign_in_at'> & {
+  verification_status: string;
+  professional_verification_notes: string | null;
+};
 
-export interface AdminIntegrationSummary {
-  id: string;
-  practice_id: string;
-  organization_name: string;
-  display_name: string;
-  base_url: string;
-  time_zone: string;
-  mode: 'live' | 'test';
-  adapter_profile: 'unverified' | 'oscar_rest_v1' | 'mock_test';
-  status: string;
-  api_version: string | null;
-  created_at: string;
-  last_success_at: string | null;
-  last_failure_at: string | null;
-  last_failure_category: string | null;
-  capabilities: OscarIntegrationSummary['capabilities'];
-  last_connection_test_at: string | null;
-  last_connection_test_status: 'passed' | 'failed' | null;
-  last_connection_test_error_category: string | null;
-  provider_count: number;
-  connected_provider_count: number;
-  requires_reauth: boolean;
-  successful_note_writes: number;
-  failed_note_writes: number;
-}
-
-export interface AdminSubscriptionSummary {
+export interface AdminSubscriptionSummary extends AdminAccountAccess {
   user_id: string;
   email: string;
   name: string | null;
@@ -300,8 +269,9 @@ export interface AdminSubscriptionSummary {
 export interface AdminSystemData {
   database: 'reachable';
   jobs: Array<{ job: string; started_at: string; finished_at: string | null; outcome: string; has_error: boolean }>;
+  jobsTotal: number;
   stripeWebhooks: Array<{ event_id: string; event_type: string; status: string; received_at: string; processed_at: string | null; has_error: boolean }>;
-  oscarFailures: Array<{ id: string; display_name: string; organization_name: string; mode: 'live' | 'test'; status: string; last_failure_at: string | null; last_failure_category: string | null }>;
+  stripeWebhooksTotal: number;
 }
 
 export interface AdminAuditEvent {
@@ -314,7 +284,8 @@ export interface AdminAuditEvent {
   detail: Record<string, string | number | boolean | null>;
   created_at: string;
   actor_email: string | null;
-  organization_name: string | null;
+  /** The account it was done to, when it was done to one. */
+  target_email: string | null;
 }
 
 export interface OscarPatientSummary {
@@ -1383,7 +1354,7 @@ export const api = {
     userDetail(userId: string): Promise<Result<AdminUserDetailResponse>> {
       return request(`/admin/users/${encodeURIComponent(userId)}`);
     },
-    verifications(filters: { status?: string; page?: number; pageSize?: number; sortBy?: string; sortDir?: 'asc' | 'desc' } = {}): Promise<Result<{ verifications: Array<AdminUserSummary & { verification_status: string }>; total: number; page: number; pageSize: number }>> {
+    verifications(filters: { status?: string; page?: number; pageSize?: number; sortBy?: string; sortDir?: 'asc' | 'desc' } = {}): Promise<Result<{ verifications: AdminVerificationRow[]; total: number; page: number; pageSize: number }>> {
       const query = new URLSearchParams();
       if (filters.status) query.set('status', filters.status);
       if (filters.page) query.set('page', String(filters.page));
@@ -1392,12 +1363,6 @@ export const api = {
       if (filters.sortDir) query.set('sortDir', filters.sortDir);
       const suffix = query.toString() ? `?${query.toString()}` : '';
       return request(`/admin/verifications${suffix}`);
-    },
-    createOrganization(input: { name: string; country?: string; subdivision?: string }): Promise<Result<AdminOrganizationSummary>> {
-      return request('/admin/organizations', { method: 'POST', body: JSON.stringify(input) });
-    },
-    clearOrganizations(): Promise<Result<{ cleared: boolean }>> {
-      return request('/admin/organizations/clear', { method: 'POST', body: '{}' });
     },
     async changePassword(currentPassword: string, newPassword: string, code?: string): Promise<Result<{ changed: boolean }>> {
       const result = await request<{ changed: boolean; accessToken: string; user: SessionUser }>('/admin/me/password', {
@@ -1411,41 +1376,14 @@ export const api = {
       authBus()?.postMessage({ type: 'session', accessToken: next.access_token, user: next.user });
       return { data: { changed: result.data.changed }, error: null };
     },
-    createAdmin(input: { email: string; password: string; fullName: string }): Promise<Result<{ id: string; email: string; role: string }>> {
-      return request('/admin/admins', { method: 'POST', body: JSON.stringify(input) });
-    },
     setUserStatus(userId: string, active: boolean, reason: string): Promise<Result<{ id: string; active: boolean }>> {
       return request(`/admin/users/${encodeURIComponent(userId)}/status`, {
         method: 'PATCH', body: JSON.stringify({ active, reason }),
       });
     },
-    setUserRole(userId: string, role: 'doctor' | 'superadmin'): Promise<Result<{ id: string; role: 'doctor' | 'superadmin' }>> {
-      return request(`/admin/users/${encodeURIComponent(userId)}/role`, {
-        method: 'PATCH', body: JSON.stringify({ role }),
-      });
-    },
-    setProfessionalVerification(userId: string, status: 'verified' | 'rejected' | 'needs_more_information' | 'suspended' | 'pending', reason: string): Promise<Result<{ id: string; status: string }>> {
+    setProfessionalVerification(userId: string, status: 'verified' | 'rejected' | 'needs_more_information' | 'pending', reason: string): Promise<Result<{ id: string; status: string }>> {
       return request(`/admin/users/${encodeURIComponent(userId)}/professional-verification`, {
         method: 'PATCH', body: JSON.stringify({ status, reason }),
-      });
-    },
-    organizations(filters: { page?: number; pageSize?: number } = {}): Promise<Result<{ organizations: AdminOrganizationSummary[]; total: number; page: number; pageSize: number }>> {
-      const query = new URLSearchParams();
-      if (filters.page) query.set('page', String(filters.page));
-      if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
-      const suffix = query.toString() ? `?${query.toString()}` : '';
-      return request(`/admin/organizations${suffix}`);
-    },
-    integrations(): Promise<Result<{ integrations: AdminIntegrationSummary[]; liveModeEnabled: boolean }>> { return request('/admin/integrations'); },
-    createIntegration(input: {
-      practiceId: string; displayName: string; baseUrl: string; mode: 'live' | 'test';
-      timeZone: string; adapterProfile?: 'oscar_rest_v1'; clientKey?: string; clientSecret?: string; apiVersion?: string;
-    }): Promise<Result<AdminIntegrationSummary>> {
-      return request('/admin/integrations', { method: 'POST', body: JSON.stringify(input) });
-    },
-    setIntegrationStatus(id: string, status: 'ready' | 'disconnected'): Promise<Result<{ id: string; status: string }>> {
-      return request(`/admin/integrations/${encodeURIComponent(id)}/status`, {
-        method: 'PATCH', body: JSON.stringify({ status }),
       });
     },
     subscriptions(filters: { page?: number; pageSize?: number } = {}): Promise<Result<{ subscriptions: AdminSubscriptionSummary[]; total: number; page: number; pageSize: number }>> {
@@ -1455,7 +1393,7 @@ export const api = {
       const suffix = query.toString() ? `?${query.toString()}` : '';
       return request(`/admin/subscriptions${suffix}`);
     },
-    system(filters: { page?: number; pageSize?: number } = {}): Promise<Result<AdminSystemData & { jobsTotal?: number; stripeWebhooksTotal?: number; oscarFailuresTotal?: number; page?: number; pageSize?: number }>> {
+    system(filters: { page?: number; pageSize?: number } = {}): Promise<Result<AdminSystemData>> {
       const query = new URLSearchParams();
       if (filters.page) query.set('page', String(filters.page));
       if (filters.pageSize) query.set('pageSize', String(filters.pageSize));

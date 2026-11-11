@@ -15,6 +15,8 @@ const ScribeAppGate = lazy(() => import('./components/medical/ScribeAppGate'));
 const Auth = lazy(() => import('./pages/Auth'));
 const PatientPortal = lazy(() => import('./pages/PatientPortal'));
 const PhoneCompanion = lazy(() => import('./pages/PhoneCompanion'));
+// The operator's console. Its own chunk: no clinician's browser downloads it.
+const AdminConsole = lazy(() => import('./pages/admin/AdminPortal'));
 const Terms = lazy(() => import('./pages/Terms'));
 const FindCare = lazy(() => import('./pages/FindCare'));
 const Privacy = lazy(() => import('./pages/Privacy'));
@@ -32,6 +34,7 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/app" element={<ScribeAppGate />} /><Route path="/setup" element={<ScribeAppGate revisit />} />
       <Route path="/auth" element={<Auth />} /><Route path="/portal" element={<PatientPortal />} />
       <Route path="/companion" element={<PhoneCompanion />} />
+      <Route path="/admin" element={<AdminConsole />} />
     </Route>
     <Route path="*" element={<NotFound />} />
   </Route>

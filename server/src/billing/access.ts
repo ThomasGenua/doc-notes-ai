@@ -102,6 +102,50 @@ export async function aiAllowanceRemains(userId: string, access: AccountAccess):
   return (rows[0]?.used ?? 0) < access.trial.noteLimit * TRIAL_AI_REQUESTS_PER_NOTE;
 }
 
+/**
+ * What each of these accounts may do, for a list of them: two queries however
+ * many accounts, and the same rule every request is decided by. For the
+ * administrator's screens, which show a page of accounts at a time.
+ */
+export async function accessForAccounts(
+  userIds: readonly string[],
+  now: Date = new Date(),
+): Promise<Map<string, AccountAccess>> {
+  const decided = new Map<string, AccountAccess>();
+  if (userIds.length === 0) return decided;
+  const [accounts, usage] = await Promise.all([
+    adminPool.query<AccountRow & { id: string }>(
+      `SELECT u.id, u.platform_role, s.status, s.plan_key, s.current_period_start
+         FROM public.users u
+         LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
+        WHERE u.id = ANY($1::uuid[])`,
+      [userIds],
+    ),
+    adminPool.query<{ user_id: string; used: number; cap_reached_at: Date | null }>(
+      `WITH counted AS (
+         SELECT e.user_id, e.created_at,
+                sum(e.units) OVER (PARTITION BY e.user_id ORDER BY e.created_at, e.id) AS running
+           FROM public.gptdoc_usage_events e
+          WHERE e.user_id = ANY($1::uuid[]) AND e.usage_type = 'ai_note' AND ${COUNTED_USAGE}
+       )
+       SELECT user_id, max(running)::int AS used,
+              min(created_at) FILTER (WHERE running >= $2) AS cap_reached_at
+         FROM counted GROUP BY user_id`,
+      [userIds, config.TRIAL_NOTE_LIMIT],
+    ),
+  ]);
+  const used = new Map(usage.rows.map((row) => [row.user_id, row]));
+  for (const row of accounts.rows) {
+    const ledger = used.get(row.id);
+    decided.set(row.id, decideAccess({
+      ...factsFor(row, now),
+      notesUsed: ledger?.used ?? 0,
+      capReachedAt: ledger?.cap_reached_at ?? null,
+    }));
+  }
+  return decided;
+}
+
 export type AiRefusal = { status: 402; body: { error: string; code: string } };
 
 /** Whether this account may use the model at all. Null means it may. Counts nothing. */
