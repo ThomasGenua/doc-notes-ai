@@ -1,18 +1,30 @@
 import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
-  Activity, ArrowDown, ArrowUp, ArrowUpDown, Building2, CreditCard, Gauge, Link2, Loader2, LogOut,
-  Settings, ShieldCheck, UserCog, Users,
+  Activity, ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Check, Copy, CreditCard, Gauge, Loader2, LogOut,
+  Mail, Settings, ShieldCheck, UserCog, Users, type LucideIcon,
 } from 'lucide-react';
 import {
   api,
-  type AdminDashboardData,
+  type AdminAccountAccess,
   type AdminUserDetailResponse,
-  type AdminUserSummary,
   type Result,
 } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  accessSummary,
+  adminSection,
+  adminSectionPath,
+  auditDetailLine,
+  auditEventLabel,
+  licenceSummary,
+  replacedVerifiedNumber,
+  verificationLabel,
+  type AccessSummary,
+  type AdminSection,
+  type LicenceColumns,
+} from '@/lib/adminAccounts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -25,149 +37,135 @@ import {
 } from '@/components/ui/dialog';
 import logoUrl from '@/assets/gptdoc-logo.png';
 
-export type AdminSection =
-  | 'dashboard' | 'users' | 'verifications' | 'organizations' | 'integrations'
-  | 'subscriptions' | 'system' | 'audit' | 'settings';
+/**
+ * The administrator's console: who has signed up, the licence each gave and
+ * whether it has been checked, who is subscribed or on free notes, and
+ * suspending an account or restoring it.
+ *
+ * Account and billing facts only. Nothing here reads a patient, a note or a
+ * transcript, and the server routes behind it (server/src/platform/routes.ts)
+ * have no query that could.
+ *
+ * Every request is decided by the server, for an active administrator, each
+ * time. What this page hides is not what keeps anyone out.
+ *
+ * In English. It has one reader, the operator, and is not part of the
+ * clinician's interface that the catalogs translate.
+ */
 
-const navigation = [
+const NAVIGATION: ReadonlyArray<readonly [AdminSection, string, LucideIcon]> = [
   ['dashboard', 'Dashboard', Gauge],
-  ['users', 'Users', Users],
-  ['verifications', 'Verifications', UserCog],
-  ['organizations', 'Organizations', Building2],
-  ['integrations', 'Integrations (future)', Link2],
+  ['users', 'Accounts', Users],
+  ['verifications', 'Licences', UserCog],
   ['subscriptions', 'Subscriptions', CreditCard],
-  ['system', 'System health', Activity],
+  ['system', 'System', Activity],
   ['audit', 'Audit', ShieldCheck],
   ['settings', 'Settings', Settings],
-] as const;
+];
 
-const PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;
-const DEFAULT_PAGE_SIZE = 5;
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
+const DEFAULT_PAGE_SIZE = 20;
 
-function SortableTh({
-  label, column, sortBy, sortDir, onSort, className = 'p-3 font-medium',
-}: {
-  label: string; column: string; sortBy: string; sortDir: 'asc' | 'desc';
-  onSort: (column: string) => void; className?: string;
-}) {
-  const active = sortBy === column;
-  return (
-    <th className={className}>
-      <button
-        type="button"
-        className={`inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-foreground ${active ? 'text-foreground' : ''}`}
-        onClick={() => onSort(column)}
-        aria-label={`Sort by ${label}`}
-      >
-        <span>{label}</span>
-        {active ? (sortDir === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />) : <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />}
-      </button>
-    </th>
-  );
+/** Routed at /admin: the section is the `section` query parameter. */
+export default function AdminConsole() {
+  const [params] = useSearchParams();
+  return <AdminPortal section={adminSection(params.get('section'))} />;
 }
 
-function dateOnly(value?: string | null) {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-}
-
-
-
-export default function AdminPortal({ section }: { section: AdminSection }) {
+export function AdminPortal({ section }: { section: AdminSection }) {
   const { user, loading: authLoading, signOut } = useAuth();
   const [access, setAccess] = useState<'checking' | 'allowed' | 'denied'>('checking');
-  const [pendingVerificationCount, setPendingVerificationCount] = useState<number | null>(null);
+  const [toReview, setToReview] = useState<number | null>(null);
 
+  const userId = user?.id ?? null;
   useEffect(() => {
     if (authLoading) return;
-    if (!user) { setAccess('denied'); return; }
-    if (user.platformRole && user.platformRole !== 'superadmin') {
-      setAccess('denied');
-      return;
-    }
-    void api.admin.session().then(({ error }) => setAccess(error ? 'denied' : 'allowed'));
-  }, [authLoading, user]);
+    if (!userId) { setAccess('denied'); return; }
+    let active = true;
+    setAccess('checking');
+    void api.admin.session().then(({ error }) => { if (active) setAccess(error ? 'denied' : 'allowed'); });
+    return () => { active = false; };
+  }, [authLoading, userId]);
 
   useEffect(() => {
     if (access !== 'allowed') return;
+    let active = true;
     void api.admin.dashboard().then(({ data }) => {
-      const n = data?.metrics?.pending_verifications;
-      if (typeof n === 'number') setPendingVerificationCount(n);
+      const count = data?.metrics?.pending_verifications;
+      if (active && typeof count === 'number') setToReview(count);
     });
+    return () => { active = false; };
   }, [access, section]);
 
-  if (!authLoading && !user) return <Navigate to="/auth" replace />;
-  if (authLoading || access === 'checking') return <Centered><Loader2 className="h-7 w-7 animate-spin text-primary" /></Centered>;
+  // Signing in returns here: the emailed "review in the administrator portal" link is this address.
+  if (!authLoading && !user) return <Navigate to="/auth?next=admin" replace />;
+  if (authLoading || access === 'checking') return <Centered><Loader2 className="h-7 w-7 animate-spin text-primary" aria-label="Loading" /></Centered>;
   if (access === 'denied') {
     return (
       <Centered>
         <div className="max-w-md text-center">
-          <ShieldCheck className="mx-auto mb-4 h-10 w-10 text-muted-foreground" />
-          <h1 className="text-2xl font-semibold">Superadmin access required</h1>
-          <p className="mt-2 text-sm text-muted-foreground">This portal is only available to Superadmin accounts. Access is enforced by the API.</p>
+          <ShieldCheck className="mx-auto mb-4 h-10 w-10 text-muted-foreground" aria-hidden />
+          <h1 className="text-2xl font-semibold">Administrator access required</h1>
+          <p className="mt-2 text-sm text-muted-foreground">This console is open to administrator accounts only. The server decides that on every request.</p>
           <Button asChild className="mt-5"><Link to="/app">Return to GPTDoc</Link></Button>
         </div>
       </Centered>
     );
   }
 
+  const label = (id: AdminSection, text: string) => (id === 'verifications' && toReview ? `${text} (${toReview})` : text);
+  const title = NAVIGATION.find(([id]) => id === section)?.[1] ?? 'Dashboard';
+
   return (
     <div className="flex min-h-dvh bg-muted/20">
       <aside className="hidden w-64 shrink-0 border-r bg-card lg:flex lg:flex-col">
-        <Link to="/admin/dashboard" className="flex items-center gap-3 border-b px-5 py-5">
+        <Link to="/admin" className="flex items-center gap-3 border-b px-5 py-5">
           <div>
             <img src={logoUrl} alt="GPTDoc" className="h-8 w-auto max-w-[145px] object-contain" />
-            <div className="mt-1 text-xs text-muted-foreground">Superadmin Portal</div>
+            <div className="mt-1 text-xs text-muted-foreground">Administrator console</div>
           </div>
         </Link>
-        <nav className="flex-1 space-y-1 p-3" aria-label="Superadmin">
-          {navigation.map(([id, label, Icon]) => {
-            const text = id === 'verifications' && pendingVerificationCount != null
-              ? `Verifications (${pendingVerificationCount})`
-              : label;
-            return (
+        <nav className="flex-1 space-y-1 p-3" aria-label="Console sections">
+          {NAVIGATION.map(([id, text, Icon]) => (
             <Link
               key={id}
-              to={`/admin/${id}`}
+              to={adminSectionPath(id)}
+              aria-current={section === id ? 'page' : undefined}
               className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${section === id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
             >
-              <Icon className="h-4 w-4" />{text}
+              <Icon className="h-4 w-4" aria-hidden />{label(id, text)}
             </Link>
-            );
-          })}
+          ))}
         </nav>
+        <div className="border-t p-3">
+          <Link to="/app" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+            <ArrowLeft className="h-4 w-4" aria-hidden />Back to GPTDoc
+          </Link>
+        </div>
       </aside>
       <div className="min-w-0 flex-1">
         <header className="flex min-h-16 items-center border-b bg-card px-4 md:px-6">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-primary">Platform administration</p>
-            <h1 className="text-lg font-semibold capitalize">{section.replace('-', ' ')}</h1>
+            <p className="text-xs font-medium uppercase tracking-wide text-primary">Administrator console</p>
+            <h1 className="text-lg font-semibold">{title}</h1>
           </div>
           <div className="ml-auto flex items-center gap-3">
             <span className="hidden text-sm text-muted-foreground sm:inline">{user?.email}</span>
-            <Button variant="outline" size="sm" onClick={() => void signOut()}><LogOut className="mr-2 h-4 w-4" />Sign out</Button>
+            <Button asChild variant="ghost" size="sm" className="lg:hidden"><Link to="/app">Back to GPTDoc</Link></Button>
+            <Button variant="outline" size="sm" onClick={() => void signOut()}><LogOut className="mr-2 h-4 w-4" aria-hidden />Sign out</Button>
           </div>
         </header>
-        <nav className="flex gap-1 overflow-x-auto border-b bg-card p-2 lg:hidden" aria-label="Superadmin sections">
-          {navigation.map(([id, label]) => {
-            const text = id === 'verifications' && pendingVerificationCount != null
-              ? `Verifications (${pendingVerificationCount})`
-              : label;
-            return (
+        <nav className="flex gap-1 overflow-x-auto border-b bg-card p-2 lg:hidden" aria-label="Console sections">
+          {NAVIGATION.map(([id, text]) => (
             <Button asChild key={id} variant={section === id ? 'secondary' : 'ghost'} size="sm">
-              <Link to={`/admin/${id}`}>{text}</Link>
+              <Link to={adminSectionPath(id)} aria-current={section === id ? 'page' : undefined}>{label(id, text)}</Link>
             </Button>
-            );
-          })}
+          ))}
         </nav>
         <main className="p-4 md:p-6">
           {section === 'dashboard' && <Dashboard />}
-          {section === 'users' && <UserManagement />}
-          {section === 'verifications' && <VerificationQueue />}
-          {section === 'organizations' && <Organizations />}
-          {section === 'integrations' && <Integrations />}
+          {section === 'users' && <Accounts />}
+          {section === 'verifications' && <Licences onDecided={() => setToReview(null)} />}
           {section === 'subscriptions' && <Subscriptions />}
           {section === 'system' && <SystemHealth />}
           {section === 'audit' && <Audit />}
@@ -179,316 +177,180 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
 }
 
 function Dashboard() {
-  const { data, loading, error } = useAdminLoad(() => api.admin.dashboard());
-  if (loading) return <PageLoading />;
+  const [nonce, setNonce] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const { data, error } = useAdminLoad(() => api.admin.dashboard(), String(nonce));
+  const newest = useAdminLoad(() => api.admin.users({ page: 1, pageSize: 5, sortBy: 'registered', sortDir: 'desc' }), String(nonce));
   if (error) return <PageError message={error} />;
-  const metrics: Partial<AdminDashboardData['metrics']> & Record<string, number | undefined> = data?.metrics ?? {};
-  const cards: Array<[string, number | undefined]> = [
-    ['Total users', metrics.total_users],
-    ['Active users', metrics.active_users],
-    ['Active subscriptions', metrics.active_subscriptions],
-    ['Pending verifications', metrics.pending_verifications],
-    ['Verified doctors', metrics.verified_doctors],
-    ['Pro users', metrics.pro_users ?? metrics.monthly_subscriptions],
-    ['Connected OSCAR installations', metrics.connected_oscar_installations],
-    ['Connection issues', metrics.failed_oscar_connections],
+  if (!data) return <PageLoading />;
+  const metrics = data.metrics;
+  const cards: Array<{ label: string; value: number; hint?: string; to?: string }> = [
+    { label: 'Sign-ups, last 7 days', value: metrics.signups_last_7_days, to: adminSectionPath('users') },
+    {
+      label: 'Licences to review',
+      value: metrics.pending_verifications,
+      hint: metrics.no_licence_number > 0 ? `Another ${metrics.no_licence_number} gave no number` : 'Waiting, with a number to check',
+      to: adminSectionPath('verifications'),
+    },
+    { label: 'Subscribed', value: metrics.active_subscriptions, to: adminSectionPath('subscriptions') },
+    { label: 'Not subscribed', value: metrics.never_subscribed, hint: 'On free notes, or with none left', to: adminSectionPath('subscriptions') },
+    { label: 'Payment failed', value: metrics.past_due_subscriptions, hint: 'Renewal did not go through' },
+    { label: 'Subscriptions ended', value: metrics.ended_subscriptions, hint: 'Read only' },
+    { label: 'Suspended', value: metrics.suspended_doctors },
+    { label: 'Accounts', value: metrics.total_users, to: adminSectionPath('users') },
   ];
   return (
     <div className="space-y-6">
-      <SectionHeading title="Platform dashboard" description="Live operational metadata from the database. No clinical records are exposed here." />
+      <SectionHeading title="Dashboard" description="Accounts and billing as the database has them now. No patient, note or transcript is read here." />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([label, value]) => (
-          <Card key={label}>
+        {cards.map((card) => {
+          const body = (
             <CardContent className="p-5">
-              <p className="text-sm text-muted-foreground">{label}</p>
-              <p className="mt-2 text-3xl font-semibold">{value ?? '—'}</p>
+              <p className="text-sm text-muted-foreground">{card.label}</p>
+              <p className="mt-2 text-3xl font-semibold">{card.value ?? '—'}</p>
+              {card.hint && <p className="mt-1 text-xs text-muted-foreground">{card.hint}</p>}
             </CardContent>
-          </Card>
-        ))}
+          );
+          return card.to
+            ? <Link key={card.label} to={card.to} className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Card className="h-full transition-colors hover:border-primary/40">{body}</Card></Link>
+            : <Card key={card.label}>{body}</Card>;
+        })}
       </div>
-      <div className="space-y-6">
-        <PaginatedSimpleTable
-          title="Recent integration activity"
-          rows={data?.recentIntegrationActivity ?? []}
-          columns={['event_type', 'organization_name', 'integration_name', 'outcome', 'created_at']}
-          pageSize={10}
-        />
-        <PaginatedSimpleTable
-          title="Recent system issues"
-          rows={data?.recentSystemIssues ?? []}
-          columns={['source', 'category', 'occurred_at']}
-          pageSize={10}
-        />
-      </div>
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <CardTitle className="text-base">Newest accounts</CardTitle>
+          <Button asChild variant="link" size="sm" className="h-auto p-0"><Link to={adminSectionPath('users')}>All accounts</Link></Button>
+        </CardHeader>
+        <CardContent className="relative overflow-x-auto p-0">
+          {newest.error ? <p className="p-5 text-sm text-destructive">{newest.error}</p> : !newest.data ? <PageLoading /> : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-y bg-muted/30 text-left text-xs text-muted-foreground">
+                  <th className="p-3 font-medium">Account</th>
+                  <th className="p-3 font-medium">Licence</th>
+                  <th className="p-3 font-medium">Plan</th>
+                  <th className="p-3 font-medium">Signed up</th>
+                  <th className="p-3 font-medium"><span className="sr-only">Open</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {newest.data.users.length === 0 && <tr><td className="p-5 text-muted-foreground" colSpan={5}>No accounts yet</td></tr>}
+                {newest.data.users.map((row) => (
+                  <tr key={row.id} className="border-b last:border-0">
+                    <td className="p-3"><AccountCell name={row.name} email={row.email} administrator={row.platform_role === 'superadmin'} suspended={!row.is_active} /></td>
+                    <td className="p-3"><LicenceCell row={row} /></td>
+                    <td className="p-3"><AccessCell row={row} /></td>
+                    <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
+                    <td className="p-3 text-right"><Button variant="outline" size="sm" aria-label={`Open ${row.email}`} onClick={() => setOpenId(row.id)}>Open</Button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+      <SimpleTable title="Recent system issues" empty="Nothing has failed" rows={data.recentSystemIssues ?? []} columns={['source', 'category', 'occurred_at']} />
+      <AccountDialog userId={openId} onClose={() => setOpenId(null)} onChanged={() => setNonce((value) => value + 1)} />
     </div>
   );
 }
 
-function UserManagement() {
+function Accounts() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
-  const [role, setRole] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [sortBy, setSortBy] = useState('registered');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [nonce, setNonce] = useState(0);
-  const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [suspendReason, setSuspendReason] = useState('');
-  const [showSuspendForm, setShowSuspendForm] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const sought = useDebounced(search.trim(), 300);
 
-  const onSortUsers = (column: string) => {
+  const onSort = (column: string) => {
     setPage(1);
-    if (sortBy === column) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else { setSortBy(column); setSortDir(column === 'name' || column === 'email' ? 'asc' : 'desc'); }
+    if (sortBy === column) setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'));
+    else { setSortBy(column); setSortDir(column === 'name' ? 'asc' : 'desc'); }
   };
 
   const loader = useCallback(
-    () => api.admin.users({
-      search,
-      status: status === 'all' ? '' : status,
-      role: role === 'all' ? '' : role,
-      page,
-      pageSize,
-      sortBy,
-      sortDir,
-    }),
-    [search, status, role, page, pageSize, sortBy, sortDir],
+    () => api.admin.users({ search: sought, status: status === 'all' ? '' : status, page, pageSize, sortBy, sortDir }),
+    [sought, status, page, pageSize, sortBy, sortDir],
   );
-  const { data, loading, error } = useAdminLoad(loader, `${search}|${status}|${role}|${page}|${pageSize}|${sortBy}|${sortDir}|${nonce}`);
-  const refresh = () => setNonce((value) => value + 1);
-
-  const openDetail = async (row: AdminUserSummary) => {
-    setDetailOpen(true);
-    setDetail(null);
-    setDetailLoading(true);
-    setShowSuspendForm(false);
-    setSuspendReason('');
-    const result = await api.admin.userDetail(row.id);
-    setDetailLoading(false);
-    if (result.error || !result.data) {
-      window.alert(result.error?.message ?? 'Could not load user');
-      setDetailOpen(false);
-      return;
-    }
-    setDetail(result.data);
-  };
-
-  const setUserRole = async (row: AdminUserSummary, nextRole: 'doctor' | 'superadmin') => {
-    if (!window.confirm(`Change ${row.email} to ${nextRole}?`)) return;
-    const { error: actionError } = await api.admin.setUserRole(row.id, nextRole);
-    if (actionError) window.alert(actionError.message); else refresh();
-  };
-
-  const confirmSuspend = async () => {
-    if (!detail || suspendReason.trim().length < 3) return;
-    setBusy(true);
-    const { error: actionError } = await api.admin.setUserStatus(detail.user.id, false, suspendReason.trim());
-    setBusy(false);
-    if (actionError) {
-      window.alert(actionError.message);
-      return;
-    }
-    setShowSuspendForm(false);
-    setSuspendReason('');
-    setDetailOpen(false);
-    refresh();
-  };
-
-  const reactivate = async () => {
-    if (!detail) return;
-    const reason = window.prompt(`Reactivate ${detail.user.email}. Enter a reason:`, 'Reactivated by administrator')?.trim();
-    if (!reason) return;
-    setBusy(true);
-    const { error: actionError } = await api.admin.setUserStatus(detail.user.id, true, reason);
-    setBusy(false);
-    if (actionError) window.alert(actionError.message);
-    else {
-      setDetailOpen(false);
-      refresh();
-    }
-  };
-
-  const total = data?.total ?? 0;
+  const { data, error } = useAdminLoad(loader, `${sought}|${status}|${page}|${pageSize}|${sortBy}|${sortDir}|${nonce}`);
 
   return (
     <div className="space-y-5">
-      <SectionHeading
-        title="User management"
-        description="Name and email in the table. Open View for full details, suspend, or reactivate. Verification is handled on the Verifications page."
-      />
-      <div className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-3">
+      <SectionHeading title="Accounts" description="Everyone who has signed up, newest first. Open an account to check its licence, see its plan, or suspend it." />
+      <div className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-[1fr_14rem]">
         <Input
-          aria-label="Search users"
-          placeholder="Search name or email"
+          aria-label="Search accounts"
+          placeholder="Search name, email or licence number"
           value={search}
           onChange={(event) => { setPage(1); setSearch(event.target.value); }}
         />
-        <FilterSelect value={status} onChange={(value) => { setPage(1); setStatus(value); }} options={[['all', 'All statuses'], ['active', 'Active'], ['suspended', 'Suspended']]} />
-        <FilterSelect value={role} onChange={(value) => { setPage(1); setRole(value); }} options={[['all', 'All roles'], ['doctor', 'Doctor'], ['superadmin', 'Superadmin']]} />
+        <FilterSelect label="Account state" value={status} onChange={(value) => { setPage(1); setStatus(value); }} options={[['all', 'Active and suspended'], ['active', 'Active'], ['suspended', 'Suspended']]} />
       </div>
-      {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
+      {error ? <PageError message={error} /> : !data ? <PageLoading /> : (
         <>
-          <div className="overflow-x-auto rounded-xl border bg-card">
+          <div className="relative overflow-x-auto rounded-xl border bg-card">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  <SortableTh label="User" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
-                  <SortableTh label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
-                  <SortableTh label="Role" column="role" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
-                  <SortableTh label="Plan" column="plan" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
-                  <SortableTh label="Registered" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
-                  <th className="p-3 font-medium">Actions</th>
+                  <SortableTh label="Account" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <th className="p-3 font-medium">Licence</th>
+                  <SortableTh label="Checked" column="verification" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <th className="p-3 font-medium">Plan</th>
+                  <SortableTh label="Signed up" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortableTh label="Last sign-in" column="last_sign_in" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <th className="p-3 font-medium"><span className="sr-only">Open</span></th>
                 </tr>
               </thead>
               <tbody>
-                {(data?.users ?? []).map((row) => (
+                {data.users.length === 0 && <tr><td className="p-5 text-muted-foreground" colSpan={7}>No account matches</td></tr>}
+                {data.users.map((row) => (
                   <tr key={row.id} className="border-b last:border-0">
-                    <td className="p-3">
-                      <div className="font-medium">{row.name || 'Unnamed'}</div>
-                      <div className="text-xs text-muted-foreground">{row.email}</div>
-                    </td>
-                    <td className="p-3"><Status value={row.is_active ? 'active' : 'suspended'} /></td>
-                    <td className="p-3">
-                      <Select value={row.platform_role} onValueChange={(value) => void setUserRole(row, value as 'doctor' | 'superadmin')}>
-                        <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="doctor">Doctor</SelectItem>
-                          <SelectItem value="superadmin">Superadmin</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className="p-3">{row.plan_key}</td>
+                    <td className="p-3"><AccountCell name={row.name} email={row.email} administrator={row.platform_role === 'superadmin'} suspended={!row.is_active} /></td>
+                    <td className="p-3"><LicenceCell row={row} /></td>
+                    <td className="p-3">{row.platform_role === 'superadmin' ? <span className="text-muted-foreground">—</span> : <VerificationBadge status={row.professional_verification_status} />}</td>
+                    <td className="p-3"><AccessCell row={row} /></td>
                     <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
-                    <td className="p-3">
-                      <Button variant="outline" size="sm" onClick={() => void openDetail(row)}>View</Button>
-                    </td>
+                    <td className="whitespace-nowrap p-3 text-muted-foreground">{row.last_sign_in_at ? dateOnly(row.last_sign_in_at) : 'Never'}</td>
+                    <td className="p-3 text-right"><Button variant="outline" size="sm" aria-label={`Open ${row.email}`} onClick={() => setOpenId(row.id)}>Open</Button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
+          <Pagination page={page} pageSize={pageSize} total={data.total} onChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />
         </>
       )}
-
-      <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) { setShowSuspendForm(false); setDetail(null); } }}>
-        <DialogContent className="flex max-h-[90vh] w-[min(96vw,52rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-2xl">
-          <DialogHeader className="border-b px-6 py-5 text-left">
-            <DialogTitle className="text-xl">User profile</DialogTitle>
-            <DialogDescription>Full account details for platform administration.</DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            {detailLoading && (
-              <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-muted-foreground">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                <p className="text-sm">Loading user…</p>
-              </div>
-            )}
-            {!detailLoading && detail && (
-              <div className="space-y-6">
-                <div className="rounded-2xl border bg-muted/20 p-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-lg font-semibold">{detail.user.name || 'Unnamed'}</h3>
-                      <p className="text-sm text-muted-foreground">{detail.user.email}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Status value={detail.user.is_active ? 'active' : 'suspended'} />
-                      <Status value={detail.user.professional_verification_status} />
-                      <Badge variant="outline" className="capitalize">{detail.user.platform_role}</Badge>
-                    </div>
-                  </div>
-                </div>
-                <DetailGrid
-                  pairs={[
-                    ['Licence / doctor number', detail.user.license_number],
-                    ['Regulator', detail.user.licensing_college],
-                    ['Specialty', detail.user.specialty],
-                    ['Country', detail.user.country],
-                    ['Region', detail.user.province],
-                    ['Plan', `${detail.user.plan_key} (${detail.user.subscription_status})`],
-                    ['Organizations', (detail.user.organizations || []).join(', ') || '—'],
-                    ['Created', dateTime(detail.user.created_at)],
-                    ['Last sign in', dateTime(detail.user.last_sign_in_at)],
-                    ['Admin notes', detail.user.professional_verification_notes],
-                  ]}
-                />
-                <div>
-                  <h4 className="mb-2 text-sm font-semibold">Most recent sign-in attempts</h4>
-                  <ul className="space-y-1 rounded-xl border p-4 text-sm text-muted-foreground">
-                    {(detail.recentSignIns ?? []).length === 0 && <li>No recorded attempts</li>}
-                    {(detail.recentSignIns ?? []).map((attempt, index) => (
-                      <li key={`${attempt.created_at}-${index}`}>
-                        {dateTime(attempt.created_at)} — {attempt.succeeded ? 'success' : `failed (${attempt.failure_reason || 'unknown'})`}
-                        {attempt.ip_address ? ` · ${attempt.ip_address}` : ''}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                {(detail.uploads?.length ?? 0) > 0 && (
-                  <div>
-                    <h4 className="mb-2 text-sm font-semibold">Uploads</h4>
-                    <ul className="space-y-1 rounded-xl border p-4 text-sm">
-                      {detail.uploads.map((upload) => (
-                        <li key={upload.id}>{upload.file_name || upload.storage_path} · {dateTime(upload.created_at)}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {showSuspendForm && (
-                  <div className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
-                    <Label htmlFor="suspend-reason">Suspension reason (emailed to the doctor)</Label>
-                    <Textarea id="suspend-reason" value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} rows={4} placeholder="Explain why access is suspended…" />
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => setShowSuspendForm(false)}>Cancel</Button>
-                      <Button variant="destructive" disabled={busy || suspendReason.trim().length < 3} onClick={() => void confirmSuspend()}>
-                        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Suspend and email
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          <DialogFooter className="gap-2 border-t px-6 py-4 sm:justify-between">
-            <div className="flex flex-wrap gap-2">
-              {detail && !detailLoading && detail.user.platform_role === 'doctor' && detail.user.is_active && !showSuspendForm && (
-                <Button variant="destructive" onClick={() => setShowSuspendForm(true)}>Suspend doctor</Button>
-              )}
-              {detail && !detailLoading && !detail.user.is_active && (
-                <Button variant="outline" disabled={busy} onClick={() => void reactivate()}>
-                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Reactivate
-                </Button>
-              )}
-            </div>
-            <Button variant="secondary" onClick={() => setDetailOpen(false)}>Close</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <AccountDialog userId={openId} onClose={() => setOpenId(null)} onChanged={() => setNonce((value) => value + 1)} />
     </div>
   );
 }
 
-function VerificationQueue() {
-  const [status, setStatus] = useState('pending');
+const LICENCE_FILTERS: string[][] = [
+  ['to_review', 'To review'],
+  ['no_number', 'No number given'],
+  ['needs_more_information', 'More information asked'],
+  ['verified', 'Verified'],
+  ['rejected', 'Rejected'],
+  ['suspended', 'Suspended'],
+  ['all', 'All'],
+];
+
+function Licences({ onDecided }: { onDecided: () => void }) {
+  const [status, setStatus] = useState('to_review');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [sortBy, setSortBy] = useState('registered');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [nonce, setNonce] = useState(0);
-  const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
-  const [open, setOpen] = useState(false);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [reason, setReason] = useState('Reviewed by administrator');
-  const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
 
-  const onSortVerifications = (column: string) => {
+  const onSort = (column: string) => {
     setPage(1);
-    if (sortBy === column) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    if (sortBy === column) setSortDir((direction) => (direction === 'asc' ? 'desc' : 'asc'));
     else { setSortBy(column); setSortDir(column === 'name' || column === 'licence' ? 'asc' : 'desc'); }
   };
 
@@ -496,267 +358,57 @@ function VerificationQueue() {
     () => api.admin.verifications({ status, page, pageSize, sortBy, sortDir }),
     [status, page, pageSize, sortBy, sortDir],
   );
-  const { data, loading, error } = useAdminLoad(loader, `${status}|${page}|${pageSize}|${sortBy}|${sortDir}|${nonce}`);
-
-  const openDetail = async (id: string) => {
-    setOpen(true);
-    setDetail(null);
-    setDetailLoading(true);
-    const result = await api.admin.userDetail(id);
-    setDetailLoading(false);
-    if (result.error || !result.data) {
-      window.alert(result.error?.message ?? 'Could not load application');
-      setOpen(false);
-      return;
-    }
-    setDetail(result.data);
-  };
-
-  const decide = async (id: string, next: 'verified' | 'rejected' | 'needs_more_information') => {
-    if (reason.trim().length < 3) {
-      window.alert('Enter a short review note');
-      return;
-    }
-    setBusy(true);
-    const result = await api.admin.setProfessionalVerification(id, next, reason.trim());
-    setBusy(false);
-    if (result.error) {
-      window.alert(result.error.message);
-      return;
-    }
-    setOpen(false);
-    setNonce((value) => value + 1);
-  };
+  const { data, error } = useAdminLoad(loader, `${status}|${page}|${pageSize}|${sortBy}|${sortDir}|${nonce}`);
 
   return (
     <div className="space-y-4">
-      <SectionHeading title="Verifications" description="Review doctor registration details. Rejected doctors can sign in again and resubmit updated information." />
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <Label>Status filter</Label>
-          <Select value={status} onValueChange={(value) => { setPage(1); setStatus(value); }}>
-            <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="needs_more_information">Needs more information</SelectItem>
-              <SelectItem value="verified">Verified</SelectItem>
-              <SelectItem value="rejected">Rejected</SelectItem>
-              <SelectItem value="suspended">Suspended</SelectItem>
-              <SelectItem value="all">All</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="min-w-[240px] flex-1">
-          <Label>Default review note</Label>
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-        </div>
+      <SectionHeading
+        title="Licences"
+        description="The number each clinician gave, and the college that would have issued it. Look the number up on that college’s public register, then record what you found. A clinician who later changes the number comes back here by itself."
+      />
+      <div className="max-w-xs">
+        <FilterSelect label="Show" value={status} onChange={(value) => { setPage(1); setStatus(value); }} options={LICENCE_FILTERS} />
       </div>
-      {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
+      {status === 'no_number' && (
+        <p className="text-sm text-muted-foreground">The licence number is optional when an account is set up, so these accounts gave none. There is nothing to check until they add one in Settings.</p>
+      )}
+      {error ? <PageError message={error} /> : !data ? <PageLoading /> : (
         <>
-          <div className="overflow-x-auto rounded-xl border bg-card">
+          <div className="relative overflow-x-auto rounded-xl border bg-card">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  <SortableTh label="Doctor" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
-                  <SortableTh label="Licence" column="licence" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
-                  <SortableTh label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
-                  <SortableTh label="Subscription" column="subscription" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
-                  <SortableTh label="Registered" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
-                  <th className="p-3 font-medium">Actions</th>
+                  <SortableTh label="Clinician" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortableTh label="Licence" column="licence" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <SortableTh label="Checked" column="status" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <th className="p-3 font-medium">Plan</th>
+                  <SortableTh label="Signed up" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSort} />
+                  <th className="p-3 font-medium"><span className="sr-only">Open</span></th>
                 </tr>
               </thead>
               <tbody>
-                {(data?.verifications ?? []).map((row) => (
+                {data.verifications.length === 0 && <tr><td className="p-5 text-muted-foreground" colSpan={6}>{status === 'to_review' ? 'Nothing is waiting to be checked' : 'No account matches'}</td></tr>}
+                {data.verifications.map((row) => (
                   <tr key={row.id} className="border-b last:border-0">
-                    <td className="p-3">
-                      <div className="font-medium">{row.name || 'Unnamed'}</div>
-                      <div className="text-xs text-muted-foreground">{row.email}</div>
-                    </td>
-                    <td className="p-3">{row.license_number || '—'}</td>
-                    <td className="p-3"><Status value={row.verification_status} /></td>
-                    <td className="p-3">{row.subscription_status} ({row.plan_key || 'none'})</td>
+                    <td className="p-3"><AccountCell name={row.name} email={row.email} suspended={!row.is_active} /></td>
+                    <td className="p-3"><LicenceCell row={row} /></td>
+                    <td className="p-3"><VerificationBadge status={row.verification_status} /></td>
+                    <td className="p-3"><AccessCell row={row} /></td>
                     <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
-                    <td className="p-3"><Button size="sm" variant="outline" onClick={() => void openDetail(row.id)}>View</Button></td>
+                    <td className="p-3 text-right"><Button size="sm" variant="outline" aria-label={`Open ${row.email}`} onClick={() => setOpenId(row.id)}>Open</Button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
+          <Pagination page={page} pageSize={pageSize} total={data.total} onChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />
         </>
       )}
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[90vh] w-[min(96vw,52rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-2xl">
-          <DialogHeader className="border-b px-6 py-5 text-left">
-            <DialogTitle className="text-xl">Verification application</DialogTitle>
-            <DialogDescription>All information the doctor submitted for review.</DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            {detailLoading && (
-              <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-muted-foreground">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                <p className="text-sm">Loading application…</p>
-              </div>
-            )}
-            {!detailLoading && detail && (
-              <div className="space-y-6 text-sm">
-                <div className="rounded-2xl border bg-muted/20 p-5">
-                  <h3 className="text-lg font-semibold">{detail.user.name || 'Unnamed'}</h3>
-                  <p className="text-muted-foreground">{detail.user.email}</p>
-                </div>
-                <DetailGrid
-                  pairs={[
-                    ['Licence / doctor number', detail.user.license_number],
-                    ['Regulator', detail.user.licensing_college],
-                    ['Specialty', detail.user.specialty],
-                    ['Country', detail.user.country],
-                    ['Region', detail.user.province],
-                    ['Status', detail.user.professional_verification_status],
-                    ['Subscription', `${detail.user.plan_key} (${detail.user.subscription_status})`],
-                    ['Notes', detail.user.professional_verification_notes],
-                  ]}
-                />
-                <div>
-                  <h4 className="mb-2 font-semibold">Uploads</h4>
-                  {(detail.uploads?.length ?? 0) === 0 ? (
-                    <p className="text-muted-foreground">No uploads on file for this account.</p>
-                  ) : (
-                    <ul className="space-y-1 rounded-xl border p-4">
-                      {detail.uploads.map((upload) => (
-                        <li key={upload.id}>{upload.file_name || upload.storage_path} · {dateTime(upload.created_at)}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  <Label>Review note</Label>
-                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />
-                </div>
-              </div>
-            )}
-          </div>
-          <DialogFooter className="flex-wrap gap-2 border-t px-6 py-4">
-            <Button disabled={busy || detailLoading || !detail} onClick={() => detail && void decide(detail.user.id, 'verified')}>Verify doctor</Button>
-            <Button variant="outline" disabled={busy || detailLoading || !detail} onClick={() => detail && void decide(detail.user.id, 'needs_more_information')}>Request more info</Button>
-            <Button variant="destructive" disabled={busy || detailLoading || !detail} onClick={() => detail && void decide(detail.user.id, 'rejected')}>Reject</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function Organizations() {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [nonce, setNonce] = useState(0);
-  const [name, setName] = useState('');
-  const [country, setCountry] = useState('CA');
-  const [subdivision, setSubdivision] = useState('');
-  const [saving, setSaving] = useState(false);
-  const { data, loading, error } = useAdminLoad(
-    () => api.admin.organizations({ page, pageSize }),
-    `${page}|${pageSize}|${nonce}`,
-  );
-
-  const create = async () => {
-    if (name.trim().length < 2) return;
-    setSaving(true);
-    const result = await api.admin.createOrganization({ name: name.trim(), country, subdivision: subdivision || undefined });
-    setSaving(false);
-    if (result.error) { window.alert(result.error.message); return; }
-    setName('');
-    setSubdivision('');
-    setNonce((value) => value + 1);
-  };
-
-  return (
-    <div className="space-y-5">
-      <SectionHeading title="Organizations" description="Practice / tenant organizations. Create new ones here; the list starts empty after a clear." />
-      <Card>
-        <CardHeader><CardTitle className="text-base">New organization</CardTitle></CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-4">
-          <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Clinic name" /></Field>
-          <Field label="Country"><Input value={country} onChange={(e) => setCountry(e.target.value)} /></Field>
-          <Field label="Region"><Input value={subdivision} onChange={(e) => setSubdivision(e.target.value)} placeholder="ON" /></Field>
-          <div className="flex items-end"><Button disabled={saving || name.trim().length < 2} onClick={() => void create()}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create</Button></div>
-        </CardContent>
-      </Card>
-      {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
-        <>
-          <SimpleTable rows={data?.organizations ?? []} columns={['name', 'country', 'subdivision', 'member_count', 'integration_count', 'connected_integrations', 'created_at']} />
-          <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
-        </>
-      )}
-    </div>
-  );
-}
-
-function Integrations() {
-  const [reload, setReload] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [page, setPage] = useState(1);
-  const { data, loading, error } = useAdminLoad(() => api.admin.integrations(), String(reload));
-  const organizations = useAdminLoad(() => api.admin.organizations({ page: 1, pageSize: 100 }));
-  const [form, setForm] = useState({ practiceId: '', displayName: 'OSCAR Pro', baseUrl: '', timeZone: 'UTC', mode: 'test' as 'live' | 'test', adapterProfile: 'oscar_rest_v1' as const, clientKey: '', clientSecret: '', apiVersion: '' });
-  const liveModeEnabled = data?.liveModeEnabled ?? false;
-  const [saving, setSaving] = useState(false);
-  const create = async () => {
-    setSaving(true);
-    const { error: createError } = await api.admin.createIntegration({ ...form, clientKey: form.clientKey || undefined, clientSecret: form.clientSecret || undefined, apiVersion: form.apiVersion || undefined });
-    setSaving(false);
-    if (createError) { window.alert(createError.message); return; }
-    setForm({ ...form, baseUrl: '', clientKey: '', clientSecret: '' });
-    setReload((value) => value + 1);
-  };
-  return (
-    <div className="space-y-6">
-      <SectionHeading title="OSCAR integrations" description="Left as-is for now. Organization-level deployment configuration." />
-      <Card>
-        <CardHeader><CardTitle className="text-base">Add OSCAR installation</CardTitle></CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          {!liveModeEnabled && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 md:col-span-2">Live OSCAR setup is disabled until clinic/vendor authorization and sandbox qualification are documented. Client credentials are not accepted or stored while disabled. Mock/Test never contacts its configured URL.</p>}
-          <Field label="Organization">
-            <Select value={form.practiceId} onValueChange={(value) => setForm({ ...form, practiceId: value })}>
-              <SelectTrigger><SelectValue placeholder="Choose organization" /></SelectTrigger>
-              <SelectContent>{(organizations.data?.organizations ?? []).map((row) => <SelectItem key={row.id} value={row.id}>{row.name}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-          <Field label="Display name"><Input value={form.displayName} onChange={(event) => setForm({ ...form, displayName: event.target.value })} /></Field>
-          <Field label="Base URL"><Input type="url" placeholder="https://emr.example.ca/oscar" value={form.baseUrl} onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} /></Field>
-          <Field label="IANA time zone"><Input placeholder="America/Toronto" value={form.timeZone} onChange={(event) => setForm({ ...form, timeZone: event.target.value })} /></Field>
-          <Field label="Mode">
-            <Select value={form.mode} onValueChange={(value) => setForm({ ...form, mode: value as 'live' | 'test' })}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{liveModeEnabled && <SelectItem value="live">Live OSCAR</SelectItem>}<SelectItem value="test">Mock/Test OSCAR</SelectItem></SelectContent>
-            </Select>
-          </Field>
-          {form.mode === 'live' && liveModeEnabled && (
-            <>
-              <Field label="Connector profile">
-                <Select value={form.adapterProfile}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="oscar_rest_v1">OSCAR REST v1 (OAuth 1.0a)</SelectItem></SelectContent></Select>
-              </Field>
-              <Field label="Registered client key"><Input autoComplete="off" value={form.clientKey} onChange={(event) => setForm({ ...form, clientKey: event.target.value })} /></Field>
-              <Field label="Registered client secret"><PasswordInput autoComplete="new-password" value={form.clientSecret} onChange={(event) => setForm({ ...form, clientSecret: event.target.value })}  toggleLabel="Show or hide password"/></Field>
-            </>
-          )}
-          <Field label="OSCAR version (optional)"><Input value={form.apiVersion} onChange={(event) => setForm({ ...form, apiVersion: event.target.value })} /></Field>
-          <div className="flex items-end">
-            <Button disabled={saving || !form.practiceId || !form.baseUrl || !form.timeZone || (form.mode === 'live' && !liveModeEnabled)} onClick={() => void create()}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save installation
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-      {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
-        <PaginatedSimpleTable
-          rows={data?.integrations ?? []}
-          columns={['organization_name', 'display_name', 'base_url', 'mode', 'status', 'connected_provider_count', 'last_connection_test_status', 'last_success_at']}
-          pageSize={pageSize}
-          onPageSizeChange={(n) => { setPage(1); setPageSize(n); }}
-        />
-      )}
+      <AccountDialog
+        userId={openId}
+        onClose={() => setOpenId(null)}
+        onChanged={() => { setNonce((value) => value + 1); onDecided(); }}
+      />
     </div>
   );
 }
@@ -764,14 +416,46 @@ function Integrations() {
 function Subscriptions() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const { data, loading, error } = useAdminLoad(() => api.admin.subscriptions({ page, pageSize }), `${page}|${pageSize}`);
-  if (loading) return <PageLoading />;
+  const [nonce, setNonce] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const { data, error } = useAdminLoad(() => api.admin.subscriptions({ page, pageSize }), `${page}|${pageSize}|${nonce}`);
   if (error) return <PageError message={error} />;
+  if (!data) return <PageLoading />;
   return (
     <div className="space-y-5">
-      <SectionHeading title="Subscriptions" description="Stripe projection and plan membership." />
-      <SimpleTable rows={data?.subscriptions ?? []} columns={['name', 'email', 'plan_key', 'status', 'current_period_end', 'stripe_customer_id']} />
-      <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
+      <SectionHeading title="Subscriptions" description="What each account may do, by the same rule that answers its requests, next to what Stripe last reported for it." />
+      <div className="relative overflow-x-auto rounded-xl border bg-card">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left text-muted-foreground">
+              <th className="p-3 font-medium">Account</th>
+              <th className="p-3 font-medium">Plan</th>
+              <th className="p-3 font-medium">Stripe says</th>
+              <th className="p-3 font-medium">Period ends</th>
+              <th className="p-3 font-medium">Stripe customer</th>
+              <th className="p-3 font-medium"><span className="sr-only">Open</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.subscriptions.length === 0 && <tr><td className="p-5 text-muted-foreground" colSpan={6}>No accounts yet</td></tr>}
+            {data.subscriptions.map((row) => (
+              <tr key={row.user_id} className="border-b last:border-0">
+                <td className="p-3"><AccountCell name={row.name} email={row.email} /></td>
+                <td className="p-3"><AccessCell row={row} /></td>
+                <td className="p-3">{row.plan_key === 'none' ? <span className="text-muted-foreground">Never subscribed</span> : <span className="capitalize">{row.status.replace(/_/g, ' ')}</span>}</td>
+                <td className="whitespace-nowrap p-3 text-muted-foreground">
+                  {row.current_period_end ? dateOnly(row.current_period_end) : '—'}
+                  {row.cancel_at_period_end && row.current_period_end && <div className="text-xs">Cancels then</div>}
+                </td>
+                <td className="p-3 font-mono text-xs text-muted-foreground">{row.stripe_customer_id || '—'}</td>
+                <td className="p-3 text-right"><Button size="sm" variant="outline" aria-label={`Open ${row.email}`} onClick={() => setOpenId(row.user_id)}>Open</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination page={page} pageSize={pageSize} total={data.total} onChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />
+      <AccountDialog userId={openId} onClose={() => setOpenId(null)} onChanged={() => setNonce((value) => value + 1)} />
     </div>
   );
 }
@@ -779,16 +463,15 @@ function Subscriptions() {
 function SystemHealth() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const { data, loading, error } = useAdminLoad(() => api.admin.system({ page, pageSize }), `${page}|${pageSize}`);
-  if (loading) return <PageLoading />;
+  const { data, error } = useAdminLoad(() => api.admin.system({ page, pageSize }), `${page}|${pageSize}`);
   if (error) return <PageError message={error} />;
+  if (!data) return <PageLoading />;
   return (
     <div className="space-y-6">
-      <SectionHeading title="System health" description="Operational failures only; secrets and clinical payloads are excluded. Tables are stacked vertically." />
-      <SimpleTable title="Scheduled jobs" rows={data?.jobs ?? []} columns={['job', 'outcome', 'started_at', 'has_error']} />
-      <Pagination page={page} pageSize={pageSize} total={data?.jobsTotal ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
-      <SimpleTable title="Stripe webhooks" rows={data?.stripeWebhooks ?? []} columns={['event_type', 'status', 'received_at', 'has_error']} />
-      <SimpleTable title="OSCAR issues" rows={data?.oscarFailures ?? []} columns={['organization_name', 'mode', 'status', 'last_failure_category', 'last_failure_at']} />
+      <SectionHeading title="System" description="What the scheduler ran and what Stripe sent, newest first. Whether each failed, and nothing of what it carried." />
+      <SimpleTable title="Scheduled jobs" empty="No job has run yet" rows={data.jobs} columns={['job', 'outcome', 'started_at', 'has_error']} />
+      <SimpleTable title="Stripe webhooks" empty="Stripe has sent nothing yet" rows={data.stripeWebhooks} columns={['event_type', 'status', 'received_at', 'has_error']} />
+      <Pagination page={page} pageSize={pageSize} total={Math.max(data.jobsTotal ?? 0, data.stripeWebhooksTotal ?? 0)} onChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />
     </div>
   );
 }
@@ -796,14 +479,41 @@ function SystemHealth() {
 function Audit() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const { data, loading, error } = useAdminLoad(() => api.admin.audit({ page, pageSize }), `${page}|${pageSize}`);
-  if (loading) return <PageLoading />;
+  const { data, error } = useAdminLoad(() => api.admin.audit({ page, pageSize }), `${page}|${pageSize}`);
   if (error) return <PageError message={error} />;
+  if (!data) return <PageLoading />;
   return (
     <div className="space-y-5">
-      <SectionHeading title="Platform audit" description="Administrative and integration metadata." />
-      <SimpleTable rows={data?.events ?? []} columns={['created_at', 'event_type', 'actor_email', 'organization_name', 'target_type', 'outcome']} />
-      <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
+      <SectionHeading title="Audit" description="Every change made from this console: what was done, to which account, by whom and why. Kept by the server and not editable here." />
+      <div className="relative overflow-x-auto rounded-xl border bg-card">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left text-muted-foreground">
+              <th className="p-3 font-medium">When</th>
+              <th className="p-3 font-medium">What</th>
+              <th className="p-3 font-medium">Account</th>
+              <th className="p-3 font-medium">By</th>
+              <th className="p-3 font-medium">Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.events.length === 0 && <tr><td className="p-5 text-muted-foreground" colSpan={5}>Nothing has been changed yet</td></tr>}
+            {data.events.map((event) => (
+              <tr key={event.id} className="border-b align-top last:border-0">
+                <td className="whitespace-nowrap p-3 text-muted-foreground">{dateTime(event.created_at)}</td>
+                <td className="p-3 font-medium">
+                  {auditEventLabel(event.event_type)}
+                  {event.outcome === 'failure' && <Badge variant="destructive" className="ml-2">Failed</Badge>}
+                </td>
+                <td className="p-3">{event.target_email || '—'}</td>
+                <td className="p-3 text-muted-foreground">{event.actor_email || 'The system'}</td>
+                <td className="max-w-md p-3 text-muted-foreground">{auditDetailLine(event.detail) || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination page={page} pageSize={pageSize} total={data.total} onChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />
     </div>
   );
 }
@@ -813,59 +523,36 @@ function SettingsPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
-  const [adminForm, setAdminForm] = useState({ email: '', password: '', fullName: '' });
-  const [busy, setBusy] = useState<'password' | 'admin' | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
 
   const changePassword = async () => {
-    if (newPassword !== confirmPassword) { setMessage('New passwords do not match'); return; }
-    setBusy('password');
+    if (newPassword !== confirmPassword) { setMessage({ text: 'The two new passwords are not the same.', failed: true }); return; }
+    setBusy(true);
     setMessage(null);
     const result = await api.admin.changePassword(currentPassword, newPassword, code.trim() || undefined);
-    setBusy(null);
-    if (result.error) { setMessage(result.error.message); return; }
+    setBusy(false);
+    if (result.error) { setMessage({ text: result.error.message, failed: true }); return; }
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
     setCode('');
-    setMessage('Password updated. Other sessions were signed out.');
-  };
-
-  const createAdmin = async () => {
-    setBusy('admin');
-    setMessage(null);
-    const result = await api.admin.createAdmin(adminForm);
-    setBusy(null);
-    if (result.error) { setMessage(result.error.message); return; }
-    setAdminForm({ email: '', password: '', fullName: '' });
-    setMessage(`Superadmin created: ${result.data?.email}`);
+    setMessage({ text: 'Password changed. Every other session of this account was signed out.', failed: false });
   };
 
   return (
     <div className="space-y-6">
-      <SectionHeading title="Settings" description="Change your Superadmin password or create another Superadmin with the same registration exemptions." />
-      {message && <Card><CardContent className="p-4 text-sm">{message}</CardContent></Card>}
+      <SectionHeading title="Settings" description="Change the password of the administrator account you are signed in with." />
       <Card>
         <CardHeader><CardTitle className="text-base">Change password</CardTitle></CardHeader>
         <CardContent className="grid max-w-lg gap-4">
-          <Field label="Current password"><PasswordInput value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password"  toggleLabel="Show or hide password"/></Field>
-          <Field label="New password"><PasswordInput value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
-          <Field label="Confirm new password"><PasswordInput value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
-          <Field label="Authenticator or backup code (if two-factor is enabled)"><Input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" maxLength={64} /></Field>
-          <Button disabled={busy === 'password' || !currentPassword || !newPassword} onClick={() => void changePassword()}>
-            {busy === 'password' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Update password
-          </Button>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle className="text-base">Add Superadmin</CardTitle></CardHeader>
-        <CardContent className="grid max-w-lg gap-4">
-          <Field label="Full name"><Input value={adminForm.fullName} onChange={(e) => setAdminForm({ ...adminForm, fullName: e.target.value })} /></Field>
-          <Field label="Email"><Input type="email" value={adminForm.email} onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })} /></Field>
-          <Field label="Temporary password"><PasswordInput value={adminForm.password} onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
-          <p className="text-xs text-muted-foreground">New Superadmins are email-confirmed, verified, and exempt from doctor registration and subscription gates.</p>
-          <Button disabled={busy === 'admin' || !adminForm.email || !adminForm.password || !adminForm.fullName} onClick={() => void createAdmin()}>
-            {busy === 'admin' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create Superadmin
+          <Field label="Current password"><PasswordInput value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" toggleLabel="Show or hide password" /></Field>
+          <Field label="New password"><PasswordInput value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" toggleLabel="Show or hide password" /></Field>
+          <Field label="New password, again"><PasswordInput value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" toggleLabel="Show or hide password" /></Field>
+          <Field label="Authenticator or backup code, if two-factor is on"><Input value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" maxLength={64} /></Field>
+          {message && <p role={message.failed ? 'alert' : 'status'} className={`text-sm ${message.failed ? 'text-destructive' : 'text-muted-foreground'}`}>{message.text}</p>}
+          <Button disabled={busy || !currentPassword || !newPassword} onClick={() => void changePassword()}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}Change password
           </Button>
         </CardContent>
       </Card>
@@ -873,36 +560,349 @@ function SettingsPage() {
   );
 }
 
+/**
+ * One account, and everything the console can do to it.
+ *
+ * The same dialog from every list, so checking a licence and suspending an
+ * account are never two different places to find. It stays open after a
+ * change and shows the account as it now is.
+ */
+function AccountDialog({ userId, onClose, onChanged }: { userId: string | null; onClose: () => void; onChanged: () => void }) {
+  const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
+  const [stopping, setStopping] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setDetail(null);
+    setNote('');
+    setReason('');
+    setStopping(false);
+    setFailure(null);
+    setDone(null);
+    setCopied(false);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    setLoadError(null);
+    void api.admin.userDetail(userId).then((result) => {
+      if (!active) return;
+      if (result.error || !result.data) setLoadError(result.error?.message ?? 'This account could not be loaded.');
+      else setDetail(result.data);
+    });
+    return () => { active = false; };
+  }, [userId, version]);
+
+  const account = detail?.user ?? null;
+  const finish = (message: string) => {
+    setDone(message);
+    setNote('');
+    setReason('');
+    setStopping(false);
+    onChanged();
+    setVersion((value) => value + 1);
+  };
+
+  const decide = async (status: 'verified' | 'rejected' | 'needs_more_information' | 'pending', message: string) => {
+    if (!account) return;
+    if (note.trim().length < 3) { setFailure('Write a short note first: what you checked, or what is missing.'); return; }
+    setBusy(true);
+    setFailure(null);
+    setDone(null);
+    const result = await api.admin.setProfessionalVerification(account.id, status, note.trim());
+    setBusy(false);
+    if (result.error) { setFailure(result.error.message); return; }
+    finish(message);
+  };
+
+  const setActive = async (active: boolean) => {
+    if (!account || reason.trim().length < 3) return;
+    setBusy(true);
+    setFailure(null);
+    setDone(null);
+    const result = await api.admin.setUserStatus(account.id, active, reason.trim());
+    setBusy(false);
+    if (result.error) { setFailure(result.error.message); return; }
+    finish(active ? 'The account can sign in again. Its licence is back in the review queue.' : 'The account is suspended and signed out everywhere.');
+  };
+
+  const copyNumber = async (number: string) => {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const licence = account ? licenceSummary(account) : null;
+  const replaced = account ? replacedVerifiedNumber(account) : null;
+  const isDoctor = account?.platform_role === 'doctor';
+  const status = account?.professional_verification_status ?? 'pending';
+
+  return (
+    <Dialog open={userId !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="flex max-h-[90vh] w-[min(96vw,52rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-2xl">
+        <DialogHeader className="border-b px-6 py-5 text-left">
+          <DialogTitle className="text-xl">{account ? account.name || 'Unnamed account' : 'Account'}</DialogTitle>
+          <DialogDescription>{account ? account.email : loadError ? 'Not loaded' : 'Loading…'}</DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 text-sm">
+          {loadError && <p role="alert" className="text-destructive">{loadError}</p>}
+          {!loadError && !account && (
+            <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" aria-label="Loading" /></div>
+          )}
+          {account && licence && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant={account.is_active ? 'outline' : 'destructive'}>{account.is_active ? 'Active' : 'Suspended'}</Badge>
+                {isDoctor ? <VerificationBadge status={status} /> : <Badge variant="secondary">Administrator</Badge>}
+              </div>
+              {done && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3">{done}</p>}
+              {failure && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-destructive">{failure}</p>}
+
+              {isDoctor && (
+                <section className="space-y-3 rounded-2xl border p-5" aria-labelledby="account-licence">
+                  <h3 id="account-licence" className="text-base font-semibold">Licence</h3>
+                  {licence.number ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-mono text-lg">{licence.number}</span>
+                      <Button variant="outline" size="sm" onClick={() => void copyNumber(licence.number ?? '')}>
+                        {copied ? <Check className="mr-2 h-4 w-4" aria-hidden /> : <Copy className="mr-2 h-4 w-4" aria-hidden />}{copied ? 'Copied' : 'Copy number'}
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground">No licence number was given. It is optional when an account is set up, so there is nothing to check yet.</p>
+                  )}
+                  <DetailGrid
+                    pairs={[
+                      ['Regulator', licence.college ?? 'Not known'],
+                      ['Practises in', licence.region ?? 'Not given'],
+                      ['Specialty', account.specialty],
+                      ['Checked', account.professional_verified_at ? `${verificationLabel(status)} on ${dateOnly(account.professional_verified_at)}` : verificationLabel(status)],
+                      ['Last note', account.professional_verification_notes],
+                    ]}
+                  />
+                  {replaced && (
+                    <p className="rounded-lg border border-warning/40 bg-warning/10 p-3">
+                      The number was changed after it was verified. The one checked before was <span className="font-mono">{replaced}</span>, so this one needs checking again.
+                    </p>
+                  )}
+                  {account.is_active && (
+                    <div className="space-y-3 border-t pt-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="licence-note">Note</Label>
+                        <Textarea id="licence-note" rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="What you checked on the register, or what is missing" />
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button disabled={busy || !licence.number || status === 'verified'} onClick={() => void decide('verified', 'Recorded as verified.')}>Verify licence</Button>
+                        <Button variant="outline" disabled={busy} onClick={() => void decide('needs_more_information', 'Recorded as waiting on the clinician.')}>Ask for more</Button>
+                        <Button variant="outline" disabled={busy || status === 'rejected'} onClick={() => void decide('rejected', 'Recorded as rejected.')}>Reject</Button>
+                        {status !== 'pending' && <Button variant="ghost" disabled={busy} onClick={() => void decide('pending', 'Returned to the review queue.')}>Back to review</Button>}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        These record your decision and who made it. They do not stop the account, and GPTDoc does not write to the clinician: to stop it, suspend the account below; to ask for something,{' '}
+                        <a className="underline" href={`mailto:${account.email}`}><Mail className="mr-1 inline h-3 w-3" aria-hidden />email {account.email}</a>.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              <section className="space-y-3 rounded-2xl border p-5" aria-labelledby="account-plan">
+                <h3 id="account-plan" className="text-base font-semibold">Plan</h3>
+                <AccessCell row={account} />
+                <DetailGrid
+                  pairs={[
+                    ['Stripe says', account.plan_key === 'none' ? 'Never subscribed' : account.subscription_status.replace(/_/g, ' ')],
+                    [account.cancel_at_period_end ? 'Cancels on' : 'Period ends', account.current_period_end ? dateOnly(account.current_period_end) : null],
+                    ['Stripe customer', account.stripe_customer_id],
+                  ]}
+                />
+              </section>
+
+              <section className="space-y-3 rounded-2xl border p-5" aria-labelledby="account-sign-in">
+                <h3 id="account-sign-in" className="text-base font-semibold">Sign-in</h3>
+                <DetailGrid
+                  pairs={[
+                    ['Signed up', dateTime(account.created_at)],
+                    ['Email address', account.email_confirmed_at ? `Confirmed ${dateOnly(account.email_confirmed_at)}` : 'Not confirmed yet'],
+                    ['Last sign-in', account.last_sign_in_at ? dateTime(account.last_sign_in_at) : 'Never'],
+                  ]}
+                />
+                <ul className="space-y-1 text-muted-foreground">
+                  {(detail?.recentSignIns ?? []).length === 0 && <li>No sign-in attempt on record</li>}
+                  {(detail?.recentSignIns ?? []).map((attempt, index) => (
+                    <li key={`${attempt.created_at}-${index}`}>
+                      {dateTime(attempt.created_at)} · {attempt.succeeded ? 'signed in' : `refused (${(attempt.failure_reason || 'unknown').replace(/_/g, ' ')})`}
+                      {attempt.ip_address ? ` · ${attempt.ip_address}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              {isDoctor && (
+                <section className="space-y-3 rounded-2xl border border-destructive/30 p-5" aria-labelledby="account-stop">
+                  <h3 id="account-stop" className="text-base font-semibold">{account.is_active ? 'Suspend this account' : 'Restore this account'}</h3>
+                  <p className="text-muted-foreground">
+                    {account.is_active
+                      ? 'Signs the account out everywhere and refuses everything it asks for, at once, until it is restored. Nothing it wrote is deleted. The reason is emailed to the account’s address.'
+                      : 'Lets the account sign in again. Its licence goes back to the review queue.'}
+                  </p>
+                  {account.is_active && !stopping ? (
+                    <Button variant="destructive" onClick={() => { setStopping(true); setFailure(null); }}>Suspend account…</Button>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="space-y-2">
+                        <Label htmlFor="account-reason">{account.is_active ? 'Reason, as the clinician will read it' : 'Reason, for the record'}</Label>
+                        <Textarea id="account-reason" rows={3} maxLength={240} value={reason} onChange={(event) => setReason(event.target.value)} />
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {account.is_active && <Button variant="outline" disabled={busy} onClick={() => { setStopping(false); setReason(''); }}>Cancel</Button>}
+                        <Button variant={account.is_active ? 'destructive' : 'default'} disabled={busy || reason.trim().length < 3} onClick={() => void setActive(!account.is_active)}>
+                          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}{account.is_active ? 'Suspend account' : 'Restore account'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+        </div>
+        <DialogFooter className="border-t px-6 py-4">
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Loads on mount and whenever `reloadKey` changes. What was loaded stays on
+ * screen while the next answer is fetched, so a list does not blink to a
+ * spinner each time a row in it changes.
+ */
 function useAdminLoad<T>(loader: () => Promise<Result<T>>, reloadKey = 'once') {
   const loaderRef = useRef(loader);
-  const [state, setState] = useState<{ data: T | null; loading: boolean; error: string | null }>({ data: null, loading: true, error: null });
+  const [state, setState] = useState<{ data: T | null; error: string | null }>({ data: null, error: null });
   useEffect(() => { loaderRef.current = loader; }, [loader]);
   useEffect(() => {
     let active = true;
-    setState((value) => ({ ...value, loading: true, error: null }));
     void loaderRef.current().then((result) => {
-      if (active) setState({ data: result.data, loading: false, error: result.error?.message ?? null });
+      if (!active) return;
+      setState(result.error ? { data: null, error: result.error.message } : { data: result.data, error: null });
     });
     return () => { active = false; };
   }, [reloadKey]);
   return state;
 }
 
+function useDebounced<T>(value: T, delayMs: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return settled;
+}
+
+function SortableTh({ label, column, sortBy, sortDir, onSort }: {
+  label: string; column: string; sortBy: string; sortDir: 'asc' | 'desc'; onSort: (column: string) => void;
+}) {
+  const active = sortBy === column;
+  return (
+    <th className="p-3 font-medium" aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button
+        type="button"
+        className={`inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-foreground ${active ? 'text-foreground' : ''}`}
+        onClick={() => onSort(column)}
+        aria-label={`Sort by ${label}`}
+      >
+        <span>{label}</span>
+        {active ? (sortDir === 'asc' ? <ArrowUp className="h-3.5 w-3.5" aria-hidden /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden />) : <ArrowUpDown className="h-3.5 w-3.5 opacity-40" aria-hidden />}
+      </button>
+    </th>
+  );
+}
+
+function AccountCell({ name, email, administrator = false, suspended = false }: { name: string | null; email: string; administrator?: boolean; suspended?: boolean }) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 font-medium">
+        {name || 'Unnamed'}
+        {administrator && <Badge variant="secondary">Administrator</Badge>}
+        {suspended && <Badge variant="destructive">Suspended</Badge>}
+      </div>
+      <div className="text-xs text-muted-foreground">{email}</div>
+    </div>
+  );
+}
+
+function LicenceCell({ row }: { row: LicenceColumns }) {
+  const licence = licenceSummary(row);
+  if (!licence.number) return <span className="text-muted-foreground">No number given</span>;
+  const replaced = replacedVerifiedNumber(row);
+  return (
+    <div>
+      <span className="font-mono">{licence.number}</span>
+      <div className="text-xs text-muted-foreground">{[licence.college, licence.region].filter(Boolean).join(' · ') || 'Regulator not known'}</div>
+      {replaced && <div className="text-xs font-medium text-foreground">Changed since it was verified</div>}
+    </div>
+  );
+}
+
+const TONE_DOT: Record<AccessSummary['tone'], string> = {
+  paying: 'bg-primary',
+  trial: 'bg-muted-foreground/50',
+  attention: 'bg-warning',
+  stopped: 'bg-destructive',
+  neutral: 'bg-muted-foreground/30',
+};
+
+function AccessCell({ row }: { row: AdminAccountAccess & { plan_key?: string | null } }) {
+  const summary = accessSummary(row, dateOnly);
+  return (
+    <div>
+      <div className="flex items-center gap-2 font-medium">
+        <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${TONE_DOT[summary.tone]}`} aria-hidden />
+        {summary.label}
+      </div>
+      {summary.detail && <div className="pl-4 text-xs text-muted-foreground">{summary.detail}</div>}
+    </div>
+  );
+}
+
+function VerificationBadge({ status }: { status: string }) {
+  const variant = status === 'verified' ? 'default' : status === 'suspended' || status === 'rejected' ? 'destructive' : 'secondary';
+  return <Badge variant={variant}>{verificationLabel(status)}</Badge>;
+}
+
 function Centered({ children }: { children: ReactNode }) {
   return <div className="flex min-h-dvh items-center justify-center bg-background p-6">{children}</div>;
 }
 function SectionHeading({ title, description }: { title: string; description: string }) {
-  return <div><h2 className="text-2xl font-semibold tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>;
+  return <div><h2 className="text-2xl font-semibold tracking-tight">{title}</h2><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p></div>;
 }
 function PageLoading() {
-  return <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
+  return <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label="Loading" /></div>;
 }
 function PageError({ message }: { message: string }) {
-  return <Card className="border-destructive/40"><CardContent className="p-5 text-sm text-destructive">{message}</CardContent></Card>;
+  return <Card className="border-destructive/40"><CardContent role="alert" className="p-5 text-sm text-destructive">{message}</CardContent></Card>;
 }
-function Status({ value }: { value: string }) {
-  const good = ['active', 'connected', 'success', 'processed', 'verified'].includes(value);
-  return <Badge variant={good ? 'default' : 'secondary'} className="capitalize">{String(value || '').replace(/_/g, ' ')}</Badge>;
+function dateOnly(value?: string | null) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 function dateTime(value: unknown) {
   return typeof value === 'string' && value ? new Date(value).toLocaleString() : '—';
@@ -914,25 +914,28 @@ function display(value: unknown) {
   if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value)) return dateTime(value);
   return String(value);
 }
-function SimpleTable({ title, rows, columns }: { title?: string; rows: object[]; columns: string[] }) {
+const COLUMN_TITLES: Record<string, string> = { has_error: 'Failed', occurred_at: 'When', started_at: 'Started', received_at: 'Received', event_type: 'Event' };
+function SimpleTable({ title, rows, columns, empty = 'No records' }: { title?: string; rows: object[]; columns: string[]; empty?: string }) {
   return (
     <Card className="min-w-0 overflow-hidden">
       {title && <CardHeader className="pb-3"><CardTitle className="text-base">{title}</CardTitle></CardHeader>}
-      <CardContent className="overflow-x-auto p-0">
+      <CardContent className="relative overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-y bg-muted/30 text-left text-xs text-muted-foreground">
-              {columns.map((column) => <th key={column} className="p-3 font-medium">{column.replace(/_/g, ' ')}</th>)}
+              {columns.map((column) => <th key={column} className="p-3 font-medium capitalize">{COLUMN_TITLES[column] ?? column.replace(/_/g, ' ')}</th>)}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td className="p-5 text-muted-foreground" colSpan={columns.length}>No records</td></tr>
+              <tr><td className="p-5 text-muted-foreground" colSpan={columns.length}>{empty}</td></tr>
             ) : rows.map((row, index) => (
               <tr key={tableKey(row, index)} className="border-b last:border-0">
                 {columns.map((column) => (
                   <td key={column} className="max-w-64 truncate p-3" title={display(tableValue(row, column))}>
-                    {column === 'status' || column === 'outcome' ? <Status value={display(tableValue(row, column))} /> : display(tableValue(row, column))}
+                    {column === 'status' || column === 'outcome'
+                      ? <Badge variant={['success', 'processed'].includes(String(tableValue(row, column))) ? 'default' : 'secondary'} className="capitalize">{display(tableValue(row, column)).replace(/_/g, ' ')}</Badge>
+                      : display(tableValue(row, column))}
                   </td>
                 ))}
               </tr>
@@ -943,29 +946,19 @@ function SimpleTable({ title, rows, columns }: { title?: string; rows: object[];
     </Card>
   );
 }
-function PaginatedSimpleTable({ title, rows, columns, pageSize, onPageSizeChange }: { title?: string; rows: object[]; columns: string[]; pageSize: number; onPageSizeChange?: (size: number) => void }) {
-  const [page, setPage] = useState(1);
-  const slice = rows.slice((page - 1) * pageSize, page * pageSize);
-  return (
-    <div className="space-y-3">
-      <SimpleTable title={title} rows={slice} columns={columns} />
-      <Pagination page={page} pageSize={pageSize} total={rows.length} onChange={setPage} onPageSizeChange={onPageSizeChange ? (n) => { setPage(1); onPageSizeChange(n); } : undefined} />
-    </div>
-  );
-}
 function Pagination({ page, pageSize, total, onChange, onPageSizeChange }: { page: number; pageSize: number; total: number; onChange: (page: number) => void; onPageSizeChange?: (size: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
       <div className="flex flex-wrap items-center gap-3">
-        <p className="text-muted-foreground">{total} record{total === 1 ? '' : 's'} · Page {page} of {pages}</p>
+        <p className="text-muted-foreground">{total} in all · Page {page} of {pages}</p>
         {onPageSizeChange && (
           <div className="flex items-center gap-2">
             <Label className="text-xs text-muted-foreground">Rows</Label>
             <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
-              <SelectTrigger className="h-8 w-[4.5rem]"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 w-[4.5rem]" aria-label="Rows per page"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {PAGE_SIZE_OPTIONS.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
+                {PAGE_SIZE_OPTIONS.map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -981,11 +974,11 @@ function Pagination({ page, pageSize, total, onChange, onPageSizeChange }: { pag
 
 function DetailGrid({ pairs }: { pairs: Array<[string, unknown]> }) {
   return (
-    <dl className="grid gap-2 sm:grid-cols-2">
+    <dl className="grid gap-3 sm:grid-cols-2">
       {pairs.map(([label, value]) => (
         <div key={label}>
           <dt className="text-xs text-muted-foreground">{label}</dt>
-          <dd className="font-medium break-words">{display(value)}</dd>
+          <dd className="break-words font-medium">{display(value)}</dd>
         </div>
       ))}
     </dl>
@@ -996,11 +989,11 @@ function tableKey(row: object, index: number): string | number {
   const id = tableValue(row, 'id') ?? tableValue(row, 'user_id') ?? tableValue(row, 'event_id');
   return typeof id === 'string' || typeof id === 'number' ? id : index;
 }
-function FilterSelect({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: string[][] }) {
+function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: string[][] }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger><SelectValue /></SelectTrigger>
-      <SelectContent>{options.map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent>
+      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectContent>{options.map(([id, text]) => <SelectItem key={id} value={id}>{text}</SelectItem>)}</SelectContent>
     </Select>
   );
 }

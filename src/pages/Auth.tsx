@@ -71,6 +71,10 @@ function AuthForm() {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
+  // Where a sign-in ends up. One named destination besides the app, not a
+  // path from the address bar: the administrator's console sends its
+  // signed-out visitors here with next=admin, and gets them back.
+  const afterSignIn = searchParams.get('next') === 'admin' ? '/admin' : '/app';
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Set once signIn() reports the password was correct but a second factor is
@@ -317,7 +321,7 @@ function AuthForm() {
     if (error) return { success: false, error: error.message };
 
     setPendingTwoFactor(null);
-    navigate('/app');
+    navigate(afterSignIn);
     return { success: true };
   };
 
@@ -343,7 +347,7 @@ function AuthForm() {
   }
 
   if (user) {
-    return <Navigate to="/app" replace />;
+    return <Navigate to={afterSignIn} replace />;
   }
 
   const handleForgotPassword = async (e: React.FormEvent) => {

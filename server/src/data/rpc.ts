@@ -1,6 +1,7 @@
 import { Router, type Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
+import { notifyAdminsOfVerificationSubmission } from '../platform/notifyAdmins.js';
 
 /**
  * A narrow, allowlisted RPC surface.
@@ -215,6 +216,17 @@ export function rpcRoutes(app: Express): void {
       );
       return rows[0]?.row ?? null;
     });
+
+    // Setup is where a clinician gives a licence number. The administrators
+    // named in ADMIN_VERIFICATION_RECIPIENTS hear about each account once
+    // (the notifier keeps a ledger), with a pointer to the console and no
+    // licence in the mail. Not awaited: a mail provider that is slow or down
+    // must not hold up, or fail, the clinician's setup.
+    if (name === 'complete_scribe_setup' && typeof body.p_license === 'string' && body.p_license.trim()) {
+      void notifyAdminsOfVerificationSubmission(request.actor.userId).catch((error) => {
+        console.error('administrator notification failed', error);
+      });
+    }
 
     return void response.json(result);
   });

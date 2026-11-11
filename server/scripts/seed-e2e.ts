@@ -50,6 +50,15 @@ export const ACCEPTANCE_ACCOUNTS = {
   twoFactor: { email: 'e2e.twofactor@example.test', fullName: 'Tomas Ferreira' },
 } as const;
 
+/**
+ * Kept in step with CONSOLE_ACCOUNTS in e2e/fixtures.ts: the operator, and a
+ * clinician whose licence is waiting to be checked (admin-console.spec.ts).
+ */
+export const CONSOLE_ACCOUNTS = {
+  owner: { email: 'e2e.owner@example.test', fullName: 'Olive Marchetti' },
+  applicant: { email: 'e2e.applicant@example.test', fullName: 'Kwame Asante', licence: 'CPSO-104729' },
+} as const;
+
 async function ensurePhysician(email: string, fullName: string): Promise<string> {
   await register(email, E2E_PASSWORD, { full_name: fullName, country: 'CA' }).catch(() => undefined);
 
@@ -176,6 +185,38 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
       );
     });
   }
+
+  // The administrator console's own two accounts. The spec verifies the
+  // applicant's licence, suspends the account and restores it, so every seed
+  // puts it back as sign-up and setup leave one: active, waiting, a number on
+  // the profile, the province on the account, no plan (its free notes).
+  const owner = await ensurePhysician(CONSOLE_ACCOUNTS.owner.email, CONSOLE_ACCOUNTS.owner.fullName);
+  const applicant = await ensurePhysician(CONSOLE_ACCOUNTS.applicant.email, CONSOLE_ACCOUNTS.applicant.fullName);
+  await withoutActor(async (tx) => {
+    await tx.query(`UPDATE public.users SET platform_role = 'superadmin', is_active = true WHERE id = $1`, [owner]);
+    await tx.query(
+      `UPDATE public.profiles SET license_number = $2, country = 'CA' WHERE user_id = $1`,
+      [applicant, CONSOLE_ACCOUNTS.applicant.licence],
+    );
+    await tx.query(
+      `UPDATE public.users
+          SET is_active = true,
+              professional_verification_status = 'pending',
+              professional_verified_at = NULL,
+              professional_verification_notes = NULL,
+              user_metadata = user_metadata || '{"province":"ON"}'::jsonb
+        WHERE id = $1`,
+      [applicant],
+    );
+    for (const id of [owner, applicant]) {
+      await tx.query(
+        `INSERT INTO public.onboarding_progress(user_id,completed)
+         VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
+         ON CONFLICT(user_id) DO NOTHING`,
+        [id],
+      );
+    }
+  });
 
   // A dedicated first-login account for onboarding.spec.ts, with NO patients.
   const newcomer = await ensurePhysician('e2e.onboarding@example.test', 'Onboarding Clinician');

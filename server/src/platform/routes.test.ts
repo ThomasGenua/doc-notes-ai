@@ -96,8 +96,10 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
       detail: { mode: 'live', displayName: 'Existing Test OSCAR' },
     });
 
-    const { platformAdminRoutes } = await import('./routes.js');
-    api = createServer(buildApp({ testOnlyRoutes: platformAdminRoutes }));
+    // The console itself is part of the app. What is added here are the routes
+    // that are written but not switched on: roles, organizations, OSCAR.
+    const { preparedPlatformAdminRoutes } = await import('./routes.js');
+    api = createServer(buildApp({ testOnlyRoutes: preparedPlatformAdminRoutes }));
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
   });
@@ -133,13 +135,24 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
       },
     });
 
-  it('keeps prepared administrator and OSCAR routes unmounted in the default app', async () => {
+  it('keeps the prepared administrator routes and OSCAR unmounted in the default app', async () => {
     const { buildApp } = await import('../app.js');
     const defaultApi = createServer(buildApp());
     await new Promise<void>(resolve => defaultApi.listen(0, '127.0.0.1', resolve));
     try {
       const origin = `http://127.0.0.1:${(defaultApi.address() as { port: number }).port}`;
-      assert.equal((await fetch(`${origin}/admin/session`)).status, 404);
+      const asAdmin = (path: string, method = 'GET') => fetch(`${origin}${path}`, {
+        method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superadmin.token}` }, ...(method === 'GET' ? {} : { body: '{}' }),
+      });
+      // The console is there, behind its guard.
+      assert.equal((await fetch(`${origin}/admin/session`)).status, 401);
+      assert.equal((await asAdmin('/admin/session')).status, 200);
+      // What is not switched on does not exist, even for an administrator.
+      assert.equal((await asAdmin('/admin/organizations')).status, 404);
+      assert.equal((await asAdmin('/admin/organizations/clear', 'POST')).status, 404);
+      assert.equal((await asAdmin('/admin/integrations')).status, 404);
+      assert.equal((await asAdmin('/admin/admins', 'POST')).status, 404);
+      assert.equal((await asAdmin(`/admin/users/${doctor.id}/role`, 'PATCH')).status, 404);
       assert.equal((await fetch(`${origin}/oscar/integrations`)).status, 404);
     } finally { await new Promise<void>(resolve => defaultApi.close(() => resolve())); }
   });

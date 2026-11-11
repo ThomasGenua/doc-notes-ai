@@ -34,6 +34,7 @@ import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
 import { billingRoutes } from './billing/routes.js';
 import { stripeWebhookRoute, subscriptionRoutes } from './billing/subscription-routes.js';
+import { platformAdminRoutes } from './platform/routes.js';
 import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import {companionRoutes} from './companion/routes.js';
@@ -240,6 +241,9 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   cronRoutes(app);
   citationRoutes(app);
   companionRoutes(app);
+  // The administrator's console. Its guard covers everything under /admin,
+  // so it is registered once all the clinical routes are.
+  platformAdminRoutes(app);
 
   // Prepared modules can be exercised with the real middleware/error handling
   // without mounting them in the shipped app or adding an activation env flag.

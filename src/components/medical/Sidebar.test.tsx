@@ -2,6 +2,8 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { PILOT_VIEWS } from "@/lib/viewReadiness";
+import { planStatusStore } from "@/lib/planStatusStore";
+import type { BillingStatus } from "@/lib/api/client";
 
 afterEach(cleanup);
 
@@ -228,5 +230,37 @@ describe("Tools drawer search", () => {
     render(<Sidebar currentView={"dashboard" as any} onViewChange={onViewChange} onNewNote={() => {}} onNewChat={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Subscription" }));
     expect(onViewChange).toHaveBeenCalledWith("subscription");
+  });
+});
+
+describe("the way in to the administrator console", () => {
+  afterEach(() => planStatusStore.clear());
+
+  const plan = (reason: BillingStatus["access"]["reason"]): BillingStatus => ({
+    access: { level: "full", reason, paymentDueBy: null },
+    trial: null,
+    plans: [],
+    subscription: { plan_key: null, status: "inactive", current_period_start: null, current_period_end: null, cancel_at_period_end: false },
+    usage: { notesUsed: 0, audioSecondsUsed: 0 },
+    checkoutAvailable: false,
+    portalAvailable: false,
+  });
+
+  it("is a link to /admin for the operator's own account", () => {
+    planStatusStore.set(plan("superadmin"));
+    renderSidebar();
+    expect(screen.getByRole("link", { name: "Administrator console" }).getAttribute("href")).toBe("/admin");
+  });
+
+  it("is not drawn for a clinician, whatever their plan, or before the plan is known", () => {
+    renderSidebar();
+    expect(screen.queryByRole("link", { name: "Administrator console" })).toBeNull();
+    cleanup();
+    for (const reason of ["subscription", "trial", "trial_ended", "lapsed", "no_plan"] as const) {
+      planStatusStore.set(plan(reason));
+      renderSidebar();
+      expect(screen.queryByRole("link", { name: "Administrator console" })).toBeNull();
+      cleanup();
+    }
   });
 });

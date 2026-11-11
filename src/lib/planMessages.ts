@@ -16,6 +16,8 @@ export const PLAN_MESSAGES = {
     'Note gratuite rimaste: {left} su {limit}.',
   ],
   'See plans': ['Voir les forfaits', 'Ver planes', 'Ver planos', '查看方案', 'プランを見る', 'Vedi i piani'],
+  // Sidebar, for the operator's own account only
+  'Administrator console': ['Console d’administration', 'Consola de administración', 'Console de administração', '管理控制台', '管理コンソール', 'Console di amministrazione'],
   'Your free notes are used. You can still edit and sign what you wrote until {date}. Subscribe to document new visits.': [
     'Vos notes gratuites sont utilisées. Vous pouvez encore modifier et signer ce que vous avez rédigé jusqu’au {date}. Abonnez-vous pour documenter de nouvelles consultations.',
     'Ha usado sus notas gratuitas. Aún puede editar y firmar lo que escribió hasta el {date}. Suscríbase para documentar nuevas consultas.',
