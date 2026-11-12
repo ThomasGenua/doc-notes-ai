@@ -77,6 +77,7 @@ describe('EmrHandoffCard', () => {
     await waitFor(() => expect(screen.getByText('Awaiting EMR handoff')).toBeTruthy());
     expect(screen.getByText(/certified EMR is the system of record/i)).toBeTruthy();
     expect(screen.getByText(/did not file the document in the EMR/i)).toBeTruthy();
+    expect(screen.getByText('Filing status is based on your confirmation, not an EMR receipt.')).toBeTruthy();
   });
 
   it('records an attempt before allowing confirmation', async () => {
