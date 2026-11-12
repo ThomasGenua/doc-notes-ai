@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LanguageToggle } from '@/components/LanguageToggle';
@@ -11,6 +11,12 @@ export function PublicShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { language } = useLanguage();
   const fr = language === 'fr';
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    // A public page should start at its heading, not the previous page's scroll.
+    // Leave explicit anchors to the browser. No clinical routes use this shell.
+    if (!hash) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname, hash]);
   const links = [
     { to: '/features', label: fr ? 'Fonctionnalités' : 'Features' },
     { to: '/how-it-works', label: fr ? 'Fonctionnement' : 'How it works' },

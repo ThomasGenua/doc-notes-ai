@@ -7,8 +7,10 @@ for (const route of ['', 'features', 'how-it-works', 'faq', 'pricing', 'contact'
   assert.ok(!html.includes('/src/'), route + ' uses built assets');
 }
 const faq = await readFile('dist/faq/index.html', 'utf8');
-assert.match(faq, /five-day administrative target/);
-assert.match(faq, /does not automatically stop access/);
+assert.match(faq, /review your licence within five days/);
+assert.match(faq, /does not automatically pause access/);
+assert.match(await readFile('dist/pricing/index.html', 'utf8'), /CAD \$50\/month or \$500\/year/);
+assert.match(await readFile('dist/features/index.html', 'utf8'), /does not provide a direct vendor connection/);
 assert.match(await readFile('dist/contact/index.html', 'utf8'), /mailto:privacy@gptdoc.ai/);
 assert.match(await readFile('dist/404.html', 'utf8'), /name="robots"[^>]*content="noindex, follow"/);
 console.log('Marketing HTML checks passed (content, titles, FAQs, contact, assets, noindex).');

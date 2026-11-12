@@ -6,10 +6,12 @@ import { HelmetProvider } from 'react-helmet-async';
 import Features from './Features';
 import FAQ from './FAQ';
 import HowItWorks from './HowItWorks';
+import Pricing from './Pricing';
 
 vi.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ language: 'en' }) }));
 vi.mock('@/components/LanguageToggle', () => ({ LanguageToggle: () => null }));
 vi.mock('@/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
+vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => 10 }));
 afterEach(cleanup);
 const show = (element: React.ReactNode) => render(<HelmetProvider><MemoryRouter>{element}</MemoryRouter></HelmetProvider>);
 describe('public claims match the shipped product', () => {
@@ -18,18 +20,33 @@ describe('public claims match the shipped product', () => {
     expect(screen.getByText('PubMed search with source links')).toBeTruthy();
     expect(screen.getByText('Open Research in the app navigation')).toBeTruthy();
     expect(screen.getByText('Not a two-drug interaction checker')).toBeTruthy();
-    expect(document.body.textContent).toContain('complete French interface are not available');
+    expect(document.body.textContent).toContain('A complete French interface is not yet available');
+    expect(document.body.textContent).toContain('experimental drug directory, where enabled');
+    expect(document.body.textContent).toContain('Diagnosis and treatment recommendations are not included');
+    expect(document.body.textContent).not.toContain('Clinical AI is off');
     expect(document.body.textContent).not.toContain('Canada, the UK');
   });
   it('describes five days as a verification target, not a trial or an automatic suspension', () => {
     show(<FAQ />);
     fireEvent.click(screen.getByRole('button', { name: 'How does professional verification work?' }));
-    expect(screen.getByText(/five-day administrative target/).textContent).toContain('not a free trial');
+    expect(screen.getByText(/review your licence within five days/).textContent).toContain('separate from free notes and billing');
+    expect(screen.getByText(/does not automatically pause access/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'What if verification is not complete?' }));
-    expect(screen.getByText(/does not automatically stop access/)).toBeTruthy();
+    expect(screen.getByText(/does not create a five-day lockout/)).toBeTruthy();
+    expect(document.body.textContent).toContain('Your first 10 saved notes are free, with no card');
   });
   it('makes the manual export boundary explicit', () => {
     show(<HowItWorks />);
-    expect(screen.getByText(/GPTDoc does not send it to the EMR or confirm receipt/)).toBeTruthy();
+    expect(screen.getByText(/does not provide a direct vendor connection or automatically confirm filing/)).toBeTruthy();
+    expect(screen.getByText(/Signing does not file it in your EMR/)).toBeTruthy();
+  });
+  it('explains the price, free-note allowance, documentation scope and support limits together', () => {
+    show(<Pricing />);
+    expect(screen.getByText('CAD $50/month or $500/year')).toBeTruthy();
+    expect(screen.getByText(/Your first 10 saved notes are free, with no card/)).toBeTruthy();
+    expect(screen.getByText(/AI usage has a separate trial limit/)).toBeTruthy();
+    expect(screen.getByText(/Pending verification does not automatically pause access/)).toBeTruthy();
+    expect(screen.getByText(/No priority-response time or 24\/7 support is promised/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Contact support' }).getAttribute('href')).toBe('/contact');
   });
 });

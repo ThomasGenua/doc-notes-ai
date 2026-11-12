@@ -122,7 +122,9 @@ describe('the tour', () => {
     const all = seen.join(' ');
     expect(all).toMatch(language === 'fr' ? /Enregistrer la visite/ : /Record the visit/);
     expect(all).toMatch(language === 'fr' ? /L’approbation verrouille la note/ : /Approval locks the note/);
-    expect(all).toMatch(language === 'fr' ? /Transfert confirmé/ : /Handoff confirmed/);
+    expect(all).toMatch(language === 'fr' ? /Classement confirmé par le clinicien/ : /Filing confirmed by clinician/);
+    expect(all).toMatch(language === 'fr' ? /non un accusé de réception du DME/ : /not an EMR receipt/);
+    expect(all).not.toMatch(/with a tested restore|avec une restauration testée/);
   });
 
   it('is in French when the page is, all the way through', () => {
