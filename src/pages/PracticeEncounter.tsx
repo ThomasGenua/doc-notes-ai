@@ -28,6 +28,7 @@ export default function PracticeEncounter() {
   const [verified, setVerified] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { document.title = `${ui('Sample visit')} — GPTDoc`; }, [ui]);
   useEffect(() => {
     try { sessionStorage.setItem(PRACTICE_KEY, JSON.stringify(state)); setStorageError(false); }
     catch { setStorageError(true); }
@@ -47,7 +48,10 @@ export default function PracticeEncounter() {
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div><p className="font-semibold">{ui("Practice mode · Fictional patient · Nothing saved to a chart")}</p>
             <p className="text-sm">{ui("No recording, AI calls, notifications, signatures or EMR transmission.")}</p></div>
-          <Button variant="outline" asChild><a href="/app">{ui("Pause and return to workspace")}</a></Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" asChild><a href="/">{ui('Back to homepage')}</a></Button>
+            <Button variant="outline" asChild><a href="/app">{ui("Pause and return to workspace")}</a></Button>
+          </div>
         </div>
       </header>
       <main className="max-w-5xl mx-auto p-4 sm:p-8 space-y-6">

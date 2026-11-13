@@ -45,6 +45,7 @@ export default defineConfig({
     include: [
       "src/**/*.test.ts",
       "src/**/*.test.tsx",
+      "build/**/*.test.ts",
       // The citation-verification logic moved into the API server when the
       // edge functions were removed. It is pure TypeScript with no server
       // dependencies, so it keeps running here rather than under the server's

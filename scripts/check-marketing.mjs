@@ -7,6 +7,12 @@ for (const route of ['', 'features', 'how-it-works', 'faq', 'pricing', 'contact'
   assert.ok(!html.includes('/src/'), route + ' uses built assets');
 }
 const faq = await readFile('dist/faq/index.html', 'utf8');
+const landing = await readFile('dist/index.html', 'utf8');
+assert.match(landing, /Less documentation\./);
+assert.match(landing, /More time with your patients\./);
+assert.match(landing, /href="\/practice"[^>]*>[\s\S]*?Try a sample visit/);
+assert.match(landing, /When AI is used for real visits, audio and relevant encounter data are processed outside Canada by default/);
+assert.match(landing, /Any free-note offer has not yet been confirmed/);
 assert.match(faq, /review your licence within five days/);
 assert.match(faq, /does not automatically pause access/);
 assert.match(await readFile('dist/pricing/index.html', 'utf8'), /CAD \$50\/month or \$500\/year/);

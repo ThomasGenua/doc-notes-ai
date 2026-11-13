@@ -125,13 +125,13 @@ test.describe('landing page', () => {
     await context.close();
   });
 
-  for (const width of [390, 768, 1024, 1280, 1440]) {
+  for (const width of [390, 768, 1024, 1280, 1440, 1536]) {
     test(`in French at ${width}px the navigation neither overlaps nor overflows`, async ({ browser }) => {
       const context = await browser.newContext({ viewport: { width, height: 800 }, locale: 'fr-CA' });
       const page = await context.newPage();
       await page.addInitScript(() => window.localStorage.setItem('gptdoc-lang', 'fr'));
       await page.goto('/');
-      await expect(page.getByRole('heading', { level: 1 })).toContainText('Enregistrez la visite.');
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Moins de documentation.');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       const logo = await page.locator('nav a[href="/"]').boundingBox();
       const firstLink = page.locator('nav a[href="#features"]');
@@ -144,6 +144,7 @@ test.describe('landing page', () => {
         await page.getByRole('button', { name: 'Menu principal' }).click();
         await expect(page.locator('#mobile-menu').getByRole('link', { name: 'Fonctionnalités' })).toBeVisible();
       }
+      if (width === 1536) await page.screenshot({ path: 'test-results/landing-fr-desktop.png' });
       await context.close();
     });
   }

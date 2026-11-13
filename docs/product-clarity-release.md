@@ -29,6 +29,14 @@ pages (including a missing `/pricing` page). A merged PR alone does not prove
 the running frontend has changed. This work does not access or deploy to that
 server.
 
+A read-only recheck on 2026-11-13 found `/version.json` reporting frontend
+commit `02f060b7a83e36321c5abe8a6fc3dd200b9a3c2c`, built
+`2026-09-29T19:55:30.905Z`. The reviewed main revision was `3c8ec7698a1cb2f0e6dadeb64f53dbd5e98a216f`.
+Both `/` and `/pricing` returned HTTP 200, but `/pricing` rendered the app's
+“Page not found” view: this is a soft 404, not an HTTP 404 response. These
+observations establish a stale public build, not whether the origin, proxy or
+browser cache caused it. No server or workflow configuration was changed.
+
 Use the established [deployment procedure](deployment.md) for the actual
 hosting layout. Build the frontend from the reviewed commit with the intended
 public API URL, and deploy the complete build, including the prerendered route
@@ -47,8 +55,13 @@ of identifiable audio before clinical use. See the privacy policy and
 
 1. Open `/`, `/features`, `/how-it-works`, `/faq`, `/pricing`, `/contact` and
    `/privacy` directly. Expect the matching page, not the home page or a 404.
-2. On the home page, see “Record the visit.” and “Review and approve the note.”
+2. On the home page, see “Less documentation.” and “More time with your patients.”
    Check that Pricing and Contact links work. Repeat at a mobile width.
+   Choose “Try a sample visit”; expect `/practice`, explicitly fictional data,
+   no signup/microphone request, and a working “Back to homepage” link. Complete
+   the correction and simulated filing sequence. Copy/export alone must not
+   show confirmed EMR filing. The separate “Try the demo” action should still
+   open the sample workspace with its demo banner.
 3. Compare signup, Pricing and FAQ. They must show the same free-note allowance
    returned by `/billing/offer`, or qualified wording if it is unavailable.
    None should promise five days of unrestricted free access.

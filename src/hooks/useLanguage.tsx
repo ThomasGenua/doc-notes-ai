@@ -19,13 +19,16 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "nav.getstarted": "Create your account",
 
     "hero.badge": "Ontario-first · independent clinicians",
-    "hero.title.1": "Record the visit.",
-    "hero.title.2": "Review and approve the note.",
+    "hero.title.1": "Less documentation.",
+    "hero.title.2": "More time with your patients.",
     "hero.subtitle":
-      "Turn patient conversations into clinical notes you review and control. Record with consent, edit the draft, and copy the signed note into your existing EMR. Designed first for independent clinicians in Ontario; not a replacement EMR.",
+      "An AI scribe for independent Ontario clinicians. Record with consent, review and edit the draft, then manually copy the signed note into your existing EMR. A documentation companion, not a replacement EMR.",
     "hero.cta.trial": "Create your account",
     "hero.cta.demo": "Try the demo",
-    "hero.preview.note": "Illustrative preview with fictional data. “Try the demo” opens the real app with sample patients — no signup.",
+    "hero.cta.practice": "Try a sample visit",
+    "hero.demo.note": "No signup or microphone needed. Fictional transcript and draft; no live AI, real signatures or EMR transmission.",
+    "hero.privacy": "When AI is used for real visits, audio and relevant encounter data are processed outside Canada by default. Review privacy and patient consent before recording.",
+    "hero.preview.note": "Illustrative preview with fictional data. Use “Try a sample visit” for a hands-on walkthrough, without signup.",
 
     "trust.title": "What GPTDoc is",
 
@@ -34,7 +37,10 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "Record with consent, review the draft, sign it, then file it in your EMR.",
 
     "how.title": "How a visit works",
-    "how.subtitle": "Saving a draft, signing a note and filing it in your EMR are separate steps.",
+    "how.subtitle": "From the conversation to your existing EMR, you stay in control of the note.",
+    "how.practice": "Walk through the sample visit",
+    "how.practice.note": "Use the product’s transcript and correction-review tools with a fixed, fictional example. Signing and export are simulated; nothing is filed or sent. The sample clinical text stays in English.",
+    "how.demo.note": "Prefer to explore? Open the app with sample patients. Demo changes are not saved.",
 
     "security.badge": "Safety & residency",
     "security.title": "Your patients' data, treated like a chart",
@@ -54,9 +60,9 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "faq.title": "Common questions",
     "faq.subtitle": "The privacy page is the longer version.",
 
-    "cta.title": "If you are an independent Ontario clinician",
+    "cta.title": "See how a visit becomes a reviewed note",
     "cta.subtitle":
-      "This is a scribing companion. The clinic EMR stays the chart of record.",
+      "Start with a fictional visit. Compare the source, review a correction and see why signing and EMR filing are separate steps.",
     "cta.trial": "Create your account",
     "cta.schedule": "Read the privacy policy",
 
@@ -129,13 +135,16 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "nav.getstarted": "Créer votre compte",
 
     "hero.badge": "Ontario d'abord · cliniciennes et cliniciens indépendants",
-    "hero.title.1": "Enregistrez la visite.",
-    "hero.title.2": "Révisez et approuvez la note.",
+    "hero.title.1": "Moins de documentation.",
+    "hero.title.2": "Plus de temps avec vos patients.",
     "hero.subtitle":
-      "Transformez les conversations avec vos patients en notes que vous révisez et contrôlez. Enregistrez avec consentement, modifiez le brouillon, puis copiez la note signée dans votre DME. Conçu d’abord pour les cliniciens indépendants en Ontario; ne remplace pas votre DME.",
+      "Un scripteur IA pour les cliniciennes et cliniciens indépendants en Ontario. Enregistrez avec consentement, révisez et modifiez le brouillon, puis copiez manuellement la note signée dans votre DME existant. Un compagnon de documentation, pas un DME de remplacement.",
     "hero.cta.trial": "Créer votre compte",
     "hero.cta.demo": "Essayer la démo",
-    "hero.preview.note": "Aperçu illustratif avec des données fictives. « Essayer la démo » ouvre la vraie application avec des patients d'exemple, sans inscription.",
+    "hero.cta.practice": "Essayer une visite fictive",
+    "hero.demo.note": "Sans inscription ni microphone. Transcription et brouillon fictifs; aucune IA en direct, signature réelle ou transmission au DME.",
+    "hero.privacy": "Lorsque l’IA est utilisée pour de vraies visites, l’audio et les données pertinentes de consultation sont traités hors du Canada par défaut. Vérifiez les modalités de confidentialité et le consentement avant d’enregistrer.",
+    "hero.preview.note": "Aperçu illustratif avec des données fictives. Choisissez « Essayer une visite fictive » pour un parcours interactif, sans inscription.",
 
     "trust.title": "Ce qu'est GPTDoc",
 
@@ -144,7 +153,10 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "Enregistrez avec consentement, révisez le brouillon, signez-le, puis classez-le dans votre DME.",
 
     "how.title": "Le déroulement d'une visite",
-    "how.subtitle": "Enregistrer un brouillon, signer une note et la classer dans le DME sont des étapes distinctes.",
+    "how.subtitle": "De la conversation à votre DME existant, vous gardez le contrôle de la note.",
+    "how.practice": "Parcourir la visite fictive",
+    "how.practice.note": "Utilisez les outils de transcription et de révision des corrections du produit avec un exemple fixe et fictif. La signature et l’exportation sont simulées; rien n’est classé ni transmis. Le texte clinique d’exemple reste en anglais.",
+    "how.demo.note": "Vous préférez explorer ? Ouvrez l’application avec des patients fictifs. Les modifications de la démo ne sont pas enregistrées.",
 
     "security.badge": "Sécurité et résidence",
     "security.title": "Les données de vos patients, traitées comme un dossier",
@@ -164,9 +176,9 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "faq.title": "Questions fréquentes",
     "faq.subtitle": "La politique de confidentialité est la version longue.",
 
-    "cta.title": "Si vous êtes clinicien indépendant en Ontario",
+    "cta.title": "Voyez comment une visite devient une note révisée",
     "cta.subtitle":
-      "C'est un compagnon de rédaction. Le DME du cabinet reste le dossier officiel.",
+      "Commencez par une visite fictive. Comparez la source, révisez une correction et découvrez pourquoi la signature et le classement au DME sont des étapes distinctes.",
     "cta.trial": "Créer votre compte",
     "cta.schedule": "Lire la politique de confidentialité",
 

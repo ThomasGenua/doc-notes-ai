@@ -18,6 +18,8 @@ it('completes a simulated encounter without fetch, sockets, clipboard, or clinic
   vi.stubGlobal('fetch', fetch); vi.stubGlobal('WebSocket', socket);
   localStorage.setItem('ehr_search_history', 'PRIVATE PATIENT SENTINEL');
   render(<PracticeEncounter />);
+  expect(document.title).toBe('Sample visit — GPTDoc');
+  expect(screen.getByRole('link', { name: 'Back to homepage' }).getAttribute('href')).toBe('/');
   const button = (name: string | RegExp) => screen.getByRole('button', { name });
   expect((button('Load sample transcript and draft') as HTMLButtonElement).disabled).toBe(true);
   screen.getAllByRole('checkbox').forEach(box => fireEvent.click(box));
@@ -61,6 +63,8 @@ it.each(UI_LANGUAGES)('completes the translated practice flow in $code without t
   vi.stubGlobal('fetch', fetch); vi.stubGlobal('WebSocket', socket);
   render(<PracticeEncounter />);
   const click = (source: string) => fireEvent.click(screen.getByRole('button', { name: uiMessage(code, source) }));
+  expect(document.title).toBe(`${uiMessage(code, 'Sample visit')} — GPTDoc`);
+  expect(screen.getByRole('link', { name: uiMessage(code, 'Back to homepage') }).getAttribute('href')).toBe('/');
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(uiMessage(code, 'Confirm the fictional patient'));
   screen.getAllByRole('checkbox').forEach(box => fireEvent.click(box));
   click('Load sample transcript and draft');

@@ -1,6 +1,8 @@
 # The landing page
 
-`/` (and `/landing`) is what a clinician sees before they have an account. It has one job: say plainly what the pilot is, and get the right person to the sign-up form or the demo.
+`/` (and `/landing`) is what a clinician sees before they have an account. It leads with “Less documentation. More time with your patients.”, identifies independent Ontario clinicians, and explains record → review/edit → manually file. No measured time saving is claimed.
+
+The primary action, **Try a sample visit**, opens the existing `/practice` exercise without signup. It reuses the product's transcript display and correction-diff tools with fixed fictional data. It does not record, generate a live AI draft, sign a real note, or transmit to an EMR. A full-document `<a>` is required: this entry deliberately never mounts the clinical application's providers. Do not replace it with a client-side router link. The secondary account action remains available, and **Try the demo** below the workflow opens the broader sample workspace.
 
 ## The rules it follows
 
@@ -9,10 +11,11 @@
 | **The account button says what it does.** "Create your account" opens `/auth?mode=signup`; "Sign In" opens `/auth`. | Sign-up is open: there is no invitation, allowlist or approval step (`server/src/auth/registration.ts`). "Request pilot access" implied a request that nobody reads, and opened a sign-in form. If access is ever gated, change the wording and the target together. | `Landing.test.tsx`, `e2e/landing.spec.ts` |
 | **The preview shows only what the pilot does.** Record, review and approve, today's clinic, the EMR handoff, the safeguards. | It used to show a ranked differential diagnosis with confidence percentages, drug-interaction and pharmacogenomic alerts, and a telehealth visit, above a page saying clinical AI is off. | `DemoTour.test.tsx` (both languages, mutation-checked), `e2e/landing.spec.ts` |
 | **The drafted note in the preview holds only what was said in its transcript.** Subjective and Plan; no assessment, no code. | A scribe that appears to diagnose is the claim the page denies. | `DemoTour.test.tsx` |
-| **No compliance badge that cannot be pointed at.** No SOC 2, HIPAA BAA, GDPR, AES/TLS claims. Safeguards are properties of the code: database-enforced access control, a hash-chained audit log, AI disclosure recorded before data is sent, encrypted backups with a tested restore. | A certification claimed and not held is the one item on the page a buyer cannot check. | `DemoTour.test.tsx`, `Landing.test.tsx` |
-| **The limits are in the first screen.** The subtitle under the headline says clinical AI is off, and that it is not a replacement EMR and not operationally certified. | Not only in a FAQ below the fold. | `Landing.test.tsx` |
+| **No unsupported compliance badge.** No SOC 2, HIPAA BAA, GDPR, AES/TLS claims. Code safeguards include database access control and audited disclosure. The preview explicitly leaves backup encryption/recovery verification to the operator. | Code is not proof of operational certification or a tested recovery process. | `DemoTour.test.tsx`, `Landing.test.tsx` |
+| **The limits are beside the hero action.** No signup/microphone is needed for the fictional exercise; no live AI, real signature or EMR transmission occurs. The subtitle says manual copying and not a replacement EMR. A short privacy disclosure says real encounter data/audio are processed outside Canada by default. | Visitors should understand the workflow and processing boundary before opening it. | `Landing.test.tsx`, `e2e/landing-sample-visit.spec.ts` |
+| **Pricing is not a five-day free trial.** The hero links to prices; the pricing section includes the server-backed free-note allowance and separate verification terms. An unknown offer never implies free clinical access. | The sample visit is not an account entitlement. | `Landing.test.tsx` (unknown/zero/positive allowance), `MarketingClaims.test.tsx` |
 | **The FAQ says where the recording goes.** The audio goes to an AI service; the app will not transcribe or draft until the clinician confirms the patient's consent; the consent wording says whether that service is in Canada; the default processes outside Canada; every disclosure is written to the audit log first. | It is the first question a Canadian clinician asks, and the page said nothing. Sourced from `src/lib/aiConsent.ts`, `ScribeConsent.tsx` and `docs/regulatory/phipa-privacy-impact-assessment.md`. If the deployed gateway is Canadian-resident, say so here. | `Landing.test.tsx` |
-| **No link goes nowhere.** "Contact us" goes to the Contact section of the privacy policy, which shows `VITE_PRIVACY_CONTACT`. There is no "About" link because there is no About page. | The footer had two `href="#"` links, so a visitor with a question had no way to ask it. | `Landing.test.tsx`, `e2e/landing.spec.ts` |
+| **No link goes nowhere.** Contact opens `/contact`, Pricing opens `/pricing`, and the sample visit includes a homepage return link in every supported interface language. | Visitors must be able to ask a question, inspect costs and leave the exercise without signing in. | `Landing.test.tsx`, `e2e/landing.spec.ts`, `e2e/landing-sample-visit.spec.ts` |
 | **No testimonials, no customer numbers, no vendor logos.** | None exist; see the comments in `Landing.tsx`. | The comments in `Landing.tsx` |
 
 ## Accessibility and motion
@@ -41,7 +44,22 @@
 ## Known limitations
 
 - **French wording is an implementation draft**, not reviewed by a native-speaker clinician (see `docs/multilingual-interface.md`). Other interface languages see English on this page.
-- **The preview is illustrative mock-ups**, not screenshots of the app, so it cannot go stale in a way the tests miss, but it is not the real screens. "Try the demo" opens the real app.
+- **The hero preview is illustrative**, not screenshots or a recording of the app. The labelled sample visit is an interactive exercise using real presentation components, not a demonstration of AI accuracy. Its fictional source/draft remain in English even when the interface changes language.
 - **Link previews use the square logo.** A designed 1200×630 share image would be better.
-- **The Contact link shows `VITE_PRIVACY_CONTACT`.** If the production build does not set it, the policy shows "[privacy contact not yet configured]".
+- **Publishing requires updating the separate Linux server.** A merged PR does not update its running frontend. See `docs/product-clarity-release.md` for the observed mismatch and post-deployment checks.
 - **The FAQ does not answer** whether a clinician can export their data on leaving, because that screen is not in the pilot.
+
+## Local verification (CI remains disabled)
+
+Build with the local test API origin, not a production service. Shell examples below use POSIX syntax:
+
+```sh
+VITE_API_URL=http://localhost:8080 npm run build
+npm run typecheck
+npx vitest run --maxWorkers=2
+npx playwright test --config playwright.public.config.ts
+```
+
+The standalone public-browser config needs Chromium but no database, account, or server credentials. It checks desktop/mobile English and French, the complete fictional visit with no clinical/API/socket traffic, direct Pricing access, and prerendered content with JavaScript disabled. It does not validate real recording, AI output quality or deployed processing settings.
+
+`prerenderPreviewPlugin` makes Vite preview resolve generated `/pricing/index.html` for `/pricing`, just as the production Nginx configuration already does. Without it, Vite's SPA fallback returned the homepage until JavaScript loaded. FAQ content is force-mounted for prerendering, with closed-state visibility applied to the actual Radix state-bearing element rather than its inner text wrapper.
