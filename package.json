@@ -16,7 +16,7 @@
     "// typecheck": "Points at tsconfig.app.json on purpose. The root tsconfig.json is a solution file — `files: []` plus project references — so a bare `tsc --noEmit` compiles nothing and exits 0, which reads exactly like a clean typecheck. That no-op hid three real errors until CI ran. Use this script; it is the same command the Frontend workflow job runs.",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "test": "vitest run && npm run test:diagnostics",
-    "test:diagnostics": "node --test deploy/check-realtime.test.mjs scripts/test-timezone.test.mjs",
+    "test:diagnostics": "node --test deploy/check-realtime.test.mjs scripts/test-timezone.test.mjs scripts/clinic-timezones.test.mjs",
     "test:watch": "vitest",
     "test:e2e": "playwright test"
   },

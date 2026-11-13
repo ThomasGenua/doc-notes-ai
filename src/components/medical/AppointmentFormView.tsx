@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useState, useEffect, useRef } from "react";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,11 +9,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { ArrowLeft, Calendar as CalendarIcon, Clock, Save, Repeat, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Calendar as CalendarIcon, Save, Repeat, AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
-import { format, isSameDay } from "date-fns";
+import { format } from "date-fns";
+import { useUiLanguage, useUiTranslation } from "@/hooks/useUiTranslation";
+import { CLINIC_TIME_ZONE, clinicAppointmentTime, clinicDayRange, clinicToday, formatClinicTime, formatUiCalendarDate, formatUiClinicTime } from "@/lib/clinicTime";
+import { enCA, frCA, es, ptBR, zhCN, ja, it } from "date-fns/locale";
+import { classifyScheduleRefusal, refusalNeedsRefresh, scheduleRefusalMessage, type ScheduleWriteFailure } from '@/lib/scheduleDay';
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Appointment, Patient } from "@/types/medical";
@@ -38,6 +42,7 @@ const appointmentTypes = [
   { value: 'follow-up', label: 'Follow-up' },
   { value: 'urgent', label: 'Urgent' },
   { value: 'telehealth', label: 'Telehealth' },
+  { value: 'phone', label: 'Phone' },
   { value: 'annual-physical', label: 'Annual Physical' },
 ];
 
@@ -61,21 +66,26 @@ const timeSlots = Array.from({ length: 20 }, (_, i) => {
   const hour = Math.floor(i / 2) + 8; // Start at 8 AM
   const minute = (i % 2) * 30;
   const time = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
-  const label = format(new Date(2000, 0, 1, hour, minute), 'h:mm a');
-  return { value: time, label };
+  return { value: time };
 });
 
 export function AppointmentFormView({ appointment, patients, onBack, isNew = true }: AppointmentFormViewProps) {
   const { user } = useAuth();
+  const userId = user?.id;
+  const ui = useUiTranslation(), language = useUiLanguage();
+  const dateLocale = { en: enCA, fr: frCA, es, 'pt-BR': ptBR, 'zh-Hans': zhCN, ja, it }[language];
+  const busy = useRef(false);
+  const [conflictState, setConflictState] = useState<'checking' | 'ready' | 'error' | 'invalid'>('checking');
+  const [conflictAttempt, setConflictAttempt] = useState(0);
   const { logAction } = useAuditLog();
   const [loading, setLoading] = useState(false);
   const [conflicts, setConflicts] = useState<ConflictingAppointment[]>([]);
   const [acknowledgeConflict, setAcknowledgeConflict] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(
-    appointment?.scheduledAt || undefined
+    appointment?.scheduledAt ? clinicToday(appointment.scheduledAt) : undefined
   );
   const [selectedTime, setSelectedTime] = useState(
-    appointment?.scheduledAt ? format(appointment.scheduledAt, 'HH:mm') : '09:00'
+    appointment?.scheduledAt ? formatClinicTime(appointment.scheduledAt, 'HH:mm') : '09:00'
   );
   const [recurrenceEndDate, setRecurrenceEndDate] = useState<Date | undefined>(
     appointment?.recurrenceEndDate || undefined
@@ -90,59 +100,38 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     recurrencePattern: appointment?.recurrencePattern || 'weekly',
   });
 
-  // Check for conflicts when date, time, or duration changes
+  // A changed date/time invalidates both the last check and its acknowledgement.
   useEffect(() => {
-    if (selectedDate && user) {
-      checkForConflicts();
-    }
-  }, [selectedDate, selectedTime, formData.durationMinutes, user]);
-
-  const checkForConflicts = async () => {
-    if (!user || !selectedDate) return;
-
-    const [hours, minutes] = selectedTime.split(':').map(Number);
-    const proposedStart = new Date(selectedDate);
-    proposedStart.setHours(hours, minutes, 0, 0);
-    const proposedEnd = new Date(proposedStart.getTime() + formData.durationMinutes * 60000);
-
-    // Fetch all appointments for the selected date
-    const dayStart = new Date(selectedDate);
-    dayStart.setHours(0, 0, 0, 0);
-    const dayEnd = new Date(selectedDate);
-    dayEnd.setHours(23, 59, 59, 999);
-
-    const { data } = await supabase
-      .from('appointments')
-      .select('id, patient_name, scheduled_at, duration_minutes, appointment_type')
-      .eq('physician_id', user.id)
-      .gte('scheduled_at', dayStart.toISOString())
-      .lte('scheduled_at', dayEnd.toISOString())
-      .neq('status', 'cancelled');
-
-    if (data) {
-      const conflicting = data
-        .filter(a => appointment?.id ? a.id !== appointment.id : true) // Exclude current appointment when editing
-        .filter(a => {
+    let current = true;
+    setConflicts([]); setAcknowledgeConflict(false); setConflictState('checking');
+    if (!selectedDate || !userId) return;
+    let proposedStart: Date;
+    try { proposedStart = clinicAppointmentTime(selectedDate, selectedTime); }
+    catch { setConflictState('invalid'); return; }
+    const proposedEnd = new Date(proposedStart.getTime() + formData.durationMinutes * 60_000);
+    const { start, end } = clinicDayRange(selectedDate);
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from('appointments')
+          .select('id, patient_name, scheduled_at, duration_minutes, appointment_type')
+          .eq('physician_id', userId)
+          .gte('scheduled_at', new Date(start.getTime() - 24 * 60 * 60_000).toISOString())
+          .lt('scheduled_at', end.toISOString()).neq('status', 'cancelled');
+        if (!current) return;
+        if (error || !data) { setConflictState('error'); return; }
+        setConflicts(data.filter(a => a.id !== appointment?.id).filter(a => {
           const existingStart = new Date(a.scheduled_at);
-          const existingEnd = new Date(existingStart.getTime() + a.duration_minutes * 60000);
-          
-          // Check for overlap
-          return (proposedStart < existingEnd && proposedEnd > existingStart);
-        })
-        .map(a => ({
-          id: a.id,
-          patientName: a.patient_name,
+          return proposedStart < new Date(existingStart.getTime() + a.duration_minutes * 60_000) && proposedEnd > existingStart;
+        }).map(a => ({
+          id: a.id, patientName: a.patient_name, type: a.appointment_type,
           startTime: new Date(a.scheduled_at),
-          endTime: new Date(new Date(a.scheduled_at).getTime() + a.duration_minutes * 60000),
-          type: a.appointment_type,
-        }));
-
-      setConflicts(conflicting);
-      if (conflicting.length === 0) {
-        setAcknowledgeConflict(false);
-      }
-    }
-  };
+          endTime: new Date(new Date(a.scheduled_at).getTime() + a.duration_minutes * 60_000),
+        })));
+        setConflictState('ready');
+      } catch { if (current) setConflictState('error'); }
+    })();
+    return () => { current = false; };
+  }, [selectedDate, selectedTime, formData.durationMinutes, userId, appointment?.id, conflictAttempt]);
 
   const handlePatientSelect = (patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -156,21 +145,22 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
   };
 
   const handleSave = async () => {
+    if (busy.current) return;
     if (!user || !selectedDate || !formData.patientName) {
-      toast.error('Please fill in all required fields');
+      toast.error(ui('Please fill in all required fields'));
       return;
     }
 
     if (conflicts.length > 0 && !acknowledgeConflict) {
-      toast.error('Please acknowledge the scheduling conflict before proceeding');
+      toast.error(ui('Please acknowledge the scheduling conflict before proceeding'));
       return;
     }
 
-    setLoading(true);
-
-    const [hours, minutes] = selectedTime.split(':').map(Number);
-    const scheduledAt = new Date(selectedDate);
-    scheduledAt.setHours(hours, minutes, 0, 0);
+    if (conflictState !== 'ready') { toast.error(ui('Wait for the schedule check before saving.')); return; }
+    let scheduledAt: Date;
+    try { scheduledAt = clinicAppointmentTime(selectedDate, selectedTime); }
+    catch { toast.error(ui('This clinic time is invalid or ambiguous because of a clock change. Choose another time.')); return; }
+    busy.current = true; setLoading(true);
 
     const appointmentData = {
       physician_id: user.id,
@@ -180,9 +170,11 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: formData.durationMinutes,
       notes: formData.notes || null,
+      overlap_override: acknowledgeConflict,
+      last_event_reason: isNew ? 'Booked' : 'Rescheduled',
       is_recurring: formData.isRecurring,
       recurrence_pattern: formData.isRecurring ? formData.recurrencePattern : null,
-      recurrence_end_date: formData.isRecurring && recurrenceEndDate ? recurrenceEndDate.toISOString().split('T')[0] : null,
+      recurrence_end_date: formData.isRecurring && recurrenceEndDate ? format(recurrenceEndDate, 'yyyy-MM-dd') : null,
     };
 
     try {
@@ -197,7 +189,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
           patientName: formData.patientName,
           newValues: appointmentData,
         });
-        toast.success('Appointment scheduled');
+        toast.success(ui('Appointment scheduled'));
       } else if (appointment) {
         const { error } = await supabase.from('appointments').update(appointmentData).eq('id', appointment.id);
         if (error) throw error;
@@ -209,13 +201,16 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
           patientName: formData.patientName,
           newValues: appointmentData,
         });
-        toast.success('Appointment updated');
+        toast.success(ui('Appointment updated'));
       }
       onBack();
     } catch (error) {
-      toast.error('Failed to save appointment');
+      const refusal = classifyScheduleRefusal(error as ScheduleWriteFailure);
+      toast.error(scheduleRefusalMessage(refusal, isNew ? 'book' : 'save', ui));
+      if (refusal === 'overlap') setConflictAttempt(attempt => attempt + 1);
+      if (refusalNeedsRefresh(refusal)) onBack();
     } finally {
-      setLoading(false);
+      busy.current = false; setLoading(false);
     }
   };
 
@@ -223,30 +218,34 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     <div className="flex-1 overflow-auto">
       <div className="p-6 border-b border-border">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+          <Button variant="ghost" size="icon" onClick={onBack} disabled={loading} aria-label={ui('Back')}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
             <h1 className="text-2xl font-semibold text-foreground">
-              {isNew ? 'New Appointment' : 'Edit Appointment'}
+              {isNew ? ui('New Appointment') : ui('Edit Appointment')}
             </h1>
-            <p className="text-muted-foreground">Schedule a patient visit</p>
+            <p className="text-muted-foreground">{ui('Schedule a patient visit')}</p>
+            <p className="text-sm text-muted-foreground">{ui('All appointment times use {zone}.', { zone: CLINIC_TIME_ZONE })}</p>
           </div>
         </div>
       </div>
 
       <div className="p-6 max-w-2xl space-y-4">
+        {conflictState === 'checking' && selectedDate && <p role="status">{ui('Checking the schedule…')}</p>}
+        {conflictState === 'error' && <div role="alert"><p>{ui('The schedule could not be checked. Select the date again to retry.')}</p><Button onClick={() => setConflictAttempt(attempt => attempt + 1)}>{ui('Retry')}</Button></div>}
+        {conflictState === 'invalid' && <p role="alert">{ui('This clinic time is invalid or ambiguous because of a clock change. Choose another time.')}</p>}
         {/* Conflict Warning */}
         {conflicts.length > 0 && (
           <Alert variant="destructive">
             <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>Scheduling Conflict Detected</AlertTitle>
+            <AlertTitle>{ui('Scheduling Conflict Detected')}</AlertTitle>
             <AlertDescription className="space-y-2">
-              <p>This time slot overlaps with existing appointments:</p>
+              <p>{ui('This time slot overlaps with existing appointments:')}</p>
               <ul className="list-disc list-inside space-y-1">
                 {conflicts.map((c) => (
                   <li key={c.id} className="text-sm">
-                    <strong>{c.patientName}</strong> - {c.type.replace('-', ' ')} ({format(c.startTime, 'h:mm a')} - {format(c.endTime, 'h:mm a')})
+                    <strong>{c.patientName}</strong> - {ui(appointmentTypes.find(type => type.value === c.type)?.label ?? 'Appointment')} ({formatUiClinicTime(c.startTime, language)} - {formatUiClinicTime(c.endTime, language)})
                   </li>
                 ))}
               </ul>
@@ -259,21 +258,21 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
                   className="rounded border-destructive"
                 />
                 <label htmlFor="acknowledge-conflict" className="text-sm cursor-pointer">
-                  I acknowledge this conflict and want to proceed anyway
+                  {ui('I acknowledge this conflict and want to proceed anyway')}
                 </label>
               </div>
             </AlertDescription>
           </Alert>
         )}
         <Card>
-          <CardContent className="p-6 space-y-6">
+          <CardContent className="p-6"><fieldset disabled={loading} className="space-y-6">
             {/* Patient Selection */}
             <div className="space-y-2">
-              <Label>Patient</Label>
+              <Label>{ui('Patient')}</Label>
               {patients.length > 0 ? (
                 <Select value={formData.patientId} onValueChange={handlePatientSelect}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a patient" />
+                  <SelectTrigger aria-label={ui('Patient')}>
+                    <SelectValue placeholder={ui('Select a patient')} />
                   </SelectTrigger>
                   <SelectContent>
                     {patients.map((patient) => (
@@ -285,7 +284,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
                 </Select>
               ) : (
                 <Input
-                  placeholder="Patient name"
+                  placeholder={ui('Patient name')}
                   value={formData.patientName}
                   onChange={(e) => setFormData({ ...formData, patientName: e.target.value })}
                 />
@@ -294,7 +293,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
             {/* Date Selection */}
             <div className="space-y-2">
-              <Label>Date</Label>
+              <Label>{ui('Date')}</Label>
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -305,15 +304,18 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
                     )}
                   >
                     <CalendarIcon className="mr-2 h-4 w-4" />
-                    {selectedDate ? format(selectedDate, "PPP") : "Pick a date"}
+                    {selectedDate ? formatUiCalendarDate(selectedDate, language) : ui('Pick a date')}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
                   <Calendar
                     mode="single"
+                    today={clinicToday()}
+                    defaultMonth={selectedDate ?? clinicToday()}
                     selected={selectedDate}
                     onSelect={setSelectedDate}
-                    disabled={(date) => date < new Date()}
+                    disabled={(date) => format(date, 'yyyy-MM-dd') < format(clinicToday(), 'yyyy-MM-dd')}
+                    locale={dateLocale}
                     initialFocus
                     className="pointer-events-auto"
                   />
@@ -323,15 +325,15 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
             {/* Time Selection */}
             <div className="space-y-2">
-              <Label>Time</Label>
+              <Label>{ui('Time')}</Label>
               <Select value={selectedTime} onValueChange={setSelectedTime}>
-                <SelectTrigger>
+                <SelectTrigger aria-label={ui('Time')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {timeSlots.map((slot) => (
+                  {(timeSlots.some(slot => slot.value === selectedTime) ? timeSlots : [...timeSlots, { value: selectedTime }]).map((slot) => (
                     <SelectItem key={slot.value} value={slot.value}>
-                      {slot.label}
+                      {slot.value}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -340,18 +342,18 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
             {/* Appointment Type */}
             <div className="space-y-2">
-              <Label>Appointment Type</Label>
+              <Label>{ui('Appointment Type')}</Label>
               <Select 
                 value={formData.appointmentType} 
-                onValueChange={(value) => setFormData({ ...formData, appointmentType: value as any })}
+                onValueChange={(value) => setFormData({ ...formData, appointmentType: value as Appointment['appointmentType'] })}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label={ui('Appointment Type')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {appointmentTypes.map((type) => (
                     <SelectItem key={type.value} value={type.value}>
-                      {type.label}
+                      {ui(type.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -360,18 +362,18 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
             {/* Duration */}
             <div className="space-y-2">
-              <Label>Duration</Label>
+              <Label>{ui('Duration')}</Label>
               <Select 
                 value={formData.durationMinutes.toString()} 
                 onValueChange={(value) => setFormData({ ...formData, durationMinutes: parseInt(value) })}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label={ui('Duration')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {durations.map((duration) => (
                     <SelectItem key={duration.value} value={duration.value.toString()}>
-                      {duration.label}
+                      {ui(duration.label)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -380,9 +382,9 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
             {/* Notes */}
             <div className="space-y-2">
-              <Label>Notes (Optional)</Label>
-              <Textarea
-                placeholder="Add any notes about this appointment..."
+              <Label>{ui('Notes (Optional)')}</Label>
+              <Textarea aria-label={ui('Notes (Optional)')}
+                placeholder={ui('Add any notes about this appointment...')}
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                 rows={3}
@@ -394,9 +396,9 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Repeat className="w-4 h-4 text-muted-foreground" />
-                  <Label>Recurring Appointment</Label>
+                  <Label>{ui('Recurring Appointment')}</Label>
                 </div>
-                <Switch
+                <Switch aria-label={ui('Recurring Appointment')}
                   checked={formData.isRecurring}
                   onCheckedChange={(checked) => setFormData({ ...formData, isRecurring: checked })}
                 />
@@ -405,25 +407,25 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
               {formData.isRecurring && (
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>Recurrence Pattern</Label>
+                    <Label>{ui('Recurrence Pattern')}</Label>
                     <Select
                       value={formData.recurrencePattern}
-                      onValueChange={(value: any) => setFormData({ ...formData, recurrencePattern: value })}
+                      onValueChange={(value) => setFormData({ ...formData, recurrencePattern: value as NonNullable<Appointment['recurrencePattern']> })}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger aria-label={ui('Recurrence Pattern')}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         {recurrencePatterns.map((pattern) => (
                           <SelectItem key={pattern.value} value={pattern.value}>
-                            {pattern.label}
+                            {ui(pattern.label)}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>End Date</Label>
+                    <Label>{ui('End Date')}</Label>
                     <Popover>
                       <PopoverTrigger asChild>
                         <Button
@@ -434,15 +436,18 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
                           )}
                         >
                           <CalendarIcon className="mr-2 h-4 w-4" />
-                          {recurrenceEndDate ? format(recurrenceEndDate, "PPP") : "No end date"}
+                          {recurrenceEndDate ? formatUiCalendarDate(recurrenceEndDate, language) : ui('No end date')}
                         </Button>
                       </PopoverTrigger>
                       <PopoverContent className="w-auto p-0" align="start">
                         <Calendar
                           mode="single"
+                          today={clinicToday()}
+                          defaultMonth={recurrenceEndDate ?? selectedDate ?? clinicToday()}
                           selected={recurrenceEndDate}
                           onSelect={setRecurrenceEndDate}
-                          disabled={(date) => date < new Date()}
+                          disabled={(date) => format(date, 'yyyy-MM-dd') < format(clinicToday(), 'yyyy-MM-dd')}
+                          locale={dateLocale}
                           initialFocus
                           className="pointer-events-auto"
                         />
@@ -456,14 +461,14 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
             {/* Actions */}
             <div className="flex gap-3 pt-4">
               <Button variant="outline" onClick={onBack} className="flex-1">
-                Cancel
+                {ui('Cancel')}
               </Button>
-              <Button onClick={handleSave} disabled={loading} className="flex-1">
+              <Button onClick={handleSave} disabled={loading || conflictState !== 'ready'} className="flex-1">
                 <Save className="w-4 h-4 mr-2" />
-                {isNew ? 'Schedule' : 'Save Changes'}
+                {isNew ? ui('Schedule') : ui('Save Changes')}
               </Button>
             </div>
-          </CardContent>
+          </fieldset></CardContent>
         </Card>
       </div>
     </div>
