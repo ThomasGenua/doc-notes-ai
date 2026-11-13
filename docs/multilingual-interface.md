@@ -9,6 +9,11 @@ implementation, tests and limitations of mixed mode and handouts.
 
 ## Implemented
 
+Medication reconciliation, appointment editing and the month calendar also have
+six-language static controls and error states, with clinic-zone date/time display.
+See [clinical workflow safety](clinical-workflow-safety.md) for scope, tests and
+remaining clinical/native-speaker review requirements.
+
 - A keyboard-accessible selector with native language names: en, es, fr, pt-BR,
   zh-Hans, ja and it. Brazilian Portuguese and Simplified Chinese are explicit
   initial variants; broader regional/script support remains a product decision.
