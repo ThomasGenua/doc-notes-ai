@@ -14,10 +14,13 @@
 # the binary. It is a temporary CI dependency, not a production datastore.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/storage-request.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/storage-s3.sh"
 
 IMAGE="${OBJECT_STORAGE_IMAGE:-bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20}"
 NAME="${OBJECT_STORAGE_CONTAINER:-gptdoc-object-storage}"
-ENDPOINT="${OBJECT_STORAGE_ENDPOINT:-http://127.0.0.1:9000}"
+PORT="${OBJECT_STORAGE_PORT:-9000}"
+CONSOLE_PORT="${OBJECT_STORAGE_CONSOLE_PORT:-9001}"
+ENDPOINT="${OBJECT_STORAGE_ENDPOINT:-http://127.0.0.1:$PORT}"
 BUCKET="${S3_BUCKET:-patient-documents}"
 # MinIO implements browser CORS at the server level. Its S3 PutBucketCors
 # endpoint returns NotImplemented; AWS production bucket CORS is configured
@@ -37,7 +40,9 @@ if [[ "${1:-start}" == "stop" ]]; then
 fi
 
 stop
-docker run -d --name "$NAME" -p 9000:9000 -p 9001:9001 \
+network_args=()
+[[ -z "${OBJECT_STORAGE_NETWORK:-}" ]] || network_args=(--network "$OBJECT_STORAGE_NETWORK")
+docker run -d --name "$NAME" "${network_args[@]}" -p "127.0.0.1:$PORT:9000" -p "127.0.0.1:$CONSOLE_PORT:9001" \
   -e MINIO_ROOT_USER=minioadmin \
   -e MINIO_ROOT_PASSWORD=minioadmin \
   -e MINIO_KMS_SECRET_KEY="$KMS_KEY" \
@@ -46,7 +51,7 @@ docker run -d --name "$NAME" -p 9000:9000 -p 9001:9001 \
 
 ready=0
 for _ in $(seq 1 40); do
-  if curl -fsS "$ENDPOINT/minio/health/live" >/dev/null; then
+  if curl --connect-timeout 2 --max-time 5 -fsS "$ENDPOINT/minio/health/ready" >/dev/null; then
     ready=1
     break
   fi
@@ -61,9 +66,9 @@ fi
 export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin AWS_DEFAULT_REGION="${AWS_REGION:-ca-central-1}"
 # One bucket creator only. MINIO_DEFAULT_BUCKETS runs asynchronously after
 # liveness and races this head/create pair (404 followed by AlreadyOwnedByYou).
-# The synchronous CLI call below must succeed before any browser checks run.
-aws --endpoint-url "$ENDPOINT" s3api head-bucket --bucket "$BUCKET" \
-  || aws --endpoint-url "$ENDPOINT" s3 mb "s3://$BUCKET"
+# Confirm bucket access before any browser checks or uploads. A successful
+# health request alone does not establish that authenticated S3 calls are ready.
+storage_ensure_bucket "$ENDPOINT" "$BUCKET" "$AWS_DEFAULT_REGION"
 
 # Prove the actual browser preflight for every configured origin, including
 # the SSE header the API signs. CORS is not permission to read private objects.
@@ -91,16 +96,16 @@ if grep -qi 'access-control-allow-origin:' "$work_dir/preflight"; then
 fi
 
 printf 'synthetic storage smoke\n' > "$work_dir/smoke.bin"
-aws --endpoint-url "$ENDPOINT" s3api put-object \
+storage_s3 --endpoint-url "$ENDPOINT" s3api put-object \
   --bucket "$BUCKET" --key smoke.bin \
   --server-side-encryption AES256 --body "$work_dir/smoke.bin" >/dev/null
-encryption=$(aws --endpoint-url "$ENDPOINT" s3api head-object \
+encryption=$(storage_s3 --endpoint-url "$ENDPOINT" s3api head-object \
   --bucket "$BUCKET" --key smoke.bin --query ServerSideEncryption --output text)
 [[ "$encryption" == AES256 ]] || { echo "object storage did not retain SSE-S3" >&2; exit 1; }
-aws --endpoint-url "$ENDPOINT" s3api get-object \
+storage_s3 --endpoint-url "$ENDPOINT" s3api get-object \
   --bucket "$BUCKET" --key smoke.bin "$work_dir/download.bin" >/dev/null
 cmp "$work_dir/smoke.bin" "$work_dir/download.bin"
-anonymous_status=$(curl -sS -o /dev/null -w '%{http_code}' "$ENDPOINT/$BUCKET/smoke.bin")
+anonymous_status=$(storage_request -sS -o /dev/null -w '%{http_code}' "$ENDPOINT/$BUCKET/smoke.bin")
 [[ "$anonymous_status" == 403 ]] || { echo "object storage allowed an unsigned object read ($anonymous_status)" >&2; exit 1; }
-aws --endpoint-url "$ENDPOINT" s3api delete-object --bucket "$BUCKET" --key smoke.bin >/dev/null
+storage_s3 --endpoint-url "$ENDPOINT" s3api delete-object --bucket "$BUCKET" --key smoke.bin >/dev/null
 echo "object storage ready at $ENDPOINT bucket $BUCKET"

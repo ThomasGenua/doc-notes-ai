@@ -3,6 +3,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { clinicDateTime } from '@/lib/clinicTime';
 
+const deviceZone = vi.hoisted(() => vi.fn(() => 'America/Toronto'));
+vi.mock('@/lib/clinicTime', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/clinicTime')>(),
+  browserTimeZone: deviceZone,
+}));
+
 /**
  * The appointment dialog edits a visit that may have moved on since it was
  * opened, so what it writes matters as much as what it shows: an edit must not
@@ -114,6 +120,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  deviceZone.mockReturnValue('America/Toronto');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   writes.length = 0;
@@ -326,7 +333,8 @@ describe('a video visit', () => {
     fireEvent.click(await screen.findByRole('option', { name }));
   };
 
-  it('keeps the call link it is booked with, and only an https one', async () => {
+  it.each(['America/Toronto', 'UTC'])('keeps only an https call link when the device uses %s', async (zone) => {
+    deviceZone.mockReturnValue(zone);
     renderDialog(null);
     fireEvent.click(patientPicker());
     fireEvent.click(await screen.findByRole('option', { name: /First, Ana/ }));
@@ -334,7 +342,11 @@ describe('a video visit', () => {
     await chooseType('Video visit');
     fireEvent.change(screen.getByLabelText('Call link'), { target: { value: 'http://zoom.us/j/123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Book Appointment' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Paste the https link from your video platform.');
+    // A device in another timezone legitimately has a second alert. Assert
+    // the validation message, not an accidental assumption of one alert.
+    const validation = await screen.findByText('Paste the https link from your video platform.');
+    expect(validation.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.queryByText('Clinic time') !== null).toBe(zone === 'UTC');
     expect(writes).toHaveLength(0);
     fireEvent.change(screen.getByLabelText('Call link'), { target: { value: ' https://zoom.us/j/123?pwd=abc ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Book Appointment' }));

@@ -1,6 +1,11 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 
+// Set this in the parent before Vitest creates either fork or thread workers.
+// test.env is applied inside workers; changing TZ there cannot reset the
+// native Date timezone in a Node worker thread that inherited UTC at startup.
+process.env.TZ = "America/Toronto";
+
 /**
  * Test runner for the frontend and for the API server's pure modules.
  *
