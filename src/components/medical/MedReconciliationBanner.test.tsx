@@ -1,22 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 /**
- * The banner's only action is a way into the reconciliation screen, which the
- * pilot does not ship. "Reconcile now" used to open a page saying the screen
- * is unavailable — the dead end this guards.
+ * Preserve the readiness gate and never display another patient's review date.
  */
 let shipped = false;
 let reconciledRows: Array<{ reconciled_at: string }> = [];
 const queries = vi.fn();
+const read = vi.fn();
 vi.mock('@/lib/api/client', () => ({
   api: {
     from: (table: string) => {
       queries(table);
       const chain: Record<string, unknown> = {};
       for (const method of ['select', 'eq', 'gte', 'order']) chain[method] = () => chain;
-      chain.limit = async () => ({ data: reconciledRows, error: null });
+      chain.limit = () => read();
       return chain;
     },
   },
@@ -25,7 +24,7 @@ vi.mock('@/lib/viewReadiness', () => ({ isViewEnabled: (key: string) => key === 
 
 const { MedReconciliationBanner } = await import('./MedReconciliationBanner');
 
-beforeEach(() => { shipped = false; reconciledRows = []; queries.mockReset(); });
+beforeEach(() => { shipped = false; reconciledRows = []; queries.mockReset(); read.mockReset().mockImplementation(async () => ({ data: reconciledRows, error: null })); });
 afterEach(() => cleanup());
 
 describe('MedReconciliationBanner', () => {
@@ -52,5 +51,19 @@ describe('MedReconciliationBanner', () => {
     reconciledRows = [{ reconciled_at: '2026-09-27T10:00:00Z' }];
     render(<MedReconciliationBanner patientId="pat-1" />);
     await waitFor(() => expect(screen.getByText(/Medications reconciled/)).toBeTruthy());
+  });
+  it('clears and ignores a previous patient’s delayed review date', async () => {
+    shipped = true; let finish!: (result: unknown) => void;
+    read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const view = render(<MedReconciliationBanner patientId="pat-1" />);
+    view.rerender(<MedReconciliationBanner patientId="pat-2" />);
+    await screen.findByRole('button', { name: /reconcile now/i });
+    await act(async () => finish({ data: [{ reconciled_at: '2026-09-27T10:00:00Z' }], error: null }));
+    expect(screen.queryByText(/Medications reconciled/)).toBeNull();
+  });
+  it('does not turn a failed read into a claim of no recent reconciliation', async () => {
+    shipped = true; read.mockResolvedValue({ data: null, error: { message: 'Failed' } });
+    const view = render(<MedReconciliationBanner patientId="pat-1" />);
+    await waitFor(() => expect(read).toHaveBeenCalled()); expect(view.container.textContent).toBe('');
   });
 });
