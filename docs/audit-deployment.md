@@ -161,3 +161,81 @@ records were accessed and no production settings were changed.
 The complete suites are therefore **not green**. Keep the distinctions between
 changed-area regression coverage, local environment limitations, pre-existing
 coverage gaps and the unresolved production alerts error when reviewing this PR.
+
+## Follow-up — 2026-11-13
+
+### Production is still running the September build
+
+On 2026-11-13, read-only requests showed that production has not received any
+of the audit fixes:
+
+- `https://api.gptdoc.ai/version` reports commit `b5ade0d` from branch
+  `gptdoc-v1-launch`, built 2026-09-29. That is about 640 commits behind main.
+- The `gptdoc.ai` HTML was last modified on 2026-09-29. Its JavaScript still
+  contains the old privacy text (developer notes in section 9, the
+  unconfigured privacy contact, and "NPI number").
+- `/contact`, `/pricing` and a made-up path all return the same 200 SPA shell,
+  so the site is not being served from `deploy/nginx-frontend.conf`.
+
+Everything below assumes main is deployed. The live symptoms in the original
+audit came from the old build.
+
+### clinical_alerts 500
+
+The most likely cause is in the old frontend. Before #292,
+`NotificationCenter` requested a `message` column. `clinical_alerts` has no
+`message` column (it has `description`), so Postgres raised SQLSTATE 42703 on
+every screen. Current main selects `description`. `npm run check:queries`
+passes, and the fresh-migration HTTP test passes.
+
+As a backstop, if a `clinical_alerts` read fails with 42703 (missing column) or
+42P01 (missing table), the API now logs an error and returns `[]` with the
+header `X-GPTDoc-Degraded: clinical_alerts`, instead of a 500. Any other error,
+on any table, still goes to the normal error handler. Note what this means: an
+empty bell does not prove there are no alerts. Alert on that log line.
+
+### /realtime
+
+In the deployed build (`b5ade0d`), the upgrade handler was only registered
+after the initial Postgres `LISTEN` succeeded. If that `LISTEN` failed at
+startup, the handler was never registered, and Express answered `/realtime`
+with its JSON 404. That matches what production returns over HTTP/1.1 today.
+#292 registers the handler first.
+
+The repository's own edge config needs no change:
+
+- Caddy's `reverse_proxy` forwards WebSocket upgrades by default.
+- `deploy/nginx-frontend.conf` already returns real 404s.
+
+If production uses a different proxy or tunnel, apply the Nginx, Apache or
+Cloudflare snippets above. After deploying, run `node deploy/check-realtime.mjs`.
+
+### Keeping AI processing in Canada
+
+The default gateway sends identifiable encounter text, and audio when
+transcription is used, to `ai.gateway.lovable.dev`. That is classified as
+outside Canada. To keep processing in Canada, set all four of these in the API
+environment:
+
+- `AI_GATEWAY_URL`: the HTTPS chat-completions URL of a Canadian-resident or
+  self-hosted, OpenAI-compatible gateway. It must have no credentials, query or
+  fragment in the URL. Transcription uses `<same origin>/v1/audio/transcriptions`,
+  so that origin must serve transcription too. Several features request the
+  model `google/gemini-2.5-flash` by name, so the gateway has to accept or map
+  that name.
+- `AI_GATEWAY_API_KEY`: that gateway's key.
+- `AI_DATA_BOUNDARY_ACKNOWLEDGED=true`: only after the PHIPA privacy impact
+  assessment is done for that gateway. Production AI refuses requests without
+  it.
+- `AI_GATEWAY_RESIDES_IN_CANADA=true`: this switches consent to the in-Canada
+  wording. It is ignored for any `*.lovable.dev` host, and it is an operator
+  attestation, not something the app verifies.
+
+`server/src/ai/providers.ts` mentions DeepSeek, Anthropic and Deepgram keys,
+but no module imports it. Setting those keys does not currently route any data.
+
+### Local verification without pdftotext
+
+The document-intake tests that need Poppler's `pdftotext` now skip with a stated
+reason when it is not installed. CI installs `poppler-utils`, so they still run
+there.
