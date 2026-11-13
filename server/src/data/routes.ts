@@ -127,6 +127,7 @@ export function dataRoutes(app: Express): void {
 
   router.post('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
+    if (table === 'medication_reconciliations') throw new Forbidden('Use the reviewed medication reconciliation workflow');
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
     const body = request.body;
@@ -216,6 +217,7 @@ export function dataRoutes(app: Express): void {
 
   router.patch('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
+    if (table === 'medication_reconciliations') throw new Forbidden('Medication reconciliation history is read-only');
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
     const patch = request.body as Record<string, unknown>;
@@ -282,6 +284,7 @@ export function dataRoutes(app: Express): void {
 
   router.delete('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
+    if (table === 'medication_reconciliations') throw new Forbidden('Medication reconciliation history is read-only');
     if (table === 'tasks') throw new Forbidden('Withdraw the reminder to preserve its history');
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;

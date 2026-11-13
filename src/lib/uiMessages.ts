@@ -1,4 +1,5 @@
 import type { Language } from './uiLanguage';
+import { CLINICAL_WORKFLOW_SAFETY_MESSAGES } from './clinicalWorkflowSafetyMessages';
 import { APPOINTMENT_IMPORT_MESSAGES } from './appointmentImportMessages';
 import { CONNECTED_WORKFLOW_MESSAGES } from './connectedWorkflowMessages';
 import { CONTINUITY_MESSAGES } from './continuityMessages';
@@ -73,6 +74,7 @@ import { PRODUCT_CLARITY_MESSAGES } from './productClarityMessages';
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...CLINICAL_WORKFLOW_SAFETY_MESSAGES,
   ...APPOINTMENT_IMPORT_MESSAGES,
   ...CLINIC_READINESS_MESSAGES,
   ...ANNUAL_EXAM_MESSAGES,

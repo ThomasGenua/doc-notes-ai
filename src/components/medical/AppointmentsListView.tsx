@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { parseCalendarDate } from '@/lib/calendarDate';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -80,7 +81,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
         notes: a.notes || undefined,
         isRecurring: (a as any).is_recurring || false,
         recurrencePattern: (a as any).recurrence_pattern || undefined,
-        recurrenceEndDate: (a as any).recurrence_end_date ? new Date((a as any).recurrence_end_date) : undefined,
+        recurrenceEndDate: a.recurrence_end_date ? parseCalendarDate(a.recurrence_end_date) ?? undefined : undefined,
         parentAppointmentId: (a as any).parent_appointment_id || undefined,
         createdAt: new Date(a.created_at),
         updatedAt: new Date(a.updated_at),

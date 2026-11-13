@@ -1,377 +1,141 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Pill, Search, AlertTriangle, CheckCircle, Plus, Trash2, Save } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { api } from '@/lib/api/client';
-import { useToast } from '@/hooks/use-toast';
-import { format } from 'date-fns';
-import { TableSkeleton } from "@/components/TableSkeleton";
+import { api, apiPost } from '@/lib/api/client';
+import { fetchAllRows } from '@/lib/fetchAllRows';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
-interface Patient {
-  id: string;
-  first_name: string;
-  last_name: string;
-  current_medications: string[];
+interface Patient { id: string; first_name: string; last_name: string }
+export interface ReconciliationSource {
+  patient: { id: string; firstName: string; lastName: string };
+  medications: string[];
+  prescriptions: Array<{ id: string; medication_name: string; dosage: string | null; frequency: string | null; instructions: string | null }>;
+  version: string;
 }
-
-interface Prescription {
-  id: string;
-  medication_name: string;
-  dosage: string;
-  frequency: string;
-  status: string;
-}
-
-interface ReconciliationItem {
-  medication: string;
-  source: 'ehr' | 'patient';
-  status: 'matched' | 'discrepancy' | 'new' | 'discontinued';
-  ehrMed?: Prescription;
-  patientReported?: string;
-  action?: 'continue' | 'add' | 'remove' | 'modify';
-}
+const prescriptionText = (rx: ReconciliationSource['prescriptions'][number]) =>
+  [rx.medication_name, rx.dosage, rx.frequency, rx.instructions].filter(Boolean).join(' — ');
 
 export function MedicationReconciliationView() {
   const { user } = useAuth();
-  const { toast } = useToast();
+  const ui = useUiTranslation();
+  const userId = user?.id;
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
-  const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
-  const [patientMeds, setPatientMeds] = useState<string[]>([]);
-  const [newMed, setNewMed] = useState('');
-  const [reconciliation, setReconciliation] = useState<ReconciliationItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [listAttempt, setListAttempt] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [source, setSource] = useState<ReconciliationSource | null>(null);
+  const [medications, setMedications] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const [message, setMessage] = useState<'load' | 'unconfirmed' | 'stale' | 'saved' | null>(null);
+  const sequence = useRef(0);
+  const busy = useRef(false);
+  const retry = useRef<{ signature: string; requestId: string } | null>(null);
 
   useEffect(() => {
-    if (user) fetchPatients();
-  }, [user]);
+    let current = true;
+    const invalidate = () => { sequence.current++; };
+    invalidate(); busy.current = false; retry.current = null;
+    setSelectedId(null); setSource(null); setMedications([]); setReviewed(false);
+    setSaving(false); setMessage(null); setPatients([]); setListState('loading');
+    if (!userId) { setListState('ready'); return; }
+    void fetchAllRows<Patient>((from, to) => api.from('patients')
+      .select('id,first_name,last_name').eq('physician_id', userId).is('archived_at', null)
+      .order('last_name').order('id').range(from, to)).then(result => {
+      if (!current) return;
+      if (result.error || result.truncated) setListState('error');
+      else { setPatients(result.data ?? []); setListState('ready'); }
+    });
+    return () => { current = false; invalidate(); };
+  }, [userId, listAttempt]);
 
-  const fetchPatients = async () => {
-    if (!user) return;
-    const { data } = await api
-      .from('patients')
-      .select('id, first_name, last_name, current_medications')
-      .eq('physician_id', user.id)
-      .order('last_name');
-
-    setPatients(data || []);
+  const load = useCallback(async (patientId: string) => {
+    const request = ++sequence.current;
+    setSelectedId(patientId); setSource(null); setMedications([]); setReviewed(false);
+    setMessage(null); setLoading(true); retry.current = null;
+    const result = await apiPost<ReconciliationSource>('/clinical/medication-reconciliation/read', { patientId });
+    if (request !== sequence.current) return;
     setLoading(false);
+    if (result.error || !result.data || result.data.patient.id !== patientId) { setMessage('load'); return; }
+    setSource(result.data); setMedications(result.data.medications);
+  }, []);
+
+  const change = (next: string[]) => {
+    setMedications(next); setReviewed(false);
+    if (message === 'saved') setMessage(null);
   };
-
-  const selectPatient = async (patient: Patient) => {
-    setSelectedPatient(patient);
-    setPatientMeds(patient.current_medications || []);
-
-    const { data } = await api
-      .from('prescriptions')
-      .select('*')
-      .eq('patient_id', patient.id)
-      .eq('status', 'active');
-
-    setPrescriptions((data as Prescription[]) || []);
-    performReconciliation((data as Prescription[]) || [], patient.current_medications || []);
-  };
-
-  const performReconciliation = (ehrMeds: Prescription[], patientReported: string[]) => {
-    const items: ReconciliationItem[] = [];
-
-    // Check EHR medications
-    ehrMeds.forEach(med => {
-      const match = patientReported.find(pm => 
-        pm.toLowerCase().includes(med.medication_name.toLowerCase()) ||
-        med.medication_name.toLowerCase().includes(pm.toLowerCase())
-      );
-
-      if (match) {
-        items.push({
-          medication: med.medication_name,
-          source: 'ehr',
-          status: 'matched',
-          ehrMed: med,
-          patientReported: match,
-          action: 'continue',
-        });
-      } else {
-        items.push({
-          medication: med.medication_name,
-          source: 'ehr',
-          status: 'discrepancy',
-          ehrMed: med,
-          action: 'continue',
-        });
-      }
-    });
-
-    // Check patient-reported medications not in EHR
-    patientReported.forEach(pm => {
-      const alreadyMatched = items.some(item => 
-        item.patientReported === pm || 
-        item.medication.toLowerCase().includes(pm.toLowerCase())
-      );
-
-      if (!alreadyMatched) {
-        items.push({
-          medication: pm,
-          source: 'patient',
-          status: 'new',
-          patientReported: pm,
-          action: 'add',
-        });
-      }
-    });
-
-    setReconciliation(items);
-  };
-
-  const addPatientMed = () => {
-    if (!newMed.trim()) return;
-    const updated = [...patientMeds, newMed.trim()];
-    setPatientMeds(updated);
-    setNewMed('');
-    performReconciliation(prescriptions, updated);
-  };
-
-  const removePatientMed = (med: string) => {
-    const updated = patientMeds.filter(m => m !== med);
-    setPatientMeds(updated);
-    performReconciliation(prescriptions, updated);
-  };
-
-  const updateAction = (index: number, action: ReconciliationItem['action']) => {
-    const updated = [...reconciliation];
-    updated[index].action = action;
-    setReconciliation(updated);
-  };
-
-  const saveReconciliation = async () => {
-    if (!selectedPatient || !user) return;
-
-    const finalMeds = reconciliation
-      .filter(item => item.action === 'continue' || item.action === 'add')
-      .map(item => item.medication);
-
-    // The med list itself. Unchecked, a failure here left the clinician
-    // believing the reconciliation was applied while the chart still carried
-    // the old medications — including any the reconciliation was meant to stop.
-    const { error: listError } = await api
-      .from('patients')
-      .update({ current_medications: finalMeds })
-      .eq('id', selectedPatient.id);
-
-    if (listError) {
-      toast({
-        title: 'Medication list not updated',
-        description: `${listError.message} — the chart still shows the previous medications.`,
-        variant: 'destructive',
-      });
+  const invalid = medications.length > 100 || medications.some(value => !value.trim() || value.length > 500
+    || Array.from(value).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127));
+  const save = async () => {
+    if (busy.current || !source || source.patient.id !== selectedId || !reviewed || invalid || message === 'stale') return;
+    busy.current = true; setSaving(true); setMessage(null);
+    const request = sequence.current;
+    const payload = { patientId: source.patient.id, version: source.version, medications, reviewed: true };
+    const signature = JSON.stringify(payload);
+    if (retry.current?.signature !== signature) retry.current = { signature, requestId: crypto.randomUUID() };
+    const result = await apiPost<{ id: string }>('/clinical/medication-reconciliation/save', { ...payload, requestId: retry.current.requestId });
+    if (request !== sequence.current) return;
+    busy.current = false; setSaving(false);
+    if (result.error || !result.data) {
+      setMessage(result.error?.status === 409 ? 'stale' : 'unconfirmed');
       return;
     }
-
-    const { error: snapshotError } = await api.from('medication_reconciliations').insert({
-      physician_id: user.id,
-      patient_id: selectedPatient.id,
-      reconciled_by: user.id,
-      snapshot: reconciliation,
-    });
-
-    if (snapshotError) {
-      // The list is already updated, so this is a record-keeping failure rather
-      // than a clinical one — said plainly rather than folded into success.
-      toast({
-        title: 'Reconciliation saved, but not recorded',
-        description: 'The medication list was updated; the reconciliation snapshot was not stored.',
-        variant: 'destructive',
-      });
-    }
-
-    toast({
-      title: 'Reconciliation Saved',
-      description: 'Medication list updated and snapshot recorded for MIPS.',
-    });
+    // A replay can confirm an earlier save after a newer edit: read the chart.
+    await load(source.patient.id);
+    if (sequence.current === request + 1) setMessage(previous => previous === 'load' ? previous : 'saved');
   };
 
-  const getStatusBadge = (status: ReconciliationItem['status']) => {
-    switch (status) {
-      case 'matched':
-        return <Badge variant="outline" className="bg-success text-success dark:bg-success/10 dark:text-success"><CheckCircle className="w-3 h-3 mr-1" />Matched</Badge>;
-      case 'discrepancy':
-        return <Badge variant="outline" className="bg-warning text-warning dark:bg-warning/10 dark:text-warning"><AlertTriangle className="w-3 h-3 mr-1" />Discrepancy</Badge>;
-      case 'new':
-        return <Badge variant="outline" className="bg-info text-info dark:bg-info/10 dark:text-info"><Plus className="w-3 h-3 mr-1" />New</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
+  const messages = {
+    load: ui('Medication records could not be loaded. Nothing is ready to save.'),
+    unconfirmed: ui('Save could not be confirmed. Retry the same changes or reload the current chart.'),
+    stale: ui('Medication records changed elsewhere. Reload and review before saving; reloading replaces these edits.'),
+    saved: ui('Medication list and review history saved together.'),
   };
-
-  return (
-    <div className="flex-1 p-6 space-y-6 overflow-auto">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <Pill className="w-6 h-6 text-primary" />
-          Medication Reconciliation
-        </h1>
-        <p className="text-muted-foreground mt-1">Compare patient-reported medications with EHR records</p>
-      </div>
-
-      {/* Patient Selection */}
-      {!selectedPatient ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Select Patient</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <TableSkeleton rows={5} />
-            ) : (
-              <div className="space-y-2">
-                {patients.map(patient => (
-                  <Button
-                    key={patient.id}
-                    variant="outline"
-                    className="w-full justify-start"
-                    onClick={() => selectPatient(patient)}
-                  >
-                    {patient.first_name} {patient.last_name}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      ) : (
-        <>
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">{selectedPatient.first_name} {selectedPatient.last_name}</h2>
-              <p className="text-sm text-muted-foreground">Medication Reconciliation</p>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setSelectedPatient(null)}>
-                Change Patient
-              </Button>
-              <Button onClick={saveReconciliation}>
-                <Save className="w-4 h-4 mr-2" />
-                Save Reconciliation
-              </Button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-6">
-            {/* Patient-Reported Medications */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Patient-Reported Medications</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="flex gap-2">
-                    <Input
-                      value={newMed}
-                      onChange={(e) => setNewMed(e.target.value)}
-                      placeholder="Add medication..."
-                      onKeyDown={(e) => e.key === 'Enter' && addPatientMed()}
-                    />
-                    <Button onClick={addPatientMed}>
-                      <Plus className="w-4 h-4" />
-                    </Button>
-                  </div>
-                  <div className="space-y-2">
-                    {patientMeds.map((med, idx) => (
-                      <div key={idx} className="flex items-center justify-between p-2 border rounded-lg">
-                        <span>{med}</span>
-                        <Button variant="ghost" size="sm" onClick={() => removePatientMed(med)}>
-                          <Trash2 className="w-4 h-4 text-destructive" />
-                        </Button>
-                      </div>
-                    ))}
-                    {patientMeds.length === 0 && (
-                      <p className="text-sm text-muted-foreground text-center py-4">
-                        No patient-reported medications
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* EHR Prescriptions */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Active EHR Prescriptions</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-2">
-                  {prescriptions.map((rx) => (
-                    <div key={rx.id} className="p-2 border rounded-lg">
-                      <p className="font-medium">{rx.medication_name}</p>
-                      <p className="text-sm text-muted-foreground">{rx.dosage} - {rx.frequency}</p>
-                    </div>
-                  ))}
-                  {prescriptions.length === 0 && (
-                    <p className="text-sm text-muted-foreground text-center py-4">
-                      No active prescriptions in EHR
-                    </p>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Reconciliation Results */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Reconciliation Results</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {reconciliation.map((item, index) => (
-                  <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
-                    <div className="flex items-center gap-4">
-                      {getStatusBadge(item.status)}
-                      <div>
-                        <p className="font-medium">{item.medication}</p>
-                        {item.ehrMed && (
-                          <p className="text-sm text-muted-foreground">
-                            EHR: {item.ehrMed.dosage} - {item.ehrMed.frequency}
-                          </p>
-                        )}
-                        {item.patientReported && item.source === 'patient' && (
-                          <p className="text-sm text-muted-foreground">Patient reported</p>
-                        )}
-                      </div>
-                    </div>
-                    <Select
-                      value={item.action}
-                      onValueChange={(value) => updateAction(index, value as ReconciliationItem['action'])}
-                    >
-                      <SelectTrigger className="w-[150px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="continue">Continue</SelectItem>
-                        <SelectItem value="add">Add to EHR</SelectItem>
-                        <SelectItem value="remove">Discontinue</SelectItem>
-                        <SelectItem value="modify">Modify</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ))}
-                {reconciliation.length === 0 && (
-                  <p className="text-center text-muted-foreground py-4">
-                    No medications to reconcile
-                  </p>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        </>
-      )}
-    </div>
-  );
+  return <div className="flex-1 p-6 space-y-5 overflow-auto">
+    <h1 className="text-2xl font-semibold">{ui('Medication Reconciliation')}</h1>
+    <p>{ui('Review the chart list beside recorded prescriptions. Names alone do not confirm matching doses or instructions.')}</p>
+    <p className="text-sm text-muted-foreground">{ui('This updates the chart medication list only. It does not issue, change or discontinue prescriptions.')}</p>
+    {!selectedId ? <Card><CardHeader><CardTitle>{ui('Select a patient')}</CardTitle></CardHeader><CardContent className="space-y-2">
+      {listState === 'loading' && <p role="status">{ui('Loading patients…')}</p>}
+      {listState === 'error' && <div role="alert">{ui('Patients could not be loaded.')} <Button onClick={() => setListAttempt(n => n + 1)}>{ui('Retry')}</Button></div>}
+      {listState === 'ready' && patients.length === 0 && <p>{ui('No patients found.')}</p>}
+      {patients.map(patient => <Button className="w-full justify-start" variant="outline" key={patient.id} onClick={() => void load(patient.id)}>{patient.first_name} {patient.last_name}</Button>)}
+    </CardContent></Card> : <>
+      <Button variant="outline" disabled={saving} onClick={() => { sequence.current++; setSelectedId(null); setSource(null); setMedications([]); setMessage(null); setReviewed(false); }}>{ui('Change patient')}</Button>
+      {loading && <p role="status">{ui('Loading medication records…')}</p>}
+      {message && <div role={message === 'saved' ? 'status' : 'alert'}>{messages[message]}</div>}
+      {!loading && message && message !== 'saved' && <Button variant="outline" onClick={() => void load(selectedId)}>{ui('Reload medication records')}</Button>}
+      {source && <>
+        <h2 className="text-lg font-semibold">{source.patient.firstName} {source.patient.lastName}</h2>
+        <fieldset disabled={saving} className="grid gap-5 md:grid-cols-2">
+          <Card><CardHeader><CardTitle>{ui('Reviewed medication list')}</CardTitle></CardHeader><CardContent className="space-y-3">
+            {medications.map((value, index) => <div key={index} className="flex gap-2">
+              <Input aria-label={ui('Medication entry {number}', { number: index + 1 })} value={value} maxLength={500}
+                onChange={event => change(medications.map((text, i) => i === index ? event.target.value : text))} />
+              <Button variant="outline" aria-label={ui('Remove medication entry {number}', { number: index + 1 })} onClick={() => change(medications.filter((_, i) => i !== index))}>{ui('Remove from list')}</Button>
+            </div>)}
+            <Button variant="outline" disabled={medications.length >= 100} onClick={() => change([...medications, ''])}>{ui('Add medication entry')}</Button>
+            {invalid && <p role="alert">{ui('Complete each medication entry, including the details you reviewed, or remove the empty row.')}</p>}
+            {medications.length === 0 && <p role="alert">{ui('Saving this empty list will clear the chart medication list.')}</p>}
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>{ui('Recorded active prescriptions')}</CardTitle></CardHeader><CardContent className="space-y-3">
+            {source.prescriptions.length === 0 && <p>{ui('No active prescriptions recorded in GPTDoc.')}</p>}
+            {source.prescriptions.map(rx => <div className="border rounded p-3 space-y-2" key={rx.id}>
+              <p>{prescriptionText(rx)}</p>
+              <Button variant="outline" disabled={medications.length >= 100 || medications.includes(prescriptionText(rx))}
+                onClick={() => change([...medications, prescriptionText(rx)])}>{ui('Add these details to the reviewed list')}</Button>
+            </div>)}
+          </CardContent></Card>
+        </fieldset>
+        <div className="flex gap-2 items-center"><Checkbox id="medication-review" checked={reviewed} disabled={saving || invalid} onCheckedChange={value => setReviewed(value === true)} />
+          <Label htmlFor="medication-review">{ui('I reviewed this medication list for {patient}.', { patient: source.patient.firstName + ' ' + source.patient.lastName })}</Label></div>
+        <Button disabled={saving || !reviewed || invalid || message === 'stale'} onClick={() => void save()}>{saving ? ui('Saving…') : ui('Save reviewed medication list')}</Button>
+      </>}
+    </>}
+  </div>;
 }

@@ -3,7 +3,8 @@ import { AlertTriangle, CheckCircle } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { ViewType } from '@/types/medical';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
+import { formatUiInstantDate } from '@/lib/clinicTime';
 import { isViewEnabled } from '@/lib/viewReadiness';
 
 interface Props {
@@ -13,24 +14,27 @@ interface Props {
 
 export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
   const ui = useUiTranslation();
-  // The only thing this offers is a way into the reconciliation screen, which
-  // the pilot does not ship; there, "Reconcile now" opened a page saying the
-  // screen is unavailable. Nothing is shown, and nothing is read, until it is.
+  const language = useUiLanguage();
   const reconciliationShips = isViewEnabled('med-reconciliation');
   const [state, setState] = useState<'loading' | 'ok' | 'stale'>('loading');
+  const [loadedPatient, setLoadedPatient] = useState<string | undefined>();
   const [lastDate, setLastDate] = useState<string | null>(null);
 
   useEffect(() => {
+    let current = true;
+    setState('loading'); setLastDate(null); setLoadedPatient(undefined);
     if (!patientId || !reconciliationShips) return;
     (async () => {
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const { data } = await api
+      const { data, error } = await api
         .from('medication_reconciliations')
         .select('reconciled_at')
         .eq('patient_id', patientId)
         .gte('reconciled_at', sevenDaysAgo)
         .order('reconciled_at', { ascending: false })
         .limit(1);
+      if (!current || error) return;
+      setLoadedPatient(patientId);
       if (data && data.length > 0) {
         setLastDate(data[0].reconciled_at);
         setState('ok');
@@ -38,16 +42,17 @@ export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
         setState('stale');
       }
     })();
+    return () => { current = false; };
   }, [patientId, reconciliationShips]);
 
-  if (!reconciliationShips || !patientId || state === 'loading') return null;
+  if (!reconciliationShips || !patientId || loadedPatient !== patientId || state === 'loading') return null;
 
   if (state === 'ok') {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground px-3 py-2 rounded-md bg-muted/40 border">
         <CheckCircle className="h-3.5 w-3.5 text-success" />
         {ui("Medications reconciled {when}", {
-          when: lastDate ? new Date(lastDate).toLocaleDateString() : ui("recently"),
+          when: lastDate ? formatUiInstantDate(lastDate, language) : ui("recently"),
         })}
       </div>
     );

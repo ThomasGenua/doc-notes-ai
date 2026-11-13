@@ -21,9 +21,10 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { Patient } from "@/types/medical";
 import { toast } from "sonner";
+import { parseCalendarDate } from '@/lib/calendarDate';
 import {
   browserTimeZone,
-  clinicDateTime,
+  clinicAppointmentTime,
   CLINIC_TIME_ZONE,
   formatClinicTime,
 } from "@/lib/clinicTime";
@@ -182,8 +183,13 @@ export function BookAppointmentDialog({
       ? appointment?.patientId
       : patient?.id ?? presetPatientId ?? appointment?.patientId;
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(bookDay)) return;
-    const scheduledAt = clinicDateTime(new Date(`${bookDay}T12:00:00`), time);
+    let scheduledAt: Date;
+    try {
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(bookDay) ? parseCalendarDate(bookDay) : null;
+      if (!day) throw new RangeError('Invalid booking date');
+      scheduledAt = clinicAppointmentTime(day, time);
+    }
+    catch { toast.error(ui('This clinic time is invalid or ambiguous because of a clock change. Choose another time.')); return; }
 
     setSaving(true);
     const schedule = {

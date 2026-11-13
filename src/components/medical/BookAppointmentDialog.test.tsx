@@ -112,6 +112,13 @@ function renderDialog(appointment: unknown = null) {
 
 const patientPicker = () => screen.getByRole('combobox', { name: 'Patient' });
 
+it('refuses an ambiguous clinic time instead of silently picking a DST offset', async () => {
+  renderDialog(visit({ scheduledAt: new Date('2026-11-01T05:30:00Z') }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith('This clinic time is invalid or ambiguous because of a clock change. Choose another time.'));
+  expect(writes).toHaveLength(0);
+});
+
 beforeAll(() => {
   // jsdom lacks what Radix's select needs to open and choose an option.
   window.HTMLElement.prototype.scrollIntoView = vi.fn();

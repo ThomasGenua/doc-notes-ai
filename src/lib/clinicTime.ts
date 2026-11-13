@@ -32,6 +32,37 @@ export function clinicDateTime(date: Date, hhmm: string): Date {
   return fromZonedTime(`${format(date, 'yyyy-MM-dd')}T${hhmm}:00`, CLINIC_TIME_ZONE);
 }
 
+/** Booking must not silently move nonexistent times or choose one of two DST times. */
+export function clinicAppointmentTime(date: Date, hhmm: string): Date {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hhmm)) throw new RangeError('Invalid appointment time');
+  const key = `${format(date, 'yyyy-MM-dd')} ${hhmm}`;
+  const instant = clinicDateTime(date, hhmm);
+  if (formatClinicTime(instant, 'yyyy-MM-dd HH:mm') !== key) throw new RangeError('Nonexistent appointment time');
+  // Modern civil-time transitions include 30-minute and two-hour changes.
+  for (const minutes of [-120, -90, -60, -30, 30, 60, 90, 120]) {
+    if (formatClinicTime(new Date(instant.getTime() + minutes * 60_000), 'yyyy-MM-dd HH:mm') === key) {
+      throw new RangeError('Ambiguous appointment time');
+    }
+  }
+  return instant;
+}
+
+export function formatUiClinicTime(instant: Date, language: Language): string {
+  return new Intl.DateTimeFormat(UI_DATE_LOCALES[language], {
+    hour: 'numeric', minute: '2-digit', timeZone: CLINIC_TIME_ZONE,
+  }).format(instant);
+}
+
+export function formatUiCalendarMonth(date: Date, language: Language): string {
+  return new Intl.DateTimeFormat(UI_DATE_LOCALES[language], { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(date.getFullYear(), date.getMonth(), 1)));
+}
+
+export function uiWeekdays(language: Language): string[] {
+  const formatter = new Intl.DateTimeFormat(UI_DATE_LOCALES[language], { weekday: 'short', timeZone: 'UTC' });
+  return Array.from({ length: 7 }, (_, day) => formatter.format(new Date(Date.UTC(2026, 10, day + 1))));
+}
+
 /** UTC boundaries for one clinic-local calendar day, including DST days. */
 export function clinicDayRange(date: Date): { start: Date; end: Date } {
   const start = clinicDateTime(date, '00:00');
