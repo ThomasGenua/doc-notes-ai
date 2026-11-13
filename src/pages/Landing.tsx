@@ -30,9 +30,9 @@ import {
   X,
   ShieldCheck,
   Lock,
-  UserPlus,
+  Mic,
   ClipboardCheck,
-  Rocket,
+  Send,
 } from "lucide-react";
 import { publicSiteUrl } from "@/lib/publicSite";
 import { useTrialOffer } from "@/hooks/useTrialOffer";
@@ -82,10 +82,10 @@ const Landing = () => {
 
 
   const howItWorks = [
-    { icon: UserPlus, step: "01", title: language === "fr" ? "Compte clinicien" : "Clinician account", description: language === "fr" ? "Créez un compte, vérifiez votre courriel et consultez votre offre de notes gratuites ou choisissez un abonnement." : "Create an account, verify your email, and check your free-note allowance or choose a subscription." },
-    { icon: ClipboardCheck, step: "02", title: language === "fr" ? "La visite du jour" : "Today's visit", description: language === "fr" ? "Ouvrez la visite du bon patient. Confirmez le consentement avant l’enregistrement et le traitement IA." : "Open the visit for the correct patient. Confirm consent before recording and AI processing." },
-    { icon: FileText, step: "03", title: language === "fr" ? "Rédiger et approuver" : "Draft and approve", description: language === "fr" ? "Révisez le brouillon contre la transcription. L'approbation verrouille la note." : "Review the draft against the transcript. Approval locks the note." },
-    { icon: Rocket, step: "04", title: language === "fr" ? "Classez dans votre DME" : "File in your EMR", description: copy.emr },
+    { icon: Mic, step: "01", title: language === "fr" ? "Enregistrer avec consentement" : "Record with consent", description: language === "fr" ? "Ouvrez le bon patient, confirmez le consentement et enregistrez la conversation. La visite fictive utilise une transcription préécrite, sans microphone." : "Open the correct patient, confirm consent and record the conversation. The sample visit uses a prewritten transcript, with no microphone." },
+    { icon: FileText, step: "02", title: language === "fr" ? "Comparer le brouillon à la source" : "Compare draft and source", description: language === "fr" ? "Lisez le brouillon et la transcription côte à côte. Vérifiez les faits et les omissions; un brouillon n’est pas encore une note signée." : "Read the draft alongside the transcript. Check facts and omissions; a draft is not yet a signed note." },
+    { icon: ClipboardCheck, step: "03", title: language === "fr" ? "Corriger, réviser et signer" : "Correct, review and sign", description: language === "fr" ? "Modifiez le brouillon et révisez vos corrections avant d’approuver. L’approbation verrouille la note; elle ne la classe pas dans le DME." : "Edit the draft and review your corrections before approving. Approval locks the note; it does not file it in your EMR." },
+    { icon: Send, step: "04", title: language === "fr" ? "Classer manuellement dans le DME" : "Manually file in your EMR", description: copy.emr },
   ];
 
   // The "SOC 2 Type II — Independently audited" badge was removed: no such
@@ -129,13 +129,11 @@ const Landing = () => {
         "Documentation ambiante pour un clinicien indépendant",
         "Aucune recommandation de diagnostic ou de traitement",
         "Le DME certifié du cabinet reste le dossier officiel",
-        publicOfferCopy(language, freeNotes),
       ]
     : [
         "Ambient documentation for one independent clinician",
         "No diagnosis or treatment recommendations",
         "The clinic's certified EMR remains the system of record",
-        publicOfferCopy(language, freeNotes),
       ];
 
   return (
@@ -183,10 +181,7 @@ const Landing = () => {
                 <Link to="/auth">{t("nav.signin")}</Link>
               </Button>
               <Button className="bg-primary hover:bg-primary/90 whitespace-nowrap" asChild>
-                <Link to="/auth?mode=signup">
-                  {t("nav.getstarted")}
-                  <ArrowRight className="w-4 h-4 ml-2" />
-                </Link>
+                <a href="/practice">{t("hero.cta.practice")}</a>
               </Button>
             </div>
             <div className={nav.menu}>
@@ -231,14 +226,13 @@ const Landing = () => {
                 {t("nav.findcare")}
               </Link>
               <div className="pt-4 border-t border-border space-y-3">
-                <Button variant="outline" className="w-full" onClick={() => { setMobileMenuOpen(false); handleTryDemo(); }}>
-                  <Play className="w-4 h-4 mr-2" />
-                  {t("hero.cta.demo")}
+                <Button className="w-full" asChild>
+                  <a href="/practice">{t("hero.cta.practice")}</a>
                 </Button>
                 <Button variant="ghost" className="w-full" asChild>
                   <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>{t("nav.signin")}</Link>
                 </Button>
-                <Button className="w-full bg-primary hover:bg-primary/90" asChild>
+                <Button variant="outline" className="w-full" asChild>
                   <Link to="/auth?mode=signup" onClick={() => setMobileMenuOpen(false)}>
                     {t("nav.getstarted")}
                     <ArrowRight className="w-4 h-4 ml-2" />
@@ -252,7 +246,7 @@ const Landing = () => {
 
       <main id="main" tabIndex={-1} className="outline-none">
       {/* Hero Section — two columns */}
-      <section className="pt-[calc(7rem+env(safe-area-inset-top,0px))] pb-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+      <section aria-labelledby="hero-title" className="pt-[calc(7rem+env(safe-area-inset-top,0px))] pb-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
         <div className="absolute inset-0 -z-10">
           <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-primary/10 rounded-full blur-3xl" />
           <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-primary/10 rounded-full blur-3xl" />
@@ -266,7 +260,7 @@ const Landing = () => {
               <Heart className="w-4 h-4" />
               {t("hero.badge")}
             </div>
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground leading-tight mb-6">
+            <h1 id="hero-title" className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground leading-tight mb-6">
               {t("hero.title.1")}
               <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary to-primary/60">
                 {t("hero.title.2")}
@@ -277,20 +271,30 @@ const Landing = () => {
             </p>
             <div className="flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-4">
               <Button size="lg" className="text-lg px-8 py-6 bg-primary hover:bg-primary/90 w-full sm:w-auto" asChild>
+                {/* Full document navigation keeps the practice environment isolated from clinical providers. */}
+                <a href="/practice" aria-describedby="sample-visit-limits">
+                  <Play className="w-5 h-5 mr-2" aria-hidden="true" />
+                  {t("hero.cta.practice")}
+                </a>
+              </Button>
+              <Button size="lg" variant="outline" className="text-lg px-8 py-6 w-full sm:w-auto" asChild>
                 <Link to="/auth?mode=signup">
                   {t("hero.cta.trial")}
                   <ArrowRight className="w-5 h-5 ml-2" />
                 </Link>
               </Button>
-              <Button size="lg" variant="outline" className="text-lg px-8 py-6 w-full sm:w-auto" onClick={handleTryDemo}>
-                <Play className="w-5 h-5 mr-2" />
-                {t("hero.cta.demo")}
-              </Button>
             </div>
-            <AccountAccessSummary />
+            <p id="sample-visit-limits" className="mt-3 text-sm text-muted-foreground max-w-xl mx-auto lg:mx-0">{t("hero.demo.note")}</p>
+            <p className="mt-4 text-sm text-muted-foreground">
+              <Link to="/pricing" className="text-primary underline underline-offset-4">{copy.plans}</Link>
+            </p>
+            <p className="mt-4 text-sm text-muted-foreground max-w-xl mx-auto lg:mx-0">
+              {t("hero.privacy")}{' '}
+              <Link to="/privacy" className="text-primary underline underline-offset-4">{t("footer.privacy")}</Link>
+            </p>
           </div>
 
-          {/* Right — interactive dashboard demo */}
+          {/* Right — illustrative tour, not a recording of the working product. */}
           <div className="relative">
             <div className="absolute -inset-6 bg-gradient-to-tr from-primary/20 via-transparent to-primary/20 blur-3xl -z-10" />
             <DemoTour />
@@ -343,7 +347,7 @@ const Landing = () => {
             <div className="lg:col-span-2 flex justify-center">
               <img
                 src={doctorTabletUrl}
-                alt={language === "fr" ? "Médecin utilisant GPTDoc sur tablette avec un patient" : "Doctor showing GPTDoc on a tablet to a patient"}
+                alt={language === "fr" ? "Illustration d’un médecin et d’un patient regardant une tablette" : "Illustration of a doctor and patient looking at a tablet"}
                 loading="lazy"
                 width={520}
                 height={520}
@@ -390,6 +394,15 @@ const Landing = () => {
               </div>
             ))}
           </div>
+          <div className="mt-12 mx-auto max-w-2xl rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+            <h3 className="text-xl font-semibold">{t("how.practice")}</h3>
+            <p className="text-sm text-muted-foreground">{t("how.practice.note")}</p>
+            <Button size="lg" asChild><a href="/practice">{t("hero.cta.practice")}<ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" /></a></Button>
+            <div className="border-t border-border pt-4">
+              <p className="text-sm text-muted-foreground">{t("how.demo.note")}</p>
+              <Button variant="link" onClick={handleTryDemo}>{t("hero.cta.demo")}</Button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -434,6 +447,7 @@ const Landing = () => {
                     </li>
                   ))}
                 </ul>
+                <AccountAccessSummary />
                 <Button className="w-full bg-primary hover:bg-primary/90" asChild>
                   <Link to="/auth?mode=signup">{t("pricing.pilot.cta")}</Link>
                 </Button>
@@ -472,10 +486,10 @@ const Landing = () => {
           <p className="text-xl text-primary-foreground mb-8">{t("cta.subtitle")}</p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Button size="lg" variant="secondary" className="text-lg px-8 py-6" asChild>
-              <Link to="/auth?mode=signup">
-                {t("cta.trial")}
+              <a href="/practice">
+                {t("hero.cta.practice")}
                 <ArrowRight className="w-5 h-5 ml-2" />
-              </Link>
+              </a>
             </Button>
             <Button size="lg" variant="outline" className="text-lg px-8 py-6 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10" asChild>
               <Link to="/privacy">{t("cta.schedule")}</Link>

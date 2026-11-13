@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react-swc";
 import { fileURLToPath } from "node:url";
 import { pilotSurfacePlugin } from "./build/pilotSurfacePlugin";
 import { buildIdentity } from './build/buildIdentity';
+import { prerenderPreviewPlugin } from './build/prerenderPreviewPlugin';
 
 /**
  * The full view surface is a TEST artifact, never a shippable one.
@@ -41,6 +42,7 @@ export default defineConfig(({ mode }) => {
       port: 5173,
     },
     plugins: [
+      prerenderPreviewPlugin(),
       pilotSurfacePlugin({ fullSurface: resolveFullSurface(mode, env), legacy }),
       react(),
     ],
