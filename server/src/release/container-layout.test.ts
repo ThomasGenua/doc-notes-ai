@@ -40,7 +40,10 @@ test('Compose entrypoints and proxy configuration are shipped with LF shell scri
 test('browser storage setup has one bucket creator and retains security smoke checks', () => {
   const script = read('deploy/object-storage.sh');
   assert.doesNotMatch(script, /-e MINIO_DEFAULT_BUCKETS=/);
-  assert.match(script, /s3 mb "s3:\/\/\$BUCKET"/);
+  assert.match(script, /storage_ensure_bucket "\$ENDPOINT" "\$BUCKET" "\$AWS_DEFAULT_REGION"/);
+  assert.ok(script.indexOf('storage_ensure_bucket "$ENDPOINT"') < script.indexOf('s3api put-object'));
+  assert.match(read('deploy/storage-s3.sh'), /s3api create-bucket/);
+  assert.match(read('deploy/storage-s3.sh'), /s3api head-bucket/);
   assert.match(script, /server-side-encryption AES256/);
   assert.match(script, /anonymous_status.*== 403/);
   assert.match(script, /object storage allowed an unconfigured browser origin/);

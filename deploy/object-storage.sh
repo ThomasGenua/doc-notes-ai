@@ -40,7 +40,9 @@ if [[ "${1:-start}" == "stop" ]]; then
 fi
 
 stop
-docker run -d --name "$NAME" -p "127.0.0.1:$PORT:9000" -p "127.0.0.1:$CONSOLE_PORT:9001" \
+network_args=()
+[[ -z "${OBJECT_STORAGE_NETWORK:-}" ]] || network_args=(--network "$OBJECT_STORAGE_NETWORK")
+docker run -d --name "$NAME" "${network_args[@]}" -p "127.0.0.1:$PORT:9000" -p "127.0.0.1:$CONSOLE_PORT:9001" \
   -e MINIO_ROOT_USER=minioadmin \
   -e MINIO_ROOT_PASSWORD=minioadmin \
   -e MINIO_KMS_SECRET_KEY="$KMS_KEY" \
