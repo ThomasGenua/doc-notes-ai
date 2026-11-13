@@ -262,7 +262,10 @@ describe('when the answer cannot be trusted', () => {
     renderView();
     await settle();
     expect(screen.queryByText('Documentation caught up')).toBeNull();
-    const more = await screen.findByRole('button', { name: 'Load more' });
+    // Keep the full 100-row pagination boundary. A global role query computes
+    // visibility/accessibility across every card in jsdom and can starve the
+    // async update long enough to hit the test timeout under suite contention.
+    const more = screen.getByText('Load more', { selector: 'button' });
     fireEvent.click(more);
     await waitFor(() => expect(db.to('patient_notes').some((q) => q.limit === 200)).toBe(true));
   });
