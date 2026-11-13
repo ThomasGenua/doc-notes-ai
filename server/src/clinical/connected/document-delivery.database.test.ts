@@ -6,6 +6,10 @@ import {PDFDocument,PDFName,StandardFonts} from 'pdf-lib';
 import {mkdtemp,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+const hasPdfText=!spawnSync('pdftotext',['-v'],{stdio:'ignore',windowsHide:true}).error;
+const needsPdfText=hasPdfText?{}:{skip:'pdftotext is not installed'};
+
 interface Listed{items:Array<{id:string}>}
 interface Impact{patientIdentityHash:string;impactHash:string;impact:{tasks:Array<{id:string}>;messages:Array<{id:string}>;careCases:unknown[];expectedResults:unknown[];briefs:unknown[];results:Array<{id:string}>}}
 interface Resolution{work:{version:number;state:string};keys:string[];patientIdentityHash:string;history:unknown[]}
@@ -108,7 +112,7 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     await assert.rejects(db.withActor(owner,tx=>tx.query("UPDATE public.document_intakes SET state='dismissed',version=version+1 WHERE id=$1",[intakeId])));
     const duplicateKey=`${owner.userId}/${randomUUID()}.pdf`;duplicateId=randomUUID();store(duplicateKey,originalBytes);await intakes.documentIntakeAction(owner,'register',{id:duplicateId,key:duplicateKey,fileName:'Duplicate.pdf'});assert.equal((await readIntake()).duplicates.length,1);
   });
-  it('saves incomplete sorting plans and never files during save or local text extraction',async()=>{
+  it('saves incomplete sorting plans and never files during save or local text extraction',needsPdfText,async()=>{
     const body={id:intakeId,version:1,mutationId:randomUUID(),draft:{pages:[1],patientId:null,title:'Draft only',category:'referral'}};
     await intakes.documentIntakeAction(owner,'save',body);await intakes.documentIntakeAction(owner,'save',body);assert.equal((await readIntake()).item.version,2);
     await assert.rejects(intakes.documentIntakeAction(owner,'save',{...body,mutationId:randomUUID()}));
@@ -117,14 +121,14 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     const candidates=await intakes.documentIntakeAction(owner,'candidates',{id:intakeId,version:3,pages:[1],query:''}) as {items:Array<{id:string;date_found:boolean;identityHash:string}>;suggestedCategory:string};
     assert.equal(candidates.items.length,1);assert.equal(candidates.items[0]!.id,patient);assert.equal(candidates.items[0]!.date_found,true);assert.equal(candidates.suggestedCategory,'referral');assert.equal(candidates.items[0]!.identityHash,await identityFor(patient));
   });
-  it('rejects stale patient identifiers before rendering or uploading a chart copy',async()=>{
+  it('rejects stale patient identifiers before rendering or uploading a chart copy',needsPdfText,async()=>{
     const identity=await identityFor(patient),count=objects.size;
     await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET date_of_birth='1980-01-03' WHERE id=$1",[patient]));
     await assert.rejects(intakes.documentIntakeAction(owner,'file',{id:intakeId,version:3,mutationId:randomUUID(),patientId:patient,patientIdentityHash:identity,pages:[1],title:'Stale identity',category:'general',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true}),{status:409});
     assert.equal(objects.size,count);assert.equal((await readIntake()).filings.length,0);
     await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET date_of_birth='1980-01-02' WHERE id=$1",[patient]));
   });
-  it('files only explicitly reviewed pages, retains the original and refuses duplicate pages and altered retries',async()=>{
+  it('files only explicitly reviewed pages, retains the original and refuses duplicate pages and altered retries',needsPdfText,async()=>{
     const body={id:intakeId,version:3,mutationId:randomUUID(),patientId:patient,patientIdentityHash:await identityFor(patient),pages:[1],title:'Reviewed page one',category:'referral',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true};
     await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,identityConfirmed:false}));await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,pages:[1,1]}));
     onPut=async()=>{await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET last_name='Changed during upload' WHERE id=$1",[patient]));};
@@ -140,12 +144,12 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,id:duplicateId,version:1,mutationId:randomUUID()}),{status:409});assert.equal(objects.size,objectCount);
     const duplicate=await readIntake(duplicateId);assert.equal(duplicate.filings.length,1);assert.equal(duplicate.filings[0]!.intake_id,intakeId);assert.deepEqual(duplicate.filings[0]!.page_numbers,[1]);
   });
-  it('files the second patient separately and protects completed intake against further changes',async()=>{
+  it('files the second patient separately and protects completed intake against further changes',needsPdfText,async()=>{
     const body={id:intakeId,version:4,mutationId:randomUUID(),patientId:second,patientIdentityHash:await identityFor(second),pages:[2],title:'Reviewed page two',category:'general',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true};
     await intakes.documentIntakeAction(owner,'file',body);const data=await readIntake();assert.equal(data.item.state,'filed');assert.equal(data.filings.length,2);assert.deepEqual(data.filings.map(row=>row.page_numbers),[[1],[2]]);
     await assert.rejects(intakes.documentIntakeAction(owner,'dismiss',{id:intakeId,version:5,confirmed:true}));
   });
-  it('retains the original chart and storage identity of filed copies while allowing harmless metadata edits',async()=>{
+  it('retains the original chart and storage identity of filed copies while allowing harmless metadata edits',needsPdfText,async()=>{
     const first=(await readIntake()).filings[0]!.document_id;
     for(const [field,value]of [['patient_id',second],['file_path',key],['file_size',1],['file_type','text/plain']] as const){
       await assert.rejects(db.withActor(owner,tx=>tx.query(`UPDATE public.patient_documents SET ${field}=$2 WHERE id=$1`,[first,value])),{code:'42501'});
@@ -174,14 +178,14 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     const long=await PDFDocument.create();for(let i=0;i<21;i++)long.addPage();await assert.rejects(pdf.inspectIntakePdf(Buffer.from(await long.save())),{status:413});
     assert.throws(()=>pdf.selectedPages([0],2));assert.throws(()=>pdf.selectedPages([3],2));assert.deepEqual(pdf.selectedPages([2,1],2),[1,2]);
   });
-  it('exports only this patient’s filed records and messages, never mixed-patient intake originals or text',async()=>{
+  it('exports only this patient’s filed records and messages, never mixed-patient intake originals or text',needsPdfText,async()=>{
     const {collectPatientExport}=await import('../patient-export-data.js');
     const bundle=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient)) as unknown as Record<string,unknown>;
     assert.equal(bundle.document_intakes,undefined);assert.equal((bundle.document_intake_filings as Array<unknown>).length,1);
     assert.equal((bundle.document_message_releases as Array<unknown>).length,1);assert.ok((bundle.portal_messages as Array<unknown>).length>=3);
     const filing=(bundle.document_intake_filings as Array<Record<string,unknown>>)[0]!;assert.equal(filing.request_hash,undefined);assert.equal(filing.patient_id,patient);
   });
-  it('withdraws an incorrect copy with restricted history, blocks source use and permits fresh verified refiling',async()=>{
+  it('withdraws an incorrect copy with restricted history, blocks source use and permits fresh verified refiling',needsPdfText,async()=>{
     const {filingCorrectionAction}=await import('./filing-corrections.js'),{resolveSources}=await import('../../forms/sources.js');
     const first=(await readIntake()).filings[0]!.document_id;
     const copyPath=(await db.withActor(owner,tx=>tx.query('SELECT file_path FROM public.patient_documents WHERE id=$1',[first]))).rows[0].file_path;
