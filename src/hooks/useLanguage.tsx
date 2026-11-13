@@ -22,19 +22,19 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "hero.title.1": "Record the visit.",
     "hero.title.2": "Review and approve the note.",
     "hero.subtitle":
-      "An Ontario-first ambient documentation companion for independent clinicians. It drafts the note from the visit; you review and approve it. Clinical AI is off, and your clinic's EMR stays the chart of record. Not a replacement EMR and not operationally certified.",
+      "Turn patient conversations into clinical notes you review and control. Record with consent, edit the draft, and copy the signed note into your existing EMR. Designed first for independent clinicians in Ontario; not a replacement EMR.",
     "hero.cta.trial": "Create your account",
     "hero.cta.demo": "Try the demo",
     "hero.preview.note": "Illustrative preview with fictional data. “Try the demo” opens the real app with sample patients — no signup.",
 
     "trust.title": "What GPTDoc is",
 
-    "features.title": "The clinic day, not a full EHR",
+    "features.title": "From conversation to reviewed note",
     "features.subtitle":
-      "Record, draft, approve, hand off. Other tools stay switched off until they are ready.",
+      "Record with consent, review the draft, sign it, then file it in your EMR.",
 
     "how.title": "How a visit works",
-    "how.subtitle": "One clinician, one chart, one handoff back to the certified EMR.",
+    "how.subtitle": "Saving a draft, signing a note and filing it in your EMR are separate steps.",
 
     "security.badge": "Safety & residency",
     "security.title": "Your patients' data, treated like a chart",
@@ -45,7 +45,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "GPTDoc does not train models on your health information. External processing depends on the provider terms described in our privacy policy. AI features do send the relevant chart content to our inference subprocessor to produce a result, which for Canadian customers involves processing outside Canada unless a Canadian-resident or self-hosted gateway is configured — every such disclosure is recorded in the audit trail before the data is sent. See our privacy policy for the details.",
 
     "pricing.title": "Pricing",
-    "pricing.subtitle": "Paid clinical features require an active subscription. Licence verification is not a free trial.",
+    "pricing.subtitle": "One documentation plan, with monthly or annual billing.",
     "pricing.pilot.name": "Professional",
     "pricing.pilot.desc": "Independent clinicians only. Ambient documentation companion.",
     "pricing.pilot.price": "CAD $50/month or $500/year",
@@ -132,19 +132,19 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "hero.title.1": "Enregistrez la visite.",
     "hero.title.2": "Révisez et approuvez la note.",
     "hero.subtitle":
-      "Compagnon de documentation ambiante, d'abord pour l'Ontario, destiné aux cliniciennes et cliniciens indépendants. Il rédige la note à partir de la visite; vous la révisez et l'approuvez. L'IA clinique est éteinte et le DME de votre cabinet reste le dossier officiel. Pas un DME de remplacement, pas une solution certifiée.",
+      "Transformez les conversations avec vos patients en notes que vous révisez et contrôlez. Enregistrez avec consentement, modifiez le brouillon, puis copiez la note signée dans votre DME. Conçu d’abord pour les cliniciens indépendants en Ontario; ne remplace pas votre DME.",
     "hero.cta.trial": "Créer votre compte",
     "hero.cta.demo": "Essayer la démo",
     "hero.preview.note": "Aperçu illustratif avec des données fictives. « Essayer la démo » ouvre la vraie application avec des patients d'exemple, sans inscription.",
 
     "trust.title": "Ce qu'est GPTDoc",
 
-    "features.title": "La journée de clinique, pas un DME complet",
+    "features.title": "De la conversation à la note révisée",
     "features.subtitle":
-      "Enregistrer, rédiger, approuver, remettre. Les autres outils restent désactivés tant qu'ils ne sont pas prêts.",
+      "Enregistrez avec consentement, révisez le brouillon, signez-le, puis classez-le dans votre DME.",
 
     "how.title": "Le déroulement d'une visite",
-    "how.subtitle": "Un clinicien, un dossier, une remise au DME certifié.",
+    "how.subtitle": "Enregistrer un brouillon, signer une note et la classer dans le DME sont des étapes distinctes.",
 
     "security.badge": "Sécurité et résidence",
     "security.title": "Les données de vos patients, traitées comme un dossier",
@@ -155,7 +155,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "GPTDoc n’entraîne pas de modèles sur vos données de santé. Le traitement externe dépend des conditions du fournisseur décrites dans notre politique de confidentialité. Les fonctions d'IA transmettent le contenu du dossier concerné à notre sous-traitant d'inférence, ce qui implique un traitement hors du Canada sauf passerelle canadienne ou auto-hébergée — chaque divulgation est consignée avant l'envoi. Voir notre politique de confidentialité.",
 
     "pricing.title": "Tarifs",
-    "pricing.subtitle": "Les fonctions cliniques payantes nécessitent un abonnement actif. La vérification n’est pas un essai gratuit.",
+    "pricing.subtitle": "Un forfait de documentation, avec facturation mensuelle ou annuelle.",
     "pricing.pilot.name": "Professionnel",
     "pricing.pilot.desc": "Cliniciennes et cliniciens indépendants. Compagnon de documentation ambiante.",
     "pricing.pilot.price": "50 $ CAD/mois ou 500 $ CAD/an",

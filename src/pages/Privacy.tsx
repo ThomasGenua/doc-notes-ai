@@ -94,7 +94,7 @@ const Privacy = () => {
             <p>Nous traitons les données personnelles sur les bases légales suivantes : exécution du contrat, obligations légales, intérêts légitimes (sécurité), et consentement lorsque requis.</p>
 
             <h2>4. HIPAA</h2>
-            <p>Ce logiciel ne revendique pas la conformité HIPAA. Un déploiement américain exigerait un accord d'associé commercial, un hébergeur et des contrôles opérationnels qui ne font pas partie de ce dépôt.</p>
+            <p>GPTDoc ne revendique pas la conformité HIPAA. Avant une utilisation aux États-Unis, la clinique doit faire examiner les accords requis, y compris un accord d’associé commercial, ainsi que l’hébergement et les mesures de sécurité. Les mesures techniques de protection ne constituent pas une certification.</p>
 
             <h2>5. Conformité canadienne (LPRPDE et lois provinciales sur les renseignements de santé)</h2>
             <p>Pour les clients canadiens, GPTDoc est conçu pour se conformer à la <em>Loi sur la protection des renseignements personnels et les documents électroniques</em> (LPRPDE) fédérale et, le cas échéant, aux lois provinciales spécifiques aux renseignements de santé (p. ex. la <em>Loi sur la protection des renseignements personnels sur la santé</em> de l'Ontario, la <em>Health Information Act</em> de l'Alberta, ou les lois équivalentes du Manitoba et de la Nouvelle-Écosse).</p>
@@ -152,7 +152,7 @@ const Privacy = () => {
             <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
 
             <h2>4. HIPAA</h2>
-            <p>This software does not claim HIPAA compliance. A US deployment would need a Business Associate Agreement, a host, and operational controls that are not part of this repository. Encryption in transit and row-level security exist in the code; they are not a certification.</p>
+            <p>GPTDoc does not claim HIPAA compliance. Before use in the United States, the clinic must arrange a review of the required agreements, including a Business Associate Agreement, hosting and security practices. Technical safeguards are not a certification.</p>
 
             <h2>5. Canadian privacy compliance (PIPEDA and provincial health information laws)</h2>
             <p>For Canadian customers, GPTDoc is designed to comply with the federal <em>Personal Information Protection and Electronic Documents Act</em> (PIPEDA) and, where applicable, provincial health-specific privacy legislation (e.g., Ontario's <em>Personal Health Information Protection Act</em>, Alberta's <em>Health Information Act</em>, and the equivalent statutes in Manitoba and Nova Scotia).</p>

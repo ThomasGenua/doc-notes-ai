@@ -1485,6 +1485,7 @@ export function VoiceNoteGenerator({
       <ClinicReadinessCheck deviceId={microphoneId} mode={captureMode} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />
       {encounterPatientId && <div className="space-y-2 rounded border p-3 text-sm">
         <p role="status">{ui('Visit workspace')}: {({ idle: ui('Ready to autosave'), loading: ui('Loading saved visit…'), resume: ui('An unfinished visit is available'), unsaved: ui('Unsaved changes'), saving: ui('Saving…'), saved: ui('Visit saved on server'), failed: ui('Visit save not confirmed'), conflict: ui('Another device changed this visit'), closed: ui('Visit workspace closed'), unavailable: ui('Saved visits unavailable') })[workspace.status]}</p>
+        <p className="text-xs text-muted-foreground">{ui('Autosave keeps your working visit in GPTDoc. It does not sign or file a chart note.')}</p>
         {workspace.localOnly ? (
           <>
             <p className="text-xs text-muted-foreground">{ui('Saved visits are not available right now, so this visit is not being saved to the server and cannot be resumed on another device. You can keep recording and transcribing; attaching the note is paused until this reconnects.')}</p>
@@ -2165,6 +2166,7 @@ export function VoiceNoteGenerator({
             {isDraft && (
               <p className="text-xs text-muted-foreground">{ui("Drafted from the encounter so far. Stop recording to finalise it before attaching.")}</p>
             )}
+            <p className="text-xs text-muted-foreground">{ui('Attach saves an unsigned note in GPTDoc. It does not sign it or file it in your EMR.')}</p>
           </CardHeader>
           <CardContent className="space-y-3">
             {/* A toast disappears; this does not. The clinician needs to know

@@ -59,6 +59,7 @@ export function NoteSignBar({ patientName, blanks, wordCount, onSign, onSignNext
           </Button>
         </div>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">{ui('Save keeps an unsigned draft. Signing locks the note; it does not file it in your EMR.')}</p>
     </div>
   );
 }

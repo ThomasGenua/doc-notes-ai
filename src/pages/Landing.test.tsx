@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
@@ -8,6 +8,7 @@ import { LanguageProvider } from '@/hooks/useLanguage';
 import { DemoModeProvider } from '@/hooks/useDemoMode';
 import { UI_LANGUAGE_KEY } from '@/lib/uiLanguage';
 import Landing from '@/pages/Landing';
+vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => 10 }));
 
 beforeAll(() => {
   Object.defineProperty(window, 'matchMedia', {
@@ -66,10 +67,11 @@ describe('landing page claims', () => {
 
   it('keeps the limits in the first screen, not only further down', () => {
     renderLanding();
-    // The subtitle sits under the headline: clinical AI off, not an EMR, not certified.
-    const subtitle = screen.getByText(/It drafts the note from the visit/);
-    expect(subtitle.textContent).toMatch(/Clinical AI is off/);
-    expect(subtitle.textContent).toMatch(/Not a replacement EMR and not operationally certified/);
+    const subtitle = screen.getByText(/Turn patient conversations into clinical notes/);
+    expect(subtitle.textContent).toContain('Record with consent');
+    expect(subtitle.textContent).toContain('copy the signed note into your existing EMR');
+    expect(subtitle.textContent).toContain('not a replacement EMR');
+    expect(screen.getByRole('complementary', { name: 'Access and verification' }).textContent).toContain('Your first 10 saved notes are free');
   });
 });
 
@@ -141,7 +143,7 @@ describe('landing page answers', () => {
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/One honest offer|Questions we can actually answer|What this software actually is/);
     // Nor developer vocabulary in front of a clinician.
-    expect(text).not.toMatch(/RLS|view gate/);
+    expect(text).not.toMatch(/RLS|view gate|repository|Clinical AI is off|That is the product/);
   });
 });
 

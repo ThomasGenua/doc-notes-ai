@@ -329,6 +329,7 @@ export function EmrHandoffCard({
           <p className="text-xs text-muted-foreground mt-1">
             {ui('The clinic’s certified EMR is the system of record. Approving this note completed the visit; it did not file the document in the EMR.')}
           </p>
+          <p className="text-xs text-muted-foreground mt-1">{ui('Filing status is based on your confirmation, not an EMR receipt.')}</p>
         </div>
         {settled && <CheckCircle2 className="w-5 h-5 text-success shrink-0" />}
         {amended && <AlertTriangle className="w-5 h-5 text-warning shrink-0" />}

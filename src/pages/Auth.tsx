@@ -24,6 +24,7 @@ import { publicSiteUrl } from '@/lib/publicSite';
 import { fetchAuthProviders } from '@/lib/api/client';
 import type { Translate } from '@/lib/uiMessages';
 import { PROVINCES, DEFAULT_PROVINCE } from '@/lib/provinces';
+import { AccountAccessSummary } from '@/components/public/AccountAccessSummary';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
 
@@ -753,6 +754,7 @@ function AuthForm() {
           </div>
 
           {/* Terms for Sign Up */}
+          {mode === 'signup' && <AccountAccessSummary />}
           {mode === 'signup' && (
             <TermsCheckbox
               checked={formData.acceptedTerms}

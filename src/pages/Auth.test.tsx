@@ -38,6 +38,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   supabase: { auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }) } },
 }));
 vi.mock('@/lib/api/client', () => ({ fetchAuthProviders: h.providers }));
+vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => 10 }));
 
 import Auth from './Auth';
 
@@ -85,6 +86,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the sign-in page', () => {
+  it('explains the free-note allowance and separate licence review before signup', async () => {
+    show('/auth?mode=signup');
+    const summary = await screen.findByRole('complementary', { name: 'Access and verification' });
+    expect(summary.textContent).toContain('Your first 10 saved notes are free, with no card');
+    expect(summary.textContent).toContain('does not automatically pause access after five days');
+    expect(screen.getByRole('link', { name: 'See pricing and limits' }).getAttribute('href')).toBe('/pricing');
+  });
+
   it('sends an unverified account to the verification screen, by the server code', async () => {
     h.signIn.mockResolvedValue({
       error: Object.assign(new Error('Please verify your email before signing in'), { code: 'email_unconfirmed' }),

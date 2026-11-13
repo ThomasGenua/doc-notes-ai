@@ -1,18 +1,51 @@
 import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, CalendarDays, FileText, HeartPulse, Pill } from 'lucide-react';
+import { ArrowRight, BookOpen, CalendarDays, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
+import { publicProductCopy } from '@/lib/publicProductCopy';
 
 export default function Features() {
-  const { language } = useLanguage(); const fr = language === 'fr';
+  const { language } = useLanguage();
+  const fr = language === 'fr';
+  const copy = publicProductCopy(language);
   const groups = [
-    { icon: FileText, title: fr ? 'Documentation clinique' : 'Clinical documentation', items: fr ? ['Transcription avec consentement lorsque le service IA est configuré', 'Brouillons SOAP, révision et approbation', 'Export manuel des notes approuvées'] : ['Consented transcription when the AI service is configured', 'SOAP drafts, review and approval', 'Manual export of approved notes'] },
-    { icon: CalendarDays, title: fr ? 'Journée clinique' : 'Clinical day', items: fr ? ['Patients et rendez-vous', 'Notes, tâches et suivis', 'Registre des transferts manuels au DME'] : ['Patients and appointments', 'Notes, tasks and follow-up', 'Ledger for manual transfers to your EMR'] },
-    { icon: BookOpen, title: fr ? 'Recherche PubMed' : 'PubMed research', items: fr ? ['Ouvrez Recherche dans le menu de l’application', 'Recherche PubMed avec liens vers les sources', 'Lecture critique et bibliothèque personnelle; aucune donnée patient'] : ['Open Research in the app navigation', 'PubMed search with source links', 'Evidence appraisal and personal library; no patient data'] },
-    { icon: Pill, title: fr ? 'Répertoire des médicaments' : 'Drug directory', items: fr ? ['Recherche dans la base de Santé Canada', 'Renseignements sur un produit', 'Pas de vérification des interactions entre deux médicaments'] : ['Health Canada product lookup', 'Individual product information', 'Not a two-drug interaction checker'] },
+    { icon: FileText, title: fr ? 'Documentation clinique' : 'Clinical documentation', items: fr
+      ? ['Transcription avec consentement lorsque le service IA est configuré', 'Brouillons SOAP, révision et signature', 'Copie et téléchargement des notes signées']
+      : ['Consented transcription when the AI service is configured', 'SOAP drafts, review and signing', 'Copy and download signed notes'] },
+    { icon: CalendarDays, title: fr ? 'Journée clinique' : 'Clinical day', items: fr
+      ? ['Patients et rendez-vous', 'Notes, tâches et suivis', 'Suivi des notes qui restent à signer ou à classer dans votre DME']
+      : ['Patients and appointments', 'Notes, tasks and follow-up', 'Track notes still waiting for your signature or EMR filing'] },
+    { icon: BookOpen, title: fr ? 'Recherche PubMed' : 'PubMed research', items: fr
+      ? ['Ouvrez Recherche dans le menu de l’application', 'Recherche PubMed avec liens vers les sources', 'Lecture critique et bibliothèque personnelle; ne saisissez pas de données patient']
+      : ['Open Research in the app navigation', 'PubMed search with source links', 'Evidence appraisal and personal library; do not enter patient data'] },
   ];
-  return <PublicShell><Helmet><title>Features — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/features')} /></Helmet><main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-7xl"><div className="max-w-3xl"><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr?'Fonctionnalités':'Features'}</p><h1 className="mt-3 text-4xl font-bold sm:text-5xl">{fr?'Les outils d’une journée clinique moderne':'The tools behind a modern clinical day'}</h1><p className="mt-5 text-lg text-muted-foreground">{fr?'Documentation d’abord pour les cliniciens indépendants en Ontario. Aucun transfert automatique au DME, suivi de facturation OHIP ou interface française complète n’est promis. L’IA clinique est désactivée par défaut.':'Ontario-first documentation for independent clinicians. Live EMR filing, OHIP billing tracking and a complete French interface are not available. Clinical AI is off by default.'}</p></div><div className="mt-12 grid gap-5 md:grid-cols-2">{groups.map(({icon:Icon,title,items})=><section key={title} className="rounded-2xl border border-border bg-card p-6"><div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10"><Icon className="h-5 w-5 text-primary" /></span><h2 className="text-xl font-semibold">{title}</h2></div><ul className="mt-5 grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">{items.map(item=><li key={item} className="flex gap-2"><HeartPulse className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{item}</li>)}</ul></section>)}</div><Button className="mt-10" size="lg" asChild><Link to="/auth?mode=signup">{fr?'Créer un compte':'Create an account'}<ArrowRight className="ml-2 h-5 w-5" /></Link></Button></div></main></PublicShell>;
+  return <PublicShell>
+    <Helmet><title>Features — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/features')} /></Helmet>
+    <main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-7xl">
+      <div className="max-w-3xl">
+        <p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr ? 'Fonctionnalités' : 'Features'}</p>
+        <h1 className="mt-3 text-4xl font-bold sm:text-5xl">{fr ? 'De la consultation à la note révisée' : 'From conversation to reviewed note'}</h1>
+        <p className="mt-5 text-lg text-muted-foreground">{copy.audience} {copy.ai}</p>
+      </div>
+      <div className="mt-12 grid gap-5 lg:grid-cols-3">{groups.map(({ icon: Icon, title, items }) =>
+        <section key={title} className="rounded-2xl border border-border bg-card p-6">
+          <div className="flex items-center gap-3"><Icon className="h-5 w-5 shrink-0 text-primary" /><h2 className="text-xl font-semibold">{title}</h2></div>
+          <ul className="mt-5 list-disc space-y-3 pl-5 text-sm text-muted-foreground">{items.map(item => <li key={item}>{item}</li>)}</ul>
+        </section>,
+      )}</div>
+      <section className="mt-8 space-y-3 rounded-2xl border border-border p-6 text-muted-foreground">
+        <h2 className="text-xl font-semibold text-foreground">{fr ? 'Ce qui n’est pas inclus' : 'What is not included'}</h2>
+        <p>{copy.emr}</p><p>{copy.outsideScope}</p>
+        <p>{fr ? 'Le sélecteur de langue traduit certaines pages. L’interface française complète n’est pas encore disponible; certains écrans restent en anglais.' : 'The language selector translates selected pages. A complete French interface is not yet available; some screens remain in English.'}</p>
+        <p>{fr ? 'Le répertoire expérimental, lorsqu’il est activé, recherche les produits de Santé Canada.' : 'The experimental drug directory, where enabled, looks up Health Canada products.'} <span>{fr ? 'Pas de vérification des interactions entre deux médicaments' : 'Not a two-drug interaction checker'}</span>.</p>
+      </section>
+      <div className="mt-10 flex flex-wrap gap-4">
+        <Button size="lg" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create an account'}<ArrowRight className="ml-2 h-5 w-5" /></Link></Button>
+        <Button variant="outline" size="lg" asChild><Link to="/pricing">{fr ? 'Voir les tarifs et les limites' : 'See pricing and limits'}</Link></Button>
+      </div>
+    </div></main>
+  </PublicShell>;
 }
