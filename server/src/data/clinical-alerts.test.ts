@@ -46,6 +46,13 @@ describe('clinical alerts HTTP regression', { skip: !process.env.DATABASE_URL },
     assert.equal(result.status, 200);
     assert.deepEqual(await result.json(), []);
   });
+  it('degrades a schema-drift query to an empty list instead of a 500', async () => {
+    const query = new URLSearchParams({ select: 'id, title, message', physician_id: 'eq.' + owner });
+    const result = await fetch(url + '/data/clinical_alerts?' + query, { headers: { Authorization: 'Bearer ' + token } });
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal(result.headers.get('x-gptdoc-degraded'), 'clinical_alerts');
+    assert.deepEqual(await result.json(), []);
+  });
   it('keeps the refresh cookie on a temporary database outage but clears an invalid token', async () => {
     const failing = mock.method(db.adminPool, 'connect', async () => { throw new Error('Synthetic database outage'); });
     try {

@@ -88,7 +88,9 @@ export function dataRoutes(app: Express): void {
     const wantsCount = single(query['count']);
     const headOnly = single(query['head']) === 'true';
 
-    const { rows, total } = await withActor(request.actor, async (tx) => {
+    let result: { rows: unknown[]; total: number | null };
+    try {
+    result = await withActor(request.actor, async (tx) => {
       // The count deliberately reuses `where` but not the LIMIT/OFFSET: a
       // caller asking how many patients they have wants the total, not
       // min(total, pageSize), which is exactly the bug that makes a paginated
@@ -114,6 +116,23 @@ export function dataRoutes(app: Express): void {
       const result = await tx.query(preserveVersion ? `SELECT to_jsonb(selected) AS row FROM (${sql}) selected` : sql, [...p.params]);
       return { rows: preserveVersion ? result.rows.map(row => row.row) : result.rows, total: totalValue };
     });
+    } catch (error) {
+      // The notification bell and alert banners query this table from every
+      // screen. Schema drift on a deployment (a missing column or table) must
+      // not turn each screen into a 500: log it loudly and answer an empty
+      // list, flagged so the client and operators can tell it was degraded.
+      // Every other failure, and every other table, keeps the normal handler.
+      const code = (error as { code?: string } | null)?.code;
+      if (table === 'clinical_alerts' && (code === '42703' || code === '42P01')) {
+        request.log?.error({ err: error, table, code }, 'clinical_alerts query failed; returning an empty list');
+        response.setHeader('X-GPTDoc-Degraded', 'clinical_alerts');
+        response.setHeader('Access-Control-Expose-Headers', 'X-GPTDoc-Degraded');
+        response.json([]);
+        return;
+      }
+      throw error;
+    }
+    const { rows, total } = result;
 
     if (total !== null) {
       // Same header PostgREST uses, so the client parses one format.
