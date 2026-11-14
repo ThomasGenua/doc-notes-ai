@@ -35,6 +35,19 @@ const isPracticeOwner: Scope = (alias, actor, p) =>
               AND pm.role = 'owner'
               AND pm.is_active = true)`;
 
+/**
+ * practice_members.insert, non-admin branch: a user may enrol themselves as
+ * owner only of a practice they created. Without the practices check any user
+ * could make themselves owner of ANY practice. Mirrors the RLS policy in
+ * server/migrations/0011_practice_members_owner_check.sql.
+ */
+const enrolsSelfInOwnPractice: Scope = (alias, actor, p) => {
+  const self = p.add(actor.userId);
+  return `(${alias}.user_id = ${self} AND ${alias}.role = ${p.add('owner')}
+            AND EXISTS (SELECT 1 FROM public.practices pr
+                         WHERE pr.id = ${alias}.practice_id AND pr.created_by = ${self}))`;
+};
+
 /** break_glass_access.insert: physician plus a minimum justification length. */
 const validBreakGlassRequest: Scope = (alias, actor, p) =>
   `(${ownedByPhysician(alias, actor, p)} AND length(${alias}.reason) >= 10)`;
@@ -102,7 +115,9 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   note_cosignatures: {
     select: or(ownedByPhysician, ownedByColumn('attested_by'), viaJoin('patient_notes', 'note_id')),
-    insert: ownedByColumn('attested_by'),
+    // In the writer's own name only (physician_id and attested_by); the RLS
+    // policy from server/migrations/0010 adds the signed-note/not-author checks.
+    insert: and(ownedByPhysician, ownedByColumn('attested_by')),
   },
   // Approval is not proof the note reached the clinic EMR. The certified EMR
   // remains the system of record; these rows only track the handoff.
@@ -719,7 +734,7 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   practice_members: {
     select: isPracticeMemberFor('practice_id'),
-    insert: or(isPracticeAdminFor('practice_id'), and(ownedByColumn('user_id'), (alias, _actor, p) => `${alias}.role = ${p.add('owner')}`)),
+    insert: or(isPracticeAdminFor('practice_id'), enrolsSelfInOwnPractice),
     update: isPracticeAdminFor('practice_id'),
     delete: isPracticeAdminFor('practice_id'),
   },

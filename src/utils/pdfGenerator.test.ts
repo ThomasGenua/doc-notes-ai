@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { buildAfterVisitSummaryText, isEmrExportTemplate, CLINICAL_PDF_TEMPLATES } from './pdfGenerator';
 import type { PatientNote } from '@/types/medical';
 
@@ -91,5 +92,78 @@ describe('EMR export templates', () => {
 
   it('treats an unknown template as not an EMR export', () => {
     expect(isEmrExportTemplate('not-a-template' as never)).toBe(false);
+  });
+});
+
+/**
+ * Source-level check, same reasoning as BatchPrintView.test.ts. This file
+ * separately has four functions that write to a same-origin document.write
+ * popup — generatePrescriptionPdf, generatePatientSummaryPdf,
+ * generateImmunizationRecordPdf, and generateVisitSummaryPdf (the last with
+ * no live caller today, but exported and operating on real clinical types).
+ * generateClinicalNotePdf is excluded: it draws with jsPDF's
+ * doc.text() API and never touches document.write.
+ */
+describe('pdfGenerator — printed HTML (4 document.write call sites)', () => {
+  // Normalised so the function-boundary regexes below hold on a CRLF checkout.
+  const src = () => readFileSync(new URL('./pdfGenerator.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+  it('imports escapeHtml', () => {
+    expect(src()).toMatch(/import\s*\{\s*escapeHtml\s*\}\s*from\s*["']@\/lib\/htmlEscape["']/);
+  });
+
+  it('generatePrescriptionPdf escapes prescription and physician free text', () => {
+    const fn = src().match(/export function generatePrescriptionPdf[\s\S]*?\n {2}printWindow\.document\.close\(\);\n\}/);
+    expect(fn, 'generatePrescriptionPdf has moved or been reworded').toBeTruthy();
+    const body = fn![0];
+    expect(body).toMatch(/escapeHtml\(prescription\.patientName\)/);
+    expect(body).toMatch(/escapeHtml\(prescription\.medicationName\)/);
+    expect(body).toMatch(/escapeHtml\(prescription\.dosage\)/);
+    expect(body).toMatch(/escapeHtml\(prescription\.frequency\)/);
+    expect(body).toMatch(/escapeHtml\(prescription\.instructions\)/);
+    expect(body).toMatch(/escapeHtml\(w\)/);
+    expect(body).toMatch(/escapeHtml\(physicianName\)/);
+  });
+
+  it('generatePatientSummaryPdf escapes patient, prescription and lab fields', () => {
+    const fn = src().match(/export function generatePatientSummaryPdf[\s\S]*?\n {2}printWindow\.document\.close\(\);\n\}/);
+    expect(fn, 'generatePatientSummaryPdf has moved or been reworded').toBeTruthy();
+    const body = fn![0];
+    expect(body).toMatch(/escapeHtml\(patient\.firstName\)/);
+    expect(body).toMatch(/escapeHtml\(patient\.gender \|\| 'N\/A'\)/);
+    expect(body).toMatch(/escapeHtml\(patient\.phone \|\| 'N\/A'\)/);
+    expect(body).toMatch(/escapeHtml\(patient\.address \|\| 'N\/A'\)/);
+    expect(body).toMatch(/escapeHtml\(a\)/);
+    expect(body).toMatch(/escapeHtml\(rx\.medicationName\)/);
+    expect(body).toMatch(/escapeHtml\(lab\.testName\)/);
+    expect(body).toMatch(/escapeHtml\(note\.chiefComplaint\)/);
+    expect(body).toMatch(/escapeHtml\(patient\.emergencyContactName\)/);
+  });
+
+  it('generateImmunizationRecordPdf escapes vaccine and label fields', () => {
+    const fn = src().match(/export function generateImmunizationRecordPdf[\s\S]*?\n {2}printWindow\.document\.close\(\);\n\}/);
+    expect(fn, 'generateImmunizationRecordPdf has moved or been reworded').toBeTruthy();
+    const body = fn![0];
+    expect(body).toMatch(/escapeHtml\(imm\.vaccineName\)/);
+    expect(body).toMatch(/escapeHtml\(imm\.manufacturer \|\| 'N\/A'\)/);
+    expect(body).toMatch(/escapeHtml\(imm\.lotNumber \|\| 'N\/A'\)/);
+    expect(body).toMatch(/escapeHtml\(getSiteLabel\(imm\.site\)\)/);
+    expect(body).toMatch(/escapeHtml\(getRouteLabel\(imm\.route\)\)/);
+    expect(body).toMatch(/escapeHtml\(patientName\)/);
+    expect(body).toMatch(/escapeHtml\(physicianName\)/);
+  });
+
+  it('generateVisitSummaryPdf escapes visit free text', () => {
+    const fn = src().match(/export function generateVisitSummaryPdf[\s\S]*?\n {2}printWindow\.document\.close\(\);\n\}/);
+    expect(fn, 'generateVisitSummaryPdf has moved or been reworded').toBeTruthy();
+    const body = fn![0];
+    expect(body).toMatch(/escapeHtml\(patientName\)/);
+    expect(body).toMatch(/escapeHtml\(clinicName\)/);
+    expect(body).toMatch(/escapeHtml\(chiefComplaint\)/);
+    expect(body).toMatch(/escapeHtml\(diagnosis\)/);
+    expect(body).toMatch(/escapeHtml\(treatmentPlan\)/);
+    expect(body).toMatch(/escapeHtml\(instructions\)/);
+    expect(body).toMatch(/escapeHtml\(physicianName\)/);
+    expect(body).toMatch(/escapeHtml\(rx\.medicationName\)/);
   });
 });

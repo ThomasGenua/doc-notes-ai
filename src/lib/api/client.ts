@@ -445,22 +445,37 @@ async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   return locks.request(AUTH_LOCK, fn);
 }
 
+function accessTokenExpiring(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now() + 30_000;
+  } catch { return false; }
+}
+
 async function refreshSession(): Promise<boolean> {
+  const startingSession = session;
   // In-tab single-flight plus a Web Lock so two tabs of the same profile
   // do not POST the same cookie at once. The server also has a short reuse
   // grace; this is the client half of that defect.
   refreshInFlight ??= withRefreshLock(async () => {
+    // Another tab may have refreshed while this tab waited for the lock.
+    const requestedSession = session;
     try {
+      if (session !== startingSession && session && !accessTokenExpiring(session.access_token)) return true;
       const response = await fetch(`${API_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
       });
+      if (session !== requestedSession) return Boolean(session);
       if (!response.ok) {
+        // Only a definitive refusal ends the session; a 429/5xx is transient.
+        if (response.status !== 401 && response.status !== 403) return false;
         setSessionState(null, 'SIGNED_OUT');
         authBus()?.postMessage({ type: 'signed_out' });
         return false;
       }
       const body = await response.json();
+      if (session !== requestedSession) return Boolean(session);
       const next = { access_token: body.accessToken, user: toSessionUser(body.user) };
       setSessionState(next, session ? 'TOKEN_REFRESHED' : 'SIGNED_IN');
       authBus()?.postMessage({
@@ -1014,13 +1029,16 @@ async function getSocket(): Promise<WebSocket> {
   if (socket && socket.readyState === WebSocket.OPEN) return socket;
 
   socketReady ??= (async () => {
-    if (!session) await refreshSession();
+    if (!session || accessTokenExpiring(session.access_token)) await refreshSession();
     if (!session) throw new Error('Cannot open realtime connection: not signed in');
 
     const ws = new WebSocket(`${WS_URL}/realtime?token=${encodeURIComponent(session.access_token)}`);
     await new Promise<void>((resolve, reject) => {
-      ws.addEventListener('open', () => resolve(), { once: true });
-      ws.addEventListener('error', () => reject(new Error('Realtime connection failed')), { once: true });
+      const timer = setTimeout(() => { ws.close(); reject(new Error('Realtime connection timed out')); }, 10_000);
+      const fail = () => { clearTimeout(timer); reject(new Error('Realtime connection failed')); };
+      ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener('error', fail, { once: true });
+      ws.addEventListener('close', fail, { once: true });
     });
 
     ws.addEventListener('message', (event) => {
@@ -1035,7 +1053,11 @@ async function getSocket(): Promise<WebSocket> {
 
     socket = ws;
     return ws;
-  })();
+  })().catch(error => {
+    // Do not cache a failed handshake until reload; the next caller retries.
+    socketReady = null;
+    throw error;
+  });
 
   return socketReady;
 }
@@ -1539,11 +1561,58 @@ export const api = {
       password: string;
       /** When true, the refresh cookie persists for 30 days; otherwise it is a browser-session cookie. */
       remember?: boolean;
-    }) {
-      const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login', {
+    }): Promise<{
+      data: { session: Session | null; requiresTwoFactor?: boolean; pendingToken?: string };
+      error: ApiError | null;
+    }> {
+      const result = await request<
+        | { accessToken: string; user: SessionUser }
+        | { requiresTwoFactor: true; pendingToken: string }
+      >('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password, remember: remember === true }),
       });
+      if (result.error || !result.data) return { data: { session: null }, error: result.error };
+
+      // The password was correct, but a second factor is still owed: no
+      // session exists yet, so nothing is set here. verifyTwoFactor() is the
+      // only thing that can turn this into one.
+      if ('requiresTwoFactor' in result.data) {
+        return {
+          data: { session: null, requiresTwoFactor: true, pendingToken: result.data.pendingToken },
+          error: null,
+        };
+      }
+
+      setSessionState({ access_token: result.data.accessToken, user: toSessionUser(result.data.user) }, 'SIGNED_IN');
+      return { data: { session }, error: null };
+    },
+
+    /**
+     * The second half of a 2FA sign-in: exchanges the pending token
+     * signInWithPassword() returned, plus a TOTP or backup code, for a real
+     * session. `remember` is the choice made on the sign-in form, carried
+     * over so the refresh cookie persists exactly as it would have without
+     * 2FA. A 401 here means a wrong code, not an expired access token, so it
+     * is not retried.
+     */
+    async verifyTwoFactor({
+      pendingToken,
+      code,
+      remember,
+    }: {
+      pendingToken: string;
+      code: string;
+      remember?: boolean;
+    }): Promise<{ data: { session: Session | null }; error: ApiError | null }> {
+      const result = await request<{ accessToken: string; user: SessionUser }>(
+        '/auth/login/verify-2fa',
+        {
+          method: 'POST',
+          body: JSON.stringify({ pendingToken, code, remember: remember === true }),
+        },
+        false,
+      );
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 
       setSessionState({ access_token: result.data.accessToken, user: toSessionUser(result.data.user) }, 'SIGNED_IN');
@@ -1634,10 +1703,14 @@ export const api = {
 
     async updateUser(attributes: {
       password?: string;
+      /** Required with `password`: the server re-checks it before changing anything. */
+      currentPassword?: string;
+      /** A TOTP or backup code; required with `password` when two-factor is on. */
+      code?: string;
       email?: string;
       data?: Record<string, unknown>;
     }): Promise<{ data: { user: SessionUser | null }; error: ApiError | null }> {
-      // PATCH /auth/user reads `password` and `data` and nothing else (see
+      // PATCH /auth/user reads `password` (with `currentPassword`/`code`) and `data`, nothing else (see
       // server/src/auth/routes.ts). There is no email-change path on the server
       // at all: no re-verification mail, no write to public.users.email. Sending
       // the field anyway would get a 200 back with the address unchanged, and

@@ -11,14 +11,37 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
+/**
+ * A fresh shared secret: 160 random bits, base32-encoded to 32 characters.
+ *
+ * 160 bits is the RFC 4226 recommendation (section 4 requires at least 128).
+ * This used to draw 20 random bytes and keep one base32 character per byte —
+ * `byte % 32` — which throws away three bits of each: a 20-character secret
+ * holding 100 bits. Secrets already enrolled that way still decode and verify
+ * exactly as before; only new enrolments get the full length.
+ */
 export function generateSecret(): string {
-  const bytes = randomBytes(20); // 160 bits, the RFC 4226 recommendation
-  let secret = '';
-  for (const byte of bytes) secret += BASE32_ALPHABET[byte % 32];
-  return secret;
+  return base32Encode(randomBytes(20));
 }
 
-function base32Decode(base32: string): Buffer {
+/** RFC 4648 base32, unpadded (authenticator apps expect no '='). */
+export function base32Encode(bytes: Uint8Array): string {
+  let out = '';
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = ((buffer << 8) | byte) & 0xffff;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += BASE32_ALPHABET[(buffer >> bits) & 31];
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(buffer << (5 - bits)) & 31];
+  return out;
+}
+
+export function base32Decode(base32: string): Buffer {
   const cleaned = base32.toUpperCase().replace(/=+$/, '');
   const bytes: number[] = [];
   let buffer = 0;
@@ -38,7 +61,7 @@ function base32Decode(base32: string): Buffer {
   return Buffer.from(bytes);
 }
 
-function hotp(secret: string, counter: bigint): string {
+export function hotp(secret: string, counter: bigint): string {
   const key = base32Decode(secret);
   const counterBuffer = Buffer.alloc(8);
   counterBuffer.writeBigUInt64BE(counter);
@@ -54,27 +77,36 @@ function hotp(secret: string, counter: bigint): string {
   return String(code % 1_000_000).padStart(6, '0');
 }
 
-export function currentCode(secret: string, timeStepSeconds = 30): string {
-  const counter = BigInt(Math.floor(Date.now() / 1000 / timeStepSeconds));
+export const TOTP_STEP_SECONDS = 30;
+
+/** The code for the current time step, or one `stepOffset` steps away (tests). */
+export function currentCode(secret: string, stepOffset = 0, now = Date.now()): string {
+  const counter = BigInt(Math.floor(now / 1000 / TOTP_STEP_SECONDS) + stepOffset);
   return hotp(secret, counter);
 }
 
 /**
- * Accepts the current step and one step on either side, which is the
- * standard tolerance for clock drift between the server and the user's phone.
+ * The time-step counters, oldest first, whose code is `code`.
+ *
+ * The window is the current step and one on either side, the standard
+ * tolerance for clock drift between the server and the user's phone. This says
+ * only that the code is a real one; whether it may be used is decided by
+ * acceptTotp (auth/totp-replay.ts), which refuses a step at or before the last
+ * one accepted. Nothing should treat a match here as authentication.
  */
-export function verify(secret: string, code: string, windowSteps = 1): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
+export function matchingSteps(secret: string, code: string, windowSteps = 1, now = Date.now()): bigint[] {
+  if (!/^\d{6}$/.test(code)) return [];
 
-  const timeStep = 30;
-  const currentCounter = BigInt(Math.floor(Date.now() / 1000 / timeStep));
+  const currentCounter = BigInt(Math.floor(now / 1000 / TOTP_STEP_SECONDS));
   const codeBuf = Buffer.from(code);
+  const matches: bigint[] = [];
 
   for (let i = -windowSteps; i <= windowSteps; i++) {
-    const expected = Buffer.from(hotp(secret, currentCounter + BigInt(i)));
-    if (expected.length === codeBuf.length && timingSafeEqual(expected, codeBuf)) return true;
+    const counter = currentCounter + BigInt(i);
+    const expected = Buffer.from(hotp(secret, counter));
+    if (expected.length === codeBuf.length && timingSafeEqual(expected, codeBuf)) matches.push(counter);
   }
-  return false;
+  return matches;
 }
 
 export function otpauthUrl(secret: string, accountEmail: string, issuer = 'GPTDoc'): string {

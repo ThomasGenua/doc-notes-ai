@@ -31,6 +31,7 @@ import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
+import { escapeHtml } from "@/lib/htmlEscape";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
@@ -214,9 +215,9 @@ export function NoteDetailView({
 
   const handlePrint = () => {
     const noteContent = `
-      <h2 style="margin-bottom: 8px;">Patient: ${formData.patientName}</h2>
-      <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${formData.chiefComplaint}</p>
-      <div style="white-space: pre-wrap; line-height: 1.6;">${formData.notes}</div>
+      <h2 style="margin-bottom: 8px;">Patient: ${escapeHtml(formData.patientName)}</h2>
+      <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${escapeHtml(formData.chiefComplaint)}</p>
+      <div style="white-space: pre-wrap; line-height: 1.6;">${escapeHtml(formData.notes)}</div>
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
     `;
     printContent('Clinical Note', noteContent);
@@ -361,9 +362,9 @@ export function NoteDetailView({
   const printAVS = () => {
     const content = `
       <h2 style="margin-bottom: 16px;">After-Visit Summary</h2>
-      <p style="margin-bottom: 8px;"><strong>Patient:</strong> ${formData.patientName}</p>
+      <p style="margin-bottom: 8px;"><strong>Patient:</strong> ${escapeHtml(formData.patientName)}</p>
       <p style="margin-bottom: 16px;"><strong>Visit Date:</strong> ${new Date().toLocaleDateString()}</p>
-      <div style="white-space: pre-wrap; line-height: 1.8;">${avsContent}</div>
+      <div style="white-space: pre-wrap; line-height: 1.8;">${escapeHtml(avsContent)}</div>
       <p style="margin-top: 24px; font-size: 12px; color: #666;">Questions? Contact your healthcare provider.</p>
     `;
     printContent('After-Visit Summary', content);
@@ -517,7 +518,15 @@ export function NoteDetailView({
     setDiarizing(true);
     try {
       const { data, error } = await api.functions.invoke('diarize-transcript', {
-        body: { transcript: text, patientId: notePatientId },
+        body: {
+          transcript: text,
+          patientId: notePatientId,
+          // Consent-gated server-side. Without this the call was refused with
+          // a 403, so speaker turns never appeared on a stored note. The
+          // sibling calls (regenerate-soap here, diarize in VoiceNoteGenerator)
+          // send it the same way.
+          aiConsent: true,
+        },
       });
       if (error) throw error;
       const parsed = normalizeTurns(data);

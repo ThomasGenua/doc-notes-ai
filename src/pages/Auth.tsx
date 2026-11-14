@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/hooks/use-toast';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
 import { RememberMeCheckbox } from '@/components/auth/RememberMeCheckbox';
+import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
 import { EmailVerificationPending } from '@/components/auth/EmailVerificationPending';
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { PasswordInput } from '@/components/auth/PasswordInput';
@@ -53,7 +54,7 @@ const JURISDICTIONS: Record<CountryCode, Jurisdiction[]> = {
 };
 
 export default function Auth() {
-  const { user, loading, signIn, signUp } = useAuth();
+  const { user, loading, signIn, signUp, verifyTwoFactor } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -61,6 +62,10 @@ export default function Auth() {
   const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin');
   const [busy, setBusy] = useState(false);
   const [resetToken, setResetToken] = useState<string | null>(null);
+  // Set once signIn() reports the password was correct but a second factor is
+  // still owed. No session exists yet; verifyTwoFactor() creates it. The
+  // "remember me" choice is carried so the session persists the same way.
+  const [pendingTwoFactor, setPendingTwoFactor] = useState<{ pendingToken: string; remember: boolean } | null>(null);
   const [form, setForm] = useState({ email: '', password: '', confirmPassword: '', fullName: '', country: 'CA' as CountryCode, region: 'ON', licensingAuthority: CANADIAN_JURISDICTIONS[8].authority ?? '', licenseNumber: '', specialty: '', terms: false, remember: false });
 
   useEffect(() => {
@@ -85,6 +90,38 @@ export default function Auth() {
 
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
   if (user) return <Navigate to={user.platformRole === 'superadmin' ? '/admin' : '/app'} replace />;
+
+  // After a correct password (and, with two-factor on, a correct code): go
+  // where the clinician was heading.
+  const finishSignIn = async () => {
+    const { data: { session: nextSession } } = await api.auth.getSession();
+    const isSuperadmin = nextSession?.user?.platformRole === 'superadmin';
+    const requested = (location.state as { returnTo?: unknown } | null)?.returnTo;
+    const safeReturn = typeof requested === 'string' && requested.startsWith('/') && !requested.startsWith('//')
+      ? requested
+      : null;
+    const returnTo = isSuperadmin
+      ? (safeReturn?.startsWith('/admin') ? safeReturn : '/admin')
+      : (safeReturn ?? '/app');
+    navigate(returnTo, { replace: true });
+  };
+
+  if (pendingTwoFactor) {
+    const verify = async (code: string): Promise<{ success: boolean; error?: string }> => {
+      setBusy(true);
+      try {
+        const { error } = await verifyTwoFactor(pendingTwoFactor.pendingToken, code, pendingTwoFactor.remember);
+        if (error) return { success: false, error: error.message };
+        setPendingTwoFactor(null);
+        await finishSignIn();
+        return { success: true };
+      } finally {
+        setBusy(false);
+      }
+    };
+    return <TwoFactorVerify onVerify={verify} onBack={() => setPendingTwoFactor(null)} isProcessing={busy} />;
+  }
+
   if (mode === 'verify-email') return <EmailVerificationPending email={form.email} onBack={() => setMode('signin')} />;
 
   const submit = async (event: React.FormEvent) => {
@@ -100,17 +137,12 @@ export default function Auth() {
         setMode('verify-email');
         toast({ title: 'Account created', description: 'Verify your email to begin your five-day verification period.' });
       } else {
-        const { error } = await signIn(form.email, form.password, form.remember); if (error) throw error;
-        const { data: { session: nextSession } } = await api.auth.getSession();
-        const isSuperadmin = nextSession?.user?.platformRole === 'superadmin';
-        const requested = (location.state as { returnTo?: unknown } | null)?.returnTo;
-        const safeReturn = typeof requested === 'string' && requested.startsWith('/') && !requested.startsWith('//')
-          ? requested
-          : null;
-        const returnTo = isSuperadmin
-          ? (safeReturn?.startsWith('/admin') ? safeReturn : '/admin')
-          : (safeReturn ?? '/app');
-        navigate(returnTo, { replace: true });
+        const { error, requiresTwoFactor, pendingToken } = await signIn(form.email, form.password, form.remember); if (error) throw error;
+        if (requiresTwoFactor && pendingToken) {
+          setPendingTwoFactor({ pendingToken, remember: form.remember });
+          return;
+        }
+        await finishSignIn();
       }
     } catch (error) {
       // signIn/signUp return a plain ApiError `{ message, code }`, not an Error.

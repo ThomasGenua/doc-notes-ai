@@ -2,6 +2,7 @@ import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } f
 import { format } from "date-fns";
 import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import { jsPDF } from "jspdf";
+import { escapeHtml } from "@/lib/htmlEscape";
 
 interface PrescriptionPdfData {
   prescription: Prescription;
@@ -350,7 +351,7 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Prescription - ${prescription.patientName}</title>
+  <title>Prescription - ${escapeHtml(prescription.patientName)}</title>
   <style>
     * {
       margin: 0;
@@ -488,7 +489,7 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
 <body>
   <div class="header">
     <h1>Medical Prescription</h1>
-    <p>${physicianName}${physicianEmail ? ` • ${physicianEmail}` : ''}</p>
+    <p>${escapeHtml(physicianName)}${physicianEmail ? ` • ${escapeHtml(physicianEmail)}` : ''}</p>
     <p>Date: ${format(prescription.createdAt, 'MMMM d, yyyy')}</p>
   </div>
 
@@ -496,41 +497,41 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
 
   <div class="patient-info">
     <h2>Patient Information</h2>
-    <p><strong>Name:</strong> ${prescription.patientName}</p>
+    <p><strong>Name:</strong> ${escapeHtml(prescription.patientName)}</p>
     ${patient ? `
       ${patient.dateOfBirth ? `<p><strong>DOB:</strong> ${formatDocumentCalendarDate(patient.dateOfBirth)}</p>` : ''}
-      ${patient.phone ? `<p><strong>Phone:</strong> ${patient.phone}</p>` : ''}
-      ${patient.allergies?.length ? `<p><strong>Allergies:</strong> ${patient.allergies.join(', ')}</p>` : ''}
+      ${patient.phone ? `<p><strong>Phone:</strong> ${escapeHtml(patient.phone)}</p>` : ''}
+      ${patient.allergies?.length ? `<p><strong>Allergies:</strong> ${escapeHtml(patient.allergies.join(', '))}</p>` : ''}
     ` : ''}
   </div>
 
   <div class="medication">
-    <h3>${prescription.medicationName}</h3>
-    
+    <h3>${escapeHtml(prescription.medicationName)}</h3>
+
     <div class="medication-detail">
       <label>Dosage:</label>
-      <span>${prescription.dosage}</span>
+      <span>${escapeHtml(prescription.dosage)}</span>
     </div>
-    
+
     <div class="medication-detail">
       <label>Frequency:</label>
-      <span>${prescription.frequency}</span>
+      <span>${escapeHtml(prescription.frequency)}</span>
     </div>
-    
+
     ${prescription.duration ? `
     <div class="medication-detail">
       <label>Duration:</label>
-      <span>${prescription.duration}</span>
+      <span>${escapeHtml(prescription.duration)}</span>
     </div>
     ` : ''}
-    
+
     ${prescription.quantity ? `
     <div class="medication-detail">
       <label>Quantity:</label>
       <span>${prescription.quantity}</span>
     </div>
     ` : ''}
-    
+
     <div class="medication-detail">
       <label>Refills:</label>
       <span>${prescription.refills}</span>
@@ -539,7 +540,7 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
     ${prescription.instructions ? `
     <div class="instructions">
       <h4>Instructions:</h4>
-      <p>${prescription.instructions}</p>
+      <p>${escapeHtml(prescription.instructions)}</p>
     </div>
     ` : ''}
 
@@ -547,7 +548,7 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
     <div class="warnings">
       <h4>Warnings:</h4>
       <ul>
-        ${prescription.warnings.map(w => `<li>${w}</li>`).join('')}
+        ${prescription.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
       </ul>
     </div>
     ` : ''}
@@ -556,7 +557,7 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
   <div class="signature">
     <div class="signature-line"></div>
     <p>Prescriber Signature</p>
-    <p style="margin-top: 15px;">${physicianName}</p>
+    <p style="margin-top: 15px;">${escapeHtml(physicianName)}</p>
   </div>
 
   <div class="footer">
@@ -610,7 +611,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Patient Summary - ${patient.firstName} ${patient.lastName}</title>
+  <title>Patient Summary - ${escapeHtml(patient.firstName)} ${escapeHtml(patient.lastName)}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Georgia', serif; padding: 40px; max-width: 900px; margin: 0 auto; color: #1a1a1a; font-size: 14px; }
@@ -647,7 +648,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
 <body>
   <div class="header">
     <h1>Patient Summary Report</h1>
-    <p>Generated on ${format(new Date(), 'MMMM d, yyyy')} by ${physicianName}</p>
+    <p>Generated on ${format(new Date(), 'MMMM d, yyyy')} by ${escapeHtml(physicianName)}</p>
   </div>
 
   <div class="section">
@@ -655,7 +656,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
     <div class="demographics">
       <div class="demo-item">
         <label>Full Name</label>
-        <span>${patient.firstName} ${patient.lastName}</span>
+        <span>${escapeHtml(patient.firstName)} ${escapeHtml(patient.lastName)}</span>
       </div>
       <div class="demo-item">
         <label>Date of Birth</label>
@@ -663,19 +664,19 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
       </div>
       <div class="demo-item">
         <label>Gender</label>
-        <span>${patient.gender || 'N/A'}</span>
+        <span>${escapeHtml(patient.gender || 'N/A')}</span>
       </div>
       <div class="demo-item">
         <label>Phone</label>
-        <span>${patient.phone || 'N/A'}</span>
+        <span>${escapeHtml(patient.phone || 'N/A')}</span>
       </div>
       <div class="demo-item">
         <label>Email</label>
-        <span>${patient.email || 'N/A'}</span>
+        <span>${escapeHtml(patient.email || 'N/A')}</span>
       </div>
       <div class="demo-item">
         <label>Address</label>
-        <span>${patient.address || 'N/A'}</span>
+        <span>${escapeHtml(patient.address || 'N/A')}</span>
       </div>
     </div>
   </div>
@@ -684,7 +685,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
   <div class="section">
     <h2 class="section-title">Allergies</h2>
     <div class="allergy-list">
-      ${patient.allergies.map(a => `<span class="allergy-tag">${a}</span>`).join('')}
+      ${patient.allergies.map(a => `<span class="allergy-tag">${escapeHtml(a)}</span>`).join('')}
     </div>
   </div>
   ` : ''}
@@ -692,7 +693,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
   ${patient.medicalHistory.length > 0 ? `
   <div class="section">
     <h2 class="section-title">Medical History</h2>
-    ${patient.medicalHistory.map(h => `<div class="list-item">${h}</div>`).join('')}
+    ${patient.medicalHistory.map(h => `<div class="list-item">${escapeHtml(h)}</div>`).join('')}
   </div>
   ` : ''}
 
@@ -700,7 +701,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
   <div class="section">
     <h2 class="section-title">Current Medications</h2>
     <div class="allergy-list">
-      ${patient.currentMedications.map(m => `<span class="med-tag">${m}</span>`).join('')}
+      ${patient.currentMedications.map(m => `<span class="med-tag">${escapeHtml(m)}</span>`).join('')}
     </div>
   </div>
   ` : ''}
@@ -710,8 +711,8 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
     <h2 class="section-title">Recent Prescriptions</h2>
     ${prescriptions.slice(0, 10).map(rx => `
       <div class="rx-card">
-        <div class="rx-name">${rx.medicationName}</div>
-        <div class="rx-details">${rx.dosage} - ${rx.frequency}${rx.duration ? ` for ${rx.duration}` : ''}</div>
+        <div class="rx-name">${escapeHtml(rx.medicationName)}</div>
+        <div class="rx-details">${escapeHtml(rx.dosage)} - ${escapeHtml(rx.frequency)}${rx.duration ? ` for ${escapeHtml(rx.duration)}` : ''}</div>
         <div class="rx-details">Prescribed: ${format(rx.createdAt, 'MMM d, yyyy')}</div>
       </div>
     `).join('')}
@@ -733,9 +734,9 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
       <tbody>
         ${labResults.slice(0, 15).map(lab => `
           <tr>
-            <td>${lab.testName}</td>
-            <td class="${lab.isAbnormal ? 'abnormal' : ''}">${lab.value ?? 'N/A'}${lab.unit ? ` ${lab.unit}` : ''}</td>
-            <td>${lab.referenceRange || 'N/A'}</td>
+            <td>${escapeHtml(lab.testName)}</td>
+            <td class="${lab.isAbnormal ? 'abnormal' : ''}">${lab.value ?? 'N/A'}${lab.unit ? ` ${escapeHtml(lab.unit)}` : ''}</td>
+            <td>${escapeHtml(lab.referenceRange || 'N/A')}</td>
             <td>${format(lab.testDate, 'MMM d, yyyy')}</td>
           </tr>
         `).join('')}
@@ -753,9 +754,9 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
           <span>${format(note.createdAt, 'MMMM d, yyyy')}</span>
         </div>
         <div class="note-content">
-          ${note.chiefComplaint ? `<p><strong>Chief Complaint:</strong> ${note.chiefComplaint}</p>` : ''}
-          ${note.diagnosis ? `<p><strong>Diagnosis:</strong> ${note.diagnosis}</p>` : ''}
-          ${note.treatmentPlan ? `<p><strong>Treatment Plan:</strong> ${note.treatmentPlan}</p>` : ''}
+          ${note.chiefComplaint ? `<p><strong>Chief Complaint:</strong> ${escapeHtml(note.chiefComplaint)}</p>` : ''}
+          ${note.diagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(note.diagnosis)}</p>` : ''}
+          ${note.treatmentPlan ? `<p><strong>Treatment Plan:</strong> ${escapeHtml(note.treatmentPlan)}</p>` : ''}
         </div>
       </div>
     `).join('')}
@@ -768,11 +769,11 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
     <div class="demographics" style="grid-template-columns: repeat(2, 1fr);">
       <div class="demo-item">
         <label>Name</label>
-        <span>${patient.emergencyContactName}</span>
+        <span>${escapeHtml(patient.emergencyContactName)}</span>
       </div>
       <div class="demo-item">
         <label>Phone</label>
-        <span>${patient.emergencyContactPhone || 'N/A'}</span>
+        <span>${escapeHtml(patient.emergencyContactPhone || 'N/A')}</span>
       </div>
     </div>
   </div>
@@ -838,13 +839,13 @@ export function generateImmunizationRecordPdf(data: ImmunizationRecordPdfData): 
 
   const immunizationRows = immunizations.map(imm => `
     <tr>
-      <td>${imm.vaccineName}</td>
+      <td>${escapeHtml(imm.vaccineName)}</td>
       <td>${formatDate(imm.administeredDate)}</td>
       <td>${imm.doseNumber}</td>
-      <td>${imm.manufacturer || 'N/A'}</td>
-      <td>${imm.lotNumber || 'N/A'}</td>
-      <td>${getSiteLabel(imm.site)}</td>
-      <td>${getRouteLabel(imm.route)}</td>
+      <td>${escapeHtml(imm.manufacturer || 'N/A')}</td>
+      <td>${escapeHtml(imm.lotNumber || 'N/A')}</td>
+      <td>${escapeHtml(getSiteLabel(imm.site))}</td>
+      <td>${escapeHtml(getRouteLabel(imm.route))}</td>
       <td>${imm.nextDoseDue ? formatDate(imm.nextDoseDue) : 'N/A'}</td>
     </tr>
   `).join('');
@@ -853,7 +854,7 @@ export function generateImmunizationRecordPdf(data: ImmunizationRecordPdfData): 
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Immunization Record - ${patientName}</title>
+  <title>Immunization Record - ${escapeHtml(patientName)}</title>
   <style>
     * {
       margin: 0;
@@ -961,7 +962,7 @@ export function generateImmunizationRecordPdf(data: ImmunizationRecordPdfData): 
   </div>
 
   <div class="patient-info">
-    <div class="patient-name">${patientName}</div>
+    <div class="patient-name">${escapeHtml(patientName)}</div>
     <div class="print-date">Generated on ${format(new Date(), 'MMMM d, yyyy')}</div>
   </div>
 
@@ -988,7 +989,7 @@ export function generateImmunizationRecordPdf(data: ImmunizationRecordPdfData): 
       <p style="font-size: 12px; color: #666;">This record contains ${immunizations.length} immunization(s).</p>
     </div>
     <div>
-      <div class="signature">${physicianName}</div>
+      <div class="signature">${escapeHtml(physicianName)}</div>
       <div style="font-size: 12px; color: #666;">Healthcare Provider</div>
     </div>
   </div>
@@ -1071,9 +1072,9 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
       <ul class="prescription-list">
         ${prescriptions.map(rx => `
           <li>
-            <strong>${rx.medicationName}</strong> - ${rx.dosage}<br/>
-            <span class="rx-details">${rx.frequency}${rx.duration ? ` for ${rx.duration}` : ''}</span>
-            ${rx.instructions ? `<br/><span class="rx-instructions">${rx.instructions}</span>` : ''}
+            <strong>${escapeHtml(rx.medicationName)}</strong> - ${escapeHtml(rx.dosage)}<br/>
+            <span class="rx-details">${escapeHtml(rx.frequency)}${rx.duration ? ` for ${escapeHtml(rx.duration)}` : ''}</span>
+            ${rx.instructions ? `<br/><span class="rx-instructions">${escapeHtml(rx.instructions)}</span>` : ''}
           </li>
         `).join('')}
       </ul>
@@ -1084,7 +1085,7 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Visit Summary - ${patientName}</title>
+  <title>Visit Summary - ${escapeHtml(patientName)}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { 
@@ -1198,19 +1199,19 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
 </head>
 <body>
   <div class="header">
-    <h1>${clinicName}</h1>
+    <h1>${escapeHtml(clinicName)}</h1>
     <p>Visit Summary</p>
   </div>
 
   <div class="patient-box">
-    <div class="patient-name">${patientName}</div>
+    <div class="patient-name">${escapeHtml(patientName)}</div>
     <div class="visit-date">Visit Date: ${formatDocumentDate(visitDate)}</div>
   </div>
 
   ${chiefComplaint ? `
     <div class="section">
       <h3>Reason for Visit</h3>
-      <p>${chiefComplaint}</p>
+      <p>${escapeHtml(chiefComplaint)}</p>
     </div>
   ` : ''}
 
@@ -1219,14 +1220,14 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
   ${diagnosis ? `
     <div class="section">
       <h3>Diagnosis</h3>
-      <p>${diagnosis}</p>
+      <p>${escapeHtml(diagnosis)}</p>
     </div>
   ` : ''}
 
   ${treatmentPlan ? `
     <div class="section">
       <h3>Treatment Plan</h3>
-      <p>${treatmentPlan}</p>
+      <p>${escapeHtml(treatmentPlan)}</p>
     </div>
   ` : ''}
 
@@ -1235,7 +1236,7 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
   ${instructions ? `
     <div class="instructions-box">
       <h3>Patient Instructions</h3>
-      <p>${instructions}</p>
+      <p>${escapeHtml(instructions)}</p>
     </div>
   ` : ''}
 
@@ -1255,7 +1256,7 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
     </div>
     <div>
       <div class="signature-line"></div>
-      <div class="signature-name">${physicianName}</div>
+      <div class="signature-name">${escapeHtml(physicianName)}</div>
     </div>
   </div>
 

@@ -42,29 +42,34 @@ export function AppHeader({
   const initial = fullName.charAt(0).toUpperCase();
   const [recentNotifications, setRecentNotifications] = useState<HeaderNotification[]>([]);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return;
     let cancelled = false;
     void (async () => {
       setNotifLoading(true);
+      setNotifError(false);
       try {
         const { data, error } = await api
           .from("clinical_alerts")
-          .select("id, title, message, created_at, is_dismissed")
+          .select("id, title, description, created_at, is_dismissed")
           .eq("physician_id", user.id)
           .eq("is_dismissed", false)
           .order("created_at", { ascending: false })
           .limit(3);
-        if (cancelled || error) return;
+        if (cancelled) return;
+        if (error) { setNotifError(true); return; }
         setRecentNotifications(
           (data ?? []).map((a) => ({
             id: a.id,
             title: a.title || "GPTDoc update",
-            message: a.message || "",
+            message: a.description || "",
             createdAt: new Date(a.created_at),
           })),
         );
+      } catch {
+        if (!cancelled) setNotifError(true);
       } finally {
         if (!cancelled) setNotifLoading(false);
       }
@@ -148,6 +153,8 @@ export function AppHeader({
             <DropdownMenuSeparator />
             {notifLoading ? (
               <div className="px-2 py-6 text-center text-sm text-muted-foreground">Loading…</div>
+            ) : notifError ? (
+              <p role="alert" className="px-2 py-6 text-sm text-destructive">Notifications could not be loaded. Open View all to retry.</p>
             ) : recentNotifications.length === 0 ? (
               <div className="px-2 py-6 text-center text-sm text-muted-foreground">You&apos;re all caught up</div>
             ) : (

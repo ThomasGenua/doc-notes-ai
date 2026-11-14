@@ -1,5 +1,6 @@
 import { Router, type Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
+import { ownsKey } from './keys.js';
 import { randomUUID } from 'node:crypto';
 import { S3Client, DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -123,16 +124,6 @@ export function storageRoutes(app: Express): void {
   });
 
   app.use(router);
-}
-
-/**
- * Exact match on the first path segment. A prefix comparison would let
- * `<uuid>-other/...` pass, and normalising away `..` first matters because
- * `<uuid>/../<other>/x` would otherwise satisfy a naive check.
- */
-function ownsKey(key: string, userId: string): boolean {
-  if (key.includes('..') || key.startsWith('/')) return false;
-  return key.split('/')[0] === userId;
 }
 
 function extensionOf(fileName: string): string {

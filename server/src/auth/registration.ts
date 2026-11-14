@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { withoutActor } from '../db.js';
 import { send, templates } from '../email/mailer.js';
-import { AuthError, revokeAllSessions } from './service.js';
-import { hashPassword } from './password.js';
+import { AuthError, recordAttempt, revokeAllSessions, type RequestContext } from './service.js';
+import { hashPassword, verifyPassword } from './password.js';
+import { decryptSecret } from './secretBox.js';
+import { normalizeBackupCode } from './totp.js';
+import { acceptTotp } from './totp-replay.js';
 import {
   generateOneTimeToken,
   hashRefreshToken,
@@ -190,6 +193,155 @@ export async function changePassword(userId: string, newPassword: string): Promi
       userId,
     ]);
   });
+  await revokeAllSessions(userId, 'password_changed');
+}
+
+export interface PasswordChange {
+  newPassword: string;
+  currentPassword?: string | undefined;
+  /** A TOTP or backup code; required when the account has two-factor on. */
+  code?: string | undefined;
+}
+
+// Wrong answers to the password-change challenge. Counted per clinician, and
+// deliberately not reasons login() counts, so a typo here is never a step
+// toward locking the clinician out of signing in.
+const BAD_CURRENT_PASSWORD = 'bad_current_password';
+const BAD_REAUTH_CODE = 'bad_reauth_code';
+const REAUTH_LOCKOUT_THRESHOLD = 5;
+const REAUTH_LOCKOUT_WINDOW_MINUTES = 15;
+
+const CODE_JUST_USED = () =>
+  new AuthError(
+    'That code was just used. Wait for the next code from your authenticator app and enter it.',
+    403,
+    'code_already_used',
+  );
+
+/**
+ * A signed-in clinician changing their own password (PATCH /auth/user).
+ *
+ * The bearer token alone used to be enough, so a stolen session or script
+ * running in the page could set a password of its choosing and keep the
+ * account after the session ended. Now the current password is required, and
+ * a TOTP or backup code too when two-factor is on.
+ *
+ * Wrong answers are recorded against the account and counted per clinician;
+ * five in fifteen minutes and it stops asking. They are answered with 403, not
+ * 401: the bearer token was fine, and a 401 is what the client answers by
+ * refreshing and sending the same wrong password again.
+ *
+ * On success every session is revoked, as before.
+ */
+export async function changeOwnPassword(
+  userId: string,
+  change: PasswordChange,
+  ctx: RequestContext,
+): Promise<void> {
+  const problem = validatePassword(change.newPassword);
+  if (problem) throw new AuthError(problem, 400, 'weak_password');
+  const encrypted = await hashPassword(change.newPassword);
+
+  // Result, not throw, inside the transaction: a throw rolls back the
+  // failed-attempt row that is the whole basis of the lockout (see login()).
+  const outcome = await withoutActor<{ ok: true } | { ok: false; error: AuthError }>(async (tx) => {
+    // Lock the account row before counting, so concurrent attempts cannot all
+    // read a count under the threshold before any of them records a failure.
+    await tx.query(`SELECT 1 FROM public.users WHERE id = $1 FOR UPDATE`, [userId]);
+    const { rows: counted } = await tx.query<{ n: string; oldest: Date | null }>(
+      `SELECT count(*)::text AS n, min(created_at) AS oldest
+         FROM public.login_attempts
+        WHERE user_id = $1
+          AND succeeded = false
+          AND failure_reason IN ($2, $3)
+          AND created_at > now() - make_interval(mins => $4::int)`,
+      [userId, BAD_CURRENT_PASSWORD, BAD_REAUTH_CODE, String(REAUTH_LOCKOUT_WINDOW_MINUTES)],
+    );
+    if (Number(counted[0]?.n ?? 0) >= REAUTH_LOCKOUT_THRESHOLD) {
+      const oldest = counted[0]?.oldest;
+      const freesUpAt = (oldest ? oldest.getTime() : Date.now()) + REAUTH_LOCKOUT_WINDOW_MINUTES * 60_000;
+      return {
+        ok: false,
+        error: new AuthError(
+          `Too many incorrect attempts. Wait ${REAUTH_LOCKOUT_WINDOW_MINUTES} minutes and try again.`,
+          429,
+          'too_many_attempts',
+          Math.max(1, Math.ceil((freesUpAt - Date.now()) / 1000)),
+        ),
+      };
+    }
+
+    const { rows } = await tx.query<{
+      email: string;
+      encrypted_password: string | null;
+      is_active: boolean;
+      two_factor_enabled: boolean | null;
+      two_factor_secret: string | null;
+      backup_codes: string[] | null;
+    }>(
+      `SELECT u.email, u.encrypted_password, u.is_active,
+              p.two_factor_enabled, p.two_factor_secret, p.backup_codes
+         FROM public.users u
+         LEFT JOIN public.profiles p ON p.user_id = u.id
+        WHERE u.id = $1
+        FOR UPDATE OF u`,
+      [userId],
+    );
+    const account = rows[0];
+    if (!account || !account.is_active) {
+      return { ok: false, error: new AuthError('Sign in again to change your password.', 403, 'account_inactive') };
+    }
+
+    if (!account.encrypted_password) {
+      return {
+        ok: false,
+        error: new AuthError(
+          'This account has no password to confirm with. Sign out and use "Forgot password?" to set one.',
+          403,
+          'reauth_unavailable',
+        ),
+      };
+    }
+    if (!change.currentPassword) {
+      return { ok: false, error: new AuthError('Enter your current password.', 400, 'current_password_required') };
+    }
+    if (!(await verifyPassword(change.currentPassword, account.encrypted_password))) {
+      await recordAttempt(tx, account.email, userId, false, BAD_CURRENT_PASSWORD, ctx);
+      return { ok: false, error: new AuthError('Current password is incorrect.', 403, 'invalid_current_password') };
+    }
+
+    if (account.two_factor_enabled) {
+      if (!change.code) {
+        return {
+          ok: false,
+          error: new AuthError('Enter a code from your authenticator app, or a backup code.', 400, 'code_required'),
+        };
+      }
+      const totp = account.two_factor_secret
+        ? await acceptTotp(tx, userId, decryptSecret(account.two_factor_secret), change.code)
+        : 'invalid';
+      // Signed in already, so saying why costs nothing: the usual cause is a
+      // clinician who signed in with this code a few seconds ago.
+      if (totp === 'reused') return { ok: false, error: CODE_JUST_USED() };
+      if (totp !== 'accepted') {
+        const backupCodes = account.backup_codes ?? [];
+        const index = backupCodes.indexOf(normalizeBackupCode(change.code));
+        if (index === -1) {
+          await recordAttempt(tx, account.email, userId, false, BAD_REAUTH_CODE, ctx);
+          return { ok: false, error: new AuthError('That code is not correct.', 403, 'invalid_code') };
+        }
+        await tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [
+          backupCodes.filter((_, i) => i !== index),
+          userId,
+        ]);
+      }
+    }
+
+    await tx.query(`UPDATE public.users SET encrypted_password = $1 WHERE id = $2`, [encrypted, userId]);
+    return { ok: true };
+  });
+
+  if (!outcome.ok) throw outcome.error;
   await revokeAllSessions(userId, 'password_changed');
 }
 

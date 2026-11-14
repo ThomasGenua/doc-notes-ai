@@ -121,6 +121,19 @@ const schema = z.object({
   LOGIN_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
 
   /**
+   * Requests per minute per IP allowed on /auth/refresh.
+   *
+   * Previously hard-coded as 60 per FIFTEEN minutes at the route: on a
+   * clinic's single public IP that is four refreshes a minute for the whole
+   * practice. The access token lives in memory, so every reload, new tab and
+   * laptop wake posts here; running out signed clinicians out mid-day.
+   * Sized for ~6 boots per clinician per minute across twenty clinicians.
+   * Not a brute-force surface (refresh tokens are 256-bit random and rotated
+   * with reuse detection); this bounds cost only. Ported from main #93.
+   */
+  REFRESH_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(120),
+
+  /**
    * Failed sign-ins from one address, within the lockout window, before that
    * address is refused.
    *

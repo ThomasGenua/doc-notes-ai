@@ -24,7 +24,17 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   signUp: (email: string, password: string, doctor: DoctorRegistration) => Promise<{ error: Error | null }>;
-  signIn: (email: string, password: string, remember?: boolean) => Promise<{ error: Error | null }>;
+  /**
+   * When the account has two-factor on, a correct password returns
+   * `requiresTwoFactor` and a `pendingToken` instead of a session; pass it
+   * to verifyTwoFactor with the code.
+   */
+  signIn: (
+    email: string,
+    password: string,
+    remember?: boolean,
+  ) => Promise<{ error: Error | null; requiresTwoFactor?: boolean; pendingToken?: string }>;
+  verifyTwoFactor: (pendingToken: string, code: string, remember?: boolean) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -125,11 +135,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signIn = async (email: string, password: string, remember = false) => {
-    const { error } = await api.auth.signInWithPassword({
+    const { data, error } = await api.auth.signInWithPassword({
       email,
       password,
       remember,
     });
+    if (error) return { error: asAuthError(error) };
+    if (data.requiresTwoFactor && data.pendingToken) {
+      return { error: null, requiresTwoFactor: true, pendingToken: data.pendingToken };
+    }
+    return { error: null };
+  };
+
+  const verifyTwoFactor = async (pendingToken: string, code: string, remember = false) => {
+    const { error } = await api.auth.verifyTwoFactor({ pendingToken, code, remember });
     return { error: asAuthError(error) };
   };
 
@@ -163,7 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, verifyTwoFactor, signOut }}>
       {children}
     </AuthContext.Provider>
   );

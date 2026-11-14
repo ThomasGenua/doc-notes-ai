@@ -5,6 +5,7 @@ import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
+import { describeUpstreamFailure } from './upstreamFailure.js';
 import {
   AI_ASSISTANT_TIMEOUT_MS,
   AI_CHAT_TIMEOUT_MS,
@@ -236,8 +237,9 @@ export function aiRoutes(app: Express): void {
           } else if (upstream.status === 402 && !isAssistant) {
             return void response.status(402).json({ error: 'AI credits exhausted.' });
           } else {
-            const detail = await upstream.text();
-            request.log.error({ status: upstream.status, detail: detail.slice(0, 500) }, 'AI gateway error');
+            // Classification only: the gateway's free text may echo the clinical
+            // content we sent it (see upstreamFailure.ts).
+            request.log.error(await describeUpstreamFailure(upstream), 'AI gateway error');
             if (!isAssistant || !isProviderAvailabilityFailure(upstream.status) || !anthropicKey) {
               return void response.status(502).json({ error: 'AI service error' });
             }
@@ -362,7 +364,7 @@ async function callAnthropic(args: {
       timeoutMs: args.timeoutMs,
     });
     if (!upstream.ok) {
-      args.log.error({ status: upstream.status, detail: (await upstream.text()).slice(0, 500) }, 'Anthropic fallback error');
+      args.log.error(await describeUpstreamFailure(upstream), 'Anthropic fallback error');
       return { ok: false };
     }
     const data = (await upstream.json()) as any;

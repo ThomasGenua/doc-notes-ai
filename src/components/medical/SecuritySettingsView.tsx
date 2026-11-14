@@ -40,8 +40,14 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  // TOTP or backup code, asked for with a password change when 2FA is on.
+  const [passwordCode, setPasswordCode] = useState("");
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
+  // Re-authentication for the deletion itself, checked by the server: a
+  // password if the account has one, plus a code if two-factor is on.
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteCode, setDeleteCode] = useState("");
 
   const handleChangePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
@@ -61,23 +67,29 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
       return;
     }
 
+    if (twoFactorEnabled && !passwordCode.trim()) {
+      toast.error("Enter a code from your authenticator app, or a backup code");
+      return;
+    }
+
     setChangingPassword(true);
     try {
-      const { error: reauthenticationError } = await api.auth.signInWithPassword({
-        email: user.email,
-        password: currentPassword,
+      // The server checks the current password (and the code when two-factor
+      // is on) itself; a bearer token alone no longer changes the password.
+      const { error } = await api.auth.updateUser({
+        password: newPassword,
+        currentPassword,
+        ...(twoFactorEnabled ? { code: passwordCode.trim() } : {}),
       });
-      if (reauthenticationError) {
-        await logEvent("login_failed");
-        toast.error("Current password is incorrect");
-        return;
+      if (error) {
+        if (error.code === "invalid_current_password") await logEvent("login_failed");
+        throw new Error(error.message);
       }
-      const { error } = await api.auth.updateUser({ password: newPassword });
-      if (error) throw error;
       await logEvent("password_change");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setPasswordCode("");
       toast.success("Password updated");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update password");
@@ -90,8 +102,10 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
     if (deleteConfirmText !== "DELETE" || deletingAccount) return;
     setDeletingAccount(true);
     try {
-      const { error } = await api.functions.invoke("delete-account");
-      if (error) throw error;
+      const { error } = await api.functions.invoke("delete-account", {
+        body: { password: deletePassword, code: deleteCode },
+      });
+      if (error) throw new Error(error.message);
       toast.success("Your account has been permanently deleted");
       await signOut();
     } catch (error) {
@@ -156,6 +170,12 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
               <Label>Confirm new password</Label>
               <PasswordInput value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" toggleLabel="Show or hide confirmation password" />
             </div>
+            {twoFactorEnabled && (
+              <div className="space-y-2">
+                <Label htmlFor="change-password-code">Authenticator code, or a backup code</Label>
+                <Input id="change-password-code" value={passwordCode} onChange={(event) => setPasswordCode(event.target.value)} autoComplete="one-time-code" inputMode="text" maxLength={9} />
+              </div>
+            )}
             <Button className="w-full" onClick={() => void handleChangePassword()} disabled={changingPassword}>
               {changingPassword && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Update password
@@ -240,7 +260,15 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
           <p className="text-sm text-muted-foreground">
             This cannot be undone. Export any records you are legally required to retain before deleting your account.
           </p>
-          <AlertDialog onOpenChange={(open) => { if (!open && !deletingAccount) setDeleteConfirmText(""); }}>
+          <AlertDialog
+            onOpenChange={(open) => {
+              if (!open && !deletingAccount) {
+                setDeleteConfirmText("");
+                setDeletePassword("");
+                setDeleteCode("");
+              }
+            }}
+          >
             <AlertDialogTrigger asChild>
               <Button variant="destructive">
                 <Trash2 className="mr-2 h-4 w-4" />
@@ -272,13 +300,40 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
                         disabled={deletingAccount}
                       />
                     </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="delete-account-password" className="text-foreground">
+                        Confirm your password{twoFactorEnabled ? " (if you have one)" : ""}
+                      </Label>
+                      <Input
+                        id="delete-account-password"
+                        type="password"
+                        value={deletePassword}
+                        onChange={(event) => setDeletePassword(event.target.value)}
+                        autoComplete="current-password"
+                        disabled={deletingAccount}
+                      />
+                    </div>
+                    {twoFactorEnabled && (
+                      <div className="space-y-2">
+                        <Label htmlFor="delete-account-code" className="text-foreground">
+                          Authenticator code, or a backup code
+                        </Label>
+                        <Input
+                          id="delete-account-code"
+                          value={deleteCode}
+                          onChange={(event) => setDeleteCode(event.target.value)}
+                          autoComplete="one-time-code"
+                          disabled={deletingAccount}
+                        />
+                      </div>
+                    )}
                   </div>
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={deletingAccount}>Cancel</AlertDialogCancel>
                 <AlertDialogAction
-                  disabled={deleteConfirmText !== "DELETE" || deletingAccount}
+                  disabled={deleteConfirmText !== "DELETE" || (!deletePassword && !deleteCode) || deletingAccount}
                   onClick={(event) => {
                     event.preventDefault();
                     void handleDeleteAccount();

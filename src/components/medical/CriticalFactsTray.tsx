@@ -100,7 +100,14 @@ export function CriticalFactsTray({
     setLoading(true);
     try {
       const { data, error } = await api.functions.invoke("extract-critical-facts", {
-        body: { transcript, note, patientId: patientId ?? null },
+        body: {
+          transcript,
+          note,
+          patientId: patientId ?? null,
+          // extract-critical-facts is consent-gated server-side; without this
+          // flag every invocation was refused with a 403 (main #109).
+          aiConsent: true,
+        },
       });
       if (error) throw error;
       // Quotes are re-read against the transcript, as everywhere else: a

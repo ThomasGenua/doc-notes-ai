@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { escapeHtml } from '@/lib/htmlEscape';
 
 interface EducationResource {
   id: string;
@@ -311,13 +312,17 @@ export function PatientEducationView() {
     return matchesSearch && matchesCategory;
   });
 
+  // resource always comes from the hardcoded educationLibrary array below —
+  // never a DB row or patient/physician input — so resource.content's
+  // <h1>/<strong>/<li> output is intentionally left unescaped here; only
+  // resource.title is escaped, for consistency with the other print views.
   const handlePrint = (resource: EducationResource) => {
     const printWindow = window.open('', '_blank');
     if (printWindow) {
       printWindow.document.write(`
         <html>
           <head>
-            <title>${resource.title}</title>
+            <title>${escapeHtml(resource.title)}</title>
             <style>
               body { font-family: Arial, sans-serif; padding: 40px; max-width: 800px; margin: 0 auto; }
               h1 { color: #1e40af; border-bottom: 2px solid #1e40af; padding-bottom: 10px; }

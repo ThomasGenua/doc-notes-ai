@@ -9,6 +9,12 @@ See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
 that has to pass before real patients, and [Before anyone sees a patient with
 this](#before-anyone-sees-a-patient-with-this) for the operational list.
 
+**What production runs.** The live site is built from the `gptdoc-v1-launch`
+line, not `main`. Changes reach it only as reviewed, hand-ported fixes; `main`
+is not merged into it. [CHANGELOG.md](CHANGELOG.md) records every change that
+reaches the live build and every change reviewed on `main` and dismissed, with
+the reason.
+
 ## Layout
 
 ```
@@ -140,6 +146,7 @@ alerts silently unwritable, and it shipped past a green build.
 
 ## Docs
 
+- [CHANGELOG.md](CHANGELOG.md) — what reaches the live build, what was reviewed on `main` and dismissed, and why
 - [docs/release-candidate.md](docs/release-candidate.md) — stop adding features; the sequence that has to pass
 - [docs/tracker.md](docs/tracker.md) — issue #10/#36 resolved; #16/#17 operational; #12 gated; #20 Security tab
 - [docs/protect-main.md](docs/protect-main.md) — required branch protection (this agent cannot apply it)

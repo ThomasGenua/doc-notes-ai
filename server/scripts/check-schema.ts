@@ -214,6 +214,31 @@ const note = (check: string, rows: string[], explain: string) => {
   );
 }
 
+/**
+ * 7. No API role may hold TRUNCATE on anything in public.
+ *
+ * ROW SECURITY DOES NOT APPLY TO TRUNCATE, so the privilege is the whole
+ * authorisation, and the API login role runs as (or is a member of) these
+ * roles. server/migrations/0009 revoked it; this catches a later
+ * `GRANT ALL ON public.x TO service_role` bringing it back.
+ */
+{
+  const { rows } = await client.query<{ tbl: string; grantee: string }>(`
+    SELECT table_name AS tbl, grantee
+      FROM information_schema.role_table_grants
+     WHERE table_schema = 'public'
+       AND privilege_type = 'TRUNCATE'
+       AND grantee IN ('anon', 'authenticated', 'service_role')
+     ORDER BY 1, 2`);
+  note(
+    'TRUNCATE GRANTED TO AN API ROLE',
+    rows.map((r) => `public.${r.tbl} -> ${r.grantee}`),
+    'Row security does not apply to TRUNCATE, so this privilege lets the connection ' +
+      'that serves ordinary requests empty the table, audit trails included. Grant the ' +
+      'statements the table actually needs instead of ALL.',
+  );
+}
+
 await client.end();
 
 if (failures.length > 0) {

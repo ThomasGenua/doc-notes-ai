@@ -5,14 +5,16 @@ import { config, isProduction } from '../config.js';
 import { withActor, withoutActor } from '../db.js';
 import {
   AuthError,
+  completeTwoFactorLogin,
   login,
   logout,
   revokeAllSessions,
   refresh,
   type RequestContext,
+  type SessionResult,
 } from './service.js';
 import {
-  changePassword,
+  changeOwnPassword,
   register,
   requestPasswordReset,
   resendVerification,
@@ -67,6 +69,32 @@ const credentialsSchema = z.object({
   remember: z.boolean().optional(),
 });
 
+const twoFactorLoginSchema = z.object({
+  pendingToken: z.string().min(1).max(2048),
+  // 6-digit TOTP or a backup code (two-factor.ts's shape).
+  code: z.string().min(6).max(64),
+  remember: z.boolean().optional(),
+});
+
+const updateUserSchema = z.object({
+  password: z.string().min(1).max(512).optional(),
+  currentPassword: z.string().max(512).optional(),
+  // 6-digit TOTP or a backup code, as at /auth/login/verify-2fa.
+  code: z.string().max(64).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+
+/** Sets the refresh (and remember) cookies for a session just created by sign-in. */
+function sendNewSession(res: Response, session: SessionResult, remember: boolean) {
+  const response = res.cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions(remember));
+  if (remember) {
+    response.cookie(REMEMBER_COOKIE, '1', rememberCookieOptions(true));
+  } else {
+    response.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
+  }
+  return response.json({ accessToken: session.accessToken, user: session.user });
+}
+
 const registerSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(8).max(512),
@@ -99,21 +127,38 @@ export function authRoutes(app: Express): void {
 
     try {
       const remember = parsed.data.remember === true;
-      const session = await login(parsed.data.email, parsed.data.password, contextOf(req));
-      const cookieOpts = refreshCookieOptions(remember);
-      const response = res.cookie(REFRESH_COOKIE, session.refreshToken, cookieOpts);
-      if (remember) {
-        response.cookie(REMEMBER_COOKIE, '1', rememberCookieOptions(true));
-      } else {
-        response.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
+      const outcome = await login(parsed.data.email, parsed.data.password, contextOf(req));
+      // The password was right, but that is not a session yet: no cookie, no
+      // access token. Only /auth/login/verify-2fa can turn this into one, and
+      // only with the code that goes with it. The client carries `remember`
+      // over to that call.
+      if (outcome.requiresTwoFactor) {
+        return res.json({ requiresTwoFactor: true, pendingToken: outcome.pendingToken });
       }
-      return response.json({ accessToken: session.accessToken, user: session.user });
+      return sendNewSession(res, outcome.session, remember);
     } catch (err) {
       return sendAuthError(res, err);
     }
   });
 
-  app.post('/auth/refresh', limiter(60, 15 * 60_000), async (req, res) => {
+  // The second half of a 2FA sign-in. Rate-limited per IP like /auth/login
+  // itself (its own bucket); completeTwoFactorLogin() separately counts and
+  // locks out repeated wrong codes per account.
+  app.post('/auth/login/verify-2fa', limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
+    const parsed = twoFactorLoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'A pending token and code are required' });
+    }
+
+    try {
+      const session = await completeTwoFactorLogin(parsed.data.pendingToken, parsed.data.code, contextOf(req));
+      return sendNewSession(res, session, parsed.data.remember === true);
+    } catch (err) {
+      return sendAuthError(res, err);
+    }
+  });
+
+  app.post('/auth/refresh', limiter(config.REFRESH_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
     const token = req.cookies[REFRESH_COOKIE];
     if (!token) {
       return res.status(401).json({ error: 'Not signed in', code: 'no_refresh_token' });
@@ -129,10 +174,12 @@ export function authRoutes(app: Express): void {
       }
       return response.json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
-      // Clear the cookie on any refresh failure. Leaving a dead token in the
-      // browser makes the client retry forever against a revoked family.
-      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(false));
-      res.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
+      // Only a definitive authentication refusal invalidates the cookie.
+      // A database outage must not destroy a valid refresh credential.
+      if (err instanceof AuthError && (err.status === 401 || err.status === 403)) {
+        res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(false));
+        res.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
+      }
       return sendAuthError(res, err);
     }
   });
@@ -350,15 +397,24 @@ export function authRoutes(app: Express): void {
     }
   });
 
-  app.patch('/auth/user', authenticate, async (req, res) => {
-    const body = (req.body ?? {}) as {
-      password?: string;
-      data?: Record<string, unknown>;
-    };
+  // A password change needs the current password, plus a TOTP or backup code
+  // when two-factor is on (changeOwnPassword). The request limiter only bounds
+  // how fast one address can make the server hash; changeOwnPassword keeps its
+  // own per-clinician count of wrong answers.
+  app.patch('/auth/user', authenticate, limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
+    const parsed = updateUserSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+    }
+    const body = parsed.data;
 
     try {
       if (body.password) {
-        await changePassword(req.actor.userId, body.password);
+        await changeOwnPassword(
+          req.actor.userId,
+          { newPassword: body.password, currentPassword: body.currentPassword, code: body.code },
+          contextOf(req),
+        );
       }
       if (body.data) {
         await withoutActor(async (tx) => {

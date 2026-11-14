@@ -65,11 +65,18 @@ export default function PatientPortal() {
     e.preventDefault();
     setIsLoading(true);
 
-    const { error } = await signIn(email, password);
+    const { error, requiresTwoFactor } = await signIn(email, password);
 
     if (error) {
       toast({
         title: error.message || "Login failed",
+        variant: "destructive",
+      });
+    } else if (requiresTwoFactor) {
+      // This form has no code step; the main sign-in page does.
+      toast({
+        title: "This account uses two-factor authentication",
+        description: "Sign in from the main sign-in page to enter your code.",
         variant: "destructive",
       });
     }
