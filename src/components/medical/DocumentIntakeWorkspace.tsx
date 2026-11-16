@@ -40,7 +40,7 @@ function IntakeQueue({owner}:{owner:string}){
   useUnsavedWork(`intake-uploads:${owner}`,{dirty:()=>!abandoned.current&&(!!uploadPromise.current||uploads.current.some(item=>!item.done)),save:upload,discard:async()=>{await uploadPromise.current;uploads.current=[];setPending(0);},abandon:()=>{abandoned.current=true;uploads.current=[];client.invalidate();}});
   return <details className="rounded border p-4 space-y-3"><summary className="font-medium cursor-pointer">{ui('Incoming document sorting')}</summary>
     <p>{ui('Hold uncertain identity documents outside patient charts. Suggestions never file a document automatically.')}</p>
-    <label className="block">{ui('Incoming PDFs')}<input type="file" accept="application/pdf" multiple disabled={uploading||client.busy||pending>0} onChange={e=>{
+    <label className="block">{ui('Incoming PDFs')}<input className="block w-full max-w-full text-sm" type="file" accept="application/pdf" multiple disabled={uploading||client.busy||pending>0} onChange={e=>{
       const files=Array.from(e.target.files??[]);e.target.value='';if(files.length>5||files.some(file=>file.size>10*1024*1024||!file.size)){client.setError('Select up to 5 PDFs, each no larger than 10 MB.');return;}
       uploads.current=files.map(file=>({id:crypto.randomUUID(),file}));setPending(files.length);setNotice('');
     }}/></label>

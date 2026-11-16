@@ -10,6 +10,8 @@
 - [x] Pilot sign-off for Annual Exams, E-Consults, Group Visits, translated instructions (approved 2026-11-08)
 - [x] Annual Exams, E-Consults, Group Visits, smart phrases, sign bar and health card text in all six interface languages (machine drafts, not native-speaker reviewed)
 - [ ] Review remaining unreviewed screens
+  - [x] Shipped-but-unreviewed screens reviewed on a phone (2026-11-16): Calendar, appointment form and code lookup are now `ready`; notifications, AI assistant and drug checker reviewed, with notes. Fixed: saving an appointment from the Calendar opened a "Not part of the pilot" screen; a repeat could end before its first visit; code lookup showed ICD-10 results under CPT, a failed search as if it were results, and AI-suggested codes without saying so. Covered by e2e/shipped-screens.spec.ts and CodeLookupView.test.tsx
+  - [ ] 102 screens behind the pilot gate are still unreviewed (src/lib/viewReadiness.ts)
 - [x] AB (03.01R) and QC (15894) e-consult codes, BC group visit ranges as hints
 - [ ] BC e-consult, AB and QC group visit codes — not found in published sources; doctors enter their own
 - [x] Faster sign-off: sticky Review & sign bar, Ctrl/Cmd+Enter, blanks block signing
@@ -21,6 +23,9 @@
 - [ ] Order bundles, requisitions, referral letters (video visit links exist)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
+  - [x] Monitoring: deploy/monitor.mjs checks the site, /health, /ready, /ops/status, certificate expiry and disk space, and posts to a chat webhook (docs/deployment.md); a GitHub "Uptime" check runs every 15 minutes. Browser errors already reach the API's log. Still to do by whoever hosts it: set MONITOR_APP_URL and MONITOR_API_URL (and optionally the MONITOR_WEBHOOK_URL secret) in the repository settings, run the script from a second machine, and send one test alert
+  - [x] Mobile review (393px phone) of every menu screen: fixed the Security cards sitting side by side, the Reports header and grids, the Calendar, the Consultations recording-source picker and the End of Day PDF picker running off the screen
+  - [ ] Backups (#16) and security scans (#20) are in separate sessions
 - [x] Translation review spreadsheet for native speakers (Files: translation-review.csv)
 - [x] Visit-type note templates; unsigned-notes reminder; dictation to draft note
 - [x] Fee code manager; OHIP claims from signed notes
