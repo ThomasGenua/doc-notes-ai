@@ -235,6 +235,12 @@ ceilings are capacity numbers, and the defaults assume a small practice:
 | `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinician; 3,000/min per address | a dashboard load is a dozen queries; raise if one clinic address has more than ~10 staff working at once |
 | `LOGIN_REQUESTS_PER_MINUTE` | per-minute since #37 | a Monday-morning arrival wave | raise only if a real clinic hits it while signing in normally |
 | `REFRESH_REQUESTS_PER_MINUTE` | 120 | ~6 app boots/min × 20 staff | every reload and every new tab posts one; see below |
+| `AUTH_ANONYMOUS_REQUESTS_PER_HOUR` | 30 | a clinic onboarding its staff from one connection | per address, over registration, verification, password reset and magic link together; each email or token separately stays at 5/hour, which is the anti-mail-bombing and token-guessing control |
+
+Registration, email verification, password reset and magic-link sign-in were
+5/hour per address — five for a whole building. They are now 5/hour per
+email (or per single-use token), wherever the requests come from, with only
+the looser per-address ceiling above shared across the clinic.
 
 `/auth/refresh` was missed by this sweep and kept the old shape until it was
 found from the other side — the end-to-end suite crossed 60 refreshes inside

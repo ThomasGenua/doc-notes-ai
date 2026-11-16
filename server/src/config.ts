@@ -255,6 +255,17 @@ const schema = z.object({
    * one, and only the operator knows which they are.
    */
   LOGIN_IP_FAILURE_THRESHOLD: z.coerce.number().int().positive().default(100),
+
+  /**
+   * Hourly ceiling per address on the anonymous account routes — registration,
+   * verification, password reset, magic link — over every account together.
+   *
+   * Each of those also has a tight limit of five an hour per email or per
+   * token (auth/routes.ts), which is the control against mail-bombing and
+   * token guessing. This one only bounds spraying from one address, and is
+   * sized so a clinic onboarding its staff from one connection fits (#36).
+   */
+  AUTH_ANONYMOUS_REQUESTS_PER_HOUR: z.coerce.number().int().positive().default(30),
   // Core clinical rows are owned by physician_id. Practice membership exists
   // for administrative modules, but it does not make a nurse/front-desk user
   // a shared-chart collaborator. The pilot therefore supports one independent
