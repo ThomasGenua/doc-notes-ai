@@ -17,7 +17,7 @@
 - [ ] Portal pre-charting
 - [x] PHIPA/PIPEDA/Law 25 consent + breach log (Privacy Records screen)
 - [x] Session timeout setting (already built: 5–120 min auto-lock in Security settings)
-- [ ] Patient data export/deletion requests (export screen exists)
+- [x] Patient data export/deletion requests — "Patient requests" on the Data Export screen: log a request, 30-day due date (30 weekdays in BC), download the right-of-access bundle for it; deletion checked against provincial record retention and legal hold (inside retention: refuse or partly done, with the reason); migration 0083, rules in privacyRules.ts with tests
 - [ ] Order bundles, requisitions, referral letters (video visit links exist)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
@@ -34,5 +34,5 @@
 - [x] Fee code manager — Fee Schedule entries can be marked as the doctor's e-consult / group visit code; E-Consults and Group Visits suggest it (covers BC/AB/QC gaps)
 - [x] Ontario billing — "Signed visits not billed yet" on OHIP Claims (6-month window), Start claim fills patient, card, visit date; claim linked to the note
 - [x] Privacy workflow — Privacy Records screen: breach log with province rules + consent directives, warning on the chart
-- [ ] Blocked: live server redeploy (now includes 0080, 0081 — checklist v2), live sign-up test, translation review
+- [ ] Blocked: live server redeploy (now includes 0080, 0081, 0083 — checklist v2), live sign-up test, translation review
 - [ ] Turn on OHIP Claims, Fee Schedules, Privacy Records for pilot doctors — after live server update and a live test (checklist v2 steps 8–10)

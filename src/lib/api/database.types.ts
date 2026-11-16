@@ -3747,6 +3747,65 @@ export type Database = {
           },
         ]
       }
+      patient_data_requests: {
+        Row: {
+          created_at: string
+          details: string | null
+          exported_on: string | null
+          id: string
+          kind: string
+          patient_id: string
+          physician_id: string
+          province: string | null
+          received_on: string
+          requested_by: string
+          responded_on: string | null
+          response_note: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          details?: string | null
+          exported_on?: string | null
+          id?: string
+          kind: string
+          patient_id: string
+          physician_id: string
+          province?: string | null
+          received_on?: string
+          requested_by?: string
+          responded_on?: string | null
+          response_note?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          details?: string | null
+          exported_on?: string | null
+          id?: string
+          kind?: string
+          patient_id?: string
+          physician_id?: string
+          province?: string | null
+          received_on?: string
+          requested_by?: string
+          responded_on?: string | null
+          response_note?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_data_requests_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patient_documents: {
         Row: {
           category: string | null
