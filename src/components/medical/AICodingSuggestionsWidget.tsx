@@ -6,6 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { supabase } from "@/integrations/supabase/client";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { hasModule } from "@/lib/jurisdiction";
 
 interface CodeSuggestion {
   code: string;
@@ -35,6 +37,11 @@ interface AICodingSuggestionsWidgetProps {
 export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis, patientId, aiConsented }: AICodingSuggestionsWidgetProps) {
   const { toast } = useToast();
   const ui = useUiTranslation();
+  // The server prompts in the practice's code sets; this labels them the same
+  // way, and never shows a procedure-code list where CPT is not billed.
+  const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
+  const billsCpt = hasModule(jurisdictionCode, "cpt_procedure_coding");
+  const diagnosisSystem = jurisdiction.diagnosisSystem;
   const [icd10Codes, setIcd10Codes] = useState<CodeSuggestion[]>([]);
   const [cptCodes, setCptCodes] = useState<CodeSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
@@ -105,7 +112,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     return (
       <Button variant="outline" onClick={fetchSuggestions} className="w-full gap-2">
         <Brain className="w-4 h-4" />
-        {ui("Suggest ICD-10 / CPT Codes")}
+        {billsCpt ? ui("Suggest ICD-10 / CPT Codes") : ui("Suggest {system} Codes", { system: diagnosisSystem })}
       </Button>
     );
   }
@@ -134,7 +141,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       {icd10Codes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">{ui("ICD-10-CM Codes")}</CardTitle>
+            <CardTitle className="text-sm">{billsCpt ? ui("ICD-10-CM Codes") : ui("{system} Codes", { system: diagnosisSystem })}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {icd10Codes.map((code, i) => (
@@ -156,7 +163,13 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
         </Card>
       )}
 
-      {cptCodes.length > 0 && (
+      {!billsCpt && (
+        <p className="text-xs text-muted-foreground">
+          {ui("Procedure and fee codes are not suggested. No verified fee schedule is available to the AI, and a guessed fee code would end up on a claim.")}
+        </p>
+      )}
+
+      {billsCpt && cptCodes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">{ui("CPT Codes")}</CardTitle>
