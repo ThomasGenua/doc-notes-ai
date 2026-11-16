@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
  * cosign_note used to record any uuid it was handed as the co-signer (only a
  * NULL id was checked against the author), and the INSERT policy checked only
  * who wrote the row. So one physician could co-sign "as" another, and an author
- * could co-sign their own note by naming themselves. Migration 0029 closes both;
+ * could co-sign their own note by naming themselves. Migration 0010 (main 0029) closes both;
  * rows already recorded are left alone.
  *
  * In the pilot no second physician can open a note (row-level security limits it
@@ -175,7 +175,7 @@ describe('note co-signatures', { skip: !HAS_DB }, () => {
     );
     assert.deepEqual(seen.rows, [{ physician_id: other, attested_by: author }]);
     // And the migration itself never rewrites or removes a row.
-    const sql = readFileSync(fileURLToPath(new URL('../../migrations/0029_cosign_records_the_caller.sql', import.meta.url)), 'utf8')
+    const sql = readFileSync(fileURLToPath(new URL('../../migrations/0010_cosign_records_the_caller.sql', import.meta.url)), 'utf8')
       .split('\n').filter((line) => !line.trim().startsWith('--')).join('\n');
     assert.doesNotMatch(sql, /\b(UPDATE|DELETE|TRUNCATE)\b[^;]*note_cosignatures/i);
   });

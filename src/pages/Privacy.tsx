@@ -1,6 +1,5 @@
-import { useEffect } from "react";
 import { Helmet } from "react-helmet-async";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
@@ -18,21 +17,22 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-11-01T00:00:00Z");
+const LAST_UPDATED = new Date("2026-11-14T00:00:00Z");
 
-const PRIVACY_CONTACT = "privacy@gptdoc.ai";
+/**
+ * Where data-subject requests go.
+ *
+ * Compiled in at build time (VITE_PRIVACY_CONTACT). An undeliverable contact
+ * on a privacy policy is a compliance defect: PIPEDA requires a reachable
+ * route for access, correction and erasure requests. Override per deployment.
+ */
+const PRIVACY_CONTACT =
+  (import.meta.env.VITE_PRIVACY_CONTACT as string | undefined)?.trim() ||
+  "privacy@gptdoc.ai";
 
 const Privacy = () => {
   const { language } = useLanguage();
   const isFr = language === "fr";
-  const { hash } = useLocation();
-
-  // A link from another page to /privacy#contact: the router does not scroll
-  // to a fragment on a client-side navigation, and this page is lazy-loaded, so
-  // the heading exists by the time this runs.
-  useEffect(() => {
-    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
-  }, [hash]);
 
   return (
     <>
@@ -43,7 +43,7 @@ const Privacy = () => {
         <meta property="og:title" content="Privacy Policy — GPTDoc" />
         <meta property="og:url" content={publicSiteUrl('/privacy')} />
       </Helmet>
-      <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-screen bg-background">
+      <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <Button variant="ghost" size="sm" asChild>
@@ -66,9 +66,7 @@ const Privacy = () => {
             <h2>1. Données que nous collectons</h2>
             <ul>
               <li><strong>Données de compte :</strong> nom, email, numéro de permis provincial (p. ex. numéro CPSO en Ontario), spécialité, informations de facturation.</li>
-              <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, enregistrements audio et transcriptions des consultations, documents téléversés et le texte qui en est extrait, résultats de laboratoire, prescriptions, lettres et formulaires.</li>
-              <li><strong>Données transmises par les patients :</strong> réponses à un questionnaire avant la visite, et leurs corrections, envoyées par le portail patient.</li>
-              <li><strong>Au sein d'un cabinet :</strong> lorsqu'une clinicienne ou un clinicien confie une tâche à un collègue, ce collègue voit les consignes écrites pour lui, pas le dossier. Les dates d'absence et le remplaçant choisi, ainsi que les formulaires vierges publiés, sont visibles par les membres du même cabinet.</li>
+              <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, transcriptions, résultats de laboratoire, prescriptions.</li>
               <li><strong>Données d'utilisation :</strong> journaux d'accès, adresses IP, appareil et navigateur, à des fins de sécurité et d'audit.</li>
             </ul>
 
@@ -98,7 +96,7 @@ const Privacy = () => {
             <p>Vous disposez des droits d'accès, de rectification, d'effacement, de portabilité et d'opposition. Les personnes au Canada peuvent également demander l'accès à leurs renseignements personnels et leur correction en vertu de la LPRPDE et des lois provinciales applicables. Contactez {PRIVACY_CONTACT} pour exercer ces droits.</p>
 
             <h2>8. Conservation</h2>
-            <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, vos dossiers et tout ce qui y est classé — notes, lettres, demandes de consultation, résumés pré-visite, signes vitaux, ordonnances, demandes et résultats de laboratoire, vaccins, rendez-vous, tâches et relais, rapports d'admission des patients, formulaires, documents et enregistrements — sont supprimés de façon permanente de nos systèmes, ainsi que vos fichiers téléversés. Nous conservons le journal d'audit (qui a consulté ou modifié un dossier), les enregistrements de connexion et l'historique des consentements à l'IA et des fusions de dossiers, dont aucun ne contient le contenu des dossiers. Les données des outils hors pilote (demandes de paiement, plans de soins, feuilles de suivi) ne sont pas supprimées automatiquement; communiquez avec nous pour les faire supprimer. Il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
+            <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, les dossiers cliniques associés sont supprimés de façon permanente de nos systèmes; il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
 
             <h2>9. Transferts internationaux de données</h2>
             <p>Le service de transcription par défaut envoie les enregistrements à un fournisseur d’IA externe sans limiter leur traitement au Canada. Les renseignements identifiants de la consultation, y compris la voix du patient et l’enregistrement audio, peuvent donc être traités à l’extérieur du Canada. Les transcriptions, les notes et les documents sélectionnés peuvent aussi être envoyés à un fournisseur d’IA externe pour préparer des brouillons. Le traitement des données n’est donc pas limité au Canada. Le consentement du patient est requis; il ne change pas le lieu de traitement.</p><p>Les dossiers, documents et enregistrements conservés sont stockés dans les systèmes utilisés pour votre service. Le lieu de stockage et les fournisseurs d’IA dépendent du service convenu avec votre clinique. Nous ne garantissons pas ici un stockage ou un traitement exclusivement au Canada. Avant d’envoyer des renseignements de santé, demandez à <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a> la liste des fournisseurs et des pays de stockage et de traitement applicables à votre clinique.</p>
@@ -106,7 +104,7 @@ const Privacy = () => {
             <h2>10. Avis en cas d'atteinte</h2>
             <p>En cas d'atteinte aux mesures de sécurité touchant des renseignements personnels et présentant un risque réel de préjudice grave, nous aviserons les personnes touchées ainsi que le Commissariat à la protection de la vie privée du Canada (et tout autre organisme de réglementation requis), conformément à la LPRPDE et aux lois provinciales applicables, et conserverons un registre de ces atteintes pendant la période exigée par la loi.</p>
 
-            <h2 id="contact">11. Contact</h2>
+            <h2>11. Contact</h2>
             <p>Pour toute question : <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a></p>
           </>
         ) : (
@@ -116,9 +114,7 @@ const Privacy = () => {
             <h2>1. Information we collect</h2>
             <ul>
               <li><strong>Account data:</strong> name, email, provincial medical licence number (for example, a CPSO number in Ontario), specialty, billing information.</li>
-              <li><strong>Clinical data (PHI):</strong> patient records, notes, encounter audio and transcripts, uploaded documents and the text read from them, lab results, prescriptions, letters and forms.</li>
-              <li><strong>Information patients send:</strong> answers to a pre-visit questionnaire, and corrections to it, submitted through the patient portal.</li>
-              <li><strong>Within a practice:</strong> when a clinician hands a task to a colleague, the colleague sees the instructions written for them, not the chart. Away dates and the chosen backup, and blank forms published to the practice, are visible to members of the same practice.</li>
+              <li><strong>Clinical data (PHI):</strong> patient records, notes, transcripts, lab results, prescriptions.</li>
               <li><strong>Usage data:</strong> access logs, IP addresses, device and browser metadata for security and audit purposes.</li>
             </ul>
 
@@ -148,7 +144,7 @@ const Privacy = () => {
             <p>You have the right to access, rectify, erase, port, and object to processing of your personal data. Individuals in Canada may also request access to and correction of their personal information under PIPEDA and applicable provincial law. Contact {PRIVACY_CONTACT} to exercise these rights.</p>
 
             <h2>8. Data retention</h2>
-            <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, your charts and everything filed in them — notes, letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, tasks and handoffs, patient intake reports, forms, documents and recordings — are permanently deleted from our systems, along with your uploaded files. We keep the audit log (who opened or changed a record), sign-in records and the AI-consent and chart-merge history, none of which contains chart content. Records from tools outside the pilot (billing claims, care plans, flowsheets) are not removed automatically; contact us to have them removed. Account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
+            <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, associated clinical records are permanently deleted from our systems; account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
 
             <h2>9. International data transfers</h2>
             <p>The default transcription service sends recordings to an external AI provider without restricting processing to Canada. Identifiable encounter information, including the patient’s voice and consultation audio, can therefore be processed outside Canada. Transcripts, notes, and selected documents can also be sent to an external AI provider to prepare drafts. Processing is therefore not limited to Canada. Patient consent is required; consent does not change where processing takes place.</p><p>Retained records, documents, and recordings are stored in the systems used to provide your service. Storage locations and AI providers depend on the service agreed with your clinic. We do not promise Canada-only storage or processing here. Before submitting health information, contact <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a> for the providers and countries of storage and processing that apply to your clinic.</p>
@@ -156,7 +152,7 @@ const Privacy = () => {
             <h2>10. Breach notification</h2>
             <p>In the event of a breach of security safeguards involving personal information that creates a real risk of significant harm, we will notify affected individuals and the Office of the Privacy Commissioner of Canada (and any other required regulator) as required by PIPEDA and applicable provincial law, and will maintain records of all such breaches for the legally required period.</p>
 
-            <h2 id="contact">11. Contact</h2>
+            <h2>11. Contact</h2>
             <p>Questions? Email <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a>.</p>
           </>
         )}

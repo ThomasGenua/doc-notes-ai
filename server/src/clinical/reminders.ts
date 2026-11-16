@@ -47,8 +47,7 @@ export function reminderRoutes(app: Express): void {
         [reminderId],
       );
 
-      // The reminder id, not the patient's name — this line is a log entry.
-      req.log.info({ reminderId, channel: reminder.channel }, 'Reminder sent');
+      req.log.info(`Reminder sent to ${reminder.patient_name} via ${reminder.channel}`);
       return { status: 200 as const, body: { success: true } };
     });
 

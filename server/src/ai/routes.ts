@@ -1,32 +1,37 @@
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
-import { boundaryPublicState, dataBoundaryRefusal, gatewayUrl } from './boundary.js';
+import { boundaryPublicState, dataBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
-import { authenticate, limiter } from '../middleware.js';
+import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
-import { terminologyHint } from '../terminology/routes.js';
-import { documentationPreferencePrompt } from '../documentation/preferences.js';
-import { intakePrompt, savedIntakePrompt } from '../clinical/connected/intake.js';
-import { WorkflowError } from '../clinical/connected/shared.js';
+import {
+  AI_ASSISTANT_TIMEOUT_MS,
+  AI_CHAT_TIMEOUT_MS,
+  anthropicApiKey,
+  anthropicMessagesUrl,
+  anthropicModel,
+  isProviderAvailabilityFailure,
+  openAiApiKey,
+  openAiChatUrl,
+  providerHost,
+} from './providers.js';
 
-// One resolution of the gateway URL for every caller (boundary.ts). The `??`
-// this replaced kept an empty AI_GATEWAY_URL — what docker-compose passes when
-// the variable is unset — and then failed on `new URL('')`, while the boundary
-// check reported the default host. Same answer everywhere now.
-const GATEWAY = gatewayUrl();
+const GATEWAY = openAiChatUrl();
+
+type ChatMessage = { role: string; content: unknown };
 
 /**
  * Replaces the Deno edge functions. Two properties carried over deliberately
  * from the hardening work on those functions:
  *
- *   1. Every route is authenticated. The originals ran with verify_jwt = false
- *      and no code-level check, so anyone holding a URL could submit patient
- *      information to a third-party model.
- *   2. The disclosure is recorded before the request leaves, and if it cannot
- *      be recorded the request does not leave. Sending PHI to an external
- *      processor without an audit entry is the failure this prevents.
+ *   1. Every route is authenticated.
+ *   2. The disclosure is recorded before the request leaves.
+ *
+ * AI Assistant (medical-chat) additionally: DeepSeek/primary first with an
+ * extended timeout, Anthropic fallback on provider/transport failure only,
+ * without exposing which provider answered.
  */
 export function aiRoutes(app: Express): void {
   const router = Router();
@@ -35,7 +40,7 @@ export function aiRoutes(app: Express): void {
     response.json(boundaryPublicState());
   });
 
-  router.post('/ai/:function', authenticate, limiter(60, 60_000), async (request, response) => {
+  router.post('/ai/:function', authenticate, requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
       const { function: name } = request.params as { function: string };
       if (!isAiFunction(name)) {
         return void response.status(404).json({ error: 'No such function' });
@@ -46,9 +51,10 @@ export function aiRoutes(app: Express): void {
         return void response.status(503).json({ error: boundary });
       }
 
-      const apiKey = process.env.AI_GATEWAY_API_KEY;
-      if (!apiKey) {
-        request.log.error('AI_GATEWAY_API_KEY is not configured');
+      const apiKey = openAiApiKey();
+      const anthropicKey = anthropicApiKey();
+      if ((!apiKey || !GATEWAY) && !anthropicKey) {
+        request.log.error('AI providers are not configured');
         return void response.status(503).json({ error: 'AI service is not configured' });
       }
 
@@ -61,38 +67,12 @@ export function aiRoutes(app: Express): void {
       }
 
       if (spec.requiresEncounterConsent) {
-        const patientId = spec.patientIdFrom(body);
-
-        // Naming the patient is not optional here. The consent check used to
-        // apply only "when a patient is named", so a caller could decline to
-        // name one and skip it — on functions whose entire purpose is to send
-        // an encounter, which always has a patient. What was left was
-        // `aiConsent: true`, a boolean the client sets about itself, and the
-        // disclosure was then filed against nobody, so nothing downstream
-        // could find it either. Every /ai function is reachable with a session
-        // token and a curl.
-        //
-        // The one real no-patient case, previewing a note style on an invented
-        // transcript, is its own function with the transcript held server-side
-        // — so it cannot carry an encounter, rather than promising not to.
-        if (!patientId) {
-          return void response.status(403).json({
-            error:
-              'This call sends encounter content to an AI processor and must identify ' +
-              'the patient it belongs to, so their recorded consent can be checked.',
-          });
-        }
-
-        const patientMissing = await patientConsentRefusal(request.actor, patientId);
+        const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
         if (patientMissing) {
           return void response.status(403).json({ error: patientMissing });
         }
       }
 
-      // The boundary, enforced where it counts. The pilot gate hides screens;
-      // this refuses the call itself, because every /ai function is reachable
-      // with nothing but a session token whatever the UI shows. Refused before
-      // the disclosure is recorded — nothing is disclosed by a refusal.
       if (spec.clinical && !config.AI_CLINICAL_FUNCTIONS_ENABLED) {
         return void response.status(403).json({
           error:
@@ -100,46 +80,39 @@ export function aiRoutes(app: Express): void {
         });
       }
 
-      // Rejected before the disclosure is recorded, because nothing has been
-      // disclosed: a body this malformed never reaches the gateway. Falling
-      // back to a default shape instead would hand back a plausible note that
-      // silently ignored the template or language the clinician chose.
       const invalid = spec.validate?.(body);
       if (invalid) {
         return void response.status(400).json({ error: invalid });
       }
 
-      let userMessage = spec.buildUserMessage(body);
-      if (body.intakeSelection != null && body.intakeNoteId != null) return void response.status(400).json({ error: 'Choose either a saved note context or an appointment intake, not both.' });
-      if (body.intakeSelection != null) {
-        if (!['voice-to-note', 'refine-note', 'verify-note-grounding'].includes(name) || typeof userMessage !== 'string') return void response.status(400).json({ error: 'Intake selection is supported only when drafting, reviewing or revising a visit note.' });
-        if (!body.appointmentId || body.appointmentId !== body.intakeSelection.appointmentId) return void response.status(400).json({ error: 'Intake must match the appointment being documented.' });
-        try { userMessage += await intakePrompt(request.actor, spec.patientIdFrom(body)!, body.intakeSelection); }
-        catch (error) { return void response.status(error instanceof WorkflowError ? error.status : 503).json({ error: 'The selected patient intake could not be verified. Reload it before drafting.' }); }
-      }
-      if (body.intakeNoteId != null) {
-        if (!['refine-note', 'regenerate-soap-from-transcript', 'verify-note-grounding'].includes(name) || typeof userMessage !== 'string') return void response.status(400).json({ error: 'Saved intake context is supported only when reviewing or revising a saved note.' });
-        try { userMessage += await savedIntakePrompt(request.actor, spec.patientIdFrom(body)!, body.intakeNoteId); }
-        catch (error) { return void response.status(error instanceof WorkflowError ? error.status : 503).json({ error: 'The saved note intake context could not be verified. Reload the note before revising.' }); }
-      }
-      if (name === 'voice-to-note' && typeof userMessage === 'string') {
-        try { userMessage += await documentationPreferencePrompt(request.actor, body); }
-        catch {
-          return void response.status(503).json({ error: 'Could not load approved documentation preferences. Retry before drafting.' });
+      // Server-side consultation ownership: never trust client ownership alone.
+      if (name === 'medical-chat' && body.consultationContext?.patientId) {
+        const patientId = String(body.consultationContext.patientId);
+        try {
+          const owned = await withActor(request.actor, async (tx) => {
+            const result = await tx.query(
+              `SELECT 1 FROM public.patients WHERE id = $1 AND physician_id = $2 LIMIT 1`,
+              [patientId, request.actor.userId],
+            );
+            return (result.rowCount ?? 0) > 0;
+          });
+          if (!owned) {
+            return void response.status(403).json({ error: 'Consultation context is not available for this account' });
+          }
+        } catch (err) {
+          request.log.error({ err }, 'consultation ownership check failed');
+          return void response.status(500).json({ error: 'Unable to authorize consultation context' });
         }
       }
-      if (name === 'voice-to-note' && typeof userMessage === 'string') {
-        const terms = await terminologyHint(request.actor, typeof body.noteLanguage === 'string' ? body.noteLanguage : null);
-        if (terms) userMessage += '\n\nClinician spelling preferences (use only for facts supported by the source; never add facts to use these terms):\n' + terms;
+
+      const attachments = normalizeAttachments(body.attachments);
+      if (attachments.error) {
+        return void response.status(400).json({ error: attachments.error });
       }
 
-      if (isEmptyContent(userMessage)) {
+      const userMessage = spec.buildUserMessage(body);
+      if (isEmptyContent(userMessage) && attachments.items.length === 0) {
         return void response.status(400).json({ error: 'Nothing to send' });
-      }
-
-      const history = readHistory(body, Boolean(spec.acceptsHistory));
-      if (typeof history === 'string') {
-        return void response.status(400).json({ error: history });
       }
 
       try {
@@ -151,14 +124,9 @@ export function aiRoutes(app: Express): void {
               spec.patientIdFrom(body),
               `ai:${name}`,
               JSON.stringify({
-                provider: `${spec.model} via ${new URL(GATEWAY).host}`,
-                // Every character that leaves, not just the ones this
-                // function composed. History used to be spread into the
-                // request without ever being counted, so the audit understated
-                // a chat disclosure by the whole conversation behind it.
-                prompt_chars:
-                  contentLength(userMessage) +
-                  history.reduce((sum, m) => sum + m.content.length, 0),
+                provider: 'clinical-assistant',
+                prompt_chars: contentLength(userMessage),
+                attachment_count: attachments.items.length,
               }),
             ],
           );
@@ -170,161 +138,273 @@ export function aiRoutes(app: Express): void {
           .json({ error: 'Unable to record disclosure; request refused' });
       }
 
-      const upstream = await fetch(GATEWAY, {
-        method: 'POST',
-        // Generous because medical-chat streams its answer through this same
-        // response; the cap is for a gateway that never answers, not a slow one.
-        signal: AbortSignal.timeout(120_000),
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: spec.model,
-          messages: [
-            { role: 'system', content: spec.systemPrompt },
-            ...history,
-            { role: 'user', content: userMessage },
-          ],
-          ...(spec.stream ? { stream: true } : {}),
-          ...(spec.json ? { response_format: { type: 'json_object' } } : {}),
-          ...(spec.tool
-            ? {
-                tools: [{ type: 'function', function: spec.tool }],
-                tool_choice: { type: 'function', function: { name: spec.tool.name } },
-              }
-            : {}),
-        }),
-      });
+      const history = Array.isArray(body.messages) ? (body.messages as ChatMessage[]) : [];
+      const isAssistant = name === 'medical-chat';
+      const timeoutMs = isAssistant ? AI_ASSISTANT_TIMEOUT_MS : AI_CHAT_TIMEOUT_MS;
+      const preferAnthropicForImages = isAssistant && attachments.items.length > 0;
 
-      if (!upstream.ok) {
-        // Pass through the two the frontend already handles specially; collapse
-        // everything else so gateway internals are not echoed to the client.
-        if (upstream.status === 429) {
-          return void response.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
+      // Images: use Anthropic when configured (DeepSeek chat path is text-first).
+      if (preferAnthropicForImages) {
+        if (!anthropicKey) {
+          return void response.status(503).json({
+            error: 'Image analysis is temporarily unavailable. Try again without attachments, or contact support.',
+          });
         }
-        if (upstream.status === 402) {
-          return void response.status(402).json({ error: 'AI credits exhausted.' });
+        const anthropicResult = await callAnthropic({
+          apiKey: anthropicKey,
+          system: spec.systemPrompt,
+          history,
+          userText: typeof userMessage === 'string' ? userMessage : contentToText(userMessage),
+          attachments: attachments.items,
+          timeoutMs,
+          stream: Boolean(spec.stream),
+          log: request.log,
+        });
+        if (!anthropicResult.ok) {
+          return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
         }
-        request.log.error(await describeUpstreamFailure(upstream), 'AI gateway error');
-        return void response.status(502).json({ error: 'AI service error' });
+        return void deliverAssistantResult(response, spec, anthropicResult);
       }
 
-      if (spec.stream && upstream.body) {
-        response.setHeader('Content-Type', 'text/event-stream');
-        response.setHeader('Cache-Control', 'no-cache');
-        response.setHeader('Connection', 'keep-alive');
-        // Nginx and similar buffer proxied responses by default, which holds a
-        // token stream until the whole answer is ready and defeats the point of
-        // streaming it. Fastify never needed this because it wrote the socket
-        // directly in dev; a deployed Express sits behind a proxy far more often.
-        response.setHeader('X-Accel-Buffering', 'no');
+      let primaryError: unknown;
+      let primaryStatus: number | null = null;
 
-        // fetch() gives a web ReadableStream; the response is a Node writable.
-        // Readable.fromWeb bridges them and propagates backpressure, which
-        // matters here because the client is a browser reading token by token
-        // and the gateway will happily outrun it.
-        const { Readable } = await import('node:stream');
-        const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
-
-        // If the client navigates away mid-answer, stop pulling from the
-        // gateway rather than draining a stream nobody is reading.
-        response.on('close', () => nodeStream.destroy());
-
-        nodeStream.pipe(response);
-        return;
-      }
-
-      const data = (await upstream.json()) as any;
-
-      if (spec.tool) {
-        const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
-        if (!args) return void response.status(502).json({ error: 'AI did not return the expected result' });
+      if (apiKey && GATEWAY) {
         try {
-          return void response.json(JSON.parse(args));
-        } catch {
-          return void response.status(502).json({ error: 'AI returned malformed tool arguments' });
+          const upstream = await fetchWithTimeout(GATEWAY, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: spec.model,
+              messages: [
+                { role: 'system', content: spec.systemPrompt },
+                ...history,
+                { role: 'user', content: userMessage },
+              ],
+              ...(spec.stream ? { stream: true } : {}),
+              ...(spec.json ? { response_format: { type: 'json_object' } } : {}),
+              ...(spec.tool
+                ? {
+                    tools: [{ type: 'function', function: spec.tool }],
+                    tool_choice: { type: 'function', function: { name: spec.tool.name } },
+                  }
+                : {}),
+            }),
+            timeoutMs,
+          });
+
+          if (upstream.ok) {
+            if (spec.stream && upstream.body) {
+              response.setHeader('Content-Type', 'text/event-stream');
+              response.setHeader('Cache-Control', 'no-cache');
+              response.setHeader('Connection', 'keep-alive');
+              response.setHeader('X-Accel-Buffering', 'no');
+              const { Readable } = await import('node:stream');
+              const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+              response.on('close', () => nodeStream.destroy());
+              nodeStream.pipe(response);
+              return;
+            }
+
+            const data = (await upstream.json()) as any;
+            if (spec.tool) {
+              const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
+              if (!args) return void response.status(502).json({ error: 'AI did not return the expected result' });
+              try {
+                return void response.json(JSON.parse(args));
+              } catch {
+                return void response.status(502).json({ error: 'AI returned malformed tool arguments' });
+              }
+            }
+            const content = data.choices?.[0]?.message?.content ?? '';
+            if (!spec.json) return void response.json({ content });
+            try {
+              return void response.json(JSON.parse(stripFence(content)));
+            } catch {
+              return void response.json({ raw: content });
+            }
+          }
+
+          primaryStatus = upstream.status;
+          if (upstream.status === 429) {
+            // Fall through to Anthropic when assistant; otherwise keep prior behaviour.
+            if (!isAssistant || !anthropicKey) {
+              return void response.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
+            }
+          } else if (upstream.status === 402 && !isAssistant) {
+            return void response.status(402).json({ error: 'AI credits exhausted.' });
+          } else {
+            // Classification only: the gateway's free text may echo the clinical
+            // content we sent it (see upstreamFailure.ts).
+            request.log.error(await describeUpstreamFailure(upstream), 'AI gateway error');
+            if (!isAssistant || !isProviderAvailabilityFailure(upstream.status) || !anthropicKey) {
+              return void response.status(502).json({ error: 'AI service error' });
+            }
+          }
+        } catch (err) {
+          primaryError = err;
+          request.log.error({ err }, 'AI primary provider failed');
+          if (!isAssistant || !isProviderAvailabilityFailure(null, err) || !anthropicKey) {
+            return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
+          }
         }
+      } else if (!isAssistant || !anthropicKey) {
+        return void response.status(503).json({ error: 'AI service is not configured' });
       }
 
-      const content = data.choices?.[0]?.message?.content ?? '';
-
-      if (!spec.json) return void response.json({ content });
-
-      try {
-        return void response.json(JSON.parse(stripFence(content)));
-      } catch {
-        // Models occasionally return prose despite response_format. Surface the
-        // raw content rather than a parse error so the caller can decide.
-        return void response.json({ raw: content });
+      // Anthropic fallback for assistant availability failures only.
+      if (isAssistant && anthropicKey && (isProviderAvailabilityFailure(primaryStatus, primaryError) || !apiKey || !GATEWAY || primaryStatus === 429)) {
+        const anthropicResult = await callAnthropic({
+          apiKey: anthropicKey,
+          system: spec.systemPrompt,
+          history,
+          userText: typeof userMessage === 'string' ? userMessage : contentToText(userMessage),
+          attachments: [],
+          timeoutMs,
+          stream: Boolean(spec.stream),
+          log: request.log,
+        });
+        if (!anthropicResult.ok) {
+          return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
+        }
+        return void deliverAssistantResult(response, spec, anthropicResult);
       }
+
+      return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
   });
 
   app.use(router);
 }
 
+type Attachment = { mediaType: string; dataBase64: string; name?: string };
+
+function normalizeAttachments(raw: unknown): { items: Attachment[]; error?: string } {
+  if (raw == null) return { items: [] };
+  if (!Array.isArray(raw)) return { items: [], error: 'Invalid attachments' };
+  if (raw.length > 4) return { items: [], error: 'Too many attachments (max 4)' };
+  const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']);
+  const items: Attachment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return { items: [], error: 'Invalid attachment' };
+    const mediaType = String((item as any).mediaType || (item as any).type || '');
+    const dataBase64 = String((item as any).dataBase64 || (item as any).data || '').replace(/^data:[^;]+;base64,/, '');
+    if (!allowed.has(mediaType)) return { items: [], error: 'Unsupported file type. Use JPEG, PNG, WebP, GIF, or PDF.' };
+    // ~4MB decoded limit per file
+    const approxBytes = Math.floor((dataBase64.length * 3) / 4);
+    if (approxBytes > 4 * 1024 * 1024) return { items: [], error: 'Each file must be 4 MB or smaller.' };
+    if (!dataBase64) return { items: [], error: 'Empty attachment' };
+    const attachment: Attachment = { mediaType, dataBase64 };
+    if ((item as any).name) attachment.name = String((item as any).name).slice(0, 200);
+    items.push(attachment);
+  }
+  return { items };
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit & { timeoutMs: number }): Promise<Response> {
+  const { timeoutMs, ...rest } = init;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...rest, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callAnthropic(args: {
+  apiKey: string;
+  system: string;
+  history: ChatMessage[];
+  userText: string;
+  attachments: Attachment[];
+  timeoutMs: number;
+  stream: boolean;
+  log: { error: (...a: any[]) => void };
+}): Promise<{ ok: true; content: string } | { ok: false }> {
+  const content: Array<Record<string, unknown>> = [];
+  for (const file of args.attachments) {
+    if (file.mediaType.startsWith('image/')) {
+      content.push({
+        type: 'image',
+        source: { type: 'base64', media_type: file.mediaType, data: file.dataBase64 },
+      });
+    } else if (file.mediaType === 'application/pdf') {
+      content.push({
+        type: 'document',
+        source: { type: 'base64', media_type: 'application/pdf', data: file.dataBase64 },
+      });
+    }
+  }
+  if (args.userText.trim()) content.push({ type: 'text', text: args.userText });
+
+  const messages = [
+    ...args.history
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({ role: m.role as 'user' | 'assistant', content: String(m.content ?? '') })),
+    { role: 'user' as const, content },
+  ];
+
+  try {
+    const upstream = await fetchWithTimeout(anthropicMessagesUrl(), {
+      method: 'POST',
+      headers: {
+        'x-api-key': args.apiKey,
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: anthropicModel(),
+        max_tokens: 4096,
+        system: args.system,
+        messages,
+      }),
+      timeoutMs: args.timeoutMs,
+    });
+    if (!upstream.ok) {
+      args.log.error(await describeUpstreamFailure(upstream), 'Anthropic fallback error');
+      return { ok: false };
+    }
+    const data = (await upstream.json()) as any;
+    const text = Array.isArray(data.content)
+      ? data.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n')
+      : '';
+    if (!text.trim()) return { ok: false };
+    return { ok: true, content: text };
+  } catch (err) {
+    args.log.error({ err }, 'Anthropic fallback failed');
+    return { ok: false };
+  }
+}
+
+function deliverAssistantResult(
+  response: import('express').Response,
+  spec: { stream?: boolean; json?: boolean },
+  result: { ok: true; content: string },
+) {
+  if (spec.stream) {
+    response.setHeader('Content-Type', 'text/event-stream');
+    response.setHeader('Cache-Control', 'no-cache');
+    response.setHeader('Connection', 'keep-alive');
+    response.setHeader('X-Accel-Buffering', 'no');
+    // Synthesize OpenAI-compatible SSE so the existing client parser works.
+    const payload = JSON.stringify({ choices: [{ delta: { content: result.content } }] });
+    response.write(`data: ${payload}\n\n`);
+    response.write('data: [DONE]\n\n');
+    return void response.end();
+  }
+  if (!spec.json) return void response.json({ content: result.content });
+  try {
+    return void response.json(JSON.parse(stripFence(result.content)));
+  } catch {
+    return void response.json({ raw: result.content });
+  }
+}
+
 function stripFence(content: string): string {
   return content.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '').trim();
-}
-
-interface HistoryTurn {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
-/**
- * The prior turns of a conversation, or the reason this request may not have
- * any. Returns a string to refuse, an array to proceed.
- *
- * `body.messages` was spread into the gateway request for every function, with
- * no spec involved and no shape checked. Three things followed:
- *
- *   The content skipped every gate. `validate`, the "nothing to send" check
- *   and `buildUserMessage` all operate on the fields a spec knows about;
- *   anything in `messages` went around them.
- *
- *   The disclosure audit understated what was sent, because `prompt_chars`
- *   counted only the composed message. On a system whose audit log is the
- *   record of what left the country, that is the log being wrong, not merely
- *   incomplete.
- *
- *   Any role could be supplied, including a second `system` turn placed after
- *   the real one — on functions whose entire safety story is a fixed
- *   instruction ("never invent findings", "documentation only").
- *
- * A function that does not hold conversations is refused rather than quietly
- * stripped. Only `medical-chat` has history to carry, so anything else sending
- * it is a client doing something it does not understand, and dropping the
- * field silently would hide that from whoever wrote it.
- */
-function readHistory(
-  body: Record<string, unknown>,
-  acceptsHistory: boolean,
-): HistoryTurn[] | string {
-  if (body.messages === undefined || body.messages === null) return [];
-
-  if (!acceptsHistory) {
-    return 'This function does not take a conversation. Remove `messages`.';
-  }
-  if (!Array.isArray(body.messages)) {
-    return '`messages` must be an array of prior turns.';
-  }
-
-  const turns: HistoryTurn[] = [];
-  for (const raw of body.messages) {
-    const turn = raw as { role?: unknown; content?: unknown };
-    // 'system' is deliberately not accepted. The system prompt belongs to the
-    // spec, and a caller-supplied one placed after it is an instruction to
-    // ignore the first.
-    if (turn?.role !== 'user' && turn?.role !== 'assistant') {
-      return 'Each entry in `messages` needs a role of "user" or "assistant".';
-    }
-    if (typeof turn.content !== 'string') {
-      return 'Each entry in `messages` needs string content.';
-    }
-    turns.push({ role: turn.role, content: turn.content });
-  }
-  return turns;
 }
 
 function isEmptyContent(content: MessageContent): boolean {
@@ -336,3 +416,11 @@ function contentLength(content: MessageContent): number {
     ? content.length
     : content.reduce((sum, block) => sum + (block.type === 'text' ? block.text.length : 0), 0);
 }
+
+function contentToText(content: MessageContent): string {
+  if (typeof content === 'string') return content;
+  return content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+}
+
+// Silence unused import if tree-shaken oddly in older builds.
+void providerHost;

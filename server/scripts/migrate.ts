@@ -58,35 +58,6 @@ const DATABASE_MIGRATIONS = join(repoRoot, 'database', 'migrations');
  * and `SELECT * FROM schema_migrations WHERE status = 'skipped'` says exactly
  * what this database does not have.
  */
-/**
- * Checksums of migrations that were edited after a database had already applied
- * them. Replaying them is not safe: the edits are wording, a publication name,
- * or an enum that already exists. Stopping here used to block every later
- * migration, including the account columns `authenticate()` reads on each
- * request. Without those columns the setup read returns 500 and the clinician
- * sees "Setup could not be loaded".
- *
- * A stored checksum in this set is treated as already applied. The ledger is
- * updated to the current file and the SQL is not run again.
- */
-const REWRITTEN_AFTER_APPLY = new Set<string>([
-  '6c4c4c3c15c56e97116b610a1bd31b685d86910bcc342870ca887683d1a4fb0f',
-  '8c536f8648e123af2fa95192d89a6e12a0e603146e3134d0ae5cb02a6681040a',
-  'f0fbe8d9a94cfa55b06e1ae90b76f1ca918d7336705680f83f4d2ec4a01aef8f',
-  '215de0d03dd0d20ccc8bbff67fd06cf760fe0ae294ce83739db0eee94e1349a3',
-  'a5ebf141818770d5842709e814a5f4ab16f8faa597cfd64f21037104e0a267ab',
-  'a8dc3a11fdbda6a5f7bfab9fd1d3b78dcfd8b456e434669a5462711aa76639e9',
-  '302fbaa03e4434164636e104d6ac847e8b2636bc051c16dd1317e354ab52b101',
-  'f3c8066b77a318c90b41f8ffe7ff26eb11038746165323be97896b0010f19805',
-  'a79c609d5b43dd5dd33441bb2f79cf8188cca65484b6f9b9a59074a3717f533c',
-  '746ef42f2d868217fcf42bef0bbad917386b68ade4e0e7b10fb6e2973153bdeb',
-  '7b670feb34415bc35c128c2d28a99af4ab90191a7be19218ac20476c1b6bbb9d',
-  'c2ed9e1e2bb34f4f982c269ef52cdcaafe793a1b73c22a7ae16c4ec576f69569',
-  '5e2684a2a1eff257aad31d096247585436b57859d24a0ff19dc9ccaa97332b79',
-  '0b57e6ad420246adda7966a455354ac7a700a08349589fb51355f34477cf7611',
-  'a4fad35c6acb91741e0305fc183f855113026fb006e2dbfdaf16ae3374904a58',
-]);
-
 const PLATFORM_ONLY = new Map<string, string>([
   [
     'database/20260523015437_2ab8fb5c-38fc-46f2-a11a-193c8c29c81f.sql',
@@ -202,9 +173,10 @@ async function main() {
 
     for (const m of migrations) {
       const basename = m.name.slice(m.name.lastIndexOf('/') + 1);
-      const priorByBasename = rows.find((row) => row.name.endsWith(`/${basename}`));
+      const priorByBasename = rows.find((row) =>
+        row.name.endsWith(`/${basename}`) && m.acceptedChecksums.has(row.checksum),
+      );
       const previous = applied.get(m.name) ?? priorByBasename?.checksum;
-      const previousName = applied.has(m.name) ? m.name : priorByBasename?.name;
 
       if (!previous && PLATFORM_ONLY.has(m.name)) {
         await client.query(
@@ -218,15 +190,6 @@ async function main() {
 
       if (previous) {
         if (!m.acceptedChecksums.has(previous)) {
-          if (previousName && REWRITTEN_AFTER_APPLY.has(previous)) {
-            await client.query(
-              `UPDATE public.schema_migrations SET name = $2, checksum = $3, status = 'applied' WHERE name = $1`,
-              [previousName, m.name, m.checksum],
-            );
-            applied.set(m.name, m.checksum);
-            process.stdout.write(`  keeping applied ${m.name} (rewritten after it was applied; not replayed)\n`);
-            continue;
-          }
           throw new Error(
             `${m.name} has already been applied but its contents have changed.\n` +
               `The database and this repository now disagree about the schema. Write a new ` +

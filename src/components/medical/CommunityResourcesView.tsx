@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { httpHref } from "@/lib/htmlEscape";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -234,10 +233,10 @@ export function CommunityResourcesView() {
                           <span>{r.phone}</span>
                         </div>
                       )}
-                      {httpHref(r.website) && (
+                      {r.website && (
                         <div className="flex items-center gap-2">
                           <Globe className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
-                          <a href={httpHref(r.website)} target="_blank" rel="noreferrer" className="text-primary hover:underline truncate">{r.website}</a>
+                          <a href={r.website} target="_blank" rel="noreferrer" className="text-primary hover:underline truncate">{r.website}</a>
                         </div>
                       )}
                       {r.email && (

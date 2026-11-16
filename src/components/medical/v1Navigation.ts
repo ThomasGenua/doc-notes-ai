@@ -27,7 +27,7 @@ export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
   { id: "dashboard", label: "Today", icon: LayoutDashboard },
   { id: "appointment-calendar", label: "Schedule", icon: CalendarDays },
   { id: "voice-notes", label: "Consultations", icon: Stethoscope },
-  { id: "notes", label: "Clinical Notes", icon: FileText },
+  { id: "notes", label: "Notes", icon: FileText },
   { id: "chat", label: "AI Assistant", icon: MessageSquare },
 ] as const;
 

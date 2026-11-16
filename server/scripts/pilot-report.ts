@@ -33,61 +33,18 @@
  *                       week's active clinicians, the share active again
  */
 import pg from 'pg';
-import { readFileSync, statSync } from 'node:fs';
-import { pilotWorkflowSummary } from '../src/clinical/pilot-workflow-summary.js';
-import { capturePilotMetrics, parseMetricScope, type PilotMetricReport } from '../src/release/pilot-metrics.js';
+import { databaseTls } from '../src/databaseTls.js';
 
 const url = process.env.DATABASE_ADMIN_URL;
 if (!url) {
   console.error('pilot-report: DATABASE_ADMIN_URL is required (aggregation is the operator\'s job)');
   process.exit(2);
 }
-import { PILOT_ACCEPTANCE } from '../src/release/pilot-acceptance.js';
-
-if (process.argv.length > 2) {
-  const args = process.argv.slice(2);
-  if (args.length !== 3 || args[0] !== '--json' || args[1] !== '--scope' || !args[2]) {
-    console.error('Usage: pilot:report [--json --scope <synthetic-cohort.json>]');
-    process.exit(2);
-  }
-  const scopedClient = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
-  let report: PilotMetricReport | undefined;
-  let failed = false;
-  try {
-    const size = statSync(args[2]).size;
-    if (size < 1 || size > 64 * 1024) throw new Error('Scope file size limit');
-    const scope = parseMetricScope(JSON.parse(readFileSync(args[2], 'utf8')));
-    await scopedClient.connect();
-    await scopedClient.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    report = await capturePilotMetrics(scopedClient, scope);
-    await scopedClient.query('COMMIT');
-  } catch {
-    failed = true;
-    console.error('Could not export scoped synthetic metrics. Check the scope file and read-only database access; no input or credentials were logged.');
-  }
-  try { await scopedClient.end(); }
-  catch { failed = true; console.error('Could not close the metric export connection. No qualification result was emitted.'); }
-  if (failed || !report) process.exit(2);
-  console.log(JSON.stringify(report, null, 2));
-  process.exit(0);
-}
+import { PILOT_ACCEPTANCE } from '../../src/lib/pilotAcceptance.ts';
 
 const TZ = process.env.PILOT_TZ ?? 'America/Toronto';
 
-// Checked here rather than in config.ts, because this script never imports it
-// — it takes a connection string and exits before any of the server's own
-// wiring loads. A validation somewhere the only reader does not run is not
-// coverage, it just looks like it. An unrecognised zone otherwise surfaces as
-// a RangeError thrown by Intl from somewhere in the middle of a report, which
-// names neither this variable nor the value it was given.
-try {
-  new Intl.DateTimeFormat('en-CA', { timeZone: TZ });
-} catch {
-  console.error(`PILOT_TZ is not an IANA time zone: ${TZ}. Try America/Toronto.`);
-  process.exit(2);
-}
-
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: url, ssl: databaseTls() });
 await client.connect();
 
 interface WeekRow {
@@ -182,73 +139,7 @@ const { rows: handoffRows } = await client.query<{ opened: string; confirmed: st
   [TZ],
 );
 
-const { rows: reviewRows } = await client.query(
-  `WITH approvals AS (
-     SELECT DISTINCT ON (physician_id,note_id) * FROM public.pilot_metric_events
-     WHERE event='note_approved' AND note_id IS NOT NULL ORDER BY physician_id,note_id,created_at
-   ) SELECT to_char(date_trunc('week', a.created_at AT TIME ZONE $1),'IYYY-"W"IW') AS week,
-     count(*) FILTER (WHERE a.duration_ms IS NOT NULL) AS measured_notes,
-     round((percentile_cont(0.5) WITHIN GROUP (ORDER BY a.duration_ms) / 60000)::numeric,2) AS active_review_minutes,
-     percentile_cont(0.5) WITHIN GROUP (ORDER BY a.duration_sessions) AS median_review_visits,
-     round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (a.created_at - attached.at))) / 60)::numeric,2) AS attach_to_sign_minutes,
-     count(*) FILTER (WHERE (a.edited_sections & 1)>0) AS subjective,
-     count(*) FILTER (WHERE (a.edited_sections & 2)>0) AS objective,
-     count(*) FILTER (WHERE (a.edited_sections & 4)>0) AS assessment,
-     count(*) FILTER (WHERE (a.edited_sections & 8)>0) AS plan,
-     count(*) FILTER (WHERE (a.edited_sections & 16)>0) AS other
-   FROM approvals a LEFT JOIN LATERAL (
-     SELECT min(created_at) AS at FROM public.pilot_metric_events e
-     WHERE e.physician_id=a.physician_id AND e.note_id=a.note_id AND e.event='note_attached' AND e.created_at<=a.created_at
-   ) attached ON true GROUP BY week ORDER BY week`, [TZ],
-);
-// What clinicians reported from the scribe and note screens
-// (server/migrations/0030_problem_reports.sql). Counts by kind, and the
-// references to follow up on: the operator asks the clinician about the note,
-// and the clinician opens it. Nothing here is clinical text — the table has
-// no column that could hold any.
-const { rows: problemRows } = await client.query<{
-  week: string;
-  problem_kind: string;
-  reports: string;
-  clinicians: string;
-}>(
-  `SELECT to_char(date_trunc('week', created_at AT TIME ZONE $1), 'IYYY-"W"IW') AS week,
-          problem_kind, count(*) AS reports, count(DISTINCT physician_id) AS clinicians
-     FROM public.pilot_metric_events
-    WHERE event = 'problem_reported'
-    GROUP BY 1, 2
-    ORDER BY 1, count(*) DESC, 2`,
-  [TZ],
-);
-const { rows: recentProblems } = await client.query<{
-  reported: string;
-  physician_id: string;
-  problem_kind: string;
-  problem_screen: string;
-  note_id: string | null;
-  session_id: string | null;
-}>(
-  `SELECT to_char(created_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI') AS reported,
-          physician_id, problem_kind, problem_screen, note_id, session_id
-     FROM public.pilot_metric_events
-    WHERE event = 'problem_reported'
-    ORDER BY created_at DESC
-    LIMIT 20`,
-  [TZ],
-);
-const workflowSummary=await pilotWorkflowSummary(client,TZ);
 await client.end();
-
-console.log('Workflow reliability: failed attempts, not unique encounters; a later successful retry does not erase a failure. Browser download completion is not measurable here.');
-for(const row of workflowSummary.failures)console.log(`  ${row.week} ${row.event}: ${row.attempts}`);
-console.log('Retained recording records by current state: discarded means explicitly discarded; expired means retention expiry; an open recording is not proof of abandonment. Purged rows are not counted.');
-for(const row of workflowSummary.recordings)console.log(`  ${row.status}: ${row.count}`);
-console.log('Unfinished work now (snapshot, not a historical abandonment rate):');
-for(const row of workflowSummary.unfinished)console.log(`  ${row.workflow}: ${row.count}`);
-console.log('Daily workflow snapshot across active charts (overlapping counts, not a unique-task total or a complete EMR workload):');
-for(const row of workflowSummary.daily)console.log(`  ${row.workflow}: ${row.count}`);
-console.log('Recorded daily workflow events by week (includes drafts and repeated edits, not clinical completion or time saved):');
-for(const row of workflowSummary.dailyActivity)console.log(`  ${row.week} ${row.kind}: ${row.events}`);
 
 if (rows.length === 0) {
   console.log('pilot-report: no events recorded yet.');
@@ -321,26 +212,3 @@ console.log(
     gate(exportRate === null ? null : exportRate >= PILOT_ACCEPTANCE.exportConfirmedRateMin),
 );
 console.log('The certified EMR remains the system of record; this is handoff completion, not EMR acceptance.');
-console.log('Review burden: idle-excluded active time merged across every review visit before signing (any tab or device, note_review_sessions), deduplicated by wall-clock overlap — not a sum of visit totals. Edits are not necessarily corrections. Unrecognized headings are counted as other.');
-for (const row of reviewRows) {
-  console.log(`${row.week}: median active review ${row.active_review_minutes ?? '—'} min across a median ${row.median_review_visits ?? '—'} visit(s) per note (${row.measured_notes} note(s) measured); median attach-to-sign elapsed ${row.attach_to_sign_minutes ?? '—'} min; notes edited by section: S ${row.subjective}, O ${row.objective}, A ${row.assessment}, P ${row.plan}, other ${row.other}`);
-}
-
-console.log('');
-console.log('Problems reported by clinicians (kind chosen from a fixed list; no free text is collected)');
-if (problemRows.length === 0) console.log('  none');
-let problemWeek = '';
-for (const row of problemRows) {
-  if (row.week !== problemWeek) {
-    problemWeek = row.week;
-    console.log(`${row.week}`);
-  }
-  console.log(`  ${row.problem_kind.padEnd(20)} ${row.reports} report(s) from ${row.clinicians} clinician(s)`);
-}
-if (recentProblems.length > 0) {
-  console.log(`Most recent ${recentProblems.length}, to follow up with the clinician who sent each:`);
-  for (const p of recentProblems) {
-    const about = p.note_id ? `note ${p.note_id}` : p.session_id ? `scribe session ${p.session_id}` : 'no note yet';
-    console.log(`  ${p.reported}  ${p.problem_kind.padEnd(20)} on ${p.problem_screen.padEnd(6)} ${about}  clinician ${p.physician_id}`);
-  }
-}

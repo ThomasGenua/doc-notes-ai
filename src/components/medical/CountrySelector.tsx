@@ -1,5 +1,4 @@
-import { useCountry } from '@/hooks/useCountry';
-import { REGIONAL_CONFIGS, type Country } from '@/lib/regionalConfigs';
+import { useCountry, Country, REGIONAL_CONFIGS } from '@/hooks/useCountry';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -9,7 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Check } from 'lucide-react';
 
-const COUNTRIES: Country[] = ['US', 'CA', 'EU'];
+const COUNTRIES: Country[] = ['CA', 'GB', 'US'];
 
 export function CountrySelector() {
   const { country, setCountry, config } = useCountry();

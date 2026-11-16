@@ -3,14 +3,13 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool, connectWithoutActor } from '../db.js';
 import { config } from '../config.js';
 import { purgeEncounterAudio } from './purge-encounter-audio.js';
-import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
-import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { schedulerStatus } from './scheduler.js';
-import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { dataBoundaryRefusal } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
-import { reviewedAssessmentAndPlan } from '../clinical/note-body.js';
+import { openAiApiKey, openAiChatUrl, openAiFastModel } from '../ai/providers.js';
 
-const GATEWAY = gatewayUrl();
+const GATEWAY = openAiChatUrl();
+const AI_MODEL = openAiFastModel();
 
 /**
  * Scheduled equivalents of cron-briefs and cron-triage. Neither runs as a
@@ -37,8 +36,8 @@ export function cronRoutes(app: Express): void {
   app.post('/cron/briefs', requireCronSecret, async (req, res) => {
     const boundary = dataBoundaryRefusal();
     if (boundary) return res.status(503).json({ error: boundary });
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
+    const apiKey = openAiApiKey();
+    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await connectWithoutActor();
     let generated = 0;
@@ -102,9 +101,7 @@ export function cronRoutes(app: Express): void {
               [appt.patient_id],
             ),
             client.query(
-              // The note body, not the diagnosis / treatment_plan columns: those
-              // are the AI draft as attached and never follow the clinician's edits.
-              `SELECT chief_complaint, notes, sections, created_at FROM public.patient_notes
+              `SELECT chief_complaint, diagnosis, treatment_plan, created_at FROM public.patient_notes
                 WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 2`,
               [appt.patient_id],
             ),
@@ -118,11 +115,7 @@ export function cronRoutes(app: Express): void {
             medications: meds.rows,
             recent_labs: labs.rows,
             recent_vitals: vitals.rows,
-            recent_notes: notes.rows.map((n) => ({
-              chief_complaint: n.chief_complaint,
-              ...reviewedAssessmentAndPlan(n.notes, n.sections),
-              created_at: n.created_at,
-            })),
+            recent_notes: notes.rows,
           };
 
           // Record the disclosure before making it. There is no session here,
@@ -134,7 +127,7 @@ export function cronRoutes(app: Express): void {
               appt.patient_id,
               'ai:cron-briefs',
               JSON.stringify({
-                provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}`,
+                provider: `${AI_MODEL} via ${new URL(GATEWAY).host}`,
                 appointment_id: appt.id,
                 sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
               }),
@@ -146,12 +139,9 @@ export function cronRoutes(app: Express): void {
 
           const aiResp = await fetch(GATEWAY, {
             method: 'POST',
-            // This loop holds an admin pool connection; a hung gateway must
-            // not hold it for the whole run.
-            signal: AbortSignal.timeout(60_000),
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: 'google/gemini-2.5-flash',
+              model: AI_MODEL,
               messages: [
                 {
                   role: 'system',
@@ -200,8 +190,8 @@ export function cronRoutes(app: Express): void {
   app.post('/cron/triage', requireCronSecret, async (req, res) => {
     const boundary = dataBoundaryRefusal();
     if (boundary) return res.status(503).json({ error: boundary });
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
+    const apiKey = openAiApiKey();
+    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await connectWithoutActor();
     let processed = 0;
@@ -228,7 +218,7 @@ export function cronRoutes(app: Express): void {
             m.physician_id,
             m.patient_id,
             'ai:cron-triage',
-            JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+            JSON.stringify({ provider: `${AI_MODEL} via ${new URL(GATEWAY).host}` }),
           ]);
         } catch {
           errors.push(`msg ${m.id}: disclosure audit failed, skipped`);
@@ -237,10 +227,9 @@ export function cronRoutes(app: Express): void {
 
         const resp = await fetch(GATEWAY, {
           method: 'POST',
-          signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: AI_MODEL,
             messages: [
               {
                 role: 'system',
@@ -306,36 +295,6 @@ export function cronRoutes(app: Express): void {
   // shared-secret guard as the other two: it deletes PHI across every
   // physician, so it must never be reachable by an ordinary session.
   app.post('/cron/purge-encounter-audio', requireCronSecret, purgeEncounterAudio);
-
-  // Same guard, same reason: deletes stored visit-packet objects, reachable
-  // across every physician on adminPool.
-  app.post('/cron/purge-expired-visit-packets', requireCronSecret, async (req, res) => {
-    try {
-      const result = await runVisitPacketPurge({ dryRun: req.query.dryRun === 'true' });
-      req.log.info(
-        `cron-purge-expired-visit-packets: ${result.dryRun ? 'would purge' : 'purged'} ${result.purged}, failed ${result.failed}`,
-      );
-      res.json(result);
-    } catch (err) {
-      req.log.error({ err }, 'cron-purge-expired-visit-packets failed');
-      res.status(500).json({ error: 'Purge failed' });
-    }
-  });
-
-  // Same guard: deletes measurement rows across every physician on adminPool.
-  app.post('/cron/purge-review-metrics', requireCronSecret, async (req, res) => {
-    try {
-      const result = await runReviewMetricsPurge({ dryRun: req.query.dryRun === 'true' });
-      req.log.info(
-        `cron-purge-review-metrics: retention ${result.retentionDays ?? 'unset'}, ` +
-          `${result.dryRun ? 'would delete' : 'deleted'} ${result.sessions} sessions and ${result.events} events`,
-      );
-      res.json(result);
-    } catch (err) {
-      req.log.error({ err }, 'cron-purge-review-metrics failed');
-      res.status(500).json({ error: 'Purge failed' });
-    }
-  });
 
   // Is anything actually running? Until issue #16 nothing could answer that,
   // which is how a system ends up with a retention policy that never applies
@@ -422,7 +381,7 @@ export function cronRoutes(app: Express): void {
  * that passes, so both routes refuse every request rather than falling open.
  */
 function requireCronSecret(req: Request, res: Response, next: NextFunction): void {
-  const secret = config.CRON_SECRET;
+  const secret = process.env.CRON_SECRET;
   const provided = req.headers['x-cron-secret'];
 
   if (!secret || typeof provided !== 'string' || !secretMatches(provided, secret)) {

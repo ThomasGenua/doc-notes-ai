@@ -1,6 +1,4 @@
 import { runEncounterAudioPurge } from './purge-encounter-audio.js';
-import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
-import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { runBackup } from './run-backup.js';
 
 /**
@@ -54,30 +52,6 @@ export const JOBS: readonly JobDefinition[] = [
     graceMs: 6 * HOUR,
     run: async () => {
       const result = await runEncounterAudioPurge({ dryRun: false });
-      return { detail: { ...result } };
-    },
-  },
-  {
-    name: 'purge-expired-visit-packets',
-    description:
-      'Deletes the stored object behind a visit packet past its expires_at. ' +
-      'Runs in-process; also reachable at POST /cron/purge-expired-visit-packets.',
-    intervalMs: HOUR,
-    graceMs: 2 * HOUR,
-    run: async () => {
-      const result = await runVisitPacketPurge({ dryRun: false });
-      return { detail: { ...result } };
-    },
-  },
-  {
-    name: 'purge-review-metrics',
-    description:
-      'Deletes note_review_sessions and pilot_metric_events rows older than PILOT_METRICS_RETENTION_DAYS; ' +
-      'deletes nothing while that is unset. Runs in-process; also reachable at POST /cron/purge-review-metrics.',
-    intervalMs: DAY,
-    graceMs: 6 * HOUR,
-    run: async () => {
-      const result = await runReviewMetricsPurge({ dryRun: false });
       return { detail: { ...result } };
     },
   },

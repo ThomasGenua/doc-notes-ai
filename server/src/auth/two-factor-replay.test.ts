@@ -19,6 +19,10 @@ import { randomUUID } from 'node:crypto';
  *    That only means something if the record of the last accepted step cannot
  *    be reset from the client, which is the first claim.
  *
+ * Ported from origin/main fdc263ec (#180) for the live build: migration 0012
+ * here (0031 on main); regenerate/disable on live take an authenticator code
+ * only, and the account-deletion door is covered by its own suite.
+ *
  * Requires a database, gated like the other integration tests.
  */
 const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
@@ -38,6 +42,8 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
   before(async () => {
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     process.env.LOGIN_REQUESTS_PER_MINUTE = '10000';
+    // A throwaway 32-byte key if the run did not supply one.
+    process.env.TOTP_ENCRYPTION_KEY ??= (await import('node:crypto')).randomBytes(32).toString('base64');
     const { buildApp } = await import('../app.js');
     db = await import('../db.js');
     totp = await import('./totp.js');
@@ -61,6 +67,14 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
 
   interface Account { userId: string; email: string; token: string }
 
+  // Live is paid-only: the data API answers 402 without an active plan.
+  const subscribe = (tx: { query: (sql: string, values?: unknown[]) => Promise<unknown> }, userId: string) =>
+    tx.query(
+      `INSERT INTO public.gptdoc_subscriptions (user_id, status, plan_key) VALUES ($1, 'active', 'pro_monthly')
+       ON CONFLICT (user_id) DO UPDATE SET status = 'active', plan_key = 'pro_monthly'`,
+      [userId],
+    );
+
   async function account(backupCodes: string[] = ['ABCD-EF01', 'ABCD-EF02']): Promise<Account> {
     const userId = randomUUID();
     const email = `tfa-replay-${userId}@example.test`;
@@ -75,6 +89,7 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
          VALUES ($1, 'Replay Test', true, $2, $3)`,
         [userId, secretBox.encryptSecret(SECRET), backupCodes],
       );
+      await subscribe(tx, userId);
     });
     const { issueAccessToken } = await import('./tokens.js');
     return { userId, email, token: await issueAccessToken({ userId, email }) };
@@ -148,7 +163,8 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       const email = `tfa-replay-${userId}@example.test`;
       emails.push(email);
       await db.withoutActor((tx) =>
-        tx.query(`INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`, [userId, email]),
+        tx.query(`INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`, [userId, email])
+          .then(() => subscribe(tx, userId)),
       );
       const { issueAccessToken } = await import('./tokens.js');
       const acct = { userId, email, token: await issueAccessToken({ userId, email }) };
@@ -162,9 +178,9 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
 
     it('does not get in the way of the 2FA routes themselves', async () => {
       const acct = await account(['ABCD-EF01']);
-      const regen = await twoFactor(acct, { action: 'regenerate-backup', code: 'ABCDEF01' });
+      const regen = await twoFactor(acct, { action: 'regenerate-backup', code: totp.currentCode(SECRET) });
       assert.equal(regen.status, 200, await regen.text());
-      const off = await twoFactor(acct, { action: 'disable', code: totp.currentCode(SECRET) });
+      const off = await twoFactor(acct, { action: 'disable', code: totp.currentCode(SECRET, 1) });
       assert.equal(off.status, 200, await off.text());
       assert.equal((await profile(acct.userId)).two_factor_enabled, false);
     });
@@ -231,15 +247,13 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
         password: 'Changed-Replay-Test-43', currentPassword: PASSWORD, code,
       });
       assert.equal(changed.status, 200, await changed.text());
-      // ...so it can neither turn two-factor off, regenerate the backup codes, nor delete the account.
+      // ...so it can neither turn two-factor off nor regenerate the backup codes.
       for (const attempt of [
         twoFactor(acct, { action: 'disable', code }),
         twoFactor(acct, { action: 'regenerate-backup', code }),
       ]) {
         assert.equal((await attempt).status, 400);
       }
-      const deleted = await send(acct, 'POST', '/account/delete', { password: 'Changed-Replay-Test-43', code });
-      assert.equal(deleted.status, 401, await deleted.text());
       assert.equal((await profile(acct.userId)).two_factor_enabled, true);
     });
 
@@ -257,6 +271,23 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       assert.equal(first.status, 200);
       assert.equal(((await first.json()) as { remainingBackupCodes: number }).remainingBackupCodes, 1);
       assert.equal((await twoFactor(acct, { action: 'verify', code: 'ABCDEF01' })).status, 400);
+    });
+  });
+
+  describe('wrong codes on the signed-in 2FA actions', () => {
+    it('locks disable after five wrong codes, even when they arrive at once, and keeps 2FA on', async () => {
+      const acct = await account();
+      const burst = await Promise.all(
+        Array.from({ length: 8 }, () => twoFactor(acct, { action: 'disable', code: '000000' })),
+      );
+      const statuses = burst.map((r) => r.status).sort();
+      assert.equal(statuses.filter((s) => s === 400).length, 5, `statuses: ${statuses.join(',')}`);
+      assert.equal(statuses.filter((s) => s === 429).length, 3);
+
+      // Locked: even the right code is refused until the window passes.
+      const right = await twoFactor(acct, { action: 'disable', code: totp.currentCode(SECRET) });
+      assert.equal(right.status, 429);
+      assert.equal((await profile(acct.userId)).two_factor_enabled, true);
     });
   });
 });

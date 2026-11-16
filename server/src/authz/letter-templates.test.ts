@@ -58,7 +58,7 @@ describe('letter_templates', { skip: !HAS_DB }, () => {
         [alice.id, bob.id],
       ]);
     });
-    if (api) await new Promise<void>((r) => api.close(() => r()));
+    await new Promise<void>((r) => api?.close(() => r()));
     await db?.pool.end();
   });
 

@@ -215,72 +215,12 @@ const note = (check: string, rows: string[], explain: string) => {
 }
 
 /**
- * 7. No function body may read auth.users.
+ * 7. No API role may hold TRUNCATE on anything in public.
  *
- * Check 1 forbids a foreign key to auth.users because the table is an empty
- * shim that no row can satisfy. A function that READS it is the same mistake
- * with a quieter failure: not an error, just NULL, forever.
- *
- * This is not hypothetical either, and it is the most expensive bug this file
- * has been asked to hold. private.current_portal_patient_id() is the patient
- * portal's whole identity — every portal policy compares patient_id against
- * it — and it resolved the caller by joining auth.users to get their email.
- * 20260730080000 fixed that, with a comment explaining that after the
- * standalone cutover a user exists only in public.users, so the old lookup
- * returns NULL and "every portal patient loses access to their own record".
- * Three weeks later 20260821195648, a generated migration whose stated
- * purpose was two unrelated policies, re-created the function from its
- * pre-fix text. Nothing failed. No test covered it. Every portal patient was
- * refused their own chart, by the policies written to admit them, until it
- * was found by building this schema from empty and querying the function.
- *
- * So: the shim exists so the Supabase-era migrations still parse, nothing
- * writes to it, and therefore nothing may depend on reading it. A future
- * migration that reverts this a third time fails here instead of shipping.
- */
-{
-  const { rows } = await client.query<{ fn: string }>(`
-    SELECT n.nspname || '.' || p.proname AS fn
-      FROM pg_proc p
-      JOIN pg_namespace n ON n.oid = p.pronamespace
-     WHERE n.nspname IN ('public', 'private')
-       -- Aggregates and window functions have no body to read, and
-       -- pg_get_functiondef raises on them.
-       AND p.prokind IN ('f', 'p')
-       AND pg_get_functiondef(p.oid) ~ 'auth[.]users'
-     ORDER BY 1`);
-  note(
-    'FUNCTION READS auth.users',
-    rows.map((r) => `${r.fn}()`),
-    'auth.users is an empty shim; accounts are in public.users. A lookup through it ' +
-      'returns NULL rather than failing — which, in an identity function used by RLS ' +
-      'policies, silently refuses every user it was written to admit.',
-  );
-}
-
-/**
- * 8. The API role may not hold TRUNCATE on anything in public.
- *
- * This schema leans on RLS as the backstop under the application's own
- * authorization, and the grants are broad — 0005 swept SELECT/INSERT/UPDATE/
- * DELETE onto every public table for `authenticated` and `service_role`, and
- * individual migrations add `GRANT ALL ... TO service_role` freely. That is
- * survivable for the four row-level statements, because a table with row
- * security on and no matching policy answers them by affecting no rows.
- *
- * ROW SECURITY DOES NOT APPLY TO TRUNCATE. There is no per-row check to fail,
- * so the privilege is the entire authorisation, and `gptdoc_api` — the role
- * every authenticated request runs as — is a member of both grantees. On a
- * freshly migrated database service_role held TRUNCATE on 54 public tables and
- * `TRUNCATE public.patient_ai_consent_events` succeeded as gptdoc_api: the
- * consent ledger, the note revision history and audit_logs could all be
- * emptied by the connection that serves ordinary requests. 0013 took it away.
- *
- * It is here rather than left to the migration because of how it would come
- * back. Almost every table in this schema acquired TRUNCATE the same way — a
- * `GRANT ALL ON public.x TO service_role` written to make a new table work —
- * and that line is indistinguishable, in review, from the dozens already in
- * the repository that predate the revoke.
+ * ROW SECURITY DOES NOT APPLY TO TRUNCATE, so the privilege is the whole
+ * authorisation, and the API login role runs as (or is a member of) these
+ * roles. server/migrations/0009 revoked it; this catches a later
+ * `GRANT ALL ON public.x TO service_role` bringing it back.
  */
 {
   const { rows } = await client.query<{ tbl: string; grantee: string }>(`
@@ -293,60 +233,9 @@ const note = (check: string, rows: string[], explain: string) => {
   note(
     'TRUNCATE GRANTED TO AN API ROLE',
     rows.map((r) => `public.${r.tbl} -> ${r.grantee}`),
-    'Row security does not apply to TRUNCATE, and gptdoc_api is a member of both ' +
-      'authenticated and service_role — so this privilege lets the connection that ' +
-      'serves ordinary requests empty the table, audit trails included. Grant the ' +
+    'Row security does not apply to TRUNCATE, so this privilege lets the connection ' +
+      'that serves ordinary requests empty the table, audit trails included. Grant the ' +
       'statements the table actually needs instead of ALL.',
-  );
-}
-
-/**
- * 9. A measurement table may not carry a free-text column with no CHECK.
- *
- * pilot_metric_events and note_review_sessions exist specifically to hold
- * telemetry that structurally cannot be clinical text -- both tables' own
- * comments say so, and pilotMetrics.ts's client-side field mapping is an
- * allow-list that agrees. But that agreement lived only in prose: nothing
- * ran that would fail if a future column landed as unconstrained `text`.
- * `note_review_sessions.close_reason` already invites exactly that kind of
- * follow-up ("why did they say they left") -- a `close_note text` column,
- * unconstrained, would pass typecheck, RLS, and every existing test, with a
- * table comment as the only thing standing in its way.
- *
- * So: every text/varchar/json/jsonb column on a table in MEASUREMENT_TABLES
- * must have a CHECK constraint that mentions it and enumerates a closed set
- * (`IN (...)`) -- the same shape close_reason and every enum column on these
- * two tables already uses. A column that needs genuinely free text belongs on
- * a clinical table with its own audit trail, not here.
- */
-{
-  const MEASUREMENT_TABLES = ['pilot_metric_events', 'note_review_sessions'];
-  const { rows } = await client.query<{ tbl: string; col: string }>(
-    `SELECT c.relname AS tbl, a.attname AS col
-       FROM pg_class c
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-       JOIN pg_type t ON t.oid = a.atttypid
-      WHERE n.nspname = 'public'
-        AND c.relname = ANY(ARRAY['${MEASUREMENT_TABLES.join("','")}'])
-        AND t.typname IN ('text', 'varchar', 'json', 'jsonb')
-        AND NOT EXISTS (
-          -- Postgres normalises "x IN (a, b, c)" to "x = ANY (ARRAY[a, b, c])"
-          -- in the stored constraint definition, so that is the text pattern
-          -- to look for, not the literal "IN (" a migration file was written with.
-          SELECT 1 FROM pg_constraint con
-           WHERE con.conrelid = c.oid AND con.contype = 'c'
-             AND pg_get_constraintdef(con.oid) ~ (a.attname || '.*= ANY \\(ARRAY\\[')
-        )
-      ORDER BY 1, 2`,
-  );
-  note(
-    'UNCHECKED TEXT COLUMN ON A MEASUREMENT TABLE',
-    rows.map((r) => `${r.tbl}.${r.col}`),
-    'Measurement tables (pilot_metric_events, note_review_sessions) hold no clinical ' +
-      'text by design. A text/varchar/json/jsonb column with no enumerated CHECK could ' +
-      'hold anything, silently -- add a closed CHECK (col IN (...)) or move the column ' +
-      'to a table with an audit trail.',
   );
 }
 

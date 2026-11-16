@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { ipKeyGenerator, rateLimit, type Options } from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { verifyAccessToken } from './auth/tokens.js';
 import { isPaidSubscriptionStatus } from './billing/plans.js';
 import type { Actor } from './db.js';
@@ -94,63 +94,6 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
     });
 }
 
-/** The address half of a key, with IPv6 collapsed to a /56 as the library's default is. */
-const byAddress = (req: Request) => `ip:${ipKeyGenerator(req.ip ?? '')}`;
-
-/**
- * Whose budget a request spends: a signed-in clinician's own, otherwise its
- * address's.
- *
- * Keyed by address alone, every workstation in a clinic — one public IP
- * between them — drew on a single budget, and a busy morning refused every
- * clinician there at once, each seeing a screen with data missing. `actor` is
- * set by `authenticate`, which every per-route limiter on a signed-in route
- * runs after. Sign-in, refresh and public routes have no clinician yet and stay
- * per address, which is what a brute-force limit needs.
- */
-const byClinician = (req: Request) => {
-  const actor = (req as Request & { actor?: Actor }).actor;
-  return actor ? `user:${actor.userId}` : byAddress(req);
-};
-
-/**
- * One 429 shape for every limiter, with Retry-After always set.
- *
- * The default handler sends the `message` body and leaves the client to guess
- * when to come back. That guess is what produced issue #36's worst symptom: the
- * browser had no idea it had been refused for a reason it could wait out, so it
- * rendered a page with no data in it and said nothing. A chart missing its
- * allergies with no error on screen is a clinical hazard, not a networking
- * inconvenience.
- *
- * `code` lets the client distinguish this from any other 4xx without matching
- * on prose, and `retryAfterSeconds` duplicates the header in the body because
- * fetch() in a browser cannot read Retry-After on an opaque or CORS-restricted
- * response unless the server exposes it — which is why it is also in
- * Access-Control-Expose-Headers in app.ts.
- */
-function refuse(windowMs: number): Options['handler'] {
-  return (req, res) => {
-    const resetAt = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
-    const retryAfterSeconds = resetAt
-      ? Math.max(1, Math.ceil((resetAt.getTime() - Date.now()) / 1000))
-      : Math.ceil(windowMs / 1000);
-
-    res
-      .status(429)
-      .set('Retry-After', String(retryAfterSeconds))
-      .json({
-        error: 'Too many requests. Please wait a moment and try again.',
-        code: 'rate_limited',
-        retryAfterSeconds,
-      });
-  };
-}
-
-function limit(max: number, windowMs: number, keyGenerator: Options['keyGenerator']) {
-  return rateLimit({ max, windowMs, standardHeaders: true, legacyHeaders: false, keyGenerator, handler: refuse(windowMs) });
-}
-
 /**
  * Per-route rate limiters. Fastify took these as route config; Express takes
  * middleware, so they are constructed here and applied by the route modules.
@@ -158,39 +101,49 @@ function limit(max: number, windowMs: number, keyGenerator: Options['keyGenerato
  * One behavioural difference worth knowing: under @fastify/rate-limit a route's
  * own config REPLACED the global limit, whereas Express middleware stacks — a
  * request to a route with its own limiter is counted against both that limiter
- * and the global ones in app.ts. Every per-route limit here is far stricter than
+ * and the global one in app.ts. Every per-route limit here is far stricter than
  * the global 300/min, so the strict one still binds and the effective ceiling
  * is unchanged; the only real consequence is that failed logins also consume an
- * address's global budget, which is a defensible direction for that to move.
+ * IP's global budget, which is a defensible direction for that to move.
  */
 export function limiter(max: number, windowMs: number) {
-  return limit(max, windowMs, byClinician);
-}
+  return rateLimit({
+    max,
+    windowMs,
+    standardHeaders: true,
+    legacyHeaders: false,
+    /**
+     * One 429 shape for every limiter, with Retry-After always set.
+     *
+     * The default handler sends the `message` body and leaves the client to
+     * guess when to come back. That guess is what produced issue #36's worst
+     * symptom: the browser had no idea it had been refused for a reason it
+     * could wait out, so it rendered a page with no data in it and said
+     * nothing. A chart missing its allergies with no error on screen is a
+     * clinical hazard, not a networking inconvenience.
+     *
+     * `code` lets the client distinguish this from any other 4xx without
+     * matching on prose, and `retryAfterSeconds` duplicates the header in the
+     * body because fetch() in a browser cannot read Retry-After on an opaque
+     * or CORS-restricted response unless the server exposes it — which is why
+     * it is also in Access-Control-Expose-Headers below.
+     */
+    handler: (req, res) => {
+      const resetAt = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
+      const retryAfterSeconds = resetAt
+        ? Math.max(1, Math.ceil((resetAt.getTime() - Date.now()) / 1000))
+        : Math.ceil(windowMs / 1000);
 
-/**
- * The global limits, registered before any route — so before `authenticate`,
- * which is why the first verifies the access token itself.
- *
- *   * `max` per clinician for a request carrying a valid access token, `max`
- *     per address for anything else. A token that does not verify is counted
- *     against its address, so a forged one cannot open a fresh budget.
- *   * Under both, ten times `max` per address, so one machine cannot multiply
- *     its budget by signing in as many accounts. At the default that is 3,000
- *     a minute from one address — room for a practice's worth of clinicians.
- */
-export function globalLimiters(max: number, windowMs: number) {
-  const signedInOrAddress = async (req: Request) => {
-    const header = req.headers.authorization;
-    if (header?.startsWith('Bearer ')) {
-      try {
-        return `user:${(await verifyAccessToken(header.slice(7))).sub}`;
-      } catch {
-        // Not a clinician: counted where it came from.
-      }
-    }
-    return byAddress(req);
-  };
-  return [limit(max * 10, windowMs, byAddress), limit(max, windowMs, signedInOrAddress)];
+      res
+        .status(429)
+        .set('Retry-After', String(retryAfterSeconds))
+        .json({
+          error: 'Too many requests. Please wait a moment and try again.',
+          code: 'rate_limited',
+          retryAfterSeconds,
+        });
+    },
+  });
 }
 
 /** Paid clinical features require an active Stripe-synced subscription. */

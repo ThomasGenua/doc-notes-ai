@@ -24,9 +24,6 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { EmptyState } from "@/components/EmptyState";
-import { DocumentTextReviewDialog } from './DocumentTextReviewDialog';
-import { DocumentIntakeWorkspace } from './DocumentIntakeWorkspace';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DocumentsViewProps {
   patients: Patient[];
@@ -41,12 +38,10 @@ interface FileUploadItem {
 }
 
 export function DocumentsView({ patients }: DocumentsViewProps) {
-  const ui = useUiTranslation();
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [documents, setDocuments] = useState<PatientDocument[]>([]);
   const [loading, setLoading] = useState(true);
-  const [reviewDocument, setReviewDocument] = useState<PatientDocument | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -377,7 +372,6 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
 
       {/* Document List */}
       <div className="flex-1 overflow-y-auto space-y-2">
-        <DocumentIntakeWorkspace />
         {loading ? (
           <TableSkeleton rows={5} />
         ) : filteredDocuments.length === 0 ? (
@@ -415,7 +409,6 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {doc.patientId && <Button variant="outline" size="sm" onClick={() => setReviewDocument(doc)}>{ui('Review document text')}</Button>}
                   <Button variant="ghost" size="icon" onClick={() => handleView(doc)}>
                     <ExternalLink className="w-4 h-4" />
                   </Button>
@@ -434,9 +427,6 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         )}
       </div>
 
-      {reviewDocument?.patientId && <DocumentTextReviewDialog key={`${reviewDocument.patientId}:${reviewDocument.id}`}
-        patientId={reviewDocument.patientId} documentId={reviewDocument.id} fileName={reviewDocument.fileName}
-        filePath={reviewDocument.filePath} onClose={() => setReviewDocument(null)} />}
       {/* Bulk Upload Modal */}
       <Dialog open={uploadModalOpen} onOpenChange={setUploadModalOpen}>
         <DialogContent className="sm:max-w-lg">

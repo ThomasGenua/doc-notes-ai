@@ -1,10 +1,10 @@
 import type { Express } from 'express';
-import { authenticate } from '../middleware.js';
+import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
-import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
-import { patientConsentRefusal } from '../ai/consent.js';
+import { openAiApiKey, openAiChatUrl, openAiFastModel } from '../ai/providers.js';
 
-const GATEWAY = gatewayUrl();
+const GATEWAY = openAiChatUrl();
+const AI_MODEL = openAiFastModel();
 
 const SYSTEM = `You are an inbox triage assistant for a clinical practice. For a patient portal message, classify it and draft a brief, professional reply the clinician can edit.
 
@@ -53,13 +53,10 @@ const TOOL = {
  * for the whole batch.
  */
 export function triageMessageRoutes(app: Express): void {
-  app.post('/clinical/triage-messages', authenticate, async (req, res) => {
-    const boundary = dataBoundaryRefusal();
-    if (boundary) return res.status(503).json({ error: boundary });
-
+  app.post('/clinical/triage-messages', authenticate, requirePaidSubscription, async (req, res) => {
     const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
+    const apiKey = openAiApiKey();
+    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
 
     const messages = await withActor(req.actor, (tx) =>
       Array.isArray(messageIds) && messageIds.length > 0
@@ -85,18 +82,6 @@ export function triageMessageRoutes(app: Express): void {
 
     for (const m of messages) {
       const ok = await (async () => {
-        // The scheduled twin (cron/routes.ts) only selects messages whose
-        // patient has a current, matching-boundary consent grant on file.
-        // This on-demand route selected by physician_id + triaged_at alone,
-        // so a physician could reach a patient with no consent — or a
-        // withdrawn one — simply by triaging on demand instead of waiting
-        // for the cron job. Same check, same helper ai/routes.ts uses.
-        const consentProblem = await patientConsentRefusal(req.actor, m.patient_id);
-        if (consentProblem) {
-          req.log.warn({ messageId: m.id }, 'triage-message: no recorded AI consent, skipping');
-          return false;
-        }
-
         // The disclosure commits in its own transaction before the message
         // text reaches the provider. Keeping the fetch inside this transaction
         // meant a throw from it — reset, timeout, malformed JSON, or the
@@ -111,7 +96,7 @@ export function triageMessageRoutes(app: Express): void {
               req.actor.userId,
               m.patient_id,
               'ai:triage-message',
-              JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+              JSON.stringify({ provider: `${AI_MODEL} via ${new URL(GATEWAY).host}` }),
             ]),
           );
         } catch (err) {
@@ -121,10 +106,9 @@ export function triageMessageRoutes(app: Express): void {
 
         const resp = await fetch(GATEWAY, {
           method: 'POST',
-          signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: AI_MODEL,
             messages: [
               { role: 'system', content: SYSTEM },
               { role: 'user', content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },

@@ -1,10 +1,11 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
-import { withActor } from '../db.js';
+import { withActor, withoutActor } from '../db.js';
 import { decryptSecret, encryptSecret } from './secretBox.js';
 import { generateBackupCodes, generateSecret, normalizeBackupCode, otpauthUrl } from './totp.js';
 import { acceptTotp, allowTwoFactorWrite, type TotpOutcome } from './totp-replay.js';
-import type { Executor } from '../db.js';
+
+type Executor = Parameters<Parameters<typeof withActor>[1]>[0];
 
 /**
  * Ported from two-factor-auth/index.ts. Same action-based single endpoint
@@ -30,10 +31,10 @@ export function twoFactorRoutes(app: Express): void {
     switch (action) {
       case 'setup': {
         // Enrolling again while enrolled used to overwrite the live secret
-        // with a fresh one — so the authenticator the clinician already had
-        // stopped working the moment the dialog opened, before they had
-        // scanned anything. Turning it off first (which asks for a code) is
-        // the way to change authenticators.
+        // with a fresh one, with no code: the authenticator the clinician
+        // already had stopped working the moment the dialog opened, and anyone
+        // holding a session could swap in their own. Turning it off first
+        // (which asks for a code) is the way to change authenticators.
         const current = await loadState(userId, req);
         if (current?.enabled) return res.status(409).json(ALREADY_ENABLED);
 
@@ -63,8 +64,8 @@ export function twoFactorRoutes(app: Express): void {
         const outcome = await withActor(req.actor, async (tx): Promise<TotpOutcome | 'no_setup'> => {
           const secret = await secretIn(tx, userId);
           if (!secret) return 'no_setup';
-          // The code that proves the authenticator works is spent like any other:
-          // it cannot then sign in.
+          // The code that proves the authenticator works is spent like any
+          // other: it cannot then sign in.
           const accepted = await acceptTotp(tx, userId, secret, code);
           if (accepted !== 'accepted') return accepted;
           await tx.query(
@@ -75,9 +76,7 @@ export function twoFactorRoutes(app: Express): void {
         });
         if (outcome === 'no_setup') return res.status(400).json({ error: 'No 2FA setup in progress' });
         if (outcome === 'reused') return res.status(400).json(CODE_JUST_USED);
-        if (outcome !== 'accepted') {
-          return res.status(400).json({ error: 'Invalid verification code', code: 'invalid_code' });
-        }
+        if (outcome !== 'accepted') return res.status(400).json({ error: 'Invalid verification code' });
 
         return res.json({ success: true, backupCodes });
       }
@@ -90,7 +89,10 @@ export function twoFactorRoutes(app: Express): void {
           return res.status(400).json({ error: '2FA not enabled' });
         }
 
+        const slot = await reserveManageAttempt(userId, req.actor.email, req.ip);
+        if (!slot) return res.status(429).json(TOO_MANY_CODES);
         const result = await withActor(req.actor, (tx) => checkCode(tx, userId, state, code));
+        if (result.kind !== 'invalid') await releaseManageAttempt(slot);
         if (result.kind === 'reused') return res.status(400).json(CODE_JUST_USED);
         if (result.kind === 'invalid') return res.status(400).json({ error: 'Invalid code' });
         if (result.kind === 'authenticator') return res.json({ success: true, message: 'Code verified' });
@@ -110,11 +112,12 @@ export function twoFactorRoutes(app: Express): void {
         if (!state?.enabled || !state.secret) {
           return res.status(400).json({ error: '2FA not enabled' });
         }
-        // A backup code as well as the authenticator's: the clinician who most
-        // needs to turn this off is the one who lost the phone.
-        const result = await withActor(req.actor, async (tx) => {
-          const checked = await checkCode(tx, userId, state, code, { consumeBackup: false });
-          if (checked.kind === 'authenticator' || checked.kind === 'backup') {
+        const secret = state.secret;
+        const slot = await reserveManageAttempt(userId, req.actor.email, req.ip);
+        if (!slot) return res.status(429).json(TOO_MANY_CODES);
+        const outcome = await withActor(req.actor, async (tx) => {
+          const accepted = await acceptTotp(tx, userId, secret, code);
+          if (accepted === 'accepted') {
             await tx.query(
               `UPDATE public.profiles
                   SET two_factor_enabled = false, two_factor_secret = NULL, backup_codes = NULL
@@ -122,11 +125,12 @@ export function twoFactorRoutes(app: Express): void {
               [userId],
             );
           }
-          return checked;
+          return accepted;
         });
-        if (result.kind === 'reused') return res.status(400).json(CODE_JUST_USED);
-        if (result.kind === 'invalid') {
-          return res.status(400).json({ error: 'Invalid verification code', code: 'invalid_code' });
+        if (outcome === 'accepted' || outcome === 'reused') await releaseManageAttempt(slot);
+        if (outcome === 'reused') return res.status(400).json(CODE_JUST_USED);
+        if (outcome !== 'accepted') {
+          return res.status(400).json({ error: 'Invalid verification code' });
         }
 
         return res.json({ success: true, message: '2FA disabled' });
@@ -144,22 +148,24 @@ export function twoFactorRoutes(app: Express): void {
         if (!state?.enabled || !state.secret) {
           return res.status(400).json({ error: '2FA not enabled' });
         }
-        // Accepts a backup code for the same reason disable does. The one
-        // spent here goes with the rest of the old set, replaced just below.
+        const secret = state.secret;
         const backupCodes = generateBackupCodes(10);
-        const result = await withActor(req.actor, async (tx) => {
-          const checked = await checkCode(tx, userId, state, code, { consumeBackup: false });
-          if (checked.kind === 'authenticator' || checked.kind === 'backup') {
+        const slot = await reserveManageAttempt(userId, req.actor.email, req.ip);
+        if (!slot) return res.status(429).json(TOO_MANY_CODES);
+        const outcome = await withActor(req.actor, async (tx) => {
+          const accepted = await acceptTotp(tx, userId, secret, code);
+          if (accepted === 'accepted') {
             await tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [
               backupCodes,
               userId,
             ]);
           }
-          return checked;
+          return accepted;
         });
-        if (result.kind === 'reused') return res.status(400).json(CODE_JUST_USED);
-        if (result.kind === 'invalid') {
-          return res.status(400).json({ error: 'Invalid verification code', code: 'invalid_code' });
+        if (outcome === 'accepted' || outcome === 'reused') await releaseManageAttempt(slot);
+        if (outcome === 'reused') return res.status(400).json(CODE_JUST_USED);
+        if (outcome !== 'accepted') {
+          return res.status(400).json({ error: 'Invalid verification code' });
         }
 
         return res.json({ success: true, backupCodes, message: 'Backup codes regenerated' });
@@ -168,6 +174,62 @@ export function twoFactorRoutes(app: Express): void {
       default:
         return res.status(400).json({ error: 'Invalid action' });
     }
+  });
+}
+
+/**
+ * Per-account limit on wrong codes for the signed-in 2FA actions (verify,
+ * disable, regenerate-backup). Without it a stolen session could keep guessing
+ * authenticator codes until one turned two-factor off. Counted in
+ * login_attempts under its own reason, which the sign-in email/IP lockouts do
+ * not count, so this cannot lock anyone out of signing in.
+ */
+const BAD_MANAGE_CODE = 'bad_2fa_manage_code';
+const MANAGE_LOCKOUT_THRESHOLD = 5;
+const MANAGE_LOCKOUT_WINDOW_MINUTES = 15;
+
+const TOO_MANY_CODES = {
+  error: `Too many incorrect codes. Wait ${MANAGE_LOCKOUT_WINDOW_MINUTES} minutes and try again.`,
+  code: 'too_many_attempts',
+};
+
+/**
+ * Reserves one wrong-code slot for this attempt, or returns null when the
+ * allowance is used up. The slot is written as a failure up front, under a lock
+ * on the account row, so parallel guesses are each counted before any of them
+ * is checked; a right (or merely reused) code releases its slot again.
+ */
+async function reserveManageAttempt(
+  userId: string,
+  email: string,
+  ip: string | undefined,
+): Promise<string | null> {
+  return withoutActor(async (tx) => {
+    await tx.query(`SELECT 1 FROM public.users WHERE id = $1 FOR UPDATE`, [userId]);
+    const { rows } = await tx.query<{ n: string }>(
+      `SELECT count(*)::text AS n
+         FROM public.login_attempts
+        WHERE user_id = $1
+          AND succeeded = false
+          AND failure_reason = $2
+          AND created_at > now() - make_interval(mins => $3::int)`,
+      [userId, BAD_MANAGE_CODE, String(MANAGE_LOCKOUT_WINDOW_MINUTES)],
+    );
+    if (Number(rows[0]?.n ?? 0) >= MANAGE_LOCKOUT_THRESHOLD) return null;
+    const inserted = await tx.query<{ id: string }>(
+      `INSERT INTO public.login_attempts (email, user_id, succeeded, failure_reason, ip_address)
+       VALUES ($1, $2, false, $3, $4)
+       RETURNING id`,
+      [email, userId, BAD_MANAGE_CODE, ip ?? null],
+    );
+    return inserted.rows[0]!.id;
+  });
+}
+
+/** The code was not wrong after all: give the reserved slot back. */
+async function releaseManageAttempt(attemptId: string): Promise<void> {
+  await withoutActor(async (tx) => {
+    await tx.query(`DELETE FROM public.login_attempts WHERE id = $1`, [attemptId]);
   });
 }
 
@@ -188,27 +250,19 @@ type CodeCheck =
   | { kind: 'invalid' };
 
 /**
- * A current authenticator code that has not been used, or one of the account's
- * unused backup codes.
- *
- * An authenticator code is spent by being accepted (totp-replay.ts). A backup
- * code is spent here too unless the caller is about to replace or wipe the
- * whole set in the same transaction, as disable and regenerate do.
+ * A current authenticator code that has not been used before (acceptTotp), or
+ * one of the account's unused backup codes, which is then spent.
  *
  * Runs in the caller's transaction and marks it as the two-factor code (the
- * profile guard, migration 0031), so its own writes to the protected columns
- * are allowed and the caller's later ones in the same transaction are too.
+ * profile guard, migration 0012), so its own writes to the protected columns
+ * are allowed.
  */
 async function checkCode(
   tx: Executor,
   userId: string,
   state: TwoFactorState,
   code: string,
-  options: { consumeBackup?: boolean } = {},
 ): Promise<CodeCheck> {
-  const { consumeBackup = true } = options;
-  // Before anything else: a backup code matches without touching acceptTotp,
-  // and the caller's own update of the protected columns comes next.
   await allowTwoFactorWrite(tx);
   let totp: TotpOutcome = 'invalid';
   if (state.secret) totp = await acceptTotp(tx, userId, state.secret, code);
@@ -219,9 +273,7 @@ async function checkCode(
   if (index === -1) return { kind: totp === 'reused' ? 'reused' : 'invalid' };
 
   backupCodes.splice(index, 1);
-  if (consumeBackup) {
-    await tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [backupCodes, userId]);
-  }
+  await tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [backupCodes, userId]);
   return { kind: 'backup', remaining: backupCodes.length };
 }
 

@@ -1,17 +1,24 @@
 ﻿/**
  * Wipe all users + dependent clinical/auth rows, then seed:
- * - gptdocadmin@gptdoc.ai (sole platform superadmin)
- * - thomas@oodler.ca (verified doctor + active subscription + demo clinical data)
- * Local launch helper — do not commit secrets; passwords come from env or defaults below.
+ * - ADMIN_EMAIL (sole platform superadmin)
+ * - DEMO_EMAIL (verified doctor + active subscription + demo clinical data)
+ * Local launch helper. Set ADMIN_EMAIL, ADMIN_PASSWORD, DEMO_EMAIL and
+ * DEMO_PASSWORD (the doctor's) in the environment: the accounts and passwords
+ * are not kept in the repository.
+ *
+ * This deletes every account and every clinical record. It runs only when
+ * CONFIRM_PURGE_DATABASE names the database it is connected to, so a production
+ * connection string left in a shell cannot empty that database by accident.
  */
 import { randomUUID } from 'node:crypto';
 import { hashPassword } from '../src/auth/password.js';
+import { emailFromEnvironment, passwordFromEnvironment } from '../src/auth/seed-passwords.js';
 import { adminPool, pool, withoutActor } from '../src/db.js';
 
-const ADMIN_EMAIL = (process.env.ADMIN_EMAIL ?? 'gptdocadmin@gptdoc.ai').trim().toLowerCase();
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'Oodler321!!!';
-const DOCTOR_EMAIL = (process.env.DEMO_EMAIL ?? 'thomas@oodler.ca').trim().toLowerCase();
-const DOCTOR_PASSWORD = process.env.DEMO_PASSWORD ?? 'Oodler321!';
+const ADMIN_EMAIL = emailFromEnvironment('ADMIN_EMAIL');
+const ADMIN_PASSWORD = passwordFromEnvironment('ADMIN_PASSWORD');
+const DOCTOR_EMAIL = emailFromEnvironment('DEMO_EMAIL');
+const DOCTOR_PASSWORD = passwordFromEnvironment('DEMO_PASSWORD');
 
 async function wipeUsers(): Promise<{ before: number }> {
   return withoutActor(async (tx) => {
@@ -193,6 +200,10 @@ async function seedDoctor(passwordHash: string): Promise<string> {
 }
 
 async function main() {
+  const database = (await adminPool.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name;
+  if (!database || process.env.CONFIRM_PURGE_DATABASE !== database) {
+    throw new Error(`Refusing to purge. This would delete every account and clinical record in "${database}". Set CONFIRM_PURGE_DATABASE=${database} to do that.`);
+  }
   console.log('Wiping users…');
   const { before } = await wipeUsers();
   console.log(`users before wipe: ${before}`);

@@ -1,16 +1,14 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '@/lib/api/client';
 import { useAuth } from './useAuth';
 
 /**
  * Per-clinician security preferences held on `profiles`.
  *
- * Both settings are read by two components: the settings screen that edits
- * them, and the app shell that acts on the session timeout. They share one
- * store, below, rather than each holding a copy. With a copy each, saving a
- * shorter timeout updated the settings screen's copy and not the shell's, so
- * the timer that actually signs a clinician out kept the old value until the
- * next reload — while the screen said the new one was in force.
+ * Both settings are read in one place because both are read by two components:
+ * the settings screen that edits them, and the app shell that acts on the
+ * session timeout. Fetching separately in each would let the two disagree
+ * about what is currently in force.
  */
 
 /** Used when a clinician has expressed no preference. Matches the old hardcoded value. */
@@ -28,77 +26,46 @@ export interface SecurityPreferences {
   loading: boolean;
 }
 
-interface Snapshot extends SecurityPreferences {
-  /** Whose preferences these are; null before anyone has asked. */
-  userId: string | null;
-}
-
-const UNLOADED: SecurityPreferences = {
-  sessionTimeoutMinutes: DEFAULT_SESSION_TIMEOUT_MINUTES,
-  encounterAudioRetentionDays: null,
-  loading: true,
-};
-
-let snapshot: Snapshot = { ...UNLOADED, userId: null };
-const listeners = new Set<() => void>();
-
-function publish(next: Snapshot): void {
-  snapshot = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-const getSnapshot = () => snapshot;
-
-/** Reads the row once per signed-in clinician; later callers share the result. */
-function load(userId: string): void {
-  if (snapshot.userId === userId) return;
-  publish({ ...UNLOADED, userId });
-
-  void (async () => {
-    const { data } = await supabase
-      .from('profiles')
-      .select('session_timeout_minutes, encounter_audio_retention_days')
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    // Somebody else signed in while this was in flight.
-    if (snapshot.userId !== userId) return;
-    publish({
-      userId,
-      sessionTimeoutMinutes: data?.session_timeout_minutes ?? DEFAULT_SESSION_TIMEOUT_MINUTES,
-      encounterAudioRetentionDays: data?.encounter_audio_retention_days ?? null,
-      loading: false,
-    });
-  })();
-}
-
-/** Forgets what was read, so the next caller reads again. For tests. */
-export function resetSecurityPreferences(): void {
-  publish({ ...UNLOADED, userId: null });
-}
-
 export function useSecurityPreferences() {
   const { user } = useAuth();
   // Depended on by identity, a caller that rebuilt its user object each render
   // would refetch in a loop. The id is what actually selects the row.
   const userId = user?.id;
-  const current = useSyncExternalStore(subscribe, getSnapshot);
+  const [preferences, setPreferences] = useState<SecurityPreferences>({
+    sessionTimeoutMinutes: DEFAULT_SESSION_TIMEOUT_MINUTES,
+    encounterAudioRetentionDays: null,
+    loading: true,
+  });
 
   useEffect(() => {
-    if (userId) load(userId);
+    if (!userId) {
+      setPreferences((p) => ({ ...p, loading: false }));
+      return;
+    }
+    let cancelled = false;
+
+    void (async () => {
+      const { data } = await api
+        .from('profiles')
+        .select('session_timeout_minutes, encounter_audio_retention_days')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (cancelled) return;
+      setPreferences({
+        sessionTimeoutMinutes: data?.session_timeout_minutes ?? DEFAULT_SESSION_TIMEOUT_MINUTES,
+        encounterAudioRetentionDays: data?.encounter_audio_retention_days ?? null,
+        loading: false,
+      });
+    })();
+
+    return () => { cancelled = true; };
   }, [userId]);
 
   /**
-   * Writes one preference and reflects it everywhere on success.
+   * Writes one preference and reflects it locally on success.
    *
-   * The store is updated only after the write lands. Updating first would
+   * Local state is updated only after the write lands. Updating first would
    * show a saved value that is not saved — the failure this whole screen was
    * guilty of.
    */
@@ -114,21 +81,14 @@ export function useSecurityPreferences() {
         row.encounter_audio_retention_days = patch.encounterAudioRetentionDays ?? null;
       }
 
-      const { error } = await supabase.from('profiles').update(row).eq('user_id', userId);
+      const { error } = await api.from('profiles').update(row).eq('user_id', userId);
       if (error) return { error };
 
-      if (snapshot.userId === userId) publish({ ...snapshot, ...patch });
+      setPreferences((p) => ({ ...p, ...patch }));
       return { error: null };
     },
     [userId],
   );
 
-  // Another clinician's values, or none yet: loading until this one's arrive.
-  const mine = userId && current.userId === userId ? current : null;
-  return {
-    sessionTimeoutMinutes: mine?.sessionTimeoutMinutes ?? DEFAULT_SESSION_TIMEOUT_MINUTES,
-    encounterAudioRetentionDays: mine?.encounterAudioRetentionDays ?? null,
-    loading: userId ? (mine?.loading ?? true) : false,
-    save,
-  };
+  return { ...preferences, save };
 }

@@ -29,19 +29,10 @@ class Forbidden extends Error {
   readonly status = 403;
 }
 
-/** Setup is account state, not a paid chart. A 402 here is shown as "Setup could not be loaded". */
-function allowSetupWithoutSubscription(request: Request, response: import('express').Response, next: import('express').NextFunction): void {
-  if (params(request).table === 'onboarding_progress') {
-    next();
-    return;
-  }
-  requirePaidSubscription(request, response, next);
-}
-
 export function dataRoutes(app: Express): void {
   const router = Router();
 
-  router.get('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
+  router.get('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -98,13 +89,8 @@ export function dataRoutes(app: Express): void {
 
       if (headOnly) return { rows: [] as unknown[], total: totalValue };
 
-      // Handout/task/template edits use updated_at as an exact optimistic-lock token.
-      // pg's Date parser truncates microseconds on ordinary SELECTs; INSERT
-      // and PATCH already return database JSON and keep them. Preserve the
-      // same representation here without changing other tables' date APIs.
-      const preserveVersion = table === 'patient_instructions' || table === 'tasks' || table === 'note_templates';
-      const result = await tx.query(preserveVersion ? `SELECT to_jsonb(selected) AS row FROM (${sql}) selected` : sql, [...p.params]);
-      return { rows: preserveVersion ? result.rows.map(row => row.row) : result.rows, total: totalValue };
+      const result = await tx.query(sql, [...p.params]);
+      return { rows: result.rows, total: totalValue };
     });
 
     if (total !== null) {
@@ -117,9 +103,8 @@ export function dataRoutes(app: Express): void {
     response.json(rows);
   });
 
-  router.post('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
+  router.post('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
-    if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
     const body = request.body;
     const rows = Array.isArray(body) ? body : [body];
@@ -135,10 +120,6 @@ export function dataRoutes(app: Express): void {
     const prefer = request.headers['prefer'];
     const isUpsert =
       typeof prefer === 'string' && prefer.includes('resolution=merge-duplicates');
-    if (table === 'tasks' && isUpsert) throw new Forbidden('Use the audited task workflow');
-    if (table === 'tasks' && rows.some(row => row && ['reminder_acknowledged_on', 'reminder_snoozed_until', 'closure_outcome', 'closure_note', 'completed_at'].some(key => row[key] != null))) {
-      throw new Forbidden('Use the audited task workflow');
-    }
     const onConflict = single(query['on_conflict'])
       ?.split(',')
       .map((c) => c.trim())
@@ -202,23 +183,12 @@ export function dataRoutes(app: Express): void {
     }
   });
 
-  router.patch('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
+  router.patch('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
-    if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
     const patch = request.body as Record<string, unknown>;
     const columns = Object.keys(patch);
     if (columns.length === 0) throw new BadRequest('Empty update');
-    if (table === 'tasks' && columns.some(column => [
-      'status', 'due_date', 'completed_at', 'closure_outcome', 'closure_note',
-      'reminder_acknowledged_on', 'reminder_snoozed_until',
-    ].includes(column))) throw new Forbidden('Use the audited task workflow');
-    // The update scope reads the caller's own admin row as it was before the
-    // statement, so on its own it would let an owner re-point that row at
-    // someone else. The database refuses this too (migration 0047).
-    if (table === 'practice_members' && columns.some(column => ['id', 'practice_id', 'user_id'].includes(column))) {
-      throw new Forbidden('A practice membership cannot be moved to another account or practice');
-    }
 
     const encoded = encodeJson(table, patch, await jsonColumns());
 
@@ -253,7 +223,6 @@ export function dataRoutes(app: Express): void {
              COALESCE((SELECT jsonb_agg(to_jsonb(checked)) FROM checked), '[]'::jsonb) AS rows`;
 
     const result = await withActor(request.actor, async (tx) => {
-      if (table === 'practice_members') await tx.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({sub:request.actor.userId,role:'authenticated'})]);
       const { rows } = await tx.query<{ affected_count: string; rows: unknown[] }>(sql, [
         ...p.params,
       ]);
@@ -268,10 +237,8 @@ export function dataRoutes(app: Express): void {
     response.json(result);
   });
 
-  router.delete('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
+  router.delete('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
-    if (table === 'tasks') throw new Forbidden('Withdraw the reminder to preserve its history');
-    if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
 
@@ -284,7 +251,6 @@ export function dataRoutes(app: Express): void {
               RETURNING t.*`;
 
     const rows = await withActor(request.actor, async (tx) => {
-      if (table === 'practice_members') await tx.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({sub:request.actor.userId,role:'authenticated'})]);
       const result = await tx.query(sql, [...p.params]);
       return result.rows;
     });

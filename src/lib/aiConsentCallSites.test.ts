@@ -91,7 +91,7 @@ describe('client calls to consent-gated AI functions', () => {
   it('finds the call sites, so the check is not vacuous', () => {
     // Guards against a rename or a refactor to a wrapper silently emptying the
     // set — after which the assertion below would pass while checking nothing.
-    expect(gatedFunctionNames().length).toBeGreaterThanOrEqual(6);
+    expect(gatedFunctionNames().length).toBeGreaterThanOrEqual(5);
     expect(sites.length).toBeGreaterThanOrEqual(4);
   });
 

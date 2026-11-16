@@ -1,4 +1,3 @@
-import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useState, useEffect, useMemo } from 'react';
 import { Search, Plus, User, Phone, Calendar, Filter, X, Download, Star, Archive, Upload, Merge, RotateCcw } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -17,78 +16,25 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Patient } from '@/types/medical';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
-import { useDemoMode } from '@/hooks/useDemoMode';
 import { exportPatientsToCSV } from '@/utils/exportUtils';
 import { toast } from 'sonner';
 import { PatientImportDialog } from './PatientImportDialog';
 import { PatientMergeDialog } from './PatientMergeDialog';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
-import { fetchPatients as loadPatients, type PatientsClient } from '@/lib/patientRows';
-import { ageFromCalendarDate } from '@/lib/calendarDate';
 
 interface PatientsListViewProps {
   onSelectPatient: (patient: Patient) => void;
   onNewPatient: () => void;
 }
 
-// Demo patients for demo mode
-const DEMO_PATIENTS: Patient[] = [
-  {
-    id: 'demo-patient-1',
-    firstName: 'Emily',
-    lastName: 'Johnson',
-    dateOfBirth: new Date(1985, 2, 15),
-    gender: 'female',
-    phone: '(555) 123-4567',
-    email: 'emily.johnson@example.com',
-    allergies: ['Penicillin', 'Peanuts'],
-    medicalHistory: ['Type 2 Diabetes', 'Hypertension'],
-    currentMedications: ['Metformin 500mg', 'Lisinopril 10mg'],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: 'demo-patient-2',
-    firstName: 'Michael',
-    lastName: 'Chen',
-    dateOfBirth: new Date(1972, 7, 22),
-    gender: 'male',
-    phone: '(555) 234-5678',
-    email: 'michael.chen@example.com',
-    allergies: [],
-    medicalHistory: ['Hyperlipidemia'],
-    currentMedications: ['Atorvastatin 20mg'],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: 'demo-patient-3',
-    firstName: 'Sarah',
-    lastName: 'Williams',
-    dateOfBirth: new Date(1990, 10, 8),
-    gender: 'female',
-    phone: '(555) 345-6789',
-    email: 'sarah.williams@example.com',
-    allergies: ['Sulfa drugs'],
-    medicalHistory: ['Asthma', 'Seasonal allergies'],
-    currentMedications: ['Albuterol inhaler PRN', 'Cetirizine 10mg'],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-];
-
 export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsListViewProps) {
-  const ui = useUiTranslation();
   const { user } = useAuth();
-  const { isDemoMode } = useDemoMode();
   const [searchQuery, setSearchQuery] = useState('');
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
-  // The list could not be loaded. An empty panel would read as "no patients".
-  const [loadFailed, setLoadFailed] = useState(false);
   const [genderFilter, setGenderFilter] = useState<string>('all');
   const [allergyFilter, setAllergyFilter] = useState<string>('');
   const [showFilters, setShowFilters] = useState(false);
@@ -101,20 +47,15 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const [archiveReason, setArchiveReason] = useState('Chart no longer active');
 
   useEffect(() => {
-    if (isDemoMode) {
-      setPatients(DEMO_PATIENTS);
-      setLoading(false);
-      return;
-    }
     if (user) {
       fetchPatients();
       fetchPinnedPatients();
     }
-  }, [user, isDemoMode, showArchived]);
+  }, [user, showArchived]);
 
   const fetchPinnedPatients = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('pinned_patients')
       .select('patient_id')
       .eq('physician_id', user.id);
@@ -131,11 +72,11 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
     // write left the pin showing as changed until the next reload, so a
     // clinician curating their patient list watched it silently revert.
     if (pinnedPatientIds.has(patientId)) {
-      const { error } = await supabase.from('pinned_patients').delete()
+      const { error } = await api.from('pinned_patients').delete()
         .eq('physician_id', user.id)
         .eq('patient_id', patientId);
       if (error) {
-        toast.error(ui("Could not unpin this patient"));
+        toast.error('Could not unpin this patient');
         return;
       }
       setPinnedPatientIds(prev => {
@@ -143,18 +84,18 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
         next.delete(patientId);
         return next;
       });
-      toast.success(ui("Patient unpinned"));
+      toast.success('Patient unpinned');
     } else {
-      const { error } = await supabase.from('pinned_patients').insert({
+      const { error } = await api.from('pinned_patients').insert({
         physician_id: user.id,
         patient_id: patientId,
       });
       if (error) {
-        toast.error(ui("Could not pin this patient"));
+        toast.error('Could not pin this patient');
         return;
       }
       setPinnedPatientIds(prev => new Set(prev).add(patientId));
-      toast.success(ui("Patient pinned"));
+      toast.success('Patient pinned');
     }
   };
 
@@ -164,11 +105,11 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       : filteredPatients;
     
     if (toExport.length === 0) {
-      toast.error(ui("No patients to export"));
+      toast.error('No patients to export');
       return;
     }
     exportPatientsToCSV(toExport);
-    toast.success(ui('{count} patient(s) exported to CSV', { count: toExport.length }));
+    toast.success(`${toExport.length} patient(s) exported to CSV`);
   };
 
   const toggleSelection = (patientId: string, e: React.MouseEvent) => {
@@ -194,16 +135,16 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
 
   const handleBatchArchive = async () => {
     if (archiveReason.trim().length < 3) {
-      toast.error(ui("Give a reason of at least three characters"));
+      toast.error('Give a reason of at least three characters');
       return;
     }
-    const { data, error } = await supabase.rpc('archive_patients', {
+    const { data, error } = await api.rpc('archive_patients', {
       p_ids: Array.from(selectedIds),
       p_reason: archiveReason.trim(),
       p_idempotency_key: crypto.randomUUID(),
     });
     if (error) {
-      toast.error(ui("Could not archive these patients"), { description: error.message });
+      toast.error('Could not archive these patients', { description: error.message });
       return;
     }
     const result = data as { archived?: string[]; legal_hold?: string[] } | null;
@@ -211,8 +152,8 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
     const archived = result?.archived?.length ?? selectedIds.size;
     toast.success(
       held > 0
-        ? ui('Archived {count} patient(s). {held} on legal hold were left active.', { count: archived, held })
-        : ui('{count} patient(s) archived. Charts are inactive, not deleted.', { count: archived }),
+        ? `Archived ${archived} patient(s). ${held} on legal hold were left active.`
+        : `${archived} patient(s) archived. Charts are inactive, not deleted.`,
     );
     setSelectedIds(new Set());
     setShowDeleteDialog(false);
@@ -221,28 +162,51 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
 
   const handleReactivate = async (patientId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const { error } = await supabase.rpc('reactivate_patient', { p_id: patientId });
+    const { error } = await api.rpc('reactivate_patient', { p_id: patientId });
     if (error) {
-      toast.error(ui("Could not reactivate this patient"), { description: error.message });
+      toast.error('Could not reactivate this patient', { description: error.message });
       return;
     }
-    toast.success(ui("Patient reactivated"));
+    toast.success('Patient reactivated');
     fetchPatients();
   };
 
   const fetchPatients = async () => {
     if (!user) return;
+    
+    let q = api
+      .from('patients')
+      .select('*')
+      .eq('physician_id', user.id)
+      .order('last_name', { ascending: true });
+    if (!showArchived) q = q.is('archived_at', null);
 
-    // Every page of the list: the server caps one read at 1,000 rows, and a
-    // clinic with more saw its first thousand charts and no sign of the rest.
-    const { data, error } = await loadPatients(supabase as unknown as PatientsClient, user.id, { includeArchived: showArchived });
+    const { data, error } = await q;
 
-    if (error || !data) {
+    if (error) {
       console.error('Error fetching patients:', error);
-      setLoadFailed(true);
     } else {
-      setLoadFailed(false);
-      setPatients(data);
+      setPatients(data?.map(p => ({
+        id: p.id,
+        firstName: p.first_name,
+        lastName: p.last_name,
+        dateOfBirth: p.date_of_birth ? new Date(p.date_of_birth) : undefined,
+        gender: p.gender || undefined,
+        phone: p.phone || undefined,
+        email: p.email || undefined,
+        address: p.address || undefined,
+        allergies: p.allergies || [],
+        medicalHistory: p.medical_history || [],
+        currentMedications: p.current_medications || [],
+        emergencyContactName: p.emergency_contact_name || undefined,
+        emergencyContactPhone: p.emergency_contact_phone || undefined,
+        createdAt: new Date(p.created_at),
+        updatedAt: new Date(p.updated_at),
+        archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
+        archiveReason: p.archive_reason || undefined,
+        legalHold: Boolean(p.legal_hold),
+        retentionUntil: p.retention_until ? new Date(p.retention_until) : undefined,
+      })) || []);
     }
     setLoading(false);
   };
@@ -278,19 +242,29 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       return 0;
     });
 
-  const calculateAge = (dob?: Date) => ageFromCalendarDate(dob ?? null);
+  const calculateAge = (dob?: Date) => {
+    if (!dob) return null;
+    const today = new Date();
+    const birthDate = new Date(dob);
+    let age = today.getFullYear() - birthDate.getFullYear();
+    const monthDiff = today.getMonth() - birthDate.getMonth();
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+      age--;
+    }
+    return age;
+  };
 
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
       <div className="p-4 md:p-6 border-b border-border">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-          <h1 className="text-xl font-semibold text-foreground">{ui("Patient Database")}</h1>
+          <h1 className="text-xl font-semibold text-foreground">Patient Database</h1>
           <div className="flex flex-wrap gap-2">
             {selectedIds.size > 0 && (
               <Button variant="destructive" size="sm" onClick={() => setShowDeleteDialog(true)}>
                 <Archive className="w-4 h-4 mr-2" />
-                {ui('Archive ({count})', { count: selectedIds.size })}
+                Archive ({selectedIds.size})
               </Button>
             )}
             <Button
@@ -298,18 +272,24 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
               size="sm"
               onClick={() => setShowArchived((v) => !v)}
             >
-              {showArchived ? ui("Showing archived") : ui("Show archived")}
+              {showArchived ? 'Showing archived' : 'Show archived'}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setShowMergeDialog(true)}>
-              <Merge className="w-4 h-4 mr-2" />{ui("Merge")}</Button>
+              <Merge className="w-4 h-4 mr-2" />
+              Merge
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setShowImportDialog(true)}>
-              <Upload className="w-4 h-4 mr-2" />{ui("Import")}</Button>
+              <Upload className="w-4 h-4 mr-2" />
+              Import
+            </Button>
             <Button variant="outline" size="sm" onClick={handleExport}>
               <Download className="w-4 h-4 mr-2" />
-              {selectedIds.size > 0 ? ui('Export ({count})', { count: selectedIds.size }) : ui('Export')}
+              {selectedIds.size > 0 ? `Export (${selectedIds.size})` : 'Export'}
             </Button>
             <Button variant="medical" size="sm" onClick={onNewPatient} className="min-h-11">
-              <Plus className="w-4 h-4" />{ui("Add Patient")}</Button>
+              <Plus className="w-4 h-4" />
+              Add Patient
+            </Button>
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
@@ -318,7 +298,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={ui("Search by name, phone, allergy, medication, or condition...")}
+              placeholder="Search by name, phone, allergy, medication, or condition..."
               className="pl-10"
             />
           </div>
@@ -326,7 +306,9 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
             variant={showFilters ? "secondary" : "outline"}
             onClick={() => setShowFilters(!showFilters)}
           >
-            <Filter className="w-4 h-4 mr-2" />{ui("Filters")}{(genderFilter !== 'all' || allergyFilter) && (
+            <Filter className="w-4 h-4 mr-2" />
+            Filters
+            {(genderFilter !== 'all' || allergyFilter) && (
               <Badge variant="secondary" className="ml-2">{(genderFilter !== 'all' ? 1 : 0) + (allergyFilter ? 1 : 0)}</Badge>
             )}
           </Button>
@@ -337,23 +319,23 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
           <div className="mt-4 p-4 bg-muted/50 rounded-lg">
             <div className="flex items-center gap-4 flex-wrap">
               <div className="space-y-1">
-                <label className="text-xs text-muted-foreground">{ui("Gender")}</label>
+                <label className="text-xs text-muted-foreground">Gender</label>
                 <Select value={genderFilter} onValueChange={setGenderFilter}>
                   <SelectTrigger className="w-[140px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">{ui("All")}</SelectItem>
-                    <SelectItem value="male">{ui("Male")}</SelectItem>
-                    <SelectItem value="female">{ui("Female")}</SelectItem>
-                    <SelectItem value="other">{ui("Other")}</SelectItem>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="male">Male</SelectItem>
+                    <SelectItem value="female">Female</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1 flex-1 max-w-[200px]">
-                <label className="text-xs text-muted-foreground">{ui("Has Allergy")}</label>
+                <label className="text-xs text-muted-foreground">Has Allergy</label>
                 <Input
-                  placeholder={ui("e.g., Penicillin")}
+                  placeholder="e.g., Penicillin"
                   value={allergyFilter}
                   onChange={(e) => setAllergyFilter(e.target.value)}
                   list="allergy-suggestions"
@@ -372,7 +354,9 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                   }}
                   className="self-end"
                 >
-                  <X className="w-4 h-4 mr-1" />{ui("Clear")}</Button>
+                  <X className="w-4 h-4 mr-1" />
+                  Clear
+                </Button>
               )}
             </div>
           </div>
@@ -383,33 +367,17 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         {loading ? (
           <TableSkeleton rows={6} />
-        ) : loadFailed ? (
-          <EmptyState
-            icon={User}
-            title={ui("Patients could not be loaded")}
-            description={ui("Your patient list did not load, so nothing is shown. Check your connection and try again.")}
-            action={
-              <Button
-                variant="medical"
-                onClick={() => {
-                  setLoading(true);
-                  void fetchPatients();
-                }}
-              >
-                {ui("Try again")}
-              </Button>
-            }
-          />
         ) : filteredPatients.length === 0 ? (
           <EmptyState
             icon={User}
-            title={patients.length === 0 ? ui("No patients yet") : ui("No matches")}
+            title={patients.length === 0 ? 'No patients yet' : 'No matches'}
             description={patients.length === 0
-              ? ui("Add your first patient to start building your panel.")
-              : ui("Try a different search or clear filters.")}
+              ? 'Add your first patient to start building your panel.'
+              : 'Try a different search or clear filters.'}
             action={patients.length === 0 ? (
               <Button variant="medical" onClick={onNewPatient}>
-                <Plus className="w-4 h-4 mr-2" /> {ui("Add Patient")}</Button>
+                <Plus className="w-4 h-4 mr-2" /> Add Patient
+              </Button>
             ) : undefined}
           />
         ) : (
@@ -417,11 +385,10 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
             {/* Select All */}
             <div className="flex items-center gap-2 px-1">
               <Checkbox
-                aria-label={ui("Select all")}
                 checked={selectedIds.size === filteredPatients.length && filteredPatients.length > 0}
                 onCheckedChange={toggleSelectAll}
               />
-              <span className="text-sm text-muted-foreground">{ui("Select all")}</span>
+              <span className="text-sm text-muted-foreground">Select all</span>
             </div>
 
             <div className="grid gap-3">
@@ -434,7 +401,6 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                 } ${selectedIds.has(patient.id) ? 'ring-2 ring-primary' : ''}`}
               >
                 <Checkbox
-                  aria-label={ui("Select {name}", { name: `${patient.lastName}, ${patient.firstName}` })}
                   checked={selectedIds.has(patient.id)}
                   onCheckedChange={() => {}}
                   onClick={(e) => toggleSelection(patient.id, e)}
@@ -442,7 +408,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                 <button
                   onClick={(e) => togglePin(patient.id, e)}
                   className="absolute top-2 right-2 p-1 hover:bg-muted rounded-lg transition-colors"
-                  title={pinnedPatientIds.has(patient.id) ? ui("Unpin patient") : ui("Pin patient")}
+                  title={pinnedPatientIds.has(patient.id) ? 'Unpin patient' : 'Pin patient'}
                 >
                   <Star className={`w-4 h-4 ${pinnedPatientIds.has(patient.id) ? 'fill-primary text-primary' : 'text-muted-foreground'}`} />
                 </button>
@@ -453,7 +419,9 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                     className="absolute top-2 right-10"
                     onClick={(e) => handleReactivate(patient.id, e)}
                   >
-                    <RotateCcw className="w-3 h-3 mr-1" />{ui("Reactivate")}</Button>
+                    <RotateCcw className="w-3 h-3 mr-1" />
+                    Reactivate
+                  </Button>
                 )}
                 <div className="w-12 h-12 rounded-xl bg-accent flex items-center justify-center flex-shrink-0">
                   <User className="w-6 h-6 text-accent-foreground" />
@@ -463,17 +431,17 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                     {pinnedPatientIds.has(patient.id) && <Star className="w-3 h-3 inline mr-1 fill-primary text-primary" />}
                     {patient.lastName}, {patient.firstName}
                     {patient.archivedAt && (
-                      <Badge variant="outline" className="ml-2">{ui("Archived")}</Badge>
+                      <Badge variant="outline" className="ml-2">Archived</Badge>
                     )}
                     {patient.legalHold && (
-                      <Badge variant="destructive" className="ml-2">{ui("Legal hold")}</Badge>
+                      <Badge variant="destructive" className="ml-2">Legal hold</Badge>
                     )}
                   </h3>
                   <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
                     {patient.dateOfBirth && (
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3 h-3" />
-                        {ui('{age} years old', { age: calculateAge(patient.dateOfBirth) ?? '' })}
+                        {calculateAge(patient.dateOfBirth)} y/o
                       </span>
                     )}
                     {patient.gender && <span>{patient.gender}</span>}
@@ -510,21 +478,26 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{ui('Archive {count} patient(s)?', { count: selectedIds.size })}</AlertDialogTitle>
-            <AlertDialogDescription>{ui("Charts become inactive. Notes, prescriptions, and visits stay on the record. Patients on legal hold are skipped. This is not a deletion.")}</AlertDialogDescription>
+            <AlertDialogTitle>Archive {selectedIds.size} patient(s)?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Charts become inactive. Notes, prescriptions, and visits stay on the record.
+              Patients on legal hold are skipped. This is not a deletion.
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-2 px-6">
-            <label className="text-sm text-muted-foreground" htmlFor="archive-reason">{ui("Reason")}</label>
+            <label className="text-sm text-muted-foreground" htmlFor="archive-reason">Reason</label>
             <Input
               id="archive-reason"
               value={archiveReason}
               onChange={(e) => setArchiveReason(e.target.value)}
-              placeholder={ui("Why these charts are inactive")}
+              placeholder="Why these charts are inactive"
             />
           </div>
           <AlertDialogFooter>
-            <AlertDialogCancel>{ui("Cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleBatchArchive}>{ui("Archive")}</AlertDialogAction>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBatchArchive}>
+              Archive
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

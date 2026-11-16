@@ -5,14 +5,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, Save, CheckSquare } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { ArrowLeft, Save, Trash2, CheckSquare } from "lucide-react";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task, Patient } from "@/types/medical";
 import { toast } from "sonner";
-import { TaskLifecycleControls } from "./TaskLifecycleControls";
-import { clinicTodayDate } from "@/lib/followUpDates";
+import { format } from "date-fns";
 
 interface TaskFormViewProps {
   task: Task | null;
@@ -45,7 +44,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
         taskType: task.taskType,
         priority: task.priority,
         status: task.status,
-        dueDate: task.dueDate ?? "",
+        dueDate: task.dueDate ? format(task.dueDate, 'yyyy-MM-dd') : "",
       });
     }
   }, [task]);
@@ -67,12 +66,6 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
       toast.error("Please enter a task title");
       return;
     }
-    // The database refuses a new task whose due date has already passed (today
-    // is fine); say so here rather than as a failed save.
-    if (isNew && formData.dueDate && formData.dueDate < clinicTodayDate()) {
-      toast.error("That due date has already passed");
-      return;
-    }
 
     const taskData = {
       physician_id: user.id,
@@ -82,11 +75,13 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
       description: formData.description.trim() || null,
       task_type: formData.taskType,
       priority: formData.priority,
-      ...(isNew ? { status: 'pending', due_date: formData.dueDate || null } : {}),
+      status: formData.status,
+      due_date: formData.dueDate || null,
+      completed_at: formData.status === 'completed' ? new Date().toISOString() : null,
     };
 
     if (isNew) {
-      const { data, error } = await supabase.from('tasks').insert(taskData).select().single();
+      const { data, error } = await api.from('tasks').insert(taskData).select().single();
       if (error) {
         toast.error("Failed to create task");
         console.error(error);
@@ -103,7 +98,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
         onBack();
       }
     } else if (task) {
-      const { error } = await supabase.from('tasks').update(taskData).eq('id', task.id);
+      const { error } = await api.from('tasks').update(taskData).eq('id', task.id);
       if (error) {
         toast.error("Failed to update task");
         console.error(error);
@@ -119,6 +114,24 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
         toast.success("Task updated successfully");
         onBack();
       }
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!task) return;
+    const { error } = await api.from('tasks').delete().eq('id', task.id);
+    if (error) {
+      toast.error("Failed to delete task");
+    } else {
+      await logAction({
+        action: 'delete',
+        tableName: 'tasks',
+        recordId: task.id,
+        patientId: task.patientId,
+        patientName: task.patientName,
+      });
+      toast.success("Task deleted");
+      onBack();
     }
   };
 
@@ -140,6 +153,11 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {!isNew && (
+            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
+              <Trash2 className="w-5 h-5" />
+            </Button>
+          )}
           <Button variant="medical" onClick={handleSave}>
             <Save className="w-4 h-4 mr-2" />
             {isNew ? "Create Task" : "Save Changes"}
@@ -148,7 +166,6 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
       </div>
 
       <div className="max-w-2xl space-y-6">
-        {!isNew && task && <TaskLifecycleControls task={{ id: task.id, title: task.title, status: task.status, due_date: task.dueDate ?? null, updated_at: task.updatedAtToken ?? "" }} onChanged={onBack} />}
         {/* Task Details */}
         <Card>
           <CardHeader>
@@ -209,11 +226,23 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
+                <Label>Status</Label>
+                <Select value={formData.status} onValueChange={(v: Task['status']) => setFormData(prev => ({ ...prev, status: v }))}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="pending">Pending</SelectItem>
+                    <SelectItem value="in-progress">In Progress</SelectItem>
+                    <SelectItem value="completed">Completed</SelectItem>
+                    <SelectItem value="cancelled">Cancelled</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
                 <Label>Due Date</Label>
                 <Input
                   type="date"
-                  min={isNew ? clinicTodayDate() : undefined}
-                  disabled={!isNew}
                   value={formData.dueDate}
                   onChange={(e) => setFormData(prev => ({ ...prev, dueDate: e.target.value }))}
                 />

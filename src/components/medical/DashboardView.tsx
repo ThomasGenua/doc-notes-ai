@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+﻿import { useEffect, useState, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,39 +18,23 @@ import {
   Sparkles,
 } from "lucide-react";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
-import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
-import { format } from "date-fns";
-import { clinicDayRange, clinicToday, formatClinicTime, formatDocumentCalendarDate } from "@/lib/clinicTime";
-import { isOverdueDate } from "@/lib/followUpDates";
+import { format, isPast, isToday } from "date-fns";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
 import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
+import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
 import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 import { OnboardingChecklist } from "./OnboardingChecklist";
-import { FirstVisitGuide } from "./FirstVisitGuide";
-import { DueTaskReminders } from './DueTaskReminders';
-import { TeamHandoffPanel } from './TeamHandoffPanel';
-import { PracticeWorkPanel } from './PracticeWorkPanel';
-import { WorkbenchConsultInbox } from './WorkbenchConsultInbox';
-import {ClinicPilotPanel} from './ClinicPilotPanel';
-import { ClinicActionInbox } from './ClinicActionInbox';
-import { PracticeInvitations } from './PracticeInvitations';
-import { ReviewTimeSummary } from './ReviewTimeSummary';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
   onNewNote: () => void;
   onNewTask: () => void;
   onSelectPatient?: (patient: Patient) => void;
-  /** Opens the chart an alert is about, from the patient's id alone. */
-  onOpenPatient?: (patientId: string) => void;
-  /** Opens a clinical note the pre-visit brief points at. */
-  onOpenNote?: (noteId: string) => void;
 }
 
 interface DashboardStats {
@@ -63,28 +47,19 @@ interface DashboardStats {
 interface RecentActivity {
   id: string;
   type: 'appointment' | 'note' | 'prescription' | 'patient';
-  /** Interface copy, a catalog source string. Set instead of `title` when the line is ours, not the record's. */
-  label?: string;
   title: string;
   subtitle: string;
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote }: DashboardViewProps) {
-  const ui = useUiTranslation();
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient }: DashboardViewProps) {
   const { user } = useAuth();
-  const { isDemoMode } = useDemoMode();
-  const effectiveUser = isDemoMode ? DEMO_USER : user;
   const [stats, setStats] = useState<DashboardStats>({
     todayAppointments: 0,
     totalPatients: 0,
     pendingNotes: 0,
     recentPrescriptions: 0,
   });
-  // Until the patient count arrives, zero is not a fact: without this, every
-  // clinician's dashboard would open on the empty-practice guide for a moment,
-  // and a count that failed to load would read as an empty practice.
-  const [patientsCounted, setPatientsCounted] = useState(false);
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
@@ -92,65 +67,60 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
   useEffect(() => {
-    // Demo mode goes through the same fetch path; the backend shim serves
-    // fixtures, so there is no separate hardcoded demo dashboard to drift.
-    if (effectiveUser) {
+    if (user) {
       fetchDashboardData();
       fetchPendingTasks();
     }
-  }, [effectiveUser?.id]);
+  }, [user?.id]);
 
   const fetchDashboardData = async () => {
-    if (!effectiveUser) return;
+    if (!user) return;
 
-    // The clinic's day, not the device's: a phone set to another zone counted
-    // yesterday evening's or tomorrow morning's visits as today's, and the
-    // schedule screen disagreed with this tile.
-    const { start: dayStart, end: dayEnd } = clinicDayRange(clinicToday());
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
 
-    // Fetch today's appointments. A cancelled visit is not one, here or on the
-    // schedule.
-    const { data: todayAppts } = await supabase
-      .from('appointments')
-      .select('id')
-      .eq('physician_id', effectiveUser.id)
-      .gte('scheduled_at', dayStart.toISOString())
-      .lt('scheduled_at', dayEnd.toISOString())
-      .neq('status', 'cancelled');
-
-    // Fetch upcoming appointments (next 5), not counting cancelled ones.
-    const { data: upcoming } = await supabase
+    // Fetch today's appointments
+    const { data: todayAppts } = await api
       .from('appointments')
       .select('*')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
+      .gte('scheduled_at', today.toISOString())
+      .lt('scheduled_at', tomorrow.toISOString());
+
+    // Fetch upcoming appointments (next 5)
+    const { data: upcoming } = await api
+      .from('appointments')
+      .select('*')
+      .eq('physician_id', user.id)
       .gte('scheduled_at', new Date().toISOString())
-      .neq('status', 'cancelled')
       .order('scheduled_at', { ascending: true })
       .limit(5);
 
     // Fetch total patients
-    const { count: patientCount } = await supabase
+    const { count: patientCount } = await api
       .from('patients')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .is('archived_at', null);
 
     // Fetch recent notes count (last 7 days)
     const weekAgo = new Date();
     weekAgo.setDate(weekAgo.getDate() - 7);
-    const { count: notesCount } = await supabase
+    const { count: notesCount } = await api
       .from('patient_notes')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .gte('created_at', weekAgo.toISOString());
 
     // Fetch recent prescriptions (last 30 days)
     const monthAgo = new Date();
     monthAgo.setDate(monthAgo.getDate() - 30);
-    const { count: rxCount } = await supabase
+    const { count: rxCount } = await api
       .from('prescriptions')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .gte('created_at', monthAgo.toISOString());
 
     setStats({
@@ -159,17 +129,16 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       pendingNotes: notesCount || 0,
       recentPrescriptions: rxCount || 0,
     });
-    setPatientsCounted(typeof patientCount === 'number');
 
     setUpcomingAppointments(upcoming || []);
 
     // Build recent activity
     const activities: RecentActivity[] = [];
     
-    const { data: recentNotes } = await supabase
+    const { data: recentNotes } = await api
       .from('patient_notes')
       .select('id, patient_name, updated_at')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .order('updated_at', { ascending: false })
       .limit(3);
 
@@ -178,16 +147,15 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         id: note.id,
         type: 'note',
         title: 'Note updated',
-        label: 'Note updated',
         subtitle: note.patient_name,
         timestamp: new Date(note.updated_at),
       });
     });
 
-    const { data: recentRx } = await supabase
+    const { data: recentRx } = await api
       .from('prescriptions')
       .select('id, patient_name, medication_name, created_at')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .order('created_at', { ascending: false })
       .limit(3);
 
@@ -206,12 +174,12 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   };
 
   const fetchPendingTasks = async () => {
-    if (!effectiveUser) return;
+    if (!user) return;
 
-    const { data } = await supabase
+    const { data } = await api
       .from('tasks')
       .select('*')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .in('status', ['pending', 'in-progress'])
       .order('due_date', { ascending: true, nullsFirst: false })
       .limit(5);
@@ -226,9 +194,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         taskType: task.task_type as Task['taskType'],
         priority: task.priority as Task['priority'],
         status: task.status as Task['status'],
-        // A `date` column kept as its calendar string: parsing it makes
-        // every task due today read as overdue west of Greenwich.
-        dueDate: task.due_date ? String(task.due_date).slice(0, 10) : undefined,
+        dueDate: task.due_date ? new Date(task.due_date) : undefined,
         completedAt: task.completed_at ? new Date(task.completed_at) : undefined,
         createdAt: new Date(task.created_at),
         updatedAt: new Date(task.updated_at),
@@ -238,7 +204,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
   const isOverdue = (task: Task) => {
     if (!task.dueDate) return false;
-    return isOverdueDate(task.dueDate);
+    return isPast(task.dueDate) && !isToday(task.dueDate);
   };
 
   const getPriorityColor = (priority: Task['priority']) => {
@@ -252,7 +218,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
   // Each tile and action declares the view it leads to, so the same rule the
   // sidebar applies can be applied here: do not offer a route the build will
-  // refuse. Without this the landing screen is mostly dead ends — a clinician
+  // refuse. Without this the landing screen is mostly dead ends â€” a clinician
   // clicks "Today's Appointments" and lands on "not part of the pilot", which
   // is a worse first impression than the tile not being there.
   const statCards = [
@@ -320,26 +286,15 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-semibold text-foreground">{ui("Dashboard")}</h1>
-        <p className="text-muted-foreground">{ui("Welcome back, Dr. {name}", { name: effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split('@')[0] || "" })}</p>
+        <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
+        <p className="text-muted-foreground">Welcome back, Dr. {user?.user_metadata?.full_name || user?.email?.split('@')[0]}</p>
       </div>
 
       {/* Onboarding checklist (first-run) */}
-      {!isDemoMode && <TeamHandoffPanel />}
-      {!isDemoMode && <PracticeWorkPanel />}
-      {!isDemoMode && <WorkbenchConsultInbox />}
-      {!isDemoMode && <ClinicPilotPanel />}
-      {!isDemoMode && <ClinicActionInbox onOpenPatient={onOpenPatient} />}
-      {!isDemoMode && <PracticeInvitations />}
-      <OnboardingChecklist />
-      {!isDemoMode && patientsCounted && stats.totalPatients === 0 && (
-        <FirstVisitGuide onAddPatient={() => onNavigate('patients')} onOpenSchedule={() => onNavigate('daily-schedule')} />
-      )}
-      {!isDemoMode && onOpenNote && <DueTaskReminders onOpenNote={onOpenNote} />}
+      <OnboardingChecklist onNavigate={onNavigate} />
 
-      {/* Clinical Alerts Widget. Spread so the row handler is passed only when
-          the caller can open a chart by id. */}
-      <ClinicalAlertsWidget compact {...(onOpenPatient ? { onSelectPatient: onOpenPatient } : {})} />
+      {/* Clinical Alerts Widget */}
+      <ClinicalAlertsWidget compact />
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -352,7 +307,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-muted-foreground">{ui(stat.title)}</p>
+                  <p className="text-sm text-muted-foreground">{stat.title}</p>
                   <p className="text-3xl font-bold text-foreground mt-1">{stat.value}</p>
                 </div>
                 <div className={`w-12 h-12 rounded-xl ${stat.bgColor} flex items-center justify-center`}>
@@ -364,15 +319,11 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         ))}
       </div>
 
-      {/* Measured review time, not time saved; nothing until a note is signed.
-          The demo has no real measurements to show. */}
-      {!isDemoMode && <ReviewTimeSummary />}
-
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Quick Actions */}
         <Card>
           <CardHeader>
-            <CardTitle as="h2" className="text-lg">{ui("Quick Actions")}</CardTitle>
+            <CardTitle as="h2" className="text-lg">Quick Actions</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {quickActions.map((action) => (
@@ -383,7 +334,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                 onClick={action.onClick}
               >
                 <action.icon className="w-4 h-4 mr-2 shrink-0" />
-                <span className="truncate">{ui(action.label)}</span>
+                <span className="truncate">{action.label}</span>
               </Button>
             ))}
           </CardContent>
@@ -397,19 +348,19 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle as="h2" className="text-lg flex items-center gap-2">
               <CheckSquare className="w-5 h-5" />
-              {ui("Tasks")}
+              Tasks
             </CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('tasks')}>
-              {ui("View all")}
+              View all
             </Button>
           </CardHeader>
           <CardContent>
             {pendingTasks.length === 0 ? (
               <div className="text-center py-6 text-muted-foreground">
                 <CheckSquare className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">{ui("No pending tasks")}</p>
+                <p className="text-sm">No pending tasks</p>
                 <Button variant="link" size="sm" onClick={onNewTask}>
-                  {ui("Create a task")}
+                  Create a task
                 </Button>
               </div>
             ) : (
@@ -439,9 +390,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         )}
                         {task.dueDate && (
                           <span className={`text-xs ${isOverdue(task) ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
-                            {isOverdue(task)
-                              ? ui('Overdue: {date}', { date: formatDocumentCalendarDate(task.dueDate) })
-                              : formatDocumentCalendarDate(task.dueDate)}
+                            {isOverdue(task) ? 'Overdue: ' : ''}{format(task.dueDate, 'MMM d')}
                           </span>
                         )}
                       </div>
@@ -457,10 +406,13 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         </Card>}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Pinned Patients Widget */}
         <PinnedPatientsWidget onNavigate={onNavigate} onSelectPatient={onSelectPatient} />
-
+        
+        {/* Follow-up Reminders Widget */}
+        <FollowUpRemindersWidget onNavigate={onNavigate} />
+        
         {/* Abnormal Labs Widget */}
         <AbnormalLabsWidget onNavigate={onNavigate} />
       </div>
@@ -472,18 +424,18 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         {/* Upcoming Appointments. Same reasoning as the task list above. */}
         {isViewEnabled('daily-schedule') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle as="h2" className="text-lg">{ui("Upcoming Appointments")}</CardTitle>
+            <CardTitle as="h2" className="text-lg">Upcoming Appointments</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('daily-schedule')}>
-              {ui("View all")}
+              View all
             </Button>
           </CardHeader>
           <CardContent>
             {upcomingAppointments.length === 0 ? (
               <div className="text-center py-6 text-muted-foreground">
                 <Calendar className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">{ui("No upcoming appointments")}</p>
+                <p className="text-sm">No upcoming appointments</p>
                 <Button variant="link" size="sm" onClick={() => onNavigate('daily-schedule')}>
-                  {ui("Schedule one now")}
+                  Schedule one now
                 </Button>
               </div>
             ) : (
@@ -496,7 +448,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-foreground truncate">{appt.patient_name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {formatClinicTime(new Date(appt.scheduled_at), 'MMM d, h:mm a')}
+                        {format(new Date(appt.scheduled_at), 'MMM d, h:mm a')}
                       </p>
                     </div>
                     <Button
@@ -510,7 +462,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                       }}
                     >
                       <Sparkles className="w-4 h-4 mr-1" />
-                      {ui("Brief")}
+                      Brief
                     </Button>
                     <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground capitalize">
                       {appt.appointment_type.replace('-', ' ')}
@@ -528,20 +480,19 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
             onOpenChange={(o) => !o && setBriefApptId(null)}
             appointmentId={briefApptId}
             patientName={briefPatientName}
-            onOpenNote={onOpenNote}
           />
         )}
 
         {/* Recent Activity */}
         <Card>
           <CardHeader>
-            <CardTitle as="h2" className="text-lg">{ui("Recent Activity")}</CardTitle>
+            <CardTitle as="h2" className="text-lg">Recent Activity</CardTitle>
           </CardHeader>
           <CardContent>
             {recentActivity.length === 0 ? (
               <div className="text-center py-6 text-muted-foreground">
                 <Activity className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">{ui("No recent activity")}</p>
+                <p className="text-sm">No recent activity</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -553,9 +504,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         <Icon className="w-4 h-4 text-muted-foreground" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        {/* A label is interface and is translated; a title is the record
-                            — a medication, a task — and is printed as stored. */}
-                        <p className="text-sm font-medium text-foreground truncate">{activity.label ? ui(activity.label) : activity.title}</p>
+                        <p className="text-sm font-medium text-foreground truncate">{activity.title}</p>
                         <p className="text-xs text-muted-foreground">{activity.subtitle}</p>
                       </div>
                       <span className="text-xs text-muted-foreground">

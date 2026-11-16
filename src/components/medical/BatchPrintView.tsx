@@ -98,7 +98,7 @@ export function BatchPrintView() {
         createdAt: new Date(doc.created_at || Date.now()),
         updatedAt: new Date(doc.updated_at || doc.created_at || Date.now()),
       };
-      const record = await generateClinicalNotePdf({ note, format: pdfTemplate });
+      const record = generateClinicalNotePdf({ note, format: pdfTemplate });
       await logAction({
         action: "export",
         tableName: "patient_notes",

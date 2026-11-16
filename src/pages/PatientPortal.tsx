@@ -1,15 +1,16 @@
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useState, useEffect } from 'react';
 import { Helmet } from "react-helmet-async";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star, Brain, Languages } from 'lucide-react';
+import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star, Brain } from 'lucide-react';
 import PatientScreenings from '@/components/portal/PatientScreenings';
 import PatientPortalDashboard from '@/components/portal/PatientPortalDashboard';
 import PatientPortalMessages from '@/components/portal/PatientPortalMessages';
@@ -18,17 +19,13 @@ import PatientPortalLabResults from '@/components/portal/PatientPortalLabResults
 import PatientPortalMedications from '@/components/portal/PatientPortalMedications';
 import PatientPortalHealthSummary from '@/components/portal/PatientPortalHealthSummary';
 import PatientIntakeForms from '@/components/portal/PatientIntakeForms';
-import { VisitIntakeForm } from '@/components/portal/VisitIntakeForm';
 import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
 import PatientPayments from '@/components/portal/PatientPayments';
-import PatientPortalInstructions from '@/components/portal/PatientPortalInstructions';
 import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfactionSurvey';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { PracticeWorkPanel } from '@/components/medical/PracticeWorkPanel';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
+import logoUrl from '@/assets/gptdoc-logo.png';
 
 export default function PatientPortal() {
-  const ui = useUiTranslation();
   const { user, loading, signIn, signOut } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,7 +48,7 @@ export default function PatientPortal() {
     // patient_portal_accounts entry, so no client-side email filter is needed
     // here — and adding one would break access whenever a patient's chart email
     // differs from the email their portal account was issued under.
-    const { data: patient } = await supabase
+    const { data: patient } = await api
       .from('patients')
       .select('*')
       .maybeSingle();
@@ -68,12 +65,18 @@ export default function PatientPortal() {
     e.preventDefault();
     setIsLoading(true);
 
-    const { error } = await signIn(email, password);
+    const { error, requiresTwoFactor } = await signIn(email, password);
 
     if (error) {
       toast({
-        title: "Login failed",
-        description: error.message,
+        title: error.message || "Login failed",
+        variant: "destructive",
+      });
+    } else if (requiresTwoFactor) {
+      // This form has no code step; the main sign-in page does.
+      toast({
+        title: "This account uses two-factor authentication",
+        description: "Sign in from the main sign-in page to enter your code.",
         variant: "destructive",
       });
     }
@@ -101,9 +104,7 @@ export default function PatientPortal() {
       <div className="min-h-screen bg-gradient-to-br from-primary/5 via-background to-secondary/5 flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-4">
-              <Heart className="w-6 h-6 text-primary" />
-            </div>
+            <img src={logoUrl} alt="GPTDoc" className="mx-auto mb-5 h-12 w-auto max-w-[200px] object-contain" />
             <CardTitle className="text-2xl">Patient Portal</CardTitle>
             <CardDescription>
               Sign in to view your health records and communicate with your care team
@@ -124,14 +125,13 @@ export default function PatientPortal() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                />
+                 toggleLabel="Show or hide password"/>
               </div>
               <Button type="submit" className="w-full" disabled={isLoading}>
                 {isLoading ? 'Signing in...' : 'Sign In'}
@@ -163,13 +163,12 @@ export default function PatientPortal() {
   // Logged in but not a patient
   if (!isPatient) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4 p-4">
-        <PracticeWorkPanel />
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <Card className="w-full max-w-md text-center">
           <CardHeader>
-            <CardTitle>{ui('Shared access only')}</CardTitle>
+            <CardTitle>Access Denied</CardTitle>
             <CardDescription>
-              {ui('Your account has no linked patient chart. Caregiver invitations and explicitly shared work appear above.')}
+              Your account is not linked to a patient record. Please contact your healthcare provider.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -206,10 +205,8 @@ export default function PatientPortal() {
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
-              <Heart className="w-5 h-5 text-primary" />
-            </div>
             <div>
+              <img src={logoUrl} alt="GPTDoc" className="h-7 w-auto max-w-[120px] object-contain" />
               <h1 className="font-semibold">Patient Portal</h1>
               <p className="text-sm text-muted-foreground">
                 Welcome, {patientData?.first_name} {patientData?.last_name}
@@ -228,9 +225,8 @@ export default function PatientPortal() {
 
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6">
-        <PracticeWorkPanel />
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-12 lg:w-auto lg:inline-grid">
+          <TabsList className="grid w-full grid-cols-11 lg:w-auto lg:inline-grid">
             <TabsTrigger value="dashboard" className="gap-2">
               <FileText className="w-4 h-4" />
               <span className="hidden sm:inline">Dashboard</span>
@@ -275,10 +271,6 @@ export default function PatientPortal() {
               <Star className="w-4 h-4" />
               <span className="hidden sm:inline">Feedback</span>
             </TabsTrigger>
-            <TabsTrigger value="instructions" className="gap-2">
-              <Languages className="w-4 h-4" />
-              <span className="hidden sm:inline">Instructions</span>
-            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="dashboard">
@@ -306,7 +298,6 @@ export default function PatientPortal() {
           </TabsContent>
 
           <TabsContent value="forms">
-            {patientData?.id && <VisitIntakeForm key={patientData.id} patientId={patientData.id} />}
             <PatientIntakeForms patientId={patientData?.id} />
           </TabsContent>
 
@@ -324,10 +315,6 @@ export default function PatientPortal() {
 
           <TabsContent value="feedback">
             <PatientSatisfactionSurvey patientId={patientData?.id} practiceId={patientData?.physician_id || ''} />
-          </TabsContent>
-
-          <TabsContent value="instructions">
-            <PatientPortalInstructions patientId={patientData?.id} />
           </TabsContent>
         </Tabs>
       </main>

@@ -2,7 +2,6 @@ import { ViewType } from "@/types/medical";
 import { CLINIC_TABS, isClinicTabActive } from "./clinicTabs";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { cn } from "@/lib/utils";
-import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface MobileClinicNavProps {
   currentView: ViewType;
@@ -10,13 +9,12 @@ interface MobileClinicNavProps {
 }
 
 export function MobileClinicNav({ currentView, onViewChange }: MobileClinicNavProps) {
-  const ui = useUiTranslation();
   const tabs = CLINIC_TABS.filter((tab) => isViewEnabled(tab.id));
   if (tabs.length === 0) return null;
 
   return (
     <nav
-      aria-label={ui("Clinic")}
+      aria-label="Clinic"
       className="md:hidden shrink-0 border-t border-border bg-card pb-safe"
     >
       <ul
@@ -37,7 +35,7 @@ export function MobileClinicNav({ currentView, onViewChange }: MobileClinicNavPr
                 )}
               >
                 <tab.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{ui(tab.label)}</span>
+                <span className="truncate">{tab.label}</span>
               </button>
             </li>
           );

@@ -1,164 +1,157 @@
-import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { FileText, Clock, ChevronRight, Search } from "lucide-react";
-import { useState } from "react";
+import { Clock, FileText, Search } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { NoteStatus, PatientNote } from "@/types/medical";
 import { cn } from "@/lib/utils";
 
 interface NotesListViewProps {
   notes: PatientNote[];
-  loading?: boolean;
-  error?: string | null;
-  onRetry?: () => void;
   onSelectNote: (note: PatientNote) => void;
+  /** Optional map of patientId → external reference for list display. */
+  patientRefs?: Record<string, string | undefined>;
 }
 
 const STATUS_META: Record<NoteStatus, { label: string; className: string }> = {
   draft: { label: "Draft", className: "bg-muted text-muted-foreground" },
-  pending_review: { label: "Pending review", className: "bg-warning/10 text-warning dark:text-warning" },
-  approved: { label: "Approved", className: "bg-success/10 text-success dark:text-success" },
-  rejected: { label: "Rejected", className: "bg-destructive/15 text-destructive" },
+  pending_review: { label: "Needs review", className: "bg-warning/10 text-warning dark:text-warning" },
+  approved: { label: "Finalized", className: "bg-success/10 text-success dark:text-success" },
+  rejected: { label: "Needs changes", className: "bg-destructive/15 text-destructive" },
 };
 
-const FILTERS: Array<"all" | NoteStatus> = ["all", "draft", "pending_review", "approved", "rejected"];
-
-// Each label written out, so the catalog check can see it.
-function filterLabel(id: "all" | NoteStatus, ui: (source: string) => string): string {
-  switch (id) {
-    case "all": return ui("All");
-    case "draft": return ui("Draft");
-    case "pending_review": return ui("Pending");
-    case "approved": return ui("Approved");
-    case "rejected": return ui("Rejected");
-    default: return id;
-  }
+function dayBucket(date: Date): "today" | "yesterday" | "earlier" {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const yesterday = new Date(start);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (date >= start) return "today";
+  if (date >= yesterday) return "yesterday";
+  return "earlier";
 }
 
-export function NotesListView({ notes, onSelectNote, loading = false, error, onRetry }: NotesListViewProps) {
-  const ui = useUiTranslation();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | NoteStatus>("all");
+const BUCKET_LABEL = { today: "Today", yesterday: "Yesterday", earlier: "Earlier" } as const;
 
-  const filteredNotes = notes.filter((note) => {
-    const status = note.status || "approved";
-    if (statusFilter !== "all" && status !== statusFilter) return false;
-    const q = searchQuery.toLowerCase();
-    return (
-      note.patientName.toLowerCase().includes(q) ||
-      note.chiefComplaint.toLowerCase().includes(q)
-    );
-  });
+export function NotesListView({ notes, onSelectNote, patientRefs = {} }: NotesListViewProps) {
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return notes
+      .filter((note) => {
+        if (!q) return true;
+        const ref = (note.patientId && patientRefs[note.patientId]) || "";
+        return (
+          note.patientName.toLowerCase().includes(q) ||
+          note.chiefComplaint.toLowerCase().includes(q) ||
+          ref.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  }, [notes, patientRefs, searchQuery]);
+
+  const grouped = useMemo(() => {
+    const groups: Record<"today" | "yesterday" | "earlier", PatientNote[]> = {
+      today: [],
+      yesterday: [],
+      earlier: [],
+    };
+    for (const note of filtered) {
+      groups[dayBucket(note.updatedAt)].push(note);
+    }
+    return groups;
+  }, [filtered]);
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="p-4 md:p-6 border-b border-border space-y-4">
-        <h1 className="text-2xl font-semibold text-foreground">{ui("Clinical Notes")}</h1>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="space-y-4 border-b border-border p-4 md:p-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">Clinical Notes</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Saved documentation from your consultations. Open a note to review or edit.
+          </p>
+        </div>
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={ui("Search by patient name or complaint...")}
+            placeholder="Search by patient reference or note content…"
             className="pl-10"
           />
         </div>
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((id) => {
-            const f = { id };
-            const count = f.id === "all" ? notes.length : notes.filter((n) => (n.status || "approved") === f.id).length;
-            return (
-              <button
-                type="button"
-                key={f.id}
-                onClick={() => setStatusFilter(f.id)}
-                className={cn(
-                  "px-3 min-h-11 rounded-full text-xs font-medium border transition-colors",
-                  statusFilter === f.id
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-card border-border text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {filterLabel(f.id, ui)} <span>({count})</span>
-              </button>
-            );
-          })}
-        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 scrollbar-thin">
-        {loading ? <p role="status">{ui("Loading clinical notes…")}</p> : error ? <div role="alert">{error} <button type="button" onClick={onRetry} className="underline">{ui("Retry")}</button></div> : filteredNotes.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center animate-fade-in">
-            <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-4">
-              <FileText className="w-8 h-8 text-primary" />
+      <div className="flex-1 overflow-y-auto p-4 scrollbar-thin md:p-6">
+        {filtered.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center text-center animate-fade-in">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-accent">
+              <FileText className="h-8 w-8 text-primary" />
             </div>
             <p className="text-muted-foreground">
               {notes.length === 0
-                ? ui("No patient notes yet. Create your first note!")
-                : ui("No notes match your filters.")}
+                ? "No clinical notes yet. Start a consultation to create one."
+                : "No notes match your search."}
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            {filteredNotes.map((note, index) => {
-              const status = note.status || "approved";
-              const meta = STATUS_META[status];
+          <div className="mx-auto max-w-5xl space-y-8">
+            {(["today", "yesterday", "earlier"] as const).map((bucket) => {
+              const items = grouped[bucket];
+              if (!items.length) return null;
               return (
-                <button
-                  type="button"
-                  key={note.id}
-                  onClick={() => onSelectNote(note)}
-                  className={cn(
-                    "w-full text-left p-4 bg-card border border-border rounded-xl",
-                    "hover:border-primary/30 hover:shadow-elevated transition-all duration-200",
-                    "animate-fade-in"
-                  )}
-                  style={{ animationDelay: `${index * 50}ms` }}
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-3 mb-2">
-                        <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center flex-shrink-0">
-                          <span className="text-sm font-medium text-accent-foreground">
-                            {note.patientName
-                              .split(" ")
-                              .map((n) => n[0])
-                              .join("")
-                              .toUpperCase()
-                              .slice(0, 2)}
-                          </span>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="font-medium text-foreground truncate">{note.patientName}</h3>
-                            <Badge variant="outline" className={cn("text-[10px] font-medium border-0", meta.className)}>
-                              {ui(meta.label)}
-                            </Badge>
-                          </div>
-                          <p className="text-sm text-muted-foreground truncate">
-                            {note.chiefComplaint}
-                          </p>
-                        </div>
-                      </div>
-                      <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
-                        {note.notes}
-                      </p>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Clock className="w-3 h-3" />
-                        <span>
-                          {ui("{date} at {time}", {
-                            date: note.updatedAt.toLocaleDateString(),
-                            time: note.updatedAt.toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          }),
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" />
-                  </div>
-                </button>
+                <section key={bucket} aria-labelledby={`notes-${bucket}`}>
+                  <h2 id={`notes-${bucket}`} className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                    {BUCKET_LABEL[bucket]}
+                  </h2>
+                  <ul className="space-y-2">
+                    {items.map((note) => {
+                      const status = note.status || "approved";
+                      const meta = STATUS_META[status];
+                      const ref = (note.patientId && patientRefs[note.patientId]) || null;
+                      return (
+                        <li key={note.id}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectNote(note)}
+                            className={cn(
+                              "flex w-full items-center gap-4 rounded-xl border border-border bg-card p-4 text-left",
+                              "transition-colors hover:border-primary/30 hover:bg-muted/30",
+                            )}
+                          >
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                              <FileText className="h-4 w-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap items-center gap-2">
+                                <span className="font-medium text-foreground">SOAP Note</span>
+                                <Badge variant="outline" className={cn("border-0 text-[10px] font-medium", meta.className)}>
+                                  {meta.label}
+                                </Badge>
+                              </span>
+                              <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+                                {ref ? `Patient ref: ${ref}` : note.patientName}
+                                {note.chiefComplaint ? ` · ${note.chiefComplaint}` : ""}
+                              </span>
+                              <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                                <Clock className="h-3 w-3" />
+                                {note.updatedAt.toLocaleString([], {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            </span>
+                            <Button type="button" variant="outline" size="sm" tabIndex={-1}>
+                              Open
+                            </Button>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               );
             })}
           </div>

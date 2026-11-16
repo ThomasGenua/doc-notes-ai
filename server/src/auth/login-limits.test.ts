@@ -68,20 +68,10 @@ describe('sign-in limits', { skip: !HAS_DB }, () => {
     // logins trips it against itself — which is the same "the harness is denser
     // than a clinic" problem issue #36 is about, arriving from the other side.
     // Clearing the address is what makes each test start from a known state.
-    //
-    // Only the reasons the two counters read, and only from the address these
-    // requests come from (or this suite's own addresses). Other suites run
-    // concurrently against the same database and depend on rows of their own:
-    // two-factor-login.test.ts on 'bad_2fa_code', account-security.test.ts on
-    // re-authentication failures and seeded history. Neither counter ever
-    // reads those, so leaving them costs this suite nothing, and deleting them
-    // intermittently wiped another suite's in-progress count instead.
     await db.withoutActor(async (tx) => {
       await tx.query(
         `DELETE FROM public.login_attempts
-          WHERE created_at > now() - interval '1 hour'
-            AND failure_reason IN ('bad_password', 'no_such_user', 'locked_out')
-            AND (ip_address = '127.0.0.1'::inet OR email LIKE 'limits-%' OR email LIKE 'no-such-%')`,
+          WHERE created_at > now() - interval '1 hour'`,
       );
     });
   });
@@ -91,7 +81,7 @@ describe('sign-in limits', { skip: !HAS_DB }, () => {
       await tx.query(`DELETE FROM public.login_attempts WHERE email = ANY($1)`, [accounts]);
       await tx.query(`DELETE FROM public.users WHERE email = ANY($1)`, [accounts]);
     });
-    if (api) await new Promise<void>((r) => api.close(() => r()));
+    await new Promise<void>((r) => api?.close(() => r()));
     await db?.pool.end();
   });
 

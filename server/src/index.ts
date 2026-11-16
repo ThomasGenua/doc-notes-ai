@@ -4,7 +4,6 @@ import { config } from './config.js';
 import { pool } from './db.js';
 import { attachRealtime, closeRealtime } from './realtime/routes.js';
 import { startScheduler } from './cron/scheduler.js';
-import { startInstructionWorker } from './instructions/service.js';
 
 const app = buildApp();
 
@@ -40,7 +39,6 @@ server.listen(config.PORT, '0.0.0.0', () => {
 // cannot stop the API from serving; its timers are unref'd, so it never holds
 // the process open on its own.
 const stopScheduler = startScheduler();
-const stopInstructionWorker = startInstructionWorker();
 
 let shuttingDown = false;
 
@@ -61,7 +59,6 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       // Before the pool closes: a tick that started a job would otherwise run
       // its queries against a pool being torn down.
       stopScheduler();
-      await stopInstructionWorker();
       closeRealtime();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await pool.end();

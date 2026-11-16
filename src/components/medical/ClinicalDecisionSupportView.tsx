@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ShieldAlert, AlertTriangle, AlertCircle, Info, Search, Loader2, Pill, FlaskConical, Brain, BookOpen, X } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { CitationList, type Citation } from './CitationList';
@@ -64,7 +64,7 @@ export function ClinicalDecisionSupportView() {
 
   const fetchPatients = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name, allergies, current_medications')
       .eq('physician_id', user.id)
@@ -110,7 +110,7 @@ export function ClinicalDecisionSupportView() {
     });
 
     // Check for duplicate medications
-    const { data: prescriptions } = await supabase
+    const { data: prescriptions } = await api
       .from('prescriptions')
       .select('medication_name, status')
       .eq('physician_id', user!.id)
@@ -137,7 +137,7 @@ export function ClinicalDecisionSupportView() {
     }
 
     // Check for duplicate lab orders
-    const { data: labOrders } = await supabase
+    const { data: labOrders } = await api
       .from('lab_orders')
       .select('test_name, order_date, status')
       .eq('physician_id', user!.id)
@@ -185,8 +185,7 @@ export function ClinicalDecisionSupportView() {
           severity: a.severity,
           status: 'fired',
         }));
-      // fire-and-forget: a log of which alerts fired, not the alerts themselves; they are already on screen.
-      if (rows.length) await supabase.from('cds_rule_fires').insert(rows);
+      if (rows.length) await api.from('cds_rule_fires').insert(rows);
     } catch { /* non-blocking */ }
 
     setAlerts(newAlerts);
@@ -196,7 +195,7 @@ export function ClinicalDecisionSupportView() {
   const dismissAlert = async (alert: CDSAlert, reason: string) => {
     if (!user || !selectedPatientId) return;
     try {
-      const { error } = await supabase.from('cds_rule_fires').insert({
+      await api.from('cds_rule_fires').insert({
         physician_id: user.id,
         patient_id: selectedPatientId,
         rule_id: alert.id,
@@ -207,7 +206,6 @@ export function ClinicalDecisionSupportView() {
         dismissed_by: user.id,
         dismissed_at: new Date().toISOString(),
       });
-      if (error) throw error;
       setAlerts(prev => prev.filter(a => a.id !== alert.id));
       toast.success(`Dismissed: ${reason}`);
     } catch {
@@ -222,7 +220,7 @@ export function ClinicalDecisionSupportView() {
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('drug-interaction', {
+      const { data, error } = await api.functions.invoke('drug-interaction', {
         body: { drug1, drug2 },
       });
       if (error) throw error;
@@ -247,7 +245,7 @@ export function ClinicalDecisionSupportView() {
     }
     setGuidelineLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('clinical-decision-support', {
+      const { data, error } = await api.functions.invoke('clinical-decision-support', {
         body: {
           patientContext: {
             // id is not used in the prompt — it names the patient in the PHI

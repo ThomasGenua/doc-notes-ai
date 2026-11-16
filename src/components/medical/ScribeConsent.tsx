@@ -8,13 +8,8 @@ import {
 } from '@/lib/api/client';
 import { consentKindOf, consentNotice, type ConsentKind } from '@/lib/aiConsent';
 import { toast } from 'sonner';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
-
-/** An environment variable name: shown as code, never translated. */
-const GATEWAY_SETTING = 'AI_GATEWAY_URL';
 
 interface ScribeConsentProps {
-  id?: string;
   patientId?: string | null;
   consented: boolean;
   onConsented: (value: boolean, kind: ConsentKind) => void;
@@ -29,8 +24,7 @@ interface ScribeConsentProps {
  * clinician confirming they obtained it, not a substitute for the patient
  * signing something — the notice says so.
  */
-export function ScribeConsent({ id = 'scribe-ai-consent', patientId, consented, onConsented, disabled }: ScribeConsentProps) {
-  const ui = useUiTranslation();
+export function ScribeConsent({ patientId, consented, onConsented, disabled }: ScribeConsentProps) {
   const [boundary, setBoundary] = useState<AiBoundary | null>(null);
   const [boundaryFailed, setBoundaryFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -70,7 +64,7 @@ export function ScribeConsent({ id = 'scribe-ai-consent', patientId, consented, 
     }
     if (!boundary) {
       setVisualChecked(false);
-      toast.error(ui('Could not load the current AI processing notice'));
+      toast.error('Could not load the current AI processing notice');
       return;
     }
 
@@ -78,8 +72,8 @@ export function ScribeConsent({ id = 'scribe-ai-consent', patientId, consented, 
     const { error } = await recordPatientAiConsent(patientId, 'granted', boundary);
     setSaving(false);
     if (error) {
-      console.error('scribe consent: could not append patient consent', error);
-      toast.error(error.message || ui('Could not record AI processing consent'));
+      console.error('scribe acknowledgement: could not append processing record', error);
+      toast.error(error.message || 'Could not record the data-residency acknowledgement');
       setVisualChecked(false);
       onConsented(false, kind);
       return;
@@ -87,35 +81,29 @@ export function ScribeConsent({ id = 'scribe-ai-consent', patientId, consented, 
     onConsented(true, kind);
   };
 
-  // One sentence per language, split around the setting's name so it can be
-  // set as code wherever the translation places it.
-  const [gatewayBefore, gatewayAfter = ''] = ui(
-    'The default AI gateway processes outside Canada. Point {setting} at a Canadian-resident or self-hosted service to change this notice.',
-  ).split('{setting}');
-
   return (
     <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
       <div className="flex items-start gap-3">
         <Checkbox
-          id={id}
+          id="scribe-ai-consent"
           checked={visualChecked}
           disabled={disabled || saving || Boolean(patientId && (!boundary || boundaryFailed))}
           onCheckedChange={(v) => void persist(v === true)}
         />
-        <Label htmlFor={id} className="text-sm font-normal leading-snug cursor-pointer">
+        <Label htmlFor="scribe-ai-consent" className="text-sm font-normal leading-snug cursor-pointer">
           {notice}
         </Label>
       </div>
       {boundary?.defaultGateway && (
         <p className="mt-2 text-xs text-muted-foreground pl-7">
-          {gatewayBefore}
-          <code>{GATEWAY_SETTING}</code>
-          {gatewayAfter}
+          The default AI gateway processes outside Canada. Point{' '}
+          <code>AI_GATEWAY_URL</code> at a Canadian-resident or self-hosted
+          service to change this notice.
         </p>
       )}
       {boundaryFailed && (
         <p className="mt-2 text-xs text-destructive pl-7">
-          {ui('The current processing boundary could not be verified. Consent cannot be recorded.')}
+          The current processing boundary could not be verified. Recording cannot begin.
         </p>
       )}
     </div>

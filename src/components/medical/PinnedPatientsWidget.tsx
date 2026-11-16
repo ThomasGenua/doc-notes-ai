@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Star, User } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Patient, ViewType } from "@/types/medical";
-import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { patientFromRow } from '@/lib/patientRows';
 
 interface PinnedPatientsWidgetProps {
   onNavigate: (view: ViewType) => void;
@@ -14,7 +12,6 @@ interface PinnedPatientsWidgetProps {
 }
 
 export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPatientsWidgetProps) {
-  const ui = useUiTranslation();
   const { user } = useAuth();
   const [pinnedPatients, setPinnedPatients] = useState<Patient[]>([]);
 
@@ -25,43 +22,44 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
   const fetchPinnedPatients = async () => {
     if (!user) return;
 
-    const { data: pinnedData, error: pinnedError } = await supabase
+    const { data: pinnedData } = await api
       .from('pinned_patients')
       .select('patient_id')
       .eq('physician_id', user.id)
       .order('pinned_at', { ascending: false })
-      // More than are shown: archived favourites are dropped below and the
-      // five that remain should still be five.
-      .limit(25);
-    if (pinnedError) {
-      console.error('Error loading favourite patients:', pinnedError);
-      return;
-    }
+      .limit(5);
 
     if (pinnedData && pinnedData.length > 0) {
       const patientIds = pinnedData.map(p => p.patient_id);
-      // Active charts only: a favourite that has since been archived is not a
-      // patient to open from the dashboard, and the row it opens with has to
-      // carry the same state (archived, legal hold, retention) as the list's.
-      const { data: patients, error } = await supabase
+      const { data: patients } = await api
         .from('patients')
         .select('*')
-        .in('id', patientIds)
-        .is('archived_at', null);
-      if (error) {
-        console.error('Error loading favourite patients:', error);
-        return;
-      }
+        .in('id', patientIds);
 
-      // Maintain the order from pinned_patients
-      const orderedPatients = patientIds
-        .map(id => patients?.find(p => p.id === id))
-        .filter((p): p is NonNullable<typeof p> => Boolean(p))
-        .map(patientFromRow)
-        .slice(0, 5);
-      setPinnedPatients(orderedPatients);
-    } else {
-      setPinnedPatients([]);
+      if (patients) {
+        // Maintain the order from pinned_patients
+        const orderedPatients = patientIds
+          .map(id => patients.find(p => p.id === id))
+          .filter(Boolean)
+          .map(p => ({
+            id: p!.id,
+            firstName: p!.first_name,
+            lastName: p!.last_name,
+            dateOfBirth: p!.date_of_birth ? new Date(p!.date_of_birth) : undefined,
+            gender: p!.gender || undefined,
+            phone: p!.phone || undefined,
+            email: p!.email || undefined,
+            address: p!.address || undefined,
+            allergies: p!.allergies || [],
+            medicalHistory: p!.medical_history || [],
+            currentMedications: p!.current_medications || [],
+            emergencyContactName: p!.emergency_contact_name || undefined,
+            emergencyContactPhone: p!.emergency_contact_phone || undefined,
+            createdAt: new Date(p!.created_at),
+            updatedAt: new Date(p!.updated_at),
+          }));
+        setPinnedPatients(orderedPatients);
+      }
     }
   };
 
@@ -74,7 +72,7 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-lg flex items-center gap-2">
           <Star className="w-5 h-5 fill-primary text-primary" />
-          {ui("Favorite Patients")}
+          Favorite Patients
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -107,7 +105,7 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
           className="w-full mt-2" 
           onClick={() => onNavigate('patients')}
         >
-          {ui("View all patients")}
+          View all patients
         </Button>
       </CardContent>
     </Card>

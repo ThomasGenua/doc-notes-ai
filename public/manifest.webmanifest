@@ -1,7 +1,7 @@
 {
   "name": "GPTDoc",
   "short_name": "GPTDoc",
-  "description": "Ontario-first ambient documentation companion for independent clinicians.",
+  "description": "AI-assisted EHR with an ambient clinical scribe.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

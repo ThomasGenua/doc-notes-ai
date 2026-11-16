@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { withoutActor } from '../db.js';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
-import { ownsKey } from '../storage/ownsKey.js';
+import { ownsKey } from '../storage/keys.js';
 
 /**
  * Deletes encounter recordings past their physician's retention period.
@@ -149,16 +149,6 @@ export async function runEncounterAudioPurge(
                 WHERE id = $1`,
               [note.id],
             );
-            // The listening index is derived from this audio and links into
-            // it by offset. Once the object is gone the links are dangling
-            // and the segment text is a second copy of something the
-            // retention period said to remove. Same transaction as the
-            // nulling, so a row never points at audio while its index says
-            // there is none, or the reverse.
-            await tx.query(
-              `DELETE FROM public.note_audio_indexes WHERE note_id = $1 AND audio_path = $2`,
-              [note.id, note.audio_path],
-            );
           });
           purged += 1;
         } catch (err) {
@@ -243,7 +233,7 @@ async function purgeAbandonedRecordings(
         // Same check as the notes above: segment_keys is text the row's owner
         // controls, and these credentials reach every physician's objects.
         if (!ownsKey(key, recording.physician_id)) {
-          throw new Error('a segment key is outside this physician\'s storage prefix; recording left as is');
+          throw new Error("a segment key is outside this physician's storage prefix; recording left as is");
         }
         await s3.send(new DeleteObjectCommand(clinicalObject(key)));
       }

@@ -2,15 +2,6 @@ import pg from 'pg';
 import { config } from './config.js';
 import { databaseTls } from './databaseTls.js';
 
-// A DATE is a calendar day, not an instant. The driver's default parser turns
-// it into a JS Date at the server's local midnight, which serialises as
-// "1962-04-11T00:00:00.000Z" and, parsed again in a Canadian browser, shows and
-// saves the previous day — every date of birth, insurance and retention date
-// was a day out. Keep it the string Postgres sent ('YYYY-MM-DD'). The parser
-// registry is process-global, so this covers both pools and every pg.Client
-// (the realtime listener among them) created in this process.
-pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
-
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
   ssl: databaseTls(),
@@ -60,7 +51,7 @@ export interface Actor {
   email: string;
 }
 
-export type Executor = Pick<pg.PoolClient, 'query'>;
+type Executor = Pick<pg.PoolClient, 'query'>;
 
 /**
  * Runs `fn` inside a transaction whose database session is bound to `actor`.
@@ -80,14 +71,10 @@ export type Executor = Pick<pg.PoolClient, 'query'>;
 export async function withActor<T>(
   actor: Actor,
   fn: (tx: Executor) => Promise<T>,
-  options: { repeatableRead?: boolean } = {},
 ): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    // Must precede the claims SELECT: the snapshot covers every export page.
-    if (options.repeatableRead) await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-    await client.query('SELECT set_config($1, $2, true)', ['app.clinic_time_zone', config.CLINIC_TIME_ZONE]);
 
     if (config.ENFORCE_DATABASE_RLS) {
       // The login role may own the migrated tables, and PostgreSQL table
@@ -133,10 +120,6 @@ export async function withoutActor<T>(fn: (tx: Executor) => Promise<T>): Promise
   const client = await adminPool.connect();
   try {
     await client.query('BEGIN');
-    // A pooled session can retain an empty custom-GUC placeholder after a
-    // transaction-bound actor. auth.uid() expects valid JSON, never ''.
-    // Explicitly bind the no-actor context for all operator/auth operations.
-    await client.query("SELECT set_config('request.jwt.claims','{}',true)");
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
@@ -152,12 +135,11 @@ export async function withoutActor<T>(fn: (tx: Executor) => Promise<T>): Promise
  * An adminPool connection for no-actor work that cannot sit inside a single
  * transaction: the scheduled AI routes, which commit each disclosure before
  * the request it records is made. A pooled session keeps request.jwt.claims
- * as '' after any transaction that bound it locally (withActor, withoutActor),
- * and before migration 0056 auth.uid() — read by log_phi_disclosure and the
- * PHI audit triggers — raised 22P02 on '' rather than returning NULL. This
- * binds the no-actor context withoutActor() binds, for the session instead of
- * one transaction, so the routes do not depend on that migration.
- * The caller releases the client.
+ * as '' after any transaction that bound it locally (withActor), and before
+ * migration 0008 auth.uid() — read by log_phi_disclosure and the PHI audit
+ * triggers — raised 22P02 on '' rather than returning NULL. This binds an
+ * explicit no-actor context ('{}') for the session, so the routes do not
+ * depend on that migration. The caller releases the client.
  */
 export async function connectWithoutActor(): Promise<pg.PoolClient> {
   const client = await adminPool.connect();

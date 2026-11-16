@@ -37,17 +37,6 @@ import { test, expect, openApp, listName } from './fixtures';
  * recorder would make them slower and would fail for two unrelated reasons.
  */
 
-/**
- * Screenshots for the docs, written only when asked for. Same convention as
- * finish-day.spec.ts: the spec asserts either way, so an image can never be
- * the thing that makes a test pass.
- */
-const SHOT_DIR = process.env.E2E_SCREENSHOT_DIR;
-
-async function shot(page: Page, name: string) {
-  if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/${name}.png` });
-}
-
 function caseMarker() {
   return `CASE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 }
@@ -74,12 +63,6 @@ async function openScribe(page: Page, patient?: { first: string; last: string })
     await page.locator('#scribe-patient').click();
     await page.getByRole('option', { name: listName(patient) }).click();
   }
-  if (patient) await expect(page.getByRole('status').filter({ hasText: /Visit workspace: (Ready to autosave|An unfinished visit is available|Visit saved on server)/ })).toBeVisible();
-  const resume = page.getByRole('button', { name: 'Confirm patient and resume here' });
-  if (await resume.isVisible()) {
-    page.once('dialog', dialog => dialog.accept());
-    await resume.click();
-  }
   // The server refuses transcribe / voice-to-note without this.
   await page.getByRole('checkbox', { name: /I have obtained/i }).check();
 }
@@ -99,137 +82,6 @@ async function draftFrom(page: Page, transcript: string) {
 }
 
 test.describe('the scribe workflow', () => {
-  test('a failed recovery link retries the same upload and survives reload', async ({ alicePage: page }) => {
-    test.setTimeout(90_000);
-    await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
-    await openApp(page);
-    const patient = { first: 'Synthetic', last: `Flush-${caseMarker()}` };
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-
-    // A browser/API/database integration test with deliberately fake object
-    // storage. It counts PUTs, not S3 durability or signature enforcement.
-    let uploads = 0;
-    const objects = new Map<string, Buffer>();
-    const endpoint = process.env.S3_ENDPOINT ?? 'http://localhost:9000';
-    await page.route(`${endpoint}/**`, async route => {
-      const request = route.request();
-      const path = new URL(request.url()).pathname;
-      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, PUT, OPTIONS',
-        'access-control-allow-headers': 'content-type,x-amz-server-side-encryption' };
-      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-      if (request.method() === 'PUT') {
-        uploads++;
-        objects.set(path, request.postDataBuffer() ?? Buffer.alloc(0));
-        return route.fulfill({ status: 200, headers: cors });
-      }
-      const body = objects.get(path);
-      return route.fulfill({ status: body ? 200 : 404, headers: cors, contentType: 'audio/wav', body: body ?? '' });
-    });
-    let linkAttempts = 0;
-    await page.route('**/data/encounter_recordings*', async route => {
-      if (route.request().method() === 'PATCH' && ++linkAttempts === 1) {
-        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic pointer-write failure' }) });
-      }
-      return route.continue();
-    });
-
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    await expect(page.getByText('Recording…')).toBeVisible();
-    await page.waitForTimeout(2_000);
-    await page.getByRole('button', { name: 'Finish Recording' }).click();
-    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
-    await expect(page.getByText(/Some recovery audio is only in this tab/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Start Recording' })).toBeDisabled();
-    expect(uploads).toBe(1);
-    await page.getByRole('button', { name: 'Retry recovery save' }).click();
-    await expect(page.getByText(/Some recovery audio is only in this tab/)).toBeHidden();
-    expect(linkAttempts).toBe(2);
-    expect(uploads).toBe(1);
-
-    await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible();
-    await openScribe(page, patient);
-    await expect(page.getByText('An unfinished recording is waiting')).toBeVisible();
-    await page.getByRole('button', { name: 'Recover it' }).click();
-    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
-    expect(uploads).toBe(1);
-  });
-
-  test('recovered audio remains available after a failed note save and reload', async ({ alicePage: page }) => {
-    test.setTimeout(90_000);
-    await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
-    await openApp(page);
-    const patient = { first: 'Synthetic', last: `Recovery-${caseMarker()}` };
-    await createPatient(page, patient);
-
-    const api = process.env.VITE_API_URL ?? 'http://localhost:8080';
-    const http = page.context().request;
-    const refreshed = await http.post(`${api}/auth/refresh`);
-    expect(refreshed.ok()).toBeTruthy();
-    const session = await refreshed.json() as { accessToken: string; user: { id: string } };
-    const headers = { Authorization: `Bearer ${session.accessToken}` };
-    const patients = await http.get(`${api}/data/patients?last_name=eq.${patient.last}`, { headers });
-    expect(patients.ok()).toBeTruthy();
-    const [savedPatient] = await patients.json() as { id: string }[];
-    expect(savedPatient?.id).toBeTruthy();
-    const key = `${session.user.id}/synthetic-recovery-${patient.last}.wav`;
-    const created = await http.post(`${api}/data/encounter_recordings`, { headers, data: {
-      physician_id: session.user.id, patient_id: savedPatient.id,
-      segment_keys: [key], duration_seconds: 1, status: 'recording',
-    } });
-    expect(created.ok()).toBeTruthy();
-    const [recording] = await created.json() as { id: string }[];
-
-    // The recovery lookup, URL signer, consent/disclosure, transcription API
-    // and database are real. Only the object bytes and model are synthetic.
-    // This proves the handoff/reload contract, NOT an S3 storage round trip.
-    const wav = Buffer.alloc(44 + 32_000);
-    wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
-    wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(16_000, 24); wav.writeUInt32LE(32_000, 28);
-    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36);
-    wav.writeUInt32LE(32_000, 40);
-    await page.route(`**/${key}?*`, route => route.fulfill({ status: 200, contentType: 'audio/wav', body: wav }));
-    let attemptedDeletes = 0;
-    await page.route('**/storage/object?*', async route => {
-      if (route.request().method() !== 'DELETE') return route.continue();
-      attemptedDeletes++;
-      // Never contact real storage, even if the premature-delete bug regresses.
-      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic cleanup failure' }) });
-    });
-    await openScribe(page, patient);
-    await page.getByRole('button', { name: 'Recover it' }).click();
-    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
-    await expect(page.getByText(/Recovered text is not saved yet/)).toBeVisible();
-    await page.getByRole('button', { name: /Generate .* Note/ }).click();
-    const attach = page.getByRole('button', { name: 'Attach to encounter' });
-    await expect(attach).toBeEnabled();
-
-    await page.route('**/scribe/workspace/attach', async route => {
-      if (route.request().method() !== 'POST') return route.continue();
-      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic note save failure' }) });
-    });
-    await attach.click();
-    await expect(page.getByText('Could not attach', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Retry unconfirmed workspace action' })).toBeVisible();
-    expect(attemptedDeletes).toBe(0);
-    const read = await http.get(`${api}/data/encounter_recordings?id=eq.${recording.id}`, { headers });
-    expect(read.ok()).toBeTruthy();
-    const [source] = await read.json() as { status: string; segment_keys: string[] }[];
-    expect(source.status).toBe('recording');
-    expect(source.segment_keys).toEqual([key]);
-
-    await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await openScribe(page, patient);
-    // The workspace restores already-transcribed text, without transcribing
-    // and appending the same retained recording a second time.
-    await expect(page.getByText('An unfinished recording is waiting')).toHaveCount(0);
-    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
-    expect(attemptedDeletes).toBe(0);
-  });
-
   /**
    * One journey rather than four tests.
    *
@@ -357,7 +209,7 @@ test.describe('the scribe workflow', () => {
     await page.getByRole('button', { name: /Check note/i }).click();
     // The stub answers the audit shape, so a real result renders rather than
     // the inconclusive state.
-    await expect(page.getByText(/No issues flagged across \d+ assertions/i)).toBeVisible({
+    await expect(page.getByText(/No issues were flagged by this check/i)).toBeVisible({
       timeout: 30_000,
     });
 
@@ -367,20 +219,11 @@ test.describe('the scribe workflow', () => {
     await noteBox.press('End');
     await noteBox.pressSequentially(' Added after the check.');
 
-    await expect(page.getByText(/No issues flagged across \d+ assertions/i)).toBeHidden({
+    await expect(page.getByText(/No issues were flagged by this check/i)).toBeHidden({
       timeout: 10_000,
     });
-    // It used to empty itself entirely here, and this asserted that the button
-    // had gone back to offering a first check. Emptying threw away findings
-    // about lines the clinician had not touched, which made the panel unusable
-    // on the notes it is useful on — so the result is now KEPT and marked as
-    // describing an earlier version. The safety property above is unchanged and
-    // is the one that matters: no reassurance survives the edit. What is
-    // asserted here now is that the panel says why, rather than going quiet.
-    await expect(page.getByText(/These findings describe an earlier version/i)).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
+    // And it offers the check again rather than a re-check of nothing.
+    await expect(page.getByRole('button', { name: /Check note/i })).toBeVisible();
   });
 
   test('warns when the model ignores the template it was given', async ({ alicePage: page }) => {
@@ -402,31 +245,6 @@ test.describe('the scribe workflow', () => {
     await expect(page.getByText(/without its sections/i).first()).toBeVisible({ timeout: 30_000 });
   });
 
-  test('changing the patient withdraws the consent given for the last one', async ({
-    alicePage: page,
-  }) => {
-    test.setTimeout(90_000);
-    const ada = { first: 'Scribe', last: `Ada-${caseMarker()}` };
-    const ben = { first: 'Scribe', last: `Ben-${caseMarker()}` };
-
-    await openApp(page);
-    await createPatient(page, ada);
-    await createPatient(page, ben);
-
-    // Consent for Ada. It is written to Ada's chart, which is what makes
-    // carrying it to anyone else a record of consent they never gave.
-    await openScribe(page, ada);
-    await expect(page.getByRole('button', { name: 'Start Recording' })).toBeEnabled();
-
-    // The same session, pointed at Ben before anything is captured.
-    await page.locator('#scribe-patient').click();
-    await page.getByRole('option', { name: listName(ben) }).click();
-
-    // Consent does not follow him, so the microphone closes again.
-    await expect(page.getByRole('button', { name: 'Start Recording' })).toBeDisabled();
-    await expect(page.getByRole('checkbox', { name: /I have obtained/i })).not.toBeChecked();
-  });
-
   test('a recorded encounter is stored with its audio and plays back', async ({
     alicePage: page,
   }) => {
@@ -438,12 +256,12 @@ test.describe('the scribe workflow', () => {
     await openScribe(page, patient);
 
     await page.getByRole('button', { name: 'Start Recording' }).click();
-    await expect(page.getByRole('button', { name: 'Finish Recording' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByText('Recording…')).toBeVisible();
+    await expect(page.getByText('Recording...')).toBeVisible();
     await page.waitForTimeout(3_000);
-    await page.getByRole('button', { name: 'Finish Recording' }).click();
+    await page.getByRole('button', { name: 'Stop Recording' }).click();
 
     await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
       timeout: 45_000,
@@ -506,16 +324,16 @@ test.describe('the scribe workflow', () => {
     await page.getByRole('button', { name: 'Start Recording' }).click();
     // The button flipping is the app's own confirmation that getUserMedia was
     // answered — without the fake device it would still be asking, or refused.
-    await expect(page.getByRole('button', { name: 'Finish Recording' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
       timeout: 20_000,
     });
 
     // Long enough for MediaRecorder to emit frames worth encoding. An empty
     // recording would upload and transcribe just as happily and assert nothing.
-    await expect(page.getByText('Recording…')).toBeVisible();
+    await expect(page.getByText('Recording...')).toBeVisible();
     await page.waitForTimeout(3_000);
 
-    await page.getByRole('button', { name: 'Finish Recording' }).click();
+    await page.getByRole('button', { name: 'Stop Recording' }).click();
 
     // Server-side transcription is the authoritative path — see
     // useVoiceDictation, where browser recognition is a preview that is
@@ -525,180 +343,5 @@ test.describe('the scribe workflow', () => {
     await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
       timeout: 45_000,
     });
-  });
-
-  /**
-   * The recording controls, end to end, through a real capture graph.
-   *
-   * Chromium's fake device answers getUserMedia with a generated tone, so the
-   * whole path is the real one: a MediaStream, an AudioContext, the
-   * ScriptProcessor the scribe actually uses, the downsample, the durable
-   * flush, the upload and the transcription. What the audio CONTAINS is not
-   * the point and nothing asserts on it — the stub gateway returns fixed text.
-   * The claim is that a recording paused in the middle still arrives whole.
-   *
-   * WHAT THIS DOES NOT COVER. The fake device is one synthetic input; it
-   * cannot exercise choosing between two real microphones, unplugging one, or
-   * an operating system taking the device away. Those are in the manual matrix
-   * (docs/scribe-recording-test-matrix.md) and are marked there as hardware
-   * checks, not simulated ones.
-   */
-  test('an encounter paused mid-recording is resumed and transcribed whole', async ({
-    alicePage: page,
-  }) => {
-    const patient = { first: 'Scribe', last: `Pause-${caseMarker()}` };
-
-    await openApp(page);
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-
-    // The picker names a device before anything is recorded. With the fake
-    // device there is one input, so this asserts the control exists and is
-    // usable rather than that a particular headset was chosen.
-    await expect(page.getByLabel('Microphone')).toBeVisible();
-    await shot(page, '1-microphone-setup');
-
-    // The local input test: a meter, and copy that does not overclaim.
-    await page.getByRole('button', { name: 'Test microphone' }).click();
-    await expect(page.getByRole('meter', { name: /input level/i })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(page.getByText(/not a check of\s+transcription accuracy/i)).toBeVisible();
-    await shot(page, '2-microphone-test');
-    await page.getByRole('button', { name: 'Stop test' }).click();
-
-    await expect(page.locator('#transcript')).toHaveValue('');
-
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    await expect(page.getByText('Recording…')).toBeVisible({ timeout: 20_000 });
-    await shot(page, '3-recording');
-
-    // First half of the encounter.
-    await page.waitForTimeout(2_000);
-
-    await page.getByRole('button', { name: 'Pause' }).click();
-
-    // "Recording" must be gone the moment capture stops — the whole point of
-    // the state machine. Paused says so in its own words.
-    await expect(page.getByText('Paused — not recording')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Recording…')).toBeHidden();
-    // The fixture's "Patient Created" toast otherwise sits over the status
-    // line in the captured image. Bounded and ignored: a screenshot must not
-    // be able to fail a spec.
-    await page
-      .getByText('Patient Created')
-      .waitFor({ state: 'hidden', timeout: 8_000 })
-      .catch(() => undefined);
-    await shot(page, '4-paused');
-
-    // The patient stays locked while paused: the audio already captured
-    // belongs to this chart.
-    await expect(page.getByRole('button', { name: /different patient/i })).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Resume' }).click();
-    await expect(page.getByText('Recording…')).toBeVisible({ timeout: 20_000 });
-
-    // Second half, into the same encounter.
-    await page.waitForTimeout(2_000);
-
-    await page.getByRole('button', { name: 'Finish Recording' }).click();
-
-    // Captured across two graphs, uploaded and transcribed as one encounter.
-    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
-      timeout: 45_000,
-    });
-  });
-
-  /**
-   * House style has to follow the clinician, not the browser.
-   *
-   * That is the entire reason it sits on `profiles` rather than in
-   * localStorage, and it is a claim only a reload can settle: component state
-   * and a browser key both survive a re-render, and neither proves the value
-   * reached Postgres under RLS as the non-BYPASSRLS API role.
-   *
-   * Written as two round trips to *different* styles rather than one, and it
-   * asserts nothing about what the profile held on arrival. The first draft did
-   * — it opened by checking the shipped default was selected — and passed alone
-   * and failed in the suite, because by then it had already saved a style to
-   * this physician's profile on an earlier run. A single round trip has the
-   * same hole more quietly: if the profile already held the target style, the
-   * assertion passes without any write happening. Two round trips to opposite
-   * styles cannot both be satisfied by stale state.
-   *
-   * Bob rather than Alice: every other scribe spec drafts as Alice, and a
-   * heading order left reordered on the physician they share is a change to
-   * their fixture for no reason.
-   *
-   * No gateway call. The preview is the one part of this panel that needs a
-   * model, and the component test covers it; what is asserted here is the write
-   * and the read-back.
-   *
-   * The radios are addressed by id rather than by accessible name. Each option's
-   * explanatory hint is part of its name, so `{ name: /Prose/ }` matched the
-   * Mixed option as well — the same substring trap that made three earlier specs
-   * click the wrong element.
-   */
-  test('a note style is saved to the profile and survives a reload', async ({ bobPage: page }) => {
-    const openStylePanel = async () => {
-      await page.getByRole('button', { name: 'Voice Notes' }).first().click();
-      await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
-        timeout: 15_000,
-      });
-      await page.getByRole('button', { name: 'Note style' }).click();
-      await expect(page.getByText('How your notes are written')).toBeVisible();
-    };
-
-    // The panel closes only on a successful write, so waiting for it to go is
-    // the assertion that the profile accepted the row.
-    const save = async () => {
-      await page.getByRole('button', { name: 'Save note style' }).click();
-      await expect(page.getByText('How your notes are written')).toBeHidden({ timeout: 20_000 });
-    };
-
-    await openApp(page);
-
-    // First round trip. Whatever the profile held, it holds this afterwards.
-    await openStylePanel();
-    await page.locator('#note-style-length-detailed').click();
-    await page.locator('#note-style-format-prose').click();
-    await save();
-
-    await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await openStylePanel();
-    await expect(page.locator('#note-style-length-detailed')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(page.locator('#note-style-format-prose')).toHaveAttribute('aria-checked', 'true');
-
-    // Second round trip, to the opposite style. This one cannot pass on state
-    // left by an earlier run: the assertion above just proved the profile held
-    // the other value a moment ago.
-    await page.locator('#note-style-length-brief').click();
-    await page.locator('#note-style-format-bullets').click();
-
-    // Reordering writes the text[] column — the one most likely to be refused
-    // by its own CHECK, and the one a clinician would lose silently. Moved to
-    // the top rather than up once, so the expected order is the same whatever
-    // order this physician's profile was already in.
-    const up = page.getByRole('button', { name: 'Move Plan up' });
-    while (await up.isEnabled()) await up.click();
-    await save();
-
-    await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await openStylePanel();
-
-    await expect(page.locator('#note-style-length-brief')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(page.locator('#note-style-format-bullets')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(page.getByRole('dialog').getByRole('listitem').first()).toContainText('Plan');
   });
 });

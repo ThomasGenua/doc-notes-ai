@@ -135,7 +135,7 @@ const MODULE_VIEWS: Record<JurisdictionModule, readonly string[]> = {
   cpt_procedure_coding: ['superbills', 'code-lookup'],
   cms_quality_programs: ['mips-dashboard', 'risk-stratification'],
   commercial_payer_eligibility: ['eligibility-check', 'batch-eligibility', 'prior-auth'],
-  provincial_fee_codes: ['fee-schedules', 'ohip-claims'],
+  provincial_fee_codes: ['fee-schedules'],
 };
 
 /** True when a view should be shown for this jurisdiction. */

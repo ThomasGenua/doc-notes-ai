@@ -50,8 +50,7 @@ describe('refresh token rotation', { skip: !HAS_DB }, () => {
       ]);
     });
     const outcome = await auth.login(email, PASSWORD, ctx);
-    assert.equal(outcome.requiresTwoFactor, false, 'fixture account unexpectedly has 2FA enabled');
-    if (outcome.requiresTwoFactor) throw new Error('unreachable');
+    if (outcome.requiresTwoFactor) throw new Error('test account unexpectedly has 2FA');
     return { email, refreshToken: outcome.session.refreshToken };
   }
 

@@ -8,17 +8,17 @@ export default function FAQ() {
   const { language } = useLanguage();
   const fr = language === 'fr';
   const items = fr ? [
-    ['À qui s’adresse GPTDoc?', 'Aux cliniciens indépendants de l’Ontario qui souhaitent de l’aide pour documenter les consultations.'],
+    ['À qui s’adresse GPTDoc?', 'Aux médecins au Canada, au Royaume-Uni et aux États-Unis qui exercent en cabinet privé, en clinique, à l’hôpital ou dans plusieurs milieux.'],
     ['GPTDoc remplace-t-il mon DME?', 'Non. GPTDoc prépare et organise votre travail clinique; votre DME demeure le dossier officiel.'],
-    ['Comment fonctionne la période de vérification?', 'La vérification professionnelle vise un délai de cinq jours. Elle est distincte du paiement : l’accès clinique exige un abonnement actif et l’inscription ne donne pas un essai gratuit de cinq jours.'],
-    ['Que se passe-t-il si ma vérification n’est pas terminée?', 'Une vérification en attente ne suspend pas automatiquement un compte payant après cinq jours. Nous pouvons demander des renseignements supplémentaires; les comptes suspendus n’ont pas accès au service.'],
+    ['Comment fonctionne la période de vérification?', 'Vous pouvez utiliser votre compte pendant cinq jours après l’inscription. Nous vérifions votre permis auprès de l’organisme provincial ou territorial indiqué.'],
+    ['Que se passe-t-il si ma vérification n’est pas terminée?', 'Après cinq jours, la connexion est suspendue jusqu’à la vérification. Le message de connexion vous indiquera de communiquer avec le webmestre.'],
     ['Quels sont les forfaits?', 'GPTDoc propose Professionnel mensuel à 50 $ CAD/mois et annuel à 500 $ CAD/an. Tous les prix sont en dollars canadiens. Il n\'y a ni forfait gratuit ni essai.'],
     ['Mes renseignements professionnels sont-ils confidentiels?', 'Oui. Ils servent uniquement à établir votre admissibilité et à protéger l’accès au service; ils ne sont pas vendus ni utilisés à d’autres fins.'],
   ] : [
-    ['Who is GPTDoc for?', 'Independent clinicians in Ontario who need help documenting visits.'],
+    ['Who is GPTDoc for?', 'Doctors in Canada, the UK, and the US working in private practice, clinics, hospitals, or across multiple care settings.'],
     ['Does GPTDoc replace my EMR?', 'No. GPTDoc prepares and organizes clinical work; your EMR remains the official system of record.'],
-    ['How does professional verification work?', 'Professional verification has a five-day review target. This is separate from payment: an active subscription is required for clinical access, and registration does not include a five-day free trial.'],
-    ['What if verification is not complete?', 'Pending verification does not automatically suspend a paying account after five days. We may contact you for more information; suspended accounts cannot access the service.'],
+    ['How does professional verification work?', 'You may use your account for five days after registration while we verify your licence with the provincial or territorial regulator you provide.'],
+    ['What if verification is not complete?', 'After five days, sign-in is paused until verification is complete. The sign-in message directs you to contact the webmaster.'],
     ['What plans are available?', 'GPTDoc offers Professional Monthly at CAD $50/month and Professional Annual at CAD $500/year. All prices are in Canadian dollars. There is no free plan or free trial.'],
     ['Is my professional information confidential?', 'Yes. It is used only to establish eligibility and protect service access; it is never sold or used for unrelated purposes.'],
   ];

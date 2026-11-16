@@ -21,10 +21,9 @@ describe("isClinicTabActive", () => {
   });
 
   it("keeps Schedule marked while an appointment form is open", () => {
-    expect(isClinicTabActive("appointment-calendar", "appointment-form")).toBe(true);
-    expect(isClinicTabActive("appointment-calendar", "daily-schedule")).toBe(true);
-    expect(isClinicTabActive("appointment-calendar", "appointment-calendar")).toBe(true);
-    expect(isClinicTabActive("appointment-calendar", "voice-notes")).toBe(false);
+    expect(isClinicTabActive("daily-schedule", "appointment-form")).toBe(true);
+    expect(isClinicTabActive("daily-schedule", "daily-schedule")).toBe(true);
+    expect(isClinicTabActive("daily-schedule", "voice-notes")).toBe(false);
   });
 });
 

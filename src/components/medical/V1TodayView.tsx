@@ -9,7 +9,12 @@ import { NewConsultationDialog } from "./NewConsultationDialog";
 
 interface V1TodayViewProps {
   onNavigate: (view: ViewType) => void;
-  onStartNewConsultation: (consultation: { label: string }) => void;
+  onStartNewConsultation: (patient: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    externalReference?: string;
+  }) => void;
   onOpenAssistant: () => void;
   onReplayTour?: () => void;
 }
@@ -181,9 +186,9 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
             />
             <AttentionItem
               icon={FileText}
-              label="Recent consultations"
+              label="View reports"
               count={loading ? 0 : state.recent.length}
-              onClick={() => onNavigate("notes")}
+              onClick={() => onNavigate("reports")}
             />
           </div>
         </section>

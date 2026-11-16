@@ -9,7 +9,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Users, AlertTriangle } from "lucide-react";
-import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 interface PresenceState {
   user_id: string;
@@ -29,7 +28,6 @@ interface Props {
  * another user is actively editing concurrently.
  */
 export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
-  const ui = useUiTranslation();
   const { user } = useAuth();
   const [others, setOthers] = useState<PresenceState[]>([]);
 
@@ -45,14 +43,15 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
         const all = Object.values(state).flat() as PresenceState[];
         setOthers(all.filter((p) => p.user_id !== user.id));
       })
-      .subscribe(async (status) => {
+      .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          await channel.track({
+          // Presence is best effort: a lost connection hides other viewers, nothing more.
+          channel.track({
             user_id: user.id,
             email: user.email,
             editing: isEditing,
             online_at: new Date().toISOString(),
-          });
+          }).catch(() => undefined);
         }
       });
 
@@ -70,7 +69,7 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
       email: user.email,
       editing: isEditing,
       online_at: new Date().toISOString(),
-    });
+    }).catch(() => undefined);
   }, [isEditing, noteId, user]);
 
   if (others.length === 0) return null;
@@ -89,9 +88,8 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
             ) : (
               <Users className="w-3 h-3" />
             )}
-            {editors.length > 0
-              ? ui("{viewing} viewing · {editing} editing", { viewing: others.length, editing: editors.length })
-              : ui("{count} viewing", { count: others.length })}
+            {others.length} viewing
+            {editors.length > 0 ? ` · ${editors.length} editing` : ""}
           </Badge>
         </TooltipTrigger>
         <TooltipContent>
@@ -100,7 +98,7 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
               <div key={o.user_id}>
                 {o.email || o.user_id.slice(0, 8)}
                 {o.editing && (
-                  <span className="ml-1 text-destructive">{ui("(editing)")}</span>
+                  <span className="ml-1 text-destructive">(editing)</span>
                 )}
               </div>
             ))}

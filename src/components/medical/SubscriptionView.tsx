@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { api, type BillingStatus } from "@/lib/api/client";
+import { api, type BillingPlan, type BillingStatus } from "@/lib/api/client";
 import { toast } from "sonner";
 
 export function SubscriptionView() {
@@ -62,7 +62,6 @@ export function SubscriptionView() {
     window.location.assign(result.data.url);
   };
 
-  const [interval, setInterval] = useState<"month" | "year">("year");
   const subscriptionStatus = billing?.subscription.status ?? "inactive";
   const hasEstablishedSubscription = ["active", "past_due", "unpaid", "paused"].includes(subscriptionStatus);
   const currentKey = hasEstablishedSubscription ? billing?.subscription.plan_key ?? null : null;
@@ -72,17 +71,6 @@ export function SubscriptionView() {
   const audioLimit = currentPlan?.monthlyAudioMinutes ?? null;
   const audioMinutesUsed = Math.ceil((billing?.usage.audioSecondsUsed ?? 0) / 60);
   const audioUsagePercent = audioLimit ? Math.min(100, audioMinutesUsed / audioLimit * 100) : 0;
-
-  useEffect(() => {
-    if (currentKey === "pro_monthly") setInterval("month");
-    if (currentKey === "pro_yearly") setInterval("year");
-  }, [currentKey]);
-
-  const proMonthly = billing?.plans.find((plan) => plan.key === "pro_monthly");
-  const proYearly = billing?.plans.find((plan) => plan.key === "pro_yearly");
-  const selectedPlan = interval === "year" ? proYearly : proMonthly;
-  const selectedKey: "pro_monthly" | "pro_yearly" = interval === "year" ? "pro_yearly" : "pro_monthly";
-  const selectedIsCurrent = currentKey === selectedKey;
 
   useEffect(() => {
     if (billingReturn !== "success" || hasEstablishedSubscription || loading || successPolls.current >= 6) return;
@@ -128,40 +116,7 @@ export function SubscriptionView() {
           </CardContent>
         </Card>
 
-        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : selectedPlan ? (
-          <Card className={selectedIsCurrent ? "border-primary/40" : undefined}>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <CardTitle>Professional</CardTitle>
-                {selectedIsCurrent && <Badge>Current</Badge>}
-              </div>
-              <div className="flex flex-wrap gap-2 pt-3">
-                <Button type="button" size="sm" variant={interval === "month" ? "medical" : "outline"} onClick={() => setInterval("month")}>
-                  Monthly{proMonthly ? ` · ${proMonthly.currency.toUpperCase()} $${proMonthly.amount}` : ""}
-                </Button>
-                <Button type="button" size="sm" variant={interval === "year" ? "medical" : "outline"} onClick={() => setInterval("year")}>
-                  Yearly{proYearly ? ` · ${proYearly.currency.toUpperCase()} $${proYearly.amount}` : ""}
-                </Button>
-              </div>
-              <div className="pt-2">
-                <span className="mr-1 text-sm font-semibold uppercase text-muted-foreground">{selectedPlan.currency}</span>
-                <span className="text-3xl font-semibold">${selectedPlan.amount}</span>
-                <span className="text-sm text-muted-foreground"> / {selectedPlan.interval ?? (interval === "year" ? "year" : "month")}</span>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <ul className="space-y-2 text-sm">
-                {selectedPlan.features.map((feature) => <li key={feature} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{feature}</li>)}
-              </ul>
-              {selectedIsCurrent ? (
-                <Button className="w-full" variant="outline" disabled={busy !== null} onClick={openPortal}>{busy === "portal" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Manage plan</Button>
-              ) : (
-                <Button className="w-full" variant="medical" disabled={!billing?.checkoutAvailable || busy !== null} onClick={() => checkout(selectedKey)}>{busy === selectedKey && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{billing?.checkoutAvailable ? "Subscribe" : "Checkout not configured"}</Button>
-              )}
-              <p className="text-xs text-muted-foreground">One Professional subscription. Monthly and yearly are the same plan. Stripe charges the Price IDs configured for CAD $50 / month and CAD $500 / year.</p>
-            </CardContent>
-          </Card>
-        ) : null}
+        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : <div className="grid gap-4 lg:grid-cols-2">{billing?.plans.filter((plan) => plan.key === 'pro_monthly' || plan.key === 'pro_yearly').map((plan) => <PlanCard key={plan.key} plan={plan} current={plan.key === currentKey} checkoutAvailable={billing.checkoutAvailable} busy={busy} onCheckout={() => checkout(plan.key === 'pro_yearly' ? 'pro_yearly' : 'pro_monthly')} onManage={openPortal} />)}</div>}
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-none">
           <div className="flex items-start gap-3">
@@ -179,3 +134,23 @@ export function SubscriptionView() {
   );
 }
 
+function PlanCard({ plan, current, checkoutAvailable, busy, onCheckout, onManage }: { plan: BillingPlan; current: boolean; checkoutAvailable: boolean; busy: string | null; onCheckout: () => void; onManage: () => void }) {
+  const interval = plan.interval;
+  return (
+    <Card className={current ? "border-primary/40" : undefined}>
+      <CardHeader>
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle>{plan.name}</CardTitle>
+          {current && <Badge>Current</Badge>}
+        </div>
+        <div className="pt-2"><span className="mr-1 text-sm font-semibold uppercase text-muted-foreground">{plan.currency}</span><span className="text-3xl font-semibold">${plan.amount}</span>{interval && <span className="text-sm text-muted-foreground"> / {interval}</span>}</div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <ul className="space-y-2 text-sm">
+          {plan.features.map((feature) => <li key={feature} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{feature}</li>)}
+        </ul>
+        {current ? <Button className="w-full" variant="outline" disabled={busy !== null} onClick={onManage}>{busy === "portal" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Manage plan</Button> : <Button className="w-full" variant="medical" disabled={!checkoutAvailable || busy !== null} onClick={onCheckout}>{busy === "checkout" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{checkoutAvailable ? "Subscribe" : "Checkout not configured"}</Button>}
+      </CardContent>
+    </Card>
+  );
+}

@@ -6,15 +6,13 @@ import { z } from 'zod';
  * system holding PHI, a server that starts with no signing key is worse than
  * a server that refuses to start.
  */
+const emptyToUndef = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+const optionalSecret = z.preprocess(emptyToUndef, z.string().min(1).optional());
 const schema = z.object({
-  CLINIC_TIME_ZONE: z.string().default('America/Toronto').refine(value => {
-    try { new Intl.DateTimeFormat('en', { timeZone: value }).format(); return true; }
-    catch { return false; }
-  }, 'CLINIC_TIME_ZONE must be an IANA timezone'),
   DATABASE_URL: z.string().min(1),
   // Connection string for a genuinely BYPASSRLS (or superuser) role, used only
   // for the handful of operations that have no per-user actor to scope by:
-  // login/registration/password-reset/OAuth (before any session exists) and
+  // login/registration/password reset (before any session exists) and
   // scheduled/account-deletion jobs that by design span every physician's
   // data. Defaults to DATABASE_URL for simple single-role deployments where
   // ENFORCE_DATABASE_RLS=false or the one configured role already has
@@ -23,39 +21,10 @@ const schema = z.object({
   // reasonably be a request.jwt.claims trick instead — auth.uid() is NULL
   // throughout these code paths regardless of what claims are set.
   DATABASE_ADMIN_URL: z.string().min(1).optional(),
+  APP_URL: z.string().url().default('http://localhost:5173'),
   JWT_SIGNING_KEY: z
     .string()
     .min(32, 'JWT_SIGNING_KEY must be at least 32 bytes of entropy'),
-  /**
-   * AES-256 key for the TOTP shared secret, base64, decoding to exactly 32
-   * bytes.
-   *
-   * Optional, because a deployment that never offers two-factor has nothing to
-   * encrypt and should still boot. Validated when it IS set, which is the case
-   * that matters: a key somebody believed they had configured correctly, and
-   * which cannot work.
-   *
-   * It used to be read straight out of process.env by auth/secretBox.ts, so a
-   * wrong-length key was accepted at boot and failed at use — the first
-   * clinician to enable two-factor got a 500 while trying to secure their own
-   * account, and nothing before that moment said anything was wrong. CI ran
-   * for weeks on a key that decoded to 36 bytes without noticing, which is the
-   * evidence that use-time validation is not validation.
-   */
-  TOTP_ENCRYPTION_KEY: z
-    .string()
-    .optional()
-    .refine((v) => v === undefined || Buffer.from(v, 'base64').length === 32, {
-      // zod 4 takes the message in an options object rather than as a second
-      // function, and it does not throw on the old shape — it ignores it. The
-      // whole point of this check was a message naming the length it got and
-      // the command to generate a right one; under zod 4 it had quietly become
-      // "Invalid input", which is the failure it exists to prevent.
-      error: (issue) =>
-        `TOTP_ENCRYPTION_KEY must be base64 decoding to exactly 32 bytes ` +
-        `(got ${Buffer.from(String(issue.input ?? ''), 'base64').length}). ` +
-        `Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`,
-    }),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**
@@ -83,71 +52,56 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  // Source extraction is not diagnosis, but still needs provider/clinician
-  // qualification before patient records may be sent for these new prompts.
-  AI_CARE_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
-  AI_WORKBENCH_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
-  // Separate from the switch above on purpose. AI_CLINICAL_FUNCTIONS_ENABLED
-  // is the pilot decision for authenticated clinical functions a clinician
-  // reads. POST /public/symptom-checker has no account and no clinician in
-  // the loop, and it tells a member of the public possible conditions and an
-  // urgency. Turning the pilot switch on must not publish that. This stays
-  // off until a regulatory assessment says the public checker may be offered.
-  PUBLIC_SYMPTOM_CHECKER_ENABLED: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
-  // Identifiable health information — and the consultation audio itself —
-  // leaves the platform on every AI call, bound for whatever AI_GATEWAY_URL
-  // points at. The privacy assessment (docs/regulatory/) requires that flow to
-  // be assessed for the configured gateway BEFORE a pilot, and the default
-  // gateway is not in Canada. Setting this to true is the operator's statement
-  // that the assessment is done for their gateway. In production the AI and
-  // transcription routes refuse until it is; outside production nothing
-  // changes, so development and CI are unaffected.
+  // Legacy optional flag. No longer enforced: dataBoundaryRefusal() always
+  // returns null. Kept so existing .env files still parse; default true.
   AI_DATA_BOUNDARY_ACKNOWLEDGED: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true'),
   // Operator statement that the configured AI_GATEWAY_URL processes in Canada.
-  // Insufficient on its own: the default Lovable gateway is not in Canada, and
-  // gatewayResidesInCanada() refuses to honour this flag for that host. A
-  // Canadian-resident or self-hosted URL plus this flag is the honest path.
+  // A Canadian-resident or self-hosted URL plus this flag is required.
   AI_GATEWAY_RESIDES_IN_CANADA: z
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  // The speech-to-text model the gateway is asked for. Named here because the
-  // listening index records which model built it — an index from one model is
-  // not reused for another — and because what the model can return decides
-  // what the screen may claim: only whisper-1 supplies segment timestamps, and
-  // ai/transcribe.ts keeps a table of that rather than trusting a response.
-  AI_TRANSCRIBE_MODEL: z.string().min(1).default('openai/gpt-4o-mini-transcribe'),
-  // What one minute of audio costs at the configured gateway, in USD, for the
-  // estimate shown before a listening index is built. Operator-supplied: the
-  // rate depends on the gateway and the contract behind it, and a number
-  // hardcoded here would be a guess presented as a price. Unset means the
-  // screen states the number of requests and minutes and says the rate is not
-  // configured — never that it is free.
-  AI_TRANSCRIBE_USD_PER_MINUTE: z.coerce.number().nonnegative().optional(),
-  // Optional, operator-approved audio review model; live dictation is unchanged.
-  AI_AUDIO_REVIEW_MODEL: z.string().min(1).optional(),
-  AI_AUDIO_REVIEW_USD_PER_MINUTE: z.coerce.number().nonnegative().optional(),
   CORS_ORIGINS: z
     .string()
     .default('')
     .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean)),
+  // GPTDoc SaaS billing. All are optional so development can run without
+  // Stripe; billing endpoints fail closed with a useful 503 until configured.
+  STRIPE_SECRET_KEY: optionalSecret,
+  STRIPE_WEBHOOK_SECRET: optionalSecret,
+  STRIPE_PRO_PRICE_ID: optionalSecret, // legacy alias for monthly
+  STRIPE_PRO_MONTHLY_PRICE_ID: optionalSecret,
+  STRIPE_PRO_YEARLY_PRICE_ID: optionalSecret,
+  // Dedicated key for organization and provider OSCAR credentials. It is not
+  // shared with TOTP so rotating one class of secret cannot invalidate the
+  // other. Optional at process boot for installations that have not enabled
+  // OSCAR; configuration and OAuth routes fail closed until it is present.
+  OSCAR_CREDENTIAL_ENCRYPTION_KEY: optionalSecret,
+  // Browser route registered with each OSCAR REST client. OSCAR redirects
+  // here, then the authenticated frontend posts the verifier to the API.
+  OSCAR_CALLBACK_URL: z.string().url().optional(),
+  // The deterministic adapter is deliberately opt-in and labelled throughout
+  // the UI. Production may enable it for operator testing, but it never makes
+  // network calls or masquerades as a live connection.
+  OSCAR_TEST_MODE_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   /**
-   * Ceiling on requests per minute across every route: per signed-in
-   * clinician, per IP address for requests with no valid access token, and ten
-   * times this per address over both (middleware.ts, globalLimiters).
+   * Ceiling on requests per minute from one IP address, across every route.
    *
-   * It used to be per address only, and "one IP" is not "one user" for the
-   * customer this product is aimed at: a family practice has a single internet
-   * connection, and one dashboard load fires a dozen or more queries, so a
-   * handful of clinicians working normally reached a limit sized for one. See
-   * issue #36. The per-address ceiling is what still bounds one machine
-   * signing in as many accounts.
+   * Configurable rather than hardcoded because it is keyed on the client's IP,
+   * and "one IP" is not "one user" for the customer this product is aimed at.
+   * A family practice has a single internet connection, and one dashboard load
+   * fires a dozen or more queries — so a handful of clinicians working normally
+   * can reach a limit that was sized for one. Raising it for a busy practice is
+   * a deployment decision, not a code change.
+   *
+   * The default is unchanged at 300. This is not a relaxation; it is the same
+   * number, now visible and adjustable. See issue #36.
    */
   RATE_LIMIT_MAX_PER_MINUTE: z.coerce.number().int().positive().default(300),
 
@@ -167,61 +121,15 @@ const schema = z.object({
   LOGIN_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
 
   /**
-   * Attempts per hour per clinician allowed on POST /account/delete.
-   *
-   * Small on purpose, and unlike the sign-in limits this one is not sized for
-   * a busy clinic: deleting an account is a once-ever action, and three tries
-   * an hour is not a constraint anyone will meet by accident. What it bounds
-   * is a token that has already been
-   * taken — the route asks for a password now, and this stops that becoming a
-   * place to grind at one free of the sign-in lockout, which it must stay free
-   * of (a typo here cannot be allowed to lock a clinician out of signing in).
-   *
-   * Configurable only because the suite that proves the re-authentication
-   * works needs more than three requests to prove it.
-   */
-  ACCOUNT_DELETE_ATTEMPTS_PER_HOUR: z.coerce.number().int().positive().default(3),
-
-  /**
-   * Requests per minute per IP allowed on POST /public/symptom-checker.
-   *
-   * The only rate limit in the app that exists purely for cost and abuse
-   * control rather than for an authorization reason — this route has no
-   * account behind it to lock out. Five is enough for a real visitor filling
-   * the form a few times and not enough for a script.
-   *
-   * Configurable for the same reason ACCOUNT_DELETE_ATTEMPTS_PER_HOUR is: the
-   * suite that proves the safety gates (emergency short-circuit, the
-   * clinical-functions switch, the data-boundary refusal) needs more than
-   * five requests to prove all of them from one shared server, and the real
-   * limit is proven separately against its own instance.
-   */
-  SYMPTOM_CHECKER_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(5),
-
-  /**
    * Requests per minute per IP allowed on /auth/refresh.
    *
-   * This endpoint was missed by the issue #36 sweep and still carried the
-   * shape that sweep existed to remove: 60 requests per FIFTEEN minutes,
-   * hard-coded at the route. On a clinic's single public IP that is four
-   * refreshes a minute for the whole practice.
-   *
-   * Four a minute is nothing. The access token lives in memory, so EVERY boot
-   * of /app posts here — every reload, every new tab, every laptop waking up.
-   * Three clinicians opening the app in the same minute can exhaust a quarter
-   * hour's allowance, and what they see is not a rate-limit message: the
-   * refresh fails, the cookie is cleared, and they are signed out in the
-   * middle of a clinic day for no reason they can perceive.
-   *
-   * Sized like the others, from concurrent staff rather than from a guess:
-   * ~6 boots per clinician per minute at the worst (a reload storm), twenty
-   * clinicians. It stays well under RATE_LIMIT_MAX_PER_MINUTE, which every one
-   * of these requests also passes through.
-   *
-   * Not a brute-force surface. A refresh token is 256 bits of randomness and
-   * cannot be guessed at any rate; theft is caught by rotation and reuse
-   * detection in auth/service.ts, which this ceiling neither helps nor
-   * replaces. What it bounds is cost.
+   * Previously hard-coded as 60 per FIFTEEN minutes at the route: on a
+   * clinic's single public IP that is four refreshes a minute for the whole
+   * practice. The access token lives in memory, so every reload, new tab and
+   * laptop wake posts here; running out signed clinicians out mid-day.
+   * Sized for ~6 boots per clinician per minute across twenty clinicians.
+   * Not a brute-force surface (refresh tokens are 256-bit random and rotated
+   * with reuse detection); this bounds cost only. Ported from main #93.
    */
   REFRESH_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(120),
 
@@ -238,120 +146,15 @@ const schema = z.object({
    * one, and only the operator knows which they are.
    */
   LOGIN_IP_FAILURE_THRESHOLD: z.coerce.number().int().positive().default(100),
-  // Core clinical rows are owned by physician_id. Practice membership exists
-  // for administrative modules, but it does not make a nurse/front-desk user
-  // a shared-chart collaborator. The pilot therefore supports one independent
-  // clinician chart per account, not shared-practice tenancy. No other value
-  // is accepted until shared-practice RLS exists across the clinical record.
-  PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
   // Outbound HL7 ORM destination. Unset means lab orders stay queued and
   // the send route returns 503 rather than pretending the message left.
   LAB_INTERFACE_URL: z.string().optional(),
-  // Outbound only: sent as X-Lab-Interface-Key when this server POSTs an
-  // order to LAB_INTERFACE_URL, authenticating this deployment to the lab.
-  // Inbound results (POST /interop/hl7/oru) no longer trust this value — see
-  // lab_integration_keys and scripts/create-lab-integration-key.ts, which
-  // authenticate a lab feed as a specific physician rather than as "any
-  // holder of the one shared deployment secret."
+  // Shared secret a lab system may send as X-Lab-Interface-Key instead of a
+  // clinician JWT. Unset disables that path; clinician auth still works.
   LAB_INTERFACE_KEY: z.string().optional(),
-  // Outbound fax. 'srfax' plus the credentials below enables sending; unset
-  // means /fax/send queues the job and answers 503 — same honesty rule as
-  // LAB_INTERFACE_URL. The provider must hold PHI in Canada and sign a
-  // service agreement before real referrals go through it.
-  FAX_PROVIDER: z.enum(['srfax']).optional(),
-  FAX_API_URL: z.string().optional(),
-  FAX_ACCOUNT_ID: z.string().optional(),
-  FAX_PASSWORD: z.string().optional(),
-  FAX_SENDER_EMAIL: z.string().optional(),
-  FAX_SENDER_FAX: z.string().optional(),
-  /**
-   * Where the browser app lives. Every link this server mails points at it.
-   *
-   * It was read straight out of process.env in four places in auth/oauth.ts and
-   * once in email/mailer.ts, each falling back to `http://localhost:5173`. A
-   * production deployment that forgets it does not fail: it sends verification,
-   * password-reset and magic-link mail whose links point at the recipient's own
-   * machine. The mail sends successfully, the token is real, the log says
-   * nothing, and a clinician locked out of their account gets an email that
-   * goes nowhere.
-   *
-   * Required in production for that reason, and parsed as a URL so a value
-   * with a typo in the scheme is refused rather than concatenated into a link.
-   * The development default stays, because a local checkout should still boot
-   * with an empty environment.
-   */
-  APP_URL: z.string().url().optional(),
-  /**
-   * Where this server lives, used to build the OAuth callback URL Google is
-   * told to come back to.
-   *
-   * A wrong value here is at least loud — Google refuses the exchange with a
-   * redirect_uri mismatch — but it is loud at the wrong moment, in front of a
-   * clinician trying to sign in, and the message names Google rather than this
-   * variable. Also required in production.
-   */
-  API_URL: z.string().url().optional(),
-  /**
-   * Shared secret for the /cron routes.
-   *
-   * The routes already fail closed without it (cron/routes.ts), so the absent
-   * case is safe. The dangerous case is a short one: the guard is a constant-
-   * time compare against whatever is set, and "changeme" compares just as
-   * constantly as 32 bytes of entropy. Anything present must be long enough to
-   * be worth comparing.
-   */
-  CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional(),
-  /**
-   * Days to keep pilot measurement rows — note_review_sessions and
-   * pilot_metric_events — before cron/purge-review-metrics.ts deletes them.
-   *
-   * Unset keeps them indefinitely, as before the purge existed: how long a
-   * pilot's measurements are kept is the operator's decision, not a default
-   * this code makes. Empty counts as unset because that is what compose passes
-   * for a variable nobody set. The floor stops a typo erasing a pilot's data on
-   * the next run.
-   */
-  PILOT_METRICS_RETENTION_DAYS: z.preprocess(
-    (v) => (v === '' ? undefined : v),
-    z.coerce.number().int().min(30, 'PILOT_METRICS_RETENTION_DAYS must be at least 30').optional(),
-  ),
-  /**
-   * The From address on every mail this server sends.
-   *
-   * Not validated as an email, because the format Resend wants is
-   * `Name <address>` rather than a bare address. Validated as containing one,
-   * which is the mistake worth catching: a value with no address in it is
-   * rejected by the provider for every message, and the only place that
-   * surfaces is a delivery failure per mail rather than anything at boot.
-   */
-  MAIL_FROM: z
-    .string()
-    .regex(/[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+/, 'MAIL_FROM must contain an email address')
-    .optional(),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-})
-  /**
-   * The two that must not be guessed in production.
-   *
-   * A default is right for a local checkout and wrong for a deployment: the
-   * failure it produces is not an error, it is a working system sending links
-   * to localhost. Checked here rather than as `.min(1)` above so development
-   * keeps booting with an empty environment.
-   */
-  .superRefine((env, ctx) => {
-    if (env.NODE_ENV !== 'production') return;
-    for (const key of ['APP_URL', 'API_URL'] as const) {
-      if (!env[key]) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [key],
-          message: `${key} is required in production; a localhost default here sends real users to their own machine`,
-        });
-      }
-    }
-  });
-
+});
 
 const parsed = schema.safeParse(process.env);
 

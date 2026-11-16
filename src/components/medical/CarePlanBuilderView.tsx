@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Heart, Plus, Target, Pill, Calendar, Trash2 } from "lucide-react";
@@ -40,7 +40,7 @@ export function CarePlanBuilderView() {
 
   const fetchPlans = async () => {
     if (!user) return;
-    const { data } = await supabase.from("care_plans").select("*")
+    const { data } = await api.from("care_plans").select("*")
       .eq("physician_id", user.id).order("created_at", { ascending: false });
     setPlans((data || []).map((d: any) => ({
       ...d,
@@ -66,7 +66,7 @@ export function CarePlanBuilderView() {
 
   const handleCreate = async () => {
     if (!user || !form.patient_name || !form.title) { toast.error("Fill required fields"); return; }
-    await supabase.from("care_plans").insert({
+    await api.from("care_plans").insert({
       physician_id: user.id, patient_name: form.patient_name, title: form.title,
       diagnosis: form.diagnosis || null, icd_code: form.icd_code || null,
       target_date: form.target_date || null, notes: form.notes || null,
@@ -83,8 +83,7 @@ export function CarePlanBuilderView() {
     if (!plan) return;
     const updatedGoals = [...plan.goals];
     updatedGoals[goalIdx] = { ...updatedGoals[goalIdx], progress };
-    const { error } = await supabase.from("care_plans").update({ goals: updatedGoals }).eq("id", planId);
-    if (error) toast.error("Could not update goal progress");
+    await api.from("care_plans").update({ goals: updatedGoals }).eq("id", planId);
     fetchPlans();
   };
 

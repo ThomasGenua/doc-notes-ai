@@ -44,7 +44,7 @@ describe('append-only patient AI consent', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
     await db?.withoutActor(async (tx) => {
       await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
       await tx.query(`DELETE FROM public.patient_ai_consent_events WHERE physician_id = $1`, [physicianId]);

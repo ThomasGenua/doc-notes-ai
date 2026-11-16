@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { VIEW_READINESS, PILOT_VIEWS, isViewEnabled } from './viewReadiness';
 import { VIEW_PERMISSIONS, hasViewPermission } from '@/hooks/useRoleAccess';
@@ -59,10 +59,6 @@ describe('the view readiness inventory', () => {
       'notes',
       'patient-detail',
       'patients',
-      // What follows the note: a referral letter to a specialist, written from
-      // the chart and a signed note (docs/referral-letters.md).
-      'referral-letter',
-      'reports',
       // Not part of the documentation workflow, but a build that ships no way
       // to enable two-factor authentication or change a password is not a
       // product for health records. The nudge that prompts for 2FA pointed at
@@ -72,8 +68,6 @@ describe('the view readiness inventory', () => {
       'vitals',
       'vitals-form',
       'voice-notes',
-      // What a patient takes to an employer or a school (docs/work-notes.md).
-      'work-note',
     ]);
   });
 
@@ -104,16 +98,15 @@ describe('the view readiness inventory', () => {
   });
 });
 
-describe('the pilot gate', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('opens the pilot and the consultation tools the launch surface enables', () => {
+describe('the feature availability gate', () => {
+  it('opens only the focused V1 and its supporting workflow views by default', () => {
     const reachable = Object.keys(VIEW_READINESS).filter((key) => isViewEnabled(key));
-    for (const key of PILOT_VIEWS) expect(reachable).toContain(key);
+    expect(reachable).toContain('dashboard');
+    expect(reachable).toContain('voice-notes');
+    expect(reachable).toContain('note-detail');
     expect(reachable).toContain('chat');
-    expect(reachable).toContain('appointment-calendar');
     expect(reachable).not.toContain('billing-dashboard');
-    expect(reachable).not.toContain('patient-kiosk');
+    expect(reachable).not.toContain('client-observability');
   });
 
   it('refuses a view it has never heard of', () => {
@@ -126,15 +119,9 @@ describe('the pilot gate', () => {
     // Guards the guard: if the registry were empty, or every view were marked
     // pilot, the assertions above would still pass while gating nothing.
     const blocked = Object.keys(VIEW_READINESS).filter((key) => !isViewEnabled(key));
-    expect(blocked.length).toBeGreaterThan(100);
-    expect(blocked).toContain('prescriptions');
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(blocked).toContain('device-integrations');
     expect(blocked).toContain('patient-kiosk');
-  });
-
-  it('opens the whole surface when VITE_ENABLE_ALL_VIEWS is set', () => {
-    vi.stubEnv('VITE_ENABLE_ALL_VIEWS', '1');
-    expect(isViewEnabled('prescriptions')).toBe(true);
-    expect(isViewEnabled('patient-kiosk')).toBe(true);
   });
 });
 

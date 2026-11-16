@@ -4,7 +4,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Camera, Upload, X, Loader2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
-import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 interface PatientPhotoUploadProps {
   patientId?: string;
@@ -17,11 +16,6 @@ interface PatientPhotoUploadProps {
   patientName: string;
   /** Receives the storage key of the uploaded photo, or null when cleared. */
   onPhotoChange: (url: string | null) => void;
-  /**
-   * The photo the chart has saved. When `currentPhotoUrl` differs the change is
-   * only in the form, and the component says so until the chart is saved.
-   */
-  savedPhotoUrl?: string | null;
   disabled?: boolean;
 }
 
@@ -40,11 +34,9 @@ export function PatientPhotoUpload({
   currentPhotoUrl,
   patientName,
   onPhotoChange,
-  savedPhotoUrl,
   disabled = false,
 }: PatientPhotoUploadProps) {
   const { toast } = useToast();
-  const ui = useUiTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -135,8 +127,8 @@ export function PatientPhotoUpload({
     // Validate file type
     if (!file.type.startsWith("image/")) {
       toast({
-        title: ui("Invalid File"),
-        description: ui("Please select an image file."),
+        title: "Invalid File",
+        description: "Please select an image file.",
         variant: "destructive",
       });
       return;
@@ -145,8 +137,8 @@ export function PatientPhotoUpload({
     // Validate file size (max 5MB)
     if (file.size > 5 * 1024 * 1024) {
       toast({
-        title: ui("File Too Large"),
-        description: ui("Please select an image under 5MB."),
+        title: "File Too Large",
+        description: "Please select an image under 5MB.",
         variant: "destructive",
       });
       return;
@@ -180,17 +172,19 @@ export function PatientPhotoUpload({
       // time anyone opened the chart again. The key is the durable thing, and
       // the resolver above signs it on each render.
       const storedPath = uploaded?.path ?? filePath;
-      // No "uploaded" toast: the file is in storage but the chart does not
-      // point at it until Save, and a success message here read as "done" to
-      // clinicians who then left without saving. The hint below says so.
       onPhotoChange(storedPath);
+
+      toast({
+        title: "Photo Uploaded",
+        description: "Patient photo has been uploaded successfully.",
+      });
     } catch (error) {
       console.error("Upload error:", error);
       // Drop the local preview so the avatar falls back to the stored photo.
       setPendingFile(null);
       toast({
-        title: ui("Upload Failed"),
-        description: ui("Failed to upload photo. Please try again."),
+        title: "Upload Failed",
+        description: "Failed to upload photo. Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -204,9 +198,11 @@ export function PatientPhotoUpload({
   const handleRemovePhoto = async () => {
     setPendingFile(null);
     onPhotoChange(null);
+    toast({
+      title: "Photo Removed",
+      description: "Patient photo has been removed.",
+    });
   };
-
-  const unsaved = savedPhotoUrl !== undefined && (currentPhotoUrl ?? '') !== (savedPhotoUrl ?? '');
 
   return (
     <div className="flex items-center gap-4">
@@ -243,12 +239,12 @@ export function PatientPhotoUpload({
           {hasPhoto ? (
             <>
               <Camera className="w-4 h-4 mr-2" />
-              {ui("Change Photo")}
+              Change Photo
             </>
           ) : (
             <>
               <Upload className="w-4 h-4 mr-2" />
-              {ui("Upload Photo")}
+              Upload Photo
             </>
           )}
         </Button>
@@ -262,13 +258,8 @@ export function PatientPhotoUpload({
             className="text-destructive hover:text-destructive"
           >
             <X className="w-4 h-4 mr-2" />
-            {ui("Remove")}
+            Remove
           </Button>
-        )}
-        {unsaved && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {ui("Save the chart to keep this photo change.")}
-          </p>
         )}
       </div>
     </div>

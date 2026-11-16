@@ -44,12 +44,6 @@ export const PATIENTS = {
   bob: [{ first: 'Priya', last: 'Ramanathan', dob: '1985-01-23', allergies: [] }],
 } as const;
 
-/** Kept in step with ACCEPTANCE_ACCOUNTS in e2e/fixtures.ts. */
-export const ACCEPTANCE_ACCOUNTS = {
-  acceptance: { email: 'e2e.acceptance@example.test', fullName: 'Noor Haddad' },
-  twoFactor: { email: 'e2e.twofactor@example.test', fullName: 'Tomas Ferreira' },
-} as const;
-
 async function ensurePhysician(email: string, fullName: string): Promise<string> {
   await register(email, E2E_PASSWORD, { full_name: fullName, country: 'CA' }).catch(() => undefined);
 
@@ -79,21 +73,6 @@ async function ensurePhysician(email: string, fullName: string): Promise<string>
 
     return id;
   });
-}
-
-/** The clinical API requires an active paid plan. These accounts are the suite, not Stripe customers. */
-async function ensureSubscription(userId: string): Promise<void> {
-  await withoutActor((tx) => tx.query(
-    `INSERT INTO public.gptdoc_subscriptions
-       (user_id, plan_key, status, current_period_start, current_period_end)
-     VALUES ($1, 'pro_monthly', 'active', now(), now() + interval '1 year')
-     ON CONFLICT (user_id) DO UPDATE
-       SET plan_key = 'pro_monthly',
-           status = 'active',
-           current_period_end = now() + interval '1 year',
-           updated_at = now()`,
-    [userId],
-  ));
 }
 
 async function ensurePatients(
@@ -135,54 +114,9 @@ async function ensurePatients(
 export async function seed(): Promise<{ alice: string; bob: string }> {
   const alice = await ensurePhysician(PHYSICIANS.alice.email, PHYSICIANS.alice.fullName);
   const bob = await ensurePhysician(PHYSICIANS.bob.email, PHYSICIANS.bob.fullName);
-  await ensureSubscription(alice);
-  await ensureSubscription(bob);
 
   await ensurePatients(alice, PATIENTS.alice);
   await ensurePatients(bob, PATIENTS.bob);
-
-  // Existing clinical-workflow fixtures have deliberately skipped setup.
-  // Patient count must never be the application's first-run heuristic.
-  await withoutActor(async tx => {
-    for (const id of [alice, bob]) await tx.query(
-      `INSERT INTO public.onboarding_progress(user_id,completed)
-       VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
-       ON CONFLICT(user_id) DO NOTHING`, [id]);
-  });
-  // Accounts the pilot-acceptance specs sign in to afresh, each in a browser
-  // context of its own. A fresh sign-in rather than a saved session: the
-  // time-zone spec needs a context with a different timezoneId, the restart
-  // spec routes its page to an API it starts itself, and a context restored
-  // from alice's saved session would spend her rotating refresh token under
-  // the rest of the suite. No patients — each spec makes its own.
-  for (const account of Object.values(ACCEPTANCE_ACCOUNTS)) {
-    const id = await ensurePhysician(account.email, account.fullName);
-    await ensureSubscription(id);
-    await withoutActor(async (tx) => {
-      await tx.query(
-        `INSERT INTO public.onboarding_progress(user_id,completed)
-         VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
-         ON CONFLICT(user_id) DO NOTHING`,
-        [id],
-      );
-      // two-factor.spec.ts turns two-factor on. Off again on every seed, so a
-      // second run (and the reseed between the two e2e passes) starts from an
-      // account that signs in with a password alone.
-      await tx.query(
-        `UPDATE public.profiles
-            SET two_factor_enabled = false, two_factor_secret = NULL, backup_codes = NULL
-          WHERE user_id = $1`,
-        [id],
-      );
-    });
-  }
-
-  // A dedicated first-login account for onboarding.spec.ts, with NO patients.
-  const newcomer = await ensurePhysician('e2e.onboarding@example.test', 'Onboarding Clinician');
-  await ensureSubscription(newcomer);
-  await withoutActor(async tx => {
-    await tx.query('DELETE FROM public.onboarding_progress WHERE user_id=$1', [newcomer]);
-  });
 
   return { alice, bob };
 }

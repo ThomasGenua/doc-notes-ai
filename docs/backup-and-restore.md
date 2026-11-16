@@ -38,28 +38,6 @@ decision with a stated period behind it, made by whoever carries the retention
 obligation — the same reasoning the encounter-audio retention migration used.
 Point a scheduler at `backup.sh` and expire its output somewhere with a policy.
 
-## Where a dump must not go
-
-Into version control. The default output directory is `./backups`, which run
-from `server/` is inside the working tree, and twice an ordinary `git add -A`
-committed a full database — `patients`, `patient_notes`, `audit_logs` — into
-the history of every clone. Both were synthetic development fixtures, checked
-by restoring them and finding every account on `example.test` or `test.local`.
-That is luck about which database was running at the time, not a property of
-the arrangement.
-
-Two things now stop it, and they cover different holes:
-
-- `.gitignore` has `backups/` and `*.dump`. This is the stronger one, because
-  it applies to any `git add` from anywhere rather than only to this script.
-- `backup.sh` refuses a destination that is inside a git working tree where
-  dumps are not ignored. That is for the case the ignore rule cannot see:
-  a path in **another** repository, `./scripts/backup.sh ~/notes/data`.
-
-The refusal is a refusal rather than a warning. A warning scrolls past, and the
-cost of being wrong is a dump of a clinic's charts that cannot be removed
-without rewriting history.
-
 ## What the restore does, and why it checks so much
 
 It refuses a dump it cannot read *before* dropping the target — dropping the

@@ -25,12 +25,12 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
 import { citationsToJson, verifyCitations } from "@/lib/citations";
-import type { Json } from "@/integrations/supabase/types";
+import type { Json } from "@/lib/api/database.types";
 import { buildPatientEvidenceContext } from "@/utils/patientEvidenceContext";
 import { setEvidenceSnippet, type SnippetTarget } from "@/utils/evidenceSnippetBus";
 import { EVIDENCE_TEMPLATES, type EvidenceTemplateId } from "@/utils/evidenceTemplates";
@@ -175,7 +175,7 @@ export function EvidenceView({
 
   const loadHistory = useCallback(async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from("evidence_queries")
       .select("*")
       .order("created_at", { ascending: false })
@@ -214,7 +214,7 @@ export function EvidenceView({
             console.error("patient context build failed", e);
           }
         }
-        const { data, error } = await supabase.functions.invoke("evidence-search", {
+        const { data, error } = await api.functions.invoke("evidence-search", {
           // activePid names the patient in the disclosure the edge function
           // records; the prompt itself gets the built context, not the id.
           body: { question: q, filters, patientContext, patientId: activePid ?? null },
@@ -226,8 +226,7 @@ export function EvidenceView({
 
         let savedId: string | undefined;
         if (user) {
-          // fire-and-forget: the answer is already on screen; a lost history row costs a re-ask.
-          const { data: inserted } = await supabase
+          const { data: inserted } = await api
             .from("evidence_queries")
             .insert({
               user_id: user.id,
@@ -279,7 +278,7 @@ export function EvidenceView({
               // Best-effort cache write: the verdicts are already on screen, so
               // a failure costs a re-derivation later and nothing else. Logged
               // rather than surfaced, but no longer silently discarded.
-              const { error } = await supabase
+              const { error } = await api
                 .from("evidence_queries")
                 .update({ citations: citationsToJson(verified) })
                 .eq("id", savedId);
@@ -383,7 +382,7 @@ export function EvidenceView({
       return;
     }
     setReviewSaving(true);
-    const { error } = await supabase.from("patient_notes").insert({
+    const { error } = await api.from("patient_notes").insert({
       physician_id: user.id,
       patient_id: r.patientId,
       patient_name: r.patientLabel ?? "Patient",
@@ -495,8 +494,7 @@ export function EvidenceView({
   };
 
   const deleteHistory = async (id: string) => {
-    // fire-and-forget: removed optimistically; a failed delete just reappears on the next load.
-    await supabase.from("evidence_queries").delete().eq("id", id);
+    await api.from("evidence_queries").delete().eq("id", id);
     setHistory((prev) => prev.filter((h) => h.id !== id));
   };
 

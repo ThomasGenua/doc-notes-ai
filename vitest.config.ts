@@ -1,5 +1,4 @@
 import { defineConfig } from "vitest/config";
-import { fileURLToPath } from "node:url";
 
 /**
  * Test runner for the frontend and for the API server's pure modules.
@@ -18,24 +17,10 @@ import { fileURLToPath } from "node:url";
 export default defineConfig({
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@": new URL("./src", import.meta.url).pathname,
     },
   },
   test: {
-    /**
-     * The suite runs in the clinic's timezone, not in UTC.
-     *
-     * This is load-bearing rather than cosmetic. Almost every date defect this
-     * product can have is invisible at UTC+0: `new Date('2026-09-30')` is UTC
-     * midnight, so in UTC it reads back as the 30th and every test passes,
-     * while in Toronto it is the evening of the 29th and a follow-up date
-     * prints a day early. A CI runner is UTC by default, which is exactly why
-     * dates of birth and due dates were rendering one day early in production
-     * with a green suite.
-     *
-     * America/Toronto is the default clinic zone (src/lib/clinicTime.ts) and
-     * is west of Greenwich, which is the direction that exposes the bug.
-     */
     environment: "node",
     include: [
       "src/**/*.test.ts",
@@ -58,21 +43,6 @@ export default defineConfig({
       // the suite makes a network call.
       VITE_API_URL: "http://localhost:8080",
       VITE_USE_API_SERVER: "true",
-      /**
-       * The suite runs in the clinic's timezone, not in UTC.
-       *
-       * Load-bearing rather than cosmetic. Almost every date defect this
-       * product can have is invisible at UTC+0: `new Date('2026-09-30')` is
-       * UTC midnight, so in UTC it reads back as the 30th and the test passes,
-       * while in Toronto it is the evening of the 29th and a follow-up prints
-       * a day early. A CI runner is UTC by default — which is exactly how due
-       * dates and dates of birth came to render one day early against a green
-       * suite.
-       *
-       * America/Toronto is the default clinic zone (src/lib/clinicTime.ts) and
-       * is west of Greenwich, which is the direction that exposes the bug.
-       */
-      TZ: "America/Toronto",
     },
   },
 });

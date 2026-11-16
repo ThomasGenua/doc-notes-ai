@@ -17,9 +17,8 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
  * 160 bits is the RFC 4226 recommendation (section 4 requires at least 128).
  * This used to draw 20 random bytes and keep one base32 character per byte —
  * `byte % 32` — which throws away three bits of each: a 20-character secret
- * holding 100 bits, below the RFC's floor, while the comment beside it said
- * 160. Secrets already enrolled that way still decode and verify exactly as
- * before; only new enrolments get the full length.
+ * holding 100 bits. Secrets already enrolled that way still decode and verify
+ * exactly as before; only new enrolments get the full length.
  */
 export function generateSecret(): string {
   return base32Encode(randomBytes(20));

@@ -36,9 +36,10 @@ const isPracticeOwner: Scope = (alias, actor, p) =>
               AND pm.is_active = true)`;
 
 /**
- * practice_members.insert: an account enrols only itself, as owner, in a
- * practice it created. Colleagues are added by an operator; see
- * server/migrations/0047 for why an admin may not add anyone else.
+ * practice_members.insert, non-admin branch: a user may enrol themselves as
+ * owner only of a practice they created. Without the practices check any user
+ * could make themselves owner of ANY practice. Mirrors the RLS policy in
+ * server/migrations/0011_practice_members_owner_check.sql.
  */
 const enrolsSelfInOwnPractice: Scope = (alias, actor, p) => {
   const self = p.add(actor.userId);
@@ -50,35 +51,6 @@ const enrolsSelfInOwnPractice: Scope = (alias, actor, p) => {
 /** break_glass_access.insert: physician plus a minimum justification length. */
 const validBreakGlassRequest: Scope = (alias, actor, p) =>
   `(${ownedByPhysician(alias, actor, p)} AND length(${alias}.reason) >= 10)`;
-
-/**
- * A write to a per-patient clinical row: the writer's own physician_id AND,
- * when the row names a patient, one of the writer's own patients.
- *
- * physician_id = actor alone let a physician file a note, prescription,
- * vital, lab result or appointment against another physician's patient. The
- * portal then showed it to that patient, and the audit stream filed it under
- * the writer, so the treating physician never saw it. NULL is allowed because
- * some of these rows have no patient yet — an appointment for a walk-in. The
- * RLS policies carry the same predicate (20260916120000_write-policies-
- * check-patient-ownership.sql); this is the API refusing before they have to.
- */
-const patientIsNullOrOwned: Scope = (alias, actor, p) =>
-  `(${alias}.patient_id IS NULL OR ${viaPatientOwnership(alias, actor, p)})`;
-const writesOwnPatient: Scope = and(ownedByPhysician, patientIsNullOrOwned);
-
-/**
- * What a portal self-booking may look like: the shape the self-scheduling
- * screen sends and nothing wider. Without this the row's status, duration,
- * time and overlap_override were the caller's to choose, and overlap_override
- * is the one that skips the conflict trigger. Mirrors the RLS policy in
- * 20260916130000_portal-write-shape-and-append-only-consent.sql.
- */
-const portalBookingShape: Scope = (alias) =>
-  `(${alias}.status = 'scheduled'
-    AND ${alias}.overlap_override IS NOT TRUE
-    AND ${alias}.duration_minutes BETWEEN 5 AND 60
-    AND ${alias}.scheduled_at > now())`;
 
 /**
  * user_roles.insert: a physician may grant the 'patient' role to someone else,
@@ -128,8 +100,8 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   patient_notes: {
     select: ownedByPhysician,
-    insert: writesOwnPatient,
-    update: writesOwnPatient,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     // Unsigned drafts may be deleted. Signed notes are refused by trigger.
     delete: ownedByPhysician,
   },
@@ -137,20 +109,15 @@ const POLICIES: Record<string, TablePolicy> = {
     select: viaJoin('patient_notes', 'note_id'),
     insert: ownedByPhysician,
   },
-  // Revisions are written by the snapshot trigger on patient_notes and by
-  // cosign_note(); cosignatures only by cosign_note(). Nothing in the app
-  // inserts either through this API, and an insert here was the one path by
-  // which a row could be filed against another physician's note — a
-  // fabricated co-signature, or a revision in someone else's history — with
-  // only the writer's own id checked. Refused, so the SQL functions are the
-  // only way in.
   note_revisions: {
     select: or(ownedByPhysician, viaJoin('patient_notes', 'note_id')),
-    insert: denyAll,
+    insert: ownedByPhysician,
   },
   note_cosignatures: {
     select: or(ownedByPhysician, ownedByColumn('attested_by'), viaJoin('patient_notes', 'note_id')),
-    insert: denyAll,
+    // In the writer's own name only (physician_id and attested_by); the RLS
+    // policy from server/migrations/0010 adds the signed-note/not-author checks.
+    insert: and(ownedByPhysician, ownedByColumn('attested_by')),
   },
   // Approval is not proof the note reached the clinic EMR. The certified EMR
   // remains the system of record; these rows only track the handoff.
@@ -177,21 +144,6 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
-
-  // Drafting form answers from a chart.
-  //
-  // No delete on either. A draft is the working state of a document somebody
-  // may have to account for, and an export record is evidence that an artifact
-  // was produced — the database refuses to rewrite that one at all.
-  form_drafts: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-  },
-  form_draft_exports: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-  },
   emr_handoff_events: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
@@ -202,54 +154,28 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
     update: ownedByPhysician,
   },
-  // OHIP claims and their MC EDT batch ledger. Delete only while draft: once
-  // a claim has been named by a generated file it is a ledger entry, and the
-  // SQL policy enforces the same line. Row scope only here — WHICH updates a
-  // row may take (status transitions, frozen content after batching) is the
-  // ohip_claims_guard_transition trigger, the same layer that guards signed
-  // notes, because /data PATCH reaches the table without the /billing routes.
-  ohip_claims: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: (alias, actor, p) =>
-      `(${ownedByPhysician(alias, actor, p)} AND ${alias}.status = 'draft')`,
-  },
-  ohip_claim_batches: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-  },
-  // Outbound fax ledger. Rows are created and driven by the /fax routes, but
-  // they belong to the physician who sent them; no delete, because "we faxed
-  // it" is exactly the claim this table exists to prove or refute.
-  fax_jobs: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-  },
   prescriptions: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: writesOwnPatient,
-    update: writesOwnPatient,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
   patient_problems: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: writesOwnPatient,
-    update: writesOwnPatient,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
   vitals: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: writesOwnPatient,
-    update: writesOwnPatient,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
   immunizations: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: writesOwnPatient,
-    update: writesOwnPatient,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
 
@@ -257,24 +183,23 @@ const POLICIES: Record<string, TablePolicy> = {
   // it cannot be forgotten at a call site.
   lab_results: {
     select: or(ownedByPhysician, and(isOwnPortalRecord, isReleasedToPatient)),
-    insert: writesOwnPatient,
-    update: writesOwnPatient,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
   lab_orders: {
     select: ownedByPhysician,
-    insert: writesOwnPatient,
-    update: writesOwnPatient,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
 
   appointments: {
     select: or(ownedByPhysician, isOwnPortalRecord),
     // Self-scheduling. Constraining physician_id as well is what stops a
-    // patient booking into another practice's calendar — the comment said so
-    // while the scope checked only patient_id; it does now.
-    insert: or(writesOwnPatient, and(isOwnPortalRecord, and(isOwnPortalPhysician, portalBookingShape))),
-    update: writesOwnPatient,
+    // patient booking into another practice's calendar.
+    insert: or(ownedByPhysician, isOwnPortalRecord),
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
   appointment_events: {
@@ -317,13 +242,6 @@ const POLICIES: Record<string, TablePolicy> = {
     // edit after the fact is not a measurement. The absence here is the API
     // refusing before RLS ever has to.
   },
-  note_review_sessions: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    // No delete, matching the SQL policies: a review-time record a clinician
-    // can delete is not a measurement, same reasoning as pilot_metric_events.
-  },
   sdoh_factors: {
     select: viaPatientOwnership,
     insert: viaPatientOwnership,
@@ -339,11 +257,9 @@ const POLICIES: Record<string, TablePolicy> = {
 
   // --- Portal ---------------------------------------------------------------
   portal_messages: {
-    select: and(or(ownedByPhysician, isOwnPortalRecord),(alias)=>`NOT public.portal_message_withdrawn(${alias}.thread_root_id)`),
-    // A patient's message goes to their own physician's inbox, not to a
-    // physician_id of the client's choosing.
-    insert: or(writesOwnPatient, and(isOwnPortalRecord, isOwnPortalPhysician)),
-    update: and(or(writesOwnPatient, isOwnPortalRecord),(alias)=>`NOT public.portal_message_withdrawn(${alias}.thread_root_id)`),
+    select: or(ownedByPhysician, isOwnPortalRecord),
+    insert: or(ownedByPhysician, isOwnPortalRecord),
+    update: or(ownedByPhysician, isOwnPortalRecord),
   },
   // Read-only through the API. Care gap outreach checks which of the selected
   // patients can actually receive a portal message before it writes any, and
@@ -360,9 +276,9 @@ const POLICIES: Record<string, TablePolicy> = {
     update: viaPatientOwnership,
   },
   patient_documents: {
-    select: and(ownedByPhysician,(alias)=>`${alias}.withdrawn_at IS NULL`),
-    insert: writesOwnPatient,
-    update: and(writesOwnPatient,(alias)=>`${alias}.withdrawn_at IS NULL`),
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
     delete: ownedByPhysician,
   },
 
@@ -384,91 +300,6 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: viaPatientOwnership,
     update: viaPatientOwnership,
     delete: viaPatientOwnership,
-  },
-
-  // Post-visit clinician dictation on a draft note.
-  //
-  // Scoped through the note rather than by its own physician_id: the row
-  // carries both, the trigger holds them consistent, and reading through the
-  // note means a supplement cannot outlive the ownership of the thing it
-  // supplements. No delete — a supplement is a record of what was dictated,
-  // and the cancelled case is `applied_at IS NULL`, not absence.
-  note_supplements: {
-    select: viaJoin('patient_notes', 'note_id'),
-    insert: viaJoin('patient_notes', 'note_id'),
-    // Only to stamp applied_at; the database refuses every other change.
-    update: viaJoin('patient_notes', 'note_id'),
-  },
-
-  // The four screens added on 2026-09-04 — annual health exams, eConsults,
-  // group visits and patient instructions.
-  //
-  // Their tables, RLS and UI all shipped; the registry entries did not. The
-  // data route is an allowlist, so every one of those 23 queries answered "No
-  // such resource" no matter what RLS said, and `check:queries` has been
-  // failing on main ever since. Nothing here grants access the database does
-  // not already grant — each scope is a transcription of the policy in
-  // 20260904154507, which is the point: the API is meant to enforce the same
-  // rule, not a second one that drifts.
-  //
-  // All three views are `unreviewed` in VIEW_READINESS, so none of this is in
-  // the pilot build. Registering the tables makes main coherent; it does not
-  // put a screen in front of a clinician.
-
-  health_exams: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: ownedByPhysician,
-  },
-
-  econsults: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: ownedByPhysician,
-  },
-
-  // Hangs off the econsult's ownership rather than carrying its own, matching
-  // the EXISTS in its RLS policy.
-  econsult_messages: {
-    select: viaJoin('econsults', 'econsult_id'),
-    insert: viaJoin('econsults', 'econsult_id'),
-    update: viaJoin('econsults', 'econsult_id'),
-    delete: viaJoin('econsults', 'econsult_id'),
-  },
-
-  group_visits: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: ownedByPhysician,
-  },
-
-  group_visit_attendees: {
-    select: viaJoin('group_visits', 'group_visit_id'),
-    insert: viaJoin('group_visits', 'group_visit_id'),
-    update: viaJoin('group_visits', 'group_visit_id'),
-    delete: viaJoin('group_visits', 'group_visit_id'),
-  },
-
-  // DELIBERATELY NARROWER THAN THE DATABASE. The RLS on this table carries a
-  // second SELECT arm — `released_to_patient = true AND patient_id =
-  // private.current_portal_patient_id()` — which would be written here as
-  // `or(ownedByPhysician, and(isOwnPortalRecord, isReleasedToPatient))`, the
-  // same expression lab_results uses.
-  //
-  // It is left out. Mirroring it would turn on a portal screen
-  // (PatientPortalInstructions) that has never been reviewed and is not part
-  // of the pilot, and this change is here to make main green, not to release
-  // anything to patients. The API refusing what RLS would allow is the safe
-  // direction; the reverse would not be. Add the portal arm when the screen is
-  // reviewed, not before.
-  patient_instructions: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: ownedByPhysician,
   },
 
   // Reusable patient-correspondence templates. Physician-scoped with no
@@ -903,7 +734,7 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   practice_members: {
     select: isPracticeMemberFor('practice_id'),
-    insert: enrolsSelfInOwnPractice,
+    insert: or(isPracticeAdminFor('practice_id'), enrolsSelfInOwnPractice),
     update: isPracticeAdminFor('practice_id'),
     delete: isPracticeAdminFor('practice_id'),
   },

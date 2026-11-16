@@ -10,7 +10,6 @@ import { api } from "@/lib/api/client";
 
 interface CanadianDrugProduct {
   drugCode: number;
-  detailsLoaded: boolean;
   din: string | null;
   brandName: string | null;
   descriptor: string | null;
@@ -29,8 +28,6 @@ interface CanadianDrugResult {
 }
 
 export function DrugInteractionView() {
-  const [detailsLoading, setDetailsLoading] = useState<number | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<CanadianDrugResult | null>(null);
@@ -41,33 +38,17 @@ export function DrugInteractionView() {
       toast.error("Enter a drug, brand, generic ingredient, or DIN");
       return;
     }
-    setFailure(null);
     setIsLoading(true);
     setResult(null);
-    try {
-      const { data, error } = await api.functions.invoke("health-canada-drug-search", {
-        body: { query: value },
-      });
-      if (error) {
-        setFailure(error.message || "Health Canada drug information is unavailable");
-        return;
-      }
-      setResult(data as CanadianDrugResult);
-    } catch {
-      setFailure("Health Canada drug information is unavailable. Please retry.");
-    } finally { setIsLoading(false); }
-  };
-
-  const loadDetails = async (drugCode: number) => {
-    setDetailsLoading(drugCode);
-    setFailure(null);
-    try {
-      const { data, error } = await api.functions.invoke("health-canada-drug-search", { body: { drugCode } });
-      if (error || !data?.detailsLoaded) throw new Error("Product details could not be loaded. Please retry.");
-      setResult(current => current ? { ...current, products: current.products.map(p => p.drugCode === drugCode ? { ...p, ...data } : p) } : current);
-    } catch {
-      setFailure("Product details could not be loaded. Please retry.");
-    } finally { setDetailsLoading(null); }
+    const { data, error } = await api.functions.invoke("health-canada-drug-search", {
+      body: { query: value },
+    });
+    setIsLoading(false);
+    if (error) {
+      toast.error(error.message || "Health Canada drug information is unavailable");
+      return;
+    }
+    setResult(data as CanadianDrugResult);
   };
 
   return (
@@ -75,7 +56,7 @@ export function DrugInteractionView() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">Drug Checker</h1>
         <p className="text-muted-foreground">
-          Look up Canadian drug product records using Health Canada&apos;s official database.
+          Look up drug products approved or marketed in Canada using Health Canada&apos;s official database.
         </p>
       </div>
 
@@ -113,8 +94,6 @@ export function DrugInteractionView() {
           </CardContent>
         </Card>
 
-        {isLoading && <p role="status">Searching Health Canada product records…</p>}
-        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         {result && (
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-4">
@@ -147,8 +126,7 @@ export function DrugInteractionView() {
                           {product.statuses.map((status) => <Badge key={status} variant={status === "Marketed" ? "default" : "secondary"}>{status}</Badge>)}
                         </div>
                       </div>
-                      {!product.detailsLoaded && <Button type="button" variant="outline" className="mt-3" disabled={detailsLoading !== null} onClick={() => void loadDetails(product.drugCode)}>{detailsLoading === product.drugCode ? "Loading details…" : "Load ingredients, status and route"}</Button>}
-                      {product.detailsLoaded && <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
                         <div>
                           <dt className="text-muted-foreground">Active ingredient</dt>
                           <dd className="mt-1 font-medium">
@@ -167,7 +145,7 @@ export function DrugInteractionView() {
                             <dd className="mt-1 font-medium">{[product.drugClass, product.descriptor].filter(Boolean).join(" · ")}</dd>
                           </div>
                         )}
-                      </dl>}
+                      </dl>
                     </div>
                   ))}
                 </div>

@@ -35,7 +35,6 @@ vi.mock('@/lib/api/client', () => ({
 const {
   parseLegacyLetterTemplates,
   importLegacyLetterTemplates,
-  templatesForDocument,
   LEGACY_LETTER_TEMPLATES_KEY,
 } = await import('./letterTemplates');
 
@@ -183,16 +182,6 @@ describe('importLegacyLetterTemplates', () => {
   it('does nothing when there is no browser copy', async () => {
     expect(await importLegacyLetterTemplates('doc-1')).toBe(0);
     expect(db.inserted).toEqual([]);
-  });
-
-  it('offers a template only on the document it was written for', () => {
-    const templates = [
-      { id: '1', name: 'General', subject: '', body: '', createdAt: '', updatedAt: '', kind: 'correspondence' },
-      { id: '2', name: 'Referral', subject: '', body: '', createdAt: '', updatedAt: '', kind: 'referral_letter' },
-      { id: '3', name: 'Work', subject: '', body: '', createdAt: '', updatedAt: '', kind: 'work_note' },
-    ];
-    expect(templatesForDocument(templates, 'referral_letter').map((item) => item.name)).toEqual(['General', 'Referral']);
-    expect(templatesForDocument(templates, 'work_note').map((item) => item.name)).toEqual(['General', 'Work']);
   });
 
   it('survives a key holding something that is not JSON', async () => {

@@ -50,9 +50,6 @@ function resolveImport(fromFile: string, spec: string): string | null {
   if (spec.startsWith('@/')) base = join(SRC, spec.slice(2));
   else if (spec.startsWith('.')) base = relative(process.cwd(), resolve(dirname(fromFile), spec));
   else return null;
-  // node:path emits backslashes on Windows; every literal this file compares
-  // against is written with forward slashes, so normalize once at the source.
-  base = base.replace(/\\/g, '/');
   for (const ext of ['.tsx', '.ts', '/index.tsx', '/index.ts']) {
     if (existsSync(base + ext)) return base + ext;
   }
@@ -145,7 +142,7 @@ describe('in-app navigation under the pilot gate', () => {
     // exactly how the first version of this file reported green while the
     // dashboard was full of dead ends.
     expect(reachable.length).toBeGreaterThan(20);
-    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/DashboardView.tsx'))).toBe(true);
+    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/V1TodayView.tsx'))).toBe(true);
     // Rendered by Today rather than dispatched, which is the case a
     // hand-written file list would miss.
     expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/OnboardingChecklist.tsx'))).toBe(true);

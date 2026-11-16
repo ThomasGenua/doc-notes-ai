@@ -1,19 +1,23 @@
-import { useState, useEffect, useRef } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { useState, useEffect } from "react";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  DEFAULT_JURISDICTION,
+  jurisdictionOf,
+  type JurisdictionCode,
+} from "@/lib/jurisdiction";
 
 interface RoleAccess {
   roles: string[];
   permissions: string[];
+  jurisdictionCode: JurisdictionCode;
+  platformRole: 'doctor' | 'superadmin';
+  verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
+  verificationDeadline: string | null;
+  hasActiveSubscription: boolean;
   loading: boolean;
   /** Non-null when the roles could not be loaded — not the same as having none. */
   error: string | null;
-  /**
-   * Non-null when a background refresh failed after roles had loaded. The last
-   * good permissions stay in force and `error` stays null: the screen in front
-   * of the clinician must not be replaced because a token refresh hiccupped.
-   */
-  revalidationError: string | null;
   /** Retries the fetch, so a blip at boot does not need a full page reload. */
   retry: () => void;
   hasRole: (role: string) => boolean;
@@ -58,6 +62,7 @@ interface RoleAccess {
 export const VIEW_PERMISSIONS: Record<string, string[]> = {
   // Main nav
   dashboard: [],
+  subscription: [],
   worklist: [],
   notifications: [],
   chat: [],
@@ -80,8 +85,6 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
 
   // Tools
   "provider-messages": [],
-  // GPTDoc software subscription. Open to any signed-in clinician so they can pay.
-  subscription: [],
   "patient-feedback": ["manage_practice"],
   "consent-forms": ["view_patients"],
   "billing-dashboard": ["manage_billing"],
@@ -95,7 +98,6 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "edi-export": ["manage_billing"],
   "payer-management": ["manage_billing"],
   "fee-schedules": ["manage_billing"],
-  "ohip-claims": ["manage_billing"],
   "eligibility-check": ["manage_billing"],
   superbills: ["manage_billing"],
   claims: ["manage_billing"],
@@ -121,13 +123,11 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "code-lookup": [],
   "drug-interactions": [],
   "referral-letter": ["view_patients"],
-  "work-note": ["view_patients"],
-  templates: ["manage_templates"],
   waitlist: ["view_appointments"],
   // Open to every signed-in user, because everything on this screen is about
   // THEIR OWN account: change password, enable two-factor, review active
   // sessions and login history, set encounter-recording retention, delete the
-  // account. It operates entirely through supabase.auth on the current session
+  // account. It operates entirely through api.auth on the current session
   // and cannot reach another user.
   //
   // It was gated on admin_settings, which meant a non-admin clinician could not
@@ -144,11 +144,6 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "provider-productivity": ["view_analytics"],
   inventory: ["manage_practice"],
   "form-builder": ["manage_templates"],
-  // Reads clinical notes and the chart to draft answers, so it is gated on
-  // reading notes rather than on managing templates: the clinician here is
-  // filling a form from records, not authoring the form. The list is OR'd, so
-  // one permission is the honest way to express "may read the source material".
-  "form-drafting": ["view_notes"],
   "clinical-decision-support": [],
   "order-sets": ["view_prescriptions"],
   "fhir-export": ["view_reports"],
@@ -193,9 +188,6 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "bhm-caseload": ["view_patients"],
   "psych-consults": ["view_patients"],
   "rpm-dashboard": ["view_patients"],
-  "annual-exam": ["view_patients"],
-  econsults: ["view_patients"],
-  "group-visits": ["view_patients"],
 
   // Detail and form screens. Not sidebar entries — they are reached from the
   // list they belong to — but they are dispatched views, so they need a rule of
@@ -242,6 +234,11 @@ export function useRoleAccess(): RoleAccess {
   const { user } = useAuth();
   const [roles, setRoles] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
+  const [jurisdictionCode, setJurisdictionCode] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
+  const [platformRole, setPlatformRole] = useState<'doctor' | 'superadmin'>('doctor');
+  const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended'>('pending');
+  const [hasActiveSubscription, setHasActiveSubscription] = useState(false);
+  const [verificationDeadline, setVerificationDeadline] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   /**
    * Set when the roles could not be loaded, as distinct from having none.
@@ -258,17 +255,19 @@ export function useRoleAccess(): RoleAccess {
    * on its spinner indefinitely.
    */
   const [error, setError] = useState<string | null>(null);
-  const [revalidationError, setRevalidationError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
-  const loadedUserId = useRef<string | null>(null);
+  const userId = user?.id ?? null;
 
   useEffect(() => {
-    if (!user) {
-      loadedUserId.current = null;
+    if (!userId) {
       setRoles([]);
       setPermissions([]);
+      setJurisdictionCode(DEFAULT_JURISDICTION);
+      setPlatformRole('doctor');
+      setVerificationStatus('pending');
+      setHasActiveSubscription(false);
+      setVerificationDeadline(null);
       setError(null);
-      setRevalidationError(null);
       setLoading(false);
       return;
     }
@@ -276,54 +275,36 @@ export function useRoleAccess(): RoleAccess {
     let cancelled = false;
 
     const fetchAccess = async () => {
-      // A token refresh (including another tab opening) still refreshes roles,
-      // but must not unmount an active recorder/editor for the same clinician.
-      // Initial loads, account changes and failed fetches remain fail-closed;
-      // the server enforces authorization throughout background revalidation.
-      setLoading(loadedUserId.current !== user.id);
+      setLoading(true);
       setError(null);
       try {
-        // Fetch user roles
-        const { data: userRoles, error: rolesError } = await supabase
-          .from("user_roles")
-          .select("role")
-          .eq("user_id", user.id);
-        if (rolesError) throw rolesError;
-
-        const userRoleNames = userRoles?.map(r => r.role) || [];
-
-        // Fetch permissions for those roles
-        let nextPermissions: string[];
-        if (userRoleNames.length > 0) {
-          const { data: rolePerms, error: permsError } = await supabase
-            .from("role_permissions")
-            .select("permission")
-            .in("role", userRoleNames);
-          if (permsError) throw permsError;
-
-          nextPermissions = [...new Set(rolePerms?.map(p => p.permission) || [])];
-        } else {
-          // Default: treat authenticated users as physicians (backward compatibility)
-          const { data: rolePerms, error: permsError } = await supabase
-            .from("role_permissions")
-            .select("permission")
-            .eq("role", "physician");
-          if (permsError) throw permsError;
-
-          const uniquePerms = [...new Set(rolePerms?.map(p => p.permission) || [])];
-          // Add manage_roles and admin_settings for users with no role (owner/initial user)
-          nextPermissions = [...uniquePerms, "manage_roles", "admin_settings", "manage_staff", "manage_practice", "view_audit_log"];
-        }
+        const { data, error: accessError } = await api.auth.accessContext();
+        if (accessError) throw accessError;
+        if (!data) throw new Error("The server returned no access context.");
 
         if (cancelled) return;
-        // Applied together, so a failure part-way through cannot leave roles
-        // from this attempt beside permissions from the last one.
-        setRoles(userRoleNames);
-        setPermissions(nextPermissions);
-        setRevalidationError(null);
-        loadedUserId.current = user.id;
+        // Applied together from one server transaction, so navigation,
+        // authorization and jurisdiction cannot represent different reads.
+        setRoles(data.roles);
+        setPermissions(data.permissions);
+        setJurisdictionCode(jurisdictionOf(data.practiceCountry).code);
+        setPlatformRole(data.platformRole);
+        setVerificationStatus(data.verificationStatus);
+        setHasActiveSubscription(Boolean(data.hasActiveSubscription));
+        setVerificationDeadline(data.verificationDeadline);
       } catch (e) {
         if (cancelled) return;
+        // Cleared rather than left stale: showing the previous user's or the
+        // previous attempt's permissions would be a worse failure than showing
+        // none, and `error` is what the UI reads to say which of the two
+        // situations this is.
+        setRoles([]);
+        setPermissions([]);
+        setJurisdictionCode(DEFAULT_JURISDICTION);
+        setPlatformRole('doctor');
+        // Do not assume pending on a failed load — that banner is only for a known pending status.
+        setHasActiveSubscription(false);
+        setVerificationDeadline(null);
         // Errors arrive in two shapes here and only one of them is an Error:
         // a thrown client fault is an Error, while a query that resolves with
         // `{ error }` carries a plain object. Reading only Error.message threw
@@ -334,22 +315,6 @@ export function useRoleAccess(): RoleAccess {
             : typeof e === "object" && e !== null && typeof (e as { message?: unknown }).message === "string"
               ? (e as { message: string }).message
               : "Could not load your permissions.";
-        // A refresh for the same clinician who already loaded successfully keeps
-        // what it had. Clearing it made the shell swap the whole view tree for
-        // an error page, unmounting a live recording and cancelling its upload
-        // queue — up to thirty seconds of the consultation, gone, over a
-        // background request. The server enforces access either way.
-        if (loadedUserId.current === user.id) {
-          setRevalidationError(message);
-          return;
-        }
-        loadedUserId.current = null;
-        // Cleared rather than left stale: showing the previous user's or the
-        // previous attempt's permissions would be a worse failure than showing
-        // none, and `error` is what the UI reads to say which of the two
-        // situations this is.
-        setRoles([]);
-        setPermissions([]);
         setError(message);
       } finally {
         // In a finally because the spinner it clears is the whole application:
@@ -360,7 +325,7 @@ export function useRoleAccess(): RoleAccess {
 
     fetchAccess();
     return () => { cancelled = true; };
-  }, [user, reloadToken]);
+  }, [userId, reloadToken]);
 
   const hasPermission = (permission: string) => permissions.includes(permission);
   const hasAnyPermission = (...perms: string[]) => perms.some(p => permissions.includes(p));
@@ -368,10 +333,14 @@ export function useRoleAccess(): RoleAccess {
   return {
     roles,
     permissions,
+    jurisdictionCode,
+    platformRole,
+    verificationStatus,
+    verificationDeadline,
+    hasActiveSubscription,
     loading,
     /** Non-null when the roles could not be loaded — not the same as having none. */
     error,
-    revalidationError,
     /** Retries the fetch, so a blip at boot does not need a full page reload. */
     retry: () => setReloadToken((n) => n + 1),
     hasRole: (role: string) => roles.includes(role),

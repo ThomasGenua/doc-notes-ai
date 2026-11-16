@@ -11,35 +11,18 @@ import {
   FolderOpen,
   Syringe
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
-import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { parseCalendarDate } from "@/lib/calendarDate";
-import { noteExcerpt, noteKind, type NoteKind } from "@/lib/timelineNotes";
-import { DocumentTextReviewDialog } from './DocumentTextReviewDialog';
 
 interface TimelineEvent {
   id: string;
   type: 'appointment' | 'note' | 'prescription' | 'lab' | 'document' | 'immunization';
-  /**
-   * Stored text shown as written (chief complaint, medication, test, file or
-   * vaccine name), or null when the record has none and a label is shown instead.
-   */
-  title: string | null;
-  subtitle: string | null;
-  /** Stored values the interface labels at render, in the current language. */
-  appointmentType?: string;
-  durationMinutes?: number;
-  documentCategory?: string | null;
-  documentPath?: string;
-  doseNumber?: number;
+  title: string;
+  subtitle: string;
   date: Date;
   status?: string;
-  /** For a note: signed, rejected or an unsigned draft. */
-  noteKind?: NoteKind;
   isAbnormal?: boolean;
 }
 
@@ -50,14 +33,8 @@ interface PatientTimelineProps {
 
 export function PatientTimeline({ patientId, patientName }: PatientTimelineProps) {
   const { user } = useAuth();
-  const ui = useUiTranslation();
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [reviewDocument, setReviewDocument] = useState<TimelineEvent | null>(null);
-  useEffect(() => setReviewDocument(null), [patientId]);
-  // Kinds of record that could not be read. An empty timeline that is really a
-  // failed read must not look like a patient with no history.
-  const [failedSources, setFailedSources] = useState<string[]>([]);
 
   useEffect(() => {
     if (user && patientId) {
@@ -70,61 +47,52 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     setLoading(true);
 
     const allEvents: TimelineEvent[] = [];
-    const failed: string[] = [];
 
     // Fetch appointments
-    const { data: appointments, error: appointmentsError } = await supabase
+    const { data: appointments } = await api
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('scheduled_at', { ascending: false });
 
-    if (appointmentsError) failed.push('appointments');
     appointments?.forEach(appt => {
       allEvents.push({
         id: appt.id,
         type: 'appointment',
-        title: null,
-        subtitle: appt.notes || null,
-        appointmentType: appt.appointment_type,
-        durationMinutes: appt.duration_minutes,
+        title: `${appt.appointment_type.replace('-', ' ')} appointment`,
+        subtitle: appt.notes || `${appt.duration_minutes} min`,
         date: new Date(appt.scheduled_at),
         status: appt.status,
       });
     });
 
     // Fetch notes
-    const { data: notes, error: notesError } = await supabase
+    const { data: notes } = await api
       .from('patient_notes')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('created_at', { ascending: false });
 
-    if (notesError) failed.push('notes');
     notes?.forEach(note => {
       allEvents.push({
         id: note.id,
         type: 'note',
-        title: note.chief_complaint || null,
-        // The note's own text. `diagnosis` is the AI draft's, and stays frozen
-        // there until someone has reviewed it.
-        subtitle: noteExcerpt(note.notes),
-        noteKind: noteKind(note),
+        title: note.chief_complaint || 'Clinical Note',
+        subtitle: note.diagnosis || 'No diagnosis recorded',
         date: new Date(note.created_at),
       });
     });
 
     // Fetch prescriptions
-    const { data: prescriptions, error: prescriptionsError } = await supabase
+    const { data: prescriptions } = await api
       .from('prescriptions')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('created_at', { ascending: false });
 
-    if (prescriptionsError) failed.push('prescriptions');
     prescriptions?.forEach(rx => {
       allEvents.push({
         id: rx.id,
@@ -136,71 +104,63 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch lab results
-    const { data: labs, error: labsError } = await supabase
+    const { data: labs } = await api
       .from('lab_results')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('test_date', { ascending: false });
 
-    if (labsError) failed.push('labs');
     labs?.forEach(lab => {
       allEvents.push({
         id: lab.id,
         type: 'lab',
         title: lab.test_name,
         subtitle: `${lab.value} ${lab.unit || ''}`,
-        // A calendar day, read as one.
-        date: parseCalendarDate(lab.test_date) ?? new Date(lab.created_at),
+        date: new Date(lab.test_date),
         isAbnormal: lab.is_abnormal,
       });
     });
 
     // Fetch documents
-    const { data: documents, error: documentsError } = await supabase
+    const { data: documents } = await api
       .from('patient_documents')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('uploaded_at', { ascending: false });
 
-    if (documentsError) failed.push('documents');
     documents?.forEach(doc => {
       allEvents.push({
         id: doc.id,
         type: 'document',
         title: doc.file_name,
-        subtitle: null,
-        documentCategory: doc.category,
-        documentPath: doc.file_path,
+        subtitle: doc.category ? doc.category.replace('-', ' ') : 'Document',
         date: new Date(doc.uploaded_at),
       });
     });
 
     // Fetch immunizations
-    const { data: immunizations, error: immunizationsError } = await supabase
+    const { data: immunizations } = await api
       .from('immunizations')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('administered_date', { ascending: false });
 
-    if (immunizationsError) failed.push('immunizations');
     immunizations?.forEach(imm => {
       allEvents.push({
         id: imm.id,
         type: 'immunization',
         title: imm.vaccine_name,
-        subtitle: null,
-        doseNumber: imm.dose_number || 1,
-        date: parseCalendarDate(imm.administered_date) ?? new Date(imm.created_at),
+        subtitle: `Dose ${imm.dose_number || 1}`,
+        date: new Date(imm.administered_date),
       });
     });
 
     // Sort by date
     allEvents.sort((a, b) => b.date.getTime() - a.date.getTime());
     setEvents(allEvents);
-    setFailedSources(failed);
     setLoading(false);
   };
 
@@ -229,77 +189,6 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     }
   };
 
-  // Stored values are matched against the vocabulary the app writes; anything
-  // else is shown as itself rather than looked up.
-  const appointmentTitle = (type: string) => {
-    switch (type) {
-      case 'new-patient': return ui('New patient appointment');
-      case 'follow-up': return ui('Follow-up appointment');
-      case 'urgent': return ui('Urgent appointment');
-      case 'telehealth': return ui('Telehealth appointment');
-      case 'annual-physical': return ui('Annual physical appointment');
-      default: return ui('{type} appointment', { type: type.replace(/-/g, ' ') });
-    }
-  };
-
-  const documentCategoryLabel = (category: string) => {
-    switch (category) {
-      case 'lab-report': return ui('Lab Report');
-      case 'imaging': return ui('Imaging');
-      case 'referral': return ui('Referral');
-      case 'consent': return ui('Consent Form');
-      case 'insurance': return ui('Insurance');
-      case 'general': return ui('General');
-      default: return category.replace('-', ' ');
-    }
-  };
-
-  const appointmentStatusLabel = (status: string) => {
-    switch (status) {
-      case 'scheduled': return ui('Scheduled');
-      case 'confirmed': return ui('Confirmed');
-      case 'checked-in': return ui('Checked In');
-      case 'in-room': return ui('In Room');
-      case 'with-provider': return ui('With Provider');
-      case 'checkout': return ui('Checkout');
-      case 'completed': return ui('Completed');
-      case 'cancelled': return ui('Cancelled');
-      case 'no-show': return ui('No Show');
-      default: return status.replace('-', ' ');
-    }
-  };
-
-  const getEventTitle = (event: TimelineEvent) => {
-    switch (event.type) {
-      case 'appointment': return appointmentTitle(event.appointmentType ?? '');
-      case 'note': return event.title ?? ui('Clinical Note');
-      default: return event.title ?? '';
-    }
-  };
-
-  const getEventSubtitle = (event: TimelineEvent) => {
-    switch (event.type) {
-      case 'appointment': return event.subtitle ?? ui('{count} min', { count: event.durationMinutes ?? 0 });
-      case 'note': return event.subtitle ?? ui('No note text recorded');
-      case 'document': return event.documentCategory ? documentCategoryLabel(event.documentCategory) : ui('Document');
-      case 'immunization': return ui('Dose {number}', { number: event.doseNumber ?? 1 });
-      default: return event.subtitle ?? '';
-    }
-  };
-
-  const noteKindBadge = (kind?: NoteKind) => {
-    switch (kind) {
-      case 'signed':
-        return <Badge variant="outline" className="text-xs">{ui('Signed')}</Badge>;
-      case 'rejected':
-        return <Badge variant="destructive" className="text-xs">{ui('Rejected')}</Badge>;
-      case 'draft':
-        return <Badge variant="secondary" className="text-xs">{ui('Unsigned draft')}</Badge>;
-      default:
-        return null;
-    }
-  };
-
   const getStatusBadge = (status?: string) => {
     if (!status) return null;
     const variants: Record<string, string> = {
@@ -311,7 +200,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     };
     return (
       <span className={cn("text-xs px-2 py-0.5 rounded-full", variants[status] || variants.scheduled)}>
-        {appointmentStatusLabel(status)}
+        {status.replace('-', ' ')}
       </span>
     );
   };
@@ -321,7 +210,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       <Card>
         <CardContent className="p-6">
           <div className="flex items-center justify-center py-8">
-            <div className="animate-pulse text-muted-foreground">{ui('Loading timeline...')}</div>
+            <div className="animate-pulse text-muted-foreground">Loading timeline...</div>
           </div>
         </CardContent>
       </Card>
@@ -333,22 +222,14 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Clock className="w-5 h-5" />
-          {ui('Patient Timeline')}
+          Patient Timeline
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {reviewDocument?.documentPath && <DocumentTextReviewDialog key={`${patientId}:${reviewDocument.id}`} patientId={patientId}
-          documentId={reviewDocument.id} fileName={reviewDocument.title ?? ''} filePath={reviewDocument.documentPath} onClose={() => setReviewDocument(null)} />}
-        {failedSources.length > 0 && (
-          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-md border border-warning bg-warning/10 p-3 text-sm">
-            <span>{ui('Some of this history could not be loaded, so the timeline may be incomplete.')}</span>
-            <Button size="sm" variant="outline" onClick={() => void fetchTimelineEvents()}>{ui('Try again')}</Button>
-          </div>
-        )}
-        {events.length === 0 && failedSources.length > 0 ? null : events.length === 0 ? (
+        {events.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             <Activity className="w-12 h-12 mx-auto mb-3 opacity-50" />
-            <p>{ui('No timeline events for this patient')}</p>
+            <p>No timeline events for this patient</p>
           </div>
         ) : (
           <div className="relative">
@@ -371,19 +252,16 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
                     {/* Content */}
                     <div className="flex-1 min-w-0 pb-4">
                       <div className="flex items-center gap-2 mb-1">
-                        <p className="font-medium text-foreground">{getEventTitle(event)}</p>
+                        <p className="font-medium text-foreground">{event.title}</p>
                         {event.status && getStatusBadge(event.status)}
-                        {event.type === 'note' && noteKindBadge(event.noteKind)}
                         {event.isAbnormal && (
-                          <Badge variant="destructive" className="text-xs">{ui('Abnormal')}</Badge>
+                          <Badge variant="destructive" className="text-xs">Abnormal</Badge>
                         )}
                       </div>
-                      <p className="text-sm text-muted-foreground">{getEventSubtitle(event)}</p>
-                      {event.type === 'document' && event.documentPath && <Button size="sm" variant="outline" onClick={() => setReviewDocument(event)}>{ui('Review document text')}</Button>}
+                      <p className="text-sm text-muted-foreground">{event.subtitle}</p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        {event.type === 'appointment'
-                          ? ui('{date} at {time}', { date: format(event.date, 'MMM d, yyyy'), time: format(event.date, 'h:mm a') })
-                          : format(event.date, 'MMM d, yyyy')}
+                        {format(event.date, 'MMM d, yyyy')}
+                        {event.type === 'appointment' && ` at ${format(event.date, 'h:mm a')}`}
                       </p>
                     </div>
                   </div>

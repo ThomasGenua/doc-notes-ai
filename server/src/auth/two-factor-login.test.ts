@@ -4,32 +4,22 @@ import { createServer, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
 /**
- * Two-factor authentication, enforced at the point that matters.
+ * Two-factor at sign-in, 2FA setup, and password change re-authentication.
  *
- * Before this, `/auth/login` issued a full access token and refresh cookie on
- * password alone, for every account — `two_factor_enabled` was never read.
- * `/auth/2fa`'s `verify` action sits behind `authenticate`, so "verifying" a
- * code was something an already-signed-in session could optionally do to
- * itself; nothing stopped a caller from simply not doing it. The client's own
- * gate (Auth.tsx) checked 2FA status *after* signIn() had already succeeded
- * and a real session existed — a UI screen in front of a door that was never
- * locked.
- *
- * The fix has to be provable, not just described: an account with 2FA
- * enabled must be unable to reach a real session with the password alone, no
- * matter which route or client is asked. These tests exercise the actual HTTP
- * surface — /auth/login, /auth/login/verify-2fa, and an ordinary authenticated
- * route — rather than calling service functions directly, because the
- * property under test is about what a network client can and cannot do.
+ * Ported for the live build from origin/main c59789b8 (#103, 2FA enforced at
+ * login) and 88945227 (password change checked on the server; setup refused
+ * while 2FA is on). Before these, a password alone gave a full session for an
+ * account with 2FA on, `setup` silently replaced a live secret, and
+ * PATCH /auth/user changed the password with nothing but a bearer token.
  *
  * Requires a database, gated like the other integration tests.
  */
 
 const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
 
-const PASSWORD = 'two-factor-Test-Password-42';
+const PASSWORD = 'Two-Factor-Login-Test-42';
 
-describe('two-factor authentication at login', { skip: !HAS_DB }, () => {
+describe('two-factor at login, setup and password change', { skip: !HAS_DB }, () => {
   let api: Server;
   let baseUrl = '';
   let db: typeof import('../db.js');
@@ -39,6 +29,8 @@ describe('two-factor authentication at login', { skip: !HAS_DB }, () => {
   before(async () => {
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     process.env.LOGIN_REQUESTS_PER_MINUTE = '10000';
+    // A throwaway 32-byte key if the run did not supply one.
+    process.env.TOTP_ENCRYPTION_KEY ??= (await import('node:crypto')).randomBytes(32).toString('base64');
 
     const { buildApp } = await import('../app.js');
     db = await import('../db.js');
@@ -56,192 +48,249 @@ describe('two-factor authentication at login', { skip: !HAS_DB }, () => {
     });
     if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
+    if (db?.adminPool !== db?.pool) await db?.adminPool.end();
   });
 
   beforeEach(async () => {
-    // Same reasoning as login-limits.test.ts: a suite that produces wrong
-    // codes on purpose must not lock itself out between tests. Scoped to this
-    // suite's own '2fa-' email prefix — login-limits.test.ts runs the same
-    // kind of reset concurrently against the same database, and an unscoped
-    // delete here would intermittently wipe its in-progress failure counts
-    // (and vice versa), which is exactly the flake this scoping avoids.
     await db.withoutActor(async (tx) => {
       await tx.query(
-        `DELETE FROM public.login_attempts
-          WHERE created_at > now() - interval '1 hour' AND email LIKE '2fa-%'`,
+        `DELETE FROM public.login_attempts WHERE created_at > now() - interval '1 hour' AND email LIKE '2fa-%'`,
       );
     });
   });
 
-  const login = (email: string, password: string) =>
-    fetch(`${baseUrl}/auth/login`, {
+  const post = (path: string, body: unknown, token?: string) =>
+    fetch(`${baseUrl}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  const login = (email: string, password = PASSWORD, remember?: boolean) =>
+    post('/auth/login', { email, password, ...(remember === undefined ? {} : { remember }) });
+  const verify2fa = (pendingToken: string, code: string, remember?: boolean) =>
+    post('/auth/login/verify-2fa', { pendingToken, code, ...(remember === undefined ? {} : { remember }) });
+  const patchUser = (token: string, body: unknown) =>
+    fetch(`${baseUrl}/auth/user`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
     });
 
-  const verify2fa = (pendingToken: string, code: string) =>
-    fetch(`${baseUrl}/auth/login/verify-2fa`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pendingToken, code }),
-    });
-
-  /** A fresh registered-and-confirmed account, not yet 2FA-enabled. */
-  async function freshAccount(label: string): Promise<string> {
+  async function freshAccount(label: string): Promise<{ email: string; userId: string }> {
     const { register } = await import('./registration.js');
     const email = `2fa-${label}-${randomUUID()}@example.test`;
     await register(email, PASSWORD, { full_name: `Two Factor ${label}` });
-    await db.withoutActor(async (tx) => {
-      await tx.query(`UPDATE public.users SET email_confirmed_at = now() WHERE email = $1`, [
-        email,
-      ]);
+    const userId = await db.withoutActor(async (tx) => {
+      const { rows } = await tx.query<{ id: string }>(
+        `UPDATE public.users SET email_confirmed_at = now() WHERE email = $1 RETURNING id`,
+        [email],
+      );
+      return rows[0]!.id;
     });
     accounts.push(email);
-    return email;
+    return { email, userId };
   }
 
-  /**
-   * Turns 2FA on for an account through the real, authenticated route — the
-   * same one SecuritySettingsView calls — so the secret this suite verifies
-   * against is exactly what a clinician's authenticator app would hold.
-   */
-  async function enableTwoFactor(email: string): Promise<{ secret: string; backupCodes: string[] }> {
-    const signedIn = await login(email, PASSWORD);
-    assert.equal(signedIn.status, 200);
-    const { accessToken } = (await signedIn.json()) as { accessToken: string };
-    const auth = { Authorization: `Bearer ${accessToken}` };
+  async function accessToken(email: string): Promise<string> {
+    const res = await login(email);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { accessToken?: string };
+    assert.ok(body.accessToken, 'expected a session, not a 2FA challenge');
+    return body.accessToken;
+  }
 
-    const setup = await fetch(`${baseUrl}/auth/2fa`, {
-      method: 'POST',
-      headers: { ...auth, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'setup' }),
-    });
+  /** Lets a later test use the current step again (no actor: the guard is idle). */
+  async function forgetLastStep(userId: string) {
+    await db.withoutActor((tx) =>
+      tx.query(`UPDATE public.profiles SET two_factor_last_step = NULL WHERE user_id = $1`, [userId]),
+    );
+  }
+
+  /** Turns 2FA on through the real routes, as SecuritySettingsView does. */
+  async function enableTwoFactor(email: string, userId: string) {
+    const token = await accessToken(email);
+    const setup = await post('/auth/2fa', { action: 'setup' }, token);
     assert.equal(setup.status, 200);
     const { secret } = (await setup.json()) as { secret: string };
-
-    const confirm = await fetch(`${baseUrl}/auth/2fa`, {
-      method: 'POST',
-      headers: { ...auth, 'Content-Type': 'application/json' },
-      // The step before this one: the code that enrols is spent, so the sign-in
-      // that follows uses the current step.
-      body: JSON.stringify({ action: 'verify-setup', code: currentCode(secret, -1) }),
-    });
-    assert.equal(confirm.status, 200);
-    const { backupCodes } = (await confirm.json()) as { backupCodes: string[] };
-
-    return { secret, backupCodes };
+    assert.match(secret, /^[A-Z2-7]{32}$/, 'new secrets are 160 bits');
+    const confirm = await post('/auth/2fa', { action: 'verify-setup', code: currentCode(secret) }, token);
+    const confirmText = await confirm.text();
+    assert.equal(confirm.status, 200, confirmText);
+    const { backupCodes } = JSON.parse(confirmText) as { backupCodes: string[] };
+    await forgetLastStep(userId);
+    return { secret, backupCodes, token };
   }
 
-  it('signs an account with no 2FA in exactly as before', async () => {
-    const email = await freshAccount('control');
-    const fresh = await login(email, PASSWORD);
-    assert.equal(fresh.status, 200);
-    const body = (await fresh.json()) as { accessToken?: string; requiresTwoFactor?: boolean };
-    assert.equal(body.requiresTwoFactor, undefined);
-    assert.ok(body.accessToken);
-    assert.ok(fresh.headers.get('set-cookie')?.includes('gptdoc_rt='));
-  });
-
-  it('withholds a session from the password alone once 2FA is enabled', async () => {
-    const email = await freshAccount('gate');
-    await enableTwoFactor(email);
-
-    const res = await login(email, PASSWORD);
+  async function pending(email: string): Promise<string> {
+    const res = await login(email);
     assert.equal(res.status, 200);
     const body = (await res.json()) as { requiresTwoFactor?: boolean; pendingToken?: string; accessToken?: string };
-
     assert.equal(body.requiresTwoFactor, true);
-    assert.ok(body.pendingToken);
-    assert.equal(body.accessToken, undefined, 'a working access token was issued on the password alone');
-    assert.equal(res.headers.get('set-cookie'), null, 'a refresh cookie was set before the second factor was checked');
-  });
+    assert.equal(body.accessToken, undefined);
+    return body.pendingToken!;
+  }
 
-  it('refuses a pending token as a bearer token on an ordinary authenticated route', async () => {
-    const email = await freshAccount('pending-not-a-session');
-    await enableTwoFactor(email);
-    const res = await login(email, PASSWORD);
-    const { pendingToken } = (await res.json()) as { pendingToken: string };
-
-    // /auth/2fa itself requires authenticate — reused here as "some ordinary
-    // protected route", not because 2FA status is special.
-    const probe = await fetch(`${baseUrl}/auth/2fa`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pendingToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'status' }),
+  describe('sign-in', () => {
+    it('signs an account with no 2FA in exactly as before', async () => {
+      const { email } = await freshAccount('plain');
+      const res = await login(email, PASSWORD, true);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { accessToken?: string; requiresTwoFactor?: boolean };
+      assert.ok(body.accessToken);
+      assert.equal(body.requiresTwoFactor, undefined);
+      const cookies = res.headers.getSetCookie().join('\n');
+      assert.match(cookies, /gptdoc_rt=/);
+      assert.match(cookies, /gptdoc_remember=1/);
     });
-    assert.equal(probe.status, 401);
-  });
 
-  it('completes the session on the correct TOTP code', async () => {
-    const email = await freshAccount('correct-code');
-    const { secret } = await enableTwoFactor(email);
-    const first = await login(email, PASSWORD);
-    const { pendingToken } = (await first.json()) as { pendingToken: string };
-
-    const res = await verify2fa(pendingToken, currentCode(secret));
-    assert.equal(res.status, 200);
-    const body = (await res.json()) as { accessToken: string; user: { id: string } };
-    assert.ok(body.accessToken);
-    assert.ok(res.headers.get('set-cookie')?.includes('gptdoc_rt='));
-
-    // And the token it issued is real — usable on a protected route.
-    const whoami = await fetch(`${baseUrl}/auth/2fa`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${body.accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'status' }),
+    it('withholds a session (and every cookie) from the password alone once 2FA is on', async () => {
+      const { email, userId } = await freshAccount('withhold');
+      await enableTwoFactor(email, userId);
+      const res = await login(email, PASSWORD, true);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { requiresTwoFactor?: boolean; pendingToken?: string; accessToken?: string };
+      assert.equal(body.requiresTwoFactor, true);
+      assert.ok(body.pendingToken);
+      assert.equal(body.accessToken, undefined);
+      assert.doesNotMatch(res.headers.getSetCookie().join('\n'), /gptdoc_rt=[^;]/);
     });
-    assert.equal(whoami.status, 200);
+
+    it('refuses a pending token as a bearer token', async () => {
+      const { email, userId } = await freshAccount('bearer');
+      await enableTwoFactor(email, userId);
+      const token = await pending(email);
+      const res = await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
+      assert.equal(res.status, 401);
+    });
+
+    it('completes the session on the correct code, keeping "remember me"', async () => {
+      const { email, userId } = await freshAccount('complete');
+      const { secret } = await enableTwoFactor(email, userId);
+      const res = await verify2fa(await pending(email), currentCode(secret), true);
+      const text = await res.text();
+      assert.equal(res.status, 200, text);
+      const body = JSON.parse(text) as { accessToken?: string; user?: { email: string } };
+      assert.ok(body.accessToken);
+      assert.equal(body.user?.email, email);
+      const cookies = res.headers.getSetCookie().join('\n');
+      assert.match(cookies, /gptdoc_rt=[^;]+;.*Max-Age=/i);
+      assert.match(cookies, /gptdoc_remember=1/);
+    });
+
+    it('issues a browser-session cookie when "remember me" was not ticked', async () => {
+      const { email, userId } = await freshAccount('noremember');
+      const { secret } = await enableTwoFactor(email, userId);
+      const res = await verify2fa(await pending(email), currentCode(secret));
+      assert.equal(res.status, 200);
+      const rt = res.headers.getSetCookie().find((c) => c.startsWith('gptdoc_rt='))!;
+      assert.doesNotMatch(rt, /Max-Age/i);
+    });
+
+    it('refuses a wrong code, accepts a backup code once', async () => {
+      const { email, userId } = await freshAccount('backup');
+      const { backupCodes } = await enableTwoFactor(email, userId);
+      assert.equal((await verify2fa(await pending(email), '000000')).status, 401);
+      assert.equal((await verify2fa(await pending(email), backupCodes[0]!.toLowerCase())).status, 200);
+      assert.equal((await verify2fa(await pending(email), backupCodes[0]!)).status, 401);
+    });
+
+    it('locks out repeated wrong codes on one account', async () => {
+      const { email, userId } = await freshAccount('lockout');
+      const { secret } = await enableTwoFactor(email, userId);
+      const token = await pending(email);
+      for (let i = 0; i < 5; i++) assert.equal((await verify2fa(token, '000000')).status, 401);
+      const locked = await verify2fa(token, currentCode(secret));
+      assert.equal(locked.status, 429);
+      assert.ok(Number(locked.headers.get('Retry-After')) > 0);
+    });
+
+    it('refuses an expired or malformed pending token', async () => {
+      const res = await verify2fa('not-a-token', '123456');
+      assert.equal(res.status, 401);
+      assert.equal(((await res.json()) as { code: string }).code, 'invalid_pending_token');
+    });
   });
 
-  it('refuses a wrong code without issuing anything', async () => {
-    const email = await freshAccount('wrong-code');
-    await enableTwoFactor(email);
-    const first = await login(email, PASSWORD);
-    const { pendingToken } = (await first.json()) as { pendingToken: string };
-
-    const res = await verify2fa(pendingToken, '000000');
-    assert.equal(res.status, 401);
-    assert.equal(res.headers.get('set-cookie'), null);
+  describe('setup', () => {
+    it('refuses setup while 2FA is on and leaves the live secret alone', async () => {
+      const { email, userId } = await freshAccount('resetup');
+      const { secret, token } = await enableTwoFactor(email, userId);
+      const res = await post('/auth/2fa', { action: 'setup' }, token);
+      assert.equal(res.status, 409);
+      assert.equal(((await res.json()) as { code: string }).code, 'two_factor_already_enabled');
+      // The original authenticator still signs in.
+      assert.equal((await verify2fa(await pending(email), currentCode(secret))).status, 200);
+    });
   });
 
-  it('accepts a backup code and consumes it', async () => {
-    const email = await freshAccount('backup-code');
-    const { backupCodes } = await enableTwoFactor(email);
-    const first = await login(email, PASSWORD);
-    const { pendingToken: firstPending } = (await first.json()) as { pendingToken: string };
+  describe('password change', () => {
+    it('requires the current password', async () => {
+      const { email } = await freshAccount('pw-missing');
+      const token = await accessToken(email);
+      const res = await patchUser(token, { password: 'New-Password-Test-43' });
+      assert.equal(res.status, 400);
+      assert.equal(((await res.json()) as { code: string }).code, 'current_password_required');
+      await accessToken(email); // old password still works
+    });
 
-    const used = await verify2fa(firstPending, backupCodes[0]!);
-    assert.equal(used.status, 200);
+    it('refuses a wrong current password with 403 and keeps the old one', async () => {
+      const { email } = await freshAccount('pw-wrong');
+      const token = await accessToken(email);
+      const res = await patchUser(token, { password: 'New-Password-Test-43', currentPassword: 'nope' });
+      assert.equal(res.status, 403);
+      assert.equal(((await res.json()) as { code: string }).code, 'invalid_current_password');
+      await accessToken(email);
+    });
 
-    // The same code again, from a fresh sign-in, must not still work.
-    const second = await login(email, PASSWORD);
-    const { pendingToken: secondPending } = (await second.json()) as { pendingToken: string };
-    const reused = await verify2fa(secondPending, backupCodes[0]!);
-    assert.equal(reused.status, 401);
-  });
+    it('stops asking after five wrong current passwords', async () => {
+      const { email } = await freshAccount('pw-lock');
+      const token = await accessToken(email);
+      for (let i = 0; i < 5; i++) {
+        assert.equal((await patchUser(token, { password: 'New-Password-Test-43', currentPassword: 'nope' })).status, 403);
+      }
+      const res = await patchUser(token, { password: 'New-Password-Test-43', currentPassword: PASSWORD });
+      assert.equal(res.status, 429);
+      // Not a sign-in lockout: the password still signs in.
+      await accessToken(email);
+    });
 
-  it('locks out repeated wrong codes on one account', async () => {
-    const email = await freshAccount('lockout');
-    const { secret } = await enableTwoFactor(email);
+    it('changes the password with the right current password (no 2FA)', async () => {
+      const { email } = await freshAccount('pw-ok');
+      const token = await accessToken(email);
+      const res = await patchUser(token, { password: 'New-Password-Test-43', currentPassword: PASSWORD });
+      assert.equal(res.status, 200, await res.text());
+      assert.equal((await login(email, 'New-Password-Test-43')).status, 200);
+      assert.equal((await login(email, PASSWORD)).status, 401);
+    });
 
-    for (let i = 0; i < 5; i++) {
-      const attempt = await login(email, PASSWORD);
-      const { pendingToken } = (await attempt.json()) as { pendingToken: string };
-      const res = await verify2fa(pendingToken, '000000');
-      assert.equal(res.status, 401, `attempt ${i} should be a plain refusal, not yet locked`);
-    }
+    it('still lets profile metadata be saved without a password', async () => {
+      const { email } = await freshAccount('pw-meta');
+      const token = await accessToken(email);
+      const res = await patchUser(token, { data: { full_name: 'Renamed' } });
+      assert.equal(res.status, 200, await res.text());
+    });
 
-    // The sixth attempt is refused on the lockout, even with the right code —
-    // proving the lockout, not the code check, is what answered.
-    const locked = await login(email, PASSWORD);
-    const { pendingToken } = (await locked.json()) as { pendingToken: string };
-    const res = await verify2fa(pendingToken, currentCode(secret));
-    assert.equal(res.status, 429);
-  });
+    it('asks for a code when 2FA is on, and accepts the authenticator code', async () => {
+      const { email, userId } = await freshAccount('pw-2fa');
+      const { secret, token } = await enableTwoFactor(email, userId);
+      const noCode = await patchUser(token, { password: 'New-Password-Test-43', currentPassword: PASSWORD });
+      assert.equal(noCode.status, 400);
+      assert.equal(((await noCode.json()) as { code: string }).code, 'code_required');
+      const wrong = await patchUser(token, { password: 'New-Password-Test-43', currentPassword: PASSWORD, code: '000000' });
+      assert.equal(wrong.status, 403);
+      const ok = await patchUser(token, {
+        password: 'New-Password-Test-43', currentPassword: PASSWORD, code: currentCode(secret),
+      });
+      assert.equal(ok.status, 200, await ok.text());
+    });
 
-  it('refuses an expired or malformed pending token', async () => {
-    const res = await verify2fa('not-a-real-token', '123456');
-    assert.equal(res.status, 401);
+    it('accepts a backup code for the second factor', async () => {
+      const { email, userId } = await freshAccount('pw-backup');
+      const { backupCodes, token } = await enableTwoFactor(email, userId);
+      const ok = await patchUser(token, {
+        password: 'New-Password-Test-43', currentPassword: PASSWORD, code: backupCodes[1]!,
+      });
+      assert.equal(ok.status, 200, await ok.text());
+    });
   });
 });

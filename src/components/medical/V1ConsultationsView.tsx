@@ -21,7 +21,12 @@ interface V1ConsultationsViewProps {
     patientId: string | null;
     patientName: string | null;
   }) => void;
-  onStartNewConsultation?: (consultation: { label: string }) => void;
+  onStartNewConsultation?: (patient: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    externalReference?: string;
+  }) => void;
   patientContext?: {
     id?: string;
     name?: string;

@@ -93,6 +93,12 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
            VALUES ($1, $2, now()) ON CONFLICT (id) DO NOTHING`,
           [id, email],
         );
+        // V1 is paid-only: without an active subscription every /data and
+        // /rpc call answers 402 before reaching the code under test.
+        await tx.query(
+          `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status) VALUES ($1, 'pro_monthly', 'active')`,
+          [id],
+        );
       });
       return { id, token: await issueAccessToken({ userId: id, email }) };
     };
@@ -106,6 +112,7 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
       if (created.length > 0) {
         await tx.query(`DELETE FROM public.practices WHERE id = ANY($1::uuid[])`, [created]);
       }
+      await tx.query(`DELETE FROM public.gptdoc_subscriptions WHERE user_id = ANY($1::uuid[])`, [[alice.id, bob.id]]);
       await tx.query(`DELETE FROM public.users WHERE id = ANY($1::uuid[])`, [[alice.id, bob.id]]);
     });
     await new Promise<void>((r) => api.close(() => r()));
@@ -219,6 +226,46 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
       created_by: bob.id,
     });
     assert.equal(status, 403);
+  });
+
+  it('refuses self-enrolment as owner of a practice the user did not create', async () => {
+    // The old non-admin branch was `user_id = me AND role = 'owner'` with the
+    // practice unconstrained, so anyone could make themselves owner of any
+    // practice. Migration 0011 and the app-layer policy now require that the
+    // practice was created by the person enrolling.
+    const practice = await insert('/data/practices?select=*', alice.token, {
+      name: 'Owned By Alice',
+      country: 'CA',
+      created_by: alice.id,
+    });
+    assert.equal(practice.status, 201, practice.text);
+    created.push(practice.row.id);
+
+    const attempt = await insert('/data/practice_members?select=*', bob.token, {
+      practice_id: practice.row.id,
+      user_id: bob.id,
+      role: 'owner',
+    });
+    assert.equal(attempt.status, 403, attempt.text);
+
+    // And the database refuses it too, independently of the app layer.
+    await assert.rejects(
+      db.withActor({ userId: bob.id, email: `practice-${bob.id}@test.local` }, (tx) =>
+        tx.query(
+          `INSERT INTO public.practice_members (practice_id, user_id, role) VALUES ($1, $2, 'owner')`,
+          [practice.row.id, bob.id],
+        ),
+      ),
+      /row-level security/,
+    );
+
+    const { rows } = await db.withoutActor((tx) =>
+      tx.query(`SELECT 1 FROM public.practice_members WHERE practice_id = $1 AND user_id = $2`, [
+        practice.row.id,
+        bob.id,
+      ]),
+    );
+    assert.equal(rows.length, 0);
   });
 
   it('does not show a practice to someone with no connection to it', async () => {

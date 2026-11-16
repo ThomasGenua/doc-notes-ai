@@ -9,8 +9,8 @@ export type Json =
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "14.5"
+  __InternalApi: {
+    PostgrestVersion: "14.1"
   }
   public: {
     Tables: {
@@ -236,7 +236,6 @@ export type Database = {
           check_in_status: string | null
           checked_in_at: string | null
           created_at: string
-          documenting_note_id: string | null
           duration_minutes: number
           id: string
           is_recurring: boolean | null
@@ -258,7 +257,6 @@ export type Database = {
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string
-          documenting_note_id?: string | null
           duration_minutes?: number
           id?: string
           is_recurring?: boolean | null
@@ -280,7 +278,6 @@ export type Database = {
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string
-          documenting_note_id?: string | null
           duration_minutes?: number
           id?: string
           is_recurring?: boolean | null
@@ -298,13 +295,6 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "appointments_documenting_note_id_fkey"
-            columns: ["documenting_note_id"]
-            isOneToOne: false
-            referencedRelation: "patient_notes"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "appointments_parent_appointment_id_fkey"
             columns: ["parent_appointment_id"]
@@ -1017,7 +1007,6 @@ export type Database = {
           patient_name: string | null
           physician_id: string
           severity: string
-          source_id: string | null
           title: string
         }
         Insert: {
@@ -1031,7 +1020,6 @@ export type Database = {
           patient_name?: string | null
           physician_id: string
           severity?: string
-          source_id?: string | null
           title: string
         }
         Update: {
@@ -1045,7 +1033,6 @@ export type Database = {
           patient_name?: string | null
           physician_id?: string
           severity?: string
-          source_id?: string | null
           title?: string
         }
         Relationships: []
@@ -1237,7 +1224,6 @@ export type Database = {
           is_active: boolean | null
           physician_id: string
           updated_at: string
-          version: number
         }
         Insert: {
           category?: string | null
@@ -1249,7 +1235,6 @@ export type Database = {
           is_active?: boolean | null
           physician_id: string
           updated_at?: string
-          version?: number
         }
         Update: {
           category?: string | null
@@ -1261,7 +1246,6 @@ export type Database = {
           is_active?: boolean | null
           physician_id?: string
           updated_at?: string
-          version?: number
         }
         Relationships: []
       }
@@ -1303,110 +1287,6 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
-      }
-      econsult_messages: {
-        Row: {
-          author_name: string | null
-          author_role: string
-          body: string
-          created_at: string
-          econsult_id: string
-          id: string
-          updated_at: string
-        }
-        Insert: {
-          author_name?: string | null
-          author_role: string
-          body: string
-          created_at?: string
-          econsult_id: string
-          id?: string
-          updated_at?: string
-        }
-        Update: {
-          author_name?: string | null
-          author_role?: string
-          body?: string
-          created_at?: string
-          econsult_id?: string
-          id?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "econsult_messages_econsult_id_fkey"
-            columns: ["econsult_id"]
-            isOneToOne: false
-            referencedRelation: "econsults"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      econsults: {
-        Row: {
-          billed_at: string | null
-          billed_code: string | null
-          clinical_question: string
-          clinical_summary: string | null
-          closed_at: string | null
-          created_at: string
-          id: string
-          patient_id: string
-          physician_id: string | null
-          specialist_name: string | null
-          specialty: string
-          status: string
-          updated_at: string
-          urgency: string
-        }
-        Insert: {
-          billed_at?: string | null
-          billed_code?: string | null
-          clinical_question: string
-          clinical_summary?: string | null
-          closed_at?: string | null
-          created_at?: string
-          id?: string
-          patient_id: string
-          physician_id?: string | null
-          specialist_name?: string | null
-          specialty: string
-          status?: string
-          updated_at?: string
-          urgency?: string
-        }
-        Update: {
-          billed_at?: string | null
-          billed_code?: string | null
-          clinical_question?: string
-          clinical_summary?: string | null
-          closed_at?: string | null
-          created_at?: string
-          id?: string
-          patient_id?: string
-          physician_id?: string | null
-          specialist_name?: string | null
-          specialty?: string
-          status?: string
-          updated_at?: string
-          urgency?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "econsults_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "econsults_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
       }
       education_assignments: {
         Row: {
@@ -1613,7 +1493,6 @@ export type Database = {
         Row: {
           appointment_id: string | null
           duration_seconds: number
-          expiry_acknowledged_at: string | null
           id: string
           patient_id: string | null
           physician_id: string
@@ -1625,7 +1504,6 @@ export type Database = {
         Insert: {
           appointment_id?: string | null
           duration_seconds?: number
-          expiry_acknowledged_at?: string | null
           id?: string
           patient_id?: string | null
           physician_id: string
@@ -1637,7 +1515,6 @@ export type Database = {
         Update: {
           appointment_id?: string | null
           duration_seconds?: number
-          expiry_acknowledged_at?: string | null
           id?: string
           patient_id?: string | null
           physician_id?: string
@@ -1752,82 +1629,6 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      fax_jobs: {
-        Row: {
-          body_sha256: string
-          created_at: string
-          document_kind: string
-          failure_detail: string | null
-          id: string
-          page_estimate: number
-          patient_id: string | null
-          physician_id: string
-          provider_job_id: string | null
-          recipient_fax: string
-          recipient_name: string
-          referral_id: string | null
-          status: string
-          subject: string
-          updated_at: string
-        }
-        Insert: {
-          body_sha256: string
-          created_at?: string
-          document_kind: string
-          failure_detail?: string | null
-          id?: string
-          page_estimate?: number
-          patient_id?: string | null
-          physician_id: string
-          provider_job_id?: string | null
-          recipient_fax: string
-          recipient_name: string
-          referral_id?: string | null
-          status?: string
-          subject: string
-          updated_at?: string
-        }
-        Update: {
-          body_sha256?: string
-          created_at?: string
-          document_kind?: string
-          failure_detail?: string | null
-          id?: string
-          page_estimate?: number
-          patient_id?: string | null
-          physician_id?: string
-          provider_job_id?: string | null
-          recipient_fax?: string
-          recipient_name?: string
-          referral_id?: string | null
-          status?: string
-          subject?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "fax_jobs_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "fax_jobs_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "fax_jobs_referral_id_fkey"
-            columns: ["referral_id"]
-            isOneToOne: false
-            referencedRelation: "referrals"
             referencedColumns: ["id"]
           },
         ]
@@ -1979,304 +1780,6 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "fhir_subscriptions_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      form_draft_exports: {
-        Row: {
-          answers_snapshot: Json
-          draft_id: string
-          draft_version: number
-          format: string
-          generated_at: string
-          id: string
-          physician_id: string
-        }
-        Insert: {
-          answers_snapshot: Json
-          draft_id: string
-          draft_version: number
-          format: string
-          generated_at?: string
-          id?: string
-          physician_id: string
-        }
-        Update: {
-          answers_snapshot?: Json
-          draft_id?: string
-          draft_version?: number
-          format?: string
-          generated_at?: string
-          id?: string
-          physician_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "form_draft_exports_draft_id_fkey"
-            columns: ["draft_id"]
-            isOneToOne: false
-            referencedRelation: "form_drafts"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "form_draft_exports_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      form_drafts: {
-        Row: {
-          answers: Json
-          approved_at: string | null
-          approved_by: string | null
-          created_at: string
-          form_id: string | null
-          id: string
-          patient_id: string
-          physician_id: string
-          selected_sources: Json
-          status: string
-          template_name: string
-          template_snapshot: Json
-          template_version: number
-          updated_at: string
-          version: number
-        }
-        Insert: {
-          answers?: Json
-          approved_at?: string | null
-          approved_by?: string | null
-          created_at?: string
-          form_id?: string | null
-          id?: string
-          patient_id: string
-          physician_id: string
-          selected_sources?: Json
-          status?: string
-          template_name: string
-          template_snapshot: Json
-          template_version: number
-          updated_at?: string
-          version?: number
-        }
-        Update: {
-          answers?: Json
-          approved_at?: string | null
-          approved_by?: string | null
-          created_at?: string
-          form_id?: string | null
-          id?: string
-          patient_id?: string
-          physician_id?: string
-          selected_sources?: Json
-          status?: string
-          template_name?: string
-          template_snapshot?: Json
-          template_version?: number
-          updated_at?: string
-          version?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "form_drafts_approved_by_fkey"
-            columns: ["approved_by"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "form_drafts_form_id_fkey"
-            columns: ["form_id"]
-            isOneToOne: false
-            referencedRelation: "custom_forms"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "form_drafts_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "form_drafts_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      group_visit_attendees: {
-        Row: {
-          attended: boolean
-          billed: boolean
-          billed_code: string | null
-          created_at: string
-          group_visit_id: string
-          id: string
-          notes: string | null
-          patient_id: string
-          updated_at: string
-        }
-        Insert: {
-          attended?: boolean
-          billed?: boolean
-          billed_code?: string | null
-          created_at?: string
-          group_visit_id: string
-          id?: string
-          notes?: string | null
-          patient_id: string
-          updated_at?: string
-        }
-        Update: {
-          attended?: boolean
-          billed?: boolean
-          billed_code?: string | null
-          created_at?: string
-          group_visit_id?: string
-          id?: string
-          notes?: string | null
-          patient_id?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "group_visit_attendees_group_visit_id_fkey"
-            columns: ["group_visit_id"]
-            isOneToOne: false
-            referencedRelation: "group_visits"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "group_visit_attendees_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      group_visits: {
-        Row: {
-          billed_code: string | null
-          created_at: string
-          duration_minutes: number
-          id: string
-          location: string | null
-          physician_id: string
-          session_date: string
-          shared_note: string | null
-          status: string
-          title: string
-          topic: string | null
-          updated_at: string
-        }
-        Insert: {
-          billed_code?: string | null
-          created_at?: string
-          duration_minutes?: number
-          id?: string
-          location?: string | null
-          physician_id: string
-          session_date: string
-          shared_note?: string | null
-          status?: string
-          title: string
-          topic?: string | null
-          updated_at?: string
-        }
-        Update: {
-          billed_code?: string | null
-          created_at?: string
-          duration_minutes?: number
-          id?: string
-          location?: string | null
-          physician_id?: string
-          session_date?: string
-          shared_note?: string | null
-          status?: string
-          title?: string
-          topic?: string | null
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "group_visits_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      health_exams: {
-        Row: {
-          care_gaps_reviewed: boolean
-          completed_at: string | null
-          created_at: string
-          exam_date: string | null
-          exam_type: string
-          id: string
-          immunizations_reviewed: boolean
-          notes: string | null
-          patient_id: string
-          physician_id: string | null
-          preventive_items: Json
-          screenings_reviewed: boolean
-          status: string
-          updated_at: string
-        }
-        Insert: {
-          care_gaps_reviewed?: boolean
-          completed_at?: string | null
-          created_at?: string
-          exam_date?: string | null
-          exam_type?: string
-          id?: string
-          immunizations_reviewed?: boolean
-          notes?: string | null
-          patient_id: string
-          physician_id?: string | null
-          preventive_items?: Json
-          screenings_reviewed?: boolean
-          status?: string
-          updated_at?: string
-        }
-        Update: {
-          care_gaps_reviewed?: boolean
-          completed_at?: string | null
-          created_at?: string
-          exam_date?: string | null
-          exam_type?: string
-          id?: string
-          immunizations_reviewed?: boolean
-          notes?: string | null
-          patient_id?: string
-          physician_id?: string | null
-          preventive_items?: Json
-          screenings_reviewed?: boolean
-          status?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "health_exams_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "health_exams_physician_id_fkey"
             columns: ["physician_id"]
             isOneToOne: false
             referencedRelation: "users"
@@ -2867,40 +2370,31 @@ export type Database = {
       }
       letter_templates: {
         Row: {
-          archived_at: string | null
           body: string
           created_at: string
           id: string
-          kind: string
           name: string
           physician_id: string
           subject: string
           updated_at: string
-          version: number
         }
         Insert: {
-          archived_at?: string | null
           body?: string
           created_at?: string
           id?: string
-          kind?: string
           name: string
           physician_id: string
           subject?: string
           updated_at?: string
-          version?: number
         }
         Update: {
-          archived_at?: string | null
           body?: string
           created_at?: string
           id?: string
-          kind?: string
           name?: string
           physician_id?: string
           subject?: string
           updated_at?: string
-          version?: number
         }
         Relationships: [
           {
@@ -3177,53 +2671,6 @@ export type Database = {
           },
         ]
       }
-      note_review_sessions: {
-        Row: {
-          active_ms: number
-          close_reason: string | null
-          closed_at: string | null
-          created_at: string
-          device_id: string
-          id: string
-          last_heartbeat_at: string
-          note_id: string
-          opened_at: string
-          physician_id: string
-        }
-        Insert: {
-          active_ms?: number
-          close_reason?: string | null
-          closed_at?: string | null
-          created_at?: string
-          device_id: string
-          id: string
-          last_heartbeat_at?: string
-          note_id: string
-          opened_at?: string
-          physician_id: string
-        }
-        Update: {
-          active_ms?: number
-          close_reason?: string | null
-          closed_at?: string | null
-          created_at?: string
-          device_id?: string
-          id?: string
-          last_heartbeat_at?: string
-          note_id?: string
-          opened_at?: string
-          physician_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "note_review_sessions_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       note_revisions: {
         Row: {
           action: string
@@ -3258,64 +2705,6 @@ export type Database = {
             columns: ["note_id"]
             isOneToOne: false
             referencedRelation: "patient_notes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      note_supplements: {
-        Row: {
-          applied_at: string | null
-          body: string
-          created_at: string
-          id: string
-          kind: string
-          note_id: string
-          patient_id: string
-          physician_id: string
-          target_section: string | null
-        }
-        Insert: {
-          applied_at?: string | null
-          body: string
-          created_at?: string
-          id?: string
-          kind: string
-          note_id: string
-          patient_id: string
-          physician_id: string
-          target_section?: string | null
-        }
-        Update: {
-          applied_at?: string | null
-          body?: string
-          created_at?: string
-          id?: string
-          kind?: string
-          note_id?: string
-          patient_id?: string
-          physician_id?: string
-          target_section?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "note_supplements_note_id_fkey"
-            columns: ["note_id"]
-            isOneToOne: false
-            referencedRelation: "patient_notes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "note_supplements_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "note_supplements_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -3367,163 +2756,6 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
-      }
-      ohip_claim_batches: {
-        Row: {
-          batch_date: string
-          batch_sequence: number
-          claim_count: number
-          created_at: string
-          file_name: string
-          file_sha256: string
-          group_number: string
-          id: string
-          moh_office_code: string
-          physician_id: string
-          provider_number: string
-          specialty_code: string
-          status: string
-          submitted_at: string | null
-          total_fee_cents: number
-        }
-        Insert: {
-          batch_date?: string
-          batch_sequence: number
-          claim_count: number
-          created_at?: string
-          file_name: string
-          file_sha256: string
-          group_number: string
-          id?: string
-          moh_office_code?: string
-          physician_id: string
-          provider_number: string
-          specialty_code: string
-          status?: string
-          submitted_at?: string | null
-          total_fee_cents: number
-        }
-        Update: {
-          batch_date?: string
-          batch_sequence?: number
-          claim_count?: number
-          created_at?: string
-          file_name?: string
-          file_sha256?: string
-          group_number?: string
-          id?: string
-          moh_office_code?: string
-          physician_id?: string
-          provider_number?: string
-          specialty_code?: string
-          status?: string
-          submitted_at?: string | null
-          total_fee_cents?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "ohip_claim_batches_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      ohip_claims: {
-        Row: {
-          admission_date: string | null
-          batch_id: string | null
-          created_at: string
-          disposition: string | null
-          facility_number: string
-          health_number: string
-          id: string
-          items: Json
-          note_id: string | null
-          patient_dob: string
-          patient_id: string
-          payee: string
-          payment_program: string
-          physician_id: string
-          referring_provider_number: string
-          service_location: string
-          status: string
-          updated_at: string
-          version_code: string
-        }
-        Insert: {
-          admission_date?: string | null
-          batch_id?: string | null
-          created_at?: string
-          disposition?: string | null
-          facility_number?: string
-          health_number: string
-          id?: string
-          items?: Json
-          note_id?: string | null
-          patient_dob: string
-          patient_id: string
-          payee?: string
-          payment_program?: string
-          physician_id: string
-          referring_provider_number?: string
-          service_location?: string
-          status?: string
-          updated_at?: string
-          version_code?: string
-        }
-        Update: {
-          admission_date?: string | null
-          batch_id?: string | null
-          created_at?: string
-          disposition?: string | null
-          facility_number?: string
-          health_number?: string
-          id?: string
-          items?: Json
-          note_id?: string | null
-          patient_dob?: string
-          patient_id?: string
-          payee?: string
-          payment_program?: string
-          physician_id?: string
-          referring_provider_number?: string
-          service_location?: string
-          status?: string
-          updated_at?: string
-          version_code?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "ohip_claims_batch_fk"
-            columns: ["batch_id"]
-            isOneToOne: false
-            referencedRelation: "ohip_claim_batches"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "ohip_claims_note_id_fkey"
-            columns: ["note_id"]
-            isOneToOne: false
-            referencedRelation: "patient_notes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "ohip_claims_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "ohip_claims_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
       }
       onboarding_progress: {
         Row: {
@@ -3650,6 +2882,41 @@ export type Database = {
         }
         Relationships: []
       }
+      oscar_integration_settings: {
+        Row: {
+          base_url: string
+          created_at: string
+          oscar_provider_reference: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          base_url: string
+          created_at?: string
+          oscar_provider_reference?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          base_url?: string
+          created_at?: string
+          oscar_provider_reference?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oscar_integration_settings_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patient_documents: {
         Row: {
           category: string | null
@@ -3663,7 +2930,6 @@ export type Database = {
           patient_name: string
           physician_id: string
           uploaded_at: string
-          withdrawn_at: string | null
         }
         Insert: {
           category?: string | null
@@ -3677,7 +2943,6 @@ export type Database = {
           patient_name: string
           physician_id: string
           uploaded_at?: string
-          withdrawn_at?: string | null
         }
         Update: {
           category?: string | null
@@ -3691,7 +2956,6 @@ export type Database = {
           patient_name?: string
           physician_id?: string
           uploaded_at?: string
-          withdrawn_at?: string | null
         }
         Relationships: [
           {
@@ -3778,82 +3042,6 @@ export type Database = {
             columns: ["practice_id"]
             isOneToOne: false
             referencedRelation: "practices"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      patient_instructions: {
-        Row: {
-          content_version: number
-          created_at: string
-          error: string | null
-          id: string
-          language: string
-          note_id: string | null
-          patient_id: string
-          physician_id: string | null
-          released_at: string | null
-          released_to_patient: boolean
-          source_text: string
-          status: string
-          title: string
-          translated_text: string | null
-          updated_at: string
-        }
-        Insert: {
-          content_version?: number
-          created_at?: string
-          error?: string | null
-          id?: string
-          language: string
-          note_id?: string | null
-          patient_id: string
-          physician_id?: string | null
-          released_at?: string | null
-          released_to_patient?: boolean
-          source_text: string
-          status?: string
-          title: string
-          translated_text?: string | null
-          updated_at?: string
-        }
-        Update: {
-          content_version?: number
-          created_at?: string
-          error?: string | null
-          id?: string
-          language?: string
-          note_id?: string | null
-          patient_id?: string
-          physician_id?: string | null
-          released_at?: string | null
-          released_to_patient?: boolean
-          source_text?: string
-          status?: string
-          title?: string
-          translated_text?: string | null
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "patient_instructions_note_id_fkey"
-            columns: ["note_id"]
-            isOneToOne: false
-            referencedRelation: "patient_notes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "patient_instructions_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "patient_instructions_physician_id_fkey"
-            columns: ["physician_id"]
-            isOneToOne: false
-            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -3948,7 +3136,6 @@ export type Database = {
           encounter_language: string | null
           follow_up_date: string | null
           id: string
-          intake_context: Json | null
           note_language: string | null
           notes: string | null
           patient_id: string | null
@@ -3979,7 +3166,6 @@ export type Database = {
           encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
-          intake_context?: Json | null
           note_language?: string | null
           notes?: string | null
           patient_id?: string | null
@@ -4010,7 +3196,6 @@ export type Database = {
           encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
-          intake_context?: Json | null
           note_language?: string | null
           notes?: string | null
           patient_id?: string | null
@@ -4519,17 +3704,11 @@ export type Database = {
           chars: number | null
           created_at: string
           duration_ms: number | null
-          duration_sessions: number | null
-          edited_sections: number | null
           error_code: string | null
           event: string
-          format_change: string | null
           id: string
-          length_change: string | null
           note_id: string | null
           physician_id: string
-          problem_kind: string | null
-          problem_screen: string | null
           retained_ratio: number | null
           session_id: string | null
         }
@@ -4537,17 +3716,11 @@ export type Database = {
           chars?: number | null
           created_at?: string
           duration_ms?: number | null
-          duration_sessions?: number | null
-          edited_sections?: number | null
           error_code?: string | null
           event: string
-          format_change?: string | null
           id?: string
-          length_change?: string | null
           note_id?: string | null
           physician_id: string
-          problem_kind?: string | null
-          problem_screen?: string | null
           retained_ratio?: number | null
           session_id?: string | null
         }
@@ -4555,17 +3728,11 @@ export type Database = {
           chars?: number | null
           created_at?: string
           duration_ms?: number | null
-          duration_sessions?: number | null
-          edited_sections?: number | null
           error_code?: string | null
           event?: string
-          format_change?: string | null
           id?: string
-          length_change?: string | null
           note_id?: string | null
           physician_id?: string
-          problem_kind?: string | null
-          problem_screen?: string | null
           retained_ratio?: number | null
           session_id?: string | null
         }
@@ -4618,11 +3785,9 @@ export type Database = {
           patient_id: string
           physician_id: string
           read_at: string | null
-          reply_to_message_id: string | null
           sender_type: string
           subject: string
           suggested_reply: string | null
-          thread_root_id: string
           triaged_at: string | null
           urgency: string | null
         }
@@ -4635,11 +3800,9 @@ export type Database = {
           patient_id: string
           physician_id: string
           read_at?: string | null
-          reply_to_message_id?: string | null
           sender_type: string
           subject: string
           suggested_reply?: string | null
-          thread_root_id: string
           triaged_at?: string | null
           urgency?: string | null
         }
@@ -4652,11 +3815,9 @@ export type Database = {
           patient_id?: string
           physician_id?: string
           read_at?: string | null
-          reply_to_message_id?: string | null
           sender_type?: string
           subject?: string
           suggested_reply?: string | null
-          thread_root_id?: string
           triaged_at?: string | null
           urgency?: string | null
         }
@@ -4666,20 +3827,6 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "portal_messages_reply_to_message_id_fkey"
-            columns: ["reply_to_message_id"]
-            isOneToOne: false
-            referencedRelation: "portal_messages"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "portal_messages_thread_root_id_fkey"
-            columns: ["thread_root_id"]
-            isOneToOne: false
-            referencedRelation: "portal_messages"
             referencedColumns: ["id"]
           },
         ]
@@ -4977,10 +4124,8 @@ export type Database = {
           identity_verified: boolean
           identity_verified_at: string | null
           license_number: string | null
-          note_section_order: string[]
-          note_style_format: string
-          note_style_length: string
-          note_style_organization: string
+          licensing_college: string | null
+          province: string | null
           session_timeout_minutes: number | null
           specialty: string | null
           two_factor_enabled: boolean | null
@@ -5001,10 +4146,8 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
-          note_section_order?: string[]
-          note_style_format?: string
-          note_style_length?: string
-          note_style_organization?: string
+          licensing_college?: string | null
+          province?: string | null
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
@@ -5025,10 +4168,8 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
-          note_section_order?: string[]
-          note_style_format?: string
-          note_style_length?: string
-          note_style_organization?: string
+          licensing_college?: string | null
+          province?: string | null
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
@@ -5344,20 +4485,15 @@ export type Database = {
       referrals: {
         Row: {
           acknowledged_at: string | null
-          chart_letter_id: string | null
-          contact_id: string | null
           created_at: string
           icd_code: string | null
           id: string
-          idempotency_key: string | null
           notes: string | null
           outcome: string | null
           patient_id: string | null
           patient_name: string
           physician_id: string
-          provider_confirmed_at: string | null
           reason: string
-          recipient_confirmed_at: string | null
           referring_provider: string | null
           report_document_id: string | null
           report_received_at: string | null
@@ -5372,20 +4508,15 @@ export type Database = {
         }
         Insert: {
           acknowledged_at?: string | null
-          chart_letter_id?: string | null
-          contact_id?: string | null
           created_at?: string
           icd_code?: string | null
           id?: string
-          idempotency_key?: string | null
           notes?: string | null
           outcome?: string | null
           patient_id?: string | null
           patient_name: string
           physician_id: string
-          provider_confirmed_at?: string | null
           reason: string
-          recipient_confirmed_at?: string | null
           referring_provider?: string | null
           report_document_id?: string | null
           report_received_at?: string | null
@@ -5400,20 +4531,15 @@ export type Database = {
         }
         Update: {
           acknowledged_at?: string | null
-          chart_letter_id?: string | null
-          contact_id?: string | null
           created_at?: string
           icd_code?: string | null
           id?: string
-          idempotency_key?: string | null
           notes?: string | null
           outcome?: string | null
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
-          provider_confirmed_at?: string | null
           reason?: string
-          recipient_confirmed_at?: string | null
           referring_provider?: string | null
           report_document_id?: string | null
           report_received_at?: string | null
@@ -5427,20 +4553,6 @@ export type Database = {
           urgency?: string | null
         }
         Relationships: [
-          {
-            foreignKeyName: "referrals_chart_letter_id_fkey"
-            columns: ["chart_letter_id"]
-            isOneToOne: false
-            referencedRelation: "chart_letters"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "referrals_contact_id_fkey"
-            columns: ["contact_id"]
-            isOneToOne: false
-            referencedRelation: "referral_contacts"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "referrals_report_document_id_fkey"
             columns: ["report_document_id"]
@@ -5987,78 +5099,45 @@ export type Database = {
       }
       tasks: {
         Row: {
-          closure_note: string | null
-          closure_outcome: string | null
           completed_at: string | null
           created_at: string
           description: string | null
           due_date: string | null
           id: string
-          origin: string
           patient_id: string | null
           patient_name: string | null
           physician_id: string
           priority: string
-          proposal_fingerprint: string | null
-          reminder_acknowledged_on: string | null
-          reminder_snoozed_until: string | null
-          source_appointment_id: string | null
-          source_note_id: string | null
-          source_note_version: number | null
-          source_quote: string | null
-          source_reconciled_at: string | null
           status: string
           task_type: string
           title: string
           updated_at: string
         }
         Insert: {
-          closure_note?: string | null
-          closure_outcome?: string | null
           completed_at?: string | null
           created_at?: string
           description?: string | null
           due_date?: string | null
           id?: string
-          origin?: string
           patient_id?: string | null
           patient_name?: string | null
           physician_id: string
           priority?: string
-          proposal_fingerprint?: string | null
-          reminder_acknowledged_on?: string | null
-          reminder_snoozed_until?: string | null
-          source_appointment_id?: string | null
-          source_note_id?: string | null
-          source_note_version?: number | null
-          source_quote?: string | null
-          source_reconciled_at?: string | null
           status?: string
           task_type?: string
           title: string
           updated_at?: string
         }
         Update: {
-          closure_note?: string | null
-          closure_outcome?: string | null
           completed_at?: string | null
           created_at?: string
           description?: string | null
           due_date?: string | null
           id?: string
-          origin?: string
           patient_id?: string | null
           patient_name?: string | null
           physician_id?: string
           priority?: string
-          proposal_fingerprint?: string | null
-          reminder_acknowledged_on?: string | null
-          reminder_snoozed_until?: string | null
-          source_appointment_id?: string | null
-          source_note_id?: string | null
-          source_note_version?: number | null
-          source_quote?: string | null
-          source_reconciled_at?: string | null
           status?: string
           task_type?: string
           title?: string
@@ -6070,20 +5149,6 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tasks_source_appointment_id_fkey"
-            columns: ["source_appointment_id"]
-            isOneToOne: false
-            referencedRelation: "appointments"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tasks_source_note_id_fkey"
-            columns: ["source_note_id"]
-            isOneToOne: false
-            referencedRelation: "patient_notes"
             referencedColumns: ["id"]
           },
         ]
@@ -6279,7 +5344,7 @@ export type Database = {
   }
 }
 
-type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+type DatabaseWithoutInternals = Omit<Database, "__InternalApi">
 
 type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
@@ -6287,12 +5352,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -6316,11 +5381,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -6341,11 +5406,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
+  TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -6366,11 +5431,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -6383,11 +5448,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never) = never,
+    : never = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }

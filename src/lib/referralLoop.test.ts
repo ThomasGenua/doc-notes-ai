@@ -37,11 +37,6 @@ describe('loopState — precedence', () => {
     expect(state.stage).toBe('awaiting-report');
   });
 
-  it('treats a provider confirmation as transmission without a manual sent status', () => {
-    const state = loopState({ ...base, status: 'pending', sentAt: null, providerConfirmedAt: daysAgo(2) }, NOW);
-    expect(state.stage).toBe('awaiting-report');
-  });
-
   it('a report outranks "sent" once one has arrived', () => {
     const state = loopState({ ...base, sentAt: daysAgo(20), reportReceivedAt: daysAgo(1) }, NOW);
     expect(state.stage).toBe('awaiting-review');

@@ -88,22 +88,6 @@ export function draftIsStale(draft: StoredDraft, noteVersion: number | null): bo
   return noteVersion !== draft.baseVersion;
 }
 
-/**
- * What the indicator should say once it is known whether the form still differs
- * from what was last saved.
- *
- * 'unsaved' is set the moment a difference is seen, and the timer that would
- * write it is cancelled by the very next render if the difference is gone. When
- * a note is opened, the saved baseline is set immediately while the form takes
- * the note's text a render later, so the first render compares a stale empty
- * form against the note, sees a difference that does not exist, and marks it
- * unsaved — and nothing ever cleared it. A difference that has gone is no
- * longer unsaved work.
- */
-export function settleSaveState(state: SaveState, dirty: boolean): SaveState {
-  return state === 'unsaved' && !dirty ? 'clean' : state;
-}
-
 export function describeSaveState(state: SaveState): string {
   switch (state) {
     case 'unsaved':

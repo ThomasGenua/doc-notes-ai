@@ -7,14 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Plus, Search, FileSignature, Calendar, Clock, ArrowRight, FileCheck, CheckCircle2, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { loopState, loopBadge, type LoopBadge } from "@/lib/referralLoop";
-import { useActivePatients } from "@/hooks/useActivePatients";
 
 interface Referral {
   id: string;
@@ -36,7 +35,6 @@ interface Referral {
   report_summary: string | null;
   report_document_id: string | null;
   acknowledged_at: string | null;
-  provider_confirmed_at?: string | null;
 }
 
 interface ReferralDocument {
@@ -102,7 +100,7 @@ function ReportDialog({
       return;
     }
     setSaving(true);
-    const { error } = await supabase
+    const { error } = await api
       .from("referrals")
       .update({
         report_received_at: new Date(receivedDate).toISOString(),
@@ -183,15 +181,14 @@ export function ReferralTrackingView() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const { patients } = useActivePatients();
   const [form, setForm] = useState({
-    patient_id: "", patient_name: "", specialist_name: "", specialty: "", reason: "",
+    patient_name: "", specialist_name: "", specialty: "", reason: "",
     icd_code: "", urgency: "routine", notes: "", scheduled_date: "",
   });
 
   const fetchReferrals = async () => {
     if (!user) return;
-    const { data } = await supabase.from("referrals").select("*")
+    const { data } = await api.from("referrals").select("*")
       .eq("physician_id", user.id).order("created_at", { ascending: false });
     setReferrals(((data as unknown) as Referral[]) || []);
     setLoading(false);
@@ -210,7 +207,7 @@ export function ReferralTrackingView() {
     void (async () => {
       const results = await Promise.all(
         missing.map(async (patientId) => {
-          const { data } = await supabase
+          const { data } = await api
             .from("patient_documents")
             .select("id, file_name")
             .eq("physician_id", user.id)
@@ -228,18 +225,11 @@ export function ReferralTrackingView() {
   }, [referrals, user, documentsByPatient]);
 
   const handleCreate = async () => {
-    const chosen = patients?.find(patient => patient.id === form.patient_id);
-    if (!user || !chosen || !form.specialist_name || !form.specialty || !form.reason) {
-      toast.error("Choose a patient from the chart"); return;
+    if (!user || !form.patient_name || !form.specialist_name || !form.specialty || !form.reason) {
+      toast.error("Please fill required fields"); return;
     }
-    const { error } = await supabase.from("referrals").insert({
-      physician_id: user.id,
-      patient_id: chosen.id,
-      patient_name: `${chosen.firstName} ${chosen.lastName}`,
-      specialist_name: form.specialist_name,
-      specialty: form.specialty,
-      reason: form.reason,
-      urgency: form.urgency,
+    const { error } = await api.from("referrals").insert({
+      physician_id: user.id, ...form,
       icd_code: form.icd_code || null, notes: form.notes || null,
       scheduled_date: form.scheduled_date || null,
     });
@@ -249,12 +239,12 @@ export function ReferralTrackingView() {
     }
     toast.success("Referral created");
     setDialogOpen(false);
-    setForm({ patient_id: "", patient_name: "", specialist_name: "", specialty: "", reason: "", icd_code: "", urgency: "routine", notes: "", scheduled_date: "" });
+    setForm({ patient_name: "", specialist_name: "", specialty: "", reason: "", icd_code: "", urgency: "routine", notes: "", scheduled_date: "" });
     fetchReferrals();
   };
 
   const updateStatus = async (id: string, status: string) => {
-    const { error } = await supabase.from("referrals").update({ status }).eq("id", id);
+    const { error } = await api.from("referrals").update({ status }).eq("id", id);
     if (error) {
       toast.error("Status not updated", { description: error.message });
       return;
@@ -262,12 +252,12 @@ export function ReferralTrackingView() {
     // Worth being clear about what this does and does not mean: marking a
     // referral "sent" records that a human sent it. Nothing here transmits.
     // It also does not, on its own, close the loop — see src/lib/referralLoop.ts.
-    toast.success(status === "sent" ? "Recorded manually as sent. This does not confirm the recipient received it." : `Status updated to ${status}`);
+    toast.success(`Status updated to ${status}`);
     fetchReferrals();
   };
 
   const acknowledge = async (referral: Referral) => {
-    const { error } = await supabase.rpc('acknowledge_referral_report', {
+    const { error } = await api.rpc('acknowledge_referral_report', {
       p_referral_id: referral.id,
       p_idempotency_key: `ack:${referral.id}`,
     });
@@ -291,7 +281,6 @@ export function ReferralTrackingView() {
             urgency: r.urgency,
             createdAt: r.created_at,
             sentAt: r.sent_at,
-            providerConfirmedAt: r.provider_confirmed_at,
             reportReceivedAt: r.report_received_at,
             acknowledgedAt: r.acknowledged_at,
           },
@@ -328,13 +317,7 @@ export function ReferralTrackingView() {
             <DialogHeader><DialogTitle>Create Referral</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <div><Label>Patient *</Label>
-                  <Select value={form.patient_id} onValueChange={value => setForm({ ...form, patient_id: value })}>
-                    <SelectTrigger><SelectValue placeholder="Choose a patient from the chart" /></SelectTrigger>
-                    <SelectContent>{(patients ?? []).map(patient => <SelectItem key={patient.id} value={patient.id}>{patient.lastName}, {patient.firstName}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">A typed name is not the chart.</p>
-                </div>
+                <div><Label>Patient Name *</Label><Input value={form.patient_name} onChange={e => setForm({...form, patient_name: e.target.value})} /></div>
                 <div><Label>Specialist *</Label><Input value={form.specialist_name} onChange={e => setForm({...form, specialist_name: e.target.value})} /></div>
               </div>
               <div className="grid grid-cols-2 gap-4">

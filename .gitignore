@@ -50,7 +50,3 @@ playwright-report/
 # not be, and by the time anyone looks it is in the history of every clone.
 backups/
 *.dump
-
-# Local font tooling and synthetic PDF render checks, never patient records.
-tmp/
-output/pdf/

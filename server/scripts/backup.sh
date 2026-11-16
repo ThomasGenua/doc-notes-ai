@@ -82,7 +82,7 @@ mkdir -p "$OUT_DIR"
 # directory it was configured with. Refused rather than warned: a warning
 # scrolls past, and this is cheap to get right and expensive to get wrong.
 if command -v git > /dev/null 2>&1 && git -C "$OUT_DIR" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
-  if ! git -C "$OUT_DIR" check-ignore -q "$OUT_DIR/probe.dump" 2>/dev/null; then
+  if ! git -C "$OUT_DIR" check-ignore -q probe.dump 2>/dev/null; then
     echo "backup: refusing to write into $OUT_DIR" >&2
     echo "        It is inside a git working tree and dumps there are not ignored," >&2
     echo "        so this backup could be committed. Write outside the repository," >&2

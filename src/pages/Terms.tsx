@@ -19,7 +19,7 @@ const Terms = () => {
         <meta property="og:title" content="Terms of Service — GPTDoc" />
         <meta property="og:url" content={publicSiteUrl('/terms')} />
       </Helmet>
-      <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-screen bg-background">
+      <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <Button variant="ghost" size="sm" asChild>

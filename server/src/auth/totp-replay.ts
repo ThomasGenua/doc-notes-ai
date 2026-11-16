@@ -1,5 +1,7 @@
-import type { Executor } from '../db.js';
+import type pg from 'pg';
 import { matchingSteps } from './totp.js';
+
+type Executor = Pick<pg.PoolClient, 'query'>;
 
 /**
  * Where a TOTP code is accepted, and where it stops being acceptable.
@@ -12,13 +14,13 @@ import { matchingSteps } from './totp.js';
  * already used it.
  *
  * Every place that checks an authenticator code calls acceptTotp; nothing else
- * imports matchingSteps (totp-replay.test.ts holds that).
+ * imports matchingSteps.
  */
 
 export type TotpOutcome = 'accepted' | 'reused' | 'invalid';
 
 /**
- * Sets the marker profiles_guard_two_factor (migration 0031) looks for, for this
+ * Sets the marker profiles_guard_two_factor (migration 0012) looks for, for this
  * transaction only. Called by the code that is entitled to change two-factor
  * settings under a signed-in actor; a client cannot reach it.
  */

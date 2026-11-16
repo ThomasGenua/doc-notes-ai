@@ -7,14 +7,10 @@ const signingKey = new TextEncoder().encode(config.JWT_SIGNING_KEY);
 const ISSUER = 'gptdoc-api';
 const AUDIENCE = 'gptdoc-app';
 /**
- * A different audience, not a flag on the same token shape.
- *
- * `jwtVerify`'s `audience` check is enforced by the `jose` library itself, not
- * by application code remembering to look at a claim — so a pending-2FA token
- * is refused by `verifyAccessToken` (and therefore by `authenticate`) by
- * construction, the same way an access token is refused here. Two disjoint
- * token spaces rather than one token with a "still needs 2FA" bit that every
- * protected route would have to remember to check.
+ * A different audience, not a flag on the same token shape: `jwtVerify`'s
+ * audience check is enforced by `jose` itself, so a pending-2FA token is
+ * refused by `verifyAccessToken` (and therefore by `authenticate`) by
+ * construction, and an access token is refused by verifyPending2FAToken.
  */
 const PENDING_2FA_AUDIENCE = 'gptdoc-2fa-pending';
 
@@ -56,11 +52,10 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenClaim
 /**
  * Issued once a password has been verified for an account with 2FA enabled,
  * and good for nothing else: it identifies the account and asserts "the
- * password was correct", and nothing more. A route behind `authenticate`
- * cannot be reached with it — the audience does not match — so it cannot
- * stand in for a session no matter what a client does with it.
+ * password was correct". A route behind `authenticate` cannot be reached with
+ * it — the audience does not match.
  *
- * Five minutes: long enough to read a authenticator app, short enough that a
+ * Five minutes: long enough to read an authenticator app, short enough that a
  * pending token left in a browser tab is not a standing credential.
  */
 export async function issuePending2FAToken(actor: Actor): Promise<string> {

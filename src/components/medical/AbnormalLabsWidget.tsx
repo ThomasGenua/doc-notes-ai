@@ -7,7 +7,6 @@ import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, subDays } from "date-fns";
 import { isViewEnabled } from "@/lib/viewReadiness";
-import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface AbnormalLab {
   id: string;
@@ -23,7 +22,6 @@ interface AbnormalLabsWidgetProps {
 }
 
 export function AbnormalLabsWidget({ onNavigate }: AbnormalLabsWidgetProps) {
-  const ui = useUiTranslation();
   const { user } = useAuth();
   const [abnormalLabs, setAbnormalLabs] = useState<AbnormalLab[]>([]);
 
@@ -76,7 +74,7 @@ export function AbnormalLabsWidget({ onNavigate }: AbnormalLabsWidgetProps) {
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-lg flex items-center gap-2">
           <AlertTriangle className="w-5 h-5 text-destructive" />
-          {ui("Abnormal Labs")}
+          Abnormal Labs
         </CardTitle>
         <Badge variant="destructive">{abnormalLabs.length}</Badge>
       </CardHeader>
@@ -116,7 +114,7 @@ export function AbnormalLabsWidget({ onNavigate }: AbnormalLabsWidgetProps) {
           className="w-full mt-2" 
           onClick={() => onNavigate('labs')}
         >
-          {ui("View all lab results")}
+          View all lab results
         </Button>
       </CardContent>
     </Card>

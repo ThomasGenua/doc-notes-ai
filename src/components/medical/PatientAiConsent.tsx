@@ -8,7 +8,6 @@ import {
   type PatientAiConsentStatus,
 } from "@/lib/api/client";
 import { toast } from "sonner";
-import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 interface PatientAiConsentProps {
   patientId: string;
@@ -23,7 +22,6 @@ interface PatientAiConsentProps {
  * here too.
  */
 export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
-  const ui = useUiTranslation();
   const [status, setStatus] = useState<PatientAiConsentStatus | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -50,31 +48,27 @@ export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
     const { error } = await recordPatientAiConsent(patientId, "withdrawn");
     setWithdrawing(false);
     if (error) {
-      toast.error(error.message || ui("Could not record withdrawal"));
+      toast.error(error.message || "Could not record withdrawal");
       return;
     }
-    toast.success(ui("AI processing consent withdrawn"));
+    toast.success("AI processing consent withdrawn");
     await load();
   };
 
   const latest = status?.latest ?? null;
-  const when = (iso: string) => format(new Date(iso), "d MMM yyyy, h:mm a");
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-      <h2 className="font-medium text-foreground">{ui("AI processing consent")}</h2>
+      <h2 className="font-medium text-foreground">AI processing consent</h2>
       {loadError ? (
-        <p className="text-sm text-destructive">{ui("Could not load consent status.")}</p>
-      ) : status === null ? (
-        // Until the answer arrives nothing is known; saying "no consent on
-        // file" for that moment would tell a clinician something untrue.
-        <p className="text-sm text-muted-foreground" role="status">{ui("Checking consent status...")}</p>
+        <p className="text-sm text-destructive">Could not load consent status.</p>
       ) : status?.active && latest ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
+            Active consent recorded {format(new Date(latest.occurred_at), "d MMM yyyy, h:mm a")}
             {latest.consent_kind === "in-canada"
-              ? ui("Active consent recorded {date} — processed in Canada.", { date: when(latest.occurred_at) })
-              : ui("Active consent recorded {date} — the recording may leave Canada.", { date: when(latest.occurred_at) })}
+              ? " — processed in Canada."
+              : " — the recording may leave Canada."}
           </p>
           <Button
             type="button"
@@ -83,18 +77,18 @@ export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
             disabled={withdrawing}
             onClick={() => void withdraw()}
           >
-            {ui("Withdraw AI processing consent")}
+            Withdraw AI processing consent
           </Button>
         </div>
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
             {latest?.action === "withdrawn"
-              ? ui("Consent withdrawn {date}.", { date: when(latest.occurred_at) })
+              ? `Consent withdrawn ${format(new Date(latest.occurred_at), "d MMM yyyy, h:mm a")}.`
               : latest?.action === "granted"
-                ? ui("The previous consent does not match the current processing boundary.")
-                : ui("No AI processing consent on file.")}{" "}
-            {ui("The scribe will refuse named-patient processing until a current grant is recorded.")}
+                ? "The previous consent does not match the current processing boundary."
+                : "No AI processing consent on file."}{" "}
+            The scribe will refuse named-patient processing until a current grant is recorded.
           </p>
           <ScribeConsent
             patientId={patientId}
@@ -108,21 +102,13 @@ export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
 
       {status && status.history.length > 0 && (
         <div className="border-t border-border pt-3">
-          <p className="text-xs font-medium text-foreground mb-2">{ui("Consent history")}</p>
+          <p className="text-xs font-medium text-foreground mb-2">Consent history</p>
           <ul className="space-y-1 text-xs text-muted-foreground">
             {status.history.slice(0, 5).map((event) => (
               <li key={event.id}>
-                {event.action === "granted"
-                  ? ui("{date} — granted ({kind}) · notice {version}", {
-                      date: when(event.occurred_at),
-                      // The stored code, shown as itself: it is a record value, not copy.
-                      kind: event.consent_kind ?? "",
-                      version: event.notice_version,
-                    })
-                  : ui("{date} — withdrawn · notice {version}", {
-                      date: when(event.occurred_at),
-                      version: event.notice_version,
-                    })}
+                {format(new Date(event.occurred_at), "d MMM yyyy, h:mm a")} —{" "}
+                {event.action === "granted" ? `granted (${event.consent_kind})` : "withdrawn"}
+                {" · notice "}{event.notice_version}
               </li>
             ))}
           </ul>

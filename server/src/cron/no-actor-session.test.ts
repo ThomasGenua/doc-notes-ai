@@ -4,26 +4,29 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Executor } from '../db.js';
+import type pg from 'pg';
+
+type Executor = Pick<pg.PoolClient, 'query'>;
 
 /**
+ * Ported from origin/main #232 / #233.
+ *
  * /cron/briefs and /cron/triage hold one admin connection outside any
  * transaction, and used to take it from the pool as they found it. A pooled
  * session that has served a transaction-bound actor keeps request.jwt.claims
- * as '' afterwards, and auth.uid() raises 22P02 on ''. Both routes record each
- * disclosure through log_phi_disclosure, which reads auth.uid(), and triage's
- * UPDATE fires the portal_messages audit trigger, which reads it too. On such
- * a connection every item was skipped as "disclosure audit failed": closed,
- * so nothing reached the model, but no brief or triage was ever produced.
+ * as '' afterwards, and (before migration 0008) auth.uid() raised 22P02 on ''.
+ * Both routes record each disclosure through log_phi_disclosure, which reads
+ * auth.uid(), and triage's UPDATE fires the portal_messages audit trigger,
+ * which reads it too. On such a connection every item was skipped as
+ * "disclosure audit failed": nothing reached the model, but no brief or triage
+ * was ever produced.
  *
- * Migration 0056 makes auth.uid(), auth.role() and auth.email() read '' as no
- * actor, which removes the failure at the source; connectWithoutActor() stays
- * as defence in depth.
+ * Migration 0008 makes auth.uid(), auth.role() and auth.email() read '' as no
+ * actor; connectWithoutActor() stays as defence in depth.
  *
- * The routes read every physician's appointments and messages, and node:test
- * runs files concurrently against one database, so calling them here would
- * brief and triage other suites' fixtures. This runs the two statements that
- * failed, against this suite's own rows, on the connection the routes take.
+ * Calling the routes here would brief and triage other suites' fixtures, so
+ * this runs the two statements that failed, against this suite's own rows, on
+ * the connection the routes take.
  */
 const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
 const HERE = path.dirname(fileURLToPath(import.meta.url));

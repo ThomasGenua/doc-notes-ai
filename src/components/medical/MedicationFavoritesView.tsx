@@ -13,7 +13,7 @@ import {
   Save,
   X
 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import {
@@ -64,7 +64,7 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
 
   const fetchFavorites = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('medication_favorites')
       .select('*')
       .eq('physician_id', user.id)
@@ -137,11 +137,11 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
     // a prescription. A save that silently did nothing left the prescriber
     // believing a corrected default had been stored.
     if (editingFavorite) {
-      const { error } = await supabase.from('medication_favorites').update(favoriteData).eq('id', editingFavorite.id);
+      const { error } = await api.from('medication_favorites').update(favoriteData).eq('id', editingFavorite.id);
       if (error) { toast.error(`Could not update this favourite: ${error.message}`); return; }
       toast.success('Favorite updated');
     } else {
-      const { error } = await supabase.from('medication_favorites').insert(favoriteData);
+      const { error } = await api.from('medication_favorites').insert(favoriteData);
       if (error) { toast.error(`Could not add this favourite: ${error.message}`); return; }
       toast.success('Favorite added');
     }
@@ -151,7 +151,7 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase.from('medication_favorites').delete().eq('id', id);
+    const { error } = await api.from('medication_favorites').delete().eq('id', id);
     if (error) { toast.error(`Could not remove this favourite: ${error.message}`); return; }
     toast.success('Favorite removed');
     fetchFavorites();
@@ -159,8 +159,8 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
 
   const handleSelect = async (favorite: MedicationFavorite) => {
     if (onSelectFavorite) {
-      // fire-and-forget: a use counter for sorting; the selection itself does not depend on it.
-      await supabase
+      // Increment use count
+      await api
         .from('medication_favorites')
         .update({ use_count: favorite.useCount + 1 })
         .eq('id', favorite.id);

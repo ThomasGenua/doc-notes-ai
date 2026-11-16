@@ -2,58 +2,78 @@ import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter } from '../middleware.js';
 import { config, isProduction } from '../config.js';
-import { withoutActor } from '../db.js';
+import { withActor, withoutActor } from '../db.js';
 import {
   AuthError,
   completeTwoFactorLogin,
-  createSessionFor,
   login,
   logout,
   revokeAllSessions,
   refresh,
-  signInHistory,
   type RequestContext,
+  type SessionResult,
 } from './service.js';
 import {
-  changePassword,
-  consumeToken,
+  changeOwnPassword,
   register,
-  requestMagicLink,
   requestPasswordReset,
   resendVerification,
   resetPassword,
   verifyEmail,
 } from './registration.js';
-import { PENDING_2FA_COOKIE, pending2faCookieOptions } from './cookies.js';
 
 const REFRESH_COOKIE = 'gptdoc_rt';
 
 /**
  * The refresh token is delivered as an httpOnly cookie rather than in the
- * response body. Supabase-js kept the session in localStorage, which means any
+ * response body. previous hosted database platform-js kept the session in localStorage, which means any
  * XSS in a 254-component application yields a long-lived credential to a
  * clinical record system. httpOnly removes that path; the short-lived access
  * token is the only thing script can touch.
  */
-const refreshCookieOptions = {
+const REFRESH_COOKIE_BASE = {
   httpOnly: true,
   secure: isProduction,
   sameSite: 'lax' as const,
   path: '/auth',
-};
+} as const;
+
+/** Companion flag so /auth/refresh can re-apply a persistent maxAge after rotation. */
+const REMEMBER_COOKIE = 'gptdoc_remember';
+
+/** Express cookie maxAge is milliseconds. 30 days. */
+const REMEMBER_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function refreshCookieOptions(remember: boolean) {
+  return remember
+    ? { ...REFRESH_COOKIE_BASE, maxAge: REMEMBER_MAX_AGE_MS }
+    : { ...REFRESH_COOKIE_BASE };
+}
+
+function rememberCookieOptions(remember: boolean) {
+  // Same scope as the refresh cookie; value is only a boolean flag (not a secret).
+  return remember
+    ? { ...REFRESH_COOKIE_BASE, maxAge: REMEMBER_MAX_AGE_MS }
+    : { ...REFRESH_COOKIE_BASE };
+}
+
+function wantsRemember(req: Request, bodyRemember?: boolean): boolean {
+  if (bodyRemember === true) return true;
+  if (bodyRemember === false) return false;
+  return req.cookies?.[REMEMBER_COOKIE] === '1';
+}
 
 const credentialsSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(1).max(512),
+  remember: z.boolean().optional(),
 });
 
 const twoFactorLoginSchema = z.object({
-  // Optional because the OAuth callback cannot hand the token to the client —
-  // it is a redirect — so it leaves it in a cookie instead and the client posts
-  // only the code. Password and magic-link sign-in both send it in the body.
-  pendingToken: z.string().min(1).optional(),
-  // 6-digit TOTP or an 8+ character backup code (two-factor.ts's shape).
+  pendingToken: z.string().min(1).max(2048),
+  // 6-digit TOTP or a backup code (two-factor.ts's shape).
   code: z.string().min(6).max(64),
+  remember: z.boolean().optional(),
 });
 
 const updateUserSchema = z.object({
@@ -64,14 +84,28 @@ const updateUserSchema = z.object({
   data: z.record(z.string(), z.unknown()).optional(),
 });
 
+/** Sets the refresh (and remember) cookies for a session just created by sign-in. */
+function sendNewSession(res: Response, session: SessionResult, remember: boolean) {
+  const response = res.cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions(remember));
+  if (remember) {
+    response.cookie(REMEMBER_COOKIE, '1', rememberCookieOptions(true));
+  } else {
+    response.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
+  }
+  return response.json({ accessToken: session.accessToken, user: session.user });
+}
+
 const registerSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(8).max(512),
-  // Two arguments since zod 4: the key schema, then the value schema. The
-  // one-argument form still parses at runtime — which is why nothing caught
-  // this except tsc — but it reads the lone argument as the KEY schema, so
-  // what looked like "any values" was "keys that are unknown".
-  userMetadata: z.record(z.string(), z.unknown()).optional(),
+  userMetadata: z.object({
+    full_name: z.string().trim().min(2).max(160),
+    country: z.enum(['CA', 'GB', 'US']),
+    province: z.string().trim().min(2).max(100),
+    licensing_college: z.string().trim().min(3).max(240),
+    license_number: z.string().trim().min(3).max(100),
+    specialty: z.string().trim().min(2).max(160),
+  }),
 });
 
 export function authRoutes(app: Express): void {
@@ -92,63 +126,37 @@ export function authRoutes(app: Express): void {
     }
 
     try {
+      const remember = parsed.data.remember === true;
       const outcome = await login(parsed.data.email, parsed.data.password, contextOf(req));
       // The password was right, but that is not a session yet: no cookie, no
-      // access token. Only completeTwoFactorLogin() below can turn this into
-      // one, and only with the code that goes with it.
+      // access token. Only /auth/login/verify-2fa can turn this into one, and
+      // only with the code that goes with it. The client carries `remember`
+      // over to that call.
       if (outcome.requiresTwoFactor) {
         return res.json({ requiresTwoFactor: true, pendingToken: outcome.pendingToken });
       }
-      const { session } = outcome;
-      return res
-        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .json({ accessToken: session.accessToken, user: session.user });
+      return sendNewSession(res, outcome.session, remember);
     } catch (err) {
       return sendAuthError(res, err);
     }
   });
 
   // The second half of a 2FA sign-in. Rate-limited per IP like /auth/login
-  // itself, and completeTwoFactorLogin() separately counts and locks out
-  // repeated wrong codes per account — a six-digit code needs a much tighter
-  // per-account ceiling than an IP-keyed request limiter can express on its
-  // own, the same reasoning login()'s own lockout exists for.
-  app.post(
-    '/auth/login/verify-2fa',
-    limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000),
-    async (req, res) => {
-      const parsed = twoFactorLoginSchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json({ error: 'A pending token and code are required' });
-      }
+  // itself (its own bucket); completeTwoFactorLogin() separately counts and
+  // locks out repeated wrong codes per account.
+  app.post('/auth/login/verify-2fa', limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
+    const parsed = twoFactorLoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'A pending token and code are required' });
+    }
 
-      // Body first, then the cookie the OAuth callback left.
-      const pendingToken = parsed.data.pendingToken ?? req.cookies[PENDING_2FA_COOKIE];
-      if (!pendingToken) {
-        return res.status(400).json({ error: 'A pending token and code are required' });
-      }
-
-      try {
-        const session = await completeTwoFactorLogin(
-          pendingToken,
-          parsed.data.code,
-          contextOf(req),
-        );
-        // Cleared only once the code is accepted. Clearing it on a wrong code
-        // would make a typo cost the whole Google round trip, where the
-        // password path just lets the clinician type it again — and it would
-        // buy nothing: the pending token expires in five minutes either way,
-        // and repeated wrong codes are already bounded by the per-account
-        // lockout in completeTwoFactorLogin.
-        res.clearCookie(PENDING_2FA_COOKIE, pending2faCookieOptions);
-        return res
-          .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-          .json({ accessToken: session.accessToken, user: session.user });
-      } catch (err) {
-        return sendAuthError(res, err);
-      }
-    },
-  );
+    try {
+      const session = await completeTwoFactorLogin(parsed.data.pendingToken, parsed.data.code, contextOf(req));
+      return sendNewSession(res, session, parsed.data.remember === true);
+    } catch (err) {
+      return sendAuthError(res, err);
+    }
+  });
 
   app.post('/auth/refresh', limiter(config.REFRESH_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
     const token = req.cookies[REFRESH_COOKIE];
@@ -157,15 +165,20 @@ export function authRoutes(app: Express): void {
     }
 
     try {
+      const remember = wantsRemember(req);
       const session = await refresh(token, contextOf(req));
-      return res
-        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .json({ accessToken: session.accessToken, user: session.user });
+      const cookieOpts = refreshCookieOptions(remember);
+      const response = res.cookie(REFRESH_COOKIE, session.refreshToken, cookieOpts);
+      if (remember) {
+        response.cookie(REMEMBER_COOKIE, '1', rememberCookieOptions(true));
+      }
+      return response.json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
       // Only a definitive authentication refusal invalidates the cookie.
       // A database outage must not destroy a valid refresh credential.
       if (err instanceof AuthError && (err.status === 401 || err.status === 403)) {
-        res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+        res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(false));
+        res.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
       }
       return sendAuthError(res, err);
     }
@@ -174,7 +187,11 @@ export function authRoutes(app: Express): void {
   app.post('/auth/logout', async (req, res) => {
     const token = req.cookies[REFRESH_COOKIE];
     if (token) await logout(token);
-    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
+    return res
+      .clearCookie(REFRESH_COOKIE, refreshCookieOptions(false))
+      .clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false))
+      .status(204)
+      .end();
   });
 
   /**
@@ -192,40 +209,133 @@ export function authRoutes(app: Express): void {
    */
   app.post('/auth/logout-all', authenticate, async (req, res) => {
     await revokeAllSessions(req.actor.userId, 'user_requested_global_signout');
-    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
+    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(false)).clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false)).status(204).end();
   });
 
-  // The account as the server holds it. Used to return only the id and email,
-  // so a session started from an email link had no name in it until a reload
-  // replaced it with one from /auth/refresh, and the profile screen's Created
-  // and Last Sign In rows could only ever show a dash.
-  app.get('/auth/me', authenticate, async (req, res) => {
-    const account = await withoutActor(async (tx) => {
-      const { rows } = await tx.query<{
-        user_metadata: Record<string, unknown>;
-        created_at: Date;
-        last_sign_in_at: Date | null;
+  app.get('/auth/me', authenticate, (req, res) => {
+    res.json({ user: { id: req.actor.userId, email: req.actor.email } });
+  });
+
+  /**
+   * Everything the doctor shell needs to decide what it may render.
+   *
+   * This intentionally lives behind one authenticated endpoint. The previous
+   * boot path made four dependent generic-data requests (roles, permissions,
+   * membership and practice), so a remote database could leave the entire
+   * application on a loading skeleton for tens of seconds. Keeping the read in
+   * one actor-bound transaction also gives every part of the shell one
+   * consistent authorization snapshot.
+   */
+  app.get('/auth/access-context', authenticate, async (req, res) => {
+    const context = await withActor(req.actor, async (tx) => {
+      const result = await tx.query<{
+        roles: string[];
+        permissions: string[];
+        practice_id: string | null;
+        practice_country: string | null;
+        platform_role: 'doctor' | 'superadmin';
+        verification_status: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
+        verification_deadline: Date;
       }>(
-        `SELECT user_metadata, created_at, last_sign_in_at FROM public.users WHERE id = $1`,
+        `WITH assigned_roles AS MATERIALIZED (
+           SELECT ur.role::text AS role
+           FROM public.user_roles ur
+           WHERE ur.user_id = $1
+         ),
+         effective_roles AS (
+           SELECT role FROM assigned_roles
+           UNION ALL
+           SELECT 'physician'
+           WHERE NOT EXISTS (SELECT 1 FROM assigned_roles)
+         ),
+         effective_permissions AS (
+           SELECT DISTINCT rp.permission::text AS permission
+           FROM public.role_permissions rp
+           JOIN effective_roles er ON er.role = rp.role::text
+         ),
+         preferred_practice AS (
+           SELECT pm.practice_id, p.country
+           FROM public.practice_members pm
+           JOIN public.practices p ON p.id = pm.practice_id
+           WHERE pm.user_id = $1
+             AND pm.is_active = true
+           ORDER BY CASE pm.role
+             WHEN 'owner' THEN 0
+             WHEN 'admin' THEN 1
+             WHEN 'provider' THEN 2
+             WHEN 'staff' THEN 3
+             ELSE 4
+           END,
+           pm.joined_at NULLS LAST,
+           pm.practice_id
+           LIMIT 1
+         )
+         SELECT
+           COALESCE(
+             (SELECT array_agg(role ORDER BY role) FROM assigned_roles),
+             ARRAY[]::text[]
+           ) AS roles,
+           COALESCE(
+             (SELECT array_agg(permission ORDER BY permission) FROM effective_permissions),
+             ARRAY[]::text[]
+           ) AS permissions,
+           (SELECT practice_id::text FROM preferred_practice) AS practice_id,
+           (SELECT country::text FROM preferred_practice) AS practice_country,
+           u.platform_role,
+           u.professional_verification_status AS verification_status,
+           u.professional_verification_deadline AS verification_deadline
+         FROM public.users u
+         WHERE u.id = $1`,
         [req.actor.userId],
       );
-      return rows[0] ?? null;
-    });
-    if (!account) return res.status(401).json({ error: 'Sign in again', code: 'no_account' });
-    return res.json({
-      user: {
-        id: req.actor.userId,
-        email: req.actor.email,
-        userMetadata: account.user_metadata,
-        created_at: account.created_at.toISOString(),
-        last_sign_in_at: account.last_sign_in_at?.toISOString() ?? null,
-      },
-    });
-  });
 
-  // The caller's own recent sign-in attempts. See signInHistory().
-  app.get('/auth/sign-in-history', authenticate, limiter(30, 60_000), async (req, res) => {
-    return res.json(await signInHistory(req.actor.userId));
+      const row = result.rows[0];
+      const roles = row?.roles ?? [];
+      const permissions = new Set(row?.permissions ?? []);
+
+      // Preserve the established first-user behaviour: accounts created
+      // before explicit role assignment act as the owning physician and can
+      // configure their practice. This is resolved on the trusted server,
+      // never from a role or claim supplied by the browser.
+      if (roles.length === 0) {
+        for (const permission of [
+          'manage_roles',
+          'admin_settings',
+          'manage_staff',
+          'manage_practice',
+          'view_audit_log',
+        ]) {
+          permissions.add(permission);
+        }
+      }
+
+      const subResult = await tx.query<{ status: string; plan_key: string }>(
+        `SELECT status, plan_key FROM public.gptdoc_subscriptions WHERE user_id = $1`,
+        [req.actor.userId],
+      );
+      const sub = subResult.rows[0];
+      const isSuperadmin = row?.platform_role === 'superadmin';
+      const hasActiveSubscription = isSuperadmin || Boolean(
+        sub
+        && sub.status === 'active'
+        && (sub.plan_key === 'pro_monthly' || sub.plan_key === 'pro_yearly'),
+      );
+
+      return {
+        roles,
+        permissions: [...permissions].sort(),
+        practiceId: row?.practice_id ?? null,
+        practiceCountry: row?.practice_country ?? null,
+        platformRole: row?.platform_role ?? 'doctor',
+        verificationStatus: isSuperadmin ? 'verified' : (row?.verification_status ?? 'pending'),
+        verificationDeadline: row?.verification_deadline ?? null,
+        hasActiveSubscription,
+        subscriptionStatus: sub?.status ?? 'inactive',
+        subscriptionPlanKey: sub?.plan_key ?? null,
+      };
+    });
+
+    return res.json(context);
   });
 
   app.post('/auth/register', limiter(5, 60 * 60_000), async (req, res) => {
@@ -238,7 +348,7 @@ export function authRoutes(app: Express): void {
       const user = await register(
         parsed.data.email,
         parsed.data.password,
-        parsed.data.userMetadata ?? {},
+        parsed.data.userMetadata,
       );
       // No session is returned: the account is unusable until the address is
       // verified, and returning one here would skip that.
@@ -248,7 +358,7 @@ export function authRoutes(app: Express): void {
     }
   });
 
-  app.post('/auth/verify-email', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/verify-email', async (req, res) => {
     const token = tokenFrom(req.body);
     if (!token) return res.status(400).json({ error: 'Missing token' });
 
@@ -273,55 +383,24 @@ export function authRoutes(app: Express): void {
     return res.status(202).json({ sent: true });
   });
 
-  app.post('/auth/password-reset/confirm', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/password-reset/confirm', async (req, res) => {
     const body = (req.body ?? {}) as { token?: string; password?: string };
     if (!body.token || !body.password) {
       return res.status(400).json({ error: 'Token and password are required' });
     }
 
     try {
-      await resetPassword(body.token, body.password, contextOf(req));
+      await resetPassword(body.token, body.password);
       return res.json({ reset: true });
     } catch (err) {
       return sendAuthError(res, err);
     }
   });
 
-  app.post('/auth/magic-link', limiter(5, 60 * 60_000), async (req, res) => {
-    const email = emailFrom(req.body);
-    if (email) await requestMagicLink(email);
-    return res.status(202).json({ sent: true });
-  });
-
-  app.post('/auth/magic-link/consume', limiter(5, 60 * 60_000), async (req, res) => {
-    const token = tokenFrom(req.body);
-    if (!token) return res.status(400).json({ error: 'Missing token' });
-
-    try {
-      const user = await consumeToken(token, 'magic_link');
-      const outcome = await createSessionFor(user.id, contextOf(req));
-      // True when this link confirmed the address and, in doing so, removed a
-      // password set before anyone had proved they own it (see
-      // createSessionFor). The page says so; otherwise the password the
-      // clinician remembers setting just stops working, with no reason given.
-      const { passwordCleared } = outcome;
-      // Following a link sent to the address on file is one factor. An account
-      // with TOTP enrolled still owes its code, exactly as at /auth/login.
-      if (outcome.requiresTwoFactor) {
-        return res.json({ requiresTwoFactor: true, pendingToken: outcome.pendingToken, passwordCleared });
-      }
-      const { session } = outcome;
-      return res
-        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .json({ accessToken: session.accessToken, user: session.user, passwordCleared });
-    } catch (err) {
-      return sendAuthError(res, err);
-    }
-  });
-
-  // Counted per clinician (authenticate runs first). changePassword() keeps
-  // its own, tighter count of wrong current passwords; this only bounds how
-  // fast one session can make the server hash.
+  // A password change needs the current password, plus a TOTP or backup code
+  // when two-factor is on (changeOwnPassword). The request limiter only bounds
+  // how fast one address can make the server hash; changeOwnPassword keeps its
+  // own per-clinician count of wrong answers.
   app.patch('/auth/user', authenticate, limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
     const parsed = updateUserSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -330,13 +409,13 @@ export function authRoutes(app: Express): void {
     const body = parsed.data;
 
     try {
-      const session = body.password
-        ? await changePassword(
-            req.actor.userId,
-            { newPassword: body.password, currentPassword: body.currentPassword, code: body.code },
-            contextOf(req),
-          )
-        : null;
+      if (body.password) {
+        await changeOwnPassword(
+          req.actor.userId,
+          { newPassword: body.password, currentPassword: body.currentPassword, code: body.code },
+          contextOf(req),
+        );
+      }
       if (body.data) {
         await withoutActor(async (tx) => {
           await tx.query(
@@ -344,14 +423,6 @@ export function authRoutes(app: Express): void {
             [JSON.stringify(body.data), req.actor.userId],
           );
         });
-      }
-      if (session) {
-        // Every session was just revoked, this device's included. The new one
-        // replaces its cookie and access token, so the clinician who changed
-        // the password stays signed in here and nowhere else.
-        return res
-          .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-          .json({ accessToken: session.accessToken, user: session.user });
       }
       return res.json({
         user: { id: req.actor.userId, email: req.actor.email },

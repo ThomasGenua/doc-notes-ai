@@ -84,7 +84,7 @@ export function useKeyboardShortcuts(config: KeyboardShortcutsConfig) {
           go(config, 'appointments');
           break;
         case '4':
-          go(config, 'appointment-calendar');
+          go(config, 'patients');
           break;
         case '5':
           go(config, 'prescriptions');
@@ -112,7 +112,7 @@ export function useKeyboardShortcuts(config: KeyboardShortcutsConfig) {
             switch (nextE.key.toLowerCase()) {
               case 'p':
                 nextE.preventDefault();
-                go(config, 'appointment-calendar');
+                go(config, 'patients');
                 break;
               case 'n':
                 nextE.preventDefault();
@@ -160,13 +160,13 @@ export const keyboardShortcutsList = [
   { keys: ['1'], description: 'Go to Dashboard' },
   { keys: ['2'], description: 'Go to AI Assistant' },
   { keys: ['3'], description: 'Go to Appointments' },
-  { keys: ['4'], description: 'Go to Schedule' },
+  { keys: ['4'], description: 'Go to Patients' },
   { keys: ['5'], description: 'Go to Prescriptions' },
   { keys: ['6'], description: 'Go to Lab Results' },
   { keys: ['7'], description: 'Go to Notes' },
   { keys: ['8'], description: 'Go to Tasks' },
   { keys: ['9'], description: 'Go to Calculators' },
-  { keys: ['G', 'P'], description: 'Go to Schedule' },
+  { keys: ['G', 'P'], description: 'Go to Patients' },
   { keys: ['G', 'N'], description: 'Go to Notes' },
   { keys: ['G', 'T'], description: 'Go to Tasks' },
   { keys: ['G', 'A'], description: 'Go to Appointments' },

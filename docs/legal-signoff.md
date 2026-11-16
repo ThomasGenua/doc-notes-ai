@@ -10,7 +10,7 @@ Counsel and the named privacy owner must sign these **before real patients**. Co
 | Encryption | At rest and in transit for PHI, including backups and object storage | Config screenshots / KMS key policy |
 | Encounter audio retention | How long is audio kept? Who can purge? Is consent captured? | Retention schedule matching `AUDIO_RETENTION_DAYS` |
 | Backup retention | How long are encrypted backups immutable? Restoration RPO/RTO | Backup policy + last restore-drill report |
-| Health Canada | Is the intended use a medical device (SaMD) or documentation support only? The public symptom checker stays off (`PUBLIC_SYMPTOM_CHECKER_ENABLED` unset) until this memo covers it. | Intended-use memo; no diagnosis/treatment claims in UI |
+| Health Canada | Is the intended use a medical device (SaMD) or documentation support only? | Intended-use memo; no diagnosis/treatment claims in UI |
 | PIA | Privacy impact assessment for the Ontario solo-clinician pilot | Signed PIA |
 | Incident response | Named 24h contact, notification path to patients/IPC, tabletop date | Signed IR plan + tabletop notes |
 

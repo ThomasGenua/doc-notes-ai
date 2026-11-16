@@ -1,13 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { extractSoapNote, normalizeTurns, turnsToPrompt, formatDuration } from './scribe';
 
-it('keeps named caregivers separate and persists their attribution through prompts', () => {
-  const turns = normalizeTurns([{ speaker: 'other', text: 'First', participant: 'Mother' }, { speaker: 'other', text: 'Second', participant: 'Father' }]);
-  expect(turns).toHaveLength(2);
-  expect(turnsToPrompt(turns)).toBe('Other (Mother): First\nOther (Father): Second');
-  expect(normalizeTurns([{ speaker: 'patient', text: 'Third', participant: 'Name\ninjection' }])[0].participant).toBe('Name injection');
-});
-
 describe('extractSoapNote', () => {
   // Three backends serve these calls and none of them agree on the key. This
   // is why regeneration silently failed on two of the three before the shape

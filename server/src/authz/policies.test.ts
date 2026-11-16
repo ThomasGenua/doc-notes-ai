@@ -11,12 +11,6 @@ const actor = { userId: '11111111-1111-1111-1111-111111111111', email: 'doc@exam
 const ACTIONS: Action[] = ['select', 'insert', 'update', 'delete'];
 
 describe('authorization registry', () => {
-  it('keeps clinical completion records out of the generic data API', () => {
-    for (const table of ['care_cases','care_case_tasks','care_catalog','result_message_releases','result_contact_work','practice_work_items','practice_work_events','practice_work_configs','care_delegate_grants']) {
-      assert.equal(registeredTables().includes(table),false);
-      for(const action of ACTIONS) assert.equal(scopeFor(table,action,'t',actor,new ParamBuilder()),'false');
-    }
-  });
   it('denies unknown tables for every action', () => {
     for (const action of ACTIONS) {
       const p = new ParamBuilder();

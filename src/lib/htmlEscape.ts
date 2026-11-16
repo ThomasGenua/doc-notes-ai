@@ -21,17 +21,3 @@ export function escapeHtml(value: unknown): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
-
-/**
- * A URL that is safe to put in an href, or undefined.
- *
- * Escaping is not enough for a link: `javascript:alert(1)` contains nothing an
- * HTML escaper touches, and `rel="noopener"` does not stop a javascript: URL
- * from running in the opener's own origin on click. Anything a user or a model
- * supplied and that will render as a link — a directory listing's contact
- * link, a payer's website, an AI citation's URL — goes through this first.
- */
-export function httpHref(value: unknown): string | undefined {
-  const url = String(value ?? '').trim();
-  return /^https?:\/\//i.test(url) ? url : undefined;
-}

@@ -19,7 +19,6 @@ describe('scribe consent copy', () => {
         consentKind: 'in-canada',
         consentNotice: consentNotice('in-canada'),
         consentNoticeVersion: '2026-08-24',
-        clinicalFunctionsEnabled: false,
       }),
     ).toBe('in-canada');
   });

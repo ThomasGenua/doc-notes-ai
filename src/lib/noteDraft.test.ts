@@ -4,7 +4,6 @@ import {
   draftIsStale,
   draftsDiffer,
   isDraftWorthRestoring,
-  settleSaveState,
   shouldAutosave,
   type StoredDraft,
 } from './noteDraft';
@@ -119,25 +118,5 @@ describe('what the clinician is told', () => {
     ['saved', /saved/i],
   ] as const)('describes %s', (state, pattern) => {
     expect(describeSaveState(state)).toMatch(pattern);
-  });
-});
-
-
-describe('settling the save indicator', () => {
-  it('clears "unsaved" once nothing differs from what was saved', () => {
-    // A difference seen on the first render after a note opens is gone on the
-    // next; nothing else ever cleared it.
-    expect(settleSaveState('unsaved', false)).toBe('clean');
-  });
-
-  it('keeps "unsaved" while the form still differs', () => {
-    expect(settleSaveState('unsaved', true)).toBe('unsaved');
-  });
-
-  it('leaves every other state alone', () => {
-    for (const state of ['clean', 'saving', 'saved', 'failed'] as const) {
-      expect(settleSaveState(state, false)).toBe(state);
-      expect(settleSaveState(state, true)).toBe(state);
-    }
   });
 });

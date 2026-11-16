@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -10,7 +10,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { MessageSquare, Send, Plus, ArrowLeft, User, Clock, Sparkles, Wand2, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
@@ -68,12 +67,11 @@ export default function PortalMessagesView() {
   const [triaging, setTriaging] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const { toast } = useToast();
-  const ui = useUiTranslation();
 
   const triageInbox = async () => {
     setTriaging(true);
     try {
-      const { data, error } = await supabase.functions.invoke('triage-message', { body: {} });
+      const { data, error } = await api.functions.invoke('triage-message', { body: {} });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       toast({ title: 'Inbox triaged', description: `${data.processed} message(s) classified.` });
@@ -89,7 +87,7 @@ export default function PortalMessagesView() {
     if (!selectedMessage) return;
     setDrafting(true);
     try {
-      const { data, error } = await supabase.functions.invoke('draft-message-reply', {
+      const { data, error } = await api.functions.invoke('draft-message-reply', {
         body: {
           subject: selectedMessage.subject,
           content: selectedMessage.content,
@@ -128,7 +126,7 @@ export default function PortalMessagesView() {
 
   const fetchMessages = async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('portal_messages')
       .select('*')
       .eq('physician_id', user!.id)
@@ -143,7 +141,7 @@ export default function PortalMessagesView() {
   };
 
   const fetchPatients = async () => {
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name, email')
       .eq('physician_id', user!.id)
@@ -153,12 +151,10 @@ export default function PortalMessagesView() {
   };
 
   const markAsRead = async (messageId: string) => {
-    // fire-and-forget: a read receipt; if it fails the message stays unread, which is the safe way round.
-    const { error } = await supabase
+    await api
       .from('portal_messages')
       .update({ is_read: true, read_at: new Date().toISOString() })
       .eq('id', messageId);
-    if(error){toast({title:ui('Read receipt not saved'),description:ui('Please try opening the message again.'),variant:'destructive'});return;}
     
     setMessages(messages.map(m => 
       m.id === messageId ? { ...m, is_read: true } : m
@@ -186,7 +182,7 @@ export default function PortalMessagesView() {
 
     setSending(true);
 
-    const { error } = await supabase
+    const { error } = await api
       .from('portal_messages')
       .insert({
         patient_id: newPatientId,
@@ -221,7 +217,7 @@ export default function PortalMessagesView() {
   const sendReply = async (content: string, source: 'manual' | 'ai-draft' = 'manual') => {
     if (!content.trim() || !selectedMessage) return false;
 
-    const { error } = await supabase
+    const { error } = await api
       .from('portal_messages')
       .insert({
         patient_id: selectedMessage.patient_id,
@@ -242,7 +238,7 @@ export default function PortalMessagesView() {
       // Housekeeping after a reply that has already been sent successfully, so
       // a failure costs a stale draft being offered again rather than anything
       // reaching the patient twice. Logged rather than surfaced.
-      const { error: clearError } = await supabase
+      const { error: clearError } = await api
         .from('portal_messages')
         .update({ suggested_reply: null })
         .eq('id', selectedMessage.id);

@@ -19,7 +19,6 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
-import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 
 interface NoteToTaskDialogProps {
@@ -38,7 +37,6 @@ export function NoteToTaskDialog({
   noteId,
 }: NoteToTaskDialogProps) {
   const { user } = useAuth();
-  const ui = useUiTranslation();
   const [loading, setLoading] = useState(false);
   const [dueDate, setDueDate] = useState<Date | undefined>(undefined);
   const [formData, setFormData] = useState({
@@ -67,7 +65,7 @@ export function NoteToTaskDialog({
 
       if (error) throw error;
 
-      toast.success(ui("Task created successfully"));
+      toast.success("Task created successfully");
       onOpenChange(false);
       
       // Reset form
@@ -79,7 +77,7 @@ export function NoteToTaskDialog({
       });
       setDueDate(undefined);
     } catch (error) {
-      toast.error(ui("Failed to create task"));
+      toast.error("Failed to create task");
     } finally {
       setLoading(false);
     }
@@ -91,16 +89,16 @@ export function NoteToTaskDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckSquare className="w-5 h-5 text-primary" />
-            {ui("Create Follow-up Task")}
+            Create Follow-up Task
           </DialogTitle>
           <DialogDescription>
-            {ui("Create a task from this clinical note")}
+            Create a task from this clinical note
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label htmlFor="task-title">{ui("Title")}</Label>
+            <Label htmlFor="task-title">Title</Label>
             <Input
               id="task-title"
               value={formData.title}
@@ -109,7 +107,7 @@ export function NoteToTaskDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="task-description">{ui("Description")}</Label>
+            <Label htmlFor="task-description">Description</Label>
             <Textarea
               id="task-description"
               value={formData.description}
@@ -120,7 +118,7 @@ export function NoteToTaskDialog({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{ui("Task Type")}</Label>
+              <Label>Task Type</Label>
               <Select 
                 value={formData.taskType} 
                 onValueChange={(value: typeof formData.taskType) => setFormData({ ...formData, taskType: value })}
@@ -129,18 +127,18 @@ export function NoteToTaskDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="follow-up">{ui("Follow-up")}</SelectItem>
-                  <SelectItem value="callback">{ui("Callback")}</SelectItem>
-                  <SelectItem value="lab-review">{ui("Lab Review")}</SelectItem>
-                  <SelectItem value="refill">{ui("Refill")}</SelectItem>
-                  <SelectItem value="referral">{ui("Referral")}</SelectItem>
-                  <SelectItem value="general">{ui("General")}</SelectItem>
+                  <SelectItem value="follow-up">Follow-up</SelectItem>
+                  <SelectItem value="callback">Callback</SelectItem>
+                  <SelectItem value="lab-review">Lab Review</SelectItem>
+                  <SelectItem value="refill">Refill</SelectItem>
+                  <SelectItem value="referral">Referral</SelectItem>
+                  <SelectItem value="general">General</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-2">
-              <Label>{ui("Priority")}</Label>
+              <Label>Priority</Label>
               <Select 
                 value={formData.priority} 
                 onValueChange={(value: typeof formData.priority) => setFormData({ ...formData, priority: value })}
@@ -149,17 +147,17 @@ export function NoteToTaskDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="low">{ui("Low")}</SelectItem>
-                  <SelectItem value="medium">{ui("Medium")}</SelectItem>
-                  <SelectItem value="high">{ui("High")}</SelectItem>
-                  <SelectItem value="urgent">{ui("Urgent")}</SelectItem>
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                  <SelectItem value="urgent">Urgent</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
 
           <div className="space-y-2">
-            <Label>{ui("Due Date")}</Label>
+            <Label>Due Date</Label>
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -170,7 +168,7 @@ export function NoteToTaskDialog({
                   )}
                 >
                   <CalendarIcon className="mr-2 h-4 w-4" />
-                  {dueDate ? format(dueDate, "PPP") : ui("Select due date")}
+                  {dueDate ? format(dueDate, "PPP") : "Select due date"}
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0" align="start">
@@ -189,11 +187,11 @@ export function NoteToTaskDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {ui("Cancel")}
+            Cancel
           </Button>
           <Button onClick={handleCreate} disabled={loading || !formData.title}>
             <CheckSquare className="w-4 h-4 mr-2" />
-            {ui("Create Task")}
+            Create Task
           </Button>
         </DialogFooter>
       </DialogContent>

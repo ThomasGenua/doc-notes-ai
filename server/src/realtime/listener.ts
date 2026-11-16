@@ -21,6 +21,8 @@ class ChangeListener extends EventEmitter {
   private client: pg.Client | null = null;
   private reconnectDelayMs = 1000;
   private reconnecting = false;
+  private stopped = true;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Held as a field so reconnect() can detach exactly this listener from the
@@ -42,11 +44,15 @@ class ChangeListener extends EventEmitter {
   };
 
   async start(): Promise<void> {
-    await this.connect();
+    this.stopped = false;
+    try { await this.connect(); }
+    catch (error) { this.reconnect(); throw error; }
   }
 
   private async connect(): Promise<void> {
-    const client = new pg.Client({ connectionString: config.DATABASE_URL, ssl: databaseTls() });
+    if (this.stopped) return;
+    const client = new pg.Client({ connectionString: config.DATABASE_URL, ssl: databaseTls(), connectionTimeoutMillis: 5000 });
+    this.client = client;
 
     client.on('notification', this.onNotification);
 
@@ -60,8 +66,8 @@ class ChangeListener extends EventEmitter {
     });
 
     await client.connect();
+    if (this.stopped) { await client.end(); return; }
     await client.query('LISTEN app_changes');
-    this.client = client;
     this.reconnectDelayMs = 1000;
     console.info('[realtime] listening for app_changes');
   }
@@ -73,7 +79,7 @@ class ChangeListener extends EventEmitter {
     // had already nulled the field, so it returned silently. That was harmless
     // by luck rather than design; when the order came out the other way it
     // scheduled two reconnect chains against the same database.
-    if (this.reconnecting) return;
+    if (this.stopped || this.reconnecting) return;
     this.reconnecting = true;
 
     const dying = this.client;
@@ -95,7 +101,9 @@ class ChangeListener extends EventEmitter {
       dying.end().catch(() => {});
     }
 
-    setTimeout(() => {
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.stopped) return;
       this.connect()
         .then(() => {
           this.reconnecting = false;
@@ -107,9 +115,14 @@ class ChangeListener extends EventEmitter {
           this.reconnect();
         });
     }, this.reconnectDelayMs);
+    this.reconnectTimer.unref();
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.reconnecting = false;
     await this.client?.end();
     this.client = null;
   }
