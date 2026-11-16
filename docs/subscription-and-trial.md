@@ -40,7 +40,7 @@ A platform administrator has full access without a plan.
 
 ## Clinic plan
 
-One subscription for a practice, charged per seat (CAD 45.00 per clinician per month). The practice and its colleagues already exist: a practice is created in setup, and colleagues join through **Clinic invitations** on the dashboard (`practice_invitations`, migration 0049). The clinic plan is what the practice pays for (`practice_subscriptions`, migration 0083).
+One subscription for a practice, charged per seat (CAD 45.00 per clinician per month). The practice and its colleagues already exist: a practice is created in setup, and colleagues join through **Clinic invitations** on the dashboard (`practice_invitations`, migration 0049). The clinic plan is what the practice pays for (`practice_subscriptions`, migration 0085).
 
 | Rule | Why | Kept by |
 |---|---|---|
