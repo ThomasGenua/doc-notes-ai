@@ -8,6 +8,39 @@ Production runs the `gptdoc-v1-launch` line. `main` split from it on
 **not** merged into the live build. Fixes are ported by hand, one by one, onto a
 branch cut from the exact commit production runs.
 
+## 2026-11-16 — `gptdoc-v1-launch` restored to the September build plus fixes
+
+On 2026-11-16 production was redeployed from the tip of `gptdoc-v1-launch`
+(`596c0d40`, 2026-11-01). That tip was 415 commits past the September build:
+two "merge main into gptdoc-v1-launch, keeping both sides" merges made by a
+Cursor agent on 2026-10-24 (`dfdd1d29`, `00f9b238`, about 1,250 files and
++154k lines from `main`, including about 81 migration files), two more Cursor
+commits (`b166c50a`, `6354534b`), and the 2026-11-01 work (#289–#295). The
+interface and much of the behaviour changed as a result.
+
+`gptdoc-v1-launch` now has the same files as `live-security-fixes`: the
+September build `b5ade0de` plus the fixes listed below. This is done with a
+restore commit, not a history rewrite. The previous tip is kept on the branch
+`gptdoc-v1-launch-backup-2026-11-16`.
+
+What the restore takes out, and where it went:
+
+| Removed | Status |
+| --- | --- |
+| Merges of `main` (`dfdd1d29`, `00f9b238`) and the Cursor commits `b166c50a`, `6354534b` | Reviewed with `main`; see "Dismissed from `main`" and "Reviewed and deferred" below. |
+| #289 privacy disclosures (`915bad72`) | Kept: ported into `src/pages/Privacy.tsx` (see "Changed"). |
+| #292 alert queries, refresh and realtime recovery (`5d4dfc41`) | Kept: ported (see "Fixed"). |
+| #290 Ontario-first marketing copy (`910e6943`) | Removed. Owner decision whether to bring it back. |
+| #293 note initialization and treatment feedback (`45dd670f`) | Removed. It targets the merged `NoteDetailView` from `main`, not the September one; port only if the bug shows on the September build. |
+| #294 view feedback, navigation and drug-lookup latency (`596c0d40`) | Removed. Built on the merged code. |
+| #295 launch feature planning document (`65334bb5`) | Removed. Document only; still available on the backup branch. |
+
+**Database.** If the 2026-11-16 deploy also ran the newer migrations against
+the production database, the database is now ahead of this code. They are
+additive, so the September code should still run, but check
+`schema_migrations` before deploying and do not try to undo migrations by
+hand.
+
 ## [Unreleased] — `live-security-fixes`
 
 Base: `b5ade0de` (the build reported by `https://api.gptdoc.ai/version`,
