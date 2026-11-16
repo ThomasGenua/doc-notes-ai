@@ -66,6 +66,7 @@ import { NOTE_SPEED_MESSAGES } from './noteSpeedMessages';
 import { UNSIGNED_NOTES_MESSAGES } from './unsignedNotesMessages';
 import { VISIT_TEMPLATE_MESSAGES } from './visitTemplateMessages';
 import { INTAKE_NOTE_MESSAGES } from './intakeNoteMessages';
+import { PRE_CHART_MESSAGES } from './preChartMessages';
 import { BILLING_PRIVACY_MESSAGES } from './billingPrivacyMessages';
 import { PRODUCT_CLARITY_MESSAGES } from './productClarityMessages';
 
@@ -84,6 +85,7 @@ export const UI_MESSAGES = {
   ...UNSIGNED_NOTES_MESSAGES,
   ...VISIT_TEMPLATE_MESSAGES,
   ...INTAKE_NOTE_MESSAGES,
+  ...PRE_CHART_MESSAGES,
   ...BILLING_PRIVACY_MESSAGES,
   ...PRODUCT_CLARITY_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
