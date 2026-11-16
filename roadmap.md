@@ -18,7 +18,12 @@
 - [x] PHIPA/PIPEDA/Law 25 consent + breach log (Privacy Records screen)
 - [x] Session timeout setting (already built: 5–120 min auto-lock in Security settings)
 - [ ] Patient data export/deletion requests (export screen exists)
-- [ ] Order bundles, requisitions, referral letters (video visit links exist)
+- [x] Order bundles, requisitions, referral letters (video visit links exist)
+  - Order Sets: "Apply to patient" for any active chart; medications start unticked; labs from one apply share a requisition; the bundle's diagnosis is not written onto the orders
+  - Lab requisitions from Lab Orders (print button) or right after applying a bundle: drawn only from the chart and the orders, clinical information only as typed, held until the doctor confirms they read it, saved to the chart (0083) and printable/faxable
+  - Province rules in provinces.ts: Ontario form 4422-84 with OHIP/uninsured/WSIB choice and vitamin D / PSA coverage reminders; BC standard outpatient form; elsewhere "use your lab's form"
+  - Referral letters were already built (pilot screen); bundle referrals become tasks pointing there
+  - Not done: auto-firing a bundle when a problem is added (switch exists, not wired to the problem list)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
 - [x] Translation review spreadsheet for native speakers (Files: translation-review.csv)

@@ -80,7 +80,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
     onOpenLetter?.(item.kind);
   };
   const newDraft = (letter: ChartLetter) => {
-    if (letter.kind === 'completed_form') return;
+    if (letter.kind !== 'referral_letter' && letter.kind !== 'work_note') return;
     setLetterHandoff({ patientId, kind: letter.kind, letterId: letter.id });
     onOpenLetter?.(letter.kind);
   };
@@ -106,6 +106,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
         <option value="referral_letter">{ui('Referral')}</option>
         <option value="work_note">{ui('Work or school note')}</option>
         <option value="completed_form">{ui('Completed form')}</option>
+        <option value="lab_requisition">{ui('Lab requisition')}</option>
       </select>
       <Input aria-label={ui('From date')} type="date" value={from} onChange={event => setFrom(event.target.value)} className="max-w-[11rem]" />
       <Input aria-label={ui('To date')} type="date" value={to} onChange={event => setTo(event.target.value)} className="max-w-[11rem]" />
@@ -138,9 +139,9 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       <LetterReleaseCard key={selected.id} document={{ text: selected.text, patientId: selected.patient_id, patientName: selected.patient_name }}
         savedDocumentId={selected.id} onTextChange={() => undefined} auditKind={selected.kind}
         subjectLine={selected.title} fileName={selected.file_name} printTitle={selected.title}
-        faxSubject={selected.title} faxRecipient={selected.recipient} faxKind={selected.kind === 'referral_letter' ? 'referral' : 'letter'}
+        faxSubject={selected.title} faxRecipient={selected.recipient} faxKind={selected.kind === 'referral_letter' ? 'referral' : selected.kind === 'lab_requisition' ? 'other' : 'letter'}
         emptyTitle="" emptyHint="" />
-      <Button type="button" variant="outline" size="sm" onClick={() => newDraft(selected)}>{ui('Create a new draft from this copy')}</Button>
+      {selected.kind !== 'lab_requisition' && <Button type="button" variant="outline" size="sm" onClick={() => newDraft(selected)}>{ui('Create a new draft from this copy')}</Button>}
       {(selected.kind === 'work_note' || selected.kind === 'referral_letter') && selected.source_note_id && (
         <p className="text-sm text-muted-foreground">{openSourceLine(items.find(item => item.id === selected.id), selected.kind, ui)}</p>
       )}

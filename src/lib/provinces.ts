@@ -119,3 +119,67 @@ export function scheduleBillingCode(entries: readonly ScheduleEntry[], service: 
 export function suggestedBillingCode(service: BillableService, country: string, province: string | null | undefined, entries: readonly ScheduleEntry[], today: string): string {
   return scheduleBillingCode(entries, service, today) || defaultBillingCode(service, country, province);
 }
+
+/** How a lab requisition is paid. Ontario's form asks for one of these. */
+export type RequisitionPayment = 'insured' | 'uninsured' | 'wsib';
+
+export interface LabRequisitionRule {
+  /** The requisition form labs in the province expect, when one is standard province-wide. */
+  formName: string | null;
+  /** The orderer must mark how the requisition is paid before it leaves. */
+  paymentChoice: boolean;
+  /** Payment options to offer, in order. Empty when `paymentChoice` is false. */
+  payments: RequisitionPayment[];
+}
+
+/**
+ * What a lab requisition needs in the clinic's province.
+ * - ON: labs expect the Ministry's Laboratory Requisition (form 4422-84), which
+ *   is marked OHIP/insured, third party/uninsured, or WSIB.
+ * - BC: the Standard Outpatient Laboratory Requisition.
+ * Elsewhere there is no single province-wide form: the clinician uses the one
+ * their lab accepts. Nothing here decides coverage; the clinician marks it.
+ */
+export function labRequisitionRule(country: string | null | undefined, province: string | null | undefined): LabRequisitionRule {
+  if (country === 'US') return { formName: null, paymentChoice: false, payments: [] };
+  if (province === 'ON') {
+    return { formName: 'Ontario Laboratory Requisition (form 4422-84)', paymentChoice: true, payments: ['insured', 'uninsured', 'wsib'] };
+  }
+  if (province === 'BC') return { formName: 'BC Standard Outpatient Laboratory Requisition', paymentChoice: false, payments: [] };
+  return { formName: null, paymentChoice: false, payments: [] };
+}
+
+/** The payment boxes on Ontario's form, in its English and French wording. */
+export const ONTARIO_PAYMENT_LABELS = { insured: 'OHIP/Insured', uninsured: 'Third Party/Uninsured', wsib: 'WSIB' } as const;
+const ONTARIO_PAYMENT_LABELS_FR = { insured: 'OHIP/Assuré', uninsured: 'Tiers/Non assuré', wsib: 'CSPAAT' } as const;
+
+/** Label for a payment choice, in the words of the province's form. */
+export function requisitionPaymentLabel(payment: RequisitionPayment, province: string | null | undefined, language: 'en' | 'fr' = 'en'): string {
+  if (province === 'ON') return (language === 'fr' ? ONTARIO_PAYMENT_LABELS_FR : ONTARIO_PAYMENT_LABELS)[payment];
+  if (payment === 'wsib') return language === 'fr' ? 'Accident du travail' : 'Workers’ compensation';
+  const plan = findProvince(province)?.plan;
+  if (language === 'fr') return payment === 'insured' ? (plan ? `${plan}/Assuré` : 'Assuré') : 'Non assuré';
+  return payment === 'insured' ? (plan ? `${plan}/Insured` : 'Insured') : 'Uninsured';
+}
+
+/**
+ * A coverage reminder for a test, or null. Ontario insures some tests only for
+ * listed indications; the clinician decides and marks the requisition. This
+ * never marks it for them.
+ * - Vitamin D (25-hydroxy): OHIP-insured only for osteopenia, osteoporosis,
+ *   rickets, malabsorption syndromes, renal disease, or medicines that affect
+ *   vitamin D metabolism (delisted for screening since December 2010).
+ * - Total PSA: insured for known or suspected prostate cancer; screening is uninsured.
+ */
+export const LAB_COVERAGE_NOTES = {
+  on_vitamin_d: 'Ontario: OHIP covers vitamin D testing only for osteopenia, osteoporosis, rickets, malabsorption, renal disease, or medicines that affect vitamin D. Otherwise it is uninsured and the patient pays.',
+  on_psa: 'Ontario: OHIP covers PSA for known or suspected prostate cancer. Screening PSA is uninsured and the patient pays.',
+} as const;
+export type LabCoverageNote = keyof typeof LAB_COVERAGE_NOTES;
+
+export function labCoverageNote(country: string | null | undefined, province: string | null | undefined, testName: string): LabCoverageNote | null {
+  if (country === 'US' || province !== 'ON') return null;
+  if (/vitamin\s*d|25[\s-]*(oh|hydroxy)/i.test(testName)) return 'on_vitamin_d';
+  if (/\bpsa\b|prostate[\s-]*specific/i.test(testName)) return 'on_psa';
+  return null;
+}
