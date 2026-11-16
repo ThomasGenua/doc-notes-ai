@@ -104,7 +104,9 @@ Bash/Windows prerequisites and the evidence-only continuation mode.
   start a visit** in that state rather than warning about it; set
   `VITE_JITSI_DOMAIN` to a private deployment or a contracted healthcare video
   provider. `VITE_ALLOW_PUBLIC_BRIDGE=true` re-enables it for demos and must not
-  be set where patients are seen.
+  be set where patients are seen. [`docs/video-bridge.md`](docs/video-bridge.md)
+  sets up a self-hosted Jitsi where the API mints each clinician a room token
+  and patients wait in a lobby.
 - **The privacy policy has an unset contact address** and states residency and
   DPA requirements rather than facts. Someone has to supply the real values.
 - **Billing modules follow the practice jurisdiction.** Canada is the default

@@ -382,9 +382,48 @@ const schema = z.object({
     .string()
     .regex(/[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+/, 'MAIL_FROM must contain an email address')
     .optional(),
+  /**
+   * A self-hosted Jitsi deployment that requires a signed token to open a room
+   * (docker-jitsi-meet with ENABLE_AUTH=1, AUTH_TYPE=jwt). See
+   * docs/video-bridge.md.
+   *
+   * All three or none. With them set, /clinical/telehealth-room mints a
+   * short-lived, room-scoped token for the clinician, so only a signed-in
+   * clinician can open a consultation and the patient waits in the lobby as a
+   * guest. The secret is the same value as JWT_APP_SECRET on the Jitsi host and
+   * is unrelated to JWT_SIGNING_KEY.
+   */
+  JITSI_DOMAIN: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .regex(/^[a-z0-9.-]+(:\d+)?$/i, 'JITSI_DOMAIN must be a bare host name such as meet.example.ca')
+      .refine((v) => v.toLowerCase() !== 'meet.jit.si', 'JITSI_DOMAIN cannot be the public meet.jit.si bridge')
+      .optional(),
+  ),
+  JITSI_JWT_APP_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  JITSI_JWT_APP_SECRET: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(32, 'JITSI_JWT_APP_SECRET must be at least 32 characters').optional(),
+  ),
+  /** How long a clinician's room token stays valid; long enough to rejoin after a dropped connection. */
+  JITSI_JWT_TTL_SECONDS: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(300).max(43_200).default(7200),
+  ),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 })
+  .superRefine((env, ctx) => {
+    const jitsi = [env.JITSI_DOMAIN, env.JITSI_JWT_APP_ID, env.JITSI_JWT_APP_SECRET];
+    if (jitsi.some(Boolean) && !jitsi.every(Boolean)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JITSI_DOMAIN'],
+        message: 'JITSI_DOMAIN, JITSI_JWT_APP_ID and JITSI_JWT_APP_SECRET must be set together',
+      });
+    }
+  })
   /**
    * The two that must not be guessed in production.
    *
