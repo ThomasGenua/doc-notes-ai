@@ -45,7 +45,13 @@ export function codingJurisdictionOf(country: unknown): CodingJurisdiction {
 }
 
 /** The functions whose prompt depends on the practice's jurisdiction. */
-const JURISDICTION_DEPENDENT = new Set(['ai-coding-suggestions', 'clinical-documentation', 'icd-lookup']);
+const JURISDICTION_DEPENDENT = new Set([
+  'ai-coding-suggestions',
+  'clinical-documentation',
+  'icd-lookup',
+  'voice-to-note',
+  'note-style-preview',
+]);
 
 export function dependsOnJurisdiction(name: string): boolean {
   return JURISDICTION_DEPENDENT.has(name);
