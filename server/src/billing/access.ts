@@ -20,13 +20,43 @@ export interface AccountRow {
   status: string | null;
   plan_key: string | null;
   current_period_start: Date | null;
+  clinic_status?: string | null;
+  clinic_plan_key?: string | null;
+  clinic_period_start?: Date | null;
 }
+
+/**
+ * The clinic plan seat the account `u` holds, as columns c.clinic_*.
+ *
+ * Every active member who is not staff takes a seat: the owner first, then in
+ * the order they joined. The first `seats` of them are covered. A clinician
+ * in two clinics takes the seat that is paid for, if either is.
+ */
+export const CLINIC_SEAT_JOIN = `
+    LEFT JOIN LATERAL (
+      SELECT ps.status AS clinic_status, ps.plan_key AS clinic_plan_key, ps.current_period_start AS clinic_period_start,
+             ps.practice_id AS clinic_practice_id
+        FROM public.practice_members me
+        JOIN public.practice_subscriptions ps ON ps.practice_id = me.practice_id
+       WHERE me.user_id = u.id AND me.is_active AND me.role <> 'staff'
+         AND ps.seats >= (
+           SELECT r.seat FROM (
+             SELECT o.user_id,
+                    row_number() OVER (ORDER BY (o.role = 'owner') DESC, o.joined_at, o.user_id) AS seat
+               FROM public.practice_members o
+              WHERE o.practice_id = me.practice_id AND o.is_active AND o.role <> 'staff'
+           ) r WHERE r.user_id = me.user_id)
+       ORDER BY (ps.status = 'active') DESC, ps.current_period_start DESC NULLS LAST
+       LIMIT 1
+    ) c ON true`;
 
 /** The account columns the rule reads; one query, shared with the note ledger. */
 export const ACCOUNT_FACTS_SQL = `
-  SELECT u.platform_role, s.status, s.plan_key, s.current_period_start
+  SELECT u.platform_role, s.status, s.plan_key, s.current_period_start,
+         c.clinic_status, c.clinic_plan_key, c.clinic_period_start
     FROM public.users u
     LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
+    ${CLINIC_SEAT_JOIN}
    WHERE u.id = $1`;
 
 export function factsFor(row: AccountRow, now: Date): AccessFacts {
@@ -34,6 +64,9 @@ export function factsFor(row: AccountRow, now: Date): AccessFacts {
     platformRole: row.platform_role,
     subscription: row.status && row.plan_key
       ? { status: row.status, planKey: row.plan_key, currentPeriodStart: row.current_period_start }
+      : null,
+    clinicSeat: row.clinic_status && row.clinic_plan_key
+      ? { status: row.clinic_status, planKey: row.clinic_plan_key, currentPeriodStart: row.clinic_period_start ?? null }
       : null,
     trialNoteLimit: config.TRIAL_NOTE_LIMIT,
     pastDueGraceDays: config.BILLING_PAST_DUE_GRACE_DAYS,
@@ -115,9 +148,11 @@ export async function accessForAccounts(
   if (userIds.length === 0) return decided;
   const [accounts, usage] = await Promise.all([
     adminPool.query<AccountRow & { id: string }>(
-      `SELECT u.id, u.platform_role, s.status, s.plan_key, s.current_period_start
+      `SELECT u.id, u.platform_role, s.status, s.plan_key, s.current_period_start,
+              c.clinic_status, c.clinic_plan_key, c.clinic_period_start
          FROM public.users u
          LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
+         ${CLINIC_SEAT_JOIN}
         WHERE u.id = ANY($1::uuid[])`,
       [userIds],
     ),

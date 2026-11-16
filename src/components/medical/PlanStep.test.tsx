@@ -76,3 +76,23 @@ it('is written in the interface language, with the price placed as that language
   expect(await screen.findByRole('heading', { name: uiMessage('fr', 'Your first {count} notes are free', { count: 10 }) })).toBeTruthy();
   expect(screen.getByText(/50\s*CAD par mois ou 500\s*CAD par an/)).toBeTruthy();
 });
+
+it('tells a clinician whose clinic invited them to review the invitation before subscribing', async () => {
+  localStorage.setItem('gptdoc.pendingPracticeInvitation', JSON.stringify({ id: '0b5c6a3e-8f43-4c1e-9d7a-2a6b1f0c9e11', at: Date.now() }));
+  answer({ level: 'full', reason: 'trial' }, TRIAL);
+  render(<PlanStep onContinue={vi.fn()} onSeePlans={vi.fn()} />);
+  expect(await screen.findByText(/A clinic invitation is waiting for you\./)).toBeTruthy();
+});
+
+it('says what a clinic plan costs, and goes straight through for a clinician on a clinic seat', async () => {
+  status.mockResolvedValue({ data: { plans: PLANS, access: { level: 'full', reason: 'trial', paymentDueBy: null }, trial: TRIAL,
+    clinic: { plan: { amount: 45, currency: 'cad', interval: 'month', features: [] }, checkoutAvailable: true, coveredBy: null, practices: [] } }, error: null });
+  render(<PlanStep onContinue={vi.fn()} onSeePlans={vi.fn()} />);
+  expect(await screen.findByText(/A clinic plan is CAD 45 per clinician a month/)).toBeTruthy();
+  cleanup();
+
+  answer({ level: 'full', reason: 'clinic' });
+  const start = vi.fn();
+  render(<PlanStep onContinue={start} onSeePlans={vi.fn()} />);
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+});

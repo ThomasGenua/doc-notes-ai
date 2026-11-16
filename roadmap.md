@@ -19,7 +19,8 @@
 - [x] Session timeout setting (already built: 5–120 min auto-lock in Security settings)
 - [ ] Patient data export/deletion requests (export screen exists)
 - [ ] Order bundles, requisitions, referral letters (video visit links exist)
-- [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
+- [x] Billing plans checkout, clinic accounts (invitations exist), first-run, landing — personal checkout, first-run and the demo-first landing (#323) were already built; added the clinic plan (one bill per practice, a seat per clinician, owner buys and changes seats in Stripe; 0083), seat warning when inviting, invitation links that survive sign-up, clinic line in setup and on Pricing
+  - [ ] Operator: create the CAD 45/clinician/month Stripe price, set `STRIPE_CLINIC_MONTHLY_PRICE_ID`, allow quantity changes in the customer portal (docs/subscription-and-trial.md, "Setting up payment")
 - [ ] Monitoring, backups, security scans, mobile review
 - [x] Translation review spreadsheet for native speakers (Files: translation-review.csv)
 - [x] Visit-type note templates; unsigned-notes reminder; dictation to draft note

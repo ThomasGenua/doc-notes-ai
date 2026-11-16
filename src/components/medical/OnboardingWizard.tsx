@@ -126,7 +126,7 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
               {hasPractice ? <p className="text-sm">{ui("Your existing practice membership will be kept.")}</p> : <>
                 <div className="space-y-1"><Label htmlFor="setup-practice">{ui("New practice name (optional)")}</Label>
                   <Input id="setup-practice" maxLength={150} value={practiceName} onChange={e => setPracticeName(e.target.value)} />
-                  <p className="text-xs text-muted-foreground">{ui("Your clinic's name, for your own records. Nothing in the pilot depends on it, so you can leave it blank.")}</p></div>
+                  <p className="text-xs text-muted-foreground">{ui("Your clinic's name. Name it if you run the clinic: you can then invite colleagues and buy one clinic plan for all of them. If a clinic invited you, leave it blank and accept the invitation on the dashboard.")}</p></div>
                 {profile.country === 'US' && practiceName.trim() && <div className="space-y-1"><Label htmlFor="setup-npi">{ui("Practice NPI (optional)")}</Label>
                   <Input id="setup-npi" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={npi} onChange={e => setNpi(e.target.value)} /></div>}
               </>}

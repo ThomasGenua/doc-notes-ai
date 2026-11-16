@@ -299,6 +299,11 @@ const schema = z.object({
   STRIPE_PRO_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   STRIPE_PRO_YEARLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   /**
+   * The clinic plan's recurring price, charged per seat (quantity). Optional:
+   * without it the clinic plan is not offered and individual plans are as before.
+   */
+  STRIPE_CLINIC_MONTHLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /**
    * How many notes a new account may write before it has to subscribe.
    *
    * A doctor cannot judge a scribe without using it on real visits, and the

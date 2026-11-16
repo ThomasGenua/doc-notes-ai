@@ -8,7 +8,7 @@
  */
 
 export type AccessLevel = 'full' | 'finishing' | 'read_only' | 'none';
-export type AccessReason = 'superadmin' | 'subscription' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
+export type AccessReason = 'superadmin' | 'subscription' | 'clinic' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
 
 export interface TrialState {
   noteLimit: number;

@@ -26,6 +26,29 @@ describe('what an account may do', () => {
     assert.deepEqual(access, { level: 'full', reason: 'subscription', trial: null, paymentDueBy: null });
   });
 
+  it('gives a seat on a paid clinic plan full access, even after the trial and a lapsed plan of its own', () => {
+    const seat = subscription('active', 'clinic_monthly');
+    assert.deepEqual(
+      decideAccess(facts({ clinicSeat: seat, notesUsed: 10, capReachedAt: daysAgo(90), trialNoteLimit: 0 })),
+      { level: 'full', reason: 'clinic', trial: null, paymentDueBy: null },
+    );
+    assert.equal(decideAccess(facts({ clinicSeat: seat, subscription: subscription('canceled') })).reason, 'clinic');
+    // The account's own paid plan is still the one it is shown.
+    assert.equal(decideAccess(facts({ clinicSeat: seat, subscription: subscription('active') })).reason, 'subscription');
+  });
+
+  it('keeps a clinic seat through the grace period of a failed clinic renewal, without a payment date for the member', () => {
+    const inGrace = decideAccess(facts({ clinicSeat: subscription('past_due', 'clinic_monthly', daysAgo(3)) }));
+    assert.deepEqual(inGrace, { level: 'full', reason: 'clinic', trial: null, paymentDueBy: null });
+    const pastGrace = decideAccess(facts({ clinicSeat: subscription('past_due', 'clinic_monthly', daysAgo(8)), notesUsed: 10, capReachedAt: daysAgo(90) }));
+    assert.equal(pastGrace.reason, 'trial_ended');
+  });
+
+  it('gives nothing for an ended clinic plan, or a seat on a plan that is not the clinic plan', () => {
+    assert.equal(decideAccess(facts({ clinicSeat: subscription('canceled', 'clinic_monthly') })).reason, 'trial');
+    assert.equal(decideAccess(facts({ clinicSeat: subscription('active', 'pro_monthly') })).reason, 'trial');
+  });
+
   it('gives a platform administrator full access without a plan', () => {
     assert.equal(decideAccess(facts({ platformRole: 'superadmin', trialNoteLimit: 0 })).level, 'full');
   });

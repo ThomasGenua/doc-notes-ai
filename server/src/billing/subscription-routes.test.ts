@@ -21,6 +21,7 @@ const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
 const WEBHOOK_SECRET = 'whsec_standin';
 const MONTHLY = 'price_standin_monthly';
 const YEARLY = 'price_standin_yearly';
+const CLINIC = 'price_standin_clinic';
 // Two free notes, so the cap is reached in a test's worth of requests.
 const TRIAL_NOTES = 2;
 
@@ -52,6 +53,7 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
     process.env.STRIPE_WEBHOOK_SECRET = WEBHOOK_SECRET;
     process.env.STRIPE_PRO_MONTHLY_PRICE_ID = MONTHLY;
     process.env.STRIPE_PRO_YEARLY_PRICE_ID = YEARLY;
+    process.env.STRIPE_CLINIC_MONTHLY_PRICE_ID = CLINIC;
     process.env.TRIAL_NOTE_LIMIT = String(TRIAL_NOTES);
     process.env.BILLING_PAST_DUE_GRACE_DAYS = '7';
 
@@ -578,6 +580,98 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       assert.equal(other.body.outcome, 'ignored');
       assert.equal(requests.length, 0);
       assert.equal((await status(doctor.token)).access.reason, 'trial');
+    });
+  });
+
+  describe('a clinic plan', () => {
+    async function clinic(): Promise<{ practiceId: string; name: string; owner: TestAccount; provider: TestAccount; late: TestAccount; staff: TestAccount }> {
+      const [owner, provider, late, staff] = [await account(), await account(), await account(), await account()];
+      const practiceId = randomUUID();
+      const name = `Clinic ${practiceId.slice(0, 8)}`;
+      await db.adminPool.query('INSERT INTO public.practices (id, name) VALUES ($1, $2)', [practiceId, name]);
+      // Joined in this order; staff never takes a seat.
+      for (const [i, [who, role]] of ([[owner, 'owner'], [staff, 'staff'], [provider, 'provider'], [late, 'provider']] as const).entries()) {
+        await db.adminPool.query(
+          `INSERT INTO public.practice_members (practice_id, user_id, role, joined_at) VALUES ($1, $2, $3, now() - make_interval(days => $4))`,
+          [practiceId, who.id, role, 10 - i],
+        );
+      }
+      return { practiceId, name, owner, provider, late, staff };
+    }
+    const clinicSubscription = (id: string, practiceId: string, seats: number, over: Json = {}) =>
+      subscription(id, null, {
+        metadata: { practice_id: practiceId },
+        items: { object: 'list', data: [{ id: `si_${id}`, quantity: seats, price: { id: CLINIC }, current_period_start: Math.floor(Date.now() / 1000) - 3600, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400 }] },
+        ...over,
+      });
+    const clinicOf = async (token: string) => ((await (await call(token, '/billing/status')).json()) as { clinic: Json & {
+      coveredBy: string | null; checkoutAvailable: boolean; plan: Json | null;
+      practices: Array<{ id: string; role: string; seatsUsed: number; subscription: Json | null }>;
+    } }).clinic;
+
+    it('is bought by the owner only, for the clinicians the practice has', async () => {
+      const c = await clinic();
+      const owned = await clinicOf(c.owner.token);
+      assert.equal(owned.checkoutAvailable, true);
+      assert.deepEqual(owned.plan && [owned.plan.amount, owned.plan.currency, owned.plan.interval], [45, 'cad', 'month']);
+      assert.deepEqual(owned.practices.map((p) => [p.id, p.role, p.seatsUsed, p.subscription]), [[c.practiceId, 'owner', 3, null]]);
+      // A provider runs no practice, and may not buy for this one.
+      assert.deepEqual((await clinicOf(c.provider.token)).practices, []);
+      const refused = await post(c.provider.token, '/billing/clinic/checkout', { practiceId: c.practiceId });
+      assert.equal(refused.status, 403);
+
+      const opened = await post(c.owner.token, '/billing/clinic/checkout', { practiceId: c.practiceId });
+      assert.equal(opened.status, 200, await opened.clone().text());
+      const sent = requests.find((r) => r.path === '/v1/checkout/sessions')!.form;
+      assert.equal(sent.get('line_items[0][price]'), CLINIC);
+      assert.equal(sent.get('line_items[0][quantity]'), '3');
+      assert.equal(sent.get('subscription_data[metadata][practice_id]'), c.practiceId);
+      assert.equal(sent.get('client_reference_id'), c.owner.id);
+    });
+
+    it('covers the first seats once Stripe reports it paid, and nobody past them', async () => {
+      const c = await clinic();
+      assert.equal((await status(c.provider.token)).access.reason, 'trial');
+      const sub = clinicSubscription(`sub_clinic_${randomUUID()}`, c.practiceId, 2);
+      const applied = await deliver('customer.subscription.updated', sub);
+      assert.equal(applied.body.outcome, 'synced');
+
+      assert.equal((await status(c.owner.token)).access.reason, 'clinic');
+      assert.deepEqual((await status(c.provider.token)).access, { level: 'full', reason: 'clinic', paymentDueBy: null });
+      assert.equal((await clinicOf(c.provider.token)).coveredBy, c.name);
+      // Third clinician in, two seats: on their own free notes. Staff takes none.
+      assert.equal((await status(c.late.token)).access.reason, 'trial');
+      assert.equal((await status(c.staff.token)).access.reason, 'trial');
+
+      // A covered clinician writes past the trial's cap, counted to the clinic plan.
+      for (let i = 0; i <= TRIAL_NOTES; i += 1) assert.equal((await writeNote(c.provider)).status, 201);
+      const { rows } = await db.adminPool.query<{ plan_key: string }>(
+        `SELECT DISTINCT plan_key FROM public.gptdoc_usage_events WHERE user_id = $1 AND usage_type = 'ai_note'`, [c.provider.id]);
+      assert.deepEqual(rows.map((r) => r.plan_key), ['clinic_monthly']);
+
+      // A seat added in the portal arrives as the quantity.
+      clinicSubscription(String(sub.id), c.practiceId, 3);
+      await deliver('customer.subscription.updated', sub);
+      assert.equal((await status(c.late.token)).access.reason, 'clinic');
+
+      // Not sold twice; managed in the portal instead.
+      const again = await post(c.owner.token, '/billing/clinic/checkout', { practiceId: c.practiceId });
+      assert.equal(again.status, 409);
+      const portal = await post(c.owner.token, '/billing/clinic/portal', { practiceId: c.practiceId });
+      assert.equal(portal.status, 200);
+      assert.equal((await post(c.provider.token, '/billing/clinic/portal', { practiceId: c.practiceId })).status, 403);
+
+      // Ended: the seats go with it.
+      clinicSubscription(String(sub.id), c.practiceId, 3, { status: 'canceled' });
+      await deliver('customer.subscription.deleted', sub);
+      assert.equal((await status(c.provider.token)).access.reason, 'trial_ended');
+    });
+
+    it('records a clinic plan that names no practice, and grants nothing', async () => {
+      const sub = clinicSubscription(`sub_clinic_${randomUUID()}`, randomUUID(), 5);
+      const result = await deliver('customer.subscription.updated', sub);
+      assert.equal(result.body.outcome, 'unknown_practice');
+      assert.deepEqual(await ledger(result.eventId), { status: 'failed', last_error: 'unknown_practice' });
     });
   });
 });

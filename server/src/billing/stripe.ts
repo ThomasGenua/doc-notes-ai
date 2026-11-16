@@ -49,6 +49,15 @@ export function checkoutAvailable(): boolean {
   );
 }
 
+export function clinicPriceId(): string | undefined {
+  return config.STRIPE_CLINIC_MONTHLY_PRICE_ID;
+}
+
+/** The clinic plan needs the same key and webhook as the individual plans, and its own price. */
+export function clinicCheckoutAvailable(): boolean {
+  return Boolean(config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET && clinicPriceId());
+}
+
 /** Where the browser app lives, for the pages Stripe sends the clinician back to. */
 export function appReturnUrl(outcome: 'success' | 'cancelled' | 'portal'): string {
   const base = (config.APP_URL ?? 'http://localhost:5173').replace(/\/$/, '');

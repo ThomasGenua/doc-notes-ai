@@ -4,27 +4,31 @@ import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { invitationRole,invitationState } from '@/lib/continuityLabels';
+import { api,type ClinicPracticeBilling } from '@/lib/api/client';
+import { invitationNeedsSeat } from '@/lib/clinicPlan';
+import { forgetPendingInvitation,invitationIdFromHash,pendingInvitationId } from '@/lib/pendingInvitation';
 interface Invitation {id:string;practice_id:string;practice_name:string;sender_email:string;recipient_email:string;role:string;state:string;expires_at:string;expired:boolean;is_recipient:boolean}
 interface Options {practices:Array<{id:string;name:string;role:string}>;items:Invitation[];limited:boolean}
 export function PracticeInvitations(){const {user}=useAuth();return user?<Invitations key={user.id} owner={user.id}/>:null;}
 function Invitations({owner}:{owner:string}) {
   const ui=useUiTranslation(),client=useWorkflowClient(owner);
   const [options,setOptions]=useState<Options|null>(null),[practice,setPractice]=useState(''),[email,setEmail]=useState(''),[role,setRole]=useState('provider');
+  const [clinics,setClinics]=useState<ClinicPracticeBilling[]>([]);
   const [confirmed,setConfirmed]=useState(false),[selected,setSelected]=useState<Invitation|null>(null),[link,setLink]=useState('');
   const retry=useRef<{signature:string;id:string}|null>(null);
-  const readLink=()=>/^#practice-invitation=([\da-f-]{36})$/i.exec(window.location.hash)?.[1]??null;
+  const readLink=()=>invitationIdFromHash(window.location.hash)??pendingInvitationId();
   const [linkedInvitation,setLinkedInvitation]=useState(readLink);
   useEffect(()=>{const changed=()=>setLinkedInvitation(readLink());window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);},[]);
   useEffect(()=>{
     setSelected(null);
     if(!linkedInvitation)return;
     let active=true;
-    void client.run<Options>('invitations/options',{}).then(result=>{if(active&&result){setOptions(result);setSelected(result.items.find(item=>item.id===linkedInvitation&&item.is_recipient&&item.state==='pending'&&!item.expired)??null);}});
+    void client.run<Options>('invitations/options',{}).then(result=>{if(active&&result){setOptions(result);const found=result.items.find(item=>item.id===linkedInvitation&&item.is_recipient&&item.state==='pending'&&!item.expired)??null;setSelected(found);if(!found)forgetPendingInvitation();}});
     return()=>{active=false;};
     // A link only opens review; it never accepts an invitation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[owner,linkedInvitation]);
-  async function load(){const result=await client.run<Options>('invitations/options',{});if(result){setOptions(result);setSelected(null);setConfirmed(false);}}
+  async function load(){const result=await client.run<Options>('invitations/options',{});if(result){setOptions(result);setSelected(null);setConfirmed(false);void api.billing.status().then(r=>setClinics(r.data?.clinic?.practices??[]));}}
   return <details open={linkedInvitation?true:undefined} className="rounded border p-4 space-y-3"><summary className="font-medium">{ui('Clinic invitations')}</summary>
     <p>{ui('Joining shares clinic resources and explicitly assigned instructions, not patient charts. Verify the clinic before accepting.')}</p>
     <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Load invitations')}</Button>
@@ -33,6 +37,7 @@ function Invitations({owner}:{owner:string}) {
         <label className="block">{ui('Practice')}<select className="block border p-2 bg-background" value={practice} onChange={e=>{setPractice(e.target.value);setRole('provider');setConfirmed(false);}}><option value="">{ui('Choose a practice')}</option>{options.practices.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <label className="block">{ui('Email Address')}<input type="email" className="block border p-2 bg-background" maxLength={254} value={email} onChange={e=>{setEmail(e.target.value);setConfirmed(false);}}/></label>
         <label className="block">{ui('Role')}<select className="block border p-2 bg-background" value={role} onChange={e=>{setRole(e.target.value);setConfirmed(false);}}><option value="provider">{ui('Provider')}</option><option value="staff">{ui('Staff')}</option>{options.practices.find(p=>p.id===practice)?.role==='owner'&&<option value="admin">{ui('Admin')}</option>}</select></label>
+        {(()=>{const clinic=clinics.find(c=>c.id===practice);return clinic&&invitationNeedsSeat(clinic,role)?<p role="status" className="text-sm">{ui('Every seat on this clinic plan is in use. This colleague keeps their own plan or free notes until the owner adds a seat in Manage clinic billing.')}</p>:null;})()}
         <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{ui('I checked the recipient and role. The recipient must accept with this verified email address.')}</label>
         <Button disabled={!confirmed||!practice||!email.trim()} onClick={async()=>{
           const body={practiceId:practice,email:email.trim(),role,confirmed:true},signature=JSON.stringify(body);
@@ -46,8 +51,8 @@ function Invitations({owner}:{owner:string}) {
         {item.state==='pending'&&!item.expired&&(item.is_recipient?<Button variant="outline" disabled={client.busy} onClick={()=>setSelected(item)}>{ui('Review invitation')}</Button>:<Button variant="outline" disabled={client.busy} onClick={async()=>{if(!window.confirm(ui('Revoke this invitation?')))return;if(await client.run('invitations/revoke',{id:item.id,confirmed:true}))await load();}}>{ui('Revoke invitation')}</Button>)}
       </article>)}
       {selected&&<section className="border rounded p-3 space-y-2"><h3>{selected.practice_name} · {invitationRole(selected.role,ui)}</h3><p translate="no">{selected.sender_email} → {selected.recipient_email}</p><p>{ui('Joining shares clinic resources and explicitly assigned instructions, not patient charts. Verify the clinic before accepting.')}</p>
-        <Button disabled={client.busy} onClick={async()=>{if(await client.run('invitations/accept',{id:selected.id,confirmed:true}))await load();}}>{ui('Accept invitation')}</Button>
-        <Button variant="outline" disabled={client.busy} onClick={async()=>{if(await client.run('invitations/decline',{id:selected.id,confirmed:true}))await load();}}>{ui('Decline invitation')}</Button>
+        <Button disabled={client.busy} onClick={async()=>{if(await client.run('invitations/accept',{id:selected.id,confirmed:true})){forgetPendingInvitation();await load();}}}>{ui('Accept invitation')}</Button>
+        <Button variant="outline" disabled={client.busy} onClick={async()=>{if(await client.run('invitations/decline',{id:selected.id,confirmed:true})){forgetPendingInvitation();await load();}}}>{ui('Decline invitation')}</Button>
       </section>}
       {options.limited&&<p>{ui('Showing the latest 100 invitations. Contact your administrator for older records.')}</p>}
     </>}{client.error&&<p role="alert">{client.error}</p>}

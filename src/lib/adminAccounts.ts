@@ -34,7 +34,7 @@ export function adminSectionPath(section: AdminSection): string {
 /** The plan decision the server attaches to every account row. */
 export interface AccountAccessColumns {
   access_level: 'full' | 'finishing' | 'read_only' | 'none';
-  access_reason: 'superadmin' | 'subscription' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
+  access_reason: 'superadmin' | 'subscription' | 'clinic' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
   trial_note_limit: number | null;
   trial_notes_used: number | null;
   trial_finish_until: string | null;
@@ -64,6 +64,8 @@ export function accessSummary(
         return { label: 'Payment failed', detail: `Full access until ${formatDate(row.payment_due_by)}`, tone: 'attention' };
       }
       return { label: 'Subscribed', detail: PLAN_NAMES[row.plan_key ?? ''] ?? null, tone: 'paying' };
+    case 'clinic':
+      return { label: 'Clinic plan', detail: null, tone: 'paying' };
     case 'trial':
       return {
         label: `Free notes: ${row.trial_notes_used ?? 0} of ${row.trial_note_limit ?? 0} used`,

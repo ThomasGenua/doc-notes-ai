@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { adminPool } from '../db.js';
-import { ACCOUNT_FACTS_SQL, COUNTED_USAGE, decideAccess, factsFor, type AccountRow } from './access.js';
+import { ACCOUNT_FACTS_SQL, CLINIC_PLAN, COUNTED_USAGE, decideAccess, factsFor, type AccountRow } from './access.js';
 
 export type UsageType = 'ai_note' | 'transcription_second';
 
@@ -26,7 +26,7 @@ const NO_PLAN: UsageReservation = { allowed: false, planKey: 'none', used: 0, li
  *
  * Who may reserve is the same rule that opens the chart (billing/access.ts):
  * a subscription that is paid for, or inside the grace period after a failed
- * renewal, reserves against its plan's monthly limit. An account that has never
+ * renewal, or a seat on a clinic plan, reserves against its plan's monthly limit. An account that has never
  * subscribed reserves notes against its trial, counted for the life of the
  * account and not per month. Every other state is denied.
  */
@@ -64,7 +64,11 @@ export async function reserveUsage(
     // administrator who writes a note is counted like any other account.
     const facts = { ...factsFor(account, new Date()), platformRole: null };
 
-    if (decideAccess(facts).reason === 'subscription') {
+    const decided = decideAccess(facts).reason;
+    if (decided === 'subscription' || decided === 'clinic') {
+      // A clinic seat reserves against the clinic plan's limits; the usage is
+      // still the clinician's own.
+      const planKey = decided === 'clinic' ? CLINIC_PLAN : account.plan_key;
       const { rows } = await client.query<{ plan_key: string; usage_limit: number | null; used: number }>(
         `SELECT p.key AS plan_key,
                 CASE WHEN $2='ai_note' THEN p.monthly_note_limit
@@ -80,7 +84,7 @@ export async function reserveUsage(
                 ),0)::int AS used
            FROM public.gptdoc_plans p
           WHERE p.key=$3 AND p.is_active=true`,
-        [userId, usageType, account.plan_key],
+        [userId, usageType, planKey],
       );
       const plan = rows[0];
       if (!plan) return await settle(NO_PLAN);

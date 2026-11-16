@@ -16,6 +16,9 @@ export default function Pricing() {
       <p className="mt-4 text-xl">{copy.plans}</p>
       <p className="mt-3">{fr ? 'Les mêmes fonctions de documentation, avec une facturation mensuelle ou annuelle. Le forfait annuel coûte 100 $ CAD de moins que douze paiements mensuels.' : 'The same documentation features, billed monthly or annually. Annual costs CAD $100 less than twelve monthly payments.'}</p>
       <AccountAccessSummary pricingLink={false} />
+      <h2 className="mt-8 text-2xl">{fr ? 'Clinique' : 'Clinic'}</h2>
+      <p className="mt-4 text-xl">{copy.clinicPlan}</p>
+      <p className="mt-3">{fr ? 'Une seule facture mensuelle pour la clinique, une place par clinicien. Le propriétaire du cabinet achète le forfait et choisit le nombre de places; les collègues se joignent par invitation et sont couverts dès qu’ils acceptent. Le personnel n’occupe pas de place. Chaque clinicien garde ses propres dossiers : le forfait ne partage pas les dossiers des patients.' : 'One monthly bill for the clinic, a seat for each clinician. The practice owner buys the plan and chooses the number of seats; colleagues join by invitation and are covered as soon as they accept. Staff do not take a seat. Each clinician keeps their own records: the plan does not share patient charts.'}</p>
       <h2 className="mt-8 text-xl font-semibold">{fr ? 'Ce qui est inclus' : 'What is included'}</h2>
       <p className="mt-3">{fr ? 'Préparation et révision des notes, signature, historique des consultations et export manuel.' : 'Note preparation and review, signing, consultation history and manual export.'}</p>
       <p className="mt-3">{copy.ai}</p>
