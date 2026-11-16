@@ -44,14 +44,20 @@ If the canonical remote is Origin (`origin.cursor.com`), apply the equivalent ru
 
 ## CodeQL results in the Security tab (tracker #20)
 
-The workflow currently uploads CodeQL SARIF only when the repository variable `GPTDOC_CODEQL_UPLOAD` is set to `true`. Until GitHub Advanced Security / code scanning is enabled, upload is skipped so the job stays green.
+The CodeQL workflow detects whether code scanning is enabled (its `Detect code scanning` step queries the code scanning API) and uploads SARIF to the Security tab only when it is. Until then the job stays green, emits a warning annotation, and saves the SARIF as the `codeql-sarif` build artifact.
 
-After enabling code scanning:
+Code scanning on this repository needs GitHub Code Security (Advanced Security), because the repository is private and owned by a personal account. Enabling it through the API currently fails with `Advanced security has not been purchased`. Choose one of these:
 
-1. Settings → Security → Code scanning → enable
-2. Settings → Secrets and variables → Actions → Variables → `GPTDOC_CODEQL_UPLOAD` = `true`
-3. Re-run CodeQL and confirm alerts appear under the Security tab
-4. Keep the actual CodeQL analysis check context required on `main`
+- make the repository public, where code scanning is free, or
+- move it to an organization with GitHub Code Security, then turn it on under Settings ? Code security.
+
+After that:
+
+1. Settings ? Code security ? Code scanning ? choose **Advanced** setup. This repository has its own workflow, and *Default* setup would conflict with it.
+2. Re-run CodeQL and confirm that the `Detect code scanning` step no longer warns and that alerts appear under the Security tab.
+3. Keep the actual CodeQL analysis check context required on `main`.
+
+No repository variable is needed. `GPTDOC_CODEQL_UPLOAD` is no longer read.
 
 The [pilot evidence report](./pilot-release-report.md) can record the owner's
 confirmation. It neither applies these settings nor independently verifies
