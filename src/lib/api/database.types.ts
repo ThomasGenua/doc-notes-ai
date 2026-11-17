@@ -2850,17 +2850,17 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "lab_orders_requisition_letter_id_fkey"
-            columns: ["requisition_letter_id"]
-            isOneToOne: false
-            referencedRelation: "chart_letters"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "lab_orders_patient_id_fkey"
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lab_orders_requisition_letter_id_fkey"
+            columns: ["requisition_letter_id"]
+            isOneToOne: false
+            referencedRelation: "chart_letters"
             referencedColumns: ["id"]
           },
           {
