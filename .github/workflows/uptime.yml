@@ -1,0 +1,52 @@
+name: Uptime
+
+# An off-host uptime check: the frontend, API /health and /ready, and TLS
+# expiry, every 15 minutes. It runs deploy/monitor.mjs, which is read-only and
+# never signs in.
+#
+# Nothing is configured in this file. Set, in the repository settings:
+#   Variables  MONITOR_APP_URL      e.g. https://gptdoc.ai
+#              MONITOR_API_URL      e.g. https://api.gptdoc.ai
+#   Secret     MONITOR_WEBHOOK_URL  optional chat/pager webhook
+# With neither URL set the job skips, so forks and unconfigured copies stay
+# quiet. Runs keep no state, so the webhook repeats every 15 minutes while a
+# check is failing; the host-side monitor alerts on changes only. A failing
+# run also shows as a red workflow and emails the workflow
+# owner, so an outage is visible even without a webhook.
+#
+# /ops/status needs CRON_SECRET and is deliberately NOT checked from here: keep
+# that secret on the monitoring host (docs/deployment.md, Monitoring). GitHub's
+# scheduler can be delayed by several minutes; this is a backstop, not the
+# only monitor.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: ${{ vars.MONITOR_APP_URL != '' || vars.MONITOR_API_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: deploy/monitor.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Check frontend, API and certificates
+        env:
+          MONITOR_APP_URL: ${{ vars.MONITOR_APP_URL }}
+          MONITOR_API_URL: ${{ vars.MONITOR_API_URL }}
+          MONITOR_WEBHOOK_URL: ${{ secrets.MONITOR_WEBHOOK_URL }}
+        run: node deploy/monitor.mjs

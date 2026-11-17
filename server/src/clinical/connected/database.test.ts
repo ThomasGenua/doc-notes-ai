@@ -105,6 +105,26 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
     await assert.rejects(intake.intakeAction(doctor, 'select', { patientId: patient, selection: { ...selected, appointmentId: randomUUID() } }), { status: 409 });
     await assert.rejects(intake.intakeAction(other, 'list', { patientId: patient }), { status: 404 });
   });
+  it('pre-charts an upcoming visit once, as an unsigned labelled draft with blanks, and lists it', async () => {
+    type Queue = { items: Array<{ appointmentId: string; hash: string; noteId: string | null; noteHash: string | null }> };
+    const queued = (await intake.intakeAction(doctor, 'prechart-queue', {}) as Queue).items.find(i => i.appointmentId === appointment)!;
+    assert.equal(queued.noteId, null);
+    assert.equal((await intake.intakeAction(other, 'prechart-queue', {}) as Queue).items.some(i => i.appointmentId === appointment), false);
+    const heading = 'Patient-reported before the visit (pre-visit intake, not confirmed by the clinician)';
+    const notes = `SUBJECTIVE:\n${heading}, submitted 2026-11-15, written in French:\n- Main concerns: Synthetic concern\nFollow-up of ***.\n\nOBJECTIVE:\nPertinent findings: ***`;
+    const body = { id: randomUUID(), patientId: patient, templateName: 'Follow-up visit', notes, selection: { id: report.id, appointmentId: appointment, hash: queued.hash, fields: ['concerns'] } };
+    await assert.rejects(intake.intakeAction(doctor, 'prechart', { ...body, notes: notes.replaceAll('***', 'normal') }), { status: 400 });
+    await assert.rejects(intake.intakeAction(doctor, 'prechart', { ...body, notes: notes.replace(heading, 'History') }), { status: 400 });
+    await assert.rejects(intake.intakeAction(other, 'prechart', body), { status: 404 });
+    assert.deepEqual(await intake.intakeAction(doctor, 'prechart', body), { noteId: body.id, created: true });
+    assert.deepEqual(await intake.intakeAction(doctor, 'prechart', body), { noteId: body.id, created: false });
+    assert.deepEqual(await intake.intakeAction(doctor, 'prechart', { ...body, id: randomUUID() }), { noteId: body.id, created: false });
+    const note = (await db.withActor(doctor, tx => tx.query('SELECT status,signed_at,template_name,intake_context FROM public.patient_notes WHERE id=$1', [body.id]))).rows[0];
+    assert.equal(note.status, 'draft'); assert.equal(note.signed_at, null); assert.equal(note.template_name, 'Pre-chart: Follow-up visit');
+    assert.deepEqual(note.intake_context.answers, { concerns: 'Synthetic concern' });
+    const listed = (await intake.intakeAction(doctor, 'prechart-queue', {}) as Queue).items.find(i => i.appointmentId === appointment)!;
+    assert.equal(listed.noteId, body.id); assert.equal(listed.noteHash, queued.hash);
+  });
   it('separates source opening from review and refuses skipped, stale and duplicate transitions', async () => {
     const { body, item } = await startResult();
     const next = { patientId: patient, id: item.id, version: 1, sourceHash: body.sourceHash, mutationId: randomUUID(), state: 'completed', plan: 'No further action', communication: 'Discussed today', confirmed: true };

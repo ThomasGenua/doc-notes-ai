@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   alertsState: { alerts: [], loading: false, loadFailed: false, criticalCount: 2, warningCount: 1, fetchAlerts: vi.fn(), generateAlerts: vi.fn(), dismissAlert: vi.fn() },
   widgetProps: null as null | Record<string, unknown>,
   photoProps: null as null | Record<string, unknown>,
+  findAutoFireOffer: vi.fn(),
+  fireProps: null as null | { onOpenChange: (open: boolean) => void } & Record<string, unknown>,
 }));
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: mocks.user }) }));
@@ -36,6 +38,8 @@ vi.mock('./PatientAiConsent', () => ({ PatientAiConsent: () => null }));
 vi.mock('./AIInsightsPanel', () => ({ AIInsightsPanel: () => <div>ai panel</div> }));
 vi.mock('./ClinicalAlertsWidget', () => ({ ClinicalAlertsWidget: (props: Record<string, unknown>) => { mocks.widgetProps = props; return <div>alerts list</div>; } }));
 vi.mock('./PatientPhotoUpload', () => ({ PatientPhotoUpload: (props: Record<string, unknown>) => { mocks.photoProps = props; return <div>photo upload</div>; } }));
+vi.mock('@/lib/orderSetAutoFire', () => ({ findAutoFireOffer: (...args: unknown[]) => mocks.findAutoFireOffer(...args) }));
+vi.mock('./OrderSetFireDialog', () => ({ OrderSetFireDialog: (props: { onOpenChange: (open: boolean) => void } & Record<string, unknown>) => { mocks.fireProps = props; return <div>order set offer</div>; } }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     rpc: vi.fn(),
@@ -90,6 +94,9 @@ beforeEach(() => {
   mocks.draftCount = 0;
   mocks.widgetProps = null;
   mocks.photoProps = null;
+  mocks.findAutoFireOffer.mockReset();
+  mocks.findAutoFireOffer.mockResolvedValue(null);
+  mocks.fireProps = null;
   printWindow = { closed: false, close: vi.fn(), document: { write: vi.fn(), close: vi.fn() } };
   vi.stubGlobal('open', vi.fn(() => { mocks.events.push('open'); return printWindow; }));
 });
@@ -192,6 +199,50 @@ describe('saving the chart', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.updates).toHaveLength(1));
     expect(mocks.updates[0]!.retention_until).toBe('2040-06-30');
+  });
+});
+
+describe('auto-fire order sets when a problem is added', () => {
+  const offer = {
+    matches: [{ id: 'dm', name: 'New Diabetes Workup', icd_code: 'E11.9', diagnosis: 'Type 2 Diabetes Mellitus', orders: [{ type: 'medication', name: 'Metformin' }] }],
+    problems: ['Type 2 diabetes'],
+  };
+  const addProblemAndSave = () => {
+    fireEvent.change(screen.getByPlaceholderText('Conditions, one per line'), { target: { value: 'Hypertension\nType 2 diabetes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+
+  it('offers a matching order set after saving, and leaves the chart only once the offer is closed', async () => {
+    mocks.findAutoFireOffer.mockResolvedValue(offer);
+    const onBack = vi.fn();
+    show({ onBack, patient: chart({ medicalHistory: ['Hypertension'] }) });
+    addProblemAndSave();
+    await screen.findByText('order set offer');
+    expect(mocks.findAutoFireOffer).toHaveBeenCalledWith('doc', 'p1', ['Type 2 diabetes']);
+    expect(mocks.fireProps).toMatchObject({ open: true, matches: offer.matches, patientId: 'p1', patientName: 'Ada Okoye', triggerReason: 'Added to the problem list: Type 2 diabetes' });
+    expect(mocks.fireProps!.manual).toBeFalsy();
+    expect(onBack).not.toHaveBeenCalled();
+    mocks.fireProps!.onOpenChange(false);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not look for order sets when no problem was added', async () => {
+    const onBack = vi.fn();
+    show({ onBack, patient: chart({ medicalHistory: ['Hypertension'] }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onBack).toHaveBeenCalled());
+    expect(mocks.findAutoFireOffer).not.toHaveBeenCalled();
+  });
+
+  it('says so when order sets could not be checked, and still saves', async () => {
+    mocks.findAutoFireOffer.mockRejectedValue(new Error('boom'));
+    const onBack = vi.fn();
+    show({ onBack, patient: chart({ medicalHistory: ['Hypertension'] }) });
+    addProblemAndSave();
+    await waitFor(() => expect(onBack).toHaveBeenCalled());
+    expect(mocks.updates).toHaveLength(1);
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Order sets not checked', variant: 'destructive' }));
+    expect(mocks.fireProps).toBeNull();
   });
 });
 

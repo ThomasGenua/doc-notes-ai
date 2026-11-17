@@ -25,6 +25,8 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
+import { parseCalendarDate } from "@/lib/calendarDate";
+import { isOutsideReferenceRange } from "@/lib/labReferenceRange";
 import { LabResult } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { LabTrendChart } from "./LabTrendChart";
@@ -103,7 +105,8 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
           unit: l.unit || undefined,
           referenceRange: l.reference_range || undefined,
           isAbnormal: l.is_abnormal,
-          testDate: new Date(l.test_date),
+          // A `date` column; `new Date()` would put it on the evening before.
+          testDate: parseCalendarDate(l.test_date) ?? new Date(NaN),
           notes: l.notes || undefined,
           physicianNotes: l.physician_notes || undefined,
           releasedToPatient: l.released_to_patient ?? false,
@@ -187,19 +190,17 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   return (
     <div className="flex-1 overflow-hidden flex flex-col">
       {/* Header */}
-      <div className="p-6 border-b border-border">
-        <div className="flex items-center justify-between mb-4">
+      <div className="p-4 sm:p-6 border-b border-border">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h1 className="text-2xl font-semibold text-foreground">Lab Results</h1>
             <p className="text-muted-foreground">Track and monitor patient lab values</p>
           </div>
-          <div className="flex justify-end mb-4">
-            <Button variant="outline" size="sm" onClick={() => setReloadEpoch(value => value + 1)} disabled={loading}>
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Refresh lab results
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setReloadEpoch(value => value + 1)} disabled={loading} aria-label="Refresh lab results">
+              <RefreshCw className="w-4 h-4 sm:mr-2" />
+              <span className="hidden sm:inline">Refresh</span>
             </Button>
-          </div>
-          <div className="flex gap-2">
             <Button variant="outline" onClick={() => setShowTrendChart(!showTrendChart)}>
               <LineChart className="w-4 h-4 mr-2" />
               {showTrendChart ? 'Hide Trends' : 'View Trends'}
@@ -233,7 +234,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-4">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-4">
           <Card>
             <CardContent className="p-4 flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -270,8 +271,8 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
         </div>
 
         {/* Filters */}
-        <div className="flex gap-4">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[12rem]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               placeholder="Search by patient or test name..."
@@ -281,7 +282,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
             />
           </div>
           <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-            <SelectTrigger className="w-[200px]">
+            <SelectTrigger className="w-[200px]" aria-label="Filter by category">
               <Filter className="w-4 h-4 mr-2" />
               <SelectValue />
             </SelectTrigger>
@@ -297,7 +298,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
       </div>
 
       {/* Labs List */}
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4 sm:p-6">
         {showTrendChart && <LabTrendChart labs={labs} onClose={() => setShowTrendChart(false)} />}
 
         {loading && labs.length === 0 && <p role="status" className="mb-4 text-sm text-muted-foreground">Loading lab results…</p>}
@@ -338,30 +339,37 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
               return (
                 <Card key={patientName}>
                   <CardHeader className="pb-3">
-                    <CardTitle className="text-lg flex items-center gap-2">
+                    <CardTitle className="text-lg flex flex-wrap items-center gap-2">
                       {patientName}
                       <Badge variant="secondary">{filteredPatientLabs.length} results</Badge>
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
                     <div className="divide-y divide-border">
-                      {filteredPatientLabs.map((lab) => (
+                      {filteredPatientLabs.map((lab) => {
+                        // Not flagged by hand, but its own reference range says
+                        // otherwise. It used to get the same green tick as a
+                        // normal result.
+                        const unflaggedOutside = !lab.isAbnormal && isOutsideReferenceRange(lab.value, lab.referenceRange) === true;
+                        return (
                         <div key={lab.id} className="py-3">
-                          <div className="flex items-center gap-4">
+                          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4">
                             <div className={cn(
-                              "w-10 h-10 rounded-lg flex items-center justify-center",
+                              "w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0",
                               lab.isAbnormal 
                                 ? "bg-destructive/10" 
-                                : "bg-success/10"
+                                : unflaggedOutside ? "bg-warning/10" : "bg-success/10"
                             )}>
                               {lab.isAbnormal ? (
-                                <AlertTriangle className="w-5 h-5 text-destructive" />
+                                <AlertTriangle className="w-5 h-5 text-destructive" aria-label="Abnormal" />
+                              ) : unflaggedOutside ? (
+                                <AlertTriangle className="w-5 h-5 text-warning" aria-label="Outside reference range" />
                               ) : (
                                 <CheckCircle className="w-5 h-5 text-success" />
                               )}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <p className="font-medium text-foreground">{lab.testName}</p>
                                 {lab.testCategory && (
                                   <Badge variant="outline" className="text-xs">
@@ -379,18 +387,23 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                                 {format(lab.testDate, 'MMM d, yyyy')}
                                 {lab.referenceRange && ` • Ref: ${lab.referenceRange}`}
                               </p>
+                              {unflaggedOutside && (
+                                <p className="text-sm text-warning">Outside its reference range, but not marked abnormal</p>
+                              )}
                             </div>
                             <div className="text-right">
                               <p className={cn(
-                                "text-xl font-bold",
-                                lab.isAbnormal ? "text-destructive" : "text-foreground"
+                                "text-xl font-bold whitespace-nowrap",
+                                lab.isAbnormal ? "text-destructive" : unflaggedOutside ? "text-warning" : "text-foreground"
                               )}>
                                 {lab.value} {lab.unit}
                               </p>
                             </div>
+                            <div className="flex items-center gap-1 ml-auto">
                             <Button
                               variant="ghost"
                               size="icon"
+                              aria-label={lab.releasedToPatient ? `Withdraw ${lab.testName} from the patient portal` : `Release ${lab.testName} to the patient portal`}
                               onClick={() => handleToggleRelease(lab)}
                               title={lab.releasedToPatient
                                 ? "Visible in the patient portal — click to withdraw"
@@ -406,6 +419,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                               variant="ghost"
                               size="icon"
                               onClick={() => startEditingNote(lab)}
+                              aria-label={`Note on ${lab.testName}`}
                               title="Add physician note"
                             >
                               <MessageSquare className={cn("w-4 h-4", lab.physicianNotes ? "text-primary" : "text-muted-foreground")} />
@@ -421,6 +435,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                             >
                               Open result follow-up
                             </Button>
+                            </div>
                           </div>
                           {activeFollowthroughId === lab.id && lab.patientId && (
                             <div className="mt-4 border-t border-border pt-4">
@@ -457,7 +472,8 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                             </p>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </CardContent>
                 </Card>

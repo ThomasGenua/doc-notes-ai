@@ -3,20 +3,8 @@ import { ClipboardList } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { intakeKeys, useWorkflowClient, type IntakeKey } from '@/lib/connectedWorkflows';
-import type { Translate } from '@/lib/uiMessages';
 import { patientReportedBlock } from '@/lib/intakeNote';
-
-/** Literal catalog keys, so the translation check can see every label. */
-const fieldLabel = (key: IntakeKey, ui: Translate) => {
-  switch (key) {
-    case 'concerns': return ui('Main concerns');
-    case 'timeline': return ui('When symptoms started and how they changed');
-    case 'medications': return ui('Medicines you report taking');
-    case 'allergies': return ui('Allergies you report');
-    case 'changes': return ui('Other changes since your last visit');
-    case 'questions': return ui('Questions for your clinician');
-  }
-};
+import { intakeFieldLabel as fieldLabel } from '@/lib/intakeFieldLabel';
 
 interface Intake { id: string; answers: Partial<Record<IntakeKey, string>>; language: string; created_at: string; reviewed_at?: string | null }
 

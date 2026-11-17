@@ -6,6 +6,11 @@ export interface SenderProfile {
   fullName: string;
   specialty: string;
   licenceNumber: string;
+  /** The licensing college as entered at setup, e.g. CPSO. */
+  college: string;
+  country: string;
+  /** The clinic's province: it decides provincial forms such as a lab requisition. */
+  province: string;
 }
 
 /**
@@ -24,7 +29,7 @@ export function useSenderProfile() {
     setError(null);
     const { data, error: failure } = await supabase
       .from('profiles')
-      .select('full_name, specialty, license_number')
+      .select('full_name, specialty, license_number, licensing_college, country, province')
       .eq('user_id', userId)
       .maybeSingle();
     if (failure) {
@@ -35,6 +40,9 @@ export function useSenderProfile() {
       fullName: data?.full_name ?? '',
       specialty: data?.specialty ?? '',
       licenceNumber: data?.license_number ?? '',
+      college: data?.licensing_college ?? '',
+      country: data?.country ?? '',
+      province: data?.province ?? '',
     });
   }, [userId]);
 

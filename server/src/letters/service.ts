@@ -123,7 +123,7 @@ export async function letterAction(actor: Actor, action: string, body: Record<st
 
 async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, body: Record<string, unknown>) {
   const kind = body.kind == null ? null : body.kind;
-  if (kind != null && kind !== 'referral_letter' && kind !== 'work_note' && kind !== 'completed_form') throw new InstructionError(400, 'Invalid letter snapshot');
+  if (kind != null && kind !== 'referral_letter' && kind !== 'work_note' && kind !== 'completed_form' && kind !== 'lab_requisition') throw new InstructionError(400, 'Invalid letter snapshot');
   const q = typeof body.q === 'string' && body.q.trim() ? `%${body.q.trim().replace(/[\\%_]/g, char => `\\${char}`)}%` : null;
   const from = dateOrNull(body.from);
   const to = dateOrNull(body.to);

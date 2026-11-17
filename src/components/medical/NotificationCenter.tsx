@@ -4,6 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiLanguage } from "@/hooks/useUiTranslation";
+import { formatUiClinicTime, formatUiInstantDate } from "@/lib/clinicTime";
 
 interface GptdocNotification {
   id: string;
@@ -21,6 +23,8 @@ interface GptdocNotification {
 export function NotificationCenter() {
   const { user } = useAuth();
   const userId = user?.id;
+  const language = useUiLanguage();
+  const [dismissing, setDismissing] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<GptdocNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -76,9 +80,11 @@ export function NotificationCenter() {
   }, [userId, fetchNotifications]);
 
   const dismiss = async (item: GptdocNotification) => {
-    if (item.sourceTable !== "clinical_alerts") return;
+    if (item.sourceTable !== "clinical_alerts" || dismissing) return;
     setActionError(null);
+    setDismissing(item.id);
     const { error } = await api.from("clinical_alerts").update({ is_dismissed: true, dismissed_at: new Date().toISOString() }).eq("id", item.id);
+    setDismissing(null);
     if (error) { setActionError("The notification was not dismissed. Please try again."); return; }
     setNotifications((prev) => prev.filter((n) => n.id !== item.id));
   };
@@ -122,9 +128,9 @@ export function NotificationCenter() {
                     <Badge variant="secondary" className="text-[10px] capitalize">{item.severity}</Badge>
                   </span>
                   {item.message ? <span className="mt-1 block text-sm text-muted-foreground">{item.message}</span> : null}
-                  <span className="mt-2 block text-xs text-muted-foreground">{item.createdAt.toLocaleString()}</span>
+                  <span className="mt-2 block text-xs text-muted-foreground">{formatUiInstantDate(item.createdAt, language)} {formatUiClinicTime(item.createdAt, language)}</span>
                 </span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void dismiss(item)}>
+                <Button type="button" variant="ghost" size="sm" className="shrink-0" disabled={dismissing !== null} onClick={() => void dismiss(item)}>
                   Dismiss
                 </Button>
               </li>

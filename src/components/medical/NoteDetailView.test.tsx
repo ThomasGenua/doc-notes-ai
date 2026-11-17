@@ -662,14 +662,16 @@ describe('NoteDetailView — clinical-decision AI functions', () => {
     await new Promise(resolve => setTimeout(resolve, 30));
     expect(screen.queryByText('AI Treatment Suggestions')).toBeNull();
     expect(screen.getByText(state === false ? /Clinical AI treatment suggestions are disabled/ : /Clinical AI availability has not been confirmed/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Suggest ICD-10 \/ CPT Codes/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Suggest ICD-10/i })).toBeNull();
   });
 
   it('offers them when the deployment enables them', async () => {
     clinicalFunctionsEnabled = true;
     renderNote(baseNote);
     expect(await screen.findByText('AI Treatment Suggestions')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Suggest ICD-10 \/ CPT Codes/i })).toBeTruthy();
+    // A Canadian practice (the default) is offered ICD-10-CA, never CPT (issue #10).
+    expect(await screen.findByRole('button', { name: /Suggest ICD-10-CA Codes/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /CPT/i })).toBeNull();
   });
 });
 

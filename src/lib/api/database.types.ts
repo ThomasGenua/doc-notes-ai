@@ -2799,6 +2799,7 @@ export type Database = {
           patient_name: string
           physician_id: string
           priority: string | null
+          requisition_letter_id: string | null
           requisition_number: string | null
           result_id: string | null
           status: string | null
@@ -2818,6 +2819,7 @@ export type Database = {
           patient_name: string
           physician_id: string
           priority?: string | null
+          requisition_letter_id?: string | null
           requisition_number?: string | null
           result_id?: string | null
           status?: string | null
@@ -2837,6 +2839,7 @@ export type Database = {
           patient_name?: string
           physician_id?: string
           priority?: string | null
+          requisition_letter_id?: string | null
           requisition_number?: string | null
           result_id?: string | null
           status?: string | null
@@ -2851,6 +2854,13 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lab_orders_requisition_letter_id_fkey"
+            columns: ["requisition_letter_id"]
+            isOneToOne: false
+            referencedRelation: "chart_letters"
             referencedColumns: ["id"]
           },
           {
@@ -3743,6 +3753,65 @@ export type Database = {
             columns: ["user_id"]
             isOneToOne: true
             referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      patient_data_requests: {
+        Row: {
+          created_at: string
+          details: string | null
+          exported_on: string | null
+          id: string
+          kind: string
+          patient_id: string
+          physician_id: string
+          province: string | null
+          received_on: string
+          requested_by: string
+          responded_on: string | null
+          response_note: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          details?: string | null
+          exported_on?: string | null
+          id?: string
+          kind: string
+          patient_id: string
+          physician_id: string
+          province?: string | null
+          received_on?: string
+          requested_by?: string
+          responded_on?: string | null
+          response_note?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          details?: string | null
+          exported_on?: string | null
+          id?: string
+          kind?: string
+          patient_id?: string
+          physician_id?: string
+          province?: string | null
+          received_on?: string
+          requested_by?: string
+          responded_on?: string | null
+          response_note?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_data_requests_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
             referencedColumns: ["id"]
           },
         ]

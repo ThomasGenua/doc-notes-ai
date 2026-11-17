@@ -17,6 +17,7 @@ import { STYLE_PREVIEW_TRANSCRIPT } from './noteStylePreview.js';
 import { validateInstructionTranslation, instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM } from './instructionTranslation.js';
 import { validateWriteFromVisit, writeFromVisitPrompt, WRITE_FROM_VISIT_SYSTEM } from './visitDocument.js';
 import { previousVisitsToPrompt } from './previousVisits.js';
+import { CODE_SETS, DEFAULT_CODING_JURISDICTION, type CodingJurisdiction } from './codingJurisdiction.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -91,6 +92,12 @@ export interface AiFunctionSpec {
    * prompt, on functions whose whole purpose is a fixed instruction.
    */
   acceptsHistory?: boolean;
+  /**
+   * Applied to a parsed JSON response before it is returned. For enforcing
+   * what a prompt only asks for: a model told to return no procedure codes
+   * can still return some, and the prompt is not the control.
+   */
+  postProcess?: (parsed: any) => any;
 }
 
 const FLASH = 'google/gemini-2.5-flash';
@@ -109,6 +116,27 @@ const NOTE_SYSTEM_PROMPT = `You are a medical transcription AI. Convert the phys
 - Include pertinent positives and negatives
 - An Interpreter label marks translated speech, not a second patient or independent corroboration. Preserve attribution, negation and uncertainty; never count a repeated translation as another clinical event. If source and interpreted versions conflict, surface the discrepancy for clinician review instead of guessing.
 - Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis`;
+
+/**
+ * The note prompt for the caller's practice (issue #10, follow-up to #327).
+ *
+ * A US practice gets NOTE_SYSTEM_PROMPT unchanged, byte for byte: it is the
+ * pilot note path and its output must not move. Elsewhere the code line names
+ * the jurisdiction's diagnosis classification and declines procedure and fee
+ * codes, for the same reason codingSuggestionsSpec does. The note is free text,
+ * so unlike coding suggestions there is no list to strip; the prompt is all
+ * there is, and the clinician reviews the draft before it is signed.
+ */
+export function noteSystemPrompt(jurisdiction: CodingJurisdiction): string {
+  const { diagnosisSystem, procedureSystem } = CODE_SETS[jurisdiction];
+  if (procedureSystem) return NOTE_SYSTEM_PROMPT;
+  const codeLine = '- Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis';
+  return NOTE_SYSTEM_PROMPT.replace(
+    codeLine,
+    `- Add ${diagnosisSystem} diagnosis codes only where you are confident of them, and only in a section about impression or diagnosis. Where any instruction asks for ICD-10 codes, use ${diagnosisSystem}. Never present a ${diagnosisSystem === 'ICD-10-CA' ? 'US ICD-10-CM' : 'national modification'} code as ${diagnosisSystem}; if unsure a code exists in ${diagnosisSystem}, leave it out.
+- Do not add CPT, HCPCS, or any procedure or fee code (including provincial fee schedule codes such as OHIP, MSP, AHCIP or RAMQ)`,
+  );
+}
 
 /**
  * The section list a note-generating request asked for, or the SOAP default.
@@ -176,6 +204,8 @@ Your responses are clinical decision support only. The treating physician is res
   'voice-to-note': {
     requiresEncounterConsent: true,
     model: FLASH,
+    // The US prompt. resolveSpec swaps in noteSystemPrompt() for the caller's
+    // practice; this entry is what the offline evals measure.
     systemPrompt: NOTE_SYSTEM_PROMPT,
     validate: validateNoteBody,
     buildUserMessage: (b) => {
@@ -295,31 +325,11 @@ ${b.extraContext ? `Additional context:\n${b.extraContext}` : ''}`;
     patientIdFrom: (b) => b.patientContext?.id ?? null,
   },
 
-  'clinical-documentation': {
-    requiresEncounterConsent: true,
-    model: FLASH,
-    json: true,
-    systemPrompt: `You are a Clinical Documentation Improvement specialist. Analyse the note for specificity gaps, undiagnosed conditions mentioned in passing, HCC/RAF-relevant conditions, and ICD-10 coding opportunities.
+  // Jurisdiction-dependent: resolveSpec rebuilds these for the caller's
+  // practice. The entries here are the default jurisdiction's.
+  'clinical-documentation': documentationImprovementSpec(DEFAULT_CODING_JURISDICTION),
 
-Return ONLY: { "suggestions": [ { "type": "specificity|missing_diagnosis|hcc|coding", "severity": "info|warning|critical", "current": "...", "suggested": "...", "rationale": "...", "icd10": "..." } ] }
-
-Return an empty array if the documentation is already complete and well-coded.`,
-    buildUserMessage: (b) => `Analyse this clinical note:\n\n${b.noteContent}`,
-    patientIdFrom: (b) => b.patientId ?? null,
-  },
-
-  'ai-coding-suggestions': {
-    requiresEncounterConsent: true,
-    model: FLASH,
-    json: true,
-    systemPrompt: `You are an expert medical coder specialising in ICD-10-CM and CPT. Suggest accurate, specific codes with confidence levels.
-
-Return ONLY: { "icd10_codes": [ { "code","description","confidence","rationale" } ],
-               "cpt_codes":   [ { "code","description","confidence","rationale" } ] }`,
-    buildUserMessage: (b) =>
-      `Chief Complaint: ${b.chiefComplaint ?? 'Not specified'}\nDiagnosis: ${b.diagnosis ?? 'Not specified'}\n\nClinical Note:\n${b.noteText}`,
-    patientIdFrom: (b) => b.patientId ?? null,
-  },
+  'ai-coding-suggestions': codingSuggestionsSpec(DEFAULT_CODING_JURISDICTION),
 
   'drug-interaction': {
     clinical: true,
@@ -333,17 +343,7 @@ Return ONLY: { "noInteractions": boolean, "interactions": [ { "drugs": ["a","b"]
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
-  'icd-lookup': {
-    model: FLASH,
-    json: true,
-    systemPrompt: `You are a medical coding assistant. Return only valid JSON.`,
-    buildUserMessage: (b) =>
-      b.type === 'cpt'
-        ? `Return 5-10 relevant CPT procedure codes for: "${b.query}". Return JSON: { "results": [ { "code","description","category" } ] }`
-        : `Return 5-10 relevant ICD-10 diagnosis codes for: "${b.query}". Return JSON: { "results": [ { "code","description","category" } ] }`,
-    // A code lookup is a clinical term, not patient information.
-    patientIdFrom: () => null,
-  },
+  'icd-lookup': codeLookupSpec(DEFAULT_CODING_JURISDICTION),
 
   'draft-message-reply': {
     model: FLASH,
@@ -865,7 +865,104 @@ If a field is unknown, omit it. Do not invent data.`,
  * the request body — resolved once per request in ai/routes.ts via
  * `resolveSpec()`.
  */
-export function resolveSpec(name: string, body: Record<string, any>): AiFunctionSpec {
+/**
+ * Coding suggestions in the caller's jurisdiction's code sets (issue #10).
+ *
+ * Where the jurisdiction has no procedure code set a model may suggest from —
+ * Canada, whose procedure codes are provincial fee codes — the prompt asks for
+ * none and the response is stripped of any anyway. A fabricated fee code on a
+ * submitted claim is a false claim; an empty list is not.
+ */
+export function codingSuggestionsSpec(jurisdiction: CodingJurisdiction): AiFunctionSpec {
+  const { diagnosisSystem, procedureSystem } = CODE_SETS[jurisdiction];
+  const systemPrompt = procedureSystem
+    ? `You are an expert medical coder specialising in ${diagnosisSystem} and ${procedureSystem}. Suggest accurate, specific codes with confidence levels.
+
+Return ONLY: { "icd10_codes": [ { "code","description","confidence","rationale" } ],
+               "cpt_codes":   [ { "code","description","confidence","rationale" } ] }`
+    : `You are an expert medical coder specialising in ${diagnosisSystem}. Suggest accurate, specific ${diagnosisSystem} diagnosis codes with confidence levels.
+
+Suggest diagnosis codes only. Do not suggest CPT, HCPCS, or any procedure or fee code (including provincial fee schedule codes such as OHIP, MSP, AHCIP or RAMQ): no verified fee schedule is available to you, and an invented fee code would end up on a claim. Never present a ${diagnosisSystem === 'ICD-10-CA' ? 'US ICD-10-CM' : 'national modification'} code as ${diagnosisSystem}; if unsure a code exists in ${diagnosisSystem}, leave it out.
+
+Return ONLY: { "icd10_codes": [ { "code","description","confidence","rationale" } ], "cpt_codes": [] }`;
+
+  return {
+    requiresEncounterConsent: true,
+    model: FLASH,
+    json: true,
+    systemPrompt,
+    buildUserMessage: (b) =>
+      `Chief Complaint: ${b.chiefComplaint ?? 'Not specified'}\nDiagnosis: ${b.diagnosis ?? 'Not specified'}\n\nClinical Note:\n${b.noteText}`,
+    patientIdFrom: (b) => b.patientId ?? null,
+    ...(procedureSystem
+      ? {}
+      : {
+          postProcess: (parsed: any) =>
+            parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+              ? { ...parsed, cpt_codes: [] }
+              : parsed,
+        }),
+  };
+}
+
+/** Clinical documentation improvement; HCC/RAF only where it exists (the US). */
+export function documentationImprovementSpec(jurisdiction: CodingJurisdiction): AiFunctionSpec {
+  const { diagnosisSystem, riskAdjustment } = CODE_SETS[jurisdiction];
+  const systemPrompt = riskAdjustment
+    ? `You are a Clinical Documentation Improvement specialist. Analyse the note for specificity gaps, undiagnosed conditions mentioned in passing, HCC/RAF-relevant conditions, and ${diagnosisSystem} coding opportunities.
+
+Return ONLY: { "suggestions": [ { "type": "specificity|missing_diagnosis|hcc|coding", "severity": "info|warning|critical", "current": "...", "suggested": "...", "rationale": "...", "icd10": "..." } ] }
+
+Return an empty array if the documentation is already complete and well-coded.`
+    : `You are a Clinical Documentation Improvement specialist. Analyse the note for specificity gaps, undiagnosed conditions mentioned in passing, and ${diagnosisSystem} coding opportunities. Do not apply US risk-adjustment (HCC/RAF) criteria; they do not exist in this jurisdiction. Any code in the "icd10" field must be ${diagnosisSystem}.
+
+Return ONLY: { "suggestions": [ { "type": "specificity|missing_diagnosis|coding", "severity": "info|warning|critical", "current": "...", "suggested": "...", "rationale": "...", "icd10": "..." } ] }
+
+Return an empty array if the documentation is already complete and well-coded.`;
+
+  return {
+    requiresEncounterConsent: true,
+    model: FLASH,
+    json: true,
+    systemPrompt,
+    buildUserMessage: (b) => `Analyse this clinical note:\n\n${b.noteContent}`,
+    patientIdFrom: (b) => b.patientId ?? null,
+  };
+}
+
+/** Code lookup by term; CPT only in a jurisdiction that bills CPT. */
+export function codeLookupSpec(jurisdiction: CodingJurisdiction): AiFunctionSpec {
+  const { diagnosisSystem, procedureSystem } = CODE_SETS[jurisdiction];
+  return {
+    model: FLASH,
+    json: true,
+    systemPrompt: `You are a medical coding assistant. Return only valid JSON.`,
+    validate: (b) =>
+      b.type === 'cpt' && !procedureSystem
+        ? `Procedure code lookup is not available for this practice's jurisdiction; only ${diagnosisSystem} diagnosis codes can be looked up.`
+        : null,
+    buildUserMessage: (b) =>
+      b.type === 'cpt'
+        ? `Return 5-10 relevant ${procedureSystem} procedure codes for: "${b.query}". Return JSON: { "results": [ { "code","description","category" } ] }`
+        : `Return 5-10 relevant ${diagnosisSystem} diagnosis codes for: "${b.query}". Return JSON: { "results": [ { "code","description","category" } ] }`,
+    // A code lookup is a clinical term, not patient information.
+    patientIdFrom: () => null,
+  };
+}
+
+export function resolveSpec(
+  name: string,
+  body: Record<string, any>,
+  jurisdiction: CodingJurisdiction = DEFAULT_CODING_JURISDICTION,
+): AiFunctionSpec {
+  if (name === 'ai-coding-suggestions') return codingSuggestionsSpec(jurisdiction);
+  if (name === 'clinical-documentation') return documentationImprovementSpec(jurisdiction);
+  if (name === 'icd-lookup') return codeLookupSpec(jurisdiction);
+  // The preview shares the note prompt so it previews the note the clinician
+  // will get, in their jurisdiction too.
+  if (name === 'voice-to-note' || name === 'note-style-preview') {
+    return { ...AI_FUNCTIONS[name]!, systemPrompt: noteSystemPrompt(jurisdiction) };
+  }
   if (name !== 'analyze-denial') return AI_FUNCTIONS[name]!;
 
   const isAppeal = body.mode === 'appeal';

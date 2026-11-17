@@ -4,10 +4,12 @@ import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { UNSIGNED_NOTE_STATUSES, unsignedAge, unsignedCutoff } from '@/lib/unsignedNotes';
+import { UNSIGNED_NOTE_STATUSES, isOverdueUnsigned, unsignedAge, unsignedCutoff, unsignedSince } from '@/lib/unsignedNotes';
 
-interface Row { id: string; patient_name: string | null; created_at: string }
+interface Row { id: string; patient_name: string | null; created_at: string; appointment_id?: string | null; since?: string }
 const LIMIT = 10;
+/** Read past the shown ten, so pre-charts for visits still ahead don't crowd out overdue notes. */
+const SCAN = 50;
 
 /** Private nudge: notes left unsigned for more than a day. Opening one never signs it. */
 export function UnsignedNotesReminder({ onOpenNote }: { onOpenNote: (id: string) => void }) {
@@ -21,18 +23,35 @@ export function UnsignedNotesReminder({ onOpenNote }: { onOpenNote: (id: string)
     if (!user?.id) return;
     let live = true;
     void (async () => {
+      const now = new Date();
       const { data, error, count } = await supabase
         .from('patient_notes')
-        .select('id, patient_name, created_at', { count: 'exact' })
+        .select('id, patient_name, created_at, appointment_id', { count: 'exact' })
         .eq('physician_id', user.id)
         .in('status', [...UNSIGNED_NOTE_STATUSES])
-        .lte('created_at', unsignedCutoff(new Date()).toISOString())
+        .lte('created_at', unsignedCutoff(now).toISOString())
         .order('created_at', { ascending: true })
-        .limit(LIMIT);
+        .limit(SCAN);
       if (!live) return;
       if (error) { setFailed(true); return; }
-      setRows((data ?? []) as unknown as Row[]);
-      setTotal(count ?? (data?.length ?? 0));
+      const fetched = (data ?? []) as unknown as Row[];
+      // A note written ahead of its visit (a portal pre-chart) starts its
+      // clock at the visit, so read those visits' times and drop the ones not
+      // yet a day past.
+      const visitIds = [...new Set(fetched.map((r) => r.appointment_id).filter((v): v is string => !!v))];
+      const visitAt = new Map<string, string>();
+      if (visitIds.length) {
+        const visits = await supabase.from('appointments').select('id, scheduled_at').in('id', visitIds);
+        if (!live) return;
+        if (visits.error) { setFailed(true); return; }
+        for (const v of (visits.data ?? []) as unknown as Array<{ id: string; scheduled_at: string }>) visitAt.set(v.id, v.scheduled_at);
+      }
+      const due = fetched
+        .map((r) => ({ ...r, since: unsignedSince(r.created_at, r.appointment_id ? visitAt.get(r.appointment_id) : null) }))
+        .filter((r) => isOverdueUnsigned({ status: 'draft', created_at: r.since }, now))
+        .sort((a, b) => new Date(a.since).getTime() - new Date(b.since).getTime());
+      setRows(due.slice(0, LIMIT));
+      setTotal(Math.max(due.length, (count ?? fetched.length) - (fetched.length - due.length)));
     })();
     return () => { live = false; };
   }, [user?.id]);
@@ -48,7 +67,7 @@ export function UnsignedNotesReminder({ onOpenNote }: { onOpenNote: (id: string)
       </div>
       <ul className="divide-y">
         {rows.map((r) => {
-          const age = unsignedAge(r.created_at, now);
+          const age = unsignedAge(r.since ?? r.created_at, now);
           return (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div className="min-w-0">

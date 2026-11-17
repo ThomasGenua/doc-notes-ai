@@ -61,8 +61,10 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
     }
   };
 
+  const [saving, setSaving] = useState(false);
+
   const handleSave = async () => {
-    if (!user) return;
+    if (!user || saving) return;
     if (!formData.title.trim()) {
       toast.error("Please enter a task title");
       return;
@@ -85,49 +87,54 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
       ...(isNew ? { status: 'pending', due_date: formData.dueDate || null } : {}),
     };
 
-    if (isNew) {
-      const { data, error } = await supabase.from('tasks').insert(taskData).select().single();
-      if (error) {
-        toast.error("Failed to create task");
-        console.error(error);
-      } else {
-        await logAction({
-          action: 'create',
-          tableName: 'tasks',
-          recordId: data?.id,
-          patientId: formData.patientId || undefined,
-          patientName: formData.patientName || undefined,
-          newValues: taskData,
-        });
-        toast.success("Task created successfully");
-        onBack();
+    setSaving(true);
+    try {
+      if (isNew) {
+        const { data, error } = await supabase.from('tasks').insert(taskData).select().single();
+        if (error) {
+          toast.error("Failed to create task");
+          console.error(error);
+        } else {
+          await logAction({
+            action: 'create',
+            tableName: 'tasks',
+            recordId: data?.id,
+            patientId: formData.patientId || undefined,
+            patientName: formData.patientName || undefined,
+            newValues: taskData,
+          });
+          toast.success("Task created successfully");
+          onBack();
+        }
+      } else if (task) {
+        const { error } = await supabase.from('tasks').update(taskData).eq('id', task.id);
+        if (error) {
+          toast.error("Failed to update task");
+          console.error(error);
+        } else {
+          await logAction({
+            action: 'update',
+            tableName: 'tasks',
+            recordId: task.id,
+            patientId: formData.patientId || undefined,
+            patientName: formData.patientName || undefined,
+            newValues: taskData,
+          });
+          toast.success("Task updated successfully");
+          onBack();
+        }
       }
-    } else if (task) {
-      const { error } = await supabase.from('tasks').update(taskData).eq('id', task.id);
-      if (error) {
-        toast.error("Failed to update task");
-        console.error(error);
-      } else {
-        await logAction({
-          action: 'update',
-          tableName: 'tasks',
-          recordId: task.id,
-          patientId: formData.patientId || undefined,
-          patientName: formData.patientName || undefined,
-          newValues: taskData,
-        });
-        toast.success("Task updated successfully");
-        onBack();
-      }
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-y-auto">
+    <div className="flex-1 flex flex-col p-4 sm:p-6 overflow-y-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -140,7 +147,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="medical" onClick={handleSave}>
+          <Button variant="medical" onClick={handleSave} disabled={saving}>
             <Save className="w-4 h-4 mr-2" />
             {isNew ? "Create Task" : "Save Changes"}
           </Button>
@@ -159,27 +166,29 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>Title *</Label>
+              <Label htmlFor="task-title">Title *</Label>
               <Input
+                id="task-title"
                 placeholder="Enter task title"
                 value={formData.title}
                 onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
               />
             </div>
             <div className="space-y-2">
-              <Label>Description</Label>
+              <Label htmlFor="task-description">Description</Label>
               <Textarea
+                id="task-description"
                 placeholder="Add more details..."
                 value={formData.description}
                 onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
                 rows={3}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Task Type</Label>
                 <Select value={formData.taskType} onValueChange={(v: Task['taskType']) => setFormData(prev => ({ ...prev, taskType: v }))}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Task Type">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -195,7 +204,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
               <div className="space-y-2">
                 <Label>Priority</Label>
                 <Select value={formData.priority} onValueChange={(v: Task['priority']) => setFormData(prev => ({ ...prev, priority: v }))}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Priority">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -207,10 +216,11 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Due Date</Label>
+                <Label htmlFor="task-due-date">Due Date</Label>
                 <Input
+                  id="task-due-date"
                   type="date"
                   min={isNew ? clinicTodayDate() : undefined}
                   disabled={!isNew}
@@ -228,11 +238,11 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
             <CardTitle className="text-lg">Link to Patient (Optional)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Select Patient</Label>
                 <Select value={formData.patientId} onValueChange={handlePatientSelect}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Select Patient">
                     <SelectValue placeholder="Choose patient..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -245,11 +255,15 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Or Enter Name</Label>
+                <Label htmlFor="task-patient-name">Or Enter Name</Label>
                 <Input
+                  id="task-patient-name"
                   placeholder="Patient name"
                   value={formData.patientName}
-                  onChange={(e) => setFormData(prev => ({ ...prev, patientName: e.target.value }))}
+                  // Typing a different name unlinks the chart. It used to keep
+                  // the chosen patient's id under whatever name was typed, so a
+                  // task could read "Jane Doe" and belong to John Smith's chart.
+                  onChange={(e) => setFormData(prev => ({ ...prev, patientId: "", patientName: e.target.value }))}
                 />
               </div>
             </div>

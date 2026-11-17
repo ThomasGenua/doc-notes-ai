@@ -791,6 +791,13 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: and(ownedByPhysician, viaPatientOwnership),
     update: and(ownedByPhysician, viaPatientOwnership),
   },
+  // Patient export/deletion request log (server/migrations/0083). No delete:
+  // it is the record of how each request was answered.
+  patient_data_requests: {
+    select: ownedByPhysician,
+    insert: and(ownedByPhysician, viaPatientOwnership),
+    update: and(ownedByPhysician, viaPatientOwnership),
+  },
   fhir_subscription_deliveries: {
     select: ownedByPhysician,
     insert: ownedByPhysician,

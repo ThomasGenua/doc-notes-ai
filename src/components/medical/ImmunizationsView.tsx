@@ -8,7 +8,10 @@ import { Plus, Search, Syringe, Calendar, User, FileDown, AlertCircle } from "lu
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Immunization } from "@/types/medical";
-import { format, isPast, addDays } from "date-fns";
+import { format } from "date-fns";
+import { parseCalendarDate, toCalendarDate } from "@/lib/calendarDate";
+import { clinicTodayDate } from "@/lib/followUpDates";
+import { useSenderProfile } from "@/hooks/useSenderProfile";
 import { toast } from "sonner";
 import { generateImmunizationRecordPdf } from "@/utils/pdfGenerator";
 import { TableSkeleton } from "@/components/TableSkeleton";
@@ -26,6 +29,11 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
   const [searchQuery, setSearchQuery] = useState("");
   const [patientFilter, setPatientFilter] = useState<string>("all");
   const [patientNames, setPatientNames] = useState<string[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const { profile: sender } = useSenderProfile();
+  const today = clinicTodayDate();
+  // Due today is not overdue. isPast() on the day's midnight said it was.
+  const isOverdue = (due?: Date) => Boolean(due && toCalendarDate(due) < today);
 
   useEffect(() => {
     if (user) fetchImmunizations();
@@ -41,8 +49,11 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
       .order('administered_date', { ascending: false });
 
     if (error) {
-      console.error('Error fetching immunizations:', error);
+      // Not an empty record: "No immunizations" for a patient whose
+      // vaccinations simply did not load would be read as unvaccinated.
+      setLoadError(error.message || 'Immunizations could not be loaded.');
     } else if (data) {
+      setLoadError(null);
       const mapped = data.map(i => ({
         id: i.id,
         patientId: i.patient_id || undefined,
@@ -50,15 +61,18 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
         vaccineName: i.vaccine_name,
         vaccineCode: i.vaccine_code || undefined,
         doseNumber: i.dose_number || 1,
-        administeredDate: new Date(i.administered_date),
-        expirationDate: i.expiration_date ? new Date(i.expiration_date) : undefined,
+        // `date` columns. `new Date('2026-09-10')` is UTC midnight, the
+        // evening of the 9th in Canada: every dose was listed a day early, and
+        // opening one and pressing Update saved it back a day earlier still.
+        administeredDate: parseCalendarDate(i.administered_date) ?? new Date(NaN),
+        expirationDate: parseCalendarDate(i.expiration_date) ?? undefined,
         lotNumber: i.lot_number || undefined,
         manufacturer: i.manufacturer || undefined,
         site: i.site as Immunization['site'],
         route: i.route as Immunization['route'],
         administeringProvider: i.administering_provider || undefined,
         notes: i.notes || undefined,
-        nextDoseDue: i.next_dose_due ? new Date(i.next_dose_due) : undefined,
+        nextDoseDue: parseCalendarDate(i.next_dose_due) ?? undefined,
         createdAt: new Date(i.created_at),
         updatedAt: new Date(i.updated_at),
       }));
@@ -78,17 +92,18 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
       return;
     }
 
-    // Get physician name
-    const { data: profile } = await api
-      .from('profiles')
-      .select('full_name')
-      .eq('user_id', user?.id)
-      .single();
+    // A record a patient carries to school or work names who signed it. It
+    // used to fall back to "Healthcare Provider" when the profile had no name.
+    const physicianName = sender?.fullName.trim();
+    if (!physicianName) {
+      toast.error("Record not exported", { description: "Add your full name in Settings first; the record must name who signed it." });
+      return;
+    }
 
     generateImmunizationRecordPdf({
       patientName,
       immunizations: patientImmunizations,
-      physicianName: profile?.full_name || 'Healthcare Provider',
+      physicianName,
     });
     toast.success("Immunization record exported");
   };
@@ -111,17 +126,12 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
     return matchesSearch && matchesPatient;
   });
 
-  const upcomingDoses = immunizations.filter(i => 
-    i.nextDoseDue && !isPast(i.nextDoseDue)
-  );
-  const overdueDoses = immunizations.filter(i => 
-    i.nextDoseDue && isPast(i.nextDoseDue)
-  );
+  const overdueDoses = immunizations.filter(i => isOverdue(i.nextDoseDue));
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+    <div className="flex-1 flex flex-col p-4 sm:p-6 overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Immunizations</h1>
           <p className="text-muted-foreground">
@@ -139,7 +149,7 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
+        <div className="relative flex-1 min-w-[12rem] sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             placeholder="Search vaccines or patients..."
@@ -149,7 +159,7 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
           />
         </div>
         <Select value={patientFilter} onValueChange={setPatientFilter}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[180px]" aria-label="Filter by patient">
             <SelectValue placeholder="Filter by patient" />
           </SelectTrigger>
           <SelectContent>
@@ -169,8 +179,17 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
 
       {/* Immunization List */}
       <div className="flex-1 overflow-y-auto space-y-2">
-        {loading ? (
+        {loading && immunizations.length === 0 ? (
           <TableSkeleton rows={5} />
+        ) : loadError && immunizations.length === 0 ? (
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+            <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <div className="space-y-2">
+              <p className="font-medium">Immunizations could not be loaded.</p>
+              <p className="text-xs">This is not an empty record. Nothing here shows what has been given until it loads.</p>
+              <Button variant="outline" size="sm" onClick={() => void fetchImmunizations()}>Try again</Button>
+            </div>
+          </div>
         ) : filteredImmunizations.length === 0 ? (
           <EmptyState
             icon={Syringe}
@@ -184,9 +203,7 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
           />
         ) : (
           filteredImmunizations.map((imm) => {
-            const isNextDoseOverdue = imm.nextDoseDue && isPast(imm.nextDoseDue);
-            const isNextDoseSoon = imm.nextDoseDue && !isPast(imm.nextDoseDue) && 
-              isPast(addDays(new Date(), -30));
+            const isNextDoseOverdue = isOverdue(imm.nextDoseDue);
             
             return (
               <Card
@@ -197,12 +214,12 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
                 }`}
               >
                 <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
                     <Syringe className="w-5 h-5 text-primary" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-medium text-foreground">{imm.vaccineName}</h3>
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <h3 className="font-medium text-foreground break-words">{imm.vaccineName}</h3>
                       {imm.doseNumber > 1 && (
                         <Badge variant="outline" className="text-xs">
                           Dose {imm.doseNumber}
@@ -215,7 +232,7 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
                         </Badge>
                       )}
                     </div>
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <User className="w-3 h-3" />
                         {imm.patientName}

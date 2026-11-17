@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,159 +36,170 @@ const COMMON_CPT = [
   { code: "85025", description: "Complete blood count (CBC) with differential", category: "Lab" },
 ];
 
+type ResultSource = 'ai' | 'common-list';
+
+interface SearchState {
+  tab: string;
+  query: string;
+  source: ResultSource;
+  results: CodeResult[];
+}
+
+/** Keep only well-formed rows; a model can return anything. */
+function codeRows(value: unknown): CodeResult[] | null {
+  if (!value || typeof value !== 'object' || !Array.isArray((value as { results?: unknown }).results)) return null;
+  return ((value as { results: unknown[] }).results)
+    .filter((row): row is CodeResult => Boolean(row) && typeof (row as CodeResult).code === 'string' && typeof (row as CodeResult).description === 'string')
+    .map(({ code, description, category }) => ({ code, description, category: typeof category === 'string' ? category : undefined }));
+}
+
 export function CodeLookupView() {
   const [searchTerm, setSearchTerm] = useState("");
-  const [results, setResults] = useState<CodeResult[]>([]);
+  const [search, setSearch] = useState<SearchState | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("icd10");
+  const sequence = useRef(0);
 
   const handleSearch = async () => {
-    if (!searchTerm.trim()) return;
-    
+    const query = searchTerm.trim();
+    if (!query) return;
+    const tab = activeTab;
+    const request = ++sequence.current;
     setIsLoading(true);
-    try {
-      const { data, error } = await api.functions.invoke('icd-lookup', {
-        body: { query: searchTerm, type: activeTab },
-      });
-
-      if (error) throw error;
-      
-      if (data?.results) {
-        setResults(data.results);
-      }
-    } catch (error) {
-      console.error('Code lookup error:', error);
-      // Fallback to local search
-      const localCodes = activeTab === 'icd10' ? COMMON_ICD10 : COMMON_CPT;
-      const filtered = localCodes.filter(
-        c => c.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-             c.description.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-      setResults(filtered);
+    let next: SearchState;
+    const { data, error } = await api.functions.invoke('icd-lookup', { body: { query, type: tab } });
+    const rows = error ? null : codeRows(data);
+    if (rows) {
+      next = { tab, query, source: 'ai', results: rows };
+    } else {
+      // The lookup service failed: search the built-in common list instead,
+      // and say so rather than presenting the list as search results.
+      const needle = query.toLowerCase();
+      const localCodes = tab === 'icd10' ? COMMON_ICD10 : COMMON_CPT;
+      next = {
+        tab, query, source: 'common-list',
+        results: localCodes.filter(c => c.code.toLowerCase().includes(needle) || c.description.toLowerCase().includes(needle)),
+      };
     }
+    if (request !== sequence.current) return;
+    setSearch(next);
     setIsLoading(false);
   };
 
-  const copyToClipboard = (code: string, description: string) => {
-    navigator.clipboard.writeText(`${code} - ${description}`);
-    toast.success("Copied to clipboard");
+  const changeTab = (tab: string) => {
+    // Results belong to the code set they were searched in.
+    sequence.current += 1;
+    setIsLoading(false);
+    setSearch(null);
+    setActiveTab(tab);
   };
 
-  const displayResults = results.length > 0 ? results : (activeTab === 'icd10' ? COMMON_ICD10 : COMMON_CPT);
+  const copyToClipboard = async (code: string, description: string) => {
+    try {
+      await navigator.clipboard.writeText(`${code} - ${description}`);
+      toast.success("Copied to clipboard");
+    } catch {
+      toast.error("Could not copy. Select the code and copy it manually.");
+    }
+  };
+
+  const renderTab = (tab: 'icd10' | 'cpt') => {
+    const label = tab === 'icd10' ? 'ICD-10' : 'CPT';
+    const current = search && search.tab === tab ? search : null;
+    const rows = current ? current.results : (tab === 'icd10' ? COMMON_ICD10 : COMMON_CPT);
+    return (
+      <TabsContent value={tab} className="flex-1 overflow-hidden mt-0">
+        <Card className="h-full flex flex-col">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <FileCode className="w-5 h-5 text-primary" />
+              {current ? `Search Results (${rows.length})` : `Common ${label} Codes`}
+            </CardTitle>
+            {current?.source === 'ai' && (
+              <p className="text-xs text-muted-foreground">AI-suggested codes. Verify each one against the official code set before billing or charting.</p>
+            )}
+            {current?.source === 'common-list' && (
+              <p role="status" className="text-xs text-destructive">Code search is unavailable right now. Showing matches from the common {label} list only.</p>
+            )}
+          </CardHeader>
+          <CardContent className="flex-1 overflow-y-auto">
+            {current && rows.length === 0 ? (
+              <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                No {label} codes match “{current.query}”. Try a different term or the code itself.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {rows.map((code) => (
+                  <div
+                    key={code.code}
+                    className="flex items-center justify-between gap-2 p-3 rounded-lg border border-border hover:bg-accent/50 transition-colors group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Badge variant={tab === 'icd10' ? 'outline' : 'secondary'} className="font-mono shrink-0">
+                        {code.code}
+                      </Badge>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground break-words">{code.description}</p>
+                        {code.category && (
+                          <p className="text-xs text-muted-foreground">{code.category}</p>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Copy ${code.code}`}
+                      // Always visible on touch screens, which have no hover.
+                      className="shrink-0 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-opacity"
+                      onClick={() => void copyToClipboard(code.code, code.description)}
+                    >
+                      <Copy className="w-4 h-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </TabsContent>
+    );
+  };
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+    <div className="flex-1 flex flex-col p-4 sm:p-6 overflow-hidden">
       {/* Header */}
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">ICD-10 / CPT Code Lookup</h1>
         <p className="text-muted-foreground">Search for diagnosis and procedure codes</p>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
-        <TabsList className="mb-4 w-fit">
-          <TabsTrigger value="icd10">ICD-10 Diagnosis Codes</TabsTrigger>
-          <TabsTrigger value="cpt">CPT Procedure Codes</TabsTrigger>
+      <Tabs value={activeTab} onValueChange={changeTab} className="flex-1 flex flex-col min-h-0">
+        <TabsList className="mb-4 w-full sm:w-fit">
+          <TabsTrigger value="icd10" className="flex-1 sm:flex-none">ICD-10<span className="hidden sm:inline">&nbsp;Diagnosis Codes</span></TabsTrigger>
+          <TabsTrigger value="cpt" className="flex-1 sm:flex-none">CPT<span className="hidden sm:inline">&nbsp;Procedure Codes</span></TabsTrigger>
         </TabsList>
 
         {/* Search */}
         <div className="flex gap-2 mb-4">
-          <div className="relative flex-1 max-w-md">
+          <div className="relative flex-1 min-w-0 max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
+              aria-label={activeTab === 'icd10' ? "Search ICD-10 codes" : "Search CPT codes"}
               placeholder={activeTab === 'icd10' ? "Search by condition or code..." : "Search by procedure or code..."}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !isLoading) void handleSearch(); }}
               className="pl-10"
             />
           </div>
-          <Button variant="medical" onClick={handleSearch} disabled={isLoading}>
+          <Button variant="medical" onClick={() => void handleSearch()} disabled={isLoading}>
             {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
             Search
           </Button>
         </div>
 
-        <TabsContent value="icd10" className="flex-1 overflow-hidden mt-0">
-          <Card className="h-full flex flex-col">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <FileCode className="w-5 h-5 text-primary" />
-                {results.length > 0 ? `Search Results (${results.length})` : 'Common ICD-10 Codes'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex-1 overflow-y-auto">
-              <div className="space-y-2">
-                {displayResults.map((code) => (
-                  <div
-                    key={code.code}
-                    className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-accent/50 transition-colors group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Badge variant="outline" className="font-mono">
-                        {code.code}
-                      </Badge>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{code.description}</p>
-                        {code.category && (
-                          <p className="text-xs text-muted-foreground">{code.category}</p>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="opacity-0 group-hover:opacity-100 transition-opacity"
-                      onClick={() => copyToClipboard(code.code, code.description)}
-                    >
-                      <Copy className="w-4 h-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="cpt" className="flex-1 overflow-hidden mt-0">
-          <Card className="h-full flex flex-col">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <FileCode className="w-5 h-5 text-primary" />
-                {results.length > 0 ? `Search Results (${results.length})` : 'Common CPT Codes'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex-1 overflow-y-auto">
-              <div className="space-y-2">
-                {displayResults.map((code) => (
-                  <div
-                    key={code.code}
-                    className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-accent/50 transition-colors group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Badge variant="secondary" className="font-mono">
-                        {code.code}
-                      </Badge>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{code.description}</p>
-                        {code.category && (
-                          <p className="text-xs text-muted-foreground">{code.category}</p>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="opacity-0 group-hover:opacity-100 transition-opacity"
-                      onClick={() => copyToClipboard(code.code, code.description)}
-                    >
-                      <Copy className="w-4 h-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
+        {renderTab('icd10')}
+        {renderTab('cpt')}
       </Tabs>
     </div>
   );

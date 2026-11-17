@@ -53,6 +53,13 @@ export function formatUiClinicTime(instant: Date, language: Language): string {
   }).format(instant);
 }
 
+/** "Tue, Nov 17, 9:30 a.m." style, in the clinic's zone. */
+export function formatUiClinicDayTime(instant: Date, language: Language): string {
+  return new Intl.DateTimeFormat(UI_DATE_LOCALES[language], {
+    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: CLINIC_TIME_ZONE,
+  }).format(instant);
+}
+
 export function formatUiCalendarMonth(date: Date, language: Language): string {
   return new Intl.DateTimeFormat(UI_DATE_LOCALES[language], { month: 'long', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(Date.UTC(date.getFullYear(), date.getMonth(), 1)));

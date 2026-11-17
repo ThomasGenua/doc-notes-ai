@@ -23,6 +23,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api/client";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
+import { newRequisitionNumber, ordersForRequisition, type RequisitionOrder } from "@/lib/requisition";
+import { RequisitionDialog } from "./RequisitionDialog";
 
 interface LabOrder {
   id: string;
@@ -37,7 +40,13 @@ interface LabOrder {
   orderingDiagnosis?: string;
   notes?: string;
   resultId?: string;
+  requisitionLetterId?: string;
 }
+
+const asRequisitionOrder = (o: LabOrder): RequisitionOrder => ({
+  id: o.id, patientId: o.patientId ?? null, testName: o.testName, testCode: o.testCode ?? null, priority: o.priority,
+  orderingDiagnosis: o.orderingDiagnosis ?? null, notes: o.notes ?? null, requisitionNumber: o.requisitionNumber ?? null, status: o.status,
+});
 
 interface Patient {
   id: string;
@@ -63,6 +72,8 @@ const commonLabTests = [
 
 export function LabOrdersView() {
   const { user } = useAuth();
+  const ui = useUiTranslation();
+  const [requisitionOrders, setRequisitionOrders] = useState<RequisitionOrder[] | null>(null);
   const [orders, setOrders] = useState<LabOrder[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,6 +89,7 @@ export function LabOrdersView() {
     priority: 'routine' as const,
     orderingDiagnosis: '',
     notes: '',
+    requisitionNumber: '',
   });
 
   useEffect(() => {
@@ -112,6 +124,7 @@ export function LabOrdersView() {
           orderingDiagnosis: o.ordering_diagnosis || undefined,
           notes: o.notes || undefined,
           resultId: o.result_id || undefined,
+          requisitionLetterId: o.requisition_letter_id || undefined,
         })));
       }
     } catch (error) {
@@ -148,7 +161,7 @@ export function LabOrdersView() {
     const patient = patients.find(p => p.id === newOrder.patientId);
     if (!patient) return;
 
-    const requisitionNumber = `REQ-${Date.now().toString(36).toUpperCase()}`;
+    const requisitionNumber = newOrder.requisitionNumber || newRequisitionNumber();
 
     const { error } = await api
       .from('lab_orders')
@@ -178,6 +191,7 @@ export function LabOrdersView() {
         priority: 'routine',
         orderingDiagnosis: '',
         notes: '',
+        requisitionNumber: '',
       });
       fetchOrders();
     }
@@ -237,6 +251,17 @@ export function LabOrdersView() {
     }
   };
 
+  // Pending tests for the chosen patient whose requisition is not saved yet: a new test can join one.
+  const openRequisitions = Object.values(
+    orders
+      .filter(o => o.patientId === newOrder.patientId && o.status === 'pending' && o.requisitionNumber && !o.requisitionLetterId)
+      .reduce<Record<string, { number: string; tests: string[] }>>((acc, o) => {
+        const number = o.requisitionNumber!;
+        (acc[number] ??= { number, tests: [] }).tests.push(o.testName);
+        return acc;
+      }, {}),
+  );
+
   const filteredOrders = orders.filter(order => {
     const matchesSearch = 
       order.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -284,7 +309,7 @@ export function LabOrdersView() {
                   <Label>Patient *</Label>
                   <Select 
                     value={newOrder.patientId} 
-                    onValueChange={v => setNewOrder(prev => ({ ...prev, patientId: v }))}
+                    onValueChange={v => setNewOrder(prev => ({ ...prev, patientId: v, requisitionNumber: '' }))}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select patient" />
@@ -350,6 +375,24 @@ export function LabOrdersView() {
                   />
                 </div>
               </div>
+
+              {openRequisitions.length > 0 && (
+                <div className="space-y-2">
+                  <Label htmlFor="lab-order-requisition">{ui('Requisition')}</Label>
+                  <select
+                    id="lab-order-requisition"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    value={newOrder.requisitionNumber}
+                    onChange={e => setNewOrder(prev => ({ ...prev, requisitionNumber: e.target.value }))}
+                  >
+                    <option value="">{ui('New requisition')}</option>
+                    {openRequisitions.map(r => (
+                      <option key={r.number} value={r.number}>{ui('Add to {number}', { number: r.number })} ({r.tests.join(', ')})</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-muted-foreground">{ui('Tests on the same requisition print together.')}</p>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label>Ordering Diagnosis (ICD-10)</Label>
@@ -501,6 +544,7 @@ export function LabOrdersView() {
                           {order.requisitionNumber && (
                             <p className="text-xs text-muted-foreground">
                               Req: {order.requisitionNumber}
+                              {order.requisitionLetterId && <> · {ui('Requisition saved to chart')}</>}
                             </p>
                           )}
                         </div>
@@ -520,7 +564,17 @@ export function LabOrdersView() {
                             Send
                           </Button>
                         )}
-                        <Button size="sm" variant="ghost">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={ui('Requisition for {test}', { test: order.testName })}
+                          title={ui('Requisition')}
+                          disabled={!order.patientId || order.status === 'cancelled'}
+                          onClick={() => {
+                            const all = orders.map(asRequisitionOrder);
+                            setRequisitionOrders(ordersForRequisition(all, asRequisitionOrder(order)));
+                          }}
+                        >
                           <Printer className="w-4 h-4" />
                         </Button>
                       </div>
@@ -532,6 +586,13 @@ export function LabOrdersView() {
           )}
         </CardContent>
       </Card>
+
+      <RequisitionDialog
+        open={!!requisitionOrders}
+        onOpenChange={(open) => { if (!open) setRequisitionOrders(null); }}
+        orders={requisitionOrders ?? []}
+        onSaved={() => void fetchOrders()}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowLeft, Save, Pill, AlertTriangle, ShieldAlert, Send, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -86,6 +86,13 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   // "never screened" are different facts and only one of them is reassuring.
   const [pgxUnavailable, setPgxUnavailable] = useState(false);
   const [pgxUnavailableAck, setPgxUnavailableAck] = useState(false);
+  // One prescription per filled-in form. The idempotency key used to be minted
+  // per click, so a double tap (or a retry after a slow response) wrote the
+  // same prescription twice. It now changes only when what is prescribed does.
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  useEffect(() => { setIdempotencyKey(crypto.randomUUID()); }, [formData]);
   const [faxRx, setFaxRx] = useState<{ subject: string; content: string; patientId: string | null } | null>(null);
   const selectedPatient = patients.find(p => p.id === formData.patientId) || null;
   const criticalFindings = safetyFindings.filter(f => f.severity === 'critical');
@@ -187,7 +194,7 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   };
 
   const handleSave = async (thenFax = false) => {
-    if (!user) return;
+    if (!user || savingRef.current) return;
     if (!formData.patientName.trim() || !formData.medicationName.trim() || !formData.dosage.trim() || !formData.frequency.trim()) {
       toast({
         title: 'Missing Information',
@@ -271,6 +278,8 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
         }))
       : null;
 
+    savingRef.current = true;
+    setSaving(true);
     const { data, error } = await api.rpc('create_prescription_with_override', {
       p_prescription: {
         patient_id: formData.patientId || null,
@@ -286,8 +295,10 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       },
       p_allergy_alert: allergyAlert,
       p_fires: fires,
-      p_idempotency_key: crypto.randomUUID(),
+      p_idempotency_key: idempotencyKey,
     });
+    savingRef.current = false;
+    setSaving(false);
 
     if (error) {
       toast({ title: 'Error', description: error.message || 'Failed to create prescription.', variant: 'destructive' });
@@ -333,19 +344,19 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between p-6 border-b border-border">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-6 border-b border-border">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <h1 className="text-xl font-semibold text-foreground">New Prescription</h1>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => void handleSave(true)}>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={saving} onClick={() => void handleSave(true)}>
             <Send className="w-4 h-4" />
             Create &amp; Fax to Pharmacy
           </Button>
-          <Button variant="medical" onClick={() => void handleSave()}>
+          <Button variant="medical" disabled={saving} onClick={() => void handleSave()}>
             <Save className="w-4 h-4" />
             Create Prescription
           </Button>
@@ -353,7 +364,7 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       </div>
 
       {/* Form */}
-      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto space-y-6">
           {/* Patient Selection */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
@@ -433,7 +444,7 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
               <div className="space-y-2">
                 <Label htmlFor="refills">Refills</Label>
                 <Select value={formData.refills} onValueChange={(v) => setFormData({ ...formData, refills: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="refills" aria-label="Refills"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {[0, 1, 2, 3, 4, 5].map(n => (
                       <SelectItem key={n} value={n.toString()}>{n}</SelectItem>

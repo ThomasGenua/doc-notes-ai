@@ -198,3 +198,99 @@ describe('whose budget a request spends', () => {
     assert.equal(await get('/global', ip(1), await token(`many-${run}-extra`)), 429);
   });
 });
+
+/**
+ * The anonymous account routes: per account or token, with a looser address
+ * ceiling. Issue #36 — one clinic connection used to share five an hour.
+ */
+describe('limits keyed on an identifier', () => {
+  let api: Server;
+  let baseUrl = '';
+
+  before(async () => {
+    process.env.JWT_SIGNING_KEY ??= 'middleware-test-signing-key-long-enough-to-pass';
+    process.env.TOTP_ENCRYPTION_KEY ??= Buffer.from('a'.repeat(32)).toString('base64');
+    process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
+    const { identifierLimiters } = await import('./middleware.js');
+
+    const ok = (_req: express.Request, res: express.Response) => void res.json({ ok: true });
+    const identify = (req: express.Request) =>
+      typeof req.body?.email === 'string' ? req.body.email.toLowerCase() : null;
+    const app = express();
+    app.set('trust proxy', 1);
+    app.use(express.json());
+    app.post('/by-account', ...identifierLimiters({ perIdentifier: 2, perAddress: 5, windowMs: 60_000, identify }), ok);
+    app.post(
+      '/by-account-and-address',
+      ...identifierLimiters({ perIdentifier: 2, perAddress: 5, windowMs: 60_000, identify, withAddress: true }),
+      ok,
+    );
+
+    api = createServer(app);
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+  });
+
+  after(async () => {
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+  });
+
+  let run = 0;
+  const ids = () => {
+    run += 1;
+    return { email: (n: number) => `clinician-${run}-${n}@clinic.test`, ip: (n: number) => `10.${run}.1.${n}` };
+  };
+  const post = async (path: string, from: string, body: unknown) =>
+    (
+      await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': from },
+        body: JSON.stringify(body),
+      })
+    ).status;
+
+  it('gives each clinician behind one address their own allowance', async () => {
+    const { email, ip } = ids();
+    for (let n = 0; n < 5; n++) {
+      assert.equal(await post('/by-account', ip(1), { email: email(n) }), 200, `clinician ${n} refused on colleagues' spending`);
+    }
+  });
+
+  it('refuses one account past its own limit, however its address is spelled', async () => {
+    const { email, ip } = ids();
+    assert.equal(await post('/by-account', ip(1), { email: email(0) }), 200);
+    assert.equal(await post('/by-account', ip(1), { email: email(0).toUpperCase() }), 200);
+    assert.equal(await post('/by-account', ip(1), { email: email(0) }), 429);
+  });
+
+  it('without the address in the key, follows the account to a new address', async () => {
+    // A mail-sending route protects the recipient's inbox wherever the
+    // requests come from.
+    const { email, ip } = ids();
+    assert.equal(await post('/by-account', ip(1), { email: email(0) }), 200);
+    assert.equal(await post('/by-account', ip(2), { email: email(0) }), 200);
+    assert.equal(await post('/by-account', ip(3), { email: email(0) }), 429);
+  });
+
+  it('with the address in the key, one address cannot refuse an account everywhere', async () => {
+    const { email, ip } = ids();
+    assert.equal(await post('/by-account-and-address', ip(1), { email: email(0) }), 200);
+    assert.equal(await post('/by-account-and-address', ip(1), { email: email(0) }), 200);
+    assert.equal(await post('/by-account-and-address', ip(1), { email: email(0) }), 429);
+    assert.equal(await post('/by-account-and-address', ip(2), { email: email(0) }), 200);
+  });
+
+  it('still caps one address spraying across many accounts', async () => {
+    const { email, ip } = ids();
+    for (let n = 0; n < 5; n++) assert.equal(await post('/by-account', ip(1), { email: email(n) }), 200);
+    assert.equal(await post('/by-account', ip(1), { email: email(99) }), 429);
+    assert.equal(await post('/by-account', ip(2), { email: email(98) }), 200);
+  });
+
+  it('counts a body with no identifier against its address, under the tight limit', async () => {
+    const { ip } = ids();
+    assert.equal(await post('/by-account', ip(1), {}), 200);
+    assert.equal(await post('/by-account', ip(1), {}), 200);
+    assert.equal(await post('/by-account', ip(1), {}), 429, 'omitting the field bought a fresh budget');
+  });
+});

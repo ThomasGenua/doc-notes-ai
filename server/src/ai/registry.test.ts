@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_FUNCTIONS, type MessageContent } from './registry.js';
+import { AI_FUNCTIONS, resolveSpec, type MessageContent } from './registry.js';
+import { codingJurisdictionOf, dependsOnJurisdiction } from './codingJurisdiction.js';
 
 /**
  * Pure tests over the registry's prompt assembly. No database and no gateway,
@@ -248,5 +249,87 @@ describe('voice-to-note patient', () => {
   it('puts no invented chart context in front of the model when none was sent', () => {
     const message = String(spec.buildUserMessage({ patientId: 'picked', transcript: 'Doctor: any allergies?' }));
     assert.doesNotMatch(message, /Known Allergies/);
+  });
+});
+
+describe('coding prompts follow the practice jurisdiction (issue #10)', () => {
+  it('asks a Canadian practice for ICD-10-CA and no procedure or fee codes', () => {
+    const spec = resolveSpec('ai-coding-suggestions', {}, 'CA');
+    assert.match(spec.systemPrompt, /ICD-10-CA/);
+    assert.doesNotMatch(spec.systemPrompt, /specialising in ICD-10-CM/);
+    assert.match(spec.systemPrompt, /Do not suggest CPT/);
+  });
+
+  it('strips procedure codes a model returns for a Canadian practice anyway', () => {
+    const spec = resolveSpec('ai-coding-suggestions', {}, 'CA');
+    const out = spec.postProcess!({
+      icd10_codes: [{ code: 'J06.9' }],
+      cpt_codes: [{ code: '99214' }, { code: 'A007' }],
+    });
+    assert.deepEqual(out.cpt_codes, []);
+    assert.deepEqual(out.icd10_codes, [{ code: 'J06.9' }]);
+  });
+
+  it('keeps ICD-10-CM and CPT for a US practice', () => {
+    const spec = resolveSpec('ai-coding-suggestions', {}, 'US');
+    assert.match(spec.systemPrompt, /ICD-10-CM and CPT/);
+    assert.equal(spec.postProcess, undefined);
+  });
+
+  it('applies HCC/RAF only in the US', () => {
+    assert.match(resolveSpec('clinical-documentation', {}, 'US').systemPrompt, /HCC\/RAF-relevant/);
+    const ca = resolveSpec('clinical-documentation', {}, 'CA').systemPrompt;
+    assert.doesNotMatch(ca, /HCC\/RAF-relevant|\|hcc\|/);
+    assert.match(ca, /ICD-10-CA/);
+  });
+
+  it('refuses a CPT lookup outside the US', () => {
+    assert.match(String(resolveSpec('icd-lookup', { type: 'cpt' }, 'CA').validate!({ type: 'cpt' })), /not available/);
+    assert.equal(resolveSpec('icd-lookup', { type: 'cpt' }, 'US').validate!({ type: 'cpt' }), null);
+  });
+
+  it('defaults to Canada when the practice has no recognised country', () => {
+    assert.equal(codingJurisdictionOf(null), 'CA');
+    assert.equal(codingJurisdictionOf('fr'), 'CA');
+    assert.equal(codingJurisdictionOf(' us '), 'US');
+    assert.match(resolveSpec('ai-coding-suggestions', {}).systemPrompt, /ICD-10-CA/);
+  });
+});
+
+describe('voice-to-note codes follow the practice jurisdiction (issue #10)', () => {
+  const body = { transcript: 'Cough for three days. Impression: viral URTI.' };
+
+  it('sends a US practice exactly the prompt and message it got before', () => {
+    const legacy = AI_FUNCTIONS['voice-to-note']!;
+    for (const name of ['voice-to-note', 'note-style-preview']) {
+      const us = resolveSpec(name, body, 'US');
+      assert.equal(us.systemPrompt, legacy.systemPrompt);
+      assert.equal(us.buildUserMessage(body), AI_FUNCTIONS[name]!.buildUserMessage(body));
+      assert.equal(us.model, AI_FUNCTIONS[name]!.model);
+    }
+    assert.match(
+      legacy.systemPrompt,
+      /- Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis$/,
+    );
+    assert.doesNotMatch(legacy.systemPrompt, /CPT|ICD-10-CA/);
+  });
+
+  it('asks a Canadian practice for ICD-10-CA and declines CPT and fee codes', () => {
+    for (const name of ['voice-to-note', 'note-style-preview']) {
+      const ca = resolveSpec(name, body, 'CA').systemPrompt;
+      assert.match(ca, /Add ICD-10-CA diagnosis codes only where you are confident/);
+      assert.doesNotMatch(ca, /Add ICD-10 codes/);
+      assert.match(ca, /Do not add CPT, HCPCS, or any procedure or fee code/);
+      // CPT appears only in the refusal, never as something to add.
+      assert.equal(ca.match(/CPT/g)!.length, 1);
+      // Everything else about the note prompt is unchanged.
+      assert.match(ca, /never count a repeated translation as another clinical event/);
+    }
+    assert.match(resolveSpec('voice-to-note', body).systemPrompt, /ICD-10-CA/);
+  });
+
+  it('reads the jurisdiction for the note functions', () => {
+    assert.ok(dependsOnJurisdiction('voice-to-note'));
+    assert.ok(dependsOnJurisdiction('note-style-preview'));
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { ipKeyGenerator, rateLimit, type Options } from 'express-rate-limit';
 import { verifyAccessToken } from './auth/tokens.js';
@@ -165,6 +166,46 @@ function limit(max: number, windowMs: number, keyGenerator: Options['keyGenerato
  */
 export function limiter(max: number, windowMs: number) {
   return limit(max, windowMs, byClinician);
+}
+
+/**
+ * Limits for a sign-in-adjacent route that has no clinician yet but does name
+ * one: an email, or a single-use token. Issue #36.
+ *
+ * Keyed by address alone, a clinic's whole connection shared one allowance —
+ * five magic links an hour for the building — and colleagues refused each
+ * other by succeeding. So the tight limit follows the thing an attacker would
+ * actually hammer (one account, one token), and the address only gets a looser
+ * ceiling, which is what still bounds spraying across many accounts.
+ *
+ *   * `perIdentifier` per `identify(req)` per window. With `withAddress`, the
+ *     key is address + identifier: right for /auth/login, where an
+ *     address-independent key would let anyone on the internet refuse a
+ *     clinician's sign-in (login()'s own failure lockout already counts across
+ *     addresses). Without it, the identifier alone: right for routes that send
+ *     mail, where the thing to protect is the recipient's inbox wherever the
+ *     requests come from.
+ *   * `perAddress` per address per window, over every identifier.
+ *
+ * Identifiers are hashed so the in-memory store never holds an email or token.
+ * A body with no identifier is counted against its address under the tight
+ * limit, so omitting the field cannot buy a fresh budget.
+ */
+export function identifierLimiters(options: {
+  perIdentifier: number;
+  perAddress: number;
+  windowMs: number;
+  identify: (req: Request) => string | null;
+  withAddress?: boolean;
+}) {
+  const { perIdentifier, perAddress, windowMs, identify, withAddress = false } = options;
+  const byIdentifier = (req: Request) => {
+    const identifier = identify(req);
+    if (!identifier) return `anon:${byAddress(req)}`;
+    const digest = createHash('sha256').update(identifier).digest('base64url');
+    return withAddress ? `id:${byAddress(req)}:${digest}` : `id:${digest}`;
+  };
+  return [limit(perAddress, windowMs, byAddress), limit(perIdentifier, windowMs, byIdentifier)];
 }
 
 /**

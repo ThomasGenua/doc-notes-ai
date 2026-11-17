@@ -13,7 +13,10 @@ import { Switch } from '@/components/ui/switch';
 import { Plus, Trash2, Search, ClipboardList, Play, Edit, Copy, Loader2, Zap } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useActivePatients } from '@/hooks/useActivePatients';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { toast } from 'sonner';
+import { OrderSetFireDialog } from './OrderSetFireDialog';
 
 interface OrderItem {
   type: 'lab' | 'medication' | 'referral' | 'task';
@@ -93,6 +96,13 @@ const DEFAULT_TEMPLATES: Omit<OrderSet, 'id' | 'created_at'>[] = [
 
 export function OrderSetsView() {
   const { user } = useAuth();
+  const ui = useUiTranslation();
+  const { patients: activePatients, error: patientsError } = useActivePatients();
+  const [applySet, setApplySet] = useState<OrderSet | null>(null);
+  const [applyPatientId, setApplyPatientId] = useState('');
+  const [applyConfirmed, setApplyConfirmed] = useState(false);
+  const applyPatient = activePatients?.find(p => p.id === applyPatientId) ?? null;
+  const closeApply = () => { setApplySet(null); setApplyPatientId(''); setApplyConfirmed(false); };
   const [orderSets, setOrderSets] = useState<OrderSet[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -309,6 +319,9 @@ export function OrderSetsView() {
                       </div>
                     </div>
                     <div className="flex gap-1">
+                      <Button variant="outline" size="sm" onClick={() => setApplySet(set)} disabled={set.orders.length === 0}>
+                        <Play className="h-4 w-4 mr-1" />{ui('Apply to patient')}
+                      </Button>
                       <Button variant="ghost" size="icon" onClick={() => openEditDialog(set)}><Edit className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" onClick={() => duplicateOrderSet(set)}><Copy className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" onClick={() => deleteOrderSet(set.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
@@ -321,6 +334,46 @@ export function OrderSetsView() {
               <p className="text-center text-muted-foreground py-8">No order sets match your search.</p>
             )}
           </div>
+        )}
+
+        {/* Apply to a patient */}
+        <Dialog open={!!applySet && !applyConfirmed} onOpenChange={(open) => { if (!open) closeApply(); }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{ui('Apply {name}', { name: applySet?.name ?? '' })}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="order-set-patient">{ui('Patient')}</Label>
+              {patientsError
+                ? <p role="alert" className="text-sm text-destructive">{patientsError}</p>
+                : (
+                  <Select value={applyPatientId} onValueChange={setApplyPatientId}>
+                    <SelectTrigger id="order-set-patient"><SelectValue placeholder={ui('Choose a patient')} /></SelectTrigger>
+                    <SelectContent>
+                      {(activePatients ?? []).map(p => (
+                        <SelectItem key={p.id} value={p.id}>{p.lastName}, {p.firstName}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              <p className="text-xs text-muted-foreground">{ui('You choose which items to order on the next screen. Nothing is written to the chart until you apply.')}</p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={closeApply}>{ui('Cancel')}</Button>
+              <Button onClick={() => setApplyConfirmed(true)} disabled={!applyPatient}>{ui('Continue')}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        {applySet && applyPatient && (
+          <OrderSetFireDialog
+            open={applyConfirmed}
+            onOpenChange={(open) => { if (!open) closeApply(); }}
+            matches={[{ id: applySet.id, name: applySet.name, icd_code: applySet.icd_code, diagnosis: applySet.diagnosis, orders: applySet.orders }]}
+            patientId={applyPatient.id}
+            patientName={`${applyPatient.firstName} ${applyPatient.lastName}`}
+            triggerReason="Applied by hand from Order Sets"
+            manual
+          />
         )}
 
         {/* Create/Edit Dialog */}
