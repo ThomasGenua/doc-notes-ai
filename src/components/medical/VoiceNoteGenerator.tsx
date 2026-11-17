@@ -52,6 +52,8 @@ import { ScribeSettings } from "./ScribeSettings";
 import { MIXED_LANGUAGE } from '@/lib/languages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { hasModule } from "@/lib/jurisdiction";
 import { PersonalDictionary } from './PersonalDictionary';
 import { ScribeTemplateEditor } from "./ScribeTemplateEditor";
 import { ScribeConsent } from "./ScribeConsent";
@@ -210,6 +212,10 @@ export function VoiceNoteGenerator({
    * pilot nothing was ever shown for a disclosure made every time.
    */
   const aiClinicalFunctions = useAiClinicalFunctions();
+  // Coding suggestions come back in the practice's code sets; CPT exists only
+  // where the practice bills it.
+  const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
+  const billsCpt = hasModule(jurisdictionCode, "cpt_procedure_coding");
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
@@ -1773,7 +1779,9 @@ export function VoiceNoteGenerator({
               <div>
                 <Label htmlFor="scribe-ambient-mode" className="text-sm font-medium cursor-pointer">{ui("Ambient scribe mode")}</Label>
                 <p className="text-xs text-muted-foreground">{aiClinicalFunctions === true
-                    ? ui("Drafts the note as you talk, then identifies speakers and suggests ICD/CPT codes when you stop.")
+                    ? (billsCpt
+                      ? ui("Drafts the note as you talk, then identifies speakers and suggests ICD/CPT codes when you stop.")
+                      : ui("Drafts the note as you talk, then identifies speakers and suggests {system} diagnosis codes when you stop.", { system: jurisdiction.diagnosisSystem }))
                     : ui("Drafts the note as you talk, then identifies speakers when you stop.")}</p>
               </div>
             </div>
@@ -2255,12 +2263,14 @@ export function VoiceNoteGenerator({
           <CardContent className="space-y-4">
             {isCoding && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" />{ui("Analyzing for ICD-10 and CPT codes…")}</div>
+                <Loader2 className="w-4 h-4 animate-spin" />{billsCpt
+                  ? ui("Analyzing for ICD-10 and CPT codes…")
+                  : ui("Analyzing for {system} codes…", { system: jurisdiction.diagnosisSystem })}</div>
             )}
             {codes && (
               <>
                 <div>
-                  <div className="text-xs font-medium text-muted-foreground mb-2">{ui("ICD-10")}</div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2">{billsCpt ? ui("ICD-10") : jurisdiction.diagnosisSystem}</div>
                   <div className="flex flex-wrap gap-2">
                     {codes.icd10.length === 0 ? (
                       <span className="text-sm text-muted-foreground">{ui("None suggested.")}</span>
@@ -2271,6 +2281,7 @@ export function VoiceNoteGenerator({
                     ))}
                   </div>
                 </div>
+                {billsCpt ? (
                 <div>
                   <div className="text-xs font-medium text-muted-foreground mb-2">{ui("CPT")}</div>
                   <div className="flex flex-wrap gap-2">
@@ -2283,6 +2294,11 @@ export function VoiceNoteGenerator({
                     ))}
                   </div>
                 </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {ui("Procedure and fee codes are not suggested. No verified fee schedule is available to the AI, and a guessed fee code would end up on a claim.")}
+                  </p>
+                )}
               </>
             )}
           </CardContent>

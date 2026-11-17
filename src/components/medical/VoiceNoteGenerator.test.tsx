@@ -138,6 +138,14 @@ vi.mock('@/hooks/useDemoMode', () => ({ useDemoMode: () => ({ isDemoMode: false 
 const clinicalAi = vi.hoisted(() => ({ enabled: false as boolean | null }));
 vi.mock('@/hooks/useAiClinicalFunctions', () => ({ useAiClinicalFunctions: () => clinicalAi.enabled }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => SESSION }));
+/** The practice's billing jurisdiction. Canada unless a test says otherwise. */
+const practice = vi.hoisted(() => ({ code: 'CA' as 'CA' | 'US' }));
+vi.mock('@/hooks/usePracticeJurisdiction', async () => {
+  const { jurisdictionOf } = await import('@/lib/jurisdiction');
+  return {
+    usePracticeJurisdiction: () => ({ code: practice.code, jurisdiction: jurisdictionOf(practice.code), loading: false }),
+  };
+});
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: toastMock }) }));
 
 /** Drives the dictation hook by hand so the tests control the transcript. */
@@ -307,6 +315,7 @@ function resetDictation() {
 
 beforeEach(() => {
   clinicalAi.enabled = false;
+  practice.code = 'CA';
   appointmentRows = [];
   appointmentReads = 0;
   appointmentGate = null;
@@ -481,8 +490,25 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     expect(screen.queryByText(/ICD|CPT/)).toBeNull();
   });
 
+  it('offers a Canadian practice ICD-10-CA codes and no procedure codes (issue #10)', async () => {
+    clinicalAi.enabled = true;
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (name: string, ...rest: unknown[]) =>
+      name === 'ai-coding-suggestions'
+        ? { data: { icd10_codes: [{ code: 'J02.9', description: 'Acute pharyngitis' }], cpt_codes: [{ code: '99214', description: 'Office visit' }] }, error: null }
+        : base(name, ...rest),
+    );
+    await ambientVisit();
+    expect(await screen.findByText('J02.9 — Acute pharyngitis')).toBeTruthy();
+    expect(screen.getByText(/suggests ICD-10-CA diagnosis codes when you stop/)).toBeTruthy();
+    expect(screen.queryByText(/CPT/)).toBeNull();
+    expect(screen.queryByText(/99214/)).toBeNull();
+    expect(screen.getByText(/Procedure and fee codes are not suggested/)).toBeTruthy();
+  });
+
   it('shows the codes the function returns where clinical AI is on', async () => {
     clinicalAi.enabled = true;
+    practice.code = 'US';
     const base = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (name: string, ...rest: unknown[]) =>
       name === 'ai-coding-suggestions'
