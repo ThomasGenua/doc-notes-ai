@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_FUNCTIONS, resolveSpec, type MessageContent } from './registry.js';
-import { codingJurisdictionOf } from './codingJurisdiction.js';
+import { codingJurisdictionOf, dependsOnJurisdiction } from './codingJurisdiction.js';
 
 /**
  * Pure tests over the registry's prompt assembly. No database and no gateway,
@@ -293,5 +293,43 @@ describe('coding prompts follow the practice jurisdiction (issue #10)', () => {
     assert.equal(codingJurisdictionOf('fr'), 'CA');
     assert.equal(codingJurisdictionOf(' us '), 'US');
     assert.match(resolveSpec('ai-coding-suggestions', {}).systemPrompt, /ICD-10-CA/);
+  });
+});
+
+describe('voice-to-note codes follow the practice jurisdiction (issue #10)', () => {
+  const body = { transcript: 'Cough for three days. Impression: viral URTI.' };
+
+  it('sends a US practice exactly the prompt and message it got before', () => {
+    const legacy = AI_FUNCTIONS['voice-to-note']!;
+    for (const name of ['voice-to-note', 'note-style-preview']) {
+      const us = resolveSpec(name, body, 'US');
+      assert.equal(us.systemPrompt, legacy.systemPrompt);
+      assert.equal(us.buildUserMessage(body), AI_FUNCTIONS[name]!.buildUserMessage(body));
+      assert.equal(us.model, AI_FUNCTIONS[name]!.model);
+    }
+    assert.match(
+      legacy.systemPrompt,
+      /- Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis$/,
+    );
+    assert.doesNotMatch(legacy.systemPrompt, /CPT|ICD-10-CA/);
+  });
+
+  it('asks a Canadian practice for ICD-10-CA and declines CPT and fee codes', () => {
+    for (const name of ['voice-to-note', 'note-style-preview']) {
+      const ca = resolveSpec(name, body, 'CA').systemPrompt;
+      assert.match(ca, /Add ICD-10-CA diagnosis codes only where you are confident/);
+      assert.doesNotMatch(ca, /Add ICD-10 codes/);
+      assert.match(ca, /Do not add CPT, HCPCS, or any procedure or fee code/);
+      // CPT appears only in the refusal, never as something to add.
+      assert.equal(ca.match(/CPT/g)!.length, 1);
+      // Everything else about the note prompt is unchanged.
+      assert.match(ca, /never count a repeated translation as another clinical event/);
+    }
+    assert.match(resolveSpec('voice-to-note', body).systemPrompt, /ICD-10-CA/);
+  });
+
+  it('reads the jurisdiction for the note functions', () => {
+    assert.ok(dependsOnJurisdiction('voice-to-note'));
+    assert.ok(dependsOnJurisdiction('note-style-preview'));
   });
 });

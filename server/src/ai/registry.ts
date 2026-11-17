@@ -118,6 +118,27 @@ const NOTE_SYSTEM_PROMPT = `You are a medical transcription AI. Convert the phys
 - Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis`;
 
 /**
+ * The note prompt for the caller's practice (issue #10, follow-up to #327).
+ *
+ * A US practice gets NOTE_SYSTEM_PROMPT unchanged, byte for byte: it is the
+ * pilot note path and its output must not move. Elsewhere the code line names
+ * the jurisdiction's diagnosis classification and declines procedure and fee
+ * codes, for the same reason codingSuggestionsSpec does. The note is free text,
+ * so unlike coding suggestions there is no list to strip; the prompt is all
+ * there is, and the clinician reviews the draft before it is signed.
+ */
+export function noteSystemPrompt(jurisdiction: CodingJurisdiction): string {
+  const { diagnosisSystem, procedureSystem } = CODE_SETS[jurisdiction];
+  if (procedureSystem) return NOTE_SYSTEM_PROMPT;
+  const codeLine = '- Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis';
+  return NOTE_SYSTEM_PROMPT.replace(
+    codeLine,
+    `- Add ${diagnosisSystem} diagnosis codes only where you are confident of them, and only in a section about impression or diagnosis. Where any instruction asks for ICD-10 codes, use ${diagnosisSystem}. Never present a ${diagnosisSystem === 'ICD-10-CA' ? 'US ICD-10-CM' : 'national modification'} code as ${diagnosisSystem}; if unsure a code exists in ${diagnosisSystem}, leave it out.
+- Do not add CPT, HCPCS, or any procedure or fee code (including provincial fee schedule codes such as OHIP, MSP, AHCIP or RAMQ)`,
+  );
+}
+
+/**
  * The section list a note-generating request asked for, or the SOAP default.
  *
  * Callers that send nothing get exactly the shape the prompt used to hardcode,
@@ -183,6 +204,8 @@ Your responses are clinical decision support only. The treating physician is res
   'voice-to-note': {
     requiresEncounterConsent: true,
     model: FLASH,
+    // The US prompt. resolveSpec swaps in noteSystemPrompt() for the caller's
+    // practice; this entry is what the offline evals measure.
     systemPrompt: NOTE_SYSTEM_PROMPT,
     validate: validateNoteBody,
     buildUserMessage: (b) => {
@@ -935,6 +958,11 @@ export function resolveSpec(
   if (name === 'ai-coding-suggestions') return codingSuggestionsSpec(jurisdiction);
   if (name === 'clinical-documentation') return documentationImprovementSpec(jurisdiction);
   if (name === 'icd-lookup') return codeLookupSpec(jurisdiction);
+  // The preview shares the note prompt so it previews the note the clinician
+  // will get, in their jurisdiction too.
+  if (name === 'voice-to-note' || name === 'note-style-preview') {
+    return { ...AI_FUNCTIONS[name]!, systemPrompt: noteSystemPrompt(jurisdiction) };
+  }
   if (name !== 'analyze-denial') return AI_FUNCTIONS[name]!;
 
   const isAppeal = body.mode === 'appeal';
