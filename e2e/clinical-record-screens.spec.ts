@@ -78,7 +78,7 @@ test.describe('clinical record screens on a phone @full-surface', () => {
     await openApp(page);
 
     await fromMenu(page, 'Lab Results');
-    await expect(page.getByRole('heading', { name: 'Lab Results' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Lab Results', exact: true })).toBeVisible();
     await noSidewaysScroll(page);
     await page.getByRole('button', { name: 'Add Lab Result' }).first().click();
     await page.getByRole('combobox', { name: 'Patient' }).click();
