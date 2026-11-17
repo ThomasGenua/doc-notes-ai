@@ -234,8 +234,12 @@ environment:
 `server/src/ai/providers.ts` mentions DeepSeek, Anthropic and Deepgram keys,
 but no module imports it. Setting those keys does not currently route any data.
 
-### Local verification without pdftotext
+### Local verification without the document tools
 
-The document-intake tests that need Poppler's `pdftotext` now skip with a stated
-reason when it is not installed. CI installs `poppler-utils`, so they still run
-there.
+The document-intake tests that extract PDF text skip with a stated reason unless
+every tool document processing needs is installed: `pdfinfo`, `pdftotext`,
+`pdftoppm` and `tesseract` with English language data. They reuse the server's
+own readiness check (`checkDocumentTools`), so a machine with only `pdftotext`
+(for example Git for Windows' `ucrt64`) skips rather than failing with
+"Document processing is unavailable". CI installs `poppler-utils` and
+`tesseract-ocr-eng`, so they still run there.
