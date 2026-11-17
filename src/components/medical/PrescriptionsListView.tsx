@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Search, Plus, Pill, Calendar, User, FileDown, AlertCircle, RefreshCw, XCircle, CheckCircle, Download } from 'lucide-react';
+import { Search, Plus, Pill, Calendar, User, FileDown, AlertCircle, XCircle, CheckCircle, Download } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -7,8 +7,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Prescription } from '@/types/medical';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
-import { useAuditLog } from '@/hooks/useAuditLog';
 import { generatePrescriptionPdf } from '@/utils/pdfGenerator';
+import { exportPrescriptionsToCSV } from '@/utils/exportUtils';
+import { useSenderProfile } from '@/hooks/useSenderProfile';
+import { parseCalendarDate } from '@/lib/calendarDate';
 import { useToast } from '@/hooks/use-toast';
 import { format, addDays, isBefore } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -23,17 +25,33 @@ interface PrescriptionsListViewProps {
 export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
-  const { logAction } = useAuditLog();
   const [searchQuery, setSearchQuery] = useState('');
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // A failed read is not an empty list: "No prescriptions yet" to a clinician
+  // whose prescriptions simply did not load is the wrong answer.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const { profile: sender, error: senderError } = useSenderProfile();
 
   const handleExportPDF = (rx: Prescription) => {
+    // The PDF is a prescription a pharmacy reads. It used to be signed
+    // "Dr. Physician" for every clinician.
+    const physicianName = sender?.fullName.trim();
+    if (!physicianName) {
+      toast({
+        title: 'Prescription not printed',
+        description: senderError
+          ? 'Your profile could not be loaded, so the prescriber cannot be named. Please try again.'
+          : 'Add your full name in Settings first; a prescription must name its prescriber.',
+        variant: 'destructive',
+      });
+      return;
+    }
     generatePrescriptionPdf({
       prescription: rx,
-      physicianName: 'Dr. Physician',
+      physicianName,
     });
     toast({
       title: 'PDF Generated',
@@ -49,7 +67,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
 
   const fetchPrescriptions = async () => {
     if (!user) return;
-    
+    setLoading(true);
     const { data, error } = await supabase
       .from('prescriptions')
       .select('*')
@@ -57,8 +75,9 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching prescriptions:', error);
+      setLoadError(error.message || 'Prescriptions could not be loaded.');
     } else {
+      setLoadError(null);
       setPrescriptions(data?.map(p => ({
         id: p.id,
         patientId: p.patient_id || undefined,
@@ -69,51 +88,30 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
         duration: p.duration || undefined,
         quantity: p.quantity || undefined,
         refills: p.refills || 0,
-        refillsRemaining: (p as any).refills_remaining ?? p.refills ?? 0,
+        // refills_remaining defaults to 0 and nothing sets it when a
+        // prescription is written, so a new prescription for three refills read
+        // "0 refills left" and showed Needs Refill. Until a refill has been
+        // recorded, every refill written is still authorized.
+        refillsRemaining: p.last_refill_date ? (p.refills_remaining ?? 0) : (p.refills ?? 0),
         instructions: p.instructions || undefined,
         warnings: p.warnings || [],
-        expirationDate: (p as any).expiration_date ? new Date((p as any).expiration_date) : undefined,
-        lastRefillDate: (p as any).last_refill_date ? new Date((p as any).last_refill_date) : undefined,
-        status: (p as any).status || 'active',
+        // A `date` column: `new Date('2026-12-01')` is UTC midnight, the
+        // evening before in Canada, so a prescription read as expired a day early.
+        expirationDate: parseCalendarDate(p.expiration_date) ?? undefined,
+        lastRefillDate: p.last_refill_date ? new Date(p.last_refill_date) : undefined,
+        status: (p.status || 'active') as Prescription['status'],
         createdAt: new Date(p.created_at),
       })) || []);
     }
     setLoading(false);
   };
 
-  const handleRefill = async (rx: Prescription) => {
-    if ((rx.refillsRemaining || 0) <= 0) {
-      toast({ title: 'No Refills Remaining', description: 'This prescription has no refills left.', variant: 'destructive' });
-      return;
-    }
-
-    const newRefillsRemaining = (rx.refillsRemaining || 0) - 1;
-    const newStatus = newRefillsRemaining <= 0 ? 'needs-refill' : 'active';
-
-    const { error } = await supabase.from('prescriptions').update({
-      refills_remaining: newRefillsRemaining,
-      last_refill_date: new Date().toISOString(),
-      status: newStatus,
-    }).eq('id', rx.id);
-
-    if (error) {
-      toast({ title: 'Refill Failed', description: 'Could not process the refill. Please try again.', variant: 'destructive' });
-      return;
-    }
-
-    await logAction({
-      action: 'update',
-      tableName: 'prescriptions',
-      recordId: rx.id,
-      patientId: rx.patientId,
-      patientName: rx.patientName,
-      oldValues: { refillsRemaining: rx.refillsRemaining },
-      newValues: { refillsRemaining: newRefillsRemaining },
-    });
-
-    toast({ title: 'Refill Processed', description: `${newRefillsRemaining} refills remaining.` });
-    fetchPrescriptions();
-  };
+  // Refill and Batch Refill stood here. They reported "Refill Processed" and
+  // stored nothing: the database has no physician UPDATE policy on
+  // prescriptions (left out on purpose in 20260916120000, because adding one
+  // widens access), so every refill matched no row and the count never moved.
+  // Recording a refill needs that decision made first, not a button that
+  // claims it has been.
 
   const toggleSelection = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -136,48 +134,11 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
     }
   };
 
-  const handleBatchRefill = async () => {
-    const eligibleRx = filteredPrescriptions.filter(
-      rx => selectedIds.has(rx.id) && (rx.refillsRemaining || 0) > 0 && getStatus(rx).label === 'Active'
-    );
-
-    if (eligibleRx.length === 0) {
-      sonnerToast.error('No eligible prescriptions for refill');
-      return;
-    }
-
-    for (const rx of eligibleRx) {
-      await handleRefill(rx);
-    }
-    
-    setSelectedIds(new Set());
-    sonnerToast.success(`${eligibleRx.length} prescription(s) refilled`);
-  };
-
   const handleExportSelected = () => {
     const toExport = filteredPrescriptions.filter(rx => selectedIds.has(rx.id));
     if (toExport.length === 0) return;
 
-    // Export as CSV
-    const headers = ['Patient', 'Medication', 'Dosage', 'Frequency', 'Status', 'Refills Remaining', 'Created'];
-    const rows = toExport.map(rx => [
-      rx.patientName,
-      rx.medicationName,
-      rx.dosage,
-      rx.frequency,
-      getStatus(rx).label,
-      rx.refillsRemaining || 0,
-      format(rx.createdAt, 'yyyy-MM-dd'),
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `prescriptions-${format(new Date(), 'yyyy-MM-dd')}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportPrescriptionsToCSV(toExport.map(rx => ({ ...rx, statusLabel: getStatus(rx).label })));
 
     sonnerToast.success(`${toExport.length} prescription(s) exported`);
   };
@@ -216,23 +177,19 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
       <div className="p-6 border-b border-border">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h1 className="text-xl font-semibold text-foreground">Prescriptions</h1>
             {needsAttentionCount > 0 && (
               <p className="text-sm text-warning">{needsAttentionCount} prescription(s) need attention</p>
             )}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {selectedIds.size > 0 && (
               <>
                 <Button variant="outline" onClick={handleExportSelected}>
                   <Download className="w-4 h-4 mr-2" />
                   Export ({selectedIds.size})
-                </Button>
-                <Button variant="outline" onClick={handleBatchRefill}>
-                  <RefreshCw className="w-4 h-4 mr-2" />
-                  Batch Refill
                 </Button>
               </>
             )}
@@ -242,8 +199,8 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
             </Button>
           </div>
         </div>
-        <div className="flex gap-4">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[12rem]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               value={searchQuery}
@@ -255,6 +212,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter by status"
             className="px-3 py-2 border border-border rounded-lg bg-background text-foreground text-sm"
           >
             <option value="all">All Status</option>
@@ -268,8 +226,17 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
 
       {/* Prescriptions List */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
-        {loading ? (
+        {loading && prescriptions.length === 0 ? (
           <TableSkeleton rows={5} />
+        ) : loadError && prescriptions.length === 0 ? (
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+            <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <div className="space-y-2">
+              <p className="font-medium">Prescriptions could not be loaded.</p>
+              <p className="text-xs">This is not an empty list. Nothing here reflects what has been prescribed until it loads.</p>
+              <Button variant="outline" size="sm" onClick={() => void fetchPrescriptions()}>Try again</Button>
+            </div>
+          </div>
         ) : filteredPrescriptions.length === 0 ? (
           <EmptyState
             icon={Pill}
@@ -285,6 +252,9 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
           />
         ) : (
           <div className="space-y-3">
+            {loadError && (
+              <p role="alert" className="text-sm text-destructive">Prescriptions could not be refreshed. The list below may be out of date.</p>
+            )}
             {/* Select All */}
             <div className="flex items-center gap-2 px-1">
               <Checkbox
@@ -304,22 +274,23 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                   <div
                     key={rx.id}
                     className={cn(
-                      "flex items-start gap-4 p-4 bg-card border rounded-xl shadow-sm transition-all",
+                      "flex flex-wrap sm:flex-nowrap items-start gap-3 sm:gap-4 p-4 bg-card border rounded-xl shadow-sm transition-all",
                       expiringSoon ? "border-warning dark:border-warning" : "border-border",
                       selectedIds.has(rx.id) ? "ring-2 ring-primary" : ""
                     )}
                   >
                     <Checkbox
+                      aria-label={`Select ${rx.medicationName} for ${rx.patientName}`}
                       checked={selectedIds.has(rx.id)}
                       onCheckedChange={() => {}}
                       onClick={(e) => toggleSelection(rx.id, e)}
                     />
-                    <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
+                    <div className="hidden sm:flex w-12 h-12 rounded-xl bg-primary/10 items-center justify-center flex-shrink-0">
                       <Pill className="w-6 h-6 text-primary" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <h3 className="font-medium text-foreground">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <h3 className="font-medium text-foreground break-words">
                           {rx.medicationName} {rx.dosage}
                         </h3>
                         <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium", status.color)}>
@@ -346,14 +317,14 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                           "px-2 py-0.5 rounded-full text-xs",
                           (rx.refillsRemaining || 0) <= 1 ? "bg-warning text-warning dark:bg-warning/10 dark:text-warning" : "bg-accent text-accent-foreground"
                         )}>
-                          {rx.refillsRemaining ?? rx.refills} refill{(rx.refillsRemaining ?? rx.refills) !== 1 ? 's' : ''} left
+                          {rx.refillsRemaining ?? rx.refills} refill{(rx.refillsRemaining ?? rx.refills) !== 1 ? 's' : ''} authorized
                         </span>
                         {rx.lastRefillDate && (
                           <span className="text-xs">Last refill: {format(rx.lastRefillDate, 'MMM d')}</span>
                         )}
                       </div>
                       {rx.warnings.length > 0 && (
-                        <div className="flex gap-1 mt-2">
+                        <div className="flex flex-wrap gap-1 mt-2">
                           {rx.warnings.slice(0, 2).map((warning, i) => (
                             <span key={i} className="px-2 py-0.5 text-xs bg-destructive/10 text-destructive rounded-full truncate max-w-[200px]">
                               {warning}
@@ -362,22 +333,12 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                         </div>
                       )}
                     </div>
-                    <div className="flex gap-2">
-                      {status.label === 'Active' && (rx.refillsRemaining || 0) > 0 && (
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          onClick={() => handleRefill(rx)}
-                          title="Process Refill"
-                        >
-                          <RefreshCw className="w-4 h-4 mr-1" />
-                          Refill
-                        </Button>
-                      )}
+                    <div className="flex gap-2 ml-auto">
                       <Button 
                         variant="ghost" 
                         size="icon" 
                         onClick={() => handleExportPDF(rx)}
+                        aria-label={`Print ${rx.medicationName} for ${rx.patientName} as PDF`}
                         title="Export PDF"
                       >
                         <FileDown className="w-5 h-5 text-muted-foreground hover:text-foreground" />

@@ -1,4 +1,4 @@
-import { Patient, Appointment, LabResult, Vitals } from '@/types/medical';
+import { Patient, Appointment, LabResult, Vitals, Prescription } from '@/types/medical';
 import { format } from 'date-fns';
 
 // Export vitals to CSV
@@ -25,6 +25,31 @@ export function exportVitalsToCSV(vitals: Vitals[]): void {
   ].join('\n');
 
   downloadFile(csvContent, 'vitals.csv', 'text/csv');
+}
+
+/**
+ * Prescriptions as CSV. Every cell is quoted: a patient entered as
+ * "Smith, John" or a frequency like "1 tab, twice daily" used to split into
+ * extra columns and shift every value after it under the wrong heading.
+ */
+export function prescriptionsCsv(prescriptions: Array<Prescription & { statusLabel: string }>): string {
+  const headers = ['Patient', 'Medication', 'Dosage', 'Frequency', 'Status', 'Refills Remaining', 'Created'];
+  const rows = prescriptions.map(rx => [
+    rx.patientName,
+    rx.medicationName,
+    rx.dosage,
+    rx.frequency,
+    rx.statusLabel,
+    String(rx.refillsRemaining ?? 0),
+    format(rx.createdAt, 'yyyy-MM-dd'),
+  ]);
+  return [headers, ...rows]
+    .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+    .join('\n');
+}
+
+export function exportPrescriptionsToCSV(prescriptions: Array<Prescription & { statusLabel: string }>): void {
+  downloadFile(prescriptionsCsv(prescriptions), `prescriptions-${format(new Date(), 'yyyy-MM-dd')}.csv`, 'text/csv');
 }
 
 // Export patients to CSV
