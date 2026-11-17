@@ -227,4 +227,37 @@ export const ORDER_REQUISITION_MESSAGES = {
   ],
   'unknown error': ['erreur inconnue', 'error desconocido', 'erro desconhecido', '未知错误', '不明なエラー', 'errore sconosciuto'],
   'Apply selected': ['Appliquer la sélection', 'Aplicar selección', 'Aplicar seleção', '应用所选项', '選択した項目を適用', 'Applica selezionati'],
+  // Auto-fire on a new problem (PatientDetailView, OrderSetFireDialog)
+  'Added to the problem list: {problems}': [
+    'Ajouté à la liste de problèmes : {problems}',
+    'Añadido a la lista de problemas: {problems}',
+    'Adicionado à lista de problemas: {problems}',
+    '已添加到问题列表：{problems}',
+    '問題リストに追加：{problems}',
+    'Aggiunto all’elenco dei problemi: {problems}',
+  ],
+  'Suggested because this order set is set to auto-fire. Nothing has been ordered. Apply the items you want, or dismiss it.': [
+    'Suggéré parce que cet ensemble d’ordonnances est configuré pour se déclencher automatiquement. Rien n’a été demandé. Appliquez les éléments voulus ou ignorez-le.',
+    'Sugerido porque este conjunto de órdenes está configurado para activarse automáticamente. No se ha ordenado nada. Aplique los elementos que desee o descártelo.',
+    'Sugerido porque este conjunto de pedidos está configurado para disparo automático. Nada foi pedido. Aplique os itens que desejar ou dispense-o.',
+    '因该医嘱套餐设为自动触发而建议。尚未下达任何医嘱。请应用您需要的项目，或将其忽略。',
+    'このオーダーセットは自動提案に設定されているため表示しています。まだ何もオーダーされていません。必要な項目を適用するか、却下してください。',
+    'Suggerito perché questo set di richieste è impostato per l’attivazione automatica. Non è stato richiesto nulla. Applica le voci che desideri o ignoralo.',
+  ],
+  'Order sets not checked': [
+    'Ensembles d’ordonnances non vérifiés',
+    'Conjuntos de órdenes no comprobados',
+    'Conjuntos de pedidos não verificados',
+    '未检查医嘱套餐',
+    'オーダーセットを確認できませんでした',
+    'Set di richieste non verificati',
+  ],
+  'The chart was saved, but order sets for the new problem could not be checked. Open Order Sets to apply one by hand.': [
+    'Le dossier a été enregistré, mais les ensembles d’ordonnances pour le nouveau problème n’ont pas pu être vérifiés. Ouvrez Ensembles d’ordonnances pour en appliquer un manuellement.',
+    'El expediente se guardó, pero no se pudieron comprobar los conjuntos de órdenes para el nuevo problema. Abra Conjuntos de órdenes para aplicar uno manualmente.',
+    'O prontuário foi salvo, mas não foi possível verificar os conjuntos de pedidos para o novo problema. Abra Conjuntos de pedidos para aplicar um manualmente.',
+    '病历已保存，但无法检查新问题对应的医嘱套餐。请打开医嘱套餐手动应用。',
+    'カルテは保存されましたが、新しい問題に対応するオーダーセットを確認できませんでした。オーダーセットを開いて手動で適用してください。',
+    'La cartella è stata salvata, ma non è stato possibile verificare i set di richieste per il nuovo problema. Apri Set di richieste per applicarne uno manualmente.',
+  ],
 } as const;
