@@ -59,18 +59,34 @@ jobs:
       # default upload fails the job with "Code scanning is not enabled for
       # this repository", which trained people to ignore a red pipeline.
       #
-      # After Settings → Code security → Code scanning is on, set the
-      # repository variable GPTDOC_CODEQL_UPLOAD=true (see docs/protect-main.md).
-      # Until then the SARIF still lands as a build artifact — worse than the
-      # Security tab, but the analysis keeps running.
+      # Detected rather than configured: the code scanning API answers 403
+      # "not enabled" until Settings → Code security → Code scanning is on
+      # (see docs/protect-main.md), and the first run after that uploads with
+      # no further change. Until then the SARIF lands as a build artifact and a
+      # warning annotation says so — worse than the Security tab, but the
+      # analysis keeps running.
+      - name: Detect code scanning
+        id: scanning
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if body=$(gh api "repos/${GITHUB_REPOSITORY}/code-scanning/analyses?per_page=1" 2>&1) \
+            || ! grep -qi 'not enabled' <<<"$body"; then
+            echo "upload=always" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=CodeQL results not in Security tab::Code scanning is not enabled for this repository (tracker #20). SARIF saved as the codeql-sarif artifact instead."
+            echo "upload=never" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
         with:
           category: /language:javascript-typescript
-          upload: ${{ vars.GPTDOC_CODEQL_UPLOAD == 'true' && 'always' || 'never' }}
+          upload: ${{ steps.scanning.outputs.upload }}
           output: codeql-results
 
       - name: Upload results
+        if: steps.scanning.outputs.upload == 'never'
         uses: actions/upload-artifact@v7
         with:
           name: codeql-sarif
