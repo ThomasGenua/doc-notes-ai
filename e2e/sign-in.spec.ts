@@ -13,8 +13,8 @@ import { test, expect, PHYSICIANS, E2E_PASSWORD, signIn } from './fixtures';
 test.describe('sign in', () => {
   test('lands on the dashboard greeting the clinician by name', async ({ page }) => {
     await page.goto('/auth');
-    await page.locator('#email').fill(PHYSICIANS.alice.email);
-    await page.locator('#password').fill(E2E_PASSWORD);
+    await page.getByLabel('Email', { exact: true }).fill(PHYSICIANS.alice.email);
+    await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible({
@@ -28,12 +28,12 @@ test.describe('sign in', () => {
 
   test('refuses a wrong password without revealing whether the account exists', async ({ page }) => {
     await page.goto('/auth');
-    await page.locator('#email').fill(PHYSICIANS.alice.email);
-    await page.locator('#password').fill('not-the-password');
+    await page.getByLabel('Email', { exact: true }).fill(PHYSICIANS.alice.email);
+    await page.getByLabel('Password', { exact: true }).fill('not-the-password');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     await expect(page.getByText(/Hello, Dr\./)).toHaveCount(0);
-    await expect(page.locator('#password')).toBeVisible();
+    await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
   });
 
   test('shows the second clinician their own name, not the first\'s', async ({ page }) => {

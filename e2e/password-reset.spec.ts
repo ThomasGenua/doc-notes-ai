@@ -45,8 +45,8 @@ test.describe('password reset', () => {
     await page.goto('/auth');
     await page.getByRole('button', { name: 'Sign Up' }).click();
     await page.locator('#fullName').fill(fullName);
-    await page.locator('#email').fill(email);
-    await page.locator('#password').fill(firstPassword);
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(firstPassword);
     await page.locator('#terms').click();
     await page.getByRole('button', { name: 'Create Account' }).click();
     await expect(page.getByRole('button', { name: 'Back to Sign In' })).toBeVisible({
@@ -55,7 +55,7 @@ test.describe('password reset', () => {
     await page.getByRole('button', { name: 'Back to Sign In' }).click();
 
     await page.getByRole('button', { name: 'Forgot password?' }).click();
-    await page.locator('#email').fill(email);
+    await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByRole('button', { name: 'Send Reset Link' }).click();
     await expect(page.getByText(/sent a password reset link/i)).toBeVisible({ timeout: 15_000 });
 
@@ -69,8 +69,8 @@ test.describe('password reset', () => {
     await page.getByRole('button', { name: 'Update Password' }).click();
     await page.getByRole('button', { name: 'Continue to Sign In' }).click();
 
-    await page.locator('#email').fill(email);
-    await page.locator('#password').fill(nextPassword);
+    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(nextPassword);
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
     await expect(page.getByText(`Hello, Dr. ${fullName}`)).toBeVisible({ timeout: 20_000 });
   });

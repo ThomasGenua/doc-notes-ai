@@ -56,8 +56,8 @@ export function STATE_FILE(who: Who): string {
  */
 export async function signIn(page: Page, who: Who): Promise<void> {
   await page.goto('/auth');
-  await page.locator('#email').fill(PHYSICIANS[who].email);
-  await page.locator('#password').fill(E2E_PASSWORD);
+  await page.getByLabel('Email', { exact: true }).fill(PHYSICIANS[who].email);
+  await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
   // Waiting for the greeting rather than for a URL: the route can change before

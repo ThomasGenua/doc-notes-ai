@@ -19,8 +19,8 @@ import { PHYSICIANS, E2E_PASSWORD, STATE_FILE } from './fixtures';
 for (const [who, physician] of Object.entries(PHYSICIANS)) {
   setup(`authenticate as ${who}`, async ({ page }) => {
     await page.goto('/auth');
-    await page.getByLabel('Email').fill(physician.email);
-    await page.getByLabel('Password').fill(E2E_PASSWORD);
+    await page.getByLabel('Email', { exact: true }).fill(physician.email);
+    await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     await expect(page.getByText(`Hello, Dr. ${physician.fullName}`)).toBeVisible({
