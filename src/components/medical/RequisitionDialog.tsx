@@ -20,6 +20,7 @@ import {
   REQUISITION_PROBLEMS, REQUISITION_WARNINGS, newRequisitionNumber, requisitionProblems, requisitionText, requisitionWarnings,
   type RequisitionInput, type RequisitionLanguage, type RequisitionOrder, type RequisitionPatient,
 } from '@/lib/requisition';
+import { LETTER_LANGUAGE_NAMES } from '@/lib/referralLetter';
 import { LetterReleaseCard, type WrittenDocument } from './LetterReleaseCard';
 
 interface Props {
@@ -193,8 +194,8 @@ export function RequisitionDialog({ open, onOpenChange, orders, onSaved }: Props
               <div className="space-y-2">
                 <Label htmlFor="requisition-language">{ui('Requisition language')}</Label>
                 <RadioGroup id="requisition-language" value={language} onValueChange={(v) => setLanguage(v as RequisitionLanguage)} className="flex gap-4" disabled={!!written}>
-                  <div className="flex items-center gap-2"><RadioGroupItem value="en" id="requisition-en" /><Label htmlFor="requisition-en" className="font-normal">English</Label></div>
-                  <div className="flex items-center gap-2"><RadioGroupItem value="fr" id="requisition-fr" /><Label htmlFor="requisition-fr" className="font-normal">Français</Label></div>
+                  <div className="flex items-center gap-2"><RadioGroupItem value="en" id="requisition-en" /><Label htmlFor="requisition-en" className="font-normal">{LETTER_LANGUAGE_NAMES.en}</Label></div>
+                  <div className="flex items-center gap-2"><RadioGroupItem value="fr" id="requisition-fr" /><Label htmlFor="requisition-fr" className="font-normal">{LETTER_LANGUAGE_NAMES.fr}</Label></div>
                 </RadioGroup>
               </div>
               <div className="space-y-2">
