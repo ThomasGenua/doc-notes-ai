@@ -1,6 +1,18 @@
 import type { Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
+import { config } from '../config.js';
+import { clinicianRoomToken, ROOM_NAME, type JitsiTokenConfig } from './jitsi-token.js';
+
+function jitsiTokenConfig(): JitsiTokenConfig | null {
+  if (!config.JITSI_DOMAIN || !config.JITSI_JWT_APP_ID || !config.JITSI_JWT_APP_SECRET) return null;
+  return {
+    domain: config.JITSI_DOMAIN,
+    appId: config.JITSI_JWT_APP_ID,
+    appSecret: config.JITSI_JWT_APP_SECRET,
+    ttlSeconds: config.JITSI_JWT_TTL_SECONDS,
+  };
+}
 
 /**
  * Records that a telehealth encounter transmitted PHI to a video bridge.
@@ -30,6 +42,28 @@ import { withActor } from '../db.js';
  * failure honestly rather than swallowing it.
  */
 export function telehealthRoutes(app: Express): void {
+  /**
+   * A room token for the configured private Jitsi (jitsi-token.ts). 404 when
+   * none is configured, so the client can tell "this deployment has no token
+   * auth" from a failure, and refuses rather than falling back to a bridge
+   * that would let anyone in.
+   */
+  app.post('/clinical/telehealth-room', authenticate, requirePaidSubscription, async (req, res) => {
+    const jitsi = jitsiTokenConfig();
+    if (!jitsi) return res.status(404).json({ error: 'No private video bridge is configured on the server' });
+
+    const { room } = (req.body ?? {}) as { room?: unknown };
+    if (typeof room !== 'string' || !ROOM_NAME.test(room)) {
+      return res.status(400).json({ error: 'room must be a generated room name' });
+    }
+
+    const { token, expiresAt } = await clinicianRoomToken(jitsi, room, {
+      userId: req.actor.userId,
+      email: req.actor.email,
+    });
+    return res.status(200).json({ domain: jitsi.domain, room, token, expiresAt });
+  });
+
   app.post('/clinical/telehealth-disclosure', authenticate, requirePaidSubscription, async (req, res) => {
     const { patientId, room, bridge } = (req.body ?? {}) as {
       patientId?: string;

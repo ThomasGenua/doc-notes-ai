@@ -9,42 +9,34 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Video, Copy, ExternalLink, ShieldCheck, NotebookPen, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api/client";
-import { recordTelehealthDisclosure } from "@/lib/api/client";
+import { recordTelehealthDisclosure, requestTelehealthRoomToken } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { bridgeMismatch, bridgeSettings, clinicianRoomUrl, patientRoomUrl } from "@/lib/videoBridge";
 import { format } from "date-fns";
 
 type Appt = { id: string; patient_id: string | null; patient_name: string; scheduled_at: string };
 
 /**
- * Where video visits are hosted.
+ * Where video visits are hosted (src/lib/videoBridge.ts, docs/video-bridge.md).
  *
- * Defaults to the public meet.jit.si bridge, which is what this screen has
- * always used. On a public bridge the room name is the only access control
+ * On the public meet.jit.si bridge the room name is the only access control
  * there is: anyone who knows or guesses it joins the consultation, with no
- * account, no lobby and no password. That is not a defensible place to hold a
- * clinical encounter, and no configuration of this file makes it one — it needs
- * a contracted healthcare-capable provider, or a private Jitsi deployment with
- * authentication. VITE_JITSI_DOMAIN points this at one; the banner in the UI
- * says so while it is unset.
- */
-const JITSI_DOMAIN = import.meta.env.VITE_JITSI_DOMAIN || "meet.jit.si";
-const USING_PUBLIC_BRIDGE = JITSI_DOMAIN === "meet.jit.si";
-
-/**
- * Whether a visit may be started on the public bridge at all.
+ * account, no lobby and no password. The screen refuses it unless
+ * VITE_ALLOW_PUBLIC_BRIDGE=true, which is for demos only — a banner used to be
+ * the whole control, and the button next to it worked.
  *
- * A banner used to be the whole control, and a banner is advice. The button
- * next to it worked, so a clinician who scrolled past could hold a consultation
- * on infrastructure nobody has an agreement with — and nothing about that
- * decision was recorded anywhere.
- *
- * The default is now "no". Turning it on takes an explicit, greppable variable,
- * which is the right shape for a decision someone should have to make on
- * purpose: demos and local development set it, a deployment seeing patients
- * sets VITE_JITSI_DOMAIN instead.
+ * VITE_JITSI_DOMAIN points at a private bridge. With VITE_JITSI_TOKEN_AUTH=true
+ * the clinician's room is opened with a token the API mints, so the room only
+ * exists once a signed-in clinician opens it and the patient waits in the lobby.
  */
-const ALLOW_PUBLIC_BRIDGE = import.meta.env.VITE_ALLOW_PUBLIC_BRIDGE === "true";
-const BRIDGE_BLOCKED = USING_PUBLIC_BRIDGE && !ALLOW_PUBLIC_BRIDGE;
+const BRIDGE = bridgeSettings({
+  VITE_JITSI_DOMAIN: import.meta.env.VITE_JITSI_DOMAIN,
+  VITE_ALLOW_PUBLIC_BRIDGE: import.meta.env.VITE_ALLOW_PUBLIC_BRIDGE,
+  VITE_JITSI_TOKEN_AUTH: import.meta.env.VITE_JITSI_TOKEN_AUTH,
+});
+const JITSI_DOMAIN = BRIDGE.domain;
+const USING_PUBLIC_BRIDGE = BRIDGE.isPublic;
+const BRIDGE_BLOCKED = BRIDGE.blocked;
 
 /**
  * The wording the clinician attests to, stored with the consent record.
@@ -93,6 +85,8 @@ export function VideoVisitRoomView() {
   const [consent, setConsent] = useState(false);
   const [inCall, setInCall] = useState(false);
   const [notes, setNotes] = useState("");
+  const [clinicianToken, setClinicianToken] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -109,14 +103,12 @@ export function VideoVisitRoomView() {
     })();
   }, [user]);
 
-  const roomUrl = useMemo(
-    () => (room ? `https://${JITSI_DOMAIN}/${room}` : ""),
-    [room]
-  );
+  const roomUrl = useMemo(() => (room ? patientRoomUrl(JITSI_DOMAIN, room) : ""), [room]);
 
   function pickAppointment(a: Appt) {
     setSelected(a);
     setRoom(genRoomName());
+    setClinicianToken(null);
     setConsent(false);
     setInCall(false);
     setNotes("");
@@ -147,6 +139,27 @@ export function VideoVisitRoomView() {
     if (BRIDGE_BLOCKED) {
       toast.error("Video visits are disabled while no private bridge is configured.");
       return;
+    }
+
+    if (BRIDGE.tokenAuth) {
+      // The bridge will not open a room without a token, so there is nothing
+      // to fall back to: a failure here means no visit, said plainly, before
+      // any consent or disclosure is recorded for a call that never happened.
+      setStarting(true);
+      const { data, error } = await requestTelehealthRoomToken(room);
+      setStarting(false);
+      if (error || !data) {
+        toast.error(`Could not open the video room: ${error?.message ?? "no token returned"}.`);
+        return;
+      }
+      if (bridgeMismatch(JITSI_DOMAIN, data.domain)) {
+        toast.error(
+          `The server issues rooms on ${data.domain}, but this app is built for ${JITSI_DOMAIN}. ` +
+            "Ask your administrator to align JITSI_DOMAIN and VITE_JITSI_DOMAIN.",
+        );
+        return;
+      }
+      setClinicianToken(data.token);
     }
 
     if (selected?.patient_id) {
@@ -251,6 +264,17 @@ export function VideoVisitRoomView() {
               </p>
             )}
           </div>
+        </div>
+      )}
+
+      {!USING_PUBLIC_BRIDGE && !BRIDGE.tokenAuth && (
+        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 flex gap-2 text-sm">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <p className="text-muted-foreground">
+            Visits run on {JITSI_DOMAIN}. This app does not sign clinicians in to it, so whoever
+            operates it must require authentication and a lobby there. For a self-hosted Jitsi, set
+            VITE_JITSI_TOKEN_AUTH=true with the server&apos;s JITSI_* settings (docs/video-bridge.md).
+          </p>
         </div>
       )}
 
@@ -361,10 +385,10 @@ export function VideoVisitRoomView() {
                     <Button
                       onClick={() => void startCall()}
                       className="w-full"
-                      disabled={!consent || BRIDGE_BLOCKED}
+                      disabled={!consent || BRIDGE_BLOCKED || starting}
                     >
                       <Video className="w-4 h-4 mr-2" />
-                      {BRIDGE_BLOCKED ? "Video visits disabled" : "Start Visit"}
+                      {BRIDGE_BLOCKED ? "Video visits disabled" : starting ? "Opening room…" : "Start Visit"}
                     </Button>
                   ) : (
                     <Button
@@ -383,7 +407,7 @@ export function VideoVisitRoomView() {
                   <CardContent className="p-0">
                     <iframe
                       title="Video visit"
-                      src={`${roomUrl}#config.prejoinPageEnabled=false`}
+                      src={clinicianRoomUrl(JITSI_DOMAIN, room, clinicianToken)}
                       allow="camera; microphone; fullscreen; display-capture; autoplay"
                       className="w-full h-[60vh] rounded-md border-0"
                     />
