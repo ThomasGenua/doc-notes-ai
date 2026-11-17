@@ -52,6 +52,14 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
   const [loadError, setLoadError] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const sequence = useRef(0);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const selectDay = (day: Date) => {
+    setSelectedDate(day);
+    // Below lg the day's appointments sit under the month grid, off screen on a phone.
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches) {
+      requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    }
+  };
 
   const fetchMonthAppointments = useCallback(async () => {
     if (!userId) return;
@@ -139,15 +147,15 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
     : [];
 
   return (
-    <div className="flex-1 overflow-hidden flex flex-col p-6">
+    <div className="flex-1 overflow-y-auto lg:overflow-hidden flex flex-col p-4 sm:p-6">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">{ui('Calendar')}</h1>
           <p className="text-muted-foreground">{ui('View and manage appointments')}</p>
           <p className="text-sm text-muted-foreground">{ui('All appointment times use {zone}.', { zone: CLINIC_TIME_ZONE })}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <AppointmentImportButton onImported={() => void fetchMonthAppointments()} />
           <Button onClick={onNewAppointment}>
             <Plus className="w-4 h-4 mr-2" />
@@ -158,9 +166,9 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
 
       {loading && <p role="status" className="mb-4">{ui('Loading appointments…')}</p>}
       {loadError && <div role="alert" className="mb-4">{ui('Appointments could not be loaded.')} <Button variant="link" onClick={() => void fetchMonthAppointments()}>{ui('Retry schedule')}</Button></div>}
-      <div aria-busy={loading} className="flex gap-6 flex-1 overflow-hidden">
+      <div aria-busy={loading} className="flex flex-col lg:flex-row gap-6 flex-1 lg:overflow-hidden">
         {/* Calendar Grid */}
-        <Card className="flex-1">
+        <Card className="lg:flex-1 min-w-0">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <Button variant="ghost" size="icon" onClick={() => setCurrentMonth(subMonths(currentMonth, 1))} aria-label={ui('Previous month')}>
@@ -172,7 +180,7 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="p-4">
+          <CardContent className="p-2 sm:p-4">
             {/* Day headers */}
             <div className="grid grid-cols-7 gap-1 mb-2">
               {uiWeekdays(language).map(day => (
@@ -194,9 +202,11 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
                   <button
                     key={index}
                     type="button"
-                    onClick={() => setSelectedDate(day)}
+                    onClick={() => selectDay(day)}
+                    aria-pressed={Boolean(isSelected)}
+                    aria-current={today ? 'date' : undefined}
                     className={cn(
-                      "min-h-[80px] p-1 rounded-lg text-left transition-all border",
+                      "min-h-[56px] sm:min-h-[80px] min-w-0 p-1 rounded-lg text-left transition-all border",
                       isCurrentMonth ? "bg-card" : "bg-muted/30",
                       isSelected ? "ring-2 ring-primary border-primary" : "border-transparent hover:border-border",
                       today && "bg-primary/5"
@@ -260,7 +270,7 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
         </Card>
 
         {/* Selected Day Details */}
-        <Card className="w-80 flex flex-col">
+        <Card ref={detailsRef} className="w-full lg:w-80 lg:shrink-0 flex flex-col">
           <CardHeader>
             <CardTitle className="text-lg">
               {selectedDate ? formatUiCalendarDate(selectedDate, language) : ui('Select a day')}

@@ -8,6 +8,7 @@ import { Download, FileJson, FileSpreadsheet, Shield, Loader2 } from 'lucide-rea
 import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
+import { PatientDataRequestsPanel } from './PatientDataRequestsPanel';
 
 const dataTypes = [
   { id: 'patients', label: 'Patients', description: 'Patient demographics and contact info' },
@@ -257,6 +258,8 @@ export function DataExportView() {
             </Button>
           </CardContent>
         </Card>
+
+        <PatientDataRequestsPanel />
 
         {/* Info Card */}
         <Card className="bg-muted/50">

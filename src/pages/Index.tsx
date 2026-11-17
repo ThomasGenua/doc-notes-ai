@@ -539,22 +539,34 @@ export default function Index() {
     setCurrentView("prescriptions");
   }, [setCurrentView]);
 
+  // The form is opened from the calendar, the appointments list or the waitlist;
+  // it returns to whichever opened it. It used to return to the appointments
+  // list unconditionally, which the shipped build does not enable, so saving
+  // from the calendar landed on "Not part of the pilot".
+  const appointmentReturnView = useRef<ViewType>("appointment-calendar");
+  const rememberAppointmentReturn = useCallback(() => {
+    if (currentView !== "appointment-form") appointmentReturnView.current = currentView;
+  }, [currentView]);
+
   const handleNewAppointment = useCallback(() => {
+    rememberAppointmentReturn();
     setSelectedAppointment(null);
     setIsNewAppointment(true);
     setCurrentView("appointment-form");
-  }, [setCurrentView]);
+  }, [setCurrentView, rememberAppointmentReturn]);
 
   const handleSelectAppointment = useCallback((appointment: Appointment) => {
+    rememberAppointmentReturn();
     setSelectedAppointment(appointment);
     setIsNewAppointment(false);
     setCurrentView("appointment-form");
-  }, [setCurrentView]);
+  }, [setCurrentView, rememberAppointmentReturn]);
 
   const handleBackFromAppointment = useCallback(() => {
     setSelectedAppointment(null);
     setIsNewAppointment(false);
-    setCurrentView("appointments");
+    const back = appointmentReturnView.current;
+    setCurrentView(isViewEnabled(back) ? back : "appointment-calendar");
   }, [setCurrentView]);
 
   const handleNewLab = useCallback(() => {
@@ -906,6 +918,7 @@ export default function Index() {
   }, [setCurrentView]);
 
   const handleScheduleFromWaitlist = useCallback((entry: any) => {
+    rememberAppointmentReturn();
     setIsNewAppointment(true);
     setSelectedAppointment({
       id: '',
@@ -920,7 +933,7 @@ export default function Index() {
       updatedAt: new Date(),
     });
     setCurrentView("appointment-form");
-  }, [setCurrentView]);
+  }, [setCurrentView, rememberAppointmentReturn]);
 
   const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
     if (id && view === 'patient-detail') {

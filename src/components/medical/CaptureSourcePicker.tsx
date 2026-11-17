@@ -31,7 +31,7 @@ export function CaptureSourcePicker({ mode, onChange, disabled, recording, level
     <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
       {ui('Recording source')}
       <select aria-label={ui('Recording source')} value={mode} disabled={disabled} onChange={e => onChange(e.target.value as CaptureMode)}
-        className="rounded border bg-background p-2">
+        className="w-full min-w-0 max-w-full rounded border bg-background p-2 sm:w-auto">
         <option value="microphone">{ui('Microphone — in person, or a desk phone on speaker')}</option>
         <option value="telehealth">{ui('Microphone and call audio — a video or phone call on this computer')}</option>
       </select>

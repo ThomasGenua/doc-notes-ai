@@ -124,8 +124,12 @@ export function ChatView({
         setFileError("Each file must be 4 MB or smaller.");
         continue;
       }
-      const dataBase64 = await readFileAsBase64(file);
-      next.push({ mediaType: file.type, dataBase64, name: file.name });
+      try {
+        const dataBase64 = await readFileAsBase64(file);
+        next.push({ mediaType: file.type, dataBase64, name: file.name });
+      } catch {
+        setFileError("A file could not be read. Try attaching it again.");
+      }
     }
     setPendingFiles(next);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -254,7 +258,7 @@ export function ChatView({
             value={selectedNoteId}
             onValueChange={(value) => setSelectedNoteId(value)}
           >
-            <SelectTrigger aria-labelledby="chat-context-label" className="w-80 h-8 text-xs">
+            <SelectTrigger aria-labelledby="chat-context-label" className="w-full sm:w-80 h-8 text-xs">
               <SelectValue placeholder="Choose a consultation" />
             </SelectTrigger>
             <SelectContent>

@@ -10,14 +10,18 @@
 - [x] Pilot sign-off for Annual Exams, E-Consults, Group Visits, translated instructions (approved 2026-11-08)
 - [x] Annual Exams, E-Consults, Group Visits, smart phrases, sign bar and health card text in all six interface languages (machine drafts, not native-speaker reviewed)
 - [ ] Review remaining unreviewed screens
+  - [x] Shipped-but-unreviewed screens reviewed on a phone (2026-11-16): Calendar, appointment form and code lookup are now `ready`; notifications, AI assistant and drug checker reviewed, with notes. Fixed: saving an appointment from the Calendar opened a "Not part of the pilot" screen; a repeat could end before its first visit; code lookup showed ICD-10 results under CPT, a failed search as if it were results, and AI-suggested codes without saying so. Covered by e2e/shipped-screens.spec.ts and CodeLookupView.test.tsx
+  - [x] Clinical record screens reviewed on a phone (2026-11-16): prescriptions, lab entry, immunizations and their form, tasks and the task form are now `ready`; the prescription form and lab results list reviewed, with notes. Fixed: a new prescription read "0 refills left", and Refill reported success while the database stored nothing (removed); immunization and lab dates read a day early, and saving an immunization moved it back another day; an out-of-range lab value saved as normal; a typed patient name kept another chart's id; one tap deleted an immunization. Covered by e2e/clinical-record-screens.spec.ts, labReferenceRange.test.ts and immunizationDates.test.ts
+  - [ ] 96 screens behind the pilot gate are still unreviewed (src/lib/viewReadiness.ts)
+  - [ ] Decide whether physicians may record a prescription refill (needs a database UPDATE policy on prescriptions; deliberately not added in 20260916120000)
 - [x] AB (03.01R) and QC (15894) e-consult codes, BC group visit ranges as hints
 - [ ] BC e-consult, AB and QC group visit codes — not found in published sources; doctors enter their own
 - [x] Faster sign-off: sticky Review & sign bar, Ctrl/Cmd+Enter, blanks block signing
 - [x] Personal smart phrases (.htn style) with starter set, F2 blank jumping, e2e coverage
-- [ ] Portal pre-charting
+- [x] Portal pre-charting
 - [x] PHIPA/PIPEDA/Law 25 consent + breach log (Privacy Records screen)
 - [x] Session timeout setting (already built: 5–120 min auto-lock in Security settings)
-- [ ] Patient data export/deletion requests (export screen exists)
+- [x] Patient data export/deletion requests — "Patient requests" on the Data Export screen: log a request, 30-day due date (30 weekdays in BC), download the right-of-access bundle for it; deletion checked against provincial record retention and legal hold (inside retention: refuse or partly done, with the reason); migration 0083, rules in privacyRules.ts with tests
 - [x] Order bundles, requisitions, referral letters (video visit links exist)
   - Order Sets: "Apply to patient" for any active chart; medications start unticked; labs from one apply share a requisition; the bundle's diagnosis is not written onto the orders
   - Lab requisitions from Lab Orders (print button) or right after applying a bundle: drawn only from the chart and the orders, clinical information only as typed, held until the doctor confirms they read it, saved to the chart (0084) and printable/faxable
@@ -26,6 +30,9 @@
   - Not done: auto-firing a bundle when a problem is added (switch exists, not wired to the problem list)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
+  - [x] Monitoring: deploy/monitor.mjs checks the site, /health, /ready, /ops/status, certificate expiry and disk space, and posts to a chat webhook (docs/deployment.md); a GitHub "Uptime" check runs every 15 minutes. Browser errors already reach the API's log. Still to do by whoever hosts it: set MONITOR_APP_URL and MONITOR_API_URL (and optionally the MONITOR_WEBHOOK_URL secret) in the repository settings, run the script from a second machine, and send one test alert
+  - [x] Mobile review (393px phone) of every menu screen: fixed the Security cards sitting side by side, the Reports header and grids, the Calendar, the Consultations recording-source picker and the End of Day PDF picker running off the screen
+  - [ ] Backups (#16) and security scans (#20) are in separate sessions
 - [x] Translation review spreadsheet for native speakers (Files: translation-review.csv)
 - [x] Visit-type note templates; unsigned-notes reminder; dictation to draft note
 - [x] Fee code manager; OHIP claims from signed notes
@@ -36,8 +43,9 @@
 - [x] Note templates by visit type — annual, follow-up, acute, mental health, prenatal starters with *** blanks on the note screen; asks before replacing text; saved templates' ___ blanks now block signing; smart phrases expand inside templates
 - [x] Dictation to draft note — already saves as unsigned "pending review"; now sections nothing was said for get *** blanks so they block signing
 - [x] Pre-visit intake into typed notes — "Load patient intake" / "Add to Subjective" on notes linked to a visit, labelled patient-reported
+- [x] Portal pre-charting — dashboard "Portal pre-charting" lists visits in the next 7 days whose patient sent a portal pre-visit report; "Pre-chart" files an unsigned draft for the visit from a visit-type starter (suggested from the booked type) with the ticked answers in Subjective under the patient-reported heading; starter *** blanks stay blank so it can't be signed untouched (server refuses a draft without the label or blanks); one draft per visit; flags a patient correction made after pre-charting; unsigned-notes reminder counts a pre-chart from its visit time. No schema change
 - [x] Fee code manager — Fee Schedule entries can be marked as the doctor's e-consult / group visit code; E-Consults and Group Visits suggest it (covers BC/AB/QC gaps)
 - [x] Ontario billing — "Signed visits not billed yet" on OHIP Claims (6-month window), Start claim fills patient, card, visit date; claim linked to the note
 - [x] Privacy workflow — Privacy Records screen: breach log with province rules + consent directives, warning on the chart
-- [ ] Blocked: live server redeploy (now includes 0080, 0081 — checklist v2), live sign-up test, translation review
+- [ ] Blocked: live server redeploy (now includes 0080, 0081, 0083 — checklist v2), live sign-up test, translation review
 - [ ] Turn on OHIP Claims, Fee Schedules, Privacy Records for pilot doctors — after live server update and a live test (checklist v2 steps 8–10)

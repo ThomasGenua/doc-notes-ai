@@ -23,8 +23,11 @@ Replace every placeholder and generate separate database passwords, JWT,
 TOTP and cron secrets using the commands in the example. Use URL-safe database
 passwords (for example base64url) because Compose embeds them in connection
 URLs. Review `AI_GATEWAY_*`, mail, clinical storage and `BACKUP_*` before
-starting anything. Set `BACKUP_ALLOW_PLAINTEXT=false` for any clinical use;
-the example's true value is for a disposable demonstration only.
+starting anything. Set `BACKUP_ALLOW_PLAINTEXT=false` and
+`BACKUP_ALLOW_LOCAL_ONLY=false` for any clinical use; the example's true values
+are for a disposable demonstration only. Backup keys and the second-account
+bucket are set up per "Operator setup" in `docs/backup-and-restore.md`, then
+verified with `npm run backup:check -- --live`.
 
 Production uses the TLS overlay:
 
@@ -235,6 +238,12 @@ ceilings are capacity numbers, and the defaults assume a small practice:
 | `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinician; 3,000/min per address | a dashboard load is a dozen queries; raise if one clinic address has more than ~10 staff working at once |
 | `LOGIN_REQUESTS_PER_MINUTE` | per-minute since #37 | a Monday-morning arrival wave | raise only if a real clinic hits it while signing in normally |
 | `REFRESH_REQUESTS_PER_MINUTE` | 120 | ~6 app boots/min × 20 staff | every reload and every new tab posts one; see below |
+| `AUTH_ANONYMOUS_REQUESTS_PER_HOUR` | 30 | a clinic onboarding its staff from one connection | per address, over registration, verification, password reset and magic link together; each email or token separately stays at 5/hour, which is the anti-mail-bombing and token-guessing control |
+
+Registration, email verification, password reset and magic-link sign-in were
+5/hour per address — five for a whole building. They are now 5/hour per
+email (or per single-use token), wherever the requests come from, with only
+the looser per-address ceiling above shared across the clinic.
 
 `/auth/refresh` was missed by this sweep and kept the old shape until it was
 found from the other side — the end-to-end suite crossed 60 refreshes inside
@@ -273,11 +282,49 @@ And one that is not a probe:
   overdue from the first request and stay that way until something records a
   run — that is the correct answer, not a bug.
 
-Configure an external monitor for the frontend, health, readiness, TLS expiry,
-`/ops/status`, and host disk pressure. The old `deploy/monitor.sh` is absent;
-there is no repository-provided webhook monitor to schedule in this checkout.
 `/ops/status` adds database size and redacted failed-login counts to the
 scheduled-job state without exposing addresses or account names.
+
+### External monitor (`deploy/monitor.mjs`)
+
+One dependency-free Node script checks the frontend (HTTP 200 **and** the app
+shell, so a proxy error page answering 200 still fails), `/health`, `/ready`,
+`/ops/status` when `CRON_SECRET` is set (sent over HTTPS only), TLS certificate
+expiry, and optionally free disk space. It never signs in and never reads chart
+data. Everything is configured from the environment — never commit the
+webhook URL or the cron secret:
+
+| Variable | Meaning |
+| --- | --- |
+| `MONITOR_APP_URL`, `MONITOR_API_URL` | Origins to check (HTTPS; HTTP only for loopback) |
+| `CRON_SECRET` | Optional; adds `/ops/status` (overdue backups, failed sign-in spikes) |
+| `MONITOR_WEBHOOK_URL` | Optional HTTPS webhook; payload has `text` and `content`, so Slack, Teams, Mattermost and Discord accept it |
+| `MONITOR_STATE_FILE` | Optional; alert only when the set of failing checks changes, including a recovery message |
+| `MONITOR_TLS_WARN_DAYS` | Default 14 |
+| `MONITOR_DISK_PATH`, `MONITOR_DISK_MIN_FREE_PERCENT` | Optional disk check on the host it runs on; default 10% |
+
+Exit code 0 = all passing, 1 = something failing, 2 = configuration error.
+Run it every 5 minutes from a machine that is **not** the API host, for
+example with a systemd timer or cron whose environment file is readable only
+by the monitoring user:
+
+```cron
+*/5 * * * * set -a; . /etc/gptdoc/monitor.env; set +a; node /opt/gptdoc/deploy/monitor.mjs >> /var/log/gptdoc-monitor.log 2>&1
+```
+
+Run a second copy on the API host with only `MONITOR_DISK_PATH` and
+`MONITOR_API_URL=http://127.0.0.1:8080` for disk pressure.
+
+**GitHub backstop.** `.github/workflows/uptime.yml` runs the same script every
+15 minutes against the repository variables `MONITOR_APP_URL` and
+`MONITOR_API_URL`, posting to the optional `MONITOR_WEBHOOK_URL` repository
+secret. It skips when the variables are unset and does not check
+`/ops/status`, because `CRON_SECRET` should not leave the hosting side.
+
+**Frontend errors** are already reported: `src/lib/errorTracker.ts` posts a
+fixed category code and build revision (never messages, stacks or URLs) to
+`POST /client-errors`, which logs a `client error` warning line. Alert on a
+rise in those lines in the host's log collector.
 
 Compose uses Docker's `local` logging driver with bounded rotation, so logs
 survive process/container restarts without filling the disk. The production

@@ -6,9 +6,10 @@ import {PDFDocument,PDFName,StandardFonts} from 'pdf-lib';
 import {mkdtemp,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {spawnSync} from 'node:child_process';
-const hasPdfText=!spawnSync('pdftotext',['-v'],{stdio:'ignore',windowsHide:true}).error;
-const needsPdfText=hasPdfText?{}:{skip:'pdftotext is not installed'};
+import {checkDocumentTools} from '../../documents/native-tools.js';
+// Same readiness check the server uses: pdfinfo, pdftotext, pdftoppm and tesseract (with English OCR) must all be installed.
+const missingTools=(await checkDocumentTools(['en'])).filter(check=>!check.ready).map(check=>check.missingLanguages.length?`${check.tool} (${check.missingLanguages.join(', ')} language data)`:check.tool);
+const needsPdfText=missingTools.length?{skip:`document processing tools are not installed: ${missingTools.join(', ')}`}:{};
 
 interface Listed{items:Array<{id:string}>}
 interface Impact{patientIdentityHash:string;impactHash:string;impact:{tasks:Array<{id:string}>;messages:Array<{id:string}>;careCases:unknown[];expectedResults:unknown[];briefs:unknown[];results:Array<{id:string}>}}

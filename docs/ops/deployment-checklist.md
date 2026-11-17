@@ -16,7 +16,7 @@ Use with [../pilot-acceptance.md](../pilot-acceptance.md) and `deploy/qualify-pr
 - [ ] AI: Canadian/self-hosted **or** approved cross-border processing; clinical AI off unless allowlisted
 - [ ] Encrypted immutable backup to a **second account/region**
 - [ ] Password-reset SMTP proven with a live mailbox
-- [ ] External uptime monitor + one test alert received by the incident owner
+- [ ] External uptime monitor (`deploy/monitor.mjs` on a separate host, and/or the `Uptime` workflow's repository variables) + one test alert received by the incident owner
 - [ ] Restore drill documented on a **separate** host
 - [ ] Legal sign-off packet attached ([../legal-signoff.md](../legal-signoff.md))
 

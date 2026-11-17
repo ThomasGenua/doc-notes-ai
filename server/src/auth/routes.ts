@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
-import { authenticate, limiter } from '../middleware.js';
+import { authenticate, identifierLimiters, limiter } from '../middleware.js';
 import { config } from '../config.js';
 import { withoutActor } from '../db.js';
 import {
@@ -207,12 +207,33 @@ export function authRoutes(app: Express): void {
     });
   });
 
+  // The anonymous account routes. Each used to be five an hour per address,
+  // which on one clinic connection was five magic links, resets or sign-ups an
+  // hour for the whole building (#36). Five an hour now follows the email —
+  // wherever the requests come from, so an inbox still cannot be flooded — or
+  // the single-use token, and the address keeps only a looser ceiling over
+  // every account, which is what still bounds spraying from one place.
+  const perEmail = () =>
+    identifierLimiters({
+      perIdentifier: 5,
+      perAddress: config.AUTH_ANONYMOUS_REQUESTS_PER_HOUR,
+      windowMs: 60 * 60_000,
+      identify: (req) => emailFrom(req.body)?.trim().toLowerCase() ?? null,
+    });
+  const perToken = () =>
+    identifierLimiters({
+      perIdentifier: 5,
+      perAddress: config.AUTH_ANONYMOUS_REQUESTS_PER_HOUR,
+      windowMs: 60 * 60_000,
+      identify: (req) => tokenFrom(req.body),
+    });
+
   // The caller's own recent sign-in attempts. See signInHistory().
   app.get('/auth/sign-in-history', authenticate, limiter(30, 60_000), async (req, res) => {
     return res.json(await signInHistory(req.actor.userId));
   });
 
-  app.post('/auth/register', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/register', ...perEmail(), async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
@@ -232,7 +253,7 @@ export function authRoutes(app: Express): void {
     }
   });
 
-  app.post('/auth/verify-email', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/verify-email', ...perToken(), async (req, res) => {
     const token = tokenFrom(req.body);
     if (!token) return res.status(400).json({ error: 'Missing token' });
 
@@ -244,20 +265,20 @@ export function authRoutes(app: Express): void {
     }
   });
 
-  app.post('/auth/resend-verification', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/resend-verification', ...perEmail(), async (req, res) => {
     const email = emailFrom(req.body);
     if (email) await resendVerification(email);
     // Always 202: whether the address exists is not disclosed.
     return res.status(202).json({ sent: true });
   });
 
-  app.post('/auth/password-reset', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/password-reset', ...perEmail(), async (req, res) => {
     const email = emailFrom(req.body);
     if (email) await requestPasswordReset(email);
     return res.status(202).json({ sent: true });
   });
 
-  app.post('/auth/password-reset/confirm', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/password-reset/confirm', ...perToken(), async (req, res) => {
     const body = (req.body ?? {}) as { token?: string; password?: string };
     if (!body.token || !body.password) {
       return res.status(400).json({ error: 'Token and password are required' });
@@ -271,13 +292,13 @@ export function authRoutes(app: Express): void {
     }
   });
 
-  app.post('/auth/magic-link', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/magic-link', ...perEmail(), async (req, res) => {
     const email = emailFrom(req.body);
     if (email) await requestMagicLink(email);
     return res.status(202).json({ sent: true });
   });
 
-  app.post('/auth/magic-link/consume', limiter(5, 60 * 60_000), async (req, res) => {
+  app.post('/auth/magic-link/consume', ...perToken(), async (req, res) => {
     const token = tokenFrom(req.body);
     if (!token) return res.status(400).json({ error: 'Missing token' });
 

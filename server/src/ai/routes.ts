@@ -6,6 +6,8 @@ import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
+import { dependsOnJurisdiction, type CodingJurisdiction } from './codingJurisdiction.js';
+import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
 import { terminologyHint } from '../terminology/routes.js';
 import { documentationPreferencePrompt } from '../documentation/preferences.js';
 import { intakePrompt, savedIntakePrompt } from '../clinical/connected/intake.js';
@@ -64,7 +66,18 @@ export function aiRoutes(app: Express): void {
       }
 
       const body = (request.body ?? {}) as Record<string, any>;
-      const spec = resolveSpec(name, body);
+      // Coding prompts ask for the practice's code sets, never the client's
+      // claim about them (issue #10).
+      let jurisdiction: CodingJurisdiction | undefined;
+      if (dependsOnJurisdiction(name)) {
+        try {
+          jurisdiction = await practiceCodingJurisdiction(request.actor);
+        } catch (err) {
+          request.log.error({ err }, `${name}: could not read the practice jurisdiction`);
+          return void response.status(503).json({ error: "Could not read the practice's jurisdiction. Try again." });
+        }
+      }
+      const spec = resolveSpec(name, body, jurisdiction);
 
       const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
       if (missingConsent) {
@@ -271,7 +284,8 @@ export function aiRoutes(app: Express): void {
       if (!spec.json) return void response.json({ content });
 
       try {
-        return void response.json(JSON.parse(stripFence(content)));
+        const parsed = JSON.parse(stripFence(content));
+        return void response.json(spec.postProcess ? spec.postProcess(parsed) : parsed);
       } catch {
         // Models occasionally return prose despite response_format. Surface the
         // raw content rather than a parse error so the caller can decide.

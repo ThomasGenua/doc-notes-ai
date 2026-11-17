@@ -50,6 +50,7 @@ import { OnboardingChecklist } from "./OnboardingChecklist";
 import { FirstVisitGuide } from "./FirstVisitGuide";
 import { DueTaskReminders } from './DueTaskReminders';
 import { UnsignedNotesReminder } from './UnsignedNotesReminder';
+import { PreChartQueue } from './PreChartQueue';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { PracticeWorkPanel } from './PracticeWorkPanel';
 import { WorkbenchConsultInbox } from './WorkbenchConsultInbox';
@@ -440,6 +441,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       )}
       {!isDemoMode && onOpenNote && <UnsignedNotesReminder onOpenNote={onOpenNote} />}
       {!isDemoMode && onOpenNote && <DueTaskReminders onOpenNote={onOpenNote} />}
+      {!isDemoMode && onOpenNote && <PreChartQueue onOpenNote={onOpenNote} />}
 
       {isViewEnabled('daily-schedule') && (
         <Card>

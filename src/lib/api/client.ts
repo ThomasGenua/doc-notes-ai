@@ -840,6 +840,13 @@ export async function recordTelehealthDisclosure(
   }
 }
 
+/** A clinician's token for one room on the configured private Jitsi (docs/video-bridge.md). */
+export function requestTelehealthRoomToken(
+  room: string,
+): Promise<Result<{ domain: string; room: string; token: string; expiresAt: string }>> {
+  return request('/clinical/telehealth-room', { method: 'POST', body: JSON.stringify({ room }) });
+}
+
 /**
  * Authenticated POST to one of the server's non-PostgREST routes (billing,
  * fax). Same session, refresh-and-replay and error shape as every table

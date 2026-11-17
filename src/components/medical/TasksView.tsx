@@ -129,9 +129,9 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   ).length;
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+    <div className="flex-1 flex flex-col p-4 sm:p-6 overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Tasks</h1>
           <p className="text-muted-foreground">
@@ -148,7 +148,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
+        <div className="relative flex-1 min-w-[12rem] sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             placeholder="Search tasks..."
@@ -158,7 +158,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
           />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger className="w-[140px]" aria-label="Filter by status">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
@@ -169,7 +169,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger className="w-[140px]" aria-label="Filter by type">
             <SelectValue placeholder="Type" />
           </SelectTrigger>
           <SelectContent>
@@ -183,7 +183,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
           </SelectContent>
         </Select>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-          <SelectTrigger className="w-[140px]">
+          <SelectTrigger className="w-[140px]" aria-label="Filter by priority">
             <SelectValue placeholder="Priority" />
           </SelectTrigger>
           <SelectContent>
@@ -244,8 +244,8 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
               >
                 <div className="flex items-start gap-3">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className={`font-medium ${task.status === 'completed' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <h3 className={`font-medium break-words ${task.status === 'completed' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                         {task.title}
                       </h3>
                       <Badge variant="outline" className="text-xs">
@@ -261,7 +261,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
                         {task.description}
                       </p>
                     )}
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       {task.patientName && (
                         <span className="flex items-center gap-1">
                           <User className="w-3 h-3" />

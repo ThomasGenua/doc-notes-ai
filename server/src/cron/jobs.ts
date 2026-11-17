@@ -99,8 +99,8 @@ export const JOBS: readonly JobDefinition[] = [
     description:
       'Encrypted database dump (server/scripts/backup.sh). Runs in-process daily. ' +
       'Production refuses plaintext: set BACKUP_AGE_RECIPIENT (private key off this host) ' +
-      'or BACKUP_ALLOW_PLAINTEXT=true as a documented exception. Off-machine copy when ' +
-      'BACKUP_S3_DEST is set.',
+      'or BACKUP_ALLOW_PLAINTEXT=true as a documented exception, and refuses a local-only ' +
+      'dump: set BACKUP_S3_DEST (separate account) or BACKUP_ALLOW_LOCAL_ONLY=true.',
     intervalMs: DAY,
     graceMs: 6 * HOUR,
     run: async () => {
