@@ -23,8 +23,11 @@ Replace every placeholder and generate separate database passwords, JWT,
 TOTP and cron secrets using the commands in the example. Use URL-safe database
 passwords (for example base64url) because Compose embeds them in connection
 URLs. Review `AI_GATEWAY_*`, mail, clinical storage and `BACKUP_*` before
-starting anything. Set `BACKUP_ALLOW_PLAINTEXT=false` for any clinical use;
-the example's true value is for a disposable demonstration only.
+starting anything. Set `BACKUP_ALLOW_PLAINTEXT=false` and
+`BACKUP_ALLOW_LOCAL_ONLY=false` for any clinical use; the example's true values
+are for a disposable demonstration only. Backup keys and the second-account
+bucket are set up per "Operator setup" in `docs/backup-and-restore.md`, then
+verified with `npm run backup:check -- --live`.
 
 Production uses the TLS overlay:
 

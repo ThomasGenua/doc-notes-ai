@@ -159,9 +159,10 @@ plaintext, which is the honest behaviour for a local development dump.
 
 ## Off-machine copy
 
-Set `BACKUP_S3_DEST` and the script uploads with the `aws` CLI, then asks S3 to
-list the object back — an upload that reported success and wrote nothing is the
-failure this catches.
+Set `BACKUP_S3_DEST` and the script uploads with the server's AWS SDK
+(`server/scripts/s3-upload.mjs`), then reads the object back with `HeadObject`
+and compares size and SHA-256 — an upload that reported success and wrote
+nothing is the failure this catches.
 
 ```bash
 BACKUP_AGE_RECIPIENT=age1... \
@@ -171,8 +172,13 @@ BACKUP_S3_DEST=s3://gptdoc-backups/prod \
 
 Use a bucket in `ca-central-1` with versioning and object-lock, in a different
 account from the database host, so credential compromise on the host cannot
-delete the history. Same failure rule as encryption: destination set and `aws`
-missing exits non-zero with the local copy retained.
+delete the history. Same failure rule as encryption: destination set and the
+uploader unavailable exits non-zero with the local copy retained.
+
+Production also refuses a **local-only** backup: with no `BACKUP_S3_DEST` the
+job fails (visibly, in `/cron/status`) unless `BACKUP_ALLOW_LOCAL_ONLY=true`
+records a documented exception. A dump on the database host does not survive
+losing the host, and a nightly green tick for one is false comfort.
 
 ## Schedule, RPO and RTO
 
@@ -212,9 +218,21 @@ before letting it delete anything.
 ### The backup runs in-process
 
 The API process runs `backup.sh` daily, the same way it runs the encounter-audio
-purge. Set `BACKUP_AGE_RECIPIENT` (and `BACKUP_S3_DEST` for the off-machine
-copy). Production **refuses a plaintext dump** unless
-`BACKUP_ALLOW_PLAINTEXT=true` is set as a documented exception.
+purge. Set `BACKUP_AGE_RECIPIENT` and `BACKUP_S3_DEST` (see "Operator setup"
+below). Before each run it checks the configuration and fails the job rather
+than dumping when any of these hold in production:
+
+| Condition | Override |
+|---|---|
+| no `BACKUP_AGE_RECIPIENT` (plaintext PHI) | `BACKUP_ALLOW_PLAINTEXT=true` |
+| no `BACKUP_S3_DEST` (local-only) | `BACKUP_ALLOW_LOCAL_ONLY=true` |
+| `BACKUP_S3_DEST` set, `BACKUP_S3_EXPECTED_BUCKET_OWNER` unset or not 12 digits | none |
+| backup account id equals `S3_EXPECTED_BUCKET_OWNER` (same account) | none |
+| `BACKUP_S3_DEST` is the clinical `S3_BUCKET` | none |
+| `BACKUP_AGE_RECIPIENT` is a private key (`AGE-SECRET-KEY-…`) or not `age1…` | none — rotate the key |
+
+The overrides exist for the disposable Compose demo; never set them where
+patients are seen.
 
 `SCHEDULER_DISABLED=true` turns the in-process runner off if you would rather
 drive it from cron:
@@ -277,22 +295,97 @@ success. It does not compare an old backup to today's live row counts — those
 should differ after normal use. `restore.sh` refuses production database names.
 The private key still does not belong on the application host.
 
+## Operator setup
+
+Everything below is a secret or an account that cannot come from this
+repository. Do it in this order; each step names exactly what goes where.
+
+### 1. The age keypair — on a machine that is not the application host
+
+```bash
+age-keygen -o gptdoc-backup-key.txt     # prints "Public key: age1..."
+```
+
+- **Public key** (`age1…`) → `BACKUP_AGE_RECIPIENT` in the application host's
+  `.env` (`server/.env` or the Compose `.env`). It is not secret.
+- **Private key** (the `AGE-SECRET-KEY-…` line in the file) → a password
+  manager or offline vault, **plus** the separate recovery host that runs the
+  restore drill (`BACKUP_AGE_IDENTITY`). Never on the application host, never in
+  this repository, never in CI secrets for the app. Keep two copies held by two
+  people: losing it makes every backup unreadable.
+- Prove the pair works before relying on it:
+  `echo ok | age -r age1… | age -d -i gptdoc-backup-key.txt`.
+
+The job refuses an `AGE-SECRET-KEY-` value pasted into `BACKUP_AGE_RECIPIENT`.
+If that ever happens, treat the key as exposed and generate a new pair.
+
+### 2. A second AWS account and the backup bucket
+
+Create (or use) an AWS account **separate from the one holding the clinical
+bucket and the API credentials** — under AWS Organizations is fine. Then, with
+credentials for that backup account only:
+
+```bash
+AWS_PROFILE=gptdoc-backup deploy/provision-backup-bucket.sh \
+  --bucket gptdoc-backups-<clinic> --prefix prod \
+  --app-principal arn:aws:iam::<APP_ACCOUNT_ID>:user/<api-user> \
+  --retention-days <N> --expire-days <M>
+```
+
+Add `--dry-run` first to read every command. The script creates the bucket in
+`ca-central-1` with Object Lock (which enables versioning permanently), blocks
+public access, enforces TLS, sets **COMPLIANCE** default retention of `N` days
+and a lifecycle rule expiring dumps after `M` days, and grants the application
+principal only `PutObject`/`GetObject` under the prefix plus read-only bucket
+settings — no delete. It refuses to run with credentials for the application
+account.
+
+`N` and `M` have no defaults. They are the retention decision this issue asked
+for: COMPLIANCE retention cannot be shortened by anyone once set, and `M` must
+cover whatever your college/provincial record-keeping obligation requires of
+backups. Decide them with whoever carries that obligation.
+
+The script prints an IAM policy; attach it to the API principal **in the
+application account** (cross-account access needs both sides to allow it).
+
+### 3. Configure the application host
+
+```env
+BACKUP_AGE_RECIPIENT=age1...
+BACKUP_S3_DEST=s3://gptdoc-backups-<clinic>/prod
+BACKUP_S3_EXPECTED_BUCKET_OWNER=<backup account id, 12 digits>
+BACKUP_REQUIRE_OBJECT_LOCK=true
+BACKUP_ALLOW_PLAINTEXT=false
+BACKUP_ALLOW_LOCAL_ONLY=false
+```
+
+Then, from `server/` on that host:
+
+```bash
+npm run backup:check -- --live
+```
+
+It checks the configuration (above table), that `age` is installed, and reads
+the bucket's region, versioning, Object Lock default retention (must be
+COMPLIANCE) and lifecycle rule. It never writes. The next nightly run (or
+`./scripts/backup.sh /var/backups/gptdoc` by hand) proves the upload;
+`GET /cron/status` should then show `backup` with
+`"encrypted": true, "off_machine": true`.
+
+### 4. The recovery host and the restore drill
+
+On a machine that holds the age private key and **read-only** credentials to the
+backup bucket (an IAM user in the backup account with `s3:GetObject` on the
+prefix), schedule `restore-drill.sh` monthly as described under "Knowing whether
+any of it ran". Until the first drill succeeds `/cron/status` reports
+`restore-drill` overdue, which is correct.
+
 ## What is still missing
 
 These need infrastructure or a decision, not code:
 
-- **An `age` keypair.** `BACKUP_AGE_RECIPIENT` is unset, so backups are
-  plaintext PHI. The private key must live somewhere the backup host cannot
-  reach, which is why it is not generated here.
-- **An off-machine bucket.** `ca-central-1`, versioned, object-locked, and in a
-  **different account** from the database host so credential compromise there
-  cannot delete the history.
-- **Retention of the backups themselves.** Nothing expires old dumps. A bucket
-  lifecycle rule is the right place — a decision with a stated period behind it,
-  made by whoever carries the retention obligation, not a default this script
-  invented.
-- **A recovery-host schedule.** The guarded drill runner exists, but its monthly
-  invocation and age identity must be configured on the separate recovery host.
-  `/ops/status` pages when that external action stops happening.
+- **The operator setup above** — the age keypair, the second-account bucket,
+  the retention periods `N`/`M`, and the recovery host. Until then production
+  backups fail visibly rather than writing plaintext or local-only dumps.
 - **Continuous archiving.** See the RPO note above; the 24-hour RPO is a
   clinical and legal decision, not a technical one.

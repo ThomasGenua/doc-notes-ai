@@ -91,6 +91,19 @@ if command -v git > /dev/null 2>&1 && git -C "$OUT_DIR" rev-parse --is-inside-wo
   fi
 fi
 
+# Refuse before dumping, so a misconfiguration never leaves PHI on disk.
+# Mirrors backupConfigProblems() in src/cron/run-backup.ts for cron-driven runs.
+if [[ "${BACKUP_AGE_RECIPIENT:-}" == AGE-SECRET-KEY-* ]]; then
+  echo "backup: FAILED — BACKUP_AGE_RECIPIENT holds an age PRIVATE key." >&2
+  echo "        Use the age1... public key; treat this private key as exposed." >&2
+  exit 1
+fi
+if [[ "${NODE_ENV:-}" == "production" && -z "${BACKUP_S3_DEST:-}" && "${BACKUP_ALLOW_LOCAL_ONLY:-}" != "true" ]]; then
+  echo "backup: FAILED — refusing a local-only backup in production." >&2
+  echo "backup: set BACKUP_S3_DEST or BACKUP_ALLOW_LOCAL_ONLY=true." >&2
+  exit 1
+fi
+
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 FILE="$OUT_DIR/gptdoc-$STAMP.dump"
 
