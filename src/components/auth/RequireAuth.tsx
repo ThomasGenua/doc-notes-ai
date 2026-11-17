@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { rememberInvitationLink } from '@/lib/pendingInvitation';
 
 /**
  * Authentication boundary for every clinician-only route.
@@ -22,6 +23,8 @@ export function RequireAuth() {
   }
 
   if (!user) {
+    // A clinic invitation link must outlast sign-up, verification and setup.
+    rememberInvitationLink(location.hash);
     const returnTo = `${location.pathname}${location.search}${location.hash}`;
     return <Navigate to="/auth" replace state={{ returnTo }} />;
   }

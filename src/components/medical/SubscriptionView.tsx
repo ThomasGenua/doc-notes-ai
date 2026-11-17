@@ -11,6 +11,7 @@ import { formatUiInstantDate, formatUiPrice } from "@/lib/clinicTime";
 import { planNotice } from "@/lib/planAccess";
 import { planStatusStore } from "@/lib/planStatusStore";
 import { toast } from "sonner";
+import { ClinicPlanCard } from "./ClinicPlanCard";
 
 /** How the subscription's state is named. Anything else reads as inactive. */
 const STATUS_LABELS = {
@@ -126,6 +127,7 @@ export function SubscriptionView() {
   const audioUsagePercent = audioLimit ? Math.min(100, audioMinutesUsed / audioLimit * 100) : 0;
   const notice = planNotice(billing);
   const trial = !currentPlan ? billing?.trial ?? null : null;
+  const clinicCovered = !currentPlan && billing?.access.reason === "clinic";
 
   useEffect(() => {
     if (currentKey === "pro_monthly") setInterval("month");
@@ -162,11 +164,13 @@ export function SubscriptionView() {
             <div>
               <CardTitle className="text-lg">{ui("Current plan")}</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                {loading ? ui("Loading…") : ui(currentPlan ? "GPTDoc Professional" : trial ? "Free trial" : "No active plan")}
+                {loading ? ui("Loading…") : ui(currentPlan ? "GPTDoc Professional" : clinicCovered ? "Clinic plan" : trial ? "Free trial" : "No active plan")}
               </p>
             </div>
             {loading ? (
               <Badge variant="secondary" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" />{ui("Loading")}</Badge>
+            ) : clinicCovered ? (
+              <Badge variant="secondary">{ui("Active")}</Badge>
             ) : trial ? (
               <Badge variant="secondary">{ui(trial.notesLeft > 0 ? "Free trial" : "Ended")}</Badge>
             ) : (
@@ -259,6 +263,8 @@ export function SubscriptionView() {
             </CardContent>
           </Card>
         ) : null}
+
+        {!failed && !loading && billing?.clinic && <ClinicPlanCard clinic={billing.clinic} />}
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-none">
           <div className="flex items-start gap-3">

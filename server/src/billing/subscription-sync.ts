@@ -1,7 +1,7 @@
 import type Stripe from 'stripe';
 import { adminPool } from '../db.js';
 import { planKeyForStripePrice } from './plans.js';
-import { monthlyPriceId, yearlyPriceId } from './stripe.js';
+import { clinicPriceId, monthlyPriceId, yearlyPriceId } from './stripe.js';
 
 /**
  * Writes a Stripe subscription onto the account it belongs to.
@@ -17,8 +17,9 @@ import { monthlyPriceId, yearlyPriceId } from './stripe.js';
  *   unknown_user   no account could be found for it.
  *   unknown_price  it is for a price this deployment does not sell.
  *   conflict       its customer or subscription is already on another account.
+ *   unknown_practice  a clinic plan that names no practice that exists.
  */
-export type SyncOutcome = 'synced' | 'ignored_stale' | 'unknown_user' | 'unknown_price' | 'conflict';
+export type SyncOutcome = 'synced' | 'ignored_stale' | 'unknown_user' | 'unknown_price' | 'conflict' | 'unknown_practice';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -54,6 +55,8 @@ export async function syncSubscription(
 ): Promise<SyncOutcome> {
   const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id;
   const priceId = subscription.items?.data?.[0]?.price?.id ?? null;
+  const clinicPrice = clinicPriceId();
+  if (priceId && clinicPrice && priceId === clinicPrice) return syncClinicSubscription(subscription, customerId, priceId);
   // A price this deployment does not sell grants nothing. It is reported, so
   // an operator who changed prices in Stripe and not here can see why.
   const planKey = planKeyForStripePrice(priceId, monthlyPriceId(), yearlyPriceId());
@@ -113,6 +116,81 @@ export async function syncSubscription(
   } catch (error) {
     // The customer or the subscription is recorded against another account.
     // Retrying cannot change that; it is reported for an operator to resolve.
+    if ((error as { code?: string }).code === '23505') return 'conflict';
+    throw error;
+  }
+}
+
+/** A clinic plan's practice: from the metadata this server wrote at checkout, or the customer on file. */
+async function practiceFor(subscription: Stripe.Subscription, customerId: string): Promise<string | null> {
+  const candidate = subscription.metadata?.['practice_id'];
+  if (candidate && UUID.test(candidate)) {
+    const { rows } = await adminPool.query<{ id: string }>('SELECT id FROM public.practices WHERE id = $1', [candidate]);
+    if (rows[0]) return rows[0].id;
+  }
+  const { rows } = await adminPool.query<{ practice_id: string }>(
+    'SELECT practice_id FROM public.practice_subscriptions WHERE stripe_customer_id = $1',
+    [customerId],
+  );
+  return rows[0]?.practice_id ?? null;
+}
+
+/**
+ * Writes a clinic plan onto its practice. The same rules as an account's own
+ * subscription: fetched from Stripe, and an active one is not replaced by one
+ * that has ended or is paid for by a different customer. The number of seats
+ * is the subscription's quantity, which the owner changes in Stripe's portal.
+ */
+async function syncClinicSubscription(
+  subscription: Stripe.Subscription,
+  customerId: string,
+  priceId: string,
+): Promise<SyncOutcome> {
+  const practiceId = await practiceFor(subscription, customerId);
+  if (!practiceId) return 'unknown_practice';
+  const purchasedBy = subscription.metadata?.['purchased_by'];
+  const seats = Math.min(500, Math.max(1, Math.floor(subscription.items?.data?.[0]?.quantity ?? 1)));
+  const { start, end } = period(subscription);
+  try {
+    const { rowCount } = await adminPool.query(
+      `INSERT INTO public.practice_subscriptions AS s
+         (practice_id, plan_key, seats, purchased_by, stripe_customer_id, stripe_subscription_id, stripe_price_id, status,
+          current_period_start, current_period_end, cancel_at_period_end, canceled_at, updated_at)
+       VALUES ($1, 'clinic_monthly', $2, (SELECT id FROM public.users WHERE id::text = $3), $4, $5, $6, $7,
+               to_timestamp($8), to_timestamp($9), $10, to_timestamp($11), now())
+       ON CONFLICT (practice_id) DO UPDATE SET
+         seats = EXCLUDED.seats,
+         purchased_by = COALESCE(EXCLUDED.purchased_by, s.purchased_by),
+         stripe_customer_id = EXCLUDED.stripe_customer_id,
+         stripe_subscription_id = EXCLUDED.stripe_subscription_id,
+         stripe_price_id = EXCLUDED.stripe_price_id,
+         status = EXCLUDED.status,
+         current_period_start = EXCLUDED.current_period_start,
+         current_period_end = EXCLUDED.current_period_end,
+         cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+         canceled_at = EXCLUDED.canceled_at,
+         updated_at = now()
+       WHERE NOT (s.stripe_subscription_id IS NOT NULL
+                  AND s.stripe_subscription_id <> EXCLUDED.stripe_subscription_id
+                  AND s.status = 'active'
+                  AND (EXCLUDED.status <> 'active'
+                       OR s.stripe_customer_id IS DISTINCT FROM EXCLUDED.stripe_customer_id))`,
+      [
+        practiceId,
+        seats,
+        purchasedBy && UUID.test(purchasedBy) ? purchasedBy : null,
+        customerId,
+        subscription.id,
+        priceId,
+        subscription.status,
+        start,
+        end,
+        subscription.cancel_at_period_end ?? false,
+        subscription.canceled_at ?? null,
+      ],
+    );
+    return rowCount === 1 ? 'synced' : 'ignored_stale';
+  } catch (error) {
     if ((error as { code?: string }).code === '23505') return 'conflict';
     throw error;
   }

@@ -37,6 +37,8 @@ const webhookSecret = value('STRIPE_WEBHOOK_SECRET');
 const webhookUrl = value('STRIPE_WEBHOOK_URL');
 const monthlyPriceId = value('STRIPE_PRO_MONTHLY_PRICE_ID') ?? value('STRIPE_PRO_PRICE_ID');
 const yearlyPriceId = value('STRIPE_PRO_YEARLY_PRICE_ID');
+// Optional: the clinic plan is offered only when this is set.
+const clinicPriceId = value('STRIPE_CLINIC_MONTHLY_PRICE_ID');
 const databaseUrl = value('DATABASE_ADMIN_URL') ?? value('DATABASE_URL');
 
 const liveMode = secretKey?.startsWith('sk_live_') ?? false;
@@ -83,7 +85,9 @@ if (stripe) {
   const expectedPrices = [
     { label: 'monthly', id: monthlyPriceId, amount: 5_000, interval: 'month' as const },
     { label: 'yearly', id: yearlyPriceId, amount: 50_000, interval: 'year' as const },
+    ...(clinicPriceId ? [{ label: 'clinic (per seat)', id: clinicPriceId, amount: 4_500, interval: 'month' as const }] : []),
   ];
+  if (!clinicPriceId) pass('STRIPE_CLINIC_MONTHLY_PRICE_ID is not set; the clinic plan is not offered.');
 
   for (const expected of expectedPrices) {
     if (!expected.id) continue;
@@ -158,12 +162,13 @@ if (!databaseUrl) {
     }>(`
       SELECT key, amount_cents, currency, billing_interval, is_active
         FROM public.gptdoc_plans
-       WHERE key IN ('pro_monthly', 'pro_yearly')
+       WHERE key IN ('pro_monthly', 'pro_yearly', 'clinic_monthly')
        ORDER BY key`);
-    const expected = new Map([
+    const expected = new Map<string, { amount: number; interval: string }>([
       ['pro_monthly', { amount: 5_000, interval: 'month' }],
       ['pro_yearly', { amount: 50_000, interval: 'year' }],
     ]);
+    if (clinicPriceId) expected.set('clinic_monthly', { amount: 4_500, interval: 'month' });
     for (const [key, plan] of expected) {
       const row = result.rows.find((candidate) => candidate.key === key);
       if (!row) fail(`PostgreSQL plan ${key} is missing.`);

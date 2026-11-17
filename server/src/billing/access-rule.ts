@@ -4,7 +4,8 @@ import { isPaidSubscriptionStatus } from './plans.js';
  * What an account may do, decided from its subscription and its trial.
  *
  *   full       an active subscription, a subscription whose renewal failed
- *              within the grace period, or a trial with free notes left.
+ *              within the grace period, a seat on a clinic's paid plan, or a
+ *              trial with free notes left.
  *   finishing  the trial's notes are used up, less than two weeks ago. What was
  *              started can still be edited, signed and filed. No new notes and
  *              no model calls.
@@ -27,7 +28,7 @@ import { isPaidSubscriptionStatus } from './plans.js';
  * nobody can complete.
  */
 export type AccessLevel = 'full' | 'finishing' | 'read_only' | 'none';
-export type AccessReason = 'superadmin' | 'subscription' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
+export type AccessReason = 'superadmin' | 'subscription' | 'clinic' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
 
 export interface TrialState {
   noteLimit: number;
@@ -63,6 +64,7 @@ export const TRIAL_AI_REQUESTS_PER_NOTE = 200;
 
 const DAY_MS = 86_400_000;
 const PAID_PLANS = new Set(['pro_monthly', 'pro_yearly']);
+export const CLINIC_PLAN = 'clinic_monthly';
 /** A checkout that was opened and never paid for is not a subscription. */
 const NEVER_ESTABLISHED = new Set(['incomplete', 'incomplete_expired']);
 
@@ -76,6 +78,11 @@ export interface SubscriptionFacts {
 export interface AccessFacts {
   platformRole: string | null;
   subscription: SubscriptionFacts | null;
+  /**
+   * The clinic plan this account holds a seat on, if any. Only a seat counts:
+   * a member past the clinic's number of seats has none.
+   */
+  clinicSeat?: SubscriptionFacts | null;
   trialNoteLimit: number;
   pastDueGraceDays: number;
   notesUsed: number;
@@ -98,6 +105,16 @@ export function decideAccess(facts: AccessFacts): AccountAccess {
     if (facts.now.getTime() < dueBy.getTime()) {
       return { level: 'full', reason: 'subscription', trial: null, paymentDueBy: dueBy.toISOString() };
     }
+  }
+  // A clinic seat comes after the account's own plan, so a clinician who pays
+  // for themselves keeps seeing their own subscription, and before a lapsed
+  // one, so joining a clinic is enough to write again. The clinic's payment
+  // date is not the member's to act on, so it is not put on their screen.
+  const seat = facts.clinicSeat && facts.clinicSeat.planKey === CLINIC_PLAN ? facts.clinicSeat : null;
+  if (seat && isPaidSubscriptionStatus(seat.status)) return { level: 'full', reason: 'clinic', ...settled };
+  if (seat?.status === 'past_due' && seat.currentPeriodStart && facts.pastDueGraceDays > 0
+    && facts.now.getTime() < seat.currentPeriodStart.getTime() + facts.pastDueGraceDays * DAY_MS) {
+    return { level: 'full', reason: 'clinic', ...settled };
   }
   if (subscription && !NEVER_ESTABLISHED.has(subscription.status)) {
     return { level: 'read_only', reason: 'lapsed', ...settled };

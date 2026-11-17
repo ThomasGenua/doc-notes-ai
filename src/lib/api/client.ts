@@ -121,6 +121,33 @@ export interface BillingStatus extends PlanAccess {
   usage: { notesUsed: number; audioSecondsUsed: number };
   checkoutAvailable: boolean;
   portalAvailable: boolean;
+  /** Absent from a server older than the clinic plan. */
+  clinic?: ClinicBilling;
+}
+
+export interface ClinicPracticeBilling {
+  id: string;
+  name: string;
+  role: 'owner' | 'admin';
+  /** Active members who are not staff: the seats the practice needs now. */
+  seatsUsed: number;
+  subscription: {
+    status: string;
+    seats: number;
+    current_period_end: string | null;
+    cancel_at_period_end: boolean;
+  } | null;
+  portalAvailable: boolean;
+}
+
+export interface ClinicBilling {
+  /** Per seat (clinician). Null when the clinic plan is not on sale. */
+  plan: { amount: number; currency: string; interval: 'month' | 'year' | null; features: string[] } | null;
+  checkoutAvailable: boolean;
+  /** The clinic whose plan covers this account, when one does. */
+  coveredBy: string | null;
+  /** Practices this account owns or administers. */
+  practices: ClinicPracticeBilling[];
 }
 
 /**
@@ -1336,6 +1363,19 @@ export const api = {
       return request<{ confirmed: boolean }>('/billing/checkout/confirm', {
         method: 'POST',
         body: JSON.stringify({ sessionId }),
+      });
+    },
+    /** Checkout for a practice's clinic plan, one seat per clinician. Owner only. */
+    clinicCheckout(practiceId: string, seats: number): Promise<Result<{ url: string }>> {
+      return request<{ url: string }>('/billing/clinic/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ practiceId, seats }),
+      });
+    },
+    clinicPortal(practiceId: string): Promise<Result<{ url: string }>> {
+      return request<{ url: string }>('/billing/clinic/portal', {
+        method: 'POST',
+        body: JSON.stringify({ practiceId }),
       });
     },
   },

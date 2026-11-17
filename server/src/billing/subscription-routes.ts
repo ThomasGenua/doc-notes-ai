@@ -4,9 +4,17 @@ import { z } from 'zod';
 import { adminPool } from '../db.js';
 import { config } from '../config.js';
 import { authenticate, limiter } from '../middleware.js';
-import { accountAccess, COUNTED_USAGE } from './access.js';
+import { accountAccess, CLINIC_SEAT_JOIN, COUNTED_USAGE } from './access.js';
 import { isManageableSubscriptionStatus } from './plans.js';
-import { appReturnUrl, checkoutAvailable, monthlyPriceId, stripe, yearlyPriceId } from './stripe.js';
+import {
+  appReturnUrl,
+  checkoutAvailable,
+  clinicCheckoutAvailable,
+  clinicPriceId,
+  monthlyPriceId,
+  stripe,
+  yearlyPriceId,
+} from './stripe.js';
 import { syncSubscription, type SyncOutcome } from './subscription-sync.js';
 
 /**
@@ -49,6 +57,89 @@ function stripeFailure(error: unknown): string {
 }
 
 const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
+
+interface ManagedClinicRow {
+  id: string;
+  name: string;
+  role: 'owner' | 'admin';
+  seats_used: number;
+  status: string | null;
+  seats: number | null;
+  current_period_end: Date | null;
+  cancel_at_period_end: boolean | null;
+  stripe_customer_id: string | null;
+}
+
+/** The practices this account runs (owner or admin), each with its clinic plan and the seats it would need. */
+async function managedClinics(userId: string, practiceId?: string): Promise<ManagedClinicRow[]> {
+  const { rows } = await adminPool.query<ManagedClinicRow>(
+    `SELECT p.id, p.name, m.role,
+            (SELECT count(*)::int FROM public.practice_members o
+              WHERE o.practice_id = p.id AND o.is_active AND o.role <> 'staff') AS seats_used,
+            ps.status, ps.seats, ps.current_period_end, ps.cancel_at_period_end, ps.stripe_customer_id
+       FROM public.practice_members m
+       JOIN public.practices p ON p.id = m.practice_id
+       LEFT JOIN public.practice_subscriptions ps ON ps.practice_id = p.id
+      WHERE m.user_id = $1 AND m.is_active AND m.role IN ('owner', 'admin')
+        AND ($2::uuid IS NULL OR p.id = $2::uuid)
+      ORDER BY p.name, p.id
+      LIMIT 20`,
+    [userId, practiceId ?? null],
+  );
+  return rows;
+}
+
+/** The clinic whose plan covers this account, if one does. */
+async function coveringClinic(userId: string): Promise<string | null> {
+  const { rows } = await adminPool.query<{ name: string }>(
+    `SELECT p.name FROM public.users u ${CLINIC_SEAT_JOIN}
+       JOIN public.practices p ON p.id = c.clinic_practice_id
+      WHERE u.id = $1`,
+    [userId],
+  );
+  return rows[0]?.name ?? null;
+}
+
+async function clinicStatus(userId: string, coveredByClinic: boolean) {
+  const [plan, managed, coveredBy] = await Promise.all([
+    adminPool.query<{ amount_cents: number; currency: string; billing_interval: 'month' | 'year' | null; features: unknown }>(
+      `SELECT amount_cents, currency, billing_interval, features FROM public.gptdoc_plans
+        WHERE key = 'clinic_monthly' AND is_active = true`,
+    ),
+    managedClinics(userId),
+    coveredByClinic ? coveringClinic(userId) : Promise.resolve(null),
+  ]);
+  const row = plan.rows[0];
+  const client = stripe();
+  return {
+    plan: row
+      ? {
+          amount: row.amount_cents / 100,
+          currency: row.currency,
+          interval: row.billing_interval,
+          features: Array.isArray(row.features) ? row.features.filter((f): f is string => typeof f === 'string') : [],
+        }
+      : null,
+    checkoutAvailable: Boolean(row) && clinicCheckoutAvailable(),
+    coveredBy,
+    practices: managed.map((p) => ({
+      id: p.id,
+      name: p.name,
+      role: p.role,
+      seatsUsed: p.seats_used,
+      subscription: p.status
+        ? {
+            status: p.status,
+            seats: p.seats ?? 0,
+            current_period_end: p.current_period_end,
+            cancel_at_period_end: p.cancel_at_period_end ?? false,
+          }
+        : null,
+      // Billing is the owner's: an admin sees the plan but does not pay for it.
+      portalAvailable: Boolean(client && p.role === 'owner' && p.stripe_customer_id),
+    })),
+  };
+}
 
 export function subscriptionRoutes(app: Express): void {
   /**
@@ -94,6 +185,7 @@ export function subscriptionRoutes(app: Express): void {
     ]);
     const used = (type: string) => usage.rows.find((u) => u.usage_type === type)?.used ?? 0;
     const established = row && isPaidPlan(row.plan_key) ? row : null;
+    const clinic = await clinicStatus(userId, access.reason === 'clinic');
 
     res.json({
       plans: plans.rows.map((plan) => ({
@@ -121,7 +213,89 @@ export function subscriptionRoutes(app: Express): void {
       trial: access.trial,
       checkoutAvailable: checkoutAvailable(),
       portalAvailable: Boolean(stripe() && row?.stripe_customer_id),
+      clinic,
     });
+  });
+
+  /**
+   * Checkout for a clinic plan: one subscription for the practice, a seat per
+   * clinician. Only the practice's owner buys it. The number of seats starts
+   * at the clinicians the practice has now and can be changed on Stripe's page.
+   */
+  app.post('/billing/clinic/checkout', authenticate, limiter(10, 60_000), async (req, res) => {
+    const client = stripe();
+    const price = clinicPriceId();
+    if (!client || !price || !clinicCheckoutAvailable()) return void res.status(503).json(NOT_CONFIGURED);
+
+    const parsed = z.object({
+      practiceId: z.string().uuid(),
+      seats: z.coerce.number().int().min(1).max(500).optional(),
+    }).safeParse(req.body ?? {});
+    if (!parsed.success) return void res.status(400).json({ error: 'Choose a practice and between 1 and 500 seats.' });
+
+    const userId = req.actor.userId;
+    const practice = (await managedClinics(userId, parsed.data.practiceId))[0];
+    if (!practice || practice.role !== 'owner') {
+      return void res.status(403).json({ error: 'Only the practice owner can buy its clinic plan.', code: 'not_practice_owner' });
+    }
+    if (practice.status && isManageableSubscriptionStatus(practice.status)) {
+      return void res.status(409).json({
+        error: 'This practice already has a clinic plan. Use Manage clinic billing to change its seats.',
+        code: 'clinic_already_subscribed',
+      });
+    }
+    const seats = parsed.data.seats ?? Math.max(1, practice.seats_used);
+    const metadata = { practice_id: practice.id, purchased_by: userId };
+    const base: Stripe.Checkout.SessionCreateParams = {
+      mode: 'subscription',
+      line_items: [{ price, quantity: seats, adjustable_quantity: { enabled: true, minimum: 1, maximum: 500 } }],
+      client_reference_id: userId,
+      metadata,
+      subscription_data: { metadata },
+      success_url: `${appReturnUrl('success')}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: appReturnUrl('cancelled'),
+    };
+    try {
+      let session: Stripe.Checkout.Session;
+      try {
+        session = await client.checkout.sessions.create(
+          practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email },
+        );
+      } catch (error) {
+        if (!practice.stripe_customer_id || !isMissing(error)) throw error;
+        session = await client.checkout.sessions.create({ ...base, customer_email: req.actor.email });
+      }
+      if (!session.url) throw new Error('no_url');
+      res.json({ url: session.url });
+    } catch (error) {
+      req.log.error({ stripe: stripeFailure(error) }, 'billing: clinic checkout could not be opened');
+      res.status(502).json({ error: 'Checkout could not be opened. Nothing was charged. Try again in a moment.' });
+    }
+  });
+
+  /** Stripe's portal for the clinic plan: seats, payment method, cancellation. Owner only. */
+  app.post('/billing/clinic/portal', authenticate, limiter(10, 60_000), async (req, res) => {
+    const client = stripe();
+    if (!client) return void res.status(503).json(NOT_CONFIGURED);
+    const parsed = z.object({ practiceId: z.string().uuid() }).safeParse(req.body ?? {});
+    if (!parsed.success) return void res.status(400).json({ error: 'Choose a practice.' });
+    const practice = (await managedClinics(req.actor.userId, parsed.data.practiceId))[0];
+    if (!practice || practice.role !== 'owner') {
+      return void res.status(403).json({ error: 'Only the practice owner can manage its clinic plan.', code: 'not_practice_owner' });
+    }
+    if (!practice.stripe_customer_id) {
+      return void res.status(409).json({ error: 'This practice has no clinic plan yet.', code: 'no_billing_account' });
+    }
+    try {
+      const session = await client.billingPortal.sessions.create({
+        customer: practice.stripe_customer_id,
+        return_url: appReturnUrl('portal'),
+      });
+      res.json({ url: session.url });
+    } catch (error) {
+      req.log.error({ stripe: stripeFailure(error) }, 'billing: clinic portal could not be opened');
+      res.status(502).json({ error: 'Billing settings could not be opened. Try again in a moment.' });
+    }
   });
 
   app.post('/billing/checkout', authenticate, limiter(10, 60_000), async (req, res) => {
@@ -272,7 +446,7 @@ async function handleEvent(client: Stripe, event: Stripe.Event): Promise<Handled
 }
 
 /** Outcomes that a retry cannot change. Recorded as failed, answered 200. */
-const UNRESOLVABLE = new Set<Handled>(['unknown_user', 'unknown_price', 'conflict']);
+const UNRESOLVABLE = new Set<Handled>(['unknown_user', 'unknown_price', 'conflict', 'unknown_practice']);
 
 /**
  * Stripe's webhook. Registered before the JSON body parser: the signature is

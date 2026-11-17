@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 import { api, type BillingStatus } from '@/lib/api/client';
 import { formatUiPrice } from '@/lib/clinicTime';
+import { pendingInvitationId } from '@/lib/pendingInvitation';
 
 interface Props {
   /** Into the workspace. */
@@ -52,6 +53,8 @@ export function PlanStep({ onContinue, onSeePlans }: Props) {
   const monthly = price('pro_monthly');
   const yearly = price('pro_yearly');
   const trial = plan.access.reason === 'trial' ? plan.trial : null;
+  const invited = pendingInvitationId() !== null;
+  const clinicPrice = plan.clinic?.plan ? formatUiPrice(plan.clinic.plan.amount, plan.clinic.plan.currency, language) : null;
 
   return (
     <main className="min-h-dvh bg-background p-4 sm:p-8">
@@ -86,6 +89,19 @@ export function PlanStep({ onContinue, onSeePlans }: Props) {
                 <Button variant="outline" onClick={onContinue}>{ui('Look around first')}</Button>
               </div>
             </>
+          )}
+          {invited && (
+            <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+              {ui('A clinic invitation is waiting for you. Review it under Clinic invitations on the dashboard before you subscribe: if the clinic has a clinic plan, it covers your notes.')}
+            </p>
+          )}
+          {clinicPrice && !invited && (
+            // A clinician who was invited by a clinic that pays for them
+            // should not subscribe twice; one who runs a clinic should know
+            // there is one bill for it.
+            <p className="border-t pt-4 text-sm text-muted-foreground">
+              {ui('Working in a clinic? If it has a clinic plan, accept its invitation on the dashboard and your notes are covered. A clinic plan is {price} per clinician a month, bought by the practice owner on the Subscription screen.', { price: clinicPrice })}
+            </p>
           )}
         </CardContent>
       </Card>

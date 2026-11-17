@@ -49,6 +49,7 @@ import { CAPTURE_REVIEW_MESSAGES } from './captureReviewMessages';
 import { PRESCRIPTION_DRAFT_MESSAGES } from './prescriptionDraftMessages';
 import { VIRTUAL_VISIT_MESSAGES } from './virtualVisitMessages';
 import { PLAN_MESSAGES } from './planMessages';
+import { CLINIC_PLAN_MESSAGES } from './clinicPlanMessages';
 import { EMR_HELPER_MESSAGES } from './emrHelperMessages';
 import { VISIT_DOCUMENT_MESSAGES } from './visitDocumentMessages';
 import { DESKTOP_RELIABILITY_MESSAGES } from './desktopReliabilityMessages';
@@ -147,6 +148,7 @@ export const UI_MESSAGES = {
   ...PRESCRIPTION_DRAFT_MESSAGES,
   ...VIRTUAL_VISIT_MESSAGES,
   ...PLAN_MESSAGES,
+  ...CLINIC_PLAN_MESSAGES,
   ...EMR_HELPER_MESSAGES,
   ...VISIT_DOCUMENT_MESSAGES,
   ...DESKTOP_RELIABILITY_MESSAGES,

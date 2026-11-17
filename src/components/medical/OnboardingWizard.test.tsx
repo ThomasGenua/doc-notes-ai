@@ -100,9 +100,9 @@ it('names the account region in words and says what the practice name is for', a
   // It printed the code: "Account region: CA."
   expect(screen.getByText(/Account region: Canada\./)).toBeTruthy();
   expect(screen.queryByText(/Account region: CA\b/)).toBeNull();
-  // There is no invitation to wait for: nothing in the pilot invites a clinician to a practice.
-  expect(screen.queryByText(/invite/i)).toBeNull();
-  expect(screen.getByText(/Nothing in the pilot depends on it, so you can leave it blank\./)).toBeTruthy();
+  // The name is what colleagues are invited to and what a clinic plan is bought for;
+  // somebody a clinic invited joins it instead of creating another.
+  expect(screen.getByText(/If a clinic invited you, leave it blank and accept the invitation on the dashboard\./)).toBeTruthy();
 
   cleanup();
   profile.mockResolvedValue({ data: { full_name: 'Existing Clinician', country: 'US' }, error: null });
