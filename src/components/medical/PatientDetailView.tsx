@@ -38,6 +38,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 import { PatientAiConsent } from './PatientAiConsent';
 import { ConsentDirectiveBanner } from './ConsentDirectiveBanner';
+import { OrderSetFireDialog } from './OrderSetFireDialog';
+import { addedProblems } from '@/lib/orderBundles';
+import { findAutoFireOffer, type AutoFireOffer } from '@/lib/orderSetAutoFire';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -79,6 +82,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
   const [formData, setFormData] = useState<PatientFormState>(() => formFromPatient(patient));
   const [showArchiveDialog, setShowArchiveDialog] = useState(false);
   const [archiveReason, setArchiveReason] = useState('Chart no longer active');
+  const [autoFireOffer, setAutoFireOffer] = useState<(AutoFireOffer & { patientId: string; patientName: string }) | null>(null);
 
   useEffect(() => {
     setFormData(formFromPatient(patient));
@@ -103,6 +107,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
     // The photo and the retention date are written only if this form changed
     // them (see patientForm.ts): an untouched field is left out of the update.
     const patientData = buildPatientWrite(formData, isNew ? null : patient, user.id);
+    let savedId: string | undefined;
 
     if (isNew) {
       const { data, error } = await supabase.from('patients').insert(patientData).select().single();
@@ -119,6 +124,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
         newValues: patientData,
       });
       toast({ title: ui('Patient Created'), description: ui('{name} added.', { name: `${formData.firstName} ${formData.lastName}` }) });
+      savedId = data?.id;
     } else if (patient) {
       const { error } = await supabase.from('patients').update(patientData).eq('id', patient.id);
       if (error) {
@@ -135,6 +141,22 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
         newValues: patientData,
       });
       toast({ title: ui("Patient Updated"), description: ui("Patient information saved.") });
+      savedId = patient.id;
+    }
+
+    // A problem newly on the list may match an order set marked to auto-fire.
+    // It is only offered: the clinician ticks and applies it, or dismisses it.
+    const added = addedProblems(isNew ? [] : patient?.medicalHistory ?? [], patientData.medical_history);
+    if (savedId && added.length) {
+      try {
+        const offer = await findAutoFireOffer(user.id, savedId, added);
+        if (offer) {
+          setAutoFireOffer({ ...offer, patientId: savedId, patientName: `${formData.firstName} ${formData.lastName}` });
+          return;
+        }
+      } catch {
+        toast({ title: ui('Order sets not checked'), description: ui('The chart was saved, but order sets for the new problem could not be checked. Open Order Sets to apply one by hand.'), variant: 'destructive' });
+      }
     }
     onBack();
   };
@@ -736,6 +758,17 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {autoFireOffer && (
+        <OrderSetFireDialog
+          open
+          onOpenChange={(open) => { if (!open) { setAutoFireOffer(null); onBack(); } }}
+          matches={autoFireOffer.matches}
+          patientId={autoFireOffer.patientId}
+          patientName={autoFireOffer.patientName}
+          triggerReason={`Added to the problem list: ${autoFireOffer.problems.join('; ')}`}
+          triggerLabel={ui('Added to the problem list: {problems}', { problems: autoFireOffer.problems.join('; ') })}
+        />
+      )}
     </div>
   );
 }

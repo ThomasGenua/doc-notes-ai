@@ -23,7 +23,7 @@
   - Lab requisitions from Lab Orders (print button) or right after applying a bundle: drawn only from the chart and the orders, clinical information only as typed, held until the doctor confirms they read it, saved to the chart (0084) and printable/faxable
   - Province rules in provinces.ts: Ontario form 4422-84 with OHIP/uninsured/WSIB choice and vitamin D / PSA coverage reminders; BC standard outpatient form; elsewhere "use your lab's form"
   - Referral letters were already built (pilot screen); bundle referrals become tasks pointing there
-  - Not done: auto-firing a bundle when a problem is added (switch exists, not wired to the problem list)
+  - Auto-fire: saving a chart with a new condition on its problem list offers any active auto-fire Order Set whose ICD code or keyword matches it, in the same dialog (nothing written until the doctor ticks and applies; medications unticked; not re-offered for 30 days once applied or dismissed)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
 - [x] Translation review spreadsheet for native speakers (Files: translation-review.csv)

@@ -28,7 +28,10 @@ interface Props {
   patientId: string;
   patientName: string;
   problemId?: string;
+  /** Stored on the fire record. */
   triggerReason: string;
+  /** Shown to the clinician instead of triggerReason, in their interface language. */
+  triggerLabel?: string;
   /** Opened by the clinician rather than suggested: closing it records nothing. */
   manual?: boolean;
 }
@@ -54,7 +57,7 @@ interface Applied {
  * on one requisition. The bundle's diagnosis is not written onto the orders:
  * it is the bundle's name for itself, not a finding about this patient.
  */
-export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, patientName, problemId, triggerReason, manual = false }: Props) {
+export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, patientName, problemId, triggerReason, triggerLabel, manual = false }: Props) {
   const { user } = useAuth();
   const ui = useUiTranslation();
   const [selected, setSelected] = useState<Record<string, boolean>>(() => initialBundleSelection(matches));
@@ -204,8 +207,11 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
               {ui('Apply order set for {patient}', { patient: patientName })}
             </DialogTitle>
             <DialogDescription>
-              {manual ? ui('Chosen by you from Order Sets.') : ui('Reason: {reason}', { reason: triggerReason })}
+              {manual ? ui('Chosen by you from Order Sets.') : ui('Reason: {reason}', { reason: triggerLabel ?? triggerReason })}
             </DialogDescription>
+            {!manual && !applied && (
+              <p className="text-xs text-muted-foreground">{ui('Suggested because this order set is set to auto-fire. Nothing has been ordered. Apply the items you want, or dismiss it.')}</p>
+            )}
           </DialogHeader>
 
           {applied ? (
