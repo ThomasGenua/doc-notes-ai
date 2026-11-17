@@ -17,6 +17,8 @@ export interface DoctorRegistration {
   licensingAuthority: string;
   licenseNumber: string;
   specialty: string;
+  practiceSetting: 'independent_custodian' | 'institution_agent';
+  privacyOfficerApproval: boolean;
 }
 
 interface AuthContextType {
@@ -127,6 +129,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           licensing_college: doctor.licensingAuthority,
           license_number: doctor.licenseNumber,
           specialty: doctor.specialty,
+          practice_setting: doctor.practiceSetting,
+          privacy_officer_approval: doctor.privacyOfficerApproval,
         },
       },
     });

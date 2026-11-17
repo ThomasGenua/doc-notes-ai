@@ -7,6 +7,7 @@ describe('scribe consent copy', () => {
     expect(consentNotice('cross-border')).toMatch(/outside Canada/);
     expect(consentNotice('in-canada')).toMatch(/hosted in Canada/);
     expect(consentNotice('in-canada')).not.toMatch(/outside Canada/);
+    for (const kind of ['in-canada', 'cross-border'] as const) expect(consentNotice(kind)).toMatch(/express verbal consent/);
   });
 
   it('only calls inference in-Canada when the boundary says so', () => {

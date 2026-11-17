@@ -1,3 +1,4 @@
+import { confirmAiDraftReview, withScribeConsentLine } from '@/lib/aiDraftReview';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
@@ -214,6 +215,7 @@ export function NoteDetailView({
   }, [note?.patientId]);
 
   const handlePrint = () => {
+    if (!confirmAiDraftReview(Boolean(note?.aiDraft || formData.transcript || previousSoap !== null), isLocked)) return;
     const noteContent = `
       <h2 style="margin-bottom: 8px;">Patient: ${escapeHtml(formData.patientName)}</h2>
       <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${escapeHtml(formData.chiefComplaint)}</p>
@@ -268,6 +270,7 @@ export function NoteDetailView({
   };
 
   const handleDownloadPdf = async (format: ClinicalNotePdfFormat, avsOverride?: string) => {
+    if (!confirmAiDraftReview(Boolean(avsOverride || note?.aiDraft || formData.transcript || previousSoap !== null), !avsOverride && isLocked)) return;
     const currentNote = buildCurrentNote();
 
     // Recorded BEFORE the file is produced, not after.
@@ -360,6 +363,7 @@ export function NoteDetailView({
   };
 
   const printAVS = () => {
+    if (!confirmAiDraftReview(true, false)) return;
     const content = `
       <h2 style="margin-bottom: 16px;">After-Visit Summary</h2>
       <p style="margin-bottom: 8px;"><strong>Patient:</strong> ${escapeHtml(formData.patientName)}</p>
@@ -619,7 +623,7 @@ export function NoteDetailView({
       const soap = extractSoapNote(data);
       if (!soap) throw new Error('No SOAP note returned');
       setPreviousSoap(priorSoap);
-      setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
+      setFormData((prev) => ({ ...prev, notes: withScribeConsentLine(soap, priorSoap), status: "pending_review", rejectionReason: "" }));
       setShowDiffDialog(true);
       toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
     } catch (e) {
@@ -660,7 +664,8 @@ export function NoteDetailView({
     setSigning(false);
     if (ok === false) return;
     setShowSignDialog(false);
-    setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "" }));
+    setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "", transcript: "" }));
+    setTurns([]);
     // Acceptance is computed here, in the browser, between two texts the
     // client already holds — the AI draft preserved at attach and the note as
     // approved. Only the ratio leaves; null for a note with no AI draft, which
@@ -1021,6 +1026,7 @@ export function NoteDetailView({
               disabled={emailSending || !emailTo.trim() || !note?.id}
               onClick={async () => {
                 if (!note?.id) return;
+                if (!confirmAiDraftReview(Boolean(note.aiDraft || note.transcript), isLocked)) return;
                 setEmailSending(true);
                 const { error } = await api.emailClinicalNote(note.id, emailTo.trim());
                 setEmailSending(false);
@@ -1248,6 +1254,7 @@ export function NoteDetailView({
             </p>
           )}
 
+          {note?.aiDraft && <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>}
           {/* Transcript & Approval Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
             <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -1257,7 +1264,7 @@ export function NoteDetailView({
                 </div>
                 <div>
                   <h2 className="font-medium text-foreground">Transcript</h2>
-                  <p className="text-xs text-muted-foreground">Edit the raw transcript, then regenerate the clinical note.</p>
+                  <p className="text-xs text-muted-foreground">{!formData.transcript && !turns.length ? (isLocked ? "Transcript deleted after signing, per retention policy." : "Transcript unavailable or deleted per retention policy.") : "Edit the raw transcript, then regenerate the clinical note."}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -1369,7 +1376,7 @@ export function NoteDetailView({
                 // Turns describe the text they came from; editing it invalidates them.
                 if (turns.length) { setTurns([]); setShowTurns(false); }
               }}
-              placeholder="Edit the consultation transcript or source notes here..."
+              placeholder={isLocked ? "Transcript deleted after signing, per retention policy." : "Transcript unavailable or deleted per retention policy. Add source notes only while within retention."}
               className="min-h-[180px] resize-y font-mono text-sm"
               disabled={isLocked}
             />

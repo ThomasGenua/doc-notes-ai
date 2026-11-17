@@ -1,3 +1,4 @@
+import { confirmAiDraftReview } from '@/lib/aiDraftReview';
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ export function AutoAVSView() {
   const [notes, setNotes] = useState<any[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState("");
   const [avsContent, setAvsContent] = useState("");
+  const [avsNeedsReview, setAvsNeedsReview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [generatedList, setGeneratedList] = useState<{ noteId: string; patientName: string; date: string; content: string }[]>([]);
@@ -46,6 +48,7 @@ export function AutoAVSView() {
     const note = notes.find(n => n.id === selectedNoteId);
     if (!note || !user) return;
     setGenerating(true);
+    setAvsNeedsReview(Boolean(note.ai_draft || note.transcript) && !note.signed_at && note.status !== 'approved');
 
     // Fetch related prescriptions
     const { data: rxData } = await api
@@ -116,6 +119,7 @@ export function AutoAVSView() {
   const handleDownloadPdf = async () => {
     const pdfNote = buildNoteForPdf();
     if (!pdfNote || !avsContent) return;
+    if (!confirmAiDraftReview(avsNeedsReview, false)) return;
     const record = generateClinicalNotePdf({ note: pdfNote, format: "after-visit-summary", avsContent });
     await logAction({
       action: "export",
@@ -135,6 +139,7 @@ export function AutoAVSView() {
   };
 
   const handlePrint = () => {
+    if (!confirmAiDraftReview(avsNeedsReview, false)) return;
     const win = window.open("", "_blank");
     if (win) {
       // avsContent is assembled from patient/note/lab fields (generateAVS

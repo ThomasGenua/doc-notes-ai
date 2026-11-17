@@ -3125,6 +3125,8 @@ export type Database = {
       }
       patient_notes: {
         Row: {
+          ai_consent_confirmed_at: string | null
+          ai_consent_notice_version: string | null
           ai_draft: string | null
           appointment_id: string | null
           audio_duration_seconds: number | null
@@ -3155,6 +3157,8 @@ export type Database = {
           version: number
         }
         Insert: {
+          ai_consent_confirmed_at?: string | null
+          ai_consent_notice_version?: string | null
           ai_draft?: string | null
           appointment_id?: string | null
           audio_duration_seconds?: number | null
@@ -3185,6 +3189,8 @@ export type Database = {
           version?: number
         }
         Update: {
+          ai_consent_confirmed_at?: string | null
+          ai_consent_notice_version?: string | null
           ai_draft?: string | null
           appointment_id?: string | null
           audio_duration_seconds?: number | null

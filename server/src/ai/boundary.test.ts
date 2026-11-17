@@ -31,7 +31,7 @@ describe('gateway residency', () => {
       assert.equal(boundaryPublicState().residesInCanada, false);
       assert.equal(boundaryPublicState().consentKind, 'cross-border');
       assert.match(boundaryPublicState().consentNotice, /outside Canada/);
-      assert.equal(boundaryPublicState().consentNoticeVersion, '2026-08-24');
+      assert.equal(boundaryPublicState().consentNoticeVersion, '2026-11-17');
     } finally {
       config.AI_GATEWAY_RESIDES_IN_CANADA = prior;
       if (priorUrl === undefined) delete process.env.AI_GATEWAY_URL;

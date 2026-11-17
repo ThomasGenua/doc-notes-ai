@@ -95,7 +95,7 @@ function sendNewSession(res: Response, session: SessionResult, remember: boolean
   return response.json({ accessToken: session.accessToken, user: session.user });
 }
 
-const registerSchema = z.object({
+export const registerSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(8).max(512),
   userMetadata: z.object({
@@ -105,6 +105,11 @@ const registerSchema = z.object({
     licensing_college: z.string().trim().min(3).max(240),
     license_number: z.string().trim().min(3).max(100),
     specialty: z.string().trim().min(2).max(160),
+    practice_setting: z.enum(['independent_custodian', 'institution_agent']),
+    privacy_officer_approval: z.boolean().default(false),
+  }).refine(metadata => metadata.practice_setting !== 'institution_agent' || metadata.privacy_officer_approval, {
+    message: 'Confirm Privacy Officer approval before recording.',
+    path: ['privacy_officer_approval'],
   }),
 });
 

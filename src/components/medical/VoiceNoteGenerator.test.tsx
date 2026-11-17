@@ -24,62 +24,6 @@ let templateRows: unknown[] = [];
 let recordingRows: unknown[] = [];
 /** How many times the template list was fetched, to catch a re-fetch loop. */
 let templateFetches = 0;
-vi.mock('@/lib/api/client', () => ({
-  api: {
-    functions: { invoke: (...args: unknown[]) => invoke(...args) },
-    from: (table: string) => ({
-      insert: (row: unknown) => {
-        inserted.push({ table, row });
-        return {
-          select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }),
-          // The metric emitter awaits the insert directly (fire-and-forget,
-          // checking only the error), so the builder must be thenable the way
-          // the real client is.
-          then: (resolve: (v: { error: null }) => void) => resolve({ error: null }),
-        };
-      },
-      /** Rows handed to .update(), so a test can assert a recording was closed. */
-      update: (row: unknown) => {
-        updated.push({ table, row });
-        const chain: Record<string, unknown> = {
-          then: (r: (v: { error: null }) => void) => r({ error: null }),
-        };
-        for (const method of ['eq', 'is', 'in']) chain[method] = () => chain;
-        return chain;
-      },
-      // Retained as a tripwire: the component must never query the retired
-      // custom note-template table.
-      select: () => {
-        // Keep the builder chainable so unrelated data queries match the real
-        // client regardless of the filters they use.
-        const result = async () => {
-          if (table === 'note_templates') templateFetches++;
-          if (table === 'encounter_recordings') return { data: recordingRows, error: null };
-          return { data: table === 'note_templates' ? templateRows : null, error: null };
-        };
-        // Chainable without limit. The builder previously stopped after one
-        // .eq(), so the moment a query grew a second filter it returned
-        // undefined and the screen behaved as though the table were empty —
-        // which reads as a component bug rather than a mock that fell behind.
-        const chain: Record<string, unknown> = {
-          then: (r: (v: unknown) => void) => result().then(r),
-        };
-        for (const method of ['eq', 'is', 'in', 'gte', 'lt', 'not', 'order', 'limit']) {
-          chain[method] = () => chain;
-        }
-        return chain;
-      },
-    }),
-    storage: {
-      from: () => ({
-        upload: async () => ({ data: { path: 'seg-key' }, error: null }),
-        createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/seg' }, error: null }),
-        remove: async () => ({ error: null }),
-      }),
-    },
-  },
-}));
-
 /** One object, not a fresh one per render: an unstable user re-runs effects. */
 const SESSION = { user: { id: 'phys-1' } };
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => SESSION }));
@@ -514,7 +458,8 @@ describe('VoiceNoteGenerator — fixed SOAP documentation', () => {
       'Subjective', 'Objective', 'Assessment', 'Plan',
     ]);
     expect(row.diagnosis).toContain('Rotator cuff tendinopathy.');
-    expect(row.treatment_plan).toBe('Eccentric strengthening.');
+    expect(row.treatment_plan).toContain('Eccentric strengthening.');
+    expect(row.notes.match(/AI scribe consent:/g)).toHaveLength(1);
     expect(row.template_name).toBe('SOAP');
     expect(row.encounter_language).toBeNull();
     expect(row.note_language).toBe('en');
@@ -666,7 +611,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     expect([...new Set(sources)]).toEqual(['encounterPatientId']);
   });
 
-  it('will not start recording until a patient is chosen', async () => {
+  it('will not start recording without encounter consent', async () => {
     render(<VoiceNoteGenerator patients={[ada, ben]} />);
     // Consent is unavailable too, and deliberately so — the gate is the whole
     // chain, not one control. A whole encounter used to be recordable on
@@ -683,7 +628,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // on that binding.
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
     expect(code).toContain('encounterPatientId');
-    expect(code).toContain('!aiConsented || !encounterPatientId');
+    expect(code).toContain('!aiConsented');
   });
 
   it('lets a wrong binding be released, but only before anything is captured', async () => {
@@ -710,6 +655,15 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     expect(screen.queryByRole('button', { name: /different patient/i })).toBeNull();
   });
 
+  it('will not start recording until a patient is chosen', async () => {
+    render(<VoiceNoteGenerator patients={[ada, ben]} />);
+    // Consent is unavailable too, and deliberately so — the gate is the whole
+    // chain, not one control. A whole encounter used to be recordable on
+    // consent alone, with the patient chosen afterwards.
+    expect(
+      screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled'),
+    ).toBe(true);
+  });
   it('keeps the microphone gate even though consent already blocks it', () => {
     // Redundant today — consent needs a patient, so the button is disabled
     // either way, and no click can tell the two gates apart. Kept because
@@ -719,7 +673,6 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
     expect(code).toContain('!aiConsented || !encounterPatientId');
   });
-
   it('still refuses to file a note with no patient, below the UI', () => {
     // The attach guard is now unreachable by clicking: consent needs a
     // patient, recording needs consent, and a note needs a transcript. It
@@ -729,7 +682,6 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
     expect(code).toContain('if (!patientId || !patientName) {');
   });
-
   it('has exactly one expression that answers "which patient"', () => {
     // A source-level check, because the behavioural one cannot see this.
     // Rendering bound, `patientContext.id` and the derived id are the same
@@ -903,4 +855,74 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     });
     await waitFor(() => expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull());
   });
+});
+
+
+describe('scribe compliance', () => {
+  async function generate() {
+    await acceptConsent();
+    fireEvent.change(screen.getByPlaceholderText(/Record the consultation or type your notes/i), {
+      target: { value: 'Synthetic encounter with a mild cough for two days.' },
+    });
+    await approveSpeakerDraft();
+    await screen.findByRole('button', { name: /^Copy$/i });
+  }
+
+  it('requires explicit review on every copy, including after editing', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await generate();
+    fireEvent.click(screen.getByRole('button', { name: /^Copy$/i }));
+    expect(confirm).toHaveBeenCalledWith('I have reviewed this AI draft for accuracy');
+    expect(writeText).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Copy$/i })); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Generated clinical note'), { target: { value: 'Edited synthetic note' } });
+    confirm.mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: /^Copied$/i }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
+
+  it.each(['patient', 'appointment', 'encounter'])('resets consent on a %s change', async kind => {
+    const props = { ...ENCOUNTER, appointmentId: 'appointment-one', encounterId: 'encounter-one' };
+    const { rerender } = render(<VoiceNoteGenerator {...props} />);
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...props}
+      patientContext={kind === 'patient' ? { id: 'other-patient' } : props.patientContext}
+      appointmentId={kind === 'appointment' ? 'appointment-two' : props.appointmentId}
+      encounterId={kind === 'encounter' ? 'encounter-two' : props.encounterId} />);
+    expect(screen.getByRole('checkbox', { name: /I have obtained/i }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('records consent with notice version on a saved encounter and resets on Clear', async () => {
+    render(<VoiceNoteGenerator patientContext={{ id: 'patient-1', name: 'Test Patient' }} />);
+    await generate();
+    fireEvent.click(screen.getByRole('button', { name: /Save consultation/i }));
+    await waitFor(() => expect(inserted.some(row => row.table === 'patient_notes')).toBe(true));
+    const note = inserted.find(row => row.table === 'patient_notes')!.row as Record<string, any>;
+    expect(note.patient_id).toBe('patient-1');
+    expect(Number.isNaN(Date.parse(note.ai_consent_confirmed_at))).toBe(false);
+    expect(note.ai_consent_notice_version).toBe('2026-08-24');
+    expect(note.notes.match(/AI scribe consent:/g)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /^Clear$/i }));
+    expect(screen.getByRole('checkbox', { name: /I have obtained/i }).getAttribute('aria-checked')).toBe('false');
+  });
+});
+
+it('cancels a recording countdown when the encounter changes', async () => {
+  const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} encounterId="first" />);
+  await acceptConsent();
+  vi.useFakeTimers();
+  dictation.toggleListening.mockClear();
+  try {
+    fireEvent.click(screen.getByRole('button', { name: /start recording/i }));
+    rerender(<VoiceNoteGenerator {...ENCOUNTER} encounterId="second" />);
+    await act(async () => { vi.advanceTimersByTime(4000); });
+    expect(dictation.toggleListening).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });

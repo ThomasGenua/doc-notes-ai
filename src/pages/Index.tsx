@@ -240,6 +240,7 @@ export default function Index() {
     question: string | null;
   } | null>(null);
   const [activeEncounter, setActiveEncounter] = useState<{
+    encounterId: string;
     appointmentId?: string;
     oscarConsultationId?: string;
     patient: Patient;
@@ -398,7 +399,7 @@ export default function Index() {
       updatedAt: new Date(),
     };
     setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
-    setActiveEncounter({ patient });
+    setActiveEncounter({ encounterId: crypto.randomUUID(), patient });
     setCurrentView("voice-notes");
   }, []);
 
@@ -476,6 +477,7 @@ export default function Index() {
         newValues: noteData,
       });
     }
+    if (toDbStatus(note.status) === 'approved') setConsultationWorkspace(null);
     if (note.appointmentId && toDbStatus(note.status) === 'approved') {
       const { error: apptError } = await api
         .from('appointments')
@@ -626,12 +628,12 @@ export default function Index() {
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
     if (!patient) return;
-    setActiveEncounter({ appointmentId: appointment.id, patient });
+    setActiveEncounter({ encounterId: crypto.randomUUID(), appointmentId: appointment.id, patient });
     setCurrentView("voice-notes");
   }, [patients]);
 
   const handleStartPatientConsultation = useCallback((patient: Patient) => {
-    setActiveEncounter({ patient });
+    setActiveEncounter({ encounterId: crypto.randomUUID(), patient });
     setCurrentView("voice-notes");
   }, []);
 
@@ -655,7 +657,7 @@ export default function Index() {
       allergies: [], medicalHistory: [], currentMedications: [], createdAt: now, updatedAt: now,
     };
     setPatients((current) => current.some((item) => item.id === patient.id) ? current : [...current, patient]);
-    setActiveEncounter({ oscarConsultationId: data.consultation.id, patient });
+    setActiveEncounter({ encounterId: crypto.randomUUID(), oscarConsultationId: data.consultation.id, patient });
     setCurrentView('voice-notes');
   }, [toast]);
 
@@ -676,7 +678,7 @@ export default function Index() {
       allergies: [], medicalHistory: [], currentMedications: [], createdAt: now, updatedAt: now,
     };
     setPatients((current) => current.some((item) => item.id === patient.id) ? current : [...current, patient]);
-    setActiveEncounter({ oscarConsultationId: data.consultation.id, patient });
+    setActiveEncounter({ encounterId: crypto.randomUUID(), oscarConsultationId: data.consultation.id, patient });
     setCurrentView('voice-notes');
   }, [toast]);
 
@@ -695,7 +697,7 @@ export default function Index() {
       setCurrentView("daily-schedule");
       return;
     }
-    setActiveEncounter({ appointmentId, patient });
+    setActiveEncounter({ encounterId: crypto.randomUUID(), appointmentId, patient });
     setCurrentView("voice-notes");
   }, [patients]);
 
@@ -996,6 +998,7 @@ export default function Index() {
               patients={patients}
               notes={notes}
               appointmentId={activeEncounter?.appointmentId}
+              encounterId={activeEncounter?.encounterId}
               onReleaseEncounter={() => setActiveEncounter(null)}
               onOpenNote={handleSelectNote}
               onHistoryChanged={async (noteId) => {

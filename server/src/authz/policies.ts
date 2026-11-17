@@ -99,6 +99,8 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: denyAll,
   },
   patient_notes: {
+    // Includes encounter ai_consent_confirmed_at / ai_consent_notice_version;
+    // same physician scope, including consultations without a patient chart.
     select: ownedByPhysician,
     insert: ownedByPhysician,
     update: ownedByPhysician,

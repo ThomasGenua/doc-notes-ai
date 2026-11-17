@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 interface ScribeConsentProps {
   patientId?: string | null;
   consented: boolean;
-  onConsented: (value: boolean, kind: ConsentKind) => void;
+  onConsented: (value: boolean, kind: ConsentKind, noticeVersion: string) => void;
   disabled?: boolean;
 }
 
@@ -25,6 +25,8 @@ interface ScribeConsentProps {
  * signing something — the notice says so.
  */
 export function ScribeConsent({ patientId, consented, onConsented, disabled }: ScribeConsentProps) {
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const [boundary, setBoundary] = useState<AiBoundary | null>(null);
   const [boundaryFailed, setBoundaryFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -54,31 +56,32 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
       // This checkbox confirms the current encounter. Withdrawal of an
       // existing standing consent is a separate, explicit action on the chart.
       setVisualChecked(false);
-      onConsented(false, kind);
+      onConsented(false, kind, boundary?.consentNoticeVersion ?? '');
       return;
     }
     setVisualChecked(true);
-    if (!patientId) {
-      onConsented(true, kind);
-      return;
-    }
     if (!boundary) {
       setVisualChecked(false);
       toast.error('Could not load the current AI processing notice');
       return;
     }
 
-    setSaving(true);
-    const { error } = await recordPatientAiConsent(patientId, 'granted', boundary);
-    setSaving(false);
-    if (error) {
-      console.error('scribe acknowledgement: could not append processing record', error);
-      toast.error(error.message || 'Could not record the data-residency acknowledgement');
-      setVisualChecked(false);
-      onConsented(false, kind);
+    if (!patientId) {
+      onConsented(true, kind, boundary.consentNoticeVersion);
       return;
     }
-    onConsented(true, kind);
+    setSaving(true);
+    const { error } = await recordPatientAiConsent(patientId, 'granted', boundary);
+    if (!active.current) return;
+    setSaving(false);
+    if (error) {
+      console.error('scribe acknowledgement: could not append processing record');
+      toast.error(error.message || 'Could not record the data-residency acknowledgement');
+      setVisualChecked(false);
+      onConsented(false, kind, boundary?.consentNoticeVersion ?? '');
+      return;
+    }
+    onConsented(true, kind, boundary.consentNoticeVersion);
   };
 
   return (
@@ -87,7 +90,7 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
         <Checkbox
           id="scribe-ai-consent"
           checked={visualChecked}
-          disabled={disabled || saving || Boolean(patientId && (!boundary || boundaryFailed))}
+          disabled={disabled || saving || (!boundary || boundaryFailed)}
           onCheckedChange={(v) => void persist(v === true)}
         />
         <Label htmlFor="scribe-ai-consent" className="text-sm font-normal leading-snug cursor-pointer">

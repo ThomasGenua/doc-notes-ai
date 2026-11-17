@@ -1,3 +1,4 @@
+import { purgeTranscripts } from './purge-transcripts.js';
 import { timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool, connectWithoutActor } from '../db.js';
@@ -294,6 +295,7 @@ export function cronRoutes(app: Express): void {
   // call since the standalone cutover, which until now did not exist. Same
   // shared-secret guard as the other two: it deletes PHI across every
   // physician, so it must never be reachable by an ordinary session.
+  app.post('/cron/purge-transcripts', requireCronSecret, purgeTranscripts);
   app.post('/cron/purge-encounter-audio', requireCronSecret, purgeEncounterAudio);
 
   // Is anything actually running? Until issue #16 nothing could answer that,

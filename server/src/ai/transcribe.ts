@@ -42,7 +42,7 @@ const TRANSCRIBE_URL = `${GATEWAY_BASE}/v1/audio/transcriptions`;
 
 const GATEWAY_MODEL = 'openai/gpt-4o-mini-transcribe';
 /** Deepgram nova-2 — used when DEEPGRAM_API_KEY is set and no chat-gateway audio endpoint is configured. */
-const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true';
+export const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&mip_opt_out=true';
 
 function transcriptionConfigured(): { mode: 'gateway' | 'deepgram'; apiKey: string; providerLabel: string } | null {
   const gatewayKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';

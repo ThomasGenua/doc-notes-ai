@@ -22,6 +22,10 @@ interface PatientAiConsentProps {
  * here too.
  */
 export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
+  return <PatientAiConsentForChart key={patientId} patientId={patientId} />;
+}
+
+function PatientAiConsentForChart({ patientId }: PatientAiConsentProps) {
   const [status, setStatus] = useState<PatientAiConsentStatus | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);

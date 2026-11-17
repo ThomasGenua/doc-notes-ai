@@ -1,3 +1,4 @@
+import { confirmAiDraftReview } from '@/lib/aiDraftReview';
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,8 @@ export function BatchPrintView() {
   const handleExportPdfs = async () => {
     const selectedDocs = documents.filter(d => selected.has(d.id));
     if (selectedDocs.length === 0) { toast.error("No documents selected"); return; }
+    if (docType === 'notes' && !confirmAiDraftReview(selectedDocs.some(doc =>
+      Boolean(doc.ai_draft || doc.transcript) && !doc.signed_at && doc.status !== 'approved'), false)) return;
     if (docType !== "notes") { toast.error("PDF template export is currently available for notes."); return; }
 
     for (const doc of selectedDocs) {
@@ -121,6 +124,8 @@ export function BatchPrintView() {
   const handlePrint = () => {
     const selectedDocs = documents.filter(d => selected.has(d.id));
     if (selectedDocs.length === 0) { toast.error("No documents selected"); return; }
+    if (docType === 'notes' && !confirmAiDraftReview(selectedDocs.some(doc =>
+      Boolean(doc.ai_draft || doc.transcript) && !doc.signed_at && doc.status !== 'approved'), false)) return;
 
     const win = window.open("", "_blank");
     if (!win) return;

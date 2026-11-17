@@ -1,3 +1,4 @@
+import { runTranscriptPurge } from './purge-transcripts.js';
 import { runEncounterAudioPurge } from './purge-encounter-audio.js';
 import { runBackup } from './run-backup.js';
 
@@ -43,6 +44,13 @@ export interface JobDefinition {
 }
 
 export const JOBS: readonly JobDefinition[] = [
+  {
+    name: 'purge-transcripts',
+    description: 'Clears expired unsigned working transcripts; also POST /cron/purge-transcripts.',
+    intervalMs: 5 * MINUTE,
+    graceMs: 5 * MINUTE,
+    run: async () => ({ detail: { ...await runTranscriptPurge() } }),
+  },
   {
     name: 'purge-encounter-audio',
     description:

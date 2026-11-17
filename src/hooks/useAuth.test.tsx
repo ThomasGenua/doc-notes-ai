@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
  */
 
 const signInWithPassword = vi.fn();
+const signUpMock = vi.fn().mockResolvedValue({ error: null });
 const verifyTwoFactorMock = vi.fn();
 const getSession = vi.fn().mockResolvedValue({ data: { session: null } });
 const onAuthStateChange = vi.fn().mockReturnValue({ data: { subscription: { unsubscribe: () => {} } } });
@@ -23,6 +24,7 @@ vi.mock('@/lib/api/client', () => ({
       getSession,
       onAuthStateChange,
       signInWithPassword,
+      signUp: signUpMock,
       verifyTwoFactor: verifyTwoFactorMock,
     },
   },
@@ -110,4 +112,16 @@ describe('useAuth signIn / verifyTwoFactor', () => {
 
     expect(outcome!.error?.message).toBe('Invalid or expired code');
   });
+});
+
+it('passes practice setting and approval acknowledgement to registration metadata', async () => {
+  const { result } = renderHook(() => useAuth(), { wrapper });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  await act(async () => { await result.current.signUp('synthetic@example.test', 'Synthetic123!', {
+    fullName: 'Synthetic Doctor', country: 'CA', region: 'ON', licensingAuthority: 'CPSO',
+    licenseNumber: 'SYN123', specialty: 'Family medicine', practiceSetting: 'institution_agent', privacyOfficerApproval: true,
+  }); });
+  expect(signUpMock).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ data: expect.objectContaining({
+    practice_setting: 'institution_agent', privacy_officer_approval: true,
+  }) }) }));
 });

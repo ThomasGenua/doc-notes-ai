@@ -1,3 +1,4 @@
+import { confirmAiDraftReview, withScribeConsentLine } from '@/lib/aiDraftReview';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, CheckCircle2, Loader2, Sparkles, Radio, Save, Users, AudioLines, RefreshCw, Stethoscope } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ interface PatientContext {
 interface VoiceNoteGeneratorProps {
   patients?: Patient[];
   appointmentId?: string;
+  encounterId?: string;
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => boolean | void | Promise<boolean | void>;
@@ -81,6 +83,7 @@ interface VoiceNoteGeneratorProps {
 export function VoiceNoteGenerator({
   patients = [],
   appointmentId,
+  encounterId,
   patientContext,
   onNoteGenerated,
   onAttached,
@@ -183,6 +186,18 @@ export function VoiceNoteGenerator({
   const [structureIgnored, setStructureIgnored] = useState(false);
   const [refineOpen, setRefineOpen] = useState(false);
   const [aiConsented, setAiConsented] = useState(false);
+  const [consentConfirmation, setConsentConfirmation] = useState<{ at: string; version: string } | null>(null);
+  const [consentSession, setConsentSession] = useState(0);
+  useEffect(() => {
+    setAiConsented(false);
+    setConsentConfirmation(null);
+    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+    countdownTimerRef.current = null;
+    setRecordingCountdown(null);
+  }, [encounterPatientId, appointmentId, encounterId]);
+  const consentScope = `${encounterPatientId ?? 'nameless'}:${appointmentId ?? ''}:${encounterId ?? ''}:${consentSession}`;
+  const consentScopeRef = useRef(consentScope);
+  consentScopeRef.current = consentScope;
   const aiConsentKindRef = useRef<ConsentKind>('cross-border');
   const wasListeningRef = useRef(false);
   const wasTranscribingRef = useRef(false);
@@ -426,6 +441,10 @@ export function VoiceNoteGenerator({
       });
       return;
     }
+    if (!consentConfirmation) {
+      toast({ title: "Confirm consent for this encounter before saving", variant: "destructive" });
+      return;
+    }
     setIsAttaching(true);
     try {
       // Only sections the template tagged with a role feed the structured
@@ -443,7 +462,9 @@ export function VoiceNoteGenerator({
         physician_id: user.id,
         patient_id: patientId,
         appointment_id: appointmentId ?? null,
-        patient_name: patientName,
+        patient_name: patientName ?? 'Consultation',
+        ai_consent_confirmed_at: consentConfirmation.at,
+        ai_consent_notice_version: consentConfirmation.version,
         status: toDbStatus("pending_review"),
         chief_complaint: subjective.split("\n")[0]?.slice(0, 200) ?? null,
         notes: generatedNote,
@@ -573,6 +594,7 @@ export function VoiceNoteGenerator({
     turnsOverride?: TranscriptTurn[],
     opts?: { approved?: boolean },
   ) => {
+    const generationScope = consentScopeRef.current;
     const text = (textOverride ?? transcript).trim();
     if (!text) {
       toast({
@@ -596,23 +618,25 @@ export function VoiceNoteGenerator({
     // explicit confirmation that content will be sent to GPTDoc AI for structuring.
     if (!aiConsented) {
       const ok = window.confirm(
-        "Generate a clinical note from your typed notes? This sends the text to GPTDoc's AI for structuring. Continue only for an authorized clinical use.",
+        "Confirm that the patient was informed and gave express consent to AI scribe use. This sends your typed notes to GPTDoc's AI for structuring.",
       );
       if (!ok) return;
+      const { data: boundary } = await fetchAiBoundary();
+      if (generationScope !== consentScopeRef.current) return;
+      if (!boundary) {
+        toast({ title: "Could not load the current consent notice", variant: "destructive" });
+        return;
+      }
       if (encounterPatientId) {
-        const { data: boundary } = await fetchAiBoundary();
-        if (boundary) {
-          const { error: consentError } = await recordPatientAiConsent(encounterPatientId, "granted", boundary);
-          if (consentError) {
-            toast({
-              title: "Could not record AI consent",
-              description: consentError.message || "Try again, or confirm the data-residency acknowledgement.",
-              variant: "destructive",
-            });
-            return;
-          }
+        const { error: consentError } = await recordPatientAiConsent(encounterPatientId, "granted", boundary);
+        if (generationScope !== consentScopeRef.current) return;
+        if (consentError) {
+          toast({ title: "Could not record AI consent", variant: "destructive" });
+          return;
         }
       }
+      setConsentConfirmation({ at: new Date().toISOString(), version: boundary.consentNoticeVersion });
+      aiConsentKindRef.current = boundary.consentKind;
       setAiConsented(true);
     }
 
@@ -640,7 +664,9 @@ export function VoiceNoteGenerator({
 
       if (error) throw error;
 
-      const soapNote = extractSoapNote(data);
+      if (generationScope !== consentScopeRef.current) return;
+      const extractedNote = extractSoapNote(data);
+      const soapNote = extractedNote ? withScribeConsentLine(extractedNote, generatedNote) : "";
       if (soapNote) {
         const parsed = splitByHeadings(soapNote, activeSections.map((s) => s.heading));
         const ignored = Object.keys(parsed.sections).length === 0;
@@ -674,7 +700,7 @@ export function VoiceNoteGenerator({
       setGenerationStatus(null);
     }
   }, [
-    aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns, speakerDraftApproved, encounterPatientName,
+    aiConsented, generatedNote, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns, speakerDraftApproved, encounterPatientName,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
     // both are whatever they were before the encounter was bound — which is
@@ -693,7 +719,7 @@ export function VoiceNoteGenerator({
     active: false,
     patientContext,
     onDraft: useCallback((soapNote: string) => {
-      setGeneratedNote(soapNote);
+      setGeneratedNote(withScribeConsentLine(soapNote));
       setIsDraft(true);
       setAttachedId(null);
       setAttachmentLinkPending(false);
@@ -741,6 +767,7 @@ export function VoiceNoteGenerator({
   }, [isListening, isTranscribing, liveTranscript, transcript, runDiarization, discardEncounterAudio, toast]);
 
   const handleCopy = async () => {
+    if (!confirmAiDraftReview(true, false)) return;
     await navigator.clipboard.writeText(generatedNote);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -765,6 +792,9 @@ export function VoiceNoteGenerator({
 
   const handleClear = () => {
     metricSessionRef.current = null;
+    setAiConsented(false);
+    setConsentConfirmation(null);
+    setConsentSession(value => value + 1);
     setTranscript("");
     setGeneratedNote("");
     setAttachedId(null);
@@ -932,10 +962,12 @@ export function VoiceNoteGenerator({
               the session would proceed on a consent that exists only in
               component state and against no chart at all. */}
           <ScribeConsent
+            key={consentScope}
             patientId={encounterPatientId}
             consented={aiConsented}
             disabled={isListening || busy || !encounterPatientId}
-            onConsented={(value, kind) => {
+            onConsented={(value, kind, version) => {
+              setConsentConfirmation(value ? { at: new Date().toISOString(), version } : null);
               setAiConsented(value);
               aiConsentKindRef.current = kind;
             }}
@@ -1223,7 +1255,7 @@ export function VoiceNoteGenerator({
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !user || isDraft || !encounterPatientId}
+                  disabled={isAttaching || !!attachedId || !user || isDraft || !encounterPatientId || !consentConfirmation}
                   className="gap-1"
                 >
                   {isAttaching ? (
@@ -1291,11 +1323,17 @@ export function VoiceNoteGenerator({
                 </p>
               </div>
             )}
-            <div className="bg-muted p-4 rounded-lg">
-              <pre className="whitespace-pre-wrap text-sm font-mono leading-relaxed">
-                {generatedNote}
-              </pre>
-            </div>
+            <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>
+            <Textarea aria-label="Generated clinical note" value={generatedNote}
+              className="min-h-[240px] font-mono text-sm"
+              onChange={(event) => {
+                const text = event.target.value;
+                setGeneratedNote(text);
+                setAttachedId(null);
+                setAttachmentLinkPending(false);
+                setStructureIgnored(Object.keys(splitByHeadings(text, activeSections.map(section => section.heading)).sections).length === 0);
+                onNoteGenerated?.(text);
+              }} />
             <NoteRefineDialog
               open={refineOpen}
               onOpenChange={setRefineOpen}
@@ -1307,7 +1345,7 @@ export function VoiceNoteGenerator({
                 // it does not rewrite the stored row, so the note has to be
                 // attached again deliberately rather than silently diverging
                 // from what is in the chart.
-                setGeneratedNote(revised);
+                setGeneratedNote(withScribeConsentLine(revised, generatedNote));
                 setAttachedId(null);
                 setAttachmentLinkPending(false);
                 setStructureIgnored(
@@ -1326,7 +1364,7 @@ export function VoiceNoteGenerator({
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Clinical Note</DialogTitle>
-            <DialogDescription>Full note preview. Close to return to the consultation.</DialogDescription>
+            <DialogDescription>Full note preview. Suggested codes - verify before billing.</DialogDescription>
           </DialogHeader>
           <pre className="whitespace-pre-wrap rounded-lg border border-border bg-muted/30 p-4 text-sm leading-relaxed">{generatedNote}</pre>
         </DialogContent>

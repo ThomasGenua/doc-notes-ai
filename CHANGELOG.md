@@ -8,6 +8,155 @@ Production runs the `gptdoc-v1-launch` line. `main` split from it on
 **not** merged into the live build. Fixes are ported by hand, one by one, onto a
 branch cut from the exact commit production runs.
 
+
+## [Unreleased] — compliance-fixes
+
+Focused changes on the live V1 line. Paid-only access and the consultation-first
+workflow remain. No deployment or production data access is part of this work.
+
+### Why
+
+The [IPC AI Scribes: Key Considerations for the Health Sector](https://www.ipc.on.ca/en/media/6177/download?attachment=)
+(sections 3.5, 6.1–6.3) addresses institutional approval, human review,
+recorded consent and minimizing source recordings/transcripts. [CPSO's AI
+obligations](https://www.cpso.on.ca/physicians-physician-assistants/professional-resources/professional-obligations/clinical-care/Obligations-artificial-intelligence)
+require reviewing AI output and obtaining consent before recording.
+[PHIPA](https://www.ontario.ca/laws/statute/04p03) governs consent, custodians'
+responsibility for agents, safeguards and information minimization (see also
+the IPC guidance's PHIPA references). The 48-hour maximum below is GPTDoc's
+chosen working-transcript policy, not a statutory deadline or a claim that
+Ontario requires every practice to use an EMR-only model.
+
+### Changes and user-visible behaviour
+
+1. **Transcript retention.** Signing in V1 means `approved` (`toDbStatus`). A
+   BEFORE trigger clears `patient_notes.transcript` and `transcript_turns` before
+   the existing integrity trigger computes the signed content hash. Clinical
+   text, signature identity, immutability and version checks remain enforced.
+   Existing signed notes are cleaned too. New revisions/audit entries omit raw
+   transcripts; old revision copies and expired/signed autosave transcripts are
+   removed. The transcript panel explains when text is gone.
+   `purge-transcripts` runs through the existing scheduler every five minutes,
+   using `connectWithoutActor()`. It updates only working transcript columns,
+   never deletes notes, supports `?dryRun=true`, and returns/logs counts only.
+   The authenticated cron-secret endpoint is `POST /cron/purge-transcripts`.
+   Expired unsigned rows are collected on the next scheduler tick; downtime
+   delays that job. Writes also prevent restoring transcripts beyond 48 hours
+   or after signing.
+2. **Consent for each scribed consultation.** Saved AI notes carry
+   `ai_consent_confirmed_at` and `ai_consent_notice_version`. The existing
+   `ai_draft` provenance identifies new AI saves for the database guard;
+   missing confirmation/version is refused. Manual notes and legacy AI drafts
+   remain saveable without fabricated retrospective consent. Recorded
+   confirmation cannot later be replaced. As before, recording and saving
+   still require a patient reference, and the database still requires every
+   note to belong to a patient (`patient_notes_patient_required` is
+   unchanged). A visible, editable consent line is
+   appended to the note once; regeneration preserves edits to that line.
+   Both notice variants explicitly confirm express verbal consent (version
+   `2026-11-17`). Patient, appointment, encounter and Clear changes reset
+   consent; stale consent saves and recording countdowns cannot approve the
+   next encounter. The chart consent card also resets on patient changes.
+3. **Human review before export.** Copying an AI draft asks: "I have reviewed
+   this AI draft for accuracy". The same gate covers note PDF/email, batch
+   print/PDF, bulk data export and summaries derived from unsigned AI notes.
+   Each export asks again so an edit cannot inherit an earlier confirmation.
+   Signed original notes and manual notes retain their existing export flow.
+   Newly generated AI summaries still require review. Code suggestions in the
+   scribe, saved note, coding widget and code lookup are labelled for
+   verification before billing.
+4. **Providers.** Removed DeepSeek key routing and `deepseek-chat` defaults;
+   explicit OpenAI-compatible gateway/OpenAI configuration and Anthropic
+   fallback retain their precedence and behaviour. Deepgram transcription now
+   sends `mip_opt_out=true`, following its [model improvement opt-out
+   documentation](https://developers.deepgram.com/trust-security/your-data).
+5. **Practice setting at sign-up.** New registrants choose independent health
+   information custodian or institutional agent. Agents see the Privacy Officer
+   notice and must confirm they have obtained, or will obtain, approval before
+   recording. Zod validates the answer and checkbox; both are stored in
+   `users.user_metadata`. Existing accounts are not asked at sign-in.
+6. **AI partners named on the public site.** The public footer
+   (`src/components/public/PublicShell.tsx`, used by the landing, features,
+   how-it-works and FAQ pages) now says GPTDoc's AI features are powered by
+   its AI partners, OpenAI and Anthropic (English and French).
+
+### Files, configuration and migrations
+
+- **Retention/authorization:** `server/src/cron/purge-transcripts.ts`,
+  `server/src/cron/jobs.ts`, `server/src/cron/routes.ts`, `server/src/config.ts`,
+  `server/src/authz/policies.ts`, `src/lib/api/database.types.ts`.
+- **Consent/review UI:** `src/components/medical/VoiceNoteGenerator.tsx`,
+  `ScribeConsent.tsx`, `PatientAiConsent.tsx`, `NoteDetailView.tsx`,
+  `V1ConsultationsView.tsx`, `AutoAVSView.tsx`, `BatchPrintView.tsx`,
+  `DataExportView.tsx`, `AICodingSuggestionsWidget.tsx`, `CodeLookupView.tsx`
+  (all under `src/components/medical/`), `src/pages/Index.tsx`,
+  `src/lib/aiDraftReview.ts`, `src/lib/aiConsent.ts`,
+  `server/src/ai/consent-copy.ts`.
+- **Registration:** `src/pages/Auth.tsx`, `src/hooks/useAuth.tsx`,
+  `src/components/auth/PracticeSettingQuestion.tsx`, `server/src/auth/routes.ts`.
+- **Providers/config:** `server/src/ai/providers.ts`, `server/src/ai/transcribe.ts`,
+  `server/.env.example`. New `TRANSCRIPT_RETENTION_HOURS=48`, integer range
+  1–48; removed `DEEPSEEK_API_KEY` from the example. No actual `.env` file
+  was read or edited.
+- **New migration `server/migrations/0014_scribe_consent_and_transcript_retention.sql`:**
+  the two nullable consent columns, consent/retention triggers, narrowly amended
+  signed-note integrity, revision/audit
+  transcript omission and existing working-copy cleanup.
+- **New migration `server/migrations/0015_remove_legacy_audit_transcripts.sql`:**
+  removes historical raw transcript fields from audit payloads and nested
+  revision snapshots, validates the existing chain and digests first, and
+  rehashes affected streams in unchanged sequence order. Records that rewrite
+  in the existing `audit_chain_rebaselines` ledger. Clinical note text, event
+  identities, actors and times remain. Fails if the chain is already damaged;
+  it does not silently repair prior damage. Both SQL files are idempotent;
+  no existing migration was edited.
+- **Tests:** new `server/src/cron/transcript-retention.test.ts`,
+  `server/src/ai/providers.test.ts`, `server/src/auth/practice-setting.test.ts`,
+  `src/pages/Auth.compliance.test.tsx`,
+  `src/components/medical/PatientAiConsent.test.tsx`,
+  `src/components/medical/DataExportView.test.tsx`, `src/lib/aiDraftReview.test.ts`;
+  extended `VoiceNoteGenerator.test.tsx`, `NoteDetailView.test.tsx`,
+  `src/hooks/useAuth.test.tsx`, `src/lib/aiConsent.test.ts` and
+  `server/src/ai/boundary.test.ts`. Touched frontend suites now assert live V1
+  labels instead of retired chart-picker/approval labels.
+
+Apply both migrations and deploy the matching server/frontend together.
+Migration 0015 locks the audit table while redacting and rehashing; schedule a
+maintenance window sized for the audit history. Keep the scheduler enabled or
+call the protected cron endpoint externally at least every five minutes.
+Existing backup/WAL copies are not rewritten by these migrations; restore must
+apply the policy before serving restored data.
+
+### Verification on local scratch Postgres
+
+- Frontend and server `npm run typecheck`: pass.
+- Targeted frontend Vitest selection: **84 passed, 0 failed** across ten files
+  (scribe, saved note/export, consent, registration and supporting checks).
+  Final scribe-only rerun after the last UI edits: **36 passed, 0 failed**.
+- Targeted server `node --import tsx --test --test-concurrency=1`: **48 passed,
+  0 failed, 0 skipped** across nine files, with `NODE_ENV=test` and
+  `ENFORCE_DATABASE_RLS=true`. Includes signing/purge, legacy cleanup and
+  idempotent migration replay, audit hashes, consent history, registration
+  schema, providers, scheduler and authorization registry.
+- Migrations applied from empty scratch databases at `127.0.0.1:55470` only;
+  synthetic fixtures only. The final run used the complete migration set.
+  Both scratch databases were dropped after verification.
+- Windows verification used `npm.cmd`/`npx.cmd`. A temporary Vite config with
+  `envDir: false` prevented dotenv reads; a temporary Node preload supplied a
+  scratch cache username when this sandbox's `os.userInfo()` failed inside
+  tsx. Neither helper changes application code or is shipped.
+
+### Deliberately not done — owner decisions
+
+- Restore the AI data-boundary acknowledgement stop. `dataBoundaryRefusal()`
+  remains unchanged; this work does not reinstate that deployment gate.
+- Set a retention limit for **unsigned draft note bodies**. Only raw working
+  transcripts expire; clinical draft text remains.
+- Decide whether GPTDoc should retain **signed notes at all**, or adopt a full
+  EMR-only model with confirmed handoff and removal from GPTDoc. Signed notes,
+  addenda, clinical revision text and handoff behaviour remain.
+
+
 ## 2026-11-16 — `gptdoc-v1-launch` restored to the September build plus fixes
 
 On 2026-11-16 production was redeployed from the tip of `gptdoc-v1-launch`

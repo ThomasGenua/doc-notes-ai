@@ -9,6 +9,8 @@ import { z } from 'zod';
 const emptyToUndef = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
 const optionalSecret = z.preprocess(emptyToUndef, z.string().min(1).optional());
 const schema = z.object({
+  // Working transcripts only; this never deletes clinical notes.
+  TRANSCRIPT_RETENTION_HOURS: z.coerce.number().int().positive().max(48).default(48),
   DATABASE_URL: z.string().min(1),
   // Connection string for a genuinely BYPASSRLS (or superuser) role, used only
   // for the handful of operations that have no per-user actor to scope by:

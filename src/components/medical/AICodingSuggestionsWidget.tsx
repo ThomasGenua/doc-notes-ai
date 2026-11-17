@@ -70,7 +70,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     return (
       <Button variant="outline" onClick={fetchSuggestions} className="w-full gap-2">
         <Brain className="w-4 h-4" />
-        Suggest ICD-10 / CPT Codes
+        Suggest ICD-10 / CPT codes
       </Button>
     );
   }
@@ -99,7 +99,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       {icd10Codes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">ICD-10-CM Codes</CardTitle>
+            <CardTitle className="text-sm">Suggested ICD-10-CM codes - verify before billing</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {icd10Codes.map((code, i) => (
@@ -124,7 +124,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       {cptCodes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">CPT Codes</CardTitle>
+            <CardTitle className="text-sm">Suggested CPT codes - verify before billing</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {cptCodes.map((code, i) => (

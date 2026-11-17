@@ -11,6 +11,7 @@ interface V1ConsultationsViewProps {
   patients: Patient[];
   notes: PatientNote[];
   appointmentId?: string;
+  encounterId?: string;
   onReleaseEncounter: () => void;
   onOpenNote: (note: PatientNote) => void;
   onHistoryChanged: (noteId: string) => boolean | void | Promise<boolean | void>;
@@ -49,6 +50,7 @@ export function V1ConsultationsView({
   patients,
   notes,
   appointmentId,
+  encounterId,
   patientContext,
   onReleaseEncounter,
   onOpenNote,
@@ -94,6 +96,7 @@ export function V1ConsultationsView({
             <VoiceNoteGenerator
               patients={patients}
               appointmentId={appointmentId}
+              encounterId={encounterId}
               patientContext={patientContext}
               onReleaseEncounter={onReleaseEncounter}
               onAttached={onHistoryChanged}

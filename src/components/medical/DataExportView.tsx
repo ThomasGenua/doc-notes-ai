@@ -1,3 +1,4 @@
+import { confirmAiDraftReview } from '@/lib/aiDraftReview';
 import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -74,6 +75,8 @@ export function DataExportView() {
           }
           case 'notes': {
             const res = await api.from('patient_notes').select('*').eq('physician_id', user.id);
+            if (!confirmAiDraftReview((res.data ?? []).some(note =>
+              Boolean(note.ai_draft || note.transcript) && !note.signed_at && note.status !== 'approved'), false)) return;
             data = res.data;
             break;
           }

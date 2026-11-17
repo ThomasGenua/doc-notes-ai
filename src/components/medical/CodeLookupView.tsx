@@ -81,7 +81,7 @@ export function CodeLookupView() {
       {/* Header */}
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">ICD-10 / CPT Code Lookup</h1>
-        <p className="text-muted-foreground">Search for diagnosis and procedure codes</p>
+        <p className="text-muted-foreground">Suggested codes - verify before billing</p>
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
