@@ -22,7 +22,12 @@
 - [x] PHIPA/PIPEDA/Law 25 consent + breach log (Privacy Records screen)
 - [x] Session timeout setting (already built: 5–120 min auto-lock in Security settings)
 - [x] Patient data export/deletion requests — "Patient requests" on the Data Export screen: log a request, 30-day due date (30 weekdays in BC), download the right-of-access bundle for it; deletion checked against provincial record retention and legal hold (inside retention: refuse or partly done, with the reason); migration 0083, rules in privacyRules.ts with tests
-- [ ] Order bundles, requisitions, referral letters (video visit links exist)
+- [x] Order bundles, requisitions, referral letters (video visit links exist)
+  - Order Sets: "Apply to patient" for any active chart; medications start unticked; labs from one apply share a requisition; the bundle's diagnosis is not written onto the orders
+  - Lab requisitions from Lab Orders (print button) or right after applying a bundle: drawn only from the chart and the orders, clinical information only as typed, held until the doctor confirms they read it, saved to the chart (0084) and printable/faxable
+  - Province rules in provinces.ts: Ontario form 4422-84 with OHIP/uninsured/WSIB choice and vitamin D / PSA coverage reminders; BC standard outpatient form; elsewhere "use your lab's form"
+  - Referral letters were already built (pilot screen); bundle referrals become tasks pointing there
+  - Not done: auto-firing a bundle when a problem is added (switch exists, not wired to the problem list)
 - [ ] Billing plans checkout, clinic accounts (invitations exist), first-run, landing
 - [ ] Monitoring, backups, security scans, mobile review
   - [x] Monitoring: deploy/monitor.mjs checks the site, /health, /ready, /ops/status, certificate expiry and disk space, and posts to a chat webhook (docs/deployment.md); a GitHub "Uptime" check runs every 15 minutes. Browser errors already reach the API's log. Still to do by whoever hosts it: set MONITOR_APP_URL and MONITOR_API_URL (and optionally the MONITOR_WEBHOOK_URL secret) in the repository settings, run the script from a second machine, and send one test alert

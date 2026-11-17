@@ -48,7 +48,7 @@ export interface LetterPresentation {
 }
 
 export interface LetterPdfInput {
-  kind: 'referral_letter' | 'work_note' | 'completed_form';
+  kind: 'referral_letter' | 'work_note' | 'completed_form' | 'lab_requisition';
   title: string;
   text: string;
   patientName: string;

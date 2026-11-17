@@ -25,7 +25,7 @@ interface LetterReleaseCardProps {
   document: WrittenDocument | null;
   onTextChange: (text: string) => void;
   /** Recorded with each disclosure, so the audit trail says what kind of document left. */
-  auditKind: "referral_letter" | "work_note";
+  auditKind: "referral_letter" | "work_note" | "completed_form" | "lab_requisition";
   /** Extra, non-PHI detail for the audit row (a specialty, a document type). */
   auditDetail?: Record<string, unknown>;
   /** "Letter for X to Y", already translated. */
@@ -58,6 +58,11 @@ interface LetterReleaseCardProps {
   chartCopyKey?: string;
   /** Selected chart documents included in the copy. Zero means the letter includes none. */
   documentsIncluded?: number;
+  /**
+   * Already translated. While set, the text can still be edited but nothing
+   * can be saved or released; the reason is shown instead.
+   */
+  releaseHold?: string | null;
 }
 
 /**
@@ -91,6 +96,7 @@ export function LetterReleaseCard({
   persistChartCopy,
   chartCopyKey,
   documentsIncluded = 0,
+  releaseHold = null,
 }: LetterReleaseCardProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
@@ -275,17 +281,18 @@ export function LetterReleaseCard({
               <p className="text-xs text-muted-foreground">{ui('Saving to the chart does not sign or send this document.')}</p>
               {!savedDocumentId && <p className="text-xs" role="status">{savedText === snapshotKey ? ui('Exact text saved to chart') : ui('Changes not saved to chart')}</p>}
               {saveError && <p className="text-sm text-destructive" role="alert">{saveError}</p>}
+              {releaseHold && <p className="text-sm text-warning" role="status" data-testid="release-hold">{releaseHold}</p>}
               <div className="flex flex-wrap gap-2">
-                {!savedDocumentId && <Button variant="medical" size="sm" onClick={() => void save()} disabled={working || savedText === snapshotKey || !written.text.trim()}>
+                {!savedDocumentId && <Button variant="medical" size="sm" onClick={() => void save()} disabled={working || !!releaseHold || savedText === snapshotKey || !written.text.trim()}>
                   <Save className="w-4 h-4 mr-2" />{ui('Save to chart')}
                 </Button>}
-                <Button variant="outline" size="sm" onClick={() => void copy()} disabled={working}>
+                <Button variant="outline" size="sm" onClick={() => void copy()} disabled={working || !!releaseHold}>
                   <Copy className="w-4 h-4 mr-2" />{ui("Copy")}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => void download()} disabled={working}>
+                <Button variant="outline" size="sm" onClick={() => void download()} disabled={working || !!releaseHold}>
                   <Download className="w-4 h-4 mr-2" />{ui("Download")}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => void print()} disabled={working}>
+                <Button variant="outline" size="sm" onClick={() => void print()} disabled={working || !!releaseHold}>
                   {working ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Printer className="w-4 h-4 mr-2" />}{ui("Print")}
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => void (async () => {
@@ -294,7 +301,7 @@ export function LetterReleaseCard({
                   try { await persist(); if (latestSnapshot.current === snapshotKey) setFaxOpen(true); }
                   catch (error) { failedSave(error); }
                   finally { operation.current = false; setWorking(false); }
-                })()} disabled={working}>
+                })()} disabled={working || !!releaseHold}>
                   <Send className="w-4 h-4 mr-2" />{ui("Fax")}
                 </Button>
               </div>

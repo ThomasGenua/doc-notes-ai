@@ -4,7 +4,7 @@ import { clinicDayOfNote } from '@/lib/workNoteVisit';
 
 export interface ChartLetter {
   id: string; patient_id: string; patient_name: string;
-  kind: 'referral_letter' | 'work_note' | 'completed_form'; title: string; text: string;
+  kind: 'referral_letter' | 'work_note' | 'completed_form' | 'lab_requisition'; title: string; text: string;
   file_name: string; recipient: string; content_hash: string; created_at: string;
   source_note_id?: string | null;
 }

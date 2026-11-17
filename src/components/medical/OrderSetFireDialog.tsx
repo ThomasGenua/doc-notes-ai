@@ -1,29 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Zap, Loader2 } from 'lucide-react';
+import { Zap, Loader2, FlaskConical } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { toast } from 'sonner';
-
-interface OrderItem {
-  type: 'lab' | 'medication' | 'referral' | 'task';
-  name: string;
-  details?: string;
-  urgency?: string;
-  dosage?: string;
-  frequency?: string;
-}
+import { bundleCounts, bundleItemKey, initialBundleSelection, type BundleItem } from '@/lib/orderBundles';
+import { newRequisitionNumber, type RequisitionOrder } from '@/lib/requisition';
+import { RequisitionDialog } from './RequisitionDialog';
 
 export interface MatchedOrderSet {
   id: string;
   name: string;
   icd_code: string | null;
   diagnosis: string | null;
-  orders: OrderItem[];
+  orders: BundleItem[];
 }
 
 interface Props {
@@ -34,6 +29,8 @@ interface Props {
   patientName: string;
   problemId?: string;
   triggerReason: string;
+  /** Opened by the clinician rather than suggested: closing it records nothing. */
+  manual?: boolean;
 }
 
 const typeColor = (type: string) => {
@@ -46,47 +43,68 @@ const typeColor = (type: string) => {
   }
 };
 
-export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, patientName, problemId, triggerReason }: Props) {
+interface Applied {
+  labs: RequisitionOrder[];
+  counts: ReturnType<typeof bundleCounts>;
+}
+
+/**
+ * Apply an order bundle to one patient. Each ticked item becomes its own order
+ * on the chart; labs from one apply share a requisition number so they print
+ * on one requisition. The bundle's diagnosis is not written onto the orders:
+ * it is the bundle's name for itself, not a finding about this patient.
+ */
+export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, patientName, problemId, triggerReason, manual = false }: Props) {
   const { user } = useAuth();
-  const [selected, setSelected] = useState<Record<string, boolean>>(() => {
-    // pre-check all items
-    const init: Record<string, boolean> = {};
-    matches.forEach(m => m.orders.forEach((_, i) => { init[`${m.id}:${i}`] = true; }));
-    return init;
-  });
+  const ui = useUiTranslation();
+  const [selected, setSelected] = useState<Record<string, boolean>>(() => initialBundleSelection(matches));
   const [submitting, setSubmitting] = useState(false);
+  const [applied, setApplied] = useState<Applied | null>(null);
+  const [requisitionOpen, setRequisitionOpen] = useState(false);
+  const matchKey = matches.map((m) => m.id).join(',');
+
+  useEffect(() => {
+    if (!open) return;
+    setSelected(initialBundleSelection(matches));
+    setApplied(null);
+    setRequisitionOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, matchKey, patientId]);
 
   const toggle = (key: string) => setSelected(s => ({ ...s, [key]: !s[key] }));
+  const typeLabel = (type: BundleItem['type']) => ui({ lab: 'Lab', medication: 'Medication', referral: 'Referral', task: 'Task' }[type]);
 
   const applyAll = async () => {
     if (!user) return;
     setSubmitting(true);
-    let labCount = 0, medCount = 0, taskCount = 0;
-    const fireRows: any[] = [];
+    const requisitionNumber = newRequisitionNumber();
+    const labs: RequisitionOrder[] = [];
+    const written: BundleItem[] = [];
+    const fireRows: Record<string, unknown>[] = [];
 
-    // Every write here is a clinical order — a lab, a prescription, a task —
-    // and every one was unchecked, with "Applied: …" reported regardless. An
-    // item is only counted, and only recorded in applied_items, once its row
-    // actually exists.
+    // Every write here is a clinical order. An item is only counted, and only
+    // recorded in applied_items, once its row actually exists.
     try {
       for (const set of matches) {
-        const appliedItems: OrderItem[] = [];
+        const appliedItems: BundleItem[] = [];
         for (let i = 0; i < set.orders.length; i++) {
-          if (!selected[`${set.id}:${i}`]) continue;
+          if (!selected[bundleItemKey(set.id, i)]) continue;
           const item = set.orders[i];
 
           if (item.type === 'lab') {
-            const { error } = await supabase.from('lab_orders').insert({
+            const priority = item.urgency === 'stat' || item.urgency === 'urgent' ? item.urgency : 'routine';
+            const { data, error } = await supabase.from('lab_orders').insert({
               physician_id: user.id,
               patient_id: patientId,
               patient_name: patientName,
               test_name: item.name,
-              priority: item.urgency || 'routine',
-              ordering_diagnosis: set.diagnosis || null,
+              priority,
+              notes: item.details || null,
+              requisition_number: requisitionNumber,
               status: 'pending',
-            });
-            if (error) throw error;
-            labCount++;
+            }).select().single();
+            if (error || !data) throw error ?? new Error(ui('The lab order could not be confirmed.'));
+            labs.push({ id: data.id, patientId, testName: item.name, priority, notes: item.details || null, requisitionNumber, status: 'pending' });
           } else if (item.type === 'medication') {
             const { error } = await supabase.from('prescriptions').insert({
               physician_id: user.id,
@@ -99,8 +117,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
               warnings: [],
             });
             if (error) throw error;
-            medCount++;
-          } else if (item.type === 'task' || item.type === 'referral') {
+          } else {
             const { error } = await supabase.from('tasks').insert({
               physician_id: user.id,
               patient_id: patientId,
@@ -112,9 +129,9 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
               status: 'pending',
             });
             if (error) throw error;
-            taskCount++;
           }
           appliedItems.push(item);
+          written.push(item);
         }
 
         fireRows.push({
@@ -131,28 +148,26 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
       }
 
       if (fireRows.length) {
-        const { error } = await supabase.from('order_set_fires').insert(fireRows);
+        const { error } = await supabase.from('order_set_fires').insert(fireRows as never);
         if (error) throw error;
       }
     } catch (err) {
-      const applied = labCount + medCount + taskCount;
-      const message = (err as { message?: string })?.message ?? 'unknown error';
+      const message = (err as { message?: string })?.message ?? ui('unknown error');
       toast.error(
-        applied
-          ? `Order set only partly applied — ${applied} item${applied === 1 ? ' was' : 's were'} written before it failed; check the chart. ${message}`
-          : `Could not apply the order set: ${message}`,
+        written.length
+          ? ui('Order set only partly applied: {count} items were written before it failed. Check the chart. {message}', { count: written.length, message })
+          : ui('Could not apply the order set: {message}', { message }),
       );
       return;
     } finally {
       setSubmitting(false);
     }
 
-    const parts = [];
-    if (labCount) parts.push(`${labCount} lab${labCount > 1 ? 's' : ''}`);
-    if (medCount) parts.push(`${medCount} medication${medCount > 1 ? 's' : ''}`);
-    if (taskCount) parts.push(`${taskCount} task${taskCount > 1 ? 's' : ''}`);
-    toast.success(`Applied: ${parts.join(', ') || 'no items'}`);
-    onOpenChange(false);
+    const counts = bundleCounts(written);
+    toast.success(ui('Applied: {labs} labs, {medications} medications, {referrals} referrals, {tasks} tasks', {
+      labs: counts.lab, medications: counts.medication, referrals: counts.referral, tasks: counts.task,
+    }));
+    setApplied({ labs, counts });
   };
 
   const dismissAll = async () => {
@@ -169,71 +184,110 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
         status: 'dismissed',
         applied_items: [],
         resolved_at: new Date().toISOString(),
-      }))
+      })) as never,
     );
     setSubmitting(false);
     if (error) {
-      toast.error(`Could not record the dismissal: ${error.message}`);
+      toast.error(ui('Could not record the dismissal: {message}', { message: error.message }));
       return;
     }
     onOpenChange(false);
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Zap className="h-5 w-5 text-warning" />
-            Suggested Order Sets
-          </DialogTitle>
-          <DialogDescription>
-            Triggered by: <span className="text-foreground font-medium">{triggerReason}</span>
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog open={open && !requisitionOpen} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Zap className="h-5 w-5 text-warning" />
+              {ui('Apply order set for {patient}', { patient: patientName })}
+            </DialogTitle>
+            <DialogDescription>
+              {manual ? ui('Chosen by you from Order Sets.') : ui('Reason: {reason}', { reason: triggerReason })}
+            </DialogDescription>
+          </DialogHeader>
 
-        <ScrollArea className="flex-1 -mx-6 px-6">
-          <div className="space-y-4">
-            {matches.map(set => (
-              <div key={set.id} className="border border-border rounded-lg p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <h4 className="font-semibold text-foreground">{set.name}</h4>
-                  {set.icd_code && <Badge variant="outline" className="text-xs">{set.icd_code}</Badge>}
-                </div>
-                <div className="space-y-1.5">
-                  {set.orders.map((item, i) => {
-                    const key = `${set.id}:${i}`;
-                    return (
-                      <label key={key} className="flex items-start gap-2 p-2 rounded hover:bg-accent/40 cursor-pointer">
-                        <Checkbox checked={!!selected[key]} onCheckedChange={() => toggle(key)} className="mt-0.5" />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <Badge className={`text-xs ${typeColor(item.type)}`}>{item.type}</Badge>
-                            <span className="text-sm text-foreground">{item.name}</span>
-                          </div>
-                          {(item.details || item.dosage || item.frequency || item.urgency) && (
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              {[item.dosage, item.frequency, item.urgency, item.details].filter(Boolean).join(' • ')}
-                            </p>
-                          )}
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
+          {applied ? (
+            <div className="space-y-3" role="status">
+              <p className="text-sm">{ui('Applied: {labs} labs, {medications} medications, {referrals} referrals, {tasks} tasks', {
+                labs: applied.counts.lab, medications: applied.counts.medication, referrals: applied.counts.referral, tasks: applied.counts.task,
+              })}</p>
+              {applied.labs.length > 0 && (
+                <p className="text-sm text-muted-foreground">{ui('The labs share one requisition. Write it now or later from Lab Orders.')}</p>
+              )}
+              {applied.counts.referral > 0 && (
+                <p className="text-sm text-muted-foreground">{ui('Referrals were added as tasks. Write each letter from Referral Letters, where it is drawn from the chart and you review it before it is sent.')}</p>
+              )}
+            </div>
+          ) : (
+            <ScrollArea className="flex-1 -mx-6 px-6">
+              <div className="space-y-4">
+                <p className="text-xs text-muted-foreground">{ui('Medications start unticked. Tick each one you mean to prescribe for this patient.')}</p>
+                {matches.map(set => (
+                  <div key={set.id} className="border border-border rounded-lg p-3">
+                    <div className="flex items-center gap-2 mb-2">
+                      <h4 className="font-semibold text-foreground">{set.name}</h4>
+                      {set.icd_code && <Badge variant="outline" className="text-xs">{set.icd_code}</Badge>}
+                    </div>
+                    <div className="space-y-1.5">
+                      {set.orders.map((item, i) => {
+                        const key = bundleItemKey(set.id, i);
+                        return (
+                          <label key={key} className="flex items-start gap-2 p-2 rounded hover:bg-accent/40 cursor-pointer">
+                            <Checkbox checked={!!selected[key]} onCheckedChange={() => toggle(key)} className="mt-0.5" />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <Badge className={`text-xs ${typeColor(item.type)}`}>{typeLabel(item.type)}</Badge>
+                                <span className="text-sm text-foreground">{item.name}</span>
+                              </div>
+                              {(item.details || item.dosage || item.frequency || item.urgency) && (
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                  {[item.dosage, item.frequency, item.urgency, item.details].filter(Boolean).join(' • ')}
+                                </p>
+                              )}
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </ScrollArea>
+            </ScrollArea>
+          )}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={dismissAll} disabled={submitting}>Dismiss</Button>
-          <Button onClick={applyAll} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            Apply Selected
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            {applied ? (
+              <>
+                {applied.labs.length > 0 && (
+                  <Button variant="outline" onClick={() => setRequisitionOpen(true)}>
+                    <FlaskConical className="h-4 w-4 mr-2" />{ui('Write requisition')}
+                  </Button>
+                )}
+                <Button onClick={() => onOpenChange(false)}>{ui('Done')}</Button>
+              </>
+            ) : (
+              <>
+                {manual
+                  ? <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>{ui('Cancel')}</Button>
+                  : <Button variant="outline" onClick={dismissAll} disabled={submitting}>{ui('Dismiss')}</Button>}
+                <Button onClick={applyAll} disabled={submitting}>
+                  {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  {ui('Apply selected')}
+                </Button>
+              </>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {applied && (
+        <RequisitionDialog
+          open={open && requisitionOpen}
+          onOpenChange={(next) => { if (!next) setRequisitionOpen(false); }}
+          orders={applied.labs}
+        />
+      )}
+    </>
   );
 }

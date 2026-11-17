@@ -2799,6 +2799,7 @@ export type Database = {
           patient_name: string
           physician_id: string
           priority: string | null
+          requisition_letter_id: string | null
           requisition_number: string | null
           result_id: string | null
           status: string | null
@@ -2818,6 +2819,7 @@ export type Database = {
           patient_name: string
           physician_id: string
           priority?: string | null
+          requisition_letter_id?: string | null
           requisition_number?: string | null
           result_id?: string | null
           status?: string | null
@@ -2837,6 +2839,7 @@ export type Database = {
           patient_name?: string
           physician_id?: string
           priority?: string | null
+          requisition_letter_id?: string | null
           requisition_number?: string | null
           result_id?: string | null
           status?: string | null
@@ -2851,6 +2854,13 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lab_orders_requisition_letter_id_fkey"
+            columns: ["requisition_letter_id"]
+            isOneToOne: false
+            referencedRelation: "chart_letters"
             referencedColumns: ["id"]
           },
           {
