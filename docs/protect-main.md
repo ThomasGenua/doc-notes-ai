@@ -49,11 +49,11 @@ The CodeQL workflow detects whether code scanning is enabled (its `Detect code s
 Code scanning on this repository needs GitHub Code Security (Advanced Security), because the repository is private and owned by a personal account. Enabling it through the API currently fails with `Advanced security has not been purchased`. Choose one of these:
 
 - make the repository public, where code scanning is free, or
-- move it to an organization with GitHub Code Security, then turn it on under Settings ? Code security.
+- move it to an organization with GitHub Code Security, then turn it on under Settings → Code security.
 
 After that:
 
-1. Settings ? Code security ? Code scanning ? choose **Advanced** setup. This repository has its own workflow, and *Default* setup would conflict with it.
+1. Settings → Code security → Code scanning → choose **Advanced** setup. This repository has its own workflow, and *Default* setup would conflict with it.
 2. Re-run CodeQL and confirm that the `Detect code scanning` step no longer warns and that alerts appear under the Security tab.
 3. Keep the actual CodeQL analysis check context required on `main`.
 
