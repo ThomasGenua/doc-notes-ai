@@ -131,3 +131,148 @@ export function isDirectiveActive(d: DirectiveRecord, today: string): boolean {
 export function activeDirectives<T extends DirectiveRecord>(directives: readonly T[], today: string): T[] {
   return directives.filter((d) => isDirectiveActive(d, today));
 }
+
+/*
+ * Patient requests for a copy of their record, or for it to be deleted.
+ *
+ * - Response time: 30 days under PHIPA s. 54(2), PIPEDA s. 8(3), Alberta HIA
+ *   s. 12 and Quebec's private-sector act s. 32. BC PIPA s. 29 counts 30
+ *   "days" that exclude Saturdays and holidays; we count weekdays only, which
+ *   lands on or before the real deadline when a holiday falls in between.
+ * - Deletion: physicians must keep the clinical record for a minimum time set
+ *   by their college / regulation, so a deletion request inside that time is
+ *   refused for the clinical record (the patient may ask for a correction or
+ *   file a statement of disagreement instead). Contact details used for
+ *   reminders or messages can still be removed, which is a partial response.
+ */
+
+export const DATA_REQUEST_KINDS = {
+  export: 'A copy of their record (access request)',
+  deletion: 'Delete their information',
+} as const;
+export type DataRequestKind = keyof typeof DATA_REQUEST_KINDS;
+
+export const DATA_REQUEST_STATUSES = {
+  open: 'Open',
+  fulfilled: 'Done',
+  partly_fulfilled: 'Partly done',
+  refused: 'Refused',
+} as const;
+export type DataRequestStatus = keyof typeof DATA_REQUEST_STATUSES;
+
+const addDays = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/** The date a response is owed by: 30 days, or 30 weekdays in BC. */
+export function dataRequestDueDate(receivedOn: string, province: string | null | undefined): string {
+  if (province !== 'BC') return addDays(receivedOn, 30);
+  let date = receivedOn;
+  for (let counted = 0; counted < 30;) {
+    date = addDays(date, 1);
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) counted += 1;
+  }
+  return date;
+}
+
+export function isDataRequestOverdue(r: { status: DataRequestStatus; received_on: string; province: string | null }, today: string): boolean {
+  return r.status === 'open' && dataRequestDueDate(r.received_on, r.province) < today;
+}
+
+export interface RetentionInput {
+  province: string | null | undefined;
+  /** The latest entry in the chart (a note, an edit to the chart). */
+  lastEntryOn: string;
+  dateOfBirth: string | null | undefined;
+}
+
+/**
+ * The earliest date the clinical record may be destroyed.
+ *
+ * - ON (O. Reg. 114/94 s. 19, CPSO): 10 years after the last entry, or 10
+ *   years after the patient turned 18, whichever is later.
+ * - BC (CPSBC): 16 years after the last entry or after the age of majority
+ *   (19), whichever is later.
+ * - AB (CPSA): 10 years after the last service, or 2 years after the patient
+ *   turned 18, whichever is later.
+ * - QC (Collège des médecins): at least 5 years after the last service.
+ * - Elsewhere: the Ontario rule, as a cautious default; confirm with your
+ *   college.
+ */
+export function clinicalRecordRetentionUntil({ province, lastEntryOn, dateOfBirth }: RetentionInput): string {
+  const fromBirthday = (age: number, plusYears: number) =>
+    dateOfBirth ? addMonths(dateOfBirth, (age + plusYears) * 12) : '';
+  const latest = (...dates: string[]) => dates.filter(Boolean).sort().reverse()[0];
+  switch (province) {
+    case 'BC': return latest(addMonths(lastEntryOn, 16 * 12), fromBirthday(19, 16));
+    case 'AB': return latest(addMonths(lastEntryOn, 10 * 12), fromBirthday(18, 2));
+    case 'QC': return addMonths(lastEntryOn, 5 * 12);
+    default: return latest(addMonths(lastEntryOn, 10 * 12), fromBirthday(18, 10));
+  }
+}
+
+export function retentionBasis(province: string | null | undefined): string {
+  switch (province) {
+    case 'ON': return 'Ontario: 10 years after the last entry, or 10 years after the patient turned 18 (O. Reg. 114/94 s. 19)';
+    case 'BC': return 'BC: 16 years after the last entry or after the patient turned 19 (CPSBC)';
+    case 'AB': return 'Alberta: 10 years after the last service, or 2 years after the patient turned 18 (CPSA)';
+    case 'QC': return 'Quebec: at least 5 years after the last service (Collège des médecins)';
+    default: return '10 years after the last entry, or 10 years after the patient turned 18 — confirm your college’s rule';
+  }
+}
+
+export interface DeletionAssessment {
+  retainUntil: string;
+  withinRetention: boolean;
+  legalHold: boolean;
+}
+
+/**
+ * Whether a chart may be deleted on `today`. A legal hold always blocks it,
+ * and a retention date set on the chart (patients.retention_until) wins when
+ * it is later than the college's minimum.
+ */
+export function assessDeletion(
+  input: RetentionInput & { legalHold?: boolean; chartRetentionUntil?: string | null },
+  today: string,
+): DeletionAssessment {
+  const minimum = clinicalRecordRetentionUntil(input);
+  const retainUntil = input.chartRetentionUntil && input.chartRetentionUntil > minimum ? input.chartRetentionUntil : minimum;
+  const legalHold = Boolean(input.legalHold);
+  return { retainUntil, legalHold, withinRetention: legalHold || today < retainUntil };
+}
+
+/**
+ * The responses open to a request. A clinical record still inside its
+ * retention period cannot be deleted, so a deletion request can only be
+ * refused or partly done (e.g. contact details removed, chart archived).
+ */
+export function dataRequestOutcomes(kind: DataRequestKind, withinRetention: boolean): Exclude<DataRequestStatus, 'open'>[] {
+  if (kind === 'deletion' && withinRetention) return ['partly_fulfilled', 'refused'];
+  return ['fulfilled', 'partly_fulfilled', 'refused'];
+}
+
+export interface DataRequestResponse {
+  kind: DataRequestKind;
+  status: DataRequestStatus;
+  responded_on: string | null;
+  response_note: string | null;
+  exported_on: string | null;
+}
+
+/** Why a response cannot be saved yet, or null when it can. */
+export function dataRequestResponseProblem(r: DataRequestResponse, withinRetention: boolean): string | null {
+  if (r.status === 'open') return null;
+  if (!dataRequestOutcomes(r.kind, withinRetention).includes(r.status)) {
+    return 'The clinical record is still inside its retention period and cannot be deleted. Refuse the request, or record what was removed as partly done.';
+  }
+  if (!r.responded_on) return 'Add the date you responded to the patient.';
+  if (r.kind === 'export' && r.status !== 'refused' && !r.exported_on) return 'Download the record for the patient before marking this done.';
+  if (r.status !== 'fulfilled' && !r.response_note?.trim()) {
+    return 'Write down what was not done and why. The patient must be told the reason and that they may complain to the privacy commissioner.';
+  }
+  return null;
+}
