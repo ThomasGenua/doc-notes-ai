@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { audit, chart, digest, id, parse, WorkflowError, writing, type Tx } from './shared.js';
+import { preChartTextProblem } from './prechart-text.js';
 
 export const intakeKeys = ['concerns','timeline','medications','allergies','changes','questions'] as const;
 const answer = z.string().trim().max(2000);
@@ -13,6 +14,9 @@ export async function currentIntake(tx: Tx, row: Intake) {
   return amendment ? { ...row, answers:amendment.answers,language:amendment.language,content_hash:amendment.content_hash,created_at:amendment.created_at,amendmentId:amendment.id,revision:amendment.revision } : {...row,amendmentId:null,revision:0};
 }
 
+const PRECHART_CLOSED = "('cancelled','no_show','no-show','completed')";
+interface PreChartRow { appointment_id: string; patient_id: string; patient_name: string; scheduled_at: Date; appointment_type: string; intake_id: string; answers: z.infer<typeof intakeAnswers>;
+  language: string; hash: string; submitted_at: Date; note_id: string | null; note_status: string | null; note_hash: string | null }
 export async function selectedIntake(tx: Tx, actor: Actor, patientId: string, raw: unknown) {
   const chosen = parse(intakeSelection, raw); await chart(tx, actor, patientId);
   const row = (await tx.query<Intake>(`SELECT i.* FROM public.visit_intakes i JOIN public.appointments a ON a.id=i.appointment_id AND a.patient_id=i.patient_id AND a.physician_id=i.physician_id
@@ -135,6 +139,56 @@ export async function intakeAction(actor: Actor, action: string, raw: unknown) {
         items.push({...row,original_answers:row.answers,answers:current.answers,language:current.language,hash:current.content_hash,reviewed_at:reviewed?.created_at ?? null,amendments});
       }
       return { items, limited: rows.length > 20 }; });
+  }
+  if (action === 'prechart-queue') {
+    parse(z.object({}).strict(), raw ?? {});
+    return withActor(actor, async tx => {
+      const rows = (await tx.query<PreChartRow>(`SELECT a.id AS appointment_id,a.patient_id,a.patient_name,a.scheduled_at,a.appointment_type,
+          i.id AS intake_id,i.answers,i.language,i.content_hash AS hash,i.created_at AS submitted_at,
+          n.id AS note_id,n.status AS note_status,n.intake_context->>'contentHash' AS note_hash
+        FROM public.appointments a
+        JOIN public.visit_intakes i ON i.appointment_id=a.id AND i.patient_id=a.patient_id AND i.physician_id=a.physician_id
+        JOIN public.patients p ON p.id=a.patient_id AND p.physician_id=a.physician_id AND p.archived_at IS NULL
+        LEFT JOIN public.patient_notes n ON n.id=a.documenting_note_id
+        WHERE a.physician_id=$1 AND a.scheduled_at>=now()-interval '12 hours' AND a.scheduled_at<now()+interval '7 days'
+          AND a.status NOT IN ${PRECHART_CLOSED}
+        ORDER BY a.scheduled_at,a.id LIMIT 51`, [actor.userId])).rows;
+      const items = [];
+      for (const row of rows.slice(0, 50)) {
+        const current = await currentIntake(tx, { id: row.intake_id, patient_id: row.patient_id, appointment_id: row.appointment_id, language: row.language, answers: row.answers, content_hash: row.hash, created_at: row.submitted_at });
+        const reviewed = (await tx.query('SELECT 1 FROM public.visit_intake_reviews WHERE intake_id=$1 AND physician_id=$2 AND content_hash=$3', [row.intake_id, actor.userId, current.content_hash])).rowCount;
+        items.push({ appointmentId: row.appointment_id, patientId: row.patient_id, patientName: row.patient_name, scheduledAt: row.scheduled_at, appointmentType: row.appointment_type,
+          intakeId: row.intake_id, answers: current.answers, language: current.language, hash: current.content_hash, submittedAt: current.created_at, corrected: current.revision > 0, reviewed: !!reviewed,
+          noteId: row.note_id, noteStatus: row.note_status, noteHash: row.note_hash });
+      }
+      return { items, limited: rows.length > 50 };
+    });
+  }
+  if (action === 'prechart') {
+    const body = parse(z.object({ id, patientId: id, selection: intakeSelection, templateName: z.string().trim().min(1).max(120), notes: z.string().max(50000) }).strict(), raw);
+    return withActor(actor, async tx => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`intake-amend:${body.selection.id}`]);
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`prechart:${body.selection.appointmentId}`]);
+      const prior = (await tx.query<{ appointment_id: string | null; patient_id: string | null }>('SELECT appointment_id,patient_id FROM public.patient_notes WHERE id=$1 AND physician_id=$2', [body.id, actor.userId])).rows[0];
+      if (prior) {
+        if (prior.appointment_id !== body.selection.appointmentId || prior.patient_id !== body.patientId) throw new WorkflowError(409, 'This retry ID names a different note.');
+        return { noteId: body.id, created: false };
+      }
+      const context = await selectedIntake(tx, actor, body.patientId, body.selection);
+      const visit = (await tx.query<{ documenting_note_id: string | null }>(`SELECT documenting_note_id FROM public.appointments WHERE id=$1 AND patient_id=$2 AND physician_id=$3
+        AND scheduled_at>=now()-interval '12 hours' AND status NOT IN ${PRECHART_CLOSED} FOR UPDATE`, [body.selection.appointmentId, body.patientId, actor.userId])).rows[0];
+      if (!visit) throw new WorkflowError(404, 'Upcoming appointment not found. Pre-charting is for visits that have not happened yet.');
+      if (visit.documenting_note_id) return { noteId: visit.documenting_note_id, created: false };
+      const problem = preChartTextProblem(body.notes, context.answers);
+      if (problem) throw new WorkflowError(400, problem);
+      const patient = (await tx.query<{ first_name: string; last_name: string }>('SELECT first_name,last_name FROM public.patients WHERE id=$1 AND physician_id=$2', [body.patientId, actor.userId])).rows[0]!;
+      await writing(tx);
+      await tx.query(`INSERT INTO public.patient_notes(id,physician_id,patient_id,appointment_id,patient_name,status,notes,template_name,intake_context)
+        VALUES($1,$2,$3,$4,$5,'draft',$6,$7,$8::jsonb)`,
+      [body.id, actor.userId, body.patientId, body.selection.appointmentId, `${patient.first_name} ${patient.last_name}`, body.notes, `Pre-chart: ${body.templateName}`, JSON.stringify(context)]);
+      await audit(tx, actor, body.patientId, 'intake_precharted', context.intakeId, { noteId: body.id, appointmentId: body.selection.appointmentId, fields: body.selection.fields, contentHash: context.contentHash });
+      return { noteId: body.id, created: true };
+    });
   }
   if (action === 'select') {
     const body = parse(z.object({ patientId: id, selection: intakeSelection }).strict(), raw);

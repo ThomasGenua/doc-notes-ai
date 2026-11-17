@@ -1,4 +1,4 @@
-const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options','history','timeline','review-queue','prior-list','prior-read','board','encounter-packs','encounter-pack']);
+const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options','prechart-queue','history','timeline','review-queue','prior-list','prior-read','board','encounter-packs','encounter-pack']);
 
 /** Budget by operation cost, not by HTTP method. Global auth limits still apply. */
 export function connectedRateBucket(group:string,action:string):'autosave'|'read'|'workflow' {
