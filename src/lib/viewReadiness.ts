@@ -22,6 +22,8 @@
  *   ready       Verified to do what it says. The three here read no table
  *               because they correctly have none to read: two render their
  *               own static content, one renders the in-browser error tracker.
+ *               Others were promoted after a review with a test behind it;
+ *               each note names the spec.
  *   partial     Queries real tables and works, but carries a known defect.
  *               None remaining. It used to be twenty: the rest were writes that
  *               reported success without checking whether they succeeded, then
@@ -34,7 +36,7 @@
  *   disabled    Deliberately turned off, with an explanation on the screen
  *               itself rather than a blank panel.
  *   unreviewed  Queries real tables, every write in it checks its error, and
- *               nothing verifies it end to end. This is 105 of the 125.
+ *               nothing verifies it end to end. This is 102 of the 125.
  *
  * `unreviewed` is the honest majority and it is deliberately not called
  * "ready". It grew when the unchecked writes were fixed, which is the right
@@ -103,8 +105,8 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'subscription': { status: 'ready', component: 'SubscriptionView', note: "Reads the GPTDoc SaaS entitlement and usage projection. Checkout and Customer Portal are enabled only when Stripe server credentials and price IDs are configured." },
   'ai-observability': { status: 'unreviewed', component: 'AIObservabilityView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'analytics': { status: 'unreviewed', component: 'AnalyticsView', note: "Queries real tables (13 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'appointment-calendar': { status: 'unreviewed', component: 'AppointmentCalendarView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'appointment-form': { status: 'unreviewed', component: 'AppointmentFormView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'appointment-calendar': { status: 'ready', component: 'AppointmentCalendarView', note: "Reviewed 2026-11-16. e2e/shipped-screens.spec.ts books from the month view on a phone and finds the visit under its day. Fixed: the day panel sat beside the grid and ran off a phone; saving returned to the gated appointments list." },
+  'appointment-form': { status: 'ready', component: 'AppointmentFormView', note: "Reviewed 2026-11-16. e2e/shipped-screens.spec.ts books through it from the calendar. Fixed: a repeat could end before the appointment it repeats." },
   'appointment-reminders': { status: 'unreviewed', component: 'AppointmentRemindersView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'appointments': { status: 'unreviewed', component: 'AppointmentsListView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'ar-aging': { status: 'unreviewed', component: 'ARAgingReportView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -123,7 +125,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'care-gaps': { status: 'unreviewed', component: 'CareGapsWidget', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'care-plans': { status: 'unreviewed', component: 'CarePlanBuilderView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'ccda-import': { status: 'demo', component: 'CCDAImportView', note: "Parses C-CDA in the browser and reports \"imported\". Nothing is written to any table." },
-  'chat': { status: 'unreviewed', component: 'ChatView', note: "Queries real tables (1 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'chat': { status: 'unreviewed', component: 'ChatView', note: "Queries real tables (1 call sites). Reviewed 2026-11-16 for layout and attachment errors (e2e/shipped-screens.spec.ts opens it on a phone); a model answer is not verified end to end." },
   'check-in-kiosk': { status: 'unreviewed', component: 'CheckInKioskView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'claim-scrubber': { status: 'unreviewed', component: 'ClaimScrubberView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'claims': { status: 'unreviewed', component: 'ClaimsTrackingView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -131,7 +133,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'client-observability': { status: 'ready', component: 'ClientObservabilityView', note: "Renders errors from the in-browser error tracker. That is its whole data source." },
   'clinical-decision-support': { status: 'unreviewed', component: 'ClinicalDecisionSupportView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'clinical-trials': { status: 'unreviewed', component: 'ClinicalTrialMatchView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'code-lookup': { status: 'unreviewed', component: 'CodeLookupView', note: "Queries real tables (1 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'code-lookup': { status: 'ready', component: 'CodeLookupView', note: "Reviewed 2026-11-16; US practices only, so pinned by CodeLookupView.test.tsx rather than e2e. Fixed: model-suggested codes are labelled as such, ICD-10 results no longer appear under CPT, a failed or empty search no longer shows the common list as results." },
   'compliance-review': { status: 'unreviewed', component: 'ComplianceReviewQueueView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'compliance-tracker': { status: 'unreviewed', component: 'ComplianceTrackerView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'consent-forms': { status: 'unreviewed', component: 'ConsentFormView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -148,7 +150,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'disease-flowsheets': { status: 'unreviewed', component: 'DiseaseFlowsheetsView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'disease-registry': { status: 'unreviewed', component: 'ChronicDiseaseRegistryView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'documents': { status: 'unreviewed', component: 'DocumentsView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'drug-interactions': { status: 'unreviewed', component: 'DrugInteractionView', note: "Queries real tables (1 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'drug-interactions': { status: 'unreviewed', component: 'DrugInteractionView', note: "Queries real tables (1 call sites). Reviewed 2026-11-16 (no defect found; e2e/shipped-screens.spec.ts opens it on a phone); a live Health Canada search is not verified end to end." },
   'econsults': { status: 'pilot', component: 'EconsultsView', note: "Queries real tables. e2e/practice-modules.spec.ts (@full-surface) exercises create, save and read-back, and another clinician's isolation. Clinically approved for the pilot by the product owner on 2026-11-08." },
   'edi-export': { status: 'unreviewed', component: 'EDIExportView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'education-assignments': { status: 'unreviewed', component: 'EducationAssignmentsView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -182,7 +184,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'no-show-risk': { status: 'unreviewed', component: 'NoShowRiskView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'note-detail': { status: 'pilot', component: 'NoteDetailView', note: "Edit, approve or reject, export the note as PDF, and record the EMR handoff (approved → export attempted → export confirmed). Covered end-to-end." },
   'notes': { status: 'pilot', component: 'NotesListView', note: "Note list. Covered end-to-end." },
-  'notifications': { status: 'unreviewed', component: 'NotificationCenter', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'notifications': { status: 'unreviewed', component: 'NotificationCenter', note: "Queries real tables (8 call sites). Reviewed 2026-11-16: times now use the clinic zone, Dismiss cannot double-submit, and e2e/shipped-screens.spec.ts loads it on a phone; dismissing is not verified end to end." },
   'ocr-chart-import': { status: 'unreviewed', component: 'OCRChartImportView', note: "Queries real tables (1 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'order-sets': { status: 'unreviewed', component: 'OrderSetsView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'patient-detail': { status: 'pilot', component: 'PatientDetailView', note: "The chart. Covered end-to-end." },

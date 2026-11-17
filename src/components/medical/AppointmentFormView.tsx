@@ -157,6 +157,10 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     }
 
     if (conflictState !== 'ready') { toast.error(ui('Wait for the schedule check before saving.')); return; }
+    if (formData.isRecurring && recurrenceEndDate && format(recurrenceEndDate, 'yyyy-MM-dd') < format(selectedDate, 'yyyy-MM-dd')) {
+      toast.error(ui('The repeat end date must be on or after the appointment date.'));
+      return;
+    }
     let scheduledAt: Date;
     try { scheduledAt = clinicAppointmentTime(selectedDate, selectedTime); }
     catch { toast.error(ui('This clinic time is invalid or ambiguous because of a clock change. Choose another time.')); return; }
@@ -405,7 +409,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
               </div>
 
               {formData.isRecurring && (
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label>{ui('Recurrence Pattern')}</Label>
                     <Select
@@ -446,7 +450,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
                           defaultMonth={recurrenceEndDate ?? selectedDate ?? clinicToday()}
                           selected={recurrenceEndDate}
                           onSelect={setRecurrenceEndDate}
-                          disabled={(date) => format(date, 'yyyy-MM-dd') < format(clinicToday(), 'yyyy-MM-dd')}
+                          disabled={(date) => format(date, 'yyyy-MM-dd') < format(selectedDate ?? clinicToday(), 'yyyy-MM-dd')}
                           locale={dateLocale}
                           initialFocus
                           className="pointer-events-auto"

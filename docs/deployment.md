@@ -282,11 +282,49 @@ And one that is not a probe:
   overdue from the first request and stay that way until something records a
   run — that is the correct answer, not a bug.
 
-Configure an external monitor for the frontend, health, readiness, TLS expiry,
-`/ops/status`, and host disk pressure. The old `deploy/monitor.sh` is absent;
-there is no repository-provided webhook monitor to schedule in this checkout.
 `/ops/status` adds database size and redacted failed-login counts to the
 scheduled-job state without exposing addresses or account names.
+
+### External monitor (`deploy/monitor.mjs`)
+
+One dependency-free Node script checks the frontend (HTTP 200 **and** the app
+shell, so a proxy error page answering 200 still fails), `/health`, `/ready`,
+`/ops/status` when `CRON_SECRET` is set (sent over HTTPS only), TLS certificate
+expiry, and optionally free disk space. It never signs in and never reads chart
+data. Everything is configured from the environment — never commit the
+webhook URL or the cron secret:
+
+| Variable | Meaning |
+| --- | --- |
+| `MONITOR_APP_URL`, `MONITOR_API_URL` | Origins to check (HTTPS; HTTP only for loopback) |
+| `CRON_SECRET` | Optional; adds `/ops/status` (overdue backups, failed sign-in spikes) |
+| `MONITOR_WEBHOOK_URL` | Optional HTTPS webhook; payload has `text` and `content`, so Slack, Teams, Mattermost and Discord accept it |
+| `MONITOR_STATE_FILE` | Optional; alert only when the set of failing checks changes, including a recovery message |
+| `MONITOR_TLS_WARN_DAYS` | Default 14 |
+| `MONITOR_DISK_PATH`, `MONITOR_DISK_MIN_FREE_PERCENT` | Optional disk check on the host it runs on; default 10% |
+
+Exit code 0 = all passing, 1 = something failing, 2 = configuration error.
+Run it every 5 minutes from a machine that is **not** the API host, for
+example with a systemd timer or cron whose environment file is readable only
+by the monitoring user:
+
+```cron
+*/5 * * * * set -a; . /etc/gptdoc/monitor.env; set +a; node /opt/gptdoc/deploy/monitor.mjs >> /var/log/gptdoc-monitor.log 2>&1
+```
+
+Run a second copy on the API host with only `MONITOR_DISK_PATH` and
+`MONITOR_API_URL=http://127.0.0.1:8080` for disk pressure.
+
+**GitHub backstop.** `.github/workflows/uptime.yml` runs the same script every
+15 minutes against the repository variables `MONITOR_APP_URL` and
+`MONITOR_API_URL`, posting to the optional `MONITOR_WEBHOOK_URL` repository
+secret. It skips when the variables are unset and does not check
+`/ops/status`, because `CRON_SECRET` should not leave the hosting side.
+
+**Frontend errors** are already reported: `src/lib/errorTracker.ts` posts a
+fixed category code and build revision (never messages, stacks or URLs) to
+`POST /client-errors`, which logs a `client error` warning line. Alert on a
+rise in those lines in the host's log collector.
 
 Compose uses Docker's `local` logging driver with bounded rotation, so logs
 survive process/container restarts without filling the disk. The production

@@ -191,8 +191,8 @@ export function ReportsView() {
   const COLORS = ['hsl(var(--primary))', 'hsl(var(--secondary))', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6'];
 
   return (
-    <div className="flex-1 p-6 space-y-6 overflow-auto">
-      <div className="flex items-center justify-between">
+    <div className="flex-1 p-4 sm:p-6 space-y-6 overflow-auto">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <BarChart3 className="w-6 h-6 text-primary" />
@@ -202,7 +202,7 @@ export function ReportsView() {
             {ui('Practice analytics and performance reports')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select value={reportPeriod} onValueChange={setReportPeriod}>
             <SelectTrigger className="w-40">
               <SelectValue />
@@ -222,7 +222,7 @@ export function ReportsView() {
       </div>
 
       {/* Summary Stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -278,7 +278,7 @@ export function ReportsView() {
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Monthly Appointments */}
         <Card>
           <CardHeader>
@@ -402,7 +402,7 @@ export function ReportsView() {
           <CardTitle>{ui('Quick Reports')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Button variant="outline" className="h-20 flex-col gap-2" onClick={generatePDF}>
               <Users className="w-6 h-6" />
               <span>{ui('Patient Panel Report')}</span>

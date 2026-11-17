@@ -382,7 +382,7 @@ export function SecuritySettingsView() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Change Password */}
         <Card>
           <CardHeader>
@@ -590,7 +590,7 @@ export function SecuritySettingsView() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 flex-wrap">
             <Label htmlFor="session-timeout-minutes" className="flex-shrink-0">{ui("Auto-logout after")}</Label>
             <Input 
               id="session-timeout-minutes"
