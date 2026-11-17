@@ -12,6 +12,18 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { Immunization, Patient } from "@/types/medical";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { clinicTodayDate } from "@/lib/followUpDates";
+import { checkImmunizationDates } from "@/lib/immunizationDates";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface ImmunizationFormViewProps {
   immunization: Immunization | null;
@@ -46,7 +58,7 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
     vaccineName: "",
     vaccineCode: "",
     doseNumber: "1",
-    administeredDate: format(new Date(), 'yyyy-MM-dd'),
+    administeredDate: clinicTodayDate(),
     expirationDate: "",
     lotNumber: "",
     manufacturer: "",
@@ -100,18 +112,30 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
     }
   };
 
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const dateCheck = checkImmunizationDates({
+    administered: formData.administeredDate,
+    nextDoseDue: formData.nextDoseDue,
+    lotExpiration: formData.expirationDate,
+  }, clinicTodayDate());
+
   const handleSave = async () => {
-    if (!user) return;
-    if (!formData.patientName || !formData.vaccineName || !formData.administeredDate) {
+    if (!user || saving) return;
+    if (!formData.patientName.trim() || !formData.vaccineName.trim() || !formData.administeredDate) {
       toast.error("Please fill in required fields");
+      return;
+    }
+    if (dateCheck.errors.length > 0) {
+      toast.error(dateCheck.errors[0]);
       return;
     }
 
     const immunizationData = {
       physician_id: user.id,
       patient_id: formData.patientId || null,
-      patient_name: formData.patientName,
-      vaccine_name: formData.vaccineName,
+      patient_name: formData.patientName.trim(),
+      vaccine_name: formData.vaccineName.trim(),
       vaccine_code: formData.vaccineCode || null,
       dose_number: parseInt(formData.doseNumber) || 1,
       administered_date: formData.administeredDate,
@@ -125,46 +149,53 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
       next_dose_due: formData.nextDoseDue || null,
     };
 
-    if (isNew) {
-      const { data, error } = await api.from('immunizations').insert(immunizationData).select().single();
-      if (error) {
-        toast.error("Failed to add immunization");
-        console.error(error);
-      } else {
-        await logAction({
-          action: 'create',
-          tableName: 'immunizations',
-          recordId: data?.id,
-          patientId: formData.patientId || undefined,
-          patientName: formData.patientName,
-          newValues: immunizationData,
-        });
-        toast.success("Immunization recorded");
-        onBack();
+    setSaving(true);
+    try {
+      if (isNew) {
+        const { data, error } = await api.from('immunizations').insert(immunizationData).select().single();
+        if (error) {
+          toast.error("Failed to add immunization");
+          console.error(error);
+        } else {
+          await logAction({
+            action: 'create',
+            tableName: 'immunizations',
+            recordId: data?.id,
+            patientId: formData.patientId || undefined,
+            patientName: formData.patientName,
+            newValues: immunizationData,
+          });
+          toast.success("Immunization recorded");
+          onBack();
+        }
+      } else if (immunization) {
+        const { error } = await api.from('immunizations').update(immunizationData).eq('id', immunization.id);
+        if (error) {
+          toast.error("Failed to update immunization");
+          console.error(error);
+        } else {
+          await logAction({
+            action: 'update',
+            tableName: 'immunizations',
+            recordId: immunization.id,
+            patientId: formData.patientId || undefined,
+            patientName: formData.patientName,
+            newValues: immunizationData,
+          });
+          toast.success("Immunization updated");
+          onBack();
+        }
       }
-    } else if (immunization) {
-      const { error } = await api.from('immunizations').update(immunizationData).eq('id', immunization.id);
-      if (error) {
-        toast.error("Failed to update immunization");
-        console.error(error);
-      } else {
-        await logAction({
-          action: 'update',
-          tableName: 'immunizations',
-          recordId: immunization.id,
-          patientId: formData.patientId || undefined,
-          patientName: formData.patientName,
-          newValues: immunizationData,
-        });
-        toast.success("Immunization updated");
-        onBack();
-      }
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!immunization) return;
+    if (!immunization || saving) return;
+    setSaving(true);
     const { error } = await api.from('immunizations').delete().eq('id', immunization.id);
+    setSaving(false);
     if (error) {
       toast.error("Failed to delete immunization");
     } else {
@@ -181,11 +212,11 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
   };
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-y-auto">
+    <div className="flex-1 flex flex-col p-4 sm:p-6 overflow-y-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -199,11 +230,11 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
         </div>
         <div className="flex items-center gap-2">
           {!isNew && (
-            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
+            <Button variant="ghost" size="icon" onClick={() => setConfirmDelete(true)} disabled={saving} aria-label="Delete immunization" className="text-destructive hover:text-destructive">
               <Trash2 className="w-5 h-5" />
             </Button>
           )}
-          <Button variant="medical" onClick={handleSave}>
+          <Button variant="medical" onClick={handleSave} disabled={saving}>
             <Save className="w-4 h-4 mr-2" />
             {isNew ? "Save" : "Update"}
           </Button>
@@ -211,17 +242,22 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
       </div>
 
       <div className="max-w-3xl space-y-6">
+        {(dateCheck.errors.length > 0 || dateCheck.warnings.length > 0) && (
+          <div role="alert" className="rounded-lg border border-warning bg-warning/10 p-3 text-sm space-y-1">
+            {[...dateCheck.errors, ...dateCheck.warnings].map((message) => <p key={message}>{message}</p>)}
+          </div>
+        )}
         {/* Patient Info */}
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Patient Information</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Select Patient</Label>
                 <Select value={formData.patientId} onValueChange={handlePatientSelect}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Select Patient">
                     <SelectValue placeholder="Choose patient..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -234,11 +270,14 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Or Enter Name *</Label>
+                <Label htmlFor="imm-patient-name">Or Enter Name *</Label>
                 <Input
+                  id="imm-patient-name"
                   placeholder="Patient name"
                   value={formData.patientName}
-                  onChange={(e) => setFormData(prev => ({ ...prev, patientName: e.target.value }))}
+                  // Typing a different name unlinks the chart, so a record can
+                  // never carry one patient's name and another patient's id.
+                  onChange={(e) => setFormData(prev => ({ ...prev, patientId: "", patientName: e.target.value }))}
                 />
               </div>
             </div>
@@ -254,11 +293,11 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Quick Select Vaccine</Label>
                 <Select onValueChange={handleVaccineSelect}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Quick Select Vaccine">
                     <SelectValue placeholder="Common vaccines..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -271,26 +310,29 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Vaccine Name *</Label>
+                <Label htmlFor="imm-vaccine-name">Vaccine Name *</Label>
                 <Input
+                  id="imm-vaccine-name"
                   placeholder="Enter vaccine name"
                   value={formData.vaccineName}
                   onChange={(e) => setFormData(prev => ({ ...prev, vaccineName: e.target.value }))}
                 />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>CPT Code</Label>
+                <Label htmlFor="imm-code">CPT Code</Label>
                 <Input
+                  id="imm-code"
                   placeholder="e.g., 90686"
                   value={formData.vaccineCode}
                   onChange={(e) => setFormData(prev => ({ ...prev, vaccineCode: e.target.value }))}
                 />
               </div>
               <div className="space-y-2">
-                <Label>Dose Number</Label>
+                <Label htmlFor="imm-dose">Dose Number</Label>
                 <Input
+                  id="imm-dose"
                   type="number"
                   min="1"
                   value={formData.doseNumber}
@@ -298,34 +340,39 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
                 />
               </div>
               <div className="space-y-2">
-                <Label>Administered Date *</Label>
+                <Label htmlFor="imm-administered">Administered Date *</Label>
                 <Input
+                  id="imm-administered"
+                  max={clinicTodayDate()}
                   type="date"
                   value={formData.administeredDate}
                   onChange={(e) => setFormData(prev => ({ ...prev, administeredDate: e.target.value }))}
                 />
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>Lot Number</Label>
+                <Label htmlFor="imm-lot">Lot Number</Label>
                 <Input
+                  id="imm-lot"
                   placeholder="Lot #"
                   value={formData.lotNumber}
                   onChange={(e) => setFormData(prev => ({ ...prev, lotNumber: e.target.value }))}
                 />
               </div>
               <div className="space-y-2">
-                <Label>Manufacturer</Label>
+                <Label htmlFor="imm-manufacturer">Manufacturer</Label>
                 <Input
+                  id="imm-manufacturer"
                   placeholder="e.g., Pfizer"
                   value={formData.manufacturer}
                   onChange={(e) => setFormData(prev => ({ ...prev, manufacturer: e.target.value }))}
                 />
               </div>
               <div className="space-y-2">
-                <Label>Expiration Date</Label>
+                <Label htmlFor="imm-expiration">Expiration Date</Label>
                 <Input
+                  id="imm-expiration"
                   type="date"
                   value={formData.expirationDate}
                   onChange={(e) => setFormData(prev => ({ ...prev, expirationDate: e.target.value }))}
@@ -341,14 +388,14 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
             <CardTitle className="text-lg">Administration Details</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label>Injection Site</Label>
                 <Select
                   value={formData.site}
                   onValueChange={(v: Immunization['site']) => setFormData(prev => ({ ...prev, site: v }))}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Injection Site">
                     <SelectValue placeholder="Select site" />
                   </SelectTrigger>
                   <SelectContent>
@@ -366,7 +413,7 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
                   value={formData.route}
                   onValueChange={(v: Immunization['route']) => setFormData(prev => ({ ...prev, route: v }))}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Route">
                     <SelectValue placeholder="Select route" />
                   </SelectTrigger>
                   <SelectContent>
@@ -379,8 +426,9 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Administering Provider</Label>
+                <Label htmlFor="imm-provider">Administering Provider</Label>
                 <Input
+                  id="imm-provider"
                   placeholder="Provider name"
                   value={formData.administeringProvider}
                   onChange={(e) => setFormData(prev => ({ ...prev, administeringProvider: e.target.value }))}
@@ -388,16 +436,19 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Next Dose Due (if series)</Label>
+              <Label htmlFor="imm-next-dose">Next Dose Due (if series)</Label>
               <Input
+                id="imm-next-dose"
+                min={formData.administeredDate || undefined}
                 type="date"
                 value={formData.nextDoseDue}
                 onChange={(e) => setFormData(prev => ({ ...prev, nextDoseDue: e.target.value }))}
               />
             </div>
             <div className="space-y-2">
-              <Label>Notes</Label>
+              <Label htmlFor="imm-notes">Notes</Label>
               <Textarea
+                id="imm-notes"
                 placeholder="Additional notes or reactions..."
                 value={formData.notes}
                 onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
@@ -407,6 +458,20 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
           </CardContent>
         </Card>
       </div>
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this immunization record?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {formData.vaccineName} given to {formData.patientName} on {formData.administeredDate} will be removed from the record. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleDelete()} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isOutsideReferenceRange } from "@/lib/labReferenceRange";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,6 +73,14 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
     isAbnormal: false,
     notes: '',
   });
+
+  const valueNumber = formData.value === '' ? null : Number(formData.value);
+  const outside = isOutsideReferenceRange(valueNumber, formData.referenceRange);
+  // A value outside its own reference range is flagged as soon as it is typed.
+  // Left to the switch alone, an unflagged potassium of 6.8 saved as normal.
+  useEffect(() => {
+    if (outside) setFormData(prev => (prev.isAbnormal ? prev : { ...prev, isAbnormal: true }));
+  }, [outside, formData.value, formData.referenceRange]);
 
   const handlePatientSelect = (patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -149,9 +158,9 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
 
   return (
     <div className="flex-1 overflow-auto">
-      <div className="p-6 border-b border-border">
+      <div className="p-4 sm:p-6 border-b border-border">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -161,15 +170,15 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
         </div>
       </div>
 
-      <div className="p-6 max-w-2xl">
+      <div className="p-4 sm:p-6 max-w-2xl">
         <Card>
-          <CardContent className="p-6 space-y-6">
+          <CardContent className="p-4 sm:p-6 space-y-6">
             {/* Patient Selection */}
             <div className="space-y-2">
               <Label>Patient *</Label>
               {patients.length > 0 ? (
                 <Select value={formData.patientId} onValueChange={handlePatientSelect}>
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Patient">
                     <SelectValue placeholder="Select a patient" />
                   </SelectTrigger>
                   <SelectContent>
@@ -222,7 +231,7 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
             <div className="space-y-2">
               <Label>Quick Select Common Test</Label>
               <Select onValueChange={handleTestSelect}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Quick Select Common Test">
                   <SelectValue placeholder="Choose a common test or enter custom below" />
                 </SelectTrigger>
                 <SelectContent>
@@ -237,8 +246,9 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
 
             {/* Test Name */}
             <div className="space-y-2">
-              <Label>Test Name *</Label>
+              <Label htmlFor="lab-test-name">Test Name *</Label>
               <Input
+                id="lab-test-name"
                 placeholder="e.g., Hemoglobin"
                 value={formData.testName}
                 onChange={(e) => setFormData({ ...formData, testName: e.target.value })}
@@ -268,8 +278,9 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
             {/* Value and Unit */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Value</Label>
+                <Label htmlFor="lab-value">Value</Label>
                 <Input
+                  id="lab-value"
                   type="number"
                   step="0.01"
                   placeholder="e.g., 14.5"
@@ -278,8 +289,9 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Unit</Label>
+                <Label htmlFor="lab-unit">Unit</Label>
                 <Input
+                  id="lab-unit"
                   placeholder="e.g., g/dL"
                   value={formData.unit}
                   onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
@@ -289,8 +301,9 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
 
             {/* Reference Range */}
             <div className="space-y-2">
-              <Label>Reference Range</Label>
+              <Label htmlFor="lab-range">Reference Range</Label>
               <Input
+                id="lab-range"
                 placeholder="e.g., 12.0-17.5"
                 value={formData.referenceRange}
                 onChange={(e) => setFormData({ ...formData, referenceRange: e.target.value })}
@@ -298,12 +311,20 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
             </div>
 
             {/* Abnormal Flag */}
-            <div className="flex items-center justify-between p-4 rounded-lg border border-border">
+            <div className="flex items-center justify-between gap-3 p-4 rounded-lg border border-border">
               <div>
-                <Label className="text-base">Abnormal Result</Label>
+                <Label htmlFor="lab-abnormal" className="text-base">Abnormal Result</Label>
                 <p className="text-sm text-muted-foreground">Mark if this value is outside normal range</p>
+                {outside && (
+                  <p role="status" className={cn("text-sm mt-1", formData.isAbnormal ? "text-muted-foreground" : "text-warning font-medium")}>
+                    {formData.isAbnormal
+                      ? 'Marked abnormal: the value is outside the reference range.'
+                      : 'The value is outside the reference range but is not marked abnormal.'}
+                  </p>
+                )}
               </div>
               <Switch
+                id="lab-abnormal"
                 checked={formData.isAbnormal}
                 onCheckedChange={(checked) => setFormData({ ...formData, isAbnormal: checked })}
               />
@@ -311,8 +332,9 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
 
             {/* Notes */}
             <div className="space-y-2">
-              <Label>Notes (Optional)</Label>
+              <Label htmlFor="lab-notes">Notes (Optional)</Label>
               <Textarea
+                id="lab-notes"
                 placeholder="Add any notes about this result..."
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}

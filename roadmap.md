@@ -11,7 +11,9 @@
 - [x] Annual Exams, E-Consults, Group Visits, smart phrases, sign bar and health card text in all six interface languages (machine drafts, not native-speaker reviewed)
 - [ ] Review remaining unreviewed screens
   - [x] Shipped-but-unreviewed screens reviewed on a phone (2026-11-16): Calendar, appointment form and code lookup are now `ready`; notifications, AI assistant and drug checker reviewed, with notes. Fixed: saving an appointment from the Calendar opened a "Not part of the pilot" screen; a repeat could end before its first visit; code lookup showed ICD-10 results under CPT, a failed search as if it were results, and AI-suggested codes without saying so. Covered by e2e/shipped-screens.spec.ts and CodeLookupView.test.tsx
-  - [ ] 102 screens behind the pilot gate are still unreviewed (src/lib/viewReadiness.ts)
+  - [x] Clinical record screens reviewed on a phone (2026-11-16): prescriptions, lab entry, immunizations and their form, tasks and the task form are now `ready`; the prescription form and lab results list reviewed, with notes. Fixed: a new prescription read "0 refills left", and Refill reported success while the database stored nothing (removed); immunization and lab dates read a day early, and saving an immunization moved it back another day; an out-of-range lab value saved as normal; a typed patient name kept another chart's id; one tap deleted an immunization. Covered by e2e/clinical-record-screens.spec.ts, labReferenceRange.test.ts and immunizationDates.test.ts
+  - [ ] 96 screens behind the pilot gate are still unreviewed (src/lib/viewReadiness.ts)
+  - [ ] Decide whether physicians may record a prescription refill (needs a database UPDATE policy on prescriptions; deliberately not added in 20260916120000)
 - [x] AB (03.01R) and QC (15894) e-consult codes, BC group visit ranges as hints
 - [ ] BC e-consult, AB and QC group visit codes — not found in published sources; doctors enter their own
 - [x] Faster sign-off: sticky Review & sign bar, Ctrl/Cmd+Enter, blanks block signing
