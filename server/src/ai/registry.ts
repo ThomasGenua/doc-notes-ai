@@ -18,6 +18,7 @@ import { validateInstructionTranslation, instructionTranslationPrompt, INSTRUCTI
 import { validateWriteFromVisit, writeFromVisitPrompt, WRITE_FROM_VISIT_SYSTEM } from './visitDocument.js';
 import { previousVisitsToPrompt } from './previousVisits.js';
 import { CODE_SETS, DEFAULT_CODING_JURISDICTION, type CodingJurisdiction } from './codingJurisdiction.js';
+import { chatModel, chatProModel } from './providers.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -100,8 +101,15 @@ export interface AiFunctionSpec {
   postProcess?: (parsed: any) => any;
 }
 
-const FLASH = 'google/gemini-2.5-flash';
-const PRO = 'google/gemini-2.5-pro';
+/**
+ * The model a chat function requests. `FLASH` (fast) resolves to `AI_MODEL`
+ * and `PRO` to `AI_PRO_MODEL` (falling back to `AI_MODEL`), both defaulting to
+ * local LM Studio Qwen. A local single-model deployment runs both tiers on the
+ * same Qwen model; a deployment that wants a distinct stronger model sets
+ * `AI_PRO_MODEL`.
+ */
+const FLASH = chatModel();
+const PRO = chatProModel();
 
 /**
  * Shared by `voice-to-note` and `note-style-preview`, which must produce the

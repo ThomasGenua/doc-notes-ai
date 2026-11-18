@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { chatApiKey, chatModel } from '../ai/providers.js';
 import { patientConsentRefusal } from '../ai/consent.js';
 import { accountAccess, aiEntryRefusal, aiSpendRefusal } from '../billing/access.js';
 
@@ -59,7 +60,7 @@ export function triageMessageRoutes(app: Express): void {
     if (boundary) return res.status(503).json({ error: boundary });
 
     const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    const apiKey = chatApiKey();
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
     // One paid model call per message below. Whether the account may make any
@@ -122,7 +123,7 @@ export function triageMessageRoutes(app: Express): void {
               req.actor.userId,
               m.patient_id,
               'ai:triage-message',
-              JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+              JSON.stringify({ provider: `${chatModel()} via ${new URL(GATEWAY).host}` }),
             ]),
           );
         } catch (err) {
@@ -135,7 +136,7 @@ export function triageMessageRoutes(app: Express): void {
           signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: chatModel(),
             messages: [
               { role: 'system', content: SYSTEM },
               { role: 'user', content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },

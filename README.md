@@ -58,6 +58,46 @@ the backstop under the application's own authorization, and a superuser
 connection silently removes it — every isolation test would pass while testing
 nothing.
 
+### Local AI provider (drafting)
+
+GPTDoc treats notes as PHI, so note drafting defaults to a **local** LM Studio
+Qwen model and never sends clinical text to a US-hosted API unless you point it
+there. Three server-side variables control the OpenAI-compatible chat path
+(`server/src/ai/providers.ts`):
+
+| Variable | Default (LM Studio, local) | Notes |
+| --- | --- | --- |
+| `AI_BASE_URL` | `http://127.0.0.1:1234/v1` | The client POSTs to `$AI_BASE_URL/chat/completions` |
+| `AI_MODEL` | `qwen3.8-9b-distill` | Model requested for every chat function |
+| `AI_API_KEY` | `lm-studio` | Bearer key; LM Studio accepts the placeholder |
+
+An optional `AI_PRO_MODEL` selects a distinct stronger model for the
+"pro"-tier functions (note-grounding audit, follow-up extraction, evidence
+search); it defaults to `AI_MODEL`, which is all a local single-model
+deployment needs.
+
+Start LM Studio with the Qwen model loaded and the server running on
+`127.0.0.1:1234`, and drafting works with no further configuration. To use
+**Ollama Cloud DeepSeek V4 Pro** instead, set in `server/.env`:
+
+```bash
+AI_BASE_URL=https://ollama.com/v1
+AI_MODEL=deepseek-v4-pro:cloud
+AI_API_KEY=<your Ollama key>
+```
+
+These three are the canonical names; the legacy `AI_GATEWAY_URL` /
+`AI_GATEWAY_API_KEY` are still honoured as a fallback for existing deployments.
+`AI_API_KEY` belongs only on the server — never in a `VITE_*` variable, a
+frontend bundle, or a committed `.env` file.
+
+The **"rewrite in plain language for the patient"** action (an after-visit
+summary, `after-visit-summary` in `server/src/ai/registry.ts`, and the "Summary
+for the patient" starter in the write-from-visit card) runs through the same
+provider layer and is clearly labelled a draft the clinician edits before
+anything is saved, printed, or sent — nothing is finalized without the
+clinician accepting the draft.
+
 ## Checks
 
 | Command | What it covers |

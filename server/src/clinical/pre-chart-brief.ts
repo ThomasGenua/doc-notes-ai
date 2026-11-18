@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { chatApiKey, chatModel } from '../ai/providers.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { cacheIsForPatient, compareFingerprints, describeStaleness, type SourceFingerprintEntry } from './brief-freshness.js';
 import { buildVisitBrief, isPatientsOwnVisit } from './visit-brief.js';
@@ -56,7 +57,7 @@ export function preChartBriefRoutes(app: Express): void {
     };
     if (!appointmentId) return res.status(400).json({ error: 'appointmentId is required' });
 
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    const apiKey = chatApiKey();
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
     // Everything up to and including the disclosure record runs in one
@@ -203,7 +204,7 @@ export function preChartBriefRoutes(app: Express): void {
           patientId,
           'ai:pre-chart-brief',
           JSON.stringify({
-            provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}`,
+            provider: `${chatModel()} via ${new URL(GATEWAY).host}`,
             appointment_id: appointmentId,
             comparison_from: built.window.from,
             change_count: built.changes.length,
@@ -291,7 +292,7 @@ export function preChartBriefRoutes(app: Express): void {
       signal: AbortSignal.timeout(60_000),
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: chatModel(),
         messages: [
           { role: 'system', content: SYSTEM },
           {

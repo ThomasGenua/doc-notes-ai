@@ -1,6 +1,7 @@
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { boundaryPublicState, dataBoundaryRefusal, gatewayUrl } from './boundary.js';
+import { chatApiKey } from './providers.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -59,9 +60,9 @@ export function aiRoutes(app: Express): void {
         return void response.status(503).json({ error: boundary });
       }
 
-      const apiKey = process.env.AI_GATEWAY_API_KEY;
+      const apiKey = chatApiKey();
       if (!apiKey) {
-        request.log.error('AI_GATEWAY_API_KEY is not configured');
+        request.log.error('AI_API_KEY is not configured');
         return void response.status(503).json({ error: 'AI service is not configured' });
       }
 

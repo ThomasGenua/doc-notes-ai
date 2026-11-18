@@ -50,7 +50,7 @@ describe('care draft extraction — restricted database and local model stub',{s
   });
   it('commits disclosure before sending only selected sources; generation and verification write no care case',async()=>{
     const result=await generate();assert.deepEqual(result,{proposals:decision});assert.equal(disclosures,requests);
-    const wire=received as {messages:Array<{content:string}>;model:string};assert.equal(wire.model,'google/gemini-2.5-flash');const sent=JSON.parse(wire.messages[1]!.content).sources;assert.deepEqual(sent.map((s:{id:string})=>s.id),[noteId]);assert.equal(sent[0].content.includes(choice),true);
+    const wire=received as {messages:Array<{content:string}>;model:string};assert.equal(wire.model,'qwen3.8-9b-distill');const sent=JSON.parse(wire.messages[1]!.content).sources;assert.deepEqual(sent.map((s:{id:string})=>s.id),[noteId]);assert.equal(sent[0].content.includes(choice),true);
     assert.deepEqual(await drafts.careDraftAction(owner,'verify',request()),{current:true});
     assert.equal((await db.withActor(owner,tx=>tx.query('SELECT count(*)::int AS n FROM public.care_cases WHERE patient_id=$1',[patient]))).rows[0].n,0);
   });

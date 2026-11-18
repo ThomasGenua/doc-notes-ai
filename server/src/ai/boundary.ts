@@ -1,12 +1,18 @@
 import { config } from '../config.js';
+import { chatCompletionsUrl } from './providers.js';
 import {
   AI_CONSENT_NOTICE_VERSION,
   consentNotice,
   type ConsentKind,
 } from './consent-copy.js';
 
+/**
+ * The chat-completions URL. Resolved once through the canonical provider
+ * config (AI_BASE_URL, default local LM Studio) so every chat consumer and
+ * the consent/residency checks agree on where clinical text is going.
+ */
 export function gatewayUrl(): string {
-  return process.env.AI_GATEWAY_URL?.trim() || 'https://ai.gateway.lovable.dev/v1/chat/completions';
+  return chatCompletionsUrl();
 }
 
 export function gatewayHost(): string {
@@ -44,7 +50,9 @@ export function dataBoundaryRefusal(): string | null {
   if (config.NODE_ENV !== 'production') return null;
   if (!config.AI_DATA_BOUNDARY_ACKNOWLEDGED) return 'AI data-boundary assessment has not been acknowledged for this deployment.';
   try {
-    const url = new URL(process.env.AI_GATEWAY_URL ?? '');
+    // The resolved URL (AI_BASE_URL or the local default), not the raw legacy
+    // variable: production must still refuse the local HTTP default.
+    const url = new URL(gatewayUrl());
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
   } catch { return 'AI data-boundary approval requires an explicitly configured HTTPS inference endpoint.'; }
   return null;

@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { chatModel } from '../ai/providers.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
@@ -10,7 +11,7 @@ import { renderApprovedForm } from './render-document.js';
 import { aiAccessRefusal } from '../billing/access.js';
 
 const GATEWAY = gatewayUrl();
-const MODEL = 'google/gemini-2.5-flash';
+const MODEL = chatModel();
 
 /**
  * Drafting form answers from a chart.

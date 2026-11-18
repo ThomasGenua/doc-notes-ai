@@ -14,16 +14,17 @@ process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
  */
 
 describe('gateway residency', () => {
-  it('fails closed in production and reports the real default transcription host', async () => {
+  it('fails closed in production and reports the local default chat host', async () => {
     const { config } = await import('../config.js');
     const { dataBoundaryRefusal, boundaryPublicState } = await import('./boundary.js');
-    const prior = { env: config.NODE_ENV, acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED, url: process.env.AI_GATEWAY_URL };
+    const prior = { env: config.NODE_ENV, acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED, url: process.env.AI_GATEWAY_URL, baseUrl: process.env.AI_BASE_URL };
     try {
       config.NODE_ENV = 'production'; config.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
       delete process.env.AI_GATEWAY_URL;
+      delete process.env.AI_BASE_URL;
       assert.match(dataBoundaryRefusal() ?? '', /not been acknowledged/);
       assert.equal(boundaryPublicState().acknowledged, false);
-      assert.equal(boundaryPublicState().gatewayHost, 'ai.gateway.lovable.dev');
+      assert.equal(boundaryPublicState().gatewayHost, '127.0.0.1:1234');
       config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
       assert.match(dataBoundaryRefusal() ?? '', /explicitly configured HTTPS/);
       for (const url of ['http://localhost:8080', 'https://user:password@example.ca', 'https://example.ca?token=secret']) {
@@ -34,6 +35,7 @@ describe('gateway residency', () => {
     } finally {
       config.NODE_ENV = prior.env; config.AI_DATA_BOUNDARY_ACKNOWLEDGED = prior.acknowledged;
       if (prior.url === undefined) delete process.env.AI_GATEWAY_URL; else process.env.AI_GATEWAY_URL = prior.url;
+      if (prior.baseUrl === undefined) delete process.env.AI_BASE_URL; else process.env.AI_BASE_URL = prior.baseUrl;
     }
   });
   it('refuses to treat the default Lovable host as Canadian', async () => {

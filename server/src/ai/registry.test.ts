@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_FUNCTIONS, resolveSpec, type MessageContent } from './registry.js';
 import { codingJurisdictionOf, dependsOnJurisdiction } from './codingJurisdiction.js';
+import { chatModel, chatProModel } from './providers.js';
 
 /**
  * Pure tests over the registry's prompt assembly. No database and no gateway,
@@ -52,11 +53,15 @@ describe('verify-note-grounding prompt', () => {
     assert.equal(spec.patientIdFrom({}), null);
   });
 
-  it('uses the stronger model', () => {
+  it('sits on the pro tier, so a distinct stronger model reaches it', () => {
     // This one reads a transcript and a note side by side and has to notice a
     // changed dose or a flipped laterality. It is the wrong place to save on
     // the cheap tier, and it runs once per note rather than per keystroke.
-    assert.match(spec.model, /pro/);
+    // Under the local default both tiers resolve to the same Qwen model, but
+    // the tier is still distinct: a deployment that sets AI_PRO_MODEL gets it
+    // here and not on the fast drafting functions.
+    assert.equal(spec.model, chatProModel());
+    assert.equal(AI_FUNCTIONS['voice-to-note']!.model, chatModel());
   });
 });
 
