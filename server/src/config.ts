@@ -275,6 +275,17 @@ const schema = z.object({
   // Outbound HL7 ORM destination. Unset means lab orders stay queued and
   // the send route returns 503 rather than pretending the message left.
   LAB_INTERFACE_URL: z.string().optional(),
+  /**
+   * Insurance eligibility verification (EDI 270/271). Unset means
+   * /clinical/verify-eligibility refuses with 503 rather than inventing a
+   * member's coverage — the same honesty rule as LAB_INTERFACE_URL and
+   * FAX_PROVIDER. There is no clearinghouse adapter built yet, so even a
+   * configured URL still answers "not implemented" rather than fabricating
+   * copays, deductibles or a group number. Set this only once a real
+   * clearinghouse (Availity, Change Healthcare, …) is contracted and the
+   * adapter that talks to it exists.
+   */
+  ELIGIBILITY_CLEARINGHOUSE_URL: z.string().url().optional(),
   // Outbound only: sent as X-Lab-Interface-Key when this server POSTs an
   // order to LAB_INTERFACE_URL, authenticating this deployment to the lab.
   // Inbound results (POST /interop/hl7/oru) no longer trust this value — see

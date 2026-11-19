@@ -157,7 +157,6 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   'gptdoc.practice-encounter.v1',
   'selected_country',
   'gptdoc-lang',
-  'reminder_settings',
   'vaccine_lots_v1', // clinic inventory: lot numbers and counts, no patient
   'vaccine_lots_v1_handled', // a timestamp: the legacy lot store was imported or dismissed
   // Which note template and which languages the scribe is set to. A template

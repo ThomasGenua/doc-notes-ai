@@ -58,9 +58,6 @@ export function BatchEligibilityView() {
   });
   const [payerFilter, setPayerFilter] = useState<string>('all');
   const [payers, setPayers] = useState<string[]>([]);
-  // Set when any response comes back flagged as sample data, so the banner
-  // reflects what was actually returned rather than a build-time assumption.
-  const [sawSimulated, setSawSimulated] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -192,7 +189,6 @@ export function BatchEligibilityView() {
         });
 
         if (error) throw error;
-        if (data?.simulated) setSawSimulated(true);
 
         const status =
           data?.status === 'active' ? 'active' as const
@@ -306,21 +302,6 @@ export function BatchEligibilityView() {
           </Button>
         </div>
       </div>
-
-      {/* Shown only once a flagged response has come back, so it reflects what
-          the service actually returned rather than a guess made at build time.
-          These figures land on a worklist the front desk works from, and an
-          invented copay reaches a patient as a quoted amount. */}
-      {sawSimulated && (
-        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
-          <span>
-            <strong>Sample data — not payer responses.</strong> No clearinghouse is connected, so
-            plan names, copays and deductibles below are illustrative. Verify with the payer before
-            quoting or billing.
-          </span>
-        </div>
-      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

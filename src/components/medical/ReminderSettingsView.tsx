@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Bell, MessageSquare, Mail, Clock, Save } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/hooks/useAuth";
+import { apiGet, apiPost } from "@/lib/api/client";
 
 interface ReminderSettings {
   enabled: boolean;
@@ -20,15 +22,14 @@ interface ReminderSettings {
   emailTemplate: string;
 }
 
-export function ReminderSettingsView() {
-  const [settings, setSettings] = useState<ReminderSettings>({
-    enabled: true,
-    smsEnabled: true,
-    emailEnabled: true,
-    timing: ['24h', '2h'],
-    smsTemplate: "Hi {patient_name}, this is a reminder of your appointment with {provider_name} on {date} at {time}. Reply CONFIRM to confirm or call us to reschedule.",
-    emailSubject: "Appointment Reminder - {date}",
-    emailTemplate: `Dear {patient_name},
+const DEFAULT_SETTINGS: ReminderSettings = {
+  enabled: true,
+  smsEnabled: true,
+  emailEnabled: true,
+  timing: ['24h', '2h'],
+  smsTemplate: "Hi {patient_name}, this is a reminder of your appointment with {provider_name} on {date} at {time}. Reply CONFIRM to confirm or call us to reschedule.",
+  emailSubject: "Appointment Reminder - {date}",
+  emailTemplate: `Dear {patient_name},
 
 This is a friendly reminder of your upcoming appointment:
 
@@ -45,7 +46,33 @@ We look forward to seeing you!
 
 Best regards,
 {practice_name}`,
-  });
+};
+
+export function ReminderSettingsView() {
+  const { user } = useAuth();
+  const [settings, setSettings] = useState<ReminderSettings>(DEFAULT_SETTINGS);
+  const [saving, setSaving] = useState(false);
+
+  // These settings follow the account, not the browser: a reminder job reads
+  // them from the server (physician_reminder_settings, migration 0086), and a
+  // second workstation must see the same configuration. A load failure keeps
+  // the defaults on screen and is reported rather than silently persisting them.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    void (async () => {
+      const { data, error } = await apiGet<ReminderSettings | null>("/clinical/reminder-settings");
+      if (cancelled) return;
+      if (error) {
+        toast.error("Could not read your reminder settings.", { description: error.message });
+        return;
+      }
+      if (data) setSettings(data);
+    })();
+
+    return () => { cancelled = true; };
+  }, [user]);
 
   const timingOptions = [
     { value: '1w', label: '1 week before' },
@@ -65,10 +92,22 @@ Best regards,
     }));
   };
 
-  const handleSave = () => {
-    // In a real app, save to database
-    localStorage.setItem('reminder_settings', JSON.stringify(settings));
-    toast.success('Reminder settings saved');
+  const handleSave = async () => {
+    if (!user) {
+      toast.error("Not signed in");
+      return;
+    }
+    setSaving(true);
+    const { error } = await apiPost<ReminderSettings>("/clinical/reminder-settings", settings);
+    setSaving(false);
+
+    if (error) {
+      // The settings were not saved; claiming otherwise is how a clinic comes
+      // to believe reminders are configured when no job will ever send them.
+      toast.error("Reminder settings were not saved.", { description: error.message });
+      return;
+    }
+    toast.success("Reminder settings saved");
   };
 
   return (
@@ -78,7 +117,7 @@ Best regards,
           <h1 className="text-2xl font-bold text-foreground">Appointment Reminders</h1>
           <p className="text-muted-foreground">Configure automated appointment reminders</p>
         </div>
-        <Button variant="medical" onClick={handleSave}>
+        <Button variant="medical" onClick={handleSave} disabled={saving}>
           <Save className="w-4 h-4 mr-2" />
           Save Settings
         </Button>

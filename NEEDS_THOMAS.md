@@ -72,3 +72,27 @@ kept because the work it gates genuinely cannot be done here.
   sources; a decision/research item (roadmap line 18).
 - **96 pilot-gated screens** — still unreviewed behind `src/lib/viewReadiness.ts`
   (roadmap line 15); a review task, not a code gap.
+
+## NEEDS-THOMAS (round 3)
+
+The code-completable fake-success fixes are done in-repo (see IMPLEMENTATION.md
+"Round 3"). These remain blocked on a real external party and were not faked:
+
+- **Eligibility clearinghouse (EDI 270/271)** — `POST /clinical/verify-eligibility`
+  now refuses honestly (503 / 501) rather than fabricating coverage. It stays
+  unusable until a clearinghouse (Availity, Change Healthcare, …) is contracted,
+  a PHI-holding agreement is in place, and the adapter that speaks 270/271 is
+  built. `ELIGIBILITY_CLEARINGHOUSE_URL` is the config gate, but no adapter
+  exists behind it yet.
+- **SMS reminder provider** — `send-reminder` refuses (503) for SMS because no
+  provider is wired. A Twilio (or equivalent) account + key is needed to add a
+  real SMS adapter in `server/src/clinical/reminder-provider.ts`.
+- **Email reminder provider** — email reminders are served by the existing
+  Resend mailer, so they work only once `RESEND_API_KEY` is set (already listed
+  above under "Live integrations"). Until then email sends also refuse honestly.
+- **Reminder delivery cron** — settings now persist server-side
+  (`physician_reminder_settings`, migration 0086) where a job *can* read them,
+  but no reminder job is scheduled. Adding one is safe only after a send
+  provider exists; until then the scheduled job would only mark reminders
+  'failed', which the on-demand route already does.
+

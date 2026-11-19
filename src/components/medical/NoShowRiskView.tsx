@@ -1,12 +1,10 @@
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { AlertTriangle, Calendar, TrendingUp, Bell } from "lucide-react";
+import { AlertTriangle, Calendar, TrendingUp } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, differenceInDays } from "date-fns";
-import { toast } from "sonner";
 
 type ApptRow = {
   id: string;
@@ -106,10 +104,6 @@ export function NoShowRiskView() {
   const highCount = rows.filter(r => r.band === "high").length;
   const avg = rows.length ? rows.reduce((s, r) => s + r.risk, 0) / rows.length : 0;
 
-  function sendReminder(r: RiskRow) {
-    toast.success(`Targeted reminder queued for ${r.appt.patient_name}`);
-  }
-
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center gap-3">
@@ -166,11 +160,6 @@ export function NoShowRiskView() {
                       >
                         {(r.risk * 100).toFixed(0)}% {r.band}
                       </Badge>
-                      {r.band !== "low" && (
-                        <Button size="sm" variant="outline" onClick={() => sendReminder(r)}>
-                          <Bell className="w-3.5 h-3.5 mr-1" /> Remind
-                        </Button>
-                      )}
                     </div>
                   </div>
                   {r.factors.length > 0 && (

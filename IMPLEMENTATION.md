@@ -85,3 +85,66 @@ Full detail in [`NEEDS_THOMAS.md`](./NEEDS_THOMAS.md).
 - `IMPLEMENTATION.md` — this file.
 
 No source or test files were modified.
+
+## Round 3
+
+Round 3 implements the round-2 review's code-completable items — the three
+live "fake success" paths and the localStorage-only reminder settings.
+
+### What was fixed
+
+1. **Eligibility no longer fabricates coverage.** `server/src/clinical/eligibility.ts`
+   removed the mock that invented copays/deductibles/coinsurance and a random
+   group number and returned `success: true`. The route now answers `503`
+   ("no clearinghouse configured", `success: false`, `status: 'unknown'`) when
+   `ELIGIBILITY_CLEARINGHOUSE_URL` is unset, and `501` (configured but the
+   EDI 270/271 adapter is not built) otherwise. It can never return fabricated
+   benefit fields or `success: true`. `BatchEligibilityView.tsx` dropped the
+   now-dead "Sample data" banner and `data?.simulated` handling.
+
+2. **Reminders are marked 'sent' only after a real send.**
+   `server/src/clinical/reminders.ts` no longer simulates a send. It resolves a
+   provider per channel (`server/src/clinical/reminder-provider.ts`: email via the
+   existing Resend mailer only when `RESEND_API_KEY` is set, SMS always null
+   until a provider is wired) and, with no provider, marks the reminder
+   `failed` (never `sent`) and answers `503` with `success: false`. A refused
+   send marks `failed` and answers `502`; only a provider-accepted message marks
+   `sent`. `AppointmentRemindersView.tsx` now surfaces the refusal reason
+   ("Not sent — no provider configured") instead of a generic failure.
+
+3. **The fake "queued" toast is gone.** `NoShowRiskView.tsx`'s `Remind` button —
+   whose handler did nothing but fire `toast.success("Targeted reminder queued…")`
+   — was removed along with its dead imports.
+
+4. **Reminder settings persist server-side.** `ReminderSettingsView.tsx` no longer
+   writes `localStorage['reminder_settings']`; it loads/saves through
+   `GET/POST /clinical/reminder-settings`, backed by the new
+   `physician_reminder_settings` table (`server/migrations/0086_reminder_settings.sql`)
+   with RLS + grants, so a future reminder job can read them.
+
+### Tests added
+
+- `server/src/clinical/eligibility.test.ts` — no provider ⇒ 503, no
+  `success: true`, no fabricated fields; input validation; auth required.
+- `server/src/clinical/reminders.test.ts` — no provider ⇒ `failed` + 503 (never
+  `sent`); provider-accepted ⇒ `sent`; provider-refused ⇒ `failed` + 502; no
+  contact ⇒ `failed`; settings round-trip, validation, auth.
+- `src/components/medical/NoShowRiskView.test.tsx` — no "Remind" button, no
+  "queued" claim.
+- `src/components/medical/ReminderSettingsView.test.tsx` — loads from and saves
+  to the API, never localStorage; a failed save is not reported as saved.
+
+`src/lib/viewReadiness.ts` was updated: `reminder-settings` moved from `demo`
+(localStorage-only) to `unreviewed` (persisted, but no consuming job yet), and
+`batch-eligibility` now notes the honest refusal.
+
+### Deferred (see NEEDS_THOMAS.md "round 3")
+
+The clearinghouse adapter, SMS provider, Resend key, and the reminder cron all
+need a real vendor/account and were not faked.
+
+### How to run tests
+
+Same as above. The server tests are DB-gated and skip without `DATABASE_URL`
++ `JWT_SIGNING_KEY`; with a migrated database they run under `cd server && npm test`.
+Frontend: `npm test` (the two new component tests run under Vitest).

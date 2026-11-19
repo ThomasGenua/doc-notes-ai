@@ -127,7 +127,20 @@ export function AppointmentRemindersView() {
       const { data, error } = await api.functions.invoke("send-reminder", {
         body: { reminderId },
       });
-      if (error) throw error;
+
+      // The server refuses (503) when no provider is configured, and returns
+      // 200 with success:false when it could not deliver. Both are "not sent",
+      // and the reason is what the clinician needs to see — a generic "failed"
+      // hides that reminders are not configured at all.
+      if (error) {
+        toast({
+          title: "Not sent",
+          description: error.message ?? "The reminder could not be delivered.",
+          variant: "destructive",
+        });
+        fetchReminders();
+        return;
+      }
 
       // The function returns 200 with success:false when it could not deliver
       // (no provider configured, no address on file, provider rejected it).
