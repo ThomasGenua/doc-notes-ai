@@ -15,6 +15,8 @@ import {
   STAGE_HINTS,
 } from './finishDay';
 import { RECOVERY_WINDOW_HOURS } from './recordingRecovery';
+import { UI_MESSAGES } from './uiMessages';
+import { SOURCE_LABELS } from '@/hooks/useFinishDay';
 
 /**
  * The classifier decides what a clinician is told is left at the end of a day.
@@ -501,11 +503,9 @@ describe('ordering and counting', () => {
 });
 
 describe('stage copy and the interface catalog', () => {
-  it('has every label, action and hint in the catalog, in six languages', async () => {
+  it('has every label, action and hint in the catalog, in six languages', () => {
     // The day close-out renders these through ui() from a map, which the
     // catalog-coverage test cannot see through; they are checked here by name.
-    const { UI_MESSAGES } = await import('./uiMessages');
-    const { SOURCE_LABELS } = await import('@/hooks/useFinishDay');
     for (const source of [
       ...Object.values(STAGE_LABELS),
       ...Object.values(STAGE_ACTIONS),
