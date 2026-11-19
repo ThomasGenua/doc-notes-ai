@@ -14,6 +14,12 @@ Editors remain mounted across Research tabs and use the existing unsaved-work gu
 
 ## Canadian guidance references: external discovery and manual citations
 
+**Ask Canadian Guidance** is a separate, local lookup at the top of this
+workspace and in saved Note Review. It uses a small, versioned collection of
+licensed passages, not the external links or clinician notes below. An exact
+question without a current clinical release shows an original source link but
+no answer. See the [source register and Ontario reviewer packet](./canadian-guidance-review.md).
+
 The Research workspace also contains **Canadian guidance reference (manual)**.
 This is a bounded, clinician-controlled pathway using the existing evidence
 library, not a second retrieval provider. No permissioned Canadian guideline
