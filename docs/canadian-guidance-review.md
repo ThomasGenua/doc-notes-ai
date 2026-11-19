@@ -1,0 +1,97 @@
+# Ask Canadian Guidance: source register and Ontario reviewer packet
+
+**Release status: two candidate questions; neither is clinically approved.**
+The normal app offers original publication links for these questions. It never
+substitutes a PubMed result, AI response or near-match for a missing answer.
+
+## Try it without a chart
+
+Open **Research → Ask Canadian Guidance**, choose a listed question (or enter
+its exact wording), then **Look up question**. The same panel is available in
+**saved Note Review → Research question and appraisal**. It starts blank even
+there: it takes no chart/encounter props, sends no question to a server, model,
+analytics or external publisher, and does not save, copy, insert or alter a
+note. Original/CC licence links open a fixed URL only on click, without a
+referrer. Questions, excerpts and summaries are in English; interface controls
+use the existing language catalog. Browser extensions and user device controls
+are outside the app's boundary.
+
+For an Ontario clinician to see *candidate answers*, run a **local development
+instance using synthetic data**, set `VITE_CANADIAN_GUIDANCE_REVIEW_PREVIEW=1`
+in its untracked `.env.local`, restart `npm run dev`, and use **standalone
+Research → Ask Canadian Guidance → Preview unvalidated answers for editorial
+review only**. Development preview does not enable answers in Note Review.
+A production build ignores the preview flag. This is not a deployed clinical
+service, a general-purpose question-answering model or an Ontario endorsement.
+The display gate is not access control: the bundled snapshots are already
+public, licensed material. Do not add confidential or unlicensed content.
+
+## Source register
+
+The licence was checked on the **article**, not inferred from a free PDF, DOI
+or abstract. Each summary is GPTDoc's paraphrase; its supporting passage
+reproduces the English article body (typographic whitespace normalized).
+Attribution and a [CC BY 4.0 link](https://creativecommons.org/licenses/by/4.0/)
+accompany each passage in the UI. No figures, publisher logos or separately
+copyrighted guideline graphics are used. No publisher endorsement is implied.
+
+| In-scope question | Publication and rights | Passage locator |
+|---|---|---|
+| Sleep duration for adults aged 18–64 | [Ross et al., Canadian 24-Hour Movement Guidelines for Adults](https://doi.org/10.1139/apnm-2020-0467), 2020-10-15. [Article text and CC BY 4.0 notice](https://researchonline.gcu.ac.uk/ws/files/51176149/ross_r._et_al_2020_canadian_24_hour_movement_guidelines_for_adults_aged_18_64_years_and_adults_aged_65_years_or_older_an_integration_of_physical_activity_sedentary_behaviour_and_sleep.pdf). | Recommendations with GRADE assessments, adults aged 18–64, sleep bullet; **not** the older-adult recommendation or Figure 2. |
+| Sleep duration, including naps, for toddlers aged 1–2 | [Tremblay et al., Canadian 24-Hour Movement Guidelines for the Early Years](https://link.springer.com/article/10.1186/s12889-017-4859-6), 2017-11-20. CC BY 4.0 under **Rights and permissions**. | **GRADE evidence to decision framework: Summary**, toddlers (1–2 years), sleep bullet in body text; **not** Figures 2–5, which have separate rights. |
+
+These are national population guidelines, not Ontario-specific policies,
+diagnostic advice or a treatment for a sleep disorder. The dates above are
+publication dates. No subsequent revision date is asserted. This is an
+editorially maintained snapshot, not a monitored feed. One source for a
+question means **no comparison**, not consensus. For conflicting sources,
+show the two conclusions and their own passages separately and record the
+specific point of disagreement; do not silently select a winner. Material
+without verified reuse terms, including other sites in the manual Canadian
+reference tool, must not be copied into this collection.
+
+## Human review and release
+
+1. Run `npm run guidance:review` from the repository root. It prints each
+   question, topic ID and SHA-256 of the exact catalog entry. It neither creates
+   nor approves a release. Record the commit, ID and digest in the clinic's
+   controlled review record; do **not** put patient data, signatures or personal
+   credentials in Git.
+2. An Ontario clinician should open each original article, independently check
+   whether it has been updated, corrected, withdrawn or superseded, then check
+   jurisdiction, scope/exclusions, age bounds, passage, locator, dates, plain
+   language summary and any claimed differences. Verify the article's rights
+   still cover the selected text and attribution. A paper's publication date
+   is not its last update or evidence of present-day validity.
+3. Exercise the cases below. Record approve / revise / reject for the **exact
+   digest**, rationale, reviewer identity in the controlled record, review date
+   and a next-review deadline. Obtain the clinic's normal clinical/product
+   release approval. No reviewer, approval or clinical validation is supplied
+   by this repository.
+4. Only after approval, add one record to `guidanceReleases` in
+   `src/lib/canadianGuidanceCatalog.ts`: topic ID, digest, non-identifying
+   review-record reference, reviewed-on and **exclusive** expiry date. Do not
+   generate sign-off from a test or from a licence. Re-run the lookup/UI tests
+   and build. A question, alias, source, summary, passage or comparison edit
+   invalidates the old digest. Future, expired, duplicate or unverifiable
+   releases withhold the answer.
+5. Before patient use, assign a clinic owner to monitor each source. On a
+   material change or withdrawal, mark the topic `withdrawn`, remove the
+   release and distribute the updated build. Old/offline installations cannot
+   learn about a withdrawal automatically: have clinical users reload/update
+   and confirm the affected version is out of service. Do not roll out if the
+   clinic cannot manage this. Never silently renew a review date.
+
+### Reviewer acceptance cases (no real patient data)
+
+| Try | Expected |
+|---|---|
+| Each listed question in normal Note Review, before sign-off | Title, original link and publication date; no summary or passage. |
+| Each question in the opted-in local standalone preview | Editorial warning; scope, date, attributed summary, exact passage, locator, licence, and the single-source limitation. |
+| Change “18–64” to “65+”, add “during pregnancy”, or ask about blood pressure | No answer. No transfer to PubMed, another service or the note. |
+| Edit the question after viewing a result; change to a different note | The result clears. The next note starts with no question. |
+| Compare sources on a future multi-source topic | Each claim stays with its own source. Only documented differences appear; absence of a comparison does not imply agreement. |
+
+No database migration, production feature flag, paid API key, remote content
+ingestion or EMR connection is needed. This workflow does not replace PubMed
+appraisal, manual reference capture or institutional policies.
