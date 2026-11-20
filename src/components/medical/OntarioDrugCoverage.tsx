@@ -25,7 +25,7 @@ export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
     try {
       const {data,error}=await apiPost<Listing>('/clinical/health-canada-drugs/ontario-coverage',{din});
       if (token!==seq.current) return;
-      if (error || !data || data.din!==din || !Object.hasOwn(labels,data.status)) setFailed(true);
+      if (error || !data || data.din!==din || !Object.prototype.hasOwnProperty.call(labels,data.status)) setFailed(true);
       else setListing(data);
     } catch { if(token===seq.current)setFailed(true); }
     finally { if(token===seq.current)setBusy(false); }
@@ -48,5 +48,6 @@ export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
       <a href={ONTARIO_EAP} {...external}>Exceptional Access Program</a>
     </div>
     <p className="text-muted-foreground">A listing does not confirm patient eligibility, reimbursement or EAP approval. No reason code is selected and no application is sent.</p>
+    <p className="text-xs">Contains information from the Ontario Ministry of Health licensed under the <a className="underline" href="https://www.ontario.ca/page/open-government-licence-ontario" {...external}>Open Government Licence – Ontario</a>.</p>
   </details>;
 }

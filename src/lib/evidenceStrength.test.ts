@@ -14,3 +14,8 @@ it('never invents a grade or population from keywords, an unstructured abstract,
   expect(get('systematic review').designs).toEqual([]);expect(get('',[],['Correction']).flagged).toBe(true);
   expect(get('',['Retracted Publication']).flagged).toBe(true);
 });
+it('preserves outcome-specific certainty wording and its negation instead of rating the study',()=>{
+  const text='There was no high-certainty evidence for outcome A. For outcome B the certainty of the evidence was low.';
+  const p=get(text,['Systematic Review']);expect(p.fields[4].excerpts.map(e=>e.text)).toEqual(text.split(/(?<=\.) /));
+  expect(p.fields[4].excerpts.every(e=>text.includes(e.text))).toBe(true);
+});

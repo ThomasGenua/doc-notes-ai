@@ -16,7 +16,7 @@ export function EvidenceStrength({source}:{source:EvidenceSource}){
     <p>Study design is not a certainty grade. A rating belongs to the outcome the authors assessed, not every claim citing this paper.</p>
     <dl className="space-y-2">{profile.fields.map(f=><div key={f.label}><dt className="font-medium">{f.label}</dt>
       <dd>{f.excerpts.length ? f.excerpts.map((e,i)=><blockquote key={i} cite={source.url} className="border-l-2 pl-2" translate="no">{e.heading}: {e.text}</blockquote>)
-        : 'Not identified in a labelled abstract section. Check the full text.'}</dd></div>)}</dl>
+        : 'Not identified in the available abstract structure or wording. Check the full text.'}</dd></div>)}</dl>
     <p>Applicability to this patient or to Canadian practice has not been assessed. Check eligibility, setting, absolute effects and harms.</p>
     <a className="underline" href={source.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open original PubMed record · {source.pmid}</a>
   </details>;

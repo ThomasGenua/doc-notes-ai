@@ -24,9 +24,15 @@ export function evidenceStrength(source: Pick<EvidenceSource,'abstract'|'publica
     const hit=headings[i], value=source.abstract.slice(hit.index!+hit[0].length,headings[i+1]?.index??source.abstract.length).trim();
     if(value)sections.set(hit[1],[...(sections.get(hit[1])??[]),value]);
   }
+  // Cochrane-style abstracts commonly put certainty beside an outcome instead of
+  // in its own heading. Return the author's words (including any negation), never
+  // turn a phrase like "no high-certainty evidence" into a high badge.
+  const wording=source.abstract.split(/(?<=[.!?])\s+(?=[A-Z(])|\n+/).map(s=>s.trim()).filter(s=>
+    /\b(?:very low|low|moderate|high)[-\s]certainty (?:of (?:the )?)?evidence\b|\b(?:certainty|quality) of (?:the )?evidence (?:was|is) (?:very low|low|moderate|high)\b/i.test(s));
+  if(!fields[4][1].some(t=>sections.has(t))&&wording.length)sections.set('CERTAINTY WORDING',wording);
   return {
     designs:designs.filter(([pattern])=>source.publicationTypes.some(t=>pattern.test(t))).map(([,label,check])=>({label,check})),
-    fields:fields.map(([label,tags])=>({label,excerpts:tags.flatMap(t=>(sections.get(t)??[]).map(text=>({heading:t,text})))})),
+    fields:fields.map(([label,tags])=>({label,excerpts:[...tags,...(label==='Source-reported certainty'?['CERTAINTY WORDING']:[])].flatMap(t=>(sections.get(t)??[]).map(text=>({heading:t,text})))})),
     flagged:source.notices.length>0 || source.publicationTypes.some(t=>/retract|erratum|expression of concern|corrected and republished/i.test(t)),
   };
 }
