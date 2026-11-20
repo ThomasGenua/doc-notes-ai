@@ -42,6 +42,7 @@ export function RegimenChangeDialog({ prescriptionId, patientId, patientName, on
     {state==='saved' && <p role="status">{ui('Chart entry saved. The issued prescription is unchanged.')}</p>}
     {source && (state==='edit'||state==='saving') && <fieldset disabled={state==='saving'} className="space-y-3">
       <p><strong>{source.name}</strong> · {ui('Last recorded')}: {source.dose || ui('Dose unknown')} · {source.frequency || ui('Frequency unknown')}</p>
+      {source.event===null && <p className="text-sm text-muted-foreground">{ui('No earlier change is recorded; prior dose unknown.')}</p>}
       <label className="block">{ui('New charted dose')}<Input value={dose} maxLength={200} onChange={e=>{setDose(e.target.value);confirm(false);}}/></label>
       <label className="block">{ui('New charted frequency')}<Input value={frequency} maxLength={200} onChange={e=>{setFrequency(e.target.value);confirm(false);}}/></label>
       <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>confirm(e.target.checked)}/>{ui('I verified this change for {patient}.',{patient:patientName})}</label>

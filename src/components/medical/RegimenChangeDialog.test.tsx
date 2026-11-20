@@ -10,6 +10,7 @@ it('requires a fresh review and confirms a chart entry only after the server ack
   post.mockResolvedValueOnce({data:source}).mockResolvedValueOnce({data:{saved:true}});
   render(<RegimenChangeDialog patientId="p" prescriptionId="r" patientName="Test chart" onClose={()=>{}}/>);
   const dose=await screen.findByLabelText('New charted dose');
+  expect(screen.getByText('No earlier change is recorded; prior dose unknown.')).toBeTruthy();
   const save=screen.getByText('Save chart entry') as HTMLButtonElement, confirm=screen.getByRole('checkbox');
   expect(save.disabled).toBe(true);fireEvent.change(dose,{target:{value:'two units'}});expect(save.disabled).toBe(true);
   fireEvent.click(confirm);fireEvent.change(screen.getByLabelText('New charted frequency'),{target:{value:'nightly'}});
