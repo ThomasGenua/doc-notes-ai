@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { bmiValue } from '@/lib/consultationCalculators';
+import { ConsultationCalculators } from './ConsultationCalculators';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,12 +27,7 @@ export function CalculatorsView() {
     const height = parseFloat(bmiInputs.height);
     if (!weight || !height) return;
 
-    let bmi: number;
-    if (bmiInputs.unit === 'metric') {
-      bmi = weight / ((height / 100) ** 2);
-    } else {
-      bmi = (weight / (height ** 2)) * 703;
-    }
+    const bmi = bmiValue(weight, height, bmiInputs.unit === 'metric');
 
     let interpretation: string;
     let color: string;
@@ -51,49 +48,6 @@ export function CalculatorsView() {
     setBmiResult({ value: bmi.toFixed(1), interpretation, color });
   };
 
-  // eGFR Calculator (CKD-EPI)
-  const [egfrInputs, setEgfrInputs] = useState({ creatinine: '', age: '', sex: 'male' });
-  const [egfrResult, setEgfrResult] = useState<CalculatorResult | null>(null);
-
-  const calculateEGFR = () => {
-    const cr = parseFloat(egfrInputs.creatinine);
-    const age = parseInt(egfrInputs.age);
-    if (!cr || !age) return;
-
-    const isFemale = egfrInputs.sex === 'female';
-    const kappa = isFemale ? 0.7 : 0.9;
-    const alpha = isFemale ? -0.329 : -0.411;
-    const sexMultiplier = isFemale ? 1.018 : 1;
-
-    const minCrK = Math.min(cr / kappa, 1);
-    const maxCrK = Math.max(cr / kappa, 1);
-    
-    const egfr = 141 * Math.pow(minCrK, alpha) * Math.pow(maxCrK, -1.209) * Math.pow(0.993, age) * sexMultiplier;
-
-    let interpretation: string;
-    let color: string;
-    if (egfr >= 90) {
-      interpretation = 'G1: Normal or high';
-      color = 'text-success';
-    } else if (egfr >= 60) {
-      interpretation = 'G2: Mildly decreased';
-      color = 'text-warning';
-    } else if (egfr >= 45) {
-      interpretation = 'G3a: Mild-moderate decrease';
-      color = 'text-warning';
-    } else if (egfr >= 30) {
-      interpretation = 'G3b: Moderate-severe decrease';
-      color = 'text-warning';
-    } else if (egfr >= 15) {
-      interpretation = 'G4: Severely decreased';
-      color = 'text-destructive';
-    } else {
-      interpretation = 'G5: Kidney failure';
-      color = 'text-destructive';
-    }
-
-    setEgfrResult({ value: Math.round(egfr), interpretation, color });
-  };
 
   // CHA₂DS₂-VASc Score
   const [chadsInputs, setChadsInputs] = useState({
@@ -452,36 +406,7 @@ export function CalculatorsView() {
                 <CardTitle className="flex items-center gap-2"><Droplets className="w-5 h-5" />eGFR (CKD-EPI 2021)</CardTitle>
                 <CardDescription>Estimated glomerular filtration rate</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="space-y-2">
-                    <Label>Creatinine (mg/dL)</Label>
-                    <Input type="number" step="0.1" value={egfrInputs.creatinine} onChange={(e) => setEgfrInputs({ ...egfrInputs, creatinine: e.target.value })} placeholder="1.0" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Age</Label>
-                    <Input type="number" value={egfrInputs.age} onChange={(e) => setEgfrInputs({ ...egfrInputs, age: e.target.value })} placeholder="65" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Sex</Label>
-                    <Select value={egfrInputs.sex} onValueChange={(v) => setEgfrInputs({ ...egfrInputs, sex: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="male">Male</SelectItem>
-                        <SelectItem value="female">Female</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <Button onClick={calculateEGFR} className="w-full"><Calculator className="w-4 h-4 mr-2" />Calculate eGFR</Button>
-                {egfrResult && (
-                  <div className="p-4 rounded-lg bg-muted">
-                    <p className="text-sm text-muted-foreground">Result</p>
-                    <p className={`text-3xl font-bold ${egfrResult.color}`}>{egfrResult.value} mL/min/1.73m²</p>
-                    <p className={`font-medium ${egfrResult.color}`}>{egfrResult.interpretation}</p>
-                  </div>
-                )}
-              </CardContent>
+              <CardContent><ConsultationCalculators initialKind="egfr" standalone note="" onInsert={null}/></CardContent>
             </Card>
           )}
 

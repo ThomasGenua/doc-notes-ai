@@ -32,6 +32,7 @@ import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 import { noteBlocks, preserveLockedSections } from '@/lib/noteRevision';
 import { insertPhrase } from '@/lib/scribePhrases';
 import { ScribePhrases } from './ScribePhrases';
+import { ConsultationReferenceTools } from './ConsultationReferenceTools';
 import { ProblemVisitSetup } from './ProblemVisitSetup';
 import { ProblemNoteEditor } from './ProblemNoteEditor';
 import { problemVisitSections, validVisitProblems } from '@/lib/problemVisit';
@@ -1482,6 +1483,9 @@ export function VoiceNoteGenerator({
   }
 
   const busy = isGenerating || isDiarizing || isTranscribing || isSavingRecovery || recovering || discarding || isAttaching || localRecoveryBusy;
+  const canInsertCalculation = !!encounterPatientId && !!generatedNote.trim() && !busy && !encounterActive && !isDraft && !attachedId
+    && !lockedSections.length && visitProblems === null && (workspace.writable || workspace.localOnly)
+    && !workspace.pendingClose && (!desktop.available || desktop.ready);
 
   return (
     <div className="space-y-4">
@@ -1489,6 +1493,8 @@ export function VoiceNoteGenerator({
         <ReportProblemButton screen="scribe" sessionId={metricSessionRef.current} noteId={workspace.row?.note_id ?? null} />
       </div>
       <ClinicReadinessCheck deviceId={microphoneId} mode={captureMode} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />
+      <ConsultationReferenceTools key={JSON.stringify([user?.id,encounterPatientId,appointmentId,workspace.captureId])} note={generatedNote}
+        onInsert={canInsertCalculation ? text=>{if(!generatedNote.includes(text))applyRevisedNote(generatedNote.trimEnd()+'\n\n'+text);} : null}/>
       {encounterPatientId && <div className="space-y-2 rounded border p-3 text-sm">
         <p role="status">{ui('Visit workspace')}: {({ idle: ui('Ready to autosave'), loading: ui('Loading saved visit…'), resume: ui('An unfinished visit is available'), unsaved: ui('Unsaved changes'), saving: ui('Saving…'), saved: ui('Visit saved on server'), failed: ui('Visit save not confirmed'), conflict: ui('Another device changed this visit'), closed: ui('Visit workspace closed'), unavailable: ui('Saved visits unavailable') })[workspace.status]}</p>
         <p className="text-xs text-muted-foreground">{ui('Autosave keeps your working visit in GPTDoc. It does not sign or file a chart note.')}</p>

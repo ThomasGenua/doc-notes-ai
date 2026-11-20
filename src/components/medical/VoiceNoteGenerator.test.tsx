@@ -607,6 +607,27 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     expect(identify.hasAttribute('disabled')).toBe(true);
   });
 
+  it('adds a reviewed calculation to the current editable consultation only on explicit insertion', async () => {
+    const {container}=render(<VoiceNoteGenerator {...ENCOUNTER}/>);
+    await waitFor(()=>expect(templateFetches).toBe(1));
+    fireEvent.change(container.querySelector('#transcript')!,{target:{value:'Synthetic encounter text for a draft.'}});
+    await acceptConsent();fireEvent.click(screen.getByRole('button',{name:/Generate .* Note/}));
+    const editor=await screen.findByRole('textbox',{name:'Edit generated note'}) as HTMLTextAreaElement;
+    const before=editor.value;
+    fireEvent.click(screen.getByText('Consultation tools: coverage, evidence and calculators'));
+    fireEvent.click(await screen.findByText('Consultation calculators'));
+    for(const [label,value] of [['Height (cm)','180'],['Weight (kg)','80'],['Date of measurements','2025-06-01']])
+      fireEvent.change(screen.getByLabelText(label),{target:{value}});
+    fireEvent.click(screen.getByRole('button',{name:'Calculate'}));
+    expect(editor.value).toBe(before);
+    fireEvent.click(screen.getByLabelText('I reviewed the inputs, units and result.'));
+    const insert=screen.getByRole('button',{name:'Insert result into editable draft'});
+    expect(insert.hasAttribute('disabled')).toBe(false);fireEvent.click(insert);
+    expect(editor.value).toContain(before.trimEnd());expect(editor.value).toContain('24.7 kg/m²');
+    expect(screen.getByRole('button',{name:'Already in draft'}).hasAttribute('disabled')).toBe(true);
+    expect(inserted.filter(x=>x.table==='patient_notes')).toHaveLength(0);
+  });
+
   it('says why speaker identification failed instead of guessing the transcript is too short', async () => {
     invoke.mockImplementation(async (name: string) => name === 'diarize-transcript'
       ? { data: null, error: { message: 'This patient withdrew consent for AI processing of their encounter.', status: 403 } }

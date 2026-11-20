@@ -36,7 +36,6 @@ export const RESEARCH_HUB_MESSAGES={
   "Detected {date}":["Repéré le {date}","Detectado el {date}","Detectado em {date}","发现于 {date}","検出日：{date}","Rilevato il {date}"],
   "Why this matched":["Pourquoi ce résultat apparaît","Por qué coincide","Por que houve correspondência","匹配原因","該当した理由","Perché corrisponde"],
   "Mark as read":["Marquer comme lu","Marcar como leído","Marcar como lido","标为已读","既読にする","Segna come letto"],
-  "Read":["Lu","Leído","Lido","已读","既読","Letto"],
   "Load older updates":["Charger les mises à jour plus anciennes","Cargar novedades anteriores","Carregar atualizações anteriores","加载较早的更新","過去の更新を読み込む","Carica aggiornamenti precedenti"],
   'Research':['Recherche','Investigación','Pesquisa','研究','リサーチ','Ricerca'],
   'Research tools':['Outils de recherche','Herramientas de investigación','Ferramentas de pesquisa','研究工具','リサーチツール','Strumenti di ricerca'],
