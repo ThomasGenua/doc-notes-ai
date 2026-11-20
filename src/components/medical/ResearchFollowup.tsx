@@ -31,7 +31,7 @@ export function ResearchFollowup({sources,model,host}:{sources:EvidenceSource[];
       <p>{ui(turn.mode==='local'?'Matching passages, not a clinical answer.':'Model draft. Verify each interpretation against its quotation.')}</p>
       {!turn.claims.length&&<p>{ui(turn.mode==='local'?'No matching passage found. Open the full text; this is not evidence of absence.':'The selected abstracts do not directly answer this question.')}</p>}
       {turn.claims.map((c,k)=>{const source=sources.find(s=>s.pmid===c.pmid);return source&&<div key={k} className="space-y-1">{c.answer&&<p translate="no">{c.answer}</p>}<blockquote className="border-l pl-2" translate="no">{c.quote}</blockquote>
-        <a className="underline" translate="no" href={source.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{source.title} · PMID {source.pmid}</a>
+        <a className="underline" translate="no" href={source.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{source.title} · {ui('PMID')} {source.pmid}</a>
         <EvidenceStrength source={source}/></div>;})}
     </article>)}</div>
     {turns.length>0&&<Button variant="ghost" disabled={client.busy} onClick={()=>{setTurns([]);setQuestion('');setConsent(false);client.setError('');}}>{ui('Clear follow-up conversation')}</Button>}

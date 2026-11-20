@@ -1,6 +1,6 @@
 # Ontario drug listings
 
-GPTDoc does not adjudicate ODB or submit Exceptional Access Program applications. The server matches an eight-digit DIN, including leading zeroes, to the Ministry's monthly public extract. It never looks up a patient. A partial name, another strength, a price, or interchangeability is not evidence of coverage.
+GPTDoc does not adjudicate ODB or submit Exceptional Access Program applications. The server matches an exact eight-digit product identifier (DIN, PIN or NPN), preserving leading zeroes, to the Ministry's monthly public extract. It never looks up a patient. A partial name, another strength, a price, or interchangeability is not evidence of coverage.
 
 The index contains information licensed under the [Open Government Licence – Ontario](https://www.ontario.ca/page/open-government-licence-ontario). Source: [Ontario Ministry of Health, ODB Formulary/Comparative Drug Index](https://data.ontario.ca/dataset/ontario-drug-benefit-formulary-comparative-drug-index-formularycdi). Contains modified public sector information; no government endorsement. The compressed asset includes the originating XML URL, edition, effective date and SHA-256. Runtime needs no Ministry connectivity; the clinician can open the [live formulary](https://www.formulary.health.gov.on.ca/formulary/) or [EAP](https://www.ontario.ca/page/exceptional-access-program).
 

@@ -36,7 +36,7 @@ export function ResearchWatchInbox(){
     {client.busy&&<p role="status">{ui('Checking for updates…')}</p>}
     {loaded&&!items.length&&<p>{ui('No updates yet. Follow a saved question to watch for matching papers and publication notices.')}</p>}
     {(['notice','new'] as const).map(kind=>{const rows=items.filter(r=>r.kind===kind);return rows.length>0&&<div className="space-y-2" key={kind}><h4 className="font-semibold">{ui(kind==='new'?'New PubMed records':'Corrections, retractions and other notices')}</h4>
-      {rows.map(r=><article key={r.id} className="rounded border p-2 break-words"><p translate="no">{r.question_name}</p><a href={`https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="underline" translate="no">{r.title} · PMID {r.pmid}</a>
+      {rows.map(r=><article key={r.id} className="rounded border p-2 break-words"><p translate="no">{r.question_name}</p><a href={`https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="underline" translate="no">{r.title} · {ui('PMID')} {r.pmid}</a>
         <p>{ui('Detected {date}',{date:new Date(r.detected_at).toLocaleDateString()})}</p><details><summary>{ui('Why this matched')}</summary><pre className="whitespace-pre-wrap break-words" translate="no">{r.query}</pre></details>
         {r.notices.map((n,i)=><p key={i} translate="no">{n}</p>)}
         {r.read_at?<p>{ui('Read')}</p>:<Button variant="outline" disabled={client.busy} onClick={async()=>{const result=await client.run<{read_at:string}>('research-watch/mark-read',{id:r.id});if(result)setItems(old=>old.map(item=>item.id===r.id?{...item,read_at:result.read_at}:item));}}>{ui('Mark as read')}</Button>}

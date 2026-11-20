@@ -1,3 +1,4 @@
+import {useUiTranslation} from '@/hooks/useUiTranslation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { apiPost } from '@/lib/api/client';
@@ -14,6 +15,7 @@ type Listing = { din:string; effective:string; status:keyof typeof labels; name?
 const external = {target:'_blank', rel:'noopener noreferrer', referrerPolicy:'no-referrer'} as const;
 
 export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
+  const ui=useUiTranslation();
   const [din,setDin]=useState(productDin ?? ''),[listing,setListing]=useState<Listing|null>(null);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const seq=useRef(0);
@@ -32,22 +34,22 @@ export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
   }
   const links=ontarioFormularyLinks(din, listing?.criteriaGroup);
   return <details className="mt-3 space-y-2 rounded border p-3 text-sm">
-    <summary className="cursor-pointer font-medium">Ontario drug coverage (ODB)</summary>
-    <p>Look up a product, not a patient. Only the exact eight-digit identifier is checked on this server. The Ministry index includes DINs, PINs and NPNs; match the product name, strength and form.</p>
+    <summary className="cursor-pointer font-medium">{ui("Ontario drug coverage (ODB)")}</summary>
+    <p>{ui("Look up a product, not a patient. Only the exact eight-digit identifier is checked on this server. The Ministry index includes DINs, PINs and NPNs; match the product name, strength and form.")}</p>
     <form className="flex flex-wrap items-end gap-2" onSubmit={lookup}>
-      {productDin ? <span>DIN {din}</span> : <label>Product DIN<input className="block rounded border bg-background p-2" inputMode="numeric" autoComplete="off" maxLength={8} value={din} onChange={e=>{seq.current++;setDin(e.target.value);setListing(null);setBusy(false);setFailed(false);}}/></label>}
-      <Button type="submit" size="sm" variant="outline" disabled={busy||!/^\d{8}$/.test(din)}>{busy?'Checking…':'Check Ontario listing'}</Button>
+      {productDin ? <span>{ui('DIN {din}',{din})}</span> : <label>{ui("Product identifier (DIN, PIN or NPN)")}<input className="block rounded border bg-background p-2" inputMode="numeric" autoComplete="off" maxLength={8} value={din} onChange={e=>{seq.current++;setDin(e.target.value);setListing(null);setBusy(false);setFailed(false);}}/></label>}
+      <Button type="submit" size="sm" variant="outline" disabled={busy||!/^\d{8}$/.test(din)}>{ui(busy?'Checking…':'Check Ontario listing')}</Button>
     </form>
-    {failed && <p role="alert">The Ontario snapshot could not be checked. Retry or open the Ministry formulary.</p>}
-    {listing && <div role="status"><p className="font-medium">{labels[listing.status]}</p>
+    {failed && <p role="alert">{ui("The Ontario snapshot could not be checked. Retry or open the Ministry formulary.")}</p>}
+    {listing && <div role="status"><p className="font-medium">{ui(labels[listing.status])}</p>
       {listing.name && <p>{[listing.name,listing.strength,listing.form].filter(Boolean).join(' · ')}</p>}
-      <p>Product identifier {listing.din} · Ministry snapshot effective {listing.effective}</p></div>}
+      <p>{ui('Product identifier {id} · Ministry snapshot effective {date}',{id:listing.din,date:listing.effective})}</p></div>}
     <div className="flex flex-wrap gap-3 underline">
-      <a href={listing && !['not-found','outdated'].includes(listing.status)?links.product:ONTARIO_FORMULARY} {...external}>Live Ministry formulary</a>
-      {links.criteria && <a href={links.criteria} {...external}>Full Limited Use criteria, reason codes and authorization periods</a>}
-      <a href={ONTARIO_EAP} {...external}>Exceptional Access Program</a>
+      <a href={listing && !['not-found','outdated'].includes(listing.status)?links.product:ONTARIO_FORMULARY} {...external}>{ui("Live Ministry formulary")}</a>
+      {links.criteria && <a href={links.criteria} {...external}>{ui("Full Limited Use criteria, reason codes and authorization periods")}</a>}
+      <a href={ONTARIO_EAP} {...external}>{ui("Exceptional Access Program")}</a>
     </div>
-    <p className="text-muted-foreground">A listing does not confirm patient eligibility, reimbursement or EAP approval. No reason code is selected and no application is sent.</p>
-    <p className="text-xs">Contains information from the Ontario Ministry of Health licensed under the <a className="underline" href="https://www.ontario.ca/page/open-government-licence-ontario" {...external}>Open Government Licence – Ontario</a>.</p>
+    <p className="text-muted-foreground">{ui("A listing does not confirm patient eligibility, reimbursement or EAP approval. No reason code is selected and no application is sent.")}</p>
+    <p className="text-xs">{ui("Contains information from the Ontario Ministry of Health licensed under the")} <a className="underline" href="https://www.ontario.ca/page/open-government-licence-ontario" {...external}>{ui("Open Government Licence – Ontario")}</a>.</p>
   </details>;
 }

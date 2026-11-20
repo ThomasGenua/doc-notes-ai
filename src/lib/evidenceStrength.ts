@@ -1,19 +1,26 @@
 import type { EvidenceSource } from './researchWorkbench';
 
 // Use MEDLINE publication types, not keywords in a title or a model's guess.
-const designs: [RegExp, string, string][] = [
-  [/^(Systematic Review|Meta-Analysis)$/i,'Evidence synthesis','Check the included study designs, risk of bias, heterogeneity and whether an outcome-specific certainty assessment was performed.'],
-  [/^Randomized Controlled Trial$/i,'Randomized trial','Check allocation, attrition, comparator, precision and whether the outcome matters to the patient.'],
-  [/^(Practice Guideline|Guideline)$/i,'Guidance document','Check the issuing body, methods, currency and population; the strength of a recommendation is not the certainty of its evidence.'],
-  [/^Observational Study$/i,'Observational evidence','Check confounding, selection and how exposures and outcomes were measured.'],
-  [/^Case Reports$/i,'Case report','Check whether the report is hypothesis-generating; it cannot establish a comparative treatment effect.'],
-];
+export const evidenceDesigns = {
+  synthesis: {pattern:/^(Systematic Review|Meta-Analysis)$/i, label:"Evidence synthesis", check:"Check the included study designs, risk of bias, heterogeneity and whether an outcome-specific certainty assessment was performed."},
+  randomized: {pattern:/^Randomized Controlled Trial$/i, label:"Randomized trial", check:"Check allocation, attrition, comparator, precision and whether the outcome matters to the patient."},
+  guidance: {pattern:/^(Practice Guideline|Guideline)$/i, label:"Guidance document", check:"Check the issuing body, methods, currency and population; the strength of a recommendation is not the certainty of its evidence."},
+  observational: {pattern:/^Observational Study$/i, label:"Observational evidence", check:"Check confounding, selection and how exposures and outcomes were measured."},
+  caseReport: {pattern:/^Case Reports$/i, label:"Case report", check:"Check whether the report is hypothesis-generating; it cannot establish a comparative treatment effect."},
+} as const;
+export const evidenceFieldLabels = {
+  population: "Population / setting",
+  outcomes: "Outcomes measured",
+  results: "Results",
+  limitations: "Limitations",
+  certainty: "Source-reported certainty",
+} as const;
 const fields = [
-  ['Population / setting',['PARTICIPANTS','PATIENTS','POPULATION','SETTING','SETTINGS','STUDY POPULATION']],
-  ['Outcomes measured',['OUTCOMES','MAIN OUTCOME MEASURES','MAIN OUTCOMES AND MEASURES','PRIMARY OUTCOME','OUTCOME MEASURES']],
-  ['Results',['RESULTS','MAIN RESULTS','FINDINGS']],
-  ['Limitations',['LIMITATIONS','STRENGTHS AND LIMITATIONS']],
-  ['Source-reported certainty',['CERTAINTY OF EVIDENCE','CERTAINTY OF THE EVIDENCE','QUALITY OF EVIDENCE','QUALITY OF THE EVIDENCE']],
+  ['population',['PARTICIPANTS','PATIENTS','POPULATION','SETTING','SETTINGS','STUDY POPULATION']],
+  ['outcomes',['OUTCOMES','MAIN OUTCOME MEASURES','MAIN OUTCOMES AND MEASURES','PRIMARY OUTCOME','OUTCOME MEASURES']],
+  ['results',['RESULTS','MAIN RESULTS','FINDINGS']],
+  ['limitations',['LIMITATIONS','STRENGTHS AND LIMITATIONS']],
+  ['certainty',['CERTAINTY OF EVIDENCE','CERTAINTY OF THE EVIDENCE','QUALITY OF EVIDENCE','QUALITY OF THE EVIDENCE']],
 ] as const;
 export function evidenceStrength(source: Pick<EvidenceSource,'abstract'|'publicationTypes'|'notices'>) {
   // MEDLINE continuation lines are folded by the retriever. All-uppercase section headings
@@ -31,8 +38,10 @@ export function evidenceStrength(source: Pick<EvidenceSource,'abstract'|'publica
     /\b(?:very low|low|moderate|high)[-\s]certainty (?:of (?:the )?)?evidence\b|\b(?:certainty|quality) of (?:the )?evidence (?:was|is) (?:very low|low|moderate|high)\b/i.test(s));
   if(!fields[4][1].some(t=>sections.has(t))&&wording.length)sections.set('CERTAINTY WORDING',wording);
   return {
-    designs:designs.filter(([pattern])=>source.publicationTypes.some(t=>pattern.test(t))).map(([,label,check])=>({label,check})),
-    fields:fields.map(([label,tags])=>({label,excerpts:[...tags,...(label==='Source-reported certainty'?['CERTAINTY WORDING']:[])].flatMap(t=>(sections.get(t)??[]).map(text=>({heading:t,text})))})),
+    designs:(Object.keys(evidenceDesigns) as (keyof typeof evidenceDesigns)[])
+      .filter(id=>source.publicationTypes.some(t=>evidenceDesigns[id].pattern.test(t)))
+      .map(id=>({id,label:evidenceDesigns[id].label})),
+    fields:fields.map(([id,tags])=>({id,label:evidenceFieldLabels[id],excerpts:[...tags,...(id==='certainty'?['CERTAINTY WORDING']:[])].flatMap(t=>(sections.get(t)??[]).map(text=>({heading:t,text})))})),
     flagged:source.notices.length>0 || source.publicationTypes.some(t=>/retract|erratum|expression of concern|corrected and republished/i.test(t)),
   };
 }

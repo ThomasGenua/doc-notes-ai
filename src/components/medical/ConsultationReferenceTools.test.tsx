@@ -6,6 +6,9 @@ import {ConsultationReferenceTools} from './ConsultationReferenceTools';
 import {ConsultationCalculators} from './ConsultationCalculators';
 import {OntarioDrugCoverage} from './OntarioDrugCoverage';
 import {guidelinePairs} from '@/lib/guidelineComparisons';
+import {LanguageContext} from '@/lib/uiLanguageContext';
+import {translatorFor} from '@/lib/uiMessages';
+import type {Language} from '@/lib/uiLanguage';
 import {CanadianGuidelineComparison} from './CanadianGuidelineComparison';
 const post=vi.hoisted(()=>vi.fn());
 vi.mock('@/lib/api/client',()=>({apiPost:post}));
@@ -13,6 +16,25 @@ vi.mock('@/hooks/useGuidanceRegister',()=>({useGuidanceRegister:()=>null}));
 afterEach(()=>{cleanup();post.mockReset();});
 const button=(name:string)=>screen.getByRole('button',{name}) as HTMLButtonElement;
 const change=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}});
+it('switches languages without changing the selected units, readings or original guidance',()=>{
+  const tools=(language:Language)=>{
+    const ui=translatorFor(language);
+    return <LanguageContext.Provider value={{language,ui,t:ui,setLanguage:()=>{}}}>
+      <ConsultationCalculators note="" onInsert={null}/><CanadianGuidelineComparison/>
+    </LanguageContext.Provider>;
+  };
+  const view=render(tools('en'));
+  fireEvent.click(screen.getByText('Consultation calculators'));change('Measurement units','imperial');change('Height (in)','68');
+  fireEvent.click(screen.getByText('Compare Canadian guidelines'));
+  const {scope,issuer,jurisdiction}=guidelinePairs[0].sources[0];
+  change(`My reading of ${issuer} · ${jurisdiction}`,'My own reading');
+  view.rerender(tools('fr'));
+  expect(screen.getByText('Calculateurs de consultation')).toBeTruthy();
+  expect((screen.getByLabelText('Unités de mesure') as HTMLSelectElement).value).toBe('imperial');
+  expect((screen.getByLabelText('Taille (po)') as HTMLInputElement).value).toBe('68');
+  expect((screen.getByLabelText(`Ma lecture du document de ${issuer} · ${jurisdiction}`) as HTMLTextAreaElement).value).toBe('My own reading');
+  expect(screen.getByText(scope).getAttribute('translate')).toBe('no');
+});
 it('opens four tools in the visit without querying PubMed, passing chart text or releasing unreviewed guidance',async()=>{
   render(<ConsultationReferenceTools note="synthetic private chart text" onInsert={null}/>);
   fireEvent.click(screen.getByText('Consultation tools: coverage, evidence and calculators'));
@@ -57,7 +79,7 @@ it('allows a read-only calculation but never offers a writable chart action',()=
 it('ignores a late DIN result and displays the Ministry criteria only for the exact selected product',async()=>{
   let finish!:(value:unknown)=>void;post.mockImplementationOnce(()=>new Promise(r=>{finish=r;}));
   render(<OntarioDrugCoverage/>);fireEvent.click(screen.getByText('Ontario drug coverage (ODB)'));
-  change('Product DIN','00123456');fireEvent.click(button('Check Ontario listing'));change('Product DIN','00123457');
+  change('Product identifier (DIN, PIN or NPN)','00123456');fireEvent.click(button('Check Ontario listing'));change('Product identifier (DIN, PIN or NPN)','00123457');
   finish({data:{din:'00123456',effective:'2026-01-01',status:'limited-use',criteriaGroup:'000000001'},error:null});
   post.mockResolvedValue({data:{din:'00123457',effective:'2026-01-01',status:'limited-use',criteriaGroup:'000000002'},error:null});
   fireEvent.click(button('Check Ontario listing'));const link=await screen.findByRole('link',{name:/Full Limited Use/});

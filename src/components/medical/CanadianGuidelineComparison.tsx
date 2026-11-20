@@ -1,3 +1,4 @@
+import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useEffect,useState} from 'react';
 import {useGuidanceRegister} from '@/hooks/useGuidanceRegister';
 import {clinicTodayDate} from '@/lib/followUpDates';
@@ -5,6 +6,7 @@ import {clinicDayRange,clinicToday} from '@/lib/clinicTime';
 import {guidelinePairs,reviewedPair} from '@/lib/guidelineComparisons';
 
 export function CanadianGuidelineComparison(){
+  const ui=useUiTranslation();
   const [open,setOpen]=useState(false),[id,setId]=useState(guidelinePairs[0].id);
   const [readings,setReadings]=useState<Record<string,Record<string,string>>>({});
   const [assessment,setAssessment]=useState<Record<string,string>>({});
@@ -28,28 +30,28 @@ export function CanadianGuidelineComparison(){
   },[day,open,pair,register]);
   const approved=Boolean(open && register && verified?.register===register && verified.id===id && verified.day===day && Date.now()<register.deadline);
   return <details className="space-y-3 rounded border p-3" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold">Compare Canadian guidelines</summary>
-    <label className="block">Clinical question<select className="block max-w-full rounded border bg-background p-2" value={id} onChange={e=>{setVerified(null);setId(e.target.value);}}>
-      {guidelinePairs.map(p=><option key={p.id} value={p.id}>{p.question}</option>)}</select></label>
-    <p className="text-sm">{pair.distinction} Sources checked {pair.checked}; this is not a live guideline search.</p>
+    <summary className="cursor-pointer font-semibold">{ui("Compare Canadian guidelines")}</summary>
+    <label className="block">{ui("Clinical question")}<select className="block max-w-full rounded border bg-background p-2" value={id} onChange={e=>{setVerified(null);setId(e.target.value);}}>
+      {guidelinePairs.map(p=><option key={p.id} value={p.id}>{ui(p.question)}</option>)}</select></label>
+    <p className="text-sm">{ui(pair.distinction)} {ui('Sources checked {date}; this is not a live guideline search.',{date:pair.checked})}</p>
     <div className="grid gap-3 md:grid-cols-2">{pair.sources.map(s=><article key={s.url} className="space-y-1 rounded border p-3 text-sm">
       <h4 className="font-semibold">{s.issuer} · {s.jurisdiction}</h4>
       <a href={s.url} className="underline" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{s.title}</a>
-      <p>{s.version ?? 'Publication or revision date not identified on the source page.'}</p>
-      <p><strong>Population and scope:</strong> {s.scope}</p><p><strong>Outside this comparison:</strong> {s.boundary}</p>
-      {approved && <p><strong>Source position:</strong> {s.position}</p>}
-      <label className="block">My reading of {s.issuer} · {s.jurisdiction}
+      <p>{s.version ? <span lang="en" translate="no">{s.version}</span> : ui('Publication or revision date not identified on the source page.')}</p>
+      <p><strong>{ui("Population and scope:")}</strong> <span lang="en" translate="no">{s.scope}</span></p><p><strong>{ui("Outside this comparison:")}</strong> <span lang="en" translate="no">{s.boundary}</span></p>
+      {approved && <p><strong>{ui("Source position:")}</strong> <span lang="en" translate="no">{s.position}</span></p>}
+      <label className="block">{ui('My reading of {issuer} · {jurisdiction}',{issuer:s.issuer,jurisdiction:s.jurisdiction})}
         <textarea className="block w-full rounded border bg-background p-2" maxLength={600} value={entries[s.url]??''}
-          placeholder="Optional: after reading the original, note the population, position or exclusion. No patient details."
+          placeholder={ui("Optional: after reading the original, note the population, position or exclusion. No patient details.")}
           onChange={e=>{const value=e.target.value;setReadings(old=>({...old,[id]:{...old[id],[s.url]:value}}));setAssessment(old=>({...old,[id]:''}));}}/>
       </label>
     </article>)}</div>
-    {approved ? <p role="status"><strong>Where they agree or differ:</strong> {pair.conclusion} Clinical review expires {verified!.expires}.</p> :
-      <p role="status">Read both originals. No current clinic sign-off is available for the recommendation comparison; no combined recommendation is shown.</p>}
-    <label className="block">My assessment after reading both originals<select className="block max-w-full rounded border bg-background p-2" disabled={!both} value={assessment[id]??''}
-      onChange={e=>setAssessment({...assessment,[id]:e.target.value})}><option value="">Choose after recording both readings</option>
-      <option>Agree for the overlapping population</option><option>Differ for the overlapping population</option>
-      <option>Different populations or questions — not directly comparable</option><option>Unclear from these sources</option></select></label>
-    <p className="text-sm text-muted-foreground">Your side-by-side readings stay in this view only. They do not change the chart, the clinic’s reviewed guidance or either original.</p>
+    {approved ? <p role="status"><strong>{ui("Where they agree or differ:")}</strong> <span lang="en" translate="no">{pair.conclusion}</span> {ui('Clinical review expires {date}.',{date:verified!.expires})}</p> :
+      <p role="status">{ui("Read both originals. No current clinic sign-off is available for the recommendation comparison; no combined recommendation is shown.")}</p>}
+    <label className="block">{ui("My assessment after reading both originals")}<select className="block max-w-full rounded border bg-background p-2" disabled={!both} value={assessment[id]??''}
+      onChange={e=>setAssessment({...assessment,[id]:e.target.value})}><option value="">{ui("Choose after recording both readings")}</option>
+      <option value="Agree for the overlapping population">{ui('Agree for the overlapping population')}</option><option value="Differ for the overlapping population">{ui('Differ for the overlapping population')}</option>
+      <option value="Different populations or questions — not directly comparable">{ui('Different populations or questions — not directly comparable')}</option><option value="Unclear from these sources">{ui('Unclear from these sources')}</option></select></label>
+    <p className="text-sm text-muted-foreground">{ui("Your side-by-side readings stay in this view only. They do not change the chart, the clinic’s reviewed guidance or either original.")}</p>
   </details>;
 }
