@@ -10,11 +10,12 @@ The application defines the work; **the host scheduler must actually run it**. M
 | Backup freshness check | `deploy/qualify-production.sh` backup probes or equivalent | Daily | Deployment |
 | Restore drill | Restore onto a **separate** host | At least quarterly before and during pilot | Deployment + privacy |
 | Audio retention purge | Existing audio retention path / `AUDIO_RETENTION_DAYS` | Daily | Privacy |
+| Followed research questions | API scheduler job `research-question-watches` (see [Research Hub](../research-hub.md#follow-a-question)); monitor `GET /cron/status` | Every five minutes, processing completed UTC days | Deployment |
 | Certificate expiry | Monitor TLS notAfter | Daily | Deployment |
 | Dependency / image updates | Rebuild from lockfiles; do not auto-merge to `main` | Weekly review | Deployment |
 | Pilot metrics snapshot | `npx tsx server/scripts/pilot-report.ts` | Weekly during pilot | Deployment |
 
-Wire these in systemd timers, Kubernetes CronJobs, or the provider’s scheduler. Record the timer unit names next to the owners in `deploy/ops-owners.env` comments.
+The research watch job runs in the API process; leave at least one API scheduler enabled (`SCHEDULER_DISABLED` unset or false). It needs no second timer. For externally driven jobs, use systemd timers, Kubernetes CronJobs, or the provider’s scheduler. Record the timer unit names next to the owners in `deploy/ops-owners.env` comments.
 
 ## Do not
 

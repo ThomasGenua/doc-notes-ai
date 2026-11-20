@@ -6,6 +6,11 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+// Read projections returned by the research workflow. The private watch tables
+// deliberately do not belong to Database.public.Tables or the generic /data API.
+export type ResearchWatchStatus = {generation:string;query:string;start_day:string;checked_through:string|null;state:'active'|'retrying'|'too_broad'}
+export type ResearchWatchUpdate = {id:string;pmid:string;kind:'new'|'notice';title:string;notices:string[];detected_at:string;read_at:string|null;question_name:string;query:string}
+
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)

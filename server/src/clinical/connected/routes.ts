@@ -38,6 +38,8 @@ import { workbenchReconcileAction } from './workbench-reconcile.js';
 import { encounterWorkAction } from './encounter-work.js';
 import {researchAction} from './research.js';
 import {researchNotebookAction} from './research-notebook.js';
+import {researchWatchAction} from './research-watches.js';
+import {researchFollowup} from './research-followup.js';
 import {AiAccessError} from '../../billing/access.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
@@ -52,8 +54,10 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if(group==='research'&&action==='follow-up')return res.json(await researchFollowup(req.actor,body));
       if(group==='research')return res.json(await researchAction(req.actor,action,body));
       if(group==='research-notebook')return res.json(await researchNotebookAction(req.actor,action,body));
+      if(group==='research-watch')return res.json(await researchWatchAction(req.actor,action,body));
       if (group === 'encounter-work') return res.json(await encounterWorkAction(req.actor, action, body));
       if (group === 'workbench') return res.json(await workbenchAction(req.actor, action, body));
       if (group === 'workbench-drafts') return res.json(await workbenchDraftAction(req.actor, action, body));

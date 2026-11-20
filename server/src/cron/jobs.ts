@@ -1,4 +1,5 @@
 import { runEncounterAudioPurge } from './purge-encounter-audio.js';
+import { runResearchWatches } from '../clinical/connected/research-watches.js';
 import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
 import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { runBackup } from './run-backup.js';
@@ -46,6 +47,12 @@ export interface JobDefinition {
 }
 
 export const JOBS: readonly JobDefinition[] = [
+  {
+    name:'research-question-watches',
+    description:'Checks opted-in patient-free PubMed questions and their publication notices in bounded pages.',
+    intervalMs:5*MINUTE,graceMs:30*MINUTE,
+    run:async()=>{const detail=await runResearchWatches();if(detail.failed)throw new Error(`Research watch pages deferred for retry: ${detail.failed}.`);return {detail};},
+  },
   {
     name: 'purge-recording-uploads',
     description: 'Reconciles retired, orphaned and abandoned working-audio upload receipts; retries storage cleanup without patient data in logs.',

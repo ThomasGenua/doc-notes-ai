@@ -6,6 +6,7 @@ import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {unsavedWork} from '@/lib/unsavedWork';
 import {pubmedQuery,type ResearchQuestion} from '@/lib/researchWorkbench';
 import type {QuestionEntry} from '@/lib/researchNotebook';
+import {QuestionWatch} from './ResearchWatch';
 export function NotebookArchive({entry,onChanged}:{entry:{id:string;version:number;content:{archived:boolean}};onChanged:()=>void}){
   const ui=useUiTranslation(),client=useWorkflowClient(`research-archive:${entry.id}`),retry=useRef({key:'',id:''});
   return <><Button variant="outline" disabled={client.busy} onClick={async()=>{
@@ -22,7 +23,11 @@ export function ResearchQuestions({scope,question,onLoad,onSaved}:{scope:string;
   async function save(){if(client.busy||!name.trim()||!pubmedQuery(question)||confirmed!==signature||saved===signature)return false;
     if(retry.current.signature!==signature)retry.current={signature,id:crypto.randomUUID()};
     const r=await client.run('research-notebook/save-question',{id:retry.current.id,name,question,confirmed:true,noPatientData:true});if(!r)return false;
-    setSaved(signature);if(current.current===signature){dirty.current=false;latestSaved.current(question);return true;}return false;
+    setSaved(signature);if(current.current===signature){
+      if(!archived){const entry:QuestionEntry={id:retry.current.id,name:name.trim(),version:1,content:{question,archived:false}};
+        setEntries(old=>old.some(e=>e.id===entry.id)?old:[entry,...old]);setLoaded(true);}
+      dirty.current=false;latestSaved.current(question);return true;
+    }return false;
   }
   const reset=()=>{dirty.current=false;setName('');setConfirmed('');setSaved('');};
   useUnsavedWork(`research-questions:${scope}`,{dirty:()=>dirty.current,save,discard:async()=>reset(),abandon:()=>{reset();client.invalidate();}});
@@ -36,7 +41,8 @@ export function ResearchQuestions({scope,question,onLoad,onSaved}:{scope:string;
     <label className="block"><input type="checkbox" checked={archived} disabled={client.busy} onChange={e=>{setArchived(e.target.checked);setEntries([]);setCursor(null);setLoaded(false);}}/> {ui('Show archived entries')}</label>
     <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Load saved questions')}</Button>
     {loaded&&!entries.length&&<p>{ui('No entries in this view.')}</p>}
-    {entries.map(entry=><article key={entry.id} className="border rounded p-2 space-y-2"><h4 translate="no">{entry.name}</h4><pre className="whitespace-pre-wrap break-words" translate="no">{pubmedQuery(entry.content.question)}</pre><Button variant="outline" disabled={client.busy||entry.content.archived} onClick={()=>void unsavedWork.request(()=>onLoad(entry.content.question))}>{ui('Load question without searching')}</Button> <NotebookArchive entry={entry} onChanged={()=>void load()}/></article>)}
+    {entries.map(entry=><article key={entry.id} className="border rounded p-2 space-y-2"><h4 translate="no">{entry.name}</h4><pre className="whitespace-pre-wrap break-words" translate="no">{pubmedQuery(entry.content.question)}</pre><Button variant="outline" disabled={client.busy||entry.content.archived} onClick={()=>void unsavedWork.request(()=>onLoad(entry.content.question))}>{ui('Load question without searching')}</Button> <NotebookArchive entry={entry} onChanged={()=>void load()}/>
+      <QuestionWatch entry={entry} onChange={watch=>setEntries(old=>old.map(e=>e.id===entry.id?{...e,watch}:e))}/></article>)}
     {cursor&&<Button variant="outline" disabled={client.busy} onClick={()=>void load(cursor)}>{ui('Next page')}</Button>}
     {client.error&&<p role="alert" lang="en">{client.error}</p>}
   </details>;

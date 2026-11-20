@@ -5,16 +5,18 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {evidenceWorksheet,type EvidenceSource as Source} from '@/lib/researchWorkbench';
 import {ResearchLibrarySave} from './ResearchLibrarySave';
+import {ResearchFollowup} from './ResearchFollowup';
 import {StudyComparisonEditor} from './StudyComparison';
 import {comparisonRows,comparisonValid,type Comparisons} from '@/lib/studyComparison';
 interface Search {sources:Source[];total:string;queryTranslation:string;retrievedAt:string}
 interface Brief {findings:Array<{pmid:string;quote:string;interpretation:string}>;questions:string[]}
+interface Capabilities {synthesisEnabled:boolean;followupsEnabled?:boolean;gatewayHost:string}
 const input='block w-full rounded border bg-background p-2';
 export function ResearchEvidenceBrief({scope,query,approved,onSaved}:{scope:string;query:string|null;approved:boolean;onSaved?:(query:string)=>void}){
-  const ui=useUiTranslation(),client=useWorkflowClient(`research-evidence:${scope}:${query}`),[data,setData]=useState<Search|null>(null),[searched,setSearched]=useState(''),[selected,setSelected]=useState<string[]>([]),[brief,setBrief]=useState<Brief|null>(null),[reviewed,setReviewed]=useState<number[]>([]),[applicability,setApplicability]=useState(''),[assessment,setAssessment]=useState(''),[capabilities,setCapabilities]=useState<{synthesisEnabled:boolean;gatewayHost:string}|null>(null),[aiConfirmed,setAiConfirmed]=useState(false),[notice,setNotice]=useState('');
+  const ui=useUiTranslation(),client=useWorkflowClient(`research-evidence:${scope}:${query}`),[data,setData]=useState<Search|null>(null),[searched,setSearched]=useState(''),[selected,setSelected]=useState<string[]>([]),[brief,setBrief]=useState<Brief|null>(null),[reviewed,setReviewed]=useState<number[]>([]),[applicability,setApplicability]=useState(''),[assessment,setAssessment]=useState(''),[capabilities,setCapabilities]=useState<Capabilities|null>(null),[aiConfirmed,setAiConfirmed]=useState(false),[notice,setNotice]=useState('');
   const dirty=useRef(false);
   const [comparisons,setComparisons]=useState<Comparisons>({}),[comparisonReviewed,setComparisonReviewed]=useState('');
-  const reset=()=>{dirty.current=false;setData(null);setBrief(null);setReviewed([]);setSelected([]);setApplicability('');setAssessment('');setAiConfirmed(false);setNotice('');setComparisons({});setComparisonReviewed('');};
+  const reset=()=>{dirty.current=false;setCapabilities(null);setData(null);setBrief(null);setReviewed([]);setSelected([]);setApplicability('');setAssessment('');setAiConfirmed(false);setNotice('');setComparisons({});setComparisonReviewed('');};
   useUnsavedWork(`research-evidence:${scope}`,{dirty:()=>dirty.current,save:async()=>{client.setError('Use Save private evidence snapshot, copy the reviewed brief, or discard this appraisal.');return false;},discard:async()=>reset(),abandon:()=>{reset();client.invalidate();}});
   const current=!!query&&query===searched,changed=()=>{dirty.current=true;setNotice('');};
   const selectedSources=data?.sources.filter(s=>selected.includes(s.pmid))??[];
@@ -24,7 +26,7 @@ export function ResearchEvidenceBrief({scope,query,approved,onSaved}:{scope:stri
   const ready=current&&approved&&!!assessment.trim()&&!!applicability.trim()&&selectedSources.length>0&&comparisonReady;
   return <section className="rounded border p-3 space-y-3"><h4>{ui('Retrieved evidence brief')}</h4>
     <p>{ui('Retrieve up to five PubMed records for the exact reviewed query. Abstracts are not full-text reviews, licensed guidance or proof of Canadian applicability.')}</p>
-    <Button variant="outline" disabled={client.busy||!approved||!query} onClick={async()=>{if(dirty.current&&!window.confirm(ui('Discard this research worksheet?')))return;reset();const q=query!;const result=await client.run<Search>('research/search',{query:q,confirmed:true});if(result){setData(result);setSearched(q);const c=await client.run<{synthesisEnabled:boolean;gatewayHost:string}>('research/capabilities',{});if(c)setCapabilities(c);}}}>{ui('Retrieve PubMed sources')}</Button>
+    <Button variant="outline" disabled={client.busy||!approved||!query} onClick={async()=>{if(dirty.current&&!window.confirm(ui('Discard this research worksheet?')))return;reset();const q=query!;const result=await client.run<Search>('research/search',{query:q,confirmed:true});if(result){setData(result);setSearched(q);const c=await client.run<Capabilities>('research/capabilities',{});if(c)setCapabilities(c);}}}>{ui('Retrieve PubMed sources')}</Button>
     <a className="block underline" href="https://www.ncbi.nlm.nih.gov/About/disclaimer.html" target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{ui('NCBI disclaimer and copyright')}</a>
     {data&&<><p>{ui('Retrieved {shown} of {total} results at {time}',{shown:data.sources.length,total:data.total,time:new Date(data.retrievedAt).toLocaleString()})}</p>
       {!current&&<p role="alert">{ui('The query changed. Retrieve again before using this brief.')}</p>}
@@ -35,6 +37,7 @@ export function ResearchEvidenceBrief({scope,query,approved,onSaved}:{scope:stri
         <label><input type="checkbox" disabled={!current||!s.abstract||client.busy} checked={selected.includes(s.pmid)} onChange={e=>{setSelected(e.target.checked?[...selected,s.pmid]:selected.filter(id=>id!==s.pmid));setBrief(null);setReviewed([]);setAiConfirmed(false);changed();}}/> {ui('Include this source')}</label>
       </article>)}
       <p>{ui('Absence of a publication notice does not confirm that a source has no corrections, retractions or other limitations.')}</p>
+      {current&&approved&&selectedSources.length>0&&<ResearchFollowup key={JSON.stringify([scope,searched,selectedSources.map(s=>[s.pmid,s.hash])])} sources={selectedSources} model={!!capabilities?.followupsEnabled} host={capabilities?.gatewayHost??''}/>}
       {selectedSources.length>0&&<StudyComparisonEditor sources={selectedSources} values={comparisons} onChange={v=>{setComparisons(v);setComparisonReviewed('');changed();}} reviewed={comparisonReviewed===comparisonSignature} onReview={v=>{setComparisonReviewed(v?comparisonSignature:'');changed();}}/>}
       {capabilities?.synthesisEnabled?<><p>{ui('AI appraisal uses only the selected retrieved abstracts and reviewed query. Provider: {host}',{host:capabilities.gatewayHost})}</p><label className="block"><input type="checkbox" checked={aiConfirmed} disabled={!current} onChange={e=>setAiConfirmed(e.target.checked)}/> {ui('Send this general query and selected public abstracts to the configured model. No patient-identifying details are included.')}</label>
         <Button variant="outline" disabled={client.busy||!current||!approved||!aiConfirmed||!selected.length} onClick={async()=>{setBrief(null);setReviewed([]);const result=await client.run<{brief:Brief}>('research/synthesize',{query:searched,ids:selected,hashes:Object.fromEntries(data.sources.filter(s=>selected.includes(s.pmid)).map(s=>[s.pmid,s.hash])),confirmed:true});if(result){setBrief(result.brief);changed();}}}>{ui('Draft source-linked appraisal')}</Button></>:<p>{ui('AI appraisal is disabled pending validation. Retrieved sources and manual appraisal remain available.')}</p>}

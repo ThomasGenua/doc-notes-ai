@@ -1,5 +1,6 @@
 import type {ResearchQuestion} from './researchWorkbench';
-export interface QuestionEntry {id:string;name:string;version:number;content:{question:ResearchQuestion;archived:boolean}}
+import type {ResearchWatchStatus} from './api/database.types';
+export interface QuestionEntry {id:string;name:string;version:number;watch?:ResearchWatchStatus|null;content:{question:ResearchQuestion;archived:boolean}}
 export interface LearningEntry {id:string;name:string;version:number;source_available:boolean;content:{question:string;reflection:string;minutes:number;learnedOn:string;libraryId:string;libraryHash:string;sourceName:string;sourceVersion:number;sourceUrl:string;archived:boolean;accredited:false}}
 export function learningExport(entries:LearningEntry[]){
   return ['PERSONAL LEARNING JOURNAL — displayed entries only; self-reported time, not accredited credits',`Entries: ${entries.length}; self-reported minutes: ${entries.reduce((n,e)=>n+e.content.minutes,0)}`,
