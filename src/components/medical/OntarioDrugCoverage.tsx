@@ -33,7 +33,7 @@ export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
   const links=ontarioFormularyLinks(din, listing?.criteriaGroup);
   return <details className="mt-3 space-y-2 rounded border p-3 text-sm">
     <summary className="cursor-pointer font-medium">Ontario drug coverage (ODB)</summary>
-    <p>Look up a product, not a patient. Only the eight-digit DIN is checked against the Ministry snapshot on this server.</p>
+    <p>Look up a product, not a patient. Only the exact eight-digit identifier is checked on this server. The Ministry index includes DINs, PINs and NPNs; match the product name, strength and form.</p>
     <form className="flex flex-wrap items-end gap-2" onSubmit={lookup}>
       {productDin ? <span>DIN {din}</span> : <label>Product DIN<input className="block rounded border bg-background p-2" inputMode="numeric" autoComplete="off" maxLength={8} value={din} onChange={e=>{seq.current++;setDin(e.target.value);setListing(null);setBusy(false);setFailed(false);}}/></label>}
       <Button type="submit" size="sm" variant="outline" disabled={busy||!/^\d{8}$/.test(din)}>{busy?'Checking…':'Check Ontario listing'}</Button>
@@ -41,7 +41,7 @@ export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
     {failed && <p role="alert">The Ontario snapshot could not be checked. Retry or open the Ministry formulary.</p>}
     {listing && <div role="status"><p className="font-medium">{labels[listing.status]}</p>
       {listing.name && <p>{[listing.name,listing.strength,listing.form].filter(Boolean).join(' · ')}</p>}
-      <p>DIN {listing.din} · Ministry snapshot effective {listing.effective}</p></div>}
+      <p>Product identifier {listing.din} · Ministry snapshot effective {listing.effective}</p></div>}
     <div className="flex flex-wrap gap-3 underline">
       <a href={listing && !['not-found','outdated'].includes(listing.status)?links.product:ONTARIO_FORMULARY} {...external}>Live Ministry formulary</a>
       {links.criteria && <a href={links.criteria} {...external}>Full Limited Use criteria, reason codes and authorization periods</a>}
