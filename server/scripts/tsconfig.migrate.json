@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "esModuleInterop": true
   },
-  "include": ["migrate.ts", "grant-runtime-roles.ts", "check-document-tools.ts"]
+  "include": ["migrate.ts", "grant-runtime-roles.ts", "check-document-tools.ts", "guidance-register.ts"]
 }

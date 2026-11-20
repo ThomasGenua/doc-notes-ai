@@ -42,6 +42,7 @@ export type SourceType =
   | 'clinical-note'
   | 'problem-list'
   | 'prescription'
+  | 'prescription-history'
   | 'lab-result'
   | 'task'
   | 'imported-document';
@@ -64,6 +65,8 @@ export interface ChangeSource {
   version: number | null;
   /** Verbatim from the row, or the structured value rendered plainly. */
   excerpt: string;
+  /** Chart UI only; not sent to the summary provider. */
+  recorder?: string;
 }
 
 export interface ChartChange {
@@ -134,6 +137,29 @@ export interface PrescriptionRow {
   created_at: Date;
   /** When it lapses. NOT a stop: an expired repeat is not a decision. */
   expiration_date: DateOnly | null;
+  original_regimen?: { name: string; dose: string | null; frequency: string | null } | null;
+}
+
+export interface RegimenEvent {
+  id: string;
+  origin: 'chart-entry' | 'prescription-edit';
+  old_name: string; new_name: string;
+  old_dose: string | null; new_dose: string | null;
+  old_frequency: string | null; new_frequency: string | null;
+  recorded_at: Date; recorder: string | null;
+}
+
+export function compareRegimenEvents(events: readonly RegimenEvent[], window: ComparisonWindow): ChartChange[] {
+  const format = (name: string, dose: string | null, frequency: string | null) =>
+    [name, dose || 'dose unknown', frequency || 'frequency unknown'].join(' · ');
+  return events.filter(e => inWindow(window, e.recorded_at) && e.recorded_at.getTime() <= Date.parse(window.to)).map(e => {
+    const before = format(e.old_name, e.old_dose, e.old_frequency);
+    const after = format(e.new_name, e.new_dose, e.new_frequency);
+    const label = e.origin === 'chart-entry' ? 'Charted regimen' : 'Prescription record edited';
+    return { kind: 'medication-dose-changed', summary: `${label}: ${before} → ${after}`, conflict: false,
+      sources: [{ id: e.id, type: 'prescription-history', clinicalDate: null, recordedAt: e.recorded_at.toISOString(),
+        version: null, recorder: e.recorder ?? 'Recorder not available', excerpt: `Previously recorded: ${before}\nNewly recorded: ${after}` }] };
+  });
 }
 
 export interface LabRow {
@@ -280,10 +306,15 @@ export function compareMedications(
     }
 
     if (inWindow(window, row.created_at)) {
+      // Do not present the latest edited dose as the dose originally written.
+      const original = row.original_regimen ? { ...row, medication_name: row.original_regimen.name,
+        dosage: row.original_regimen.dose, frequency: row.original_regimen.frequency } : row;
       changes.push({
         kind: 'medication-started',
-        summary: `${row.medication_name}${row.dosage ? ` ${row.dosage}` : ''} prescribed`,
-        sources: [asSource(row)],
+        summary: row.original_regimen===null
+          ? `Prescription on file (currently listed as ${row.medication_name}; prior dose unknown)`
+          : `${original.medication_name}${original.dosage ? ` ${original.dosage}` : ''} prescribed`,
+        sources: [row.original_regimen===null ? {...asSource(row),excerpt:`Current record: ${asSource(row).excerpt}; prior dose unknown`} : asSource(original)],
         conflict: false,
       });
     }

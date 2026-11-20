@@ -119,6 +119,14 @@ export function preChartBriefRoutes(app: Express): void {
         const withdrawn=row&&(await tx.query('SELECT public.clinic_brief_uses_withdrawn_source($1::jsonb) AS withdrawn',[JSON.stringify(row.source_fingerprint??[])])).rows[0].withdrawn;
         if(withdrawn)return {kind:'withdrawn_source' as const};
         if (row && cacheIsForPatient(row, currentPatientId)) {
+          const regimenIds=(Array.isArray(row.source_fingerprint)?row.source_fingerprint:[])
+            .filter(f=>f.type==='prescription-history').map(f=>f.id);
+          if(regimenIds.length){
+            const visible=await tx.query(`SELECT h.id FROM private.prescription_regimen_history h
+              JOIN public.prescriptions r ON r.id=h.prescription_id AND r.patient_id=h.patient_id AND r.physician_id=h.physician_id
+              WHERE h.id=ANY($1::uuid[]) AND h.patient_id=$2 AND h.physician_id=$3`,[regimenIds,currentPatientId,req.actor.userId]);
+            if(visible.rowCount!==regimenIds.length)return {kind:'withdrawn_source' as const};
+          }
           const documentIds=(Array.isArray(row.source_fingerprint)?row.source_fingerprint:[]).filter(f=>f.type==='imported-document').map(f=>f.id);
           if(documentIds.length){const active=await tx.query('SELECT id FROM public.patient_documents WHERE id=ANY($1::uuid[]) AND patient_id=$2 AND physician_id=$3 AND withdrawn_at IS NULL FOR SHARE',[documentIds,currentPatientId,req.actor.userId]);if(active.rowCount!==documentIds.length)return {kind:'withdrawn_source' as const};}
           // The chart is re-read — deterministically, no model — and the
@@ -284,7 +292,8 @@ export function preChartBriefRoutes(app: Express): void {
       : 'No prior completed encounter is recorded; this is a first-visit summary.';
     const changeList = nothingChanged
       ? '(no documented changes in the available records)'
-      : JSON.stringify(built.changes.map(c=>({summary:c.summary,conflict:c.conflict,sources:c.sources})));
+      : JSON.stringify(built.changes.map(c=>({summary:c.summary,conflict:c.conflict,
+        sources:c.sources.map(({recorder: _chartOnly, ...source})=>source)})));
 
     const aiResp = await fetch(GATEWAY, {
       method: 'POST',

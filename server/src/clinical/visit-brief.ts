@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { config } from '../config.js';
 import {
-  compareMedications, compareProblems, compareResults, compareTasks,
+  compareMedications, compareProblems, compareResults, compareTasks, compareRegimenEvents, type RegimenEvent,
   type ChartChange, type ComparisonWindow, type CoverageNote,
   type LabRow, type PrescriptionRow, type ProblemRow, type TaskRow,
 } from './chart-changes.js';
@@ -31,7 +31,7 @@ type Executor = Pick<pg.PoolClient, 'query'>;
  * because an omitted heading reads as an empty one.
  */
 
-export const LIMITS = { problems: 50, prescriptions: 50, results: 50, tasks: 50, notes: 5 } as const;
+export const LIMITS = { problems: 50, prescriptions: 50, regimen: 50, results: 50, tasks: 50, notes: 5 } as const;
 
 export interface PriorEncounter {
   id: string;
@@ -142,7 +142,7 @@ export async function buildVisitBrief(
 
   // Every list ordered with `id` as the tie-breaker, and read with one row
   // more than the limit so truncation is detected rather than assumed.
-  const [problems, prescriptions, results, tasks] = await Promise.all([
+  const [problems, prescriptions, results, tasks, regimen] = await Promise.all([
     tx.query<ProblemRow>(
       `SELECT id, problem_name, status, onset_date, resolution_date, created_at, updated_at
          FROM public.patient_problems WHERE patient_id = $1
@@ -150,8 +150,11 @@ export async function buildVisitBrief(
       [patientId, LIMITS.problems + 1],
     ),
     tx.query<PrescriptionRow>(
-      `SELECT id, medication_name, dosage, frequency, status, created_at, expiration_date
-         FROM public.prescriptions WHERE patient_id = $1
+      `SELECT id, medication_name, dosage, frequency, status, created_at, expiration_date,
+          (SELECT jsonb_build_object('name',h.new_name,'dose',h.new_dose,'frequency',h.new_frequency)
+             FROM private.prescription_regimen_history h WHERE h.prescription_id=r.id AND h.patient_id=r.patient_id
+             AND h.physician_id=r.physician_id AND h.origin='initial-record' ORDER BY h.seq LIMIT 1) AS original_regimen
+         FROM public.prescriptions r WHERE patient_id = $1
         ORDER BY created_at DESC, id LIMIT $2`,
       [patientId, LIMITS.prescriptions + 1],
     ),
@@ -168,6 +171,16 @@ export async function buildVisitBrief(
         ORDER BY created_at DESC, id LIMIT $2`,
       [patientId, LIMITS.tasks + 1],
     ),
+    tx.query<RegimenEvent>(
+      `SELECT h.id,h.origin,h.old_name,h.new_name,h.old_dose,h.new_dose,h.old_frequency,h.new_frequency,h.recorded_at,
+              COALESCE(NULLIF(trim(p.full_name),''),h.recorded_by::text) AS recorder
+         FROM private.prescription_regimen_history h JOIN public.prescriptions r ON r.id=h.prescription_id
+           AND r.patient_id=h.patient_id AND r.physician_id=h.physician_id
+         LEFT JOIN public.profiles p ON p.user_id=h.recorded_by
+        WHERE h.patient_id=$1 AND h.physician_id=$2 AND h.origin<>'initial-record' AND ($3::timestamptz IS NULL OR h.recorded_at>$3)
+          AND h.recorded_at<=$4 ORDER BY h.recorded_at DESC,h.seq DESC LIMIT $5`,
+      [patientId, physicianId, window.from, window.to, LIMITS.regimen + 1],
+    ),
   ]);
 
   const trim = <T>(rows: T[], limit: number) => ({
@@ -178,10 +191,12 @@ export async function buildVisitBrief(
   const rx = trim(prescriptions.rows, LIMITS.prescriptions);
   const lab = trim(results.rows, LIMITS.results);
   const t = trim(tasks.rows, LIMITS.tasks);
+  const history = trim(regimen.rows, LIMITS.regimen);
 
   const changes: ChartChange[] = [
     ...compareProblems(p.rows, window),
     ...compareMedications(rx.rows, window),
+    ...compareRegimenEvents(history.rows, window),
     ...compareResults(lab.rows, window),
     ...compareTasks(t.rows, now, config.CLINIC_TIME_ZONE),
   ];
@@ -190,6 +205,7 @@ export async function buildVisitBrief(
   // the chart. Every row, not only those that produced a change — a row that
   // produced nothing today can produce something once it is edited.
   const fingerprint: SourceFingerprintEntry[] = [
+    ...history.rows.map(r => ({ id: r.id, type: 'prescription-history', version: null, recordedAt: r.recorded_at.toISOString() })),
     ...p.rows.map((r) => ({
       id: r.id, type: 'problem-list', version: null,
       recordedAt: (r.updated_at ?? r.created_at).toISOString(),
@@ -211,6 +227,8 @@ export async function buildVisitBrief(
   const coverage: CoverageNote[] = [
     { category: 'Problem list', available: true, truncated: p.truncated },
     { category: 'Prescriptions', available: true, truncated: rx.truncated },
+    { category: 'Recorded regimen changes', available: true, truncated: history.truncated,
+      reason: 'Where no earlier version exists, prior dose unknown. The recorded time is not a treatment start date.' },
     { category: 'Results', available: true, truncated: lab.truncated },
     { category: 'Tasks', available: true, truncated: t.truncated },
     {

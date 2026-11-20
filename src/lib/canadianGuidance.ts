@@ -1,5 +1,5 @@
 import { parseCalendarDate } from './calendarDate';
-import { guidanceReleases, guidanceTopics, type GuidanceFinding, type GuidanceRelease, type GuidanceTopic } from './canadianGuidanceCatalog';
+import { guidanceTopics, type GuidanceFinding, type GuidanceRelease, type GuidanceTopic } from './canadianGuidanceCatalog';
 
 export const MAX_GUIDANCE_QUESTION = 200;
 export const GUIDANCE_LICENCE_URL = 'https://creativecommons.org/licenses/by/4.0/';
@@ -28,6 +28,11 @@ export type GuidanceResult =
   | { kind: 'preview'; topic: GuidanceTopic }
   | { kind: 'reviewed'; topic: GuidanceTopic; release: GuidanceRelease };
 
+export function referencesOnly(topic: GuidanceTopic): GuidanceResult {
+  return {kind:'withheld',references:topic.findings.map(({title,authors,jurisdiction,url,published,updated}) =>
+    ({title,authors,jurisdiction,url,published,updated}))};
+}
+
 export async function lookupGuidance(question: string, today: string, options: {
   preview?: boolean; topics?: readonly GuidanceTopic[]; releases?: readonly GuidanceRelease[];
 } = {}): Promise<GuidanceResult> {
@@ -51,7 +56,7 @@ export async function lookupGuidance(question: string, today: string, options: {
     comparison.sourceUrls.some(url => !sourceUrls.has(url))
   ))) return {kind: 'unanswered'};
 
-  const reviews = (options.releases ?? guidanceReleases).filter(r => r.topicId === topic.id);
+  const reviews = (options.releases ?? []).filter(r => r.topicId === topic.id);
   if (reviews.length === 1) {
     const [r] = reviews;
     if (r.reviewRecord.trim() && day(r.reviewedOn) && day(r.expiresOn) &&
@@ -65,6 +70,5 @@ export async function lookupGuidance(question: string, today: string, options: {
     }
   }
   if (options.preview) return {kind: 'preview', topic};
-  return {kind: 'withheld', references: topic.findings.map(({title, authors, jurisdiction, url, published, updated}) =>
-    ({title, authors, jurisdiction, url, published, updated}))};
+  return referencesOnly(topic);
 }

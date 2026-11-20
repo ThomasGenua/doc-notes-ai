@@ -8,6 +8,7 @@ import { EVAL_CASES } from '../src/ai/evals/cases.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { manifestFor } from '../src/ai/evals/note-quality.js';
 import { clinicReviewPacket, renderClinicReviewPacket } from '../src/release/clinic-review-packet.js';
+import { pairedPilot } from '../src/release/paired-scribe-pilot.js';
 
 try {
   const { values } = parseArgs({ options: { output: { type: 'string' } } });
@@ -20,6 +21,9 @@ try {
   await mkdir(values.output, { mode: 0o700 });
   await writeFile(join(values.output, 'review.json'), JSON.stringify(packet, null, 2), { flag: 'wx', mode: 0o600 });
   await writeFile(join(values.output, 'review.html'), renderClinicReviewPacket(packet), { flag: 'wx', mode: 0o600 });
+  const pilot=pairedPilot(packet.manifest.revision,packet.manifest.fixtureHash);
+  if (!pilot.sessions.every(s=>packet.cases.some(c=>c.id===s.fixture))) throw new Error('Unknown pilot fixture');
+  await writeFile(join(values.output,'paired-pilot.json'),JSON.stringify(pilot,null,2),{ flag:'wx',mode:0o600 });
   console.log(JSON.stringify({ revision: packet.manifest.revision, caseCount: packet.cases.length, deviceExercises: packet.deviceExercises.length, providerCallsMade: 0, clinicalReleaseReady: false, status: 'PREPARED_NOT_REVIEWED' }, null, 2));
 } catch {
   console.error('Packet not completed. Use a clean committed checkout and --output NEW_DIRECTORY with an existing parent. No model calls or clinical approval were recorded.');

@@ -64,6 +64,3 @@ export interface GuidanceRelease {
   reviewedOn: string;
   expiresOn: string; // Exclusive calendar day in the clinic's time zone.
 }
-
-// Deliberately empty. A source licence or a passing test is NOT clinical sign-off.
-export const guidanceReleases: readonly GuidanceRelease[] = [];

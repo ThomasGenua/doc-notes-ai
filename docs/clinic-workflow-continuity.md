@@ -74,6 +74,11 @@ is introduced.
 
 ## Measured pilot: prepared, not performed
 
+Start with the [paired time-to-filing worksheet](./scribe-review-pilot.md#first-paired-clinic-session-not-run):
+two clinicians, three matched synthetic cases, confirmed destination checks and a
+local summary that counts failed attempts. This is a first batch, not an alternative
+to the broader pilot and device checks below.
+
 The existing `server/npm run pilot:report` now also emits aggregate daily backlog
 categories and weekly recorded-event counts. It outputs no names, IDs, message
 text, note text or response text. Categories overlap and events include draft
