@@ -80,6 +80,10 @@ reference tool, must not be copied into this collection.
    npm run guidance:register -- withdraw TOPIC PREVIOUS_REV REVIEW_REF
    ```
 
+   In the built API image, use `node dist/ops/scripts/guidance-register.js`
+   with the same arguments. It uses the admin connection already configured
+   for operations; do not expose an operator command as an HTTP endpoint.
+
    Use the topic's latest revision (0 only for a new topic). Concurrent or
    stale decisions are refused. The operator ledger appends each decision
    with its time and database role; use individually attributable operator

@@ -294,7 +294,11 @@ if (start === -1 || end === -1 || end < start) {
   process.exit(2);
 }
 
-const next = `${current.slice(0, start)}${generated}\n${current.slice(end)}`;
+// Compare exactly the same columns, defaults and types on a Windows checkout.
+// Building the table block with LF unconditionally made an unchanged CRLF
+// file fail --check and made a normal generation produce mixed line endings.
+const eol = current.match(/\r?\n/)?.[0] ?? '\n';
+const next = current.slice(0,start) + generated.replaceAll('\n',eol) + eol + current.slice(end);
 
 if (checkOnly) {
   if (next === current) {
