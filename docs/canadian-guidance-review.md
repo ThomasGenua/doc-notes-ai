@@ -1,6 +1,6 @@
 # Ask Canadian Guidance: source register and Ontario reviewer packet
 
-**Release status: two candidate questions; neither is clinically approved.**
+**Shipped status: two candidate questions; neither is clinically approved by this repository.**
 The normal app offers original publication links for these questions. It never
 substitutes a PubMed result, AI response or near-match for a missing answer.
 
@@ -68,19 +68,36 @@ reference tool, must not be copied into this collection.
    and a next-review deadline. Obtain the clinic's normal clinical/product
    release approval. No reviewer, approval or clinical validation is supplied
    by this repository.
-4. Only after approval, add one record to `guidanceReleases` in
-   `src/lib/canadianGuidanceCatalog.ts`: topic ID, digest, non-identifying
-   review-record reference, reviewed-on and **exclusive** expiry date. Do not
-   generate sign-off from a test or from a licence. Re-run the lookup/UI tests
-   and build. A question, alias, source, summary, passage or comparison edit
-   invalidates the old digest. Future, expired, duplicate or unverifiable
-   releases withhold the answer.
-5. Before patient use, assign a clinic owner to monitor each source. On a
-   material change or withdrawal, mark the topic `withdrawn`, remove the
-   release and distribute the updated build. Old/offline installations cannot
-   learn about a withdrawal automatically: have clinical users reload/update
-   and confirm the affected version is out of service. Do not roll out if the
-   clinic cannot manage this. Never silently renew a review date.
+4. A designated deployment operator records the clinic decision using the
+   private database register (migration `0087`). From `server/`, use its
+   existing protected `DATABASE_ADMIN_URL`; never enter patient information,
+   clinician names or signatures in the command. The reference is an opaque
+   identifier for the signed review stored by the clinic.
+
+   ```text
+   npm run guidance:register -- list
+   npm run guidance:register -- approve TOPIC PREVIOUS_REV REVIEW_REF DIGEST YYYY-MM-DD EXCLUSIVE_EXPIRY
+   npm run guidance:register -- withdraw TOPIC PREVIOUS_REV REVIEW_REF
+   ```
+
+   Use the topic's latest revision (0 only for a new topic). Concurrent or
+   stale decisions are refused. The operator ledger appends each decision
+   with its time and database role; use individually attributable operator
+   access or maintain the identity in the controlled review record. One
+   register is shared by this deployment: do not publish a clinic-only
+   decision to a shared service without authority for that entire audience.
+5. Assign a source-monitoring owner. **Withdraw first** on a material change;
+   a new publication, digest and independent review are required to reapprove.
+   No restart or frontend build is required to withdraw. An open, visible
+   panel reads the whole register through a fixed credential-free GET (no
+   chart, question, chosen topic or referrer); the response is not cached.
+   A tab may display its last verified approval for at most **60 seconds**.
+   Disconnect, refresh failure, expired review or unverifiable register falls
+   back to publication links; returning to a suspended tab rechecks. Configure
+   all API instances to use the same database and bypass proxy caching for
+   `/public/guidance-register`. Older clients predating this feature must be
+   upgraded before enabling approvals. Two original-source links remain useful
+   without a register. No tests or licences grant clinical approval.
 
 ### Reviewer acceptance cases (no real patient data)
 
@@ -92,6 +109,7 @@ reference tool, must not be copied into this collection.
 | Edit the question after viewing a result; change to a different note | The result clears. The next note starts with no question. |
 | Compare sources on a future multi-source topic | Each claim stays with its own source. Only documented differences appear; absence of a comparison does not imply agreement. |
 
-No database migration, production feature flag, paid API key, remote content
-ingestion or EMR connection is needed. This workflow does not replace PubMed
+Apply server migration `0087` before using the runtime register. An unavailable
+register cannot unlock answers. No production preview flag, paid API key,
+remote content ingestion or EMR connection is needed. This workflow does not replace PubMed
 appraisal, manual reference capture or institutional policies.

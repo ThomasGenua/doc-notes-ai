@@ -18,7 +18,8 @@ import type { Database } from '@/integrations/supabase/types';
 import { recordRequestFailure, resetSupportSession, recordDiagnostic, type ConnectionResult } from '@/lib/supportDiagnostics';
 import { announcePlanRefused, announcePlanUsageChanged, planRefusalCode, type PlanAccess } from '@/lib/planAccess';
 
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+import { API_URL } from './origin';
+export { API_URL } from './origin';
 const WS_URL = API_URL.replace(/^http/, 'ws');
 
 type Tables = Database['public']['Tables'];

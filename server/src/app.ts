@@ -43,6 +43,7 @@ import { documentTextRoutes } from './documents/routes.js';
 import { taskHandoffRoutes } from './clinical/task-handoffs.js';
 import { medicationReconciliationRoutes } from './clinical/medication-reconciliation.js';
 import { regimenHistoryRoutes } from './clinical/regimen-history.js';
+import { guidanceRegisterRoutes } from './public/guidance-register.js';
 import { connectedWorkflowRoutes } from './clinical/connected/routes.js';
 import { documentationPreferenceRoutes } from './documentation/preferences.js';
 import { observabilityRoutes } from './observability/routes.js';
@@ -224,6 +225,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   taskHandoffRoutes(app);
   medicationReconciliationRoutes(app);
   regimenHistoryRoutes(app);
+  guidanceRegisterRoutes(app);
   connectedWorkflowRoutes(app);
   documentationPreferenceRoutes(app);
   telehealthRoutes(app);

@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { webcrypto } from 'node:crypto';
 import { AskCanadianGuidance } from './AskCanadianGuidance';
 import { ResearchWorkbench } from './ResearchWorkbench';
 import * as guidance from '@/lib/canadianGuidance';
 import { guidanceTopics, type GuidanceTopic } from '@/lib/canadianGuidanceCatalog';
 import { clinicTodayDate } from '@/lib/followUpDates';
 vi.mock('@/hooks/useUnsavedWork', () => ({useUnsavedWork: vi.fn()}));
-vi.mock('@/lib/canadianGuidanceCatalog', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/canadianGuidanceCatalog')>(), guidanceReleases: [],
-}));
+beforeEach(()=>{vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new Error('offline fixture')));});
 
 const adult = guidanceTopics[0];
 const field = () => screen.getByRole('textbox', {name: 'Your general question'});
@@ -58,7 +57,11 @@ it('keeps question text out of requests and storage, and clears the result on an
   fireEvent.click(screen.getByText('Research question and appraisal'));
   fireEvent.click(screen.getByText('Ask Canadian Guidance'));
   expect((field() as HTMLInputElement).value).toBe('');
-  expect(network).not.toHaveBeenCalled();
+  for(const [url,options] of network.mock.calls) {
+    expect(String(url)).toMatch(/\/public\/guidance-register$/);
+    expect(options).toMatchObject({method:'GET',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+    expect(options.body).toBeUndefined();expect(options.headers).toBeUndefined();
+  }
   expect(write).not.toHaveBeenCalled();
 });
 
@@ -125,4 +128,20 @@ it('shows an unavailable state, not a stale answer, on an unexpected lookup fail
   openPanel(); ask(adult.question);
   await screen.findByText('The source check failed. No answer is shown.');
   expect(screen.queryByText(adult.findings[0].summary)).toBeNull();
+});
+
+it('rechecks the whole register and removes a withdrawn answer from an open tab; an older revision cannot restore it',async()=>{
+  vi.stubGlobal('crypto',webcrypto);
+  const release={topicId:adult.id,sha256:await guidance.guidanceDigest(adult),reviewRecord:'release-1',reviewedOn:'2025-01-01',expiresOn:'2099-01-01'};
+  let revision='1', releases=[release];
+  const network=vi.fn(async()=>({ok:true,json:async()=>({schema:1,revision,issuedAt:new Date().toISOString(),releases})}));
+  vi.stubGlobal('fetch',network);openPanel();ask(adult.question);
+  await screen.findByText(/Ontario clinical review:/);
+  revision='2';releases=[];fireEvent.focus(window);
+  await screen.findByText(/No current clinical sign-off/);
+  expect(screen.queryByText(adult.findings[0].passage)).toBeNull();
+  revision='1';releases=[release];const count=network.mock.calls.length;fireEvent.focus(window);
+  await waitFor(()=>expect(network.mock.calls.length).toBeGreaterThan(count));
+  expect(screen.queryByText(adult.findings[0].passage)).toBeNull();
+  expect(screen.getByRole('link',{name:adult.findings[0].title})).toBeTruthy();
 });
