@@ -50,6 +50,7 @@ interface PreChartBriefDialogProps {
 
 type Status = "idle" | "loading" | "ready" | "failed";
 
+import { formatClinicTime as formatRegimenRecordedAt } from '@/lib/clinicTime';
 type Ui = ReturnType<typeof useUiTranslation>;
 
 /**
@@ -373,6 +374,7 @@ export function PreChartBriefDialog({
                         : c.reason
                           ? ui("{category}: not available — {reason}", { category: coverageCategory(c.category, ui), reason: coverageReason(c.reason, ui) })
                           : ui("{category}: not available — not held by this system", { category: coverageCategory(c.category, ui) })}
+                      {c.available && c.reason && <> — {coverageReason(c.reason, ui)}</>}
                     </li>
                   ))}
                 </ul>
@@ -418,7 +420,12 @@ function SourceLine({ source, onOpenNote,appointmentId }: { source: BriefSource;
       ? ui("clinical date {date}", { date: source.clinicalDate.slice(0, 10) })
       : ui("clinical date not recorded"),
   );
-  parts.push(ui("recorded {date}", { date: source.recordedAt.slice(0, 10) }));
+  const history = source.type === "prescription-history";
+  const recorded = new Date(source.recordedAt);
+  parts.push(ui("recorded {date}", { date: history && Number.isFinite(recorded.getTime())
+    ? formatRegimenRecordedAt(recorded,'yyyy-MM-dd HH:mm zzz') : source.recordedAt.slice(0,10) }));
+  if (history) parts.push(source.recorder && source.recorder !== 'Recorder not available'
+    ? ui('Recorded by {name}',{name:source.recorder}) : ui('Recorder not available'));
   parts.push(ui("ref {id}", { id: source.id.slice(0, 8) }));
   return (
     <li className="rounded bg-muted p-2 text-xs">

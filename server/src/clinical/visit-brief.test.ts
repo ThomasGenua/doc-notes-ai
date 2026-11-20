@@ -107,6 +107,42 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
   const build = (chosen: string | null) =>
     db.withActor(actor(), (tx) => visit.buildVisitBrief(tx, ada, physician, tomorrow, chosen));
 
+  it('captures dose edits without a status change and chart-only entries without rewriting an order', async () => {
+    const rx=randomUUID();
+    await db.withoutActor(tx=>tx.query(`INSERT INTO public.prescriptions
+      (id,physician_id,patient_id,patient_name,medication_name,dosage,frequency,status,created_at)
+      VALUES($1,$2,$3,'Test chart','Fixture drug','1 unit','daily','active',now()-interval '1 day')`,[rx,physician,ada]));
+    try {
+      const baseline=await build(null);
+      const args=[rx,ada,null,'Fixture drug','1 unit','daily','2 units','daily'];
+      const record=(owner:ReturnType<typeof actor>,values:unknown[])=>db.withActor(owner,async tx=>
+        (await tx.query('SELECT private.record_regimen_change($1,$2,$3,$4,$5,$6,$7,$8) AS ok',values)).rows[0].ok);
+      assert.equal(await record({...actor(),userId:randomUUID()},args),false);
+      assert.equal(await record(actor(),[rx,ben,...args.slice(2)]),false);
+      assert.deepEqual((await Promise.all([record(actor(),args),record(actor(),args)])).sort(),[false,true]);
+      const changed=await build(null);
+      const edit=changed.changes.find(c=>c.summary.startsWith('Charted regimen: Fixture drug'));
+      assert.ok(edit);assert.match(edit.summary,/1 unit · daily → Fixture drug · 2 units · daily/);
+      assert.equal(edit.sources[0]?.clinicalDate,null);assert.equal(edit.sources[0]?.recorder,physician);
+      const {compareFingerprints}=await import('./brief-freshness.js');
+      assert.equal(compareFingerprints(baseline.fingerprint,changed.fingerprint).stale,true);
+      const order=await db.withoutActor(tx=>tx.query('SELECT dosage,status FROM public.prescriptions WHERE id=$1',[rx]));
+      assert.deepEqual(order.rows[0],{dosage:'1 unit',status:'active'});
+      await db.withoutActor(tx=>tx.query("UPDATE public.prescriptions SET dosage='3 units' WHERE id=$1",[rx]));
+      const edited=await build(null),raw=edited.changes.find(c=>c.summary.startsWith('Prescription record edited: Fixture drug'));
+      assert.ok(raw);assert.match(raw.summary,/1 unit · daily → Fixture drug · 3 units · daily/);
+      assert.equal(raw.sources[0]?.recorder,'Recorder not available');
+      assert.ok(edited.changes.some(c=>c.summary==='Fixture drug 1 unit prescribed'));
+      await db.withoutActor(tx=>tx.query('UPDATE public.prescriptions SET dosage=dosage WHERE id=$1',[rx]));
+      assert.equal((await build(null)).changes.filter(c=>c.summary.startsWith('Prescription record edited: Fixture drug')).length,1);
+      await assert.rejects(db.withActor(actor(),tx=>tx.query('DELETE FROM private.prescription_regimen_history WHERE prescription_id=$1',[rx])),{code:'42501'});
+      await db.withoutActor(tx=>tx.query('UPDATE public.prescriptions SET patient_id=$1 WHERE id=$2',[ben,rx]));
+      assert.equal((await build(null)).changes.some(c=>c.sources.some(s=>s.id===edit.sources[0]!.id)),false);
+      const hidden=await db.withActor(actor(),tx=>tx.query('SELECT id FROM private.prescription_regimen_history WHERE prescription_id=$1',[rx]));
+      assert.equal(hidden.rowCount,0,'old history must not travel to a different chart');
+    } finally {await db.withoutActor(tx=>tx.query('DELETE FROM public.prescriptions WHERE id=$1',[rx]));}
+  });
+
   it('defaults to the most recent completed visit, not a booked one and not an older one', async () => {
     const built = await build(null);
     assert.equal(built.prior?.id, adaRecent);

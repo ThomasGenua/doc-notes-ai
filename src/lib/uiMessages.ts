@@ -22,6 +22,7 @@ import { FOLLOW_UP_DIALOG_MESSAGES } from './followUpDialogMessages';
 import { PATIENT_RECORD_MESSAGES } from './patientRecordMessages';
 import { ACCOUNT_SECURITY_MESSAGES } from './accountSecurityMessages';
 import { AI_ASSIST_MESSAGES } from './aiAssistMessages';
+import { REGIMEN_MESSAGES } from './regimenMessages';
 import { SCRIBE_PRODUCTIVITY_MESSAGES } from './scribeProductivityMessages';
 import { SCRIBE_SHELL_MESSAGES } from './scribeShellMessages';
 import { DAY_FIXES_MESSAGES } from './dayFixesMessages';
@@ -183,6 +184,7 @@ export const UI_MESSAGES = {
   ...PATIENT_RECORD_MESSAGES,
   ...ACCOUNT_SECURITY_MESSAGES,
   ...AI_ASSIST_MESSAGES,
+  ...REGIMEN_MESSAGES,
   ...SCRIBE_PRODUCTIVITY_MESSAGES,
   ...SCRIBE_SHELL_MESSAGES,
   ...DAY_FIXES_MESSAGES,

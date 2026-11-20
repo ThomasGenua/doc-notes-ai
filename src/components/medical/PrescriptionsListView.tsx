@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { toast as sonnerToast } from 'sonner';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
+import { RegimenChangeDialog } from './RegimenChangeDialog';
 
 interface PrescriptionsListViewProps {
   onNewPrescription: () => void;
@@ -27,6 +28,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
+  const [regimen, setRegimen] = useState<{ rx: Prescription; owner: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -175,6 +177,8 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
 
   return (
     <div className="flex flex-col h-full animate-fade-in">
+      {regimen?.rx.patientId && regimen.owner === user?.id && <RegimenChangeDialog key={regimen.rx.id}
+        prescriptionId={regimen.rx.id} patientId={regimen.rx.patientId} patientName={regimen.rx.patientName} onClose={()=>setRegimen(null)}/>}
       {/* Header */}
       <div className="p-6 border-b border-border">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -334,6 +338,8 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                       )}
                     </div>
                     <div className="flex gap-2 ml-auto">
+                      {rx.patientId && rx.status === 'active' && user && <Button variant="outline" size="sm"
+                        onClick={()=>setRegimen({rx,owner:user.id})}>Record chart change</Button>}
                       <Button 
                         variant="ghost" 
                         size="icon" 

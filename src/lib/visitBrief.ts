@@ -40,6 +40,7 @@ export interface BriefSource {
   recordedAt: string;
   version: number | null;
   excerpt: string;
+  recorder?: string;
 }
 
 export interface BriefChange {
@@ -90,6 +91,7 @@ function readSource(raw: unknown): BriefSource | null {
     recordedAt,
     version: typeof r.version === 'number' ? r.version : null,
     excerpt: str(r.excerpt) ?? '',
+    ...(str(r.recorder) ? {recorder: str(r.recorder)!} : {}),
   };
 }
 

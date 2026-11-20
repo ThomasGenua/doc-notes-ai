@@ -7,6 +7,7 @@ import { clinicToday } from '@/lib/clinicTime';
 import { BookAppointmentDialog } from './BookAppointmentDialog';
 import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
 import { PreChartBriefDialog } from './PreChartBriefDialog';
+import { ChartRegimenRecorder } from './ChartRegimenRecorder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -664,6 +665,8 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                 <div className="space-y-2">
                   <Label htmlFor="meds">{ui("Medications (one per line)")}</Label>
                   <Textarea id="meds" value={formData.currentMedications} onChange={(e) => setFormData({ ...formData, currentMedications: e.target.value })} placeholder={ui('Medication, dose and frequency, one per line')} className="min-h-[100px]" />
+                  {patient && user && !patient.archivedAt && <ChartRegimenRecorder key={user.id+':'+patient.id} physicianId={user.id}
+                    patientId={patient.id} patientName={patient.firstName+' '+patient.lastName}/>}
                 </div>
               </div>
 

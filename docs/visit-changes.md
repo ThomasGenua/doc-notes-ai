@@ -109,12 +109,18 @@ Named in the dialog under *What was looked at*, and here:
 - **Imported documents and reports are not read.** This deployment holds
   imported files as objects with a description, not as text the comparison
   can compare. The brief says so and points at the document.
-- **Prescriptions have no stop date and no `updated_at`.** A discontinuation
-  is dated only by what the record says, which is nothing; the brief says
-  "(the record does not say when)". A prescription edited in place without a
-  status change is not detected as a change, because the row carries no
-  version and no modification time — its fingerprint entry is its creation
-  time.
+- **Dose and frequency history begins with migration `0086`.** Under
+  **Patient chart → Current Medications → Record a charted regimen change**
+  (also available in the full Prescriptions list), verify the previous regimen and
+  enter the new one. This adds a dated chart entry; the issued prescription,
+  pharmacy, refills and external EMR are unchanged. The brief shows the old
+  and new values, recorder (or explicitly unknown), and recording time. An
+  authorized edit to the original prescription is separately labelled and is
+  captured even when its status did not change. Concurrent entries require
+  re-reading; a no-op does not become a change. For old records with no
+  earlier version: **prior dose unknown**. These dates do not establish when
+  a patient started, stopped or took a medication; discontinuations without
+  a documented clinical date remain undated.
 - **Problems** carry `updated_at`, so an edit is noticed by the freshness
   check. A status change is *reported* only when `resolution_date` is set and
   falls in the window: it is the only evidence the record holds that a
