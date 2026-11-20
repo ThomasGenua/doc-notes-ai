@@ -618,7 +618,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     fireEvent.click(await screen.findByText('Consultation calculators'));
     for(const [label,value] of [['Height (cm)','180'],['Weight (kg)','80'],['Date of measurements','2025-06-01']])
       fireEvent.change(screen.getByLabelText(label),{target:{value}});
-    fireEvent.click(screen.getByRole('button',{name:'Calculate',exact:true}));
+    fireEvent.click(screen.getByRole('button',{name:'Calculate'}));
     expect(editor.value).toBe(before);
     fireEvent.click(screen.getByLabelText('I reviewed the inputs, units and result.'));
     const insert=screen.getByRole('button',{name:'Insert result into editable draft'});
