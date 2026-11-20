@@ -41,6 +41,7 @@
     "pilot:report": "tsx --env-file-if-exists=.env scripts/pilot-report.ts",
     "guidance:register": "tsx --env-file-if-exists=.env scripts/guidance-register.ts",
     "pilot:review-packet": "tsx scripts/prepare-clinic-review.ts",
+    "pilot:paired-summary": "tsx scripts/summarize-paired-pilot.ts",
     "lab-key:create": "tsx --env-file-if-exists=.env scripts/create-lab-integration-key.ts"
   },
   "dependencies": {

@@ -18,6 +18,38 @@ not enter live patient information into a test environment.
 
 ## Preparation
 
+### First paired clinic session (NOT RUN)
+
+Ask the clinic contact to schedule **two clinicians, an observer and a test
+EMR or labelled mock destination**. Do not use a real patient or live filing.
+Generate the packet below and give the observer `paired-pilot.json` and the
+three corresponding case transcripts in `review.html`. The candidate SHA
+and fixture digest identify the run; no model calls are made by the generator.
+
+1. Use clinician codes A/B. Each clinician does the same three synthetic
+   cases (decimal dose, companion attribution, pending result) with both
+   their usual documentation process and GPTDoc. Use fresh synthetic charts
+   and blank notes, follow the supplied order, and do not show the previous
+   note. The counterbalanced order reduces but cannot eliminate recall bias.
+2. Time **active seconds** for writing/capture-related documentation,
+   reviewing/correcting, and manual filing/verification; don't double count
+   simultaneous work or include unrelated interruptions. Apply the same start
+   and stop rules to both arms. Count clinically important corrections,
+   including omissions found against the fixture, not stylistic edits.
+3. Open the intended destination and check chart identity and final contents.
+   Only then mark `CONFIRMED_TEST_CHART`; a copied clipboard or an app
+   signature isn't a receipt. Mark `UNCONFIRMED` for a failed/incomplete
+   attempt, `WRONG_TEST_CHART` for a mismatch, and `NOT_RUN` only for an
+   unattempted arm. Stop for any wrong chart or safety-relevant discrepancy.
+   Keep details, contacts and sign-offs in clinic-controlled storage.
+4. From `server/`, run `npm run pilot:paired-summary -- PATH/paired-pilot.json`
+   offline. Report all 12 scheduled arms and their filing outcomes, assessed
+   arms and correction counts. The median paired difference is usual minus
+   GPTDoc active seconds, **only** for pairs confirmed on both sides. A null
+   result is not zero. Neither a small sample nor a mock destination
+   establishes clinical safety, vendor integration or product-wide savings.
+   Fix the largest observed source of rework before expanding the pilot.
+
 Generate an offline packet from a clean committed candidate:
 
 ```sh
