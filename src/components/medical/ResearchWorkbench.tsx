@@ -8,6 +8,7 @@ import {WorkbenchLibrary} from './WorkbenchLibrary';
 import {ResearchQuestions} from './ResearchQuestions';
 import {ResearchCanadianReference} from './ResearchCanadianReference';
 import {AskCanadianGuidance} from './AskCanadianGuidance';
+import {CanadianGuidelineComparison} from './CanadianGuidelineComparison';
 const input='block w-full rounded border bg-background p-2';
 export function ResearchWorkbench({scope,standalone=false}:{scope:string;standalone?:boolean}) {return <Workbench key={scope} scope={scope} standalone={standalone}/>;}
 function Workbench({scope,standalone}:{scope:string;standalone:boolean}) {
@@ -21,6 +22,7 @@ function Workbench({scope,standalone}:{scope:string;standalone:boolean}) {
   const Container=standalone?'section':'details';
   return <Container className="min-w-0 rounded-lg border p-4 space-y-3 [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10">{standalone?<h2>{ui('Research question and appraisal')}</h2>:<summary>{ui('Research question and appraisal')}</summary>}
     <AskCanadianGuidance standalone={standalone}/>
+    <CanadianGuidelineComparison/>
     <p>{ui('Build a general research question. No chart text is included. PubMed opens only when you choose; do not enter patient identifiers or identifying details.')}</p>
     <div className="grid gap-3 sm:grid-cols-2">{([
       ['population','Population or condition'],['intervention','Intervention or exposure'],['comparison','Comparison (optional)'],['outcome','Outcome (optional)'],
