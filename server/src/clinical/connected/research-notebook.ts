@@ -14,6 +14,8 @@ export async function researchNotebookAction(actor:Actor,action:string,raw:unkno
     const body=parse(z.object({kind:kinds,archived:z.boolean().default(false),cursor:id.optional()}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
       const rows=(await tx.query(`SELECT c.id,c.name,c.content,c.version,c.created_at,
+        (SELECT jsonb_build_object('generation',w.generation,'query',w.query,'start_day',w.start_day,'checked_through',w.checked_through,'state',w.state)
+         FROM private.research_watches w WHERE w.question_id=c.id AND w.physician_id=$1) AS watch,
         CASE WHEN c.kind='research-learning' THEN EXISTS(SELECT 1 FROM public.workbench_library l WHERE l.id::text=c.content->>'libraryId' AND l.hash=c.content->>'libraryHash' AND l.physician_id=$1 AND NOT l.withdrawn) ELSE true END AS source_available
         FROM public.practice_work_configs c WHERE c.physician_id=$1 AND c.kind=$2 AND (c.content->>'archived')::boolean=$3
         AND ($4::uuid IS NULL OR c.id>$4) ORDER BY c.id LIMIT 31`,[actor.userId,body.kind,body.archived,body.cursor??null])).rows;

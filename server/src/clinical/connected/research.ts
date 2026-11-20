@@ -38,7 +38,7 @@ export function pubmedUrl(endpoint:'esearch'|'efetch',parameters:Record<string,s
   const url=new URL(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/${endpoint}.fcgi`);
   url.search=new URLSearchParams({...parameters,db:'pubmed',tool:'doc-notes-ai',...(config.RESEARCH_CONTACT_EMAIL?{email:config.RESEARCH_CONTACT_EMAIL}:{})}).toString();return url;
 }
-async function retrieve(endpoint:'esearch'|'efetch',parameters:Record<string,string>){
+export async function retrieve(endpoint:'esearch'|'efetch',parameters:Record<string,string>){
   // The database advisory lock in withProvider serializes requests across replicas.
   // Hold it at least 500 ms per call, including errors: at most 2 requests/second.
   const started=Date.now();
@@ -46,7 +46,7 @@ async function retrieve(endpoint:'esearch'|'efetch',parameters:Record<string,str
   catch(e){if(e instanceof WorkflowError)throw e;throw new WorkflowError(502,'PubMed could not be reached. No source was substituted.');}
   finally{await new Promise(resolve=>setTimeout(resolve,Math.max(0,500-(Date.now()-started))));}
 }
-async function withProvider<T>(actor:Actor,fn:()=>Promise<T>){
+export async function withProvider<T>(actor:Actor,fn:()=>Promise<T>){
   return withActor(actor,async tx=>{if(!(await tx.query("SELECT pg_try_advisory_xact_lock(hashtext('research:pubmed')) AS available")).rows[0]?.available)throw new WorkflowError(429,'The shared research service is busy. Please retry shortly.');return fn();});
 }
 const drafts=z.object({findings:z.array(z.object({pmid,quote:z.string().min(15).max(240),interpretation:z.string().min(5).max(1200)}).strict()).max(10),questions:z.array(z.string().min(5).max(500)).max(6)}).strict();
@@ -63,7 +63,7 @@ export function savedResearchReferences(body:string){
   return rows;
 }
 export async function researchAction(actor:Actor,action:string,raw:unknown){
-  if(action==='capabilities'){parse(z.object({}).strict(),raw);return {synthesisEnabled:config.AI_RESEARCH_BRIEFS_ENABLED,gatewayHost:gatewayHost()};}
+  if(action==='capabilities'){parse(z.object({}).strict(),raw);return {synthesisEnabled:config.AI_RESEARCH_BRIEFS_ENABLED,followupsEnabled:config.AI_RESEARCH_FOLLOWUPS_ENABLED,gatewayHost:gatewayHost()};}
   if(action==='recheck'){
     const body=parse(z.object({libraryId:id,libraryHash:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.literal(true)}).strict(),raw);
     const read=()=>withActor(actor,async tx=>{
