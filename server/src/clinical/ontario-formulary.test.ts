@@ -22,6 +22,8 @@ test('separates LU, non-benefit, listing and no exact match',()=>{
 test('does not disclose old or future classifications, including Toronto midnight boundary',()=>{
   for(const instant of ['2026-10-30T02:00Z','2026-12-15T05:00Z']) assert.deepEqual(ontarioListing('00123456',index,new Date(instant)),{din:'00123456',effective:index.effective,status:'outdated'});
   assert.equal(ontarioListing('00123456',index,new Date('2026-12-15T04:59Z')).status,'limited-use');
+  assert.equal(ontarioListing('00123456',index,new Date('2026-10-30T03:59:59Z')).status,'outdated');
+  assert.equal(ontarioListing('00123456',index,new Date('2026-10-30T04:00:00Z')).status,'limited-use');
 });
 test('packaged release opens from the same relative path in source and compiled service', async()=>{
   const current=await loadOntarioIndex(); assert.ok(Object.keys(current.products).length>5000);
