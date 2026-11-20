@@ -1,0 +1,52 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Button } from '@/components/ui/button';
+import { apiPost } from '@/lib/api/client';
+import { ONTARIO_EAP, ONTARIO_FORMULARY, ontarioFormularyLinks } from '@/lib/provinces';
+
+const labels = {
+  'limited-use': 'Limited Use benefit — check the criteria for this exact product.',
+  'listed': 'Listed in the Ontario formulary — verify benefit conditions and product notes.',
+  'non-benefit': 'Recorded in the Comparative Drug Index as not a formulary benefit.',
+  'not-found': 'No exact listing in this snapshot. This does not rule out other funding.',
+  'outdated': 'No current snapshot. Check the live Ministry formulary before relying on a listing.',
+};
+type Listing = { din:string; effective:string; status:keyof typeof labels; name?:string; strength?:string; form?:string; criteriaGroup?:string|null };
+const external = {target:'_blank', rel:'noopener noreferrer', referrerPolicy:'no-referrer'} as const;
+
+export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
+  const [din,setDin]=useState(productDin ?? ''),[listing,setListing]=useState<Listing|null>(null);
+  const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+  const seq=useRef(0);
+  useEffect(() => () => { seq.current++; }, []);
+  async function lookup(event:FormEvent) {
+    event.preventDefault();
+    if (!/^\d{8}$/.test(din) || busy) return;
+    const token=++seq.current; setBusy(true); setFailed(false); setListing(null);
+    try {
+      const {data,error}=await apiPost<Listing>('/clinical/health-canada-drugs/ontario-coverage',{din});
+      if (token!==seq.current) return;
+      if (error || !data || data.din!==din || !Object.hasOwn(labels,data.status)) setFailed(true);
+      else setListing(data);
+    } catch { if(token===seq.current)setFailed(true); }
+    finally { if(token===seq.current)setBusy(false); }
+  }
+  const links=ontarioFormularyLinks(din, listing?.criteriaGroup);
+  return <details className="mt-3 space-y-2 rounded border p-3 text-sm">
+    <summary className="cursor-pointer font-medium">Ontario drug coverage (ODB)</summary>
+    <p>Look up a product, not a patient. Only the eight-digit DIN is checked against the Ministry snapshot on this server.</p>
+    <form className="flex flex-wrap items-end gap-2" onSubmit={lookup}>
+      {productDin ? <span>DIN {din}</span> : <label>Product DIN<input className="block rounded border bg-background p-2" inputMode="numeric" autoComplete="off" maxLength={8} value={din} onChange={e=>{seq.current++;setDin(e.target.value);setListing(null);setBusy(false);setFailed(false);}}/></label>}
+      <Button type="submit" size="sm" variant="outline" disabled={busy||!/^\d{8}$/.test(din)}>{busy?'Checking…':'Check Ontario listing'}</Button>
+    </form>
+    {failed && <p role="alert">The Ontario snapshot could not be checked. Retry or open the Ministry formulary.</p>}
+    {listing && <div role="status"><p className="font-medium">{labels[listing.status]}</p>
+      {listing.name && <p>{[listing.name,listing.strength,listing.form].filter(Boolean).join(' · ')}</p>}
+      <p>DIN {listing.din} · Ministry snapshot effective {listing.effective}</p></div>}
+    <div className="flex flex-wrap gap-3 underline">
+      <a href={listing && !['not-found','outdated'].includes(listing.status)?links.product:ONTARIO_FORMULARY} {...external}>Live Ministry formulary</a>
+      {links.criteria && <a href={links.criteria} {...external}>Full Limited Use criteria, reason codes and authorization periods</a>}
+      <a href={ONTARIO_EAP} {...external}>Exceptional Access Program</a>
+    </div>
+    <p className="text-muted-foreground">A listing does not confirm patient eligibility, reimbursement or EAP approval. No reason code is selected and no application is sent.</p>
+  </details>;
+}

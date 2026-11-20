@@ -30,6 +30,16 @@ export const PROVINCES: Province[] = [
 
 export const DEFAULT_PROVINCE: ProvinceCode = 'ON';
 
+// Ontario public product references only; a listed DIN is never a patient eligibility determination.
+export const ONTARIO_FORMULARY = 'https://www.formulary.health.gov.on.ca/formulary/';
+export const ONTARIO_EAP = 'https://www.ontario.ca/page/exceptional-access-program';
+export function ontarioFormularyLinks(din: string, criteriaGroup?: string | null) {
+  return {
+    product: /^\d{8}$/.test(din) ? ONTARIO_FORMULARY + 'detail.xhtml?drugId=' + din : ONTARIO_FORMULARY,
+    criteria: criteriaGroup && /^\d{9}$/.test(criteriaGroup) ? ONTARIO_FORMULARY + 'limitedUseNotes.xhtml?pcg9Id=' + criteriaGroup : null,
+  };
+}
+
 export function findProvince(code: string | null | undefined): Province | undefined {
   return PROVINCES.find((p) => p.code === code);
 }

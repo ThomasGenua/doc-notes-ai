@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, apiPost } from "@/lib/api/client";
+import { OntarioDrugCoverage } from './OntarioDrugCoverage';
 
 interface CanadianDrugProduct {
   detailsLoaded?: boolean;
@@ -176,6 +177,7 @@ export function DrugInteractionView() {
                           </div>
                         )}
                       </dl>}
+                      {product.din && /^\d{8}$/.test(product.din) && <OntarioDrugCoverage key={product.din} productDin={product.din}/>}
                     </div>
                   ))}
                 </div>
