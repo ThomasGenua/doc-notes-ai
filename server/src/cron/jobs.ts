@@ -1,5 +1,6 @@
 import { runEncounterAudioPurge } from './purge-encounter-audio.js';
 import { runResearchWatches } from '../clinical/connected/research-watches.js';
+import { runProtocolSourceReviews } from '../clinical/connected/protocol-reviews.js';
 import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
 import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { runBackup } from './run-backup.js';
@@ -47,6 +48,11 @@ export interface JobDefinition {
 }
 
 export const JOBS: readonly JobDefinition[] = [
+  {
+    name:'protocol-source-reviews', description:'Rechecks explicitly linked public PMIDs and routes changes to the clinic protocol owner.',
+    intervalMs:5*MINUTE,graceMs:30*MINUTE,
+    run:async()=>{const detail=await runProtocolSourceReviews();if(detail.failed)throw new Error('Protocol source checks deferred for retry.');return {detail};},
+  },
   {
     name:'research-question-watches',
     description:'Checks opted-in patient-free PubMed questions and their publication notices in bounded pages.',

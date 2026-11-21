@@ -7,6 +7,8 @@ import type {LibraryItem} from '@/lib/clinicalWorkbench';
 import {ResearchWorkbench} from './ResearchWorkbench';
 import {ResearchReviewInbox} from './ResearchReviewInbox';
 import {ResearchWatchInbox} from './ResearchWatch';
+import {ProtocolSourceReviews} from './ProtocolSourceReviews';
+import {GuidanceTopicRequests} from './GuidanceTopicRequests';
 import {ResearchLearningJournal} from './ResearchLearningJournal';
 export function ResearchHubView(){const {user}=useAuth();return user?<ResearchHub key={user.id} ownerId={user.id}/>:null;}
 function ResearchHub({ownerId}:{ownerId:string}){
@@ -16,7 +18,7 @@ function ResearchHub({ownerId}:{ownerId:string}){
     <nav aria-label={ui('Research tools')} className="flex flex-wrap gap-2">{([['research','Research workspace'],['review','Evidence review inbox'],['learning','Personal learning journal']] as const).map(([value,label])=><Button key={value} variant={tab===value?'default':'outline'} aria-pressed={tab===value} onClick={()=>setTab(value)}>{ui(label)}</Button>)}</nav>
     {/* Keep editors mounted when switching tabs; app navigation retains the unsaved-work guard. */}
     <div hidden={tab!=='research'}><ResearchWorkbench scope={`standalone:${ownerId}`} standalone/></div>
-    {tab==='review'&&<ResearchWatchInbox/>}
+    {tab==='review'&&<><ResearchWatchInbox/><ProtocolSourceReviews/><GuidanceTopicRequests label="Requested topics in this clinic"/></>}
     <div hidden={tab!=='review'}><ResearchReviewInbox onLearn={item=>{if(source?.id===item.id){setTab('learning');return;}void unsavedWork.request(()=>{setSource(item);setTab('learning');});}}/></div>
     <div hidden={tab!=='learning'}><ResearchLearningJournal source={source} onChoose={()=>setTab('review')}/></div>
   </main>;

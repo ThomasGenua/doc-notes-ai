@@ -12,6 +12,14 @@ Technical qualification: 2026-10-29. This extends the [saved research appraisal 
 
 Editors remain mounted across Research tabs and use the existing unsaved-work guard when leaving the workspace or replacing an appraisal. Account changes remount the workspace. Saved questions and journal entries are immutable snapshots: save a separate entry for changed content. Archive is recoverable hiding, not deletion. Normal account-deletion coverage includes the reused owner-only store.
 
+## Protocol source reviews
+
+In **Research → Evidence review inbox → Clinic protocol source reviews**, open **Manage my protocol sources**. Choose a clinic playbook version you own with a current approval. Enter a PMID cited by that version, preview its returned title, date and notices, then explicitly link it for repeated checks. Only public PMIDs go to PubMed through the shared limiter. No chart text, user identity, protocol name, full abstract or patient list is sent. Linking is a clinician assertion that this version cites that source, not verification of clinical applicability. A new protocol version never inherits these links automatically.
+
+The scheduler compares each linked PubMed record's fingerprint and notice metadata, and groups changes into **one open review per protocol version**, visible only to its owner. Inspect previous/current titles, publication details and notices, and whether abstract text or authors changed. Abstracts are fingerprinted, not archived; open PubMed for the actual text. Marking the displayed revision reviewed archives that task only. It does not reapprove, revise or withdraw a protocol, change a chart, or contact other clinicians. Stale reviews must be refreshed. Unlink to stop future checks; history remains. Withdrawn, expired and unauthorized versions are not polled. A failed fetch is retried, never recorded as “no change.” This monitors linked PubMed metadata, not every external publisher or guideline.
+
+Apply standalone migrations 0089 and 0090 before updating the API/frontend. Keep the existing scheduler running, set the deployment's registered NCBI contact, and allow its existing NCBI endpoint. No new provider, signing key or AI flag is required.
+
 ## Follow a question
 
 In **Research → Saved research questions**, save or load a general question. Review the **Query sent to PubMed**, confirm repeated searches separately, then select **Follow this question**. Saving, loading, or searching once is not consent to follow. A publication-year filter has an open-ended upper bound in the displayed watch query, so it still works next year.

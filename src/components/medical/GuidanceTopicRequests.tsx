@@ -13,7 +13,7 @@ function TopicBoard({practiceId}:{practiceId:string}){
     void apiPost<GuidanceTopicTally[]>(base+'list',{practiceId}).then(({data,error})=>{if(active){setFailed(!!error||!data);setRows(data??[]);setLoading(false);}});return ()=>{active=false;};
   },[practiceId,refresh]);
   const mine=rows.some(r=>r.topic===topic&&r.mine);
-  async function vote(){if(!Object.hasOwn(demandTopics,topic)||loading)return;setLoading(true);
+  async function vote(){if(!Object.prototype.hasOwnProperty.call(demandTopics,topic)||loading)return;setLoading(true);
     const {data,error}=await apiPost<GuidanceTopicTally[]>(base+(mine?'remove':'request'),{practiceId,topic,confirmed:true});
     setFailed(!!error||!data);setRows(data??[]);setLoading(false);
   }
@@ -25,13 +25,13 @@ function TopicBoard({practiceId}:{practiceId:string}){
       {rows.length>0&&<div><h5>{ui('Requested topics in this clinic')}</h5><ol>{rows.map(r=><li key={r.topic}>{ui(demandTopics[r.topic]??r.topic)} · {r.total}{r.mine?' · '+ui('Requested by you'):''}</li>)}</ol></div>}
     </>}</div>;
 }
-export function GuidanceTopicRequests(){
+export function GuidanceTopicRequests({label='We need this topic'}:{label?:string}={}){
   const ui=useUiTranslation(),[open,setOpen]=useState(false),[clinics,setClinics]=useState<{id:string;name:string}[]|null>(null);
   const [error,setError]=useState(false),[practice,setPractice]=useState(''),[retry,setRetry]=useState(0);
   useEffect(()=>{if(!open)return;let active=true;setError(false);setClinics(null);
     void apiPost<{id:string;name:string}[]>(base+'practices',{}).then(({error,data})=>{if(active){setError(!!error||!data);setClinics(data??[]);if(data?.length===1)setPractice(data[0].id);}});return ()=>{active=false;};
   },[open,retry]);
-  if(!open)return <Button type="button" variant="outline" onClick={()=>setOpen(true)}>{ui('We need this topic')}</Button>;
+  if(!open)return <Button type="button" variant="outline" onClick={()=>setOpen(true)}>{ui(label)}</Button>;
   return <section className="space-y-2 rounded border p-2"><p>{ui('Share a topic category with your clinic. Your typed question and chart are never included. One request per clinician per topic.')}</p>
     {error?<><p role="alert">{ui('Topic requests unavailable.')}</p><Button onClick={()=>setRetry(v=>v+1)}>{ui('Retry')}</Button></>:clinics===null?<p role="status">{ui('Loading…')}</p>:!clinics.length?<p>{ui('An active clinic provider membership is needed to request topics.')}</p>:
       <label className="block">{ui('Clinic')}<select value={practice} onChange={e=>setPractice(e.target.value)} className="block rounded border bg-background p-2"><option value="">{ui('Choose a clinic')}</option>{clinics.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
