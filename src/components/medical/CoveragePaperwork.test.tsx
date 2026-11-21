@@ -1,0 +1,42 @@
+// @vitest-environment jsdom
+import {afterEach,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {OntarioDrugCoverage} from './OntarioDrugCoverage';
+import {CoveragePaperwork} from './CoveragePaperwork';
+import {canPrepareLu,coverageGaps,initialCoverageFields,type CoverageListing} from '@/lib/coveragePaperwork';
+const {post,from}=vi.hoisted(()=>({post:vi.fn(),from:vi.fn()}));
+vi.mock('@/lib/api/client',()=>({apiPost:post,api:{from}}));
+vi.mock('@/hooks/useUiTranslation',()=>({useUiTranslation:()=>(s:string,v?:{name:string})=>v?s.replace('{name}',v.name):s}));
+afterEach(()=>{cleanup();vi.clearAllMocks();});
+const listing:CoverageListing={din:'00012345',effective:'2026-10-30',status:'limited-use',criteriaGroup:'12',name:'Synthetic A',strength:'2 mg'};
+const change=(label:string,value:string)=>fireEvent.change(screen.getByLabelText(label),{target:{value}});
+const btn=(s:string)=>screen.getByRole('button',{name:s}) as HTMLButtonElement;
+it('creates a reviewed EAP draft using only selected prescriptions, never sends it, and discards it on chart change',async()=>{
+  const chart={patientId:'chart-A',physicianId:'clinician',label:'Synthetic A'};
+  post.mockResolvedValue({data:listing});const query={select:vi.fn().mockReturnThis(),eq:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),range:vi.fn().mockResolvedValue({data:[{id:'rx1',medication_name:'Synthetic B',dosage:'5 mg',frequency:'daily'},{id:'rx2',medication_name:'Unselected',dosage:'',frequency:''}]})};from.mockReturnValue(query);
+  const writeText=vi.fn().mockResolvedValue(undefined);Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  const view=render(<OntarioDrugCoverage productDin={listing.din} chart={chart}/>);
+  fireEvent.click(screen.getByText('Ontario drug coverage (ODB)'));fireEvent.click(btn('Check Ontario listing'));
+  fireEvent.click(await screen.findByText('Prepare coverage paperwork'));change('Paperwork pathway','eap');
+  expect(from).not.toHaveBeenCalled();expect(btn('Prepare editable draft').disabled).toBe(true);
+  fireEvent.click(btn('Select documented prior prescriptions'));fireEvent.click(await screen.findByLabelText(/Synthetic B/));
+  expect(query.eq).toHaveBeenCalledWith('patient_id','chart-A');expect(query.eq).toHaveBeenCalledWith('physician_id','clinician');
+  change('Documented indication','Synthetic indication');change('Ministry criteria or reference reviewed','Synthetic criteria');
+  change('Documented therapy history, dates and outcomes (mark unknowns)','Outcome not recorded');change('Rationale and outstanding evidence','Missing external report');
+  fireEvent.click(screen.getByLabelText(/I checked the current/));fireEvent.click(btn('Prepare editable draft'));
+  const draft=screen.getByLabelText('Editable worksheet — not submitted') as HTMLTextAreaElement;
+  expect(draft.value).toContain('Synthetic B');expect(draft.value).not.toMatch(/Unselected|failed therapy/i);
+  fireEvent.click(screen.getByLabelText(/I reviewed this exact/));change('Editable worksheet — not submitted',draft.value+'\nReviewed.');
+  expect(btn('Copy reviewed worksheet').disabled).toBe(true);fireEvent.click(screen.getByLabelText(/I reviewed this exact/));fireEvent.click(btn('Copy reviewed worksheet'));
+  await screen.findByText('Copied to clipboard. Not submitted.');expect(writeText.mock.calls[0][0]).toContain('DRAFT, NOT SUBMITTED');
+  expect(post.mock.calls).toEqual([['/clinical/health-canada-drugs/ontario-coverage',{din:listing.din}]]);
+  view.rerender(<OntarioDrugCoverage productDin={listing.din} chart={{...chart,patientId:'chart-B',label:'Synthetic B'}}/>);
+  expect(screen.queryByLabelText('Editable worksheet — not submitted')).toBeNull();expect(screen.queryByText('Outcome not recorded')).toBeNull();
+});
+it('does not propose a Limited Use route or infer an EAP decision for missing, outdated or non-benefit listings',()=>{
+  for(const status of ['not-found','outdated','non-benefit','listed'] as const) expect(canPrepareLu({...listing,status})).toBe(false);
+  expect(canPrepareLu({...listing,criteriaGroup:null})).toBe(false);
+  render(<CoveragePaperwork listing={{...listing,status:'not-found'}}/>);fireEvent.click(btn('Prepare coverage paperwork'));
+  expect(screen.queryByRole('option',{name:'Limited Use criteria worksheet'})).toBeNull();expect(from).not.toHaveBeenCalled();
+  expect(coverageGaps('lu',listing,initialCoverageFields(listing),true)).toContain('Enter the verified three-digit Reason for Use code.');
+});

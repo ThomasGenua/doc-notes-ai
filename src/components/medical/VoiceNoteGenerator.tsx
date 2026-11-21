@@ -1494,6 +1494,7 @@ export function VoiceNoteGenerator({
       </div>
       <ClinicReadinessCheck deviceId={microphoneId} mode={captureMode} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />
       <ConsultationReferenceTools key={JSON.stringify([user?.id,encounterPatientId,appointmentId,workspace.captureId])} note={generatedNote}
+        chart={user&&encounterPatientId?{physicianId:user.id,patientId:encounterPatientId,label:encounterPatientName||encounterPatientId}:undefined}
         onInsert={canInsertCalculation ? text=>{if(!generatedNote.includes(text))applyRevisedNote(generatedNote.trimEnd()+'\n\n'+text);} : null}/>
       {encounterPatientId && <div className="space-y-2 rounded border p-3 text-sm">
         <p role="status">{ui('Visit workspace')}: {({ idle: ui('Ready to autosave'), loading: ui('Loading saved visit…'), resume: ui('An unfinished visit is available'), unsaved: ui('Unsaved changes'), saving: ui('Saving…'), saved: ui('Visit saved on server'), failed: ui('Visit save not confirmed'), conflict: ui('Another device changed this visit'), closed: ui('Visit workspace closed'), unavailable: ui('Saved visits unavailable') })[workspace.status]}</p>

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { apiPost } from '@/lib/api/client';
 import { ONTARIO_EAP, ONTARIO_FORMULARY, ontarioFormularyLinks } from '@/lib/provinces';
+import {CoveragePaperwork} from './CoveragePaperwork';
+import type {CoverageChart,CoverageListing} from '@/lib/coveragePaperwork';
 
 const labels = {
   'limited-use': 'Limited Use benefit — check the criteria for this exact product.',
@@ -11,10 +13,10 @@ const labels = {
   'not-found': 'No exact listing in this snapshot. This does not rule out other funding.',
   'outdated': 'No current snapshot. Check the live Ministry formulary before relying on a listing.',
 };
-type Listing = { din:string; effective:string; status:keyof typeof labels; name?:string; strength?:string; form?:string; criteriaGroup?:string|null };
+type Listing = CoverageListing;
 const external = {target:'_blank', rel:'noopener noreferrer', referrerPolicy:'no-referrer'} as const;
 
-export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
+export function OntarioDrugCoverage({ productDin,chart }: { productDin?:string;chart?:CoverageChart }) {
   const ui=useUiTranslation();
   const [din,setDin]=useState(productDin ?? ''),[listing,setListing]=useState<Listing|null>(null);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
@@ -50,6 +52,7 @@ export function OntarioDrugCoverage({ productDin }: { productDin?:string }) {
       <a href={ONTARIO_EAP} {...external}>{ui("Exceptional Access Program")}</a>
     </div>
     <p className="text-muted-foreground">{ui("A listing does not confirm patient eligibility, reimbursement or EAP approval. No reason code is selected and no application is sent.")}</p>
+    {listing&&<CoveragePaperwork key={JSON.stringify([chart?.physicianId,chart?.patientId,listing.din,listing.effective])} listing={listing} chart={chart}/>}
     <p className="text-xs">{ui("Contains information from the Ontario Ministry of Health licensed under the")} <a className="underline" href="https://www.ontario.ca/page/open-government-licence-ontario" {...external}>{ui("Open Government Licence – Ontario")}</a>.</p>
   </details>;
 }
