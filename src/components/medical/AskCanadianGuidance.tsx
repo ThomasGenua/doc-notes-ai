@@ -6,6 +6,8 @@ import { clinicTodayDate } from '@/lib/followUpDates';
 import { GUIDANCE_LICENCE_URL, lookupGuidance, MAX_GUIDANCE_QUESTION, referencesOnly, type GuidanceReference, type GuidanceResult } from '@/lib/canadianGuidance';
 import { guidanceTopics } from '@/lib/canadianGuidanceCatalog';
 import { useGuidanceRegister } from '@/hooks/useGuidanceRegister';
+import {relatedGuidance} from '@/lib/guidanceDiscovery';
+import {GuidanceTopicRequests} from './GuidanceTopicRequests';
 
 const external = { target: '_blank', rel: 'noopener noreferrer', referrerPolicy: 'no-referrer' } as const;
 
@@ -106,5 +108,12 @@ export function AskCanadianGuidance({ standalone }: { standalone: boolean }) {
     {request && !result && <p role="status">{ui('Checking sources…')}</p>}
     {result && (result.kind !== 'preview' || (preview && allowPreview)) &&
       (result.kind !== 'reviewed' || response.day === clinicTodayDate()) && <GuidanceAnswer result={result}/>}
+    {result?.kind==='unanswered'&&request&&<div className="space-y-2">
+      {relatedGuidance(request.text).map(t=><div key={t.id} className="rounded border p-2">
+        <p>{ui('Related question, not an answer to your wording')}</p><p lang="en">{t.question}</p><p lang="en">{t.scope}</p>
+        <Button type="button" variant="outline" onClick={()=>edit(t.question)}>{ui('Choose this exact question')}</Button>
+      </div>)}
+      <GuidanceTopicRequests/>
+    </div>}
   </details>;
 }
