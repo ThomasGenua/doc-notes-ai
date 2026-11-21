@@ -63,7 +63,7 @@ export function V1Sidebar({
         onClick={() => navigate(item.id)}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+          "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors md:short:min-h-9 md:short:py-1.5",
           active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
         )}
       >
@@ -75,7 +75,7 @@ export function V1Sidebar({
 
   const SidebarContent = () => (
     <>
-      <div className="border-b border-border px-5 py-5">
+      <div className="border-b border-border px-5 py-5 md:short:py-3">
         <button
           type="button"
           onClick={() => navigate("dashboard")}
@@ -84,13 +84,13 @@ export function V1Sidebar({
         >
           <div>
             <img src={logoUrl} alt="GPTDoc" className="h-9 w-auto max-w-[150px] object-contain" />
-            <div className="mt-1 text-xs text-muted-foreground">Clinical documentation</div>
+            <div className="mt-1 text-xs text-muted-foreground md:short:hidden">Clinical documentation</div>
           </div>
         </button>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
-        <nav aria-label="Primary" className="space-y-5 p-4">
+        <nav aria-label="Primary" className="space-y-5 p-4 md:short:space-y-3 md:short:p-3">
           {permissionsLoading ? (
             <div className="space-y-2" aria-label="Loading navigation">
               {[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="h-11 animate-pulse rounded-lg bg-muted" />)}
@@ -102,9 +102,9 @@ export function V1Sidebar({
               </ul>
 
               {moreItems.length > 0 && (
-                <div className="border-t border-border pt-4">
+                <div className="border-t border-border pt-4 md:short:pt-3">
                   <Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
-                    <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground">
+                    <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground md:short:min-h-9 md:short:py-1.5">
                       <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
                       <span>More</span>
                       {moreOpen ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />}
@@ -118,13 +118,20 @@ export function V1Sidebar({
                 </div>
               )}
 
-              <ul className="space-y-1 border-t border-border pt-4">
-                {accountItems.map((item) => <li key={item.id}><NavigationItem item={item} /></li>)}
-              </ul>
             </>
           )}
         </nav>
       </ScrollArea>
+
+      {/* Outside the scroll area, so Subscription and Settings stay on screen
+          on a short laptop window instead of scrolling out of the bottom. */}
+      {!permissionsLoading && accountItems.length > 0 && (
+        <nav aria-label="Account" className="border-t border-border p-4 md:short:p-3">
+          <ul className="space-y-1">
+            {accountItems.map((item) => <li key={item.id}><NavigationItem item={item} /></li>)}
+          </ul>
+        </nav>
+      )}
     </>
   );
 

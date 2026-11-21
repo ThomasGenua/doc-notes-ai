@@ -19,6 +19,11 @@ export default {
       },
     },
     extend: {
+      screens: {
+        // Laptop windows with display scaling (a 14-inch screen at 150% is
+        // about 600px tall inside the browser). Used to compact the sidebar.
+        short: { raw: "(max-height: 760px)" },
+      },
       fontFamily: {
         sans: ["DM Sans", "system-ui", "sans-serif"],
       },
