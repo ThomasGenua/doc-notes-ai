@@ -9,6 +9,11 @@ const directory = createDrugDirectory();
 export function healthCanadaDrugRoutes(app: Express): void {
   const router = Router();
   const access = [authenticate, requirePaidSubscription, limiter(30, 60_000)];
+  router.post('/clinical/health-canada-drugs/ontario-presentation',...access,async(req,res)=>{
+    const b=coverageRequest.safeParse(req.body);if(!b.success){res.status(400).json({error:'Exact DIN required.'});return;}
+    try{res.json({product:await directory.presentation(b.data.din)});}
+    catch{res.status(503).json({error:'Could not verify product details.'});}
+  });
   router.post('/clinical/health-canada-drugs/ontario-products', ...access, async (request,response)=>{
     const parsed=pickerRequest.safeParse(request.body);
     if(!parsed.success){response.status(400).json({error:'Supply only a drug name and search source.'});return;}

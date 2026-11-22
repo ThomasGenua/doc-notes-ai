@@ -88,7 +88,7 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
         UNION ALL
         SELECT 'care',c.id,c.patient_id,CASE WHEN public.care_case_withdrawn(c.id) THEN 'Workspace with unavailable source' ELSE c.title END,c.state,due.next_due,NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,(due.next_due<=public.clinic_today() OR public.care_case_withdrawn(c.id)),c.physician_id,c.physician_id
           FROM public.care_cases c JOIN public.patients p ON p.id=c.patient_id AND p.physician_id=c.physician_id AND p.archived_at IS NULL
-          CROSS JOIN LATERAL (SELECT least(c.due_on,min((i->>'dueOn')::date)) AS next_due
+          CROSS JOIN LATERAL (SELECT least(c.due_on,min((i->>'dueOn')::date),CASE WHEN c.kind='eap' AND c.payload#>>'{eap,status}'='approved' THEN (c.payload#>>'{eap,renewOn}')::date END) AS next_due
             FROM jsonb_array_elements(c.payload->'items') i WHERE i->>'decision' IN ('pending','accept')) due
           WHERE $8 AND c.physician_id=$1 AND c.state='open'
         UNION ALL

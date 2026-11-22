@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {Dialog,DialogContent,DialogTitle} from '@/components/ui/dialog';
+const Followup=lazy(()=>import('./CareCaseWorkspace').then(m=>({default:m.CareCaseEditor})));
 import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {apiPost} from '@/lib/api/client';
@@ -32,6 +34,7 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
   const [showRx,setShowRx]=useState(false),[prior,setPrior]=useState<PriorRx[]>([]),[draft,setDraft]=useState<string|null>(null);
   const [confirmed,setConfirmed]=useState(false),[copyState,setCopyState]=useState<'idle'|'ok'|'error'>('idle');
   const seq=useRef(0),[checking,setChecking]=useState(false),[blocked,setBlocked]=useState(false);
+  const [caseId,setCaseId]=useState(''),[caseSaved,setCaseSaved]=useState(false);
   useEffect(()=>()=>{seq.current++;},[]);
   const invalidate=()=>{seq.current++;setChecking(false);setBlocked(false);setCopyState('idle');};
   const resetPreview=()=>{invalidate();setDraft(null);setConfirmed(false);};
@@ -77,6 +80,14 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
         <Button disabled={!confirmed||!draft.trim()||checking} onClick={()=>void verified(()=>{void navigator.clipboard?.writeText(coverageCopy(path,draft)).then(()=>setCopyState('ok'),()=>setCopyState('error'));if(!navigator.clipboard)setCopyState('error');})}>{ui('Copy reviewed worksheet')}</Button>
         {copyState!=='idle'&&<p role="status">{ui(copyState==='ok'?'Copied to clipboard. Not submitted.':'Clipboard unavailable. Select and copy the reviewed text manually.')}</p>}
         {copyState==='error'&&<textarea aria-label={ui('Reviewed worksheet for manual copy')} readOnly rows={8} className="block w-full rounded border p-2" value={coverageCopy(path,draft)}/>}</>}
+    </>}
+    {chart&&path==='eap'&&fields.product.trim()&&<>
+      <Button type="button" variant="outline" disabled={checking||caseSaved} onClick={()=>void verified(()=>setCaseId(crypto.randomUUID()))}>{ui('Start a separate chart follow-up')}</Button>
+      {caseSaved&&<p role="status">{ui('Follow-up saved. Reopen it from the chart or clinic worklist.')}</p>}
+      <Dialog open={Boolean(caseId)} onOpenChange={open=>{if(!open&&window.confirm(ui('Close the follow-up editor? Unsaved changes will be lost.')))setCaseId('');}}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto"><DialogTitle>{ui('Ontario drug coverage follow-up')}</DialogTitle>
+          {caseId&&<Suspense fallback={<p>{ui('Loading…')}</p>}><Followup key={caseId} id={caseId} patientId={chart.patientId} kind="eap" drug={{din:listing.din,product:fields.product}} existing={false} onSaved={()=>{setCaseSaved(true);setCaseId('');}}/></Suspense>}
+        </DialogContent></Dialog>
     </>}
   </section>;
 }

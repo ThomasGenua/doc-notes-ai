@@ -33,6 +33,23 @@ describe('decision and consultation review — restricted database',{skip:!proce
     report=(await call(owner,'source',{patientId:patient,id:document,kind:'document'})).source;
   });
   after(async()=>{if(storage)await new Promise<void>(resolve=>storage.close(()=>resolve()));await db?.withoutActor(async tx=>{await tx.query("SET LOCAL app.allow_destructive_purge='on'");await tx.query('DELETE FROM public.patients WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.users WHERE id=ANY($1)',[[owner.userId,other.userId]]);});await db?.pool.end();if(db?.adminPool!==db?.pool)await db?.adminPool.end();});
+  it('tracks Ontario coverage only after explicit save, requires a letter for decisions and surfaces an earlier renewal in the daily inbox',async()=>{
+    const id=randomUUID(),payload=base();
+    payload.eap={din:'00123456',product:'Synthetic 10 mg tab',status:'preparing',nextAction:'Check for a synthetic response',recordedOn:null,externalRef:'',letterId:null,quote:'',expiresOn:null,renewOn:null};
+    const req=(version:number)=>({...request(id,'eap',payload,version),dueOn:'2099-01-01'});
+    await assert.rejects(call(other,'save',req(0)),{status:404});
+    const first=req(0);assert.equal((await call(owner,'save',first)).version,1);assert.equal((await call(owner,'save',first)).version,1);
+    payload.eap.status='submitted';payload.eap.recordedOn='2020-01-01';
+    await assert.rejects(call(owner,'save',req(1)),{status:400});
+    payload.eap.externalRef='Synthetic external receipt';await call(owner,'save',req(1));
+    payload.eap.status='approved';payload.eap.expiresOn='2099-01-01';payload.eap.renewOn='2020-01-02';
+    await assert.rejects(call(owner,'save',req(2)),{status:422});
+    payload.sources=[{kind:report.kind,id:report.id,hash:report.hash}];payload.eap.letterId=report.id;payload.eap.quote=answer;
+    await call(owner,'save',req(2));await assert.rejects(call(owner,'save',req(2)),{status:409});
+    const {inboxAction}=await import('./inbox.js');const page=await inboxAction(owner,'list',{daily:true,kind:'care',overdueOnly:true}) as {items:{id:string;due_date:string}[]};
+    assert.equal(page.items.find(i=>i.id===id)?.due_date,'2020-01-02');
+    payload.eap.din='00123457';await assert.rejects(call(owner,'save',req(3)),{status:409});
+  });
   it('requires RLS, owner, current patient identity and a review date',async()=>{
     const role=(await db.pool.query('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0];assert.equal(role.rolsuper,false);assert.equal(role.rolbypassrls,false);
     const body=request(memoryId,'decision',memory());await assert.rejects(call(other,'save',body),{status:404});

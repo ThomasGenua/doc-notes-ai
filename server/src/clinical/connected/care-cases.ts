@@ -8,11 +8,13 @@ import { readResult } from './results.js';
 import { decisionMemory, consultationReview, validateDecisionConsult, retainConsultation } from './decision-consult.js';
 import {discrepancies,treatmentResponse,validateLongitudinal,retainLongitudinal} from './longitudinal-review.js';
 
-export const careKinds = ['discharge', 'renewal', 'condition', 'referral', 'decision', 'consultation','discrepancy','response'] as const;
+import {eapFollowup,validateEap} from './eap-followup.js';
+export const careKinds = ['discharge', 'renewal', 'condition', 'referral', 'decision', 'consultation','discrepancy','response','eap'] as const;
 const sourceKind = z.enum(['note', 'document', 'lab', 'prescription', 'referral','checkin']);
 const reference = z.object({ id, kind: sourceKind, hash: z.string().length(64) }).strict();
 const scope = z.object({ id, patientId: id });
 export const carePayload = z.object({
+  eap:eapFollowup.nullable().optional(),
   sources: z.array(reference).max(20).refine(v => new Set(v.map(s => s.id)).size === v.length),
   decisionMemory: decisionMemory.nullable().optional(),
   consultation: consultationReview.nullable().optional(),
@@ -63,6 +65,7 @@ export async function careSource(tx: Tx, actor: Actor, patientId: string, ref: {
   return { ...ref, label: String(row.medication_name ?? row.specialist_name), hash: digest(row), content: JSON.stringify(row, null, 2), date: row.created_at?.toISOString() ?? null };
 }
 export function validateCareDecisions(kind: typeof careKinds[number], payload: Payload, sources: CareSource[], closing: boolean) {
+  validateEap(kind,payload.eap,sources);
   validateDecisionConsult(kind, payload, sources, closing);
   validateLongitudinal(kind,payload,sources,closing);
   for (const item of payload.items) {
@@ -218,9 +221,15 @@ export async function careCaseAction(actor: Actor, action: string, raw: unknown)
     if(prior&&(prior.payload as Payload).items.some(item=>item.decision==='accept'&&!body.payload.items.some(i=>i.id===item.id)))throw new WorkflowError(409,'Retain accepted actions and record their outcome instead of deleting them.');
     if (prior) retainConsultation(parse(carePayload, prior.payload), body.payload);
     if(prior)retainLongitudinal(parse(carePayload,prior.payload),body.payload);
-    if (['decision','consultation','discrepancy','response'].includes(body.kind) && body.state === 'open' && !body.dueOn) throw new WorkflowError(400, 'Choose an explicit review date for this open clinical review.');
+    if (['decision','consultation','discrepancy','response','eap'].includes(body.kind) && body.state === 'open' && !body.dueOn) throw new WorkflowError(400, 'Choose an explicit review date for this open clinical review.');
     if(body.state==='closed'&&(await tx.query("SELECT l.id FROM public.care_case_tasks l JOIN public.tasks t ON t.id=l.id WHERE l.case_id=$1 AND l.physician_id=$2 AND t.status NOT IN ('completed','cancelled') LIMIT 1",[body.id,actor.userId])).rowCount)throw new WorkflowError(409,'Reconcile linked tasks before closing this workspace.');
     const sources = await sourcesFor(tx, actor, body.patientId, body.payload);
+    if(body.kind==='eap'){
+      const current=await tx.query(`SELECT public.clinic_today()::text AS today,EXISTS(SELECT 1 FROM public.consent_directives WHERE physician_id=$1 AND patient_id=$2 AND effective_on<=public.clinic_today() AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today())) AS restricted`,[actor.userId,body.patientId]);
+      if(current.rows[0].restricted)throw new WorkflowError(409,'Check the active sharing directive before updating coverage follow-up.');
+      if(prior?.payload.eap?.din&&prior.payload.eap.din!==body.payload.eap?.din)throw new WorkflowError(409,'Start a separate case for a different drug identifier.');
+      validateEap(body.kind,body.payload.eap,sources,current.rows[0].today);
+    }
     validateCareDecisions(body.kind, body.payload, sources, body.state === 'closed');
     await writing(tx);
     // Preserve the clinician's workspace date. The inbox computes its earliest
