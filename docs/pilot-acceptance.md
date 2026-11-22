@@ -39,6 +39,12 @@ reviewer decision, not patient details or worksheet text.
 See the [Ontario worksheet](./ontario-formulary.md), [guidance review packet](./canadian-guidance-review.md)
 and [protocol source reviews](./research-hub.md) for the workflow details.
 
+For the in-visit update, add these three checks before using real data:
+
+1. Find two strengths of the same drug by name in a synthetic consultation, select one, and confirm the DIN. Copy the EAP worksheet; verify no follow-up exists. Explicitly save a follow-up with an owner and date; confirm that approval cannot be claimed without the chart's reviewed Ministry letter. Never send the exercise to SADIE.
+2. Correct “patient” to “caregiver” in a synthetic note that already has a manually edited plan. Confirm the plan survives verbatim, cancellation leaves the original untouched, and applying requires fresh review. Resume the saved workspace to check the previous version is available.
+3. Use real votes in a **test** clinic to select editorial topics. Confirm a second clinician sees the status change when the owner sets the review date, but cannot publish an answer by voting. Record missing source rights or missing independent clinical review as outstanding, not as a passed clinical sign-off.
+
 ## Pilot-wide acceptance gates
 
 | Metric | Pass |
