@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { z } from 'zod';
 import type { workspacePayload } from './validation.js';
 type Saved = z.infer<typeof workspacePayload>;
-type Label = {speaker: string; participant?: string};
+type Label = Pick<Saved['turns'][number], 'speaker' | 'participant'>;
 const sameLabel = (a: Label, b: Label) => a.speaker === b.speaker && (a.participant ?? '') === (b.participant ?? '');
 
 /** Validate only parsed, schema-checked payloads (including unique turn indexes). */
