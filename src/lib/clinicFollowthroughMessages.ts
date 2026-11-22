@@ -90,4 +90,13 @@ export const CLINIC_FOLLOWTHROUGH_MESSAGES = {
   "An intervening change was seen. The indexed record now matches its earlier version.": ["Un changement intermédiaire a été observé. La notice correspond de nouveau à sa version antérieure.","Se observó un cambio intermedio. El registro vuelve a coincidir con la versión anterior.","Houve mudança intermediária. O registro voltou à versão anterior.","曾检测到更改。当前索引记录与先前版本相同。","途中で変更が検出されました。現在の索引記録は以前の版と一致します。","È stata osservata una modifica intermedia. Il record ora corrisponde di nuovo alla versione precedente."],
   "Inspect cited protocol version": ["Consulter la version citée du protocole","Consultar la versión citada del protocolo","Consultar a versão citada do protocolo","查看引用的方案版本","該当するプロトコルの版を確認","Consulta la versione citata del protocollo"],
   "Protocol text withheld: approval is no longer current.": ["Texte masqué : l’approbation n’est plus en vigueur.","Texto oculto: la aprobación ya no está vigente.","Texto oculto: a aprovação não está mais vigente.","未显示方案文本：批准已失效。","承認が有効でないため本文は表示されません。","Testo non mostrato: l’approvazione non è più valida."],
+  "Reviewed worksheet for manual copy": ["Fiche vérifiée pour copie manuelle","Hoja revisada para copia manual","Ficha revisada para cópia manual","供手动复制的已核查工作表","手動コピー用の確認済みシート","Scheda verificata per la copia manuale"],
+  "Name unavailable": ["Nom non disponible","Nombre no disponible","Nome indisponível","姓名不可用","氏名不明","Nome non disponibile"],
+  "Recorded": ["Consigné","Registrado","Registrado","记录于","記録日","Registrato"],
+  "Blood pressure": ["Tension artérielle","Presión arterial","Pressão arterial","血压","血圧","Pressione arteriosa"],
+  "Immunization": ["Immunisation","Vacunación","Imunização","免疫接种","予防接種","Vaccinazione"],
+  "Not reported": ["Non indiqué","No consta","Não informado","未报告","記載なし","Non riportato"],
+  "Journal": ["Revue","Revista","Periódico","期刊","学術誌","Rivista"],
+  "Publication types": ["Types de publication","Tipos de publicación","Tipos de publicação","出版物类型","文献の種類","Tipi di pubblicazione"],
+  "Publication notices": ["Avis de publication","Avisos de publicación","Avisos de publicação","出版说明","出版に関する通知","Avvisi di pubblicazione"],
 } as const;

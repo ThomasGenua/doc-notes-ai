@@ -52,9 +52,9 @@ function SourceManager(){
 }
 function SourceDiff({pmid,cited,from,to,intermediate}:{pmid:string}&ProtocolReviewTask['changes'][string]){
   const ui=useUiTranslation();
-  const fields=[['Title',from.title,to.title],['Publication date',from.date,to.date],['Journal',from.journal,to.journal],['Publication types',from.types.join('; '),to.types.join('; ')],['Publication notices',from.notices.join('; '),to.notices.join('; ')]];
+  const fields=[[ui('Title'),from.title,to.title],[ui('Publication date'),from.date,to.date],[ui('Journal'),from.journal,to.journal],[ui('Publication types'),from.types.join('; '),to.types.join('; ')],[ui('Publication notices'),from.notices.join('; '),to.notices.join('; ')]];
   return <div className="rounded border p-2"><PMID id={pmid}/> · {to.title}
-    {fields.filter(([,a,b])=>a!==b).map(([field,a,b])=><div key={field}><strong>{ui(field)}</strong><p>{ui('Previously')}: {a||ui('Not reported')}</p><p>{ui('Now')}: {b||ui('Not reported')}</p></div>)}
+    {fields.filter(([,a,b])=>a!==b).map(([field,a,b])=><div key={field}><strong>{field}</strong><p>{ui('Previously')}: {a||ui('Not reported')}</p><p>{ui('Now')}: {b||ui('Not reported')}</p></div>)}
     {from.abstractHash!==to.abstractHash&&<p>{ui('The indexed abstract changed. Open the source to review the wording.')}</p>}
     {from.authorsHash!==to.authorsHash&&<p>{ui('The indexed author list changed.')}</p>}
     {intermediate&&<details><summary>{ui('Last intervening source version')}</summary><p>{intermediate.title} · {intermediate.date}</p>{intermediate.notices.map((n,i)=><p key={i}>{n}</p>)}<p className="break-all">{intermediate.hash}</p></details>}

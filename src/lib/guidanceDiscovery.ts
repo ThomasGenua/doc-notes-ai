@@ -12,7 +12,7 @@ export function relatedGuidance(question:string){
     return [{id:topic.id,question:topic.question,scope:s.scope,score:s.population.some(w=>words.has(w))?1:0}];
   }).sort((a,b)=>b.score-a.score).slice(0,3);
 }
-export const demandTopics:Record<string,string>={
+export const demandTopics={
   sleep:'Sleep duration', 'breast-screening':'Breast screening','colorectal-screening':'Colorectal screening','cervical-screening':'Cervical screening',
   'lung-screening':'Lung screening','fracture-prevention':'Fracture prevention','blood-pressure':'Blood pressure','diabetes-monitoring':'Diabetes monitoring',
   'kidney-monitoring':'Kidney monitoring',immunization:'Immunization','medication-coverage':'Medication coverage','other-prevention':'Other prevention topics',

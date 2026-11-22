@@ -4,8 +4,8 @@ import {chart,digest,id,parse,WorkflowError} from './shared.js';
 
 const refs=z.array(z.object({id,hash:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(50)
   .refine(rows=>new Set(rows.map(r=>r.id)).size===rows.length);
-type Rx={id:string;medication_name:string;dosage:string;frequency:string;duration:string|null};
-const columns='id,medication_name,dosage,frequency,duration';
+type Rx={id:string;medication_name:string;dosage:string;frequency:string;duration:string|null;recorded_on:string};
+const columns="id,medication_name,dosage,frequency,duration,(created_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date::text AS recorded_on";
 export async function coveragePaperworkAction(actor:Actor,action:string,raw:unknown){
   if(action!=='sources'&&action!=='verify')throw new WorkflowError(400,'Unknown coverage worksheet action.');
   const body=action==='sources'?parse(z.object({patientId:id,page:z.number().int().min(0).max(10000)}).strict(),raw)

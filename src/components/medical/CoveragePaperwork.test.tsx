@@ -13,7 +13,7 @@ const change=(label:string,value:string)=>fireEvent.change(screen.getByLabelText
 const btn=(s:string)=>screen.getByRole('button',{name:s}) as HTMLButtonElement;
 it('creates a reviewed EAP draft using only selected prescriptions, never sends it, and discards it on chart change',async()=>{
   const chart={patientId:'chart-A',physicianId:'clinician',label:'Synthetic A'};
-  post.mockImplementation(async(url:string)=>({data:url.endsWith('/ontario-coverage')?listing:url.endsWith('/verify')?{verified:true}:{more:false,items:[{id:'rx1',hash:'hash1',medication_name:'Synthetic B',dosage:'5 mg',frequency:'daily'},{id:'rx2',hash:'hash2',medication_name:'Unselected',dosage:'',frequency:''}]}}));
+  post.mockImplementation(async(url:string)=>({data:url.endsWith('/ontario-coverage')?listing:url.endsWith('/verify')?{verified:true}:{more:false,items:[{id:'rx1',hash:'hash1',medication_name:'Synthetic B',dosage:'5 mg',frequency:'daily',recorded_on:'2026-01-02'},{id:'rx2',hash:'hash2',medication_name:'Unselected',dosage:'',frequency:'',recorded_on:'2026-03-01'}]}}));
   const writeText=vi.fn().mockResolvedValue(undefined);Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
   const view=render(<OntarioDrugCoverage productDin={listing.din} chart={chart}/>);
   fireEvent.click(screen.getByText('Ontario drug coverage (ODB)'));fireEvent.click(btn('Check Ontario listing'));
@@ -25,7 +25,7 @@ it('creates a reviewed EAP draft using only selected prescriptions, never sends 
   change('Documented therapy history, dates and outcomes (mark unknowns)','Outcome not recorded');change('Rationale and outstanding evidence','Missing external report');
   fireEvent.click(screen.getByLabelText(/I checked the current/));fireEvent.click(btn('Prepare editable draft'));
   const draft=await screen.findByLabelText('Editable worksheet — not submitted') as HTMLTextAreaElement;
-  expect(draft.value).toContain('Synthetic B');expect(draft.value).not.toMatch(/Unselected|failed therapy/i);
+  expect(draft.value).toContain('Synthetic B');expect(draft.value).toContain('recorded 2026-01-02');expect(draft.value).not.toMatch(/Unselected|failed therapy|rx1|hash1/i);
   fireEvent.click(screen.getByLabelText(/I reviewed this exact/));change('Editable worksheet — not submitted',draft.value+'\nReviewed.');
   expect(btn('Copy reviewed worksheet').disabled).toBe(true);fireEvent.click(screen.getByLabelText(/I reviewed this exact/));fireEvent.click(btn('Copy reviewed worksheet'));
   await screen.findByText('Copied to clipboard. Not submitted.');expect(writeText.mock.calls[0][0]).toContain('DRAFT, NOT SUBMITTED');
@@ -42,4 +42,13 @@ it('does not propose a Limited Use route or infer an EAP decision for missing, o
   render(<CoveragePaperwork listing={{...listing,status:'not-found'}}/>);fireEvent.click(btn('Prepare coverage paperwork'));
   expect(screen.queryByRole('option',{name:'Limited Use criteria worksheet'})).toBeNull();expect(post).not.toHaveBeenCalled();
   expect(coverageGaps('lu',listing,initialCoverageFields(listing),true)).toContain('Enter the verified three-digit Reason for Use code.');
+});
+it('requires a clinician-entered LU code; manual copy preserves the pathway and non-submission header',async()=>{
+  const writeText=vi.fn().mockRejectedValue(Error('unavailable'));Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  render(<CoveragePaperwork listing={listing}/>);fireEvent.click(btn('Prepare coverage paperwork'));change('Paperwork pathway','lu');
+  change('Documented indication','Synthetic indication');change('Ministry criteria or reference reviewed','Checked source');change('Rationale and outstanding evidence','Synthetic rationale');
+  fireEvent.click(screen.getByLabelText(/I checked the current/));change('Verified Reason for Use code','12');expect(btn('Prepare editable draft').disabled).toBe(true);
+  change('Verified Reason for Use code','012');fireEvent.click(btn('Prepare editable draft'));fireEvent.click(screen.getByLabelText(/I reviewed this exact/));fireEvent.click(btn('Copy reviewed worksheet'));
+  const manual=await screen.findByLabelText('Reviewed worksheet for manual copy') as HTMLTextAreaElement;
+  expect(manual.value).toContain('Limited Use criteria worksheet — DRAFT, NOT SUBMITTED');expect(manual.value).toContain('Reason for Use code: 012');expect(post).not.toHaveBeenCalled();
 });
