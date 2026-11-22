@@ -14,7 +14,7 @@ export type GuidanceTopicTally = {topic:string;total:number;mine:boolean}
 export type ProtocolSourceSnapshot = {hash:string;title:string;date:string;journal:string;notices:string[];types:string[];authorsHash:string;abstractHash:string}
 export type TrackedProtocol = {id:string;name:string;version:number;hash:string;current:boolean}
 export type ProtocolSourceLink = {id:string;pmid:string;baseline:ProtocolSourceSnapshot;latest:ProtocolSourceSnapshot;checked_at:string;retrying:boolean}
-export type ProtocolReviewTask = {id:string;protocol_id:string;name:string;version:number;protocol_hash:string;owner_id:string;revision:number;created_at:string;updated_at:string;reviewed_at:string|null;changes:Record<string,{from:ProtocolSourceSnapshot;to:ProtocolSourceSnapshot}>}
+export type ProtocolReviewTask = {id:string;protocol_id:string;name:string;version:number;protocol_hash:string;owner_id:string;revision:number;created_at:string;updated_at:string;reviewed_at:string|null;changes:Record<string,{cited:ProtocolSourceSnapshot;from:ProtocolSourceSnapshot;to:ProtocolSourceSnapshot;intermediate?:ProtocolSourceSnapshot}>}
 export type ResearchWatchUpdate = {id:string;pmid:string;kind:'new'|'notice';title:string;notices:string[];detected_at:string;read_at:string|null;question_name:string;query:string}
 
 export type Database = {

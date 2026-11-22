@@ -1,29 +1,28 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
-import {api} from '@/lib/api/client';
+import {apiPost} from '@/lib/api/client';
 import {canPrepareLu,coverageCopy,coverageDraft,coverageGaps,initialCoverageFields,type CoverageChart,type CoverageFields,type CoverageListing,type CoveragePath,type PriorRx} from '@/lib/coveragePaperwork';
 
 function PrescriptionPicker({chart,selected,onToggle}:{chart:CoverageChart;selected:PriorRx[];onToggle:(row:PriorRx)=>void}) {
   const ui=useUiTranslation(),[page,setPage]=useState(0),[retry,setRetry]=useState(0);
-  const [rows,setRows]=useState<PriorRx[]|null>(null),[failed,setFailed]=useState(false);
+  const [rows,setRows]=useState<PriorRx[]|null>(null),[more,setMore]=useState(false),[failed,setFailed]=useState(false);
   useEffect(()=>{
     let active=true;
-    setRows(null);setFailed(false);
+    setRows(null);setMore(false);setFailed(false);
     void (async()=>{
       try {
-        const {data,error}=await api.from('prescriptions').select('id,medication_name,dosage,frequency')
-          .eq('physician_id',chart.physicianId).eq('patient_id',chart.patientId).order('created_at',{ascending:false}).order('id').range(page*15,page*15+15);
-        if(active){if(error)setFailed(true);else setRows(data??[]);}
+        const {data,error}=await apiPost<{items:PriorRx[];more:boolean}>('/clinical/connected/coverage-paperwork/sources',{patientId:chart.patientId,page});
+        if(active){if(error||!data)setFailed(true);else {setRows(data.items);setMore(data.more);}}
       } catch {if(active)setFailed(true);}
     })();
     return ()=>{active=false;};
   },[chart.patientId,chart.physicianId,page,retry]);
   return <fieldset className="space-y-1"><legend>{ui('Documented prescriptions')}</legend>
     {failed?<><p role="alert">{ui('Prescription history could not be loaded.')}</p><Button type="button" variant="outline" onClick={()=>setRetry(n=>n+1)}>{ui('Retry')}</Button></>:rows===null?<p role="status">{ui('Loading…')}</p>:rows.length===0?<p>{ui('No prescriptions on this page.')}</p>:
-      rows.slice(0,15).map(r=><label key={r.id} className="block"><input type="checkbox" checked={selected.some(s=>s.id===r.id)} onChange={()=>onToggle(r)}/> {[r.medication_name,r.dosage,r.frequency].filter(Boolean).join(' · ')}</label>)}
+      rows.map(r=><label key={r.id} className="block"><input type="checkbox" disabled={selected.length>=50&&!selected.some(s=>s.id===r.id)} checked={selected.some(s=>s.id===r.id)} onChange={()=>onToggle(r)}/> {[r.medication_name,r.dosage,r.frequency,r.duration].filter(Boolean).join(' · ')}</label>)}
     {page>0&&<Button variant="outline" size="sm" onClick={()=>setPage(p=>p-1)}>{ui('Previous')}</Button>}
-    {rows&&rows.length>15&&<Button variant="outline" size="sm" onClick={()=>setPage(p=>p+1)}>{ui('Next')}</Button>}
+    {more&&<Button variant="outline" size="sm" onClick={()=>setPage(p=>p+1)}>{ui('Next')}</Button>}
   </fieldset>;
 }
 
@@ -32,7 +31,21 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
   const [fields,setFields]=useState(()=>initialCoverageFields(listing)),[reviewed,setReviewed]=useState(false);
   const [showRx,setShowRx]=useState(false),[prior,setPrior]=useState<PriorRx[]>([]),[draft,setDraft]=useState<string|null>(null);
   const [confirmed,setConfirmed]=useState(false),[copyState,setCopyState]=useState<'idle'|'ok'|'error'>('idle');
-  const resetPreview=()=>{setDraft(null);setConfirmed(false);setCopyState('idle');};
+  const seq=useRef(0),[checking,setChecking]=useState(false),[blocked,setBlocked]=useState(false);
+  useEffect(()=>()=>{seq.current++;},[]);
+  const invalidate=()=>{seq.current++;setChecking(false);setBlocked(false);setCopyState('idle');};
+  const resetPreview=()=>{invalidate();setDraft(null);setConfirmed(false);};
+  async function verified(action:()=>void){
+    if(!chart){action();return;}
+    const token=++seq.current;setChecking(true);setBlocked(false);
+    try{
+      const {data,error}=await apiPost<{verified:boolean}>('/clinical/connected/coverage-paperwork/verify',{patientId:chart.patientId,sources:prior.map(({id,hash})=>({id,hash}))});
+      if(token!==seq.current)return;
+      if(error||!data?.verified)throw Error('Unverified');
+      action();
+    }catch{if(token===seq.current){setBlocked(true);setDraft(null);setConfirmed(false);setPrior([]);setShowRx(false);}}
+    finally{if(token===seq.current)setChecking(false);}
+  }
   const update=(key:keyof CoverageFields,value:string)=>{resetPreview();setFields(f=>({...f,[key]:value}));};
   const field=(key:keyof CoverageFields,label:string)=><label className="block space-y-1">{ui(label)}
     <textarea className="block w-full rounded border bg-background p-2" rows={key==='history'||key==='rationale'?3:1} value={fields[key]}
@@ -56,10 +69,12 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
       {field('history','Documented therapy history, dates and outcomes (mark unknowns)')}{field('rationale','Rationale and outstanding evidence')}
       <label className="block"><input type="checkbox" checked={reviewed} onChange={e=>{setReviewed(e.target.checked);resetPreview();}}/> {ui('I checked the current Ministry criteria for this pathway and product.')}</label>
       {gaps.length>0&&<div><p className="font-medium">{ui('Still needed for this worksheet')}</p><ul className="list-disc pl-5">{gaps.map(g=><li key={g}>{ui(g)}</li>)}</ul></div>}
-      <Button disabled={!!gaps.length} onClick={()=>{setDraft(coverageDraft(path,listing,fields,prior,chart?.label));setConfirmed(false);setCopyState('idle');}}>{ui('Prepare editable draft')}</Button>
-      {draft!==null&&<><label className="block">{ui('Editable worksheet — not submitted')}<textarea className="block w-full rounded border bg-background p-2" rows={10} value={draft} onChange={e=>{setDraft(e.target.value);setConfirmed(false);setCopyState('idle');}}/></label>
-        <label className="block"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> {ui('I reviewed this exact draft and its destination before copying.')}</label>
-        <Button disabled={!confirmed||!draft.trim()} onClick={async()=>{try{await navigator.clipboard.writeText(coverageCopy(path,draft));setCopyState('ok');}catch{setCopyState('error');}}}>{ui('Copy reviewed worksheet')}</Button>
+      {blocked&&<p role="alert">{ui('Chart, sharing directive or prescription check failed. Nothing was copied. Review the chart and reselect any sources.')}</p>}
+      {checking&&<p role="status">{ui('Checking chart sources…')}</p>}
+      <Button disabled={!!gaps.length||checking} onClick={()=>void verified(()=>{setDraft(coverageDraft(path,listing,fields,prior,chart?.label));setConfirmed(false);setCopyState('idle');})}>{ui('Prepare editable draft')}</Button>
+      {draft!==null&&<><label className="block">{ui('Editable worksheet — not submitted')}<textarea className="block w-full rounded border bg-background p-2" rows={10} value={draft} onChange={e=>{invalidate();setDraft(e.target.value);setConfirmed(false);}}/></label>
+        <label className="block"><input type="checkbox" checked={confirmed} onChange={e=>{invalidate();setConfirmed(e.target.checked);}}/> {ui('I reviewed this exact draft and its destination before copying.')}</label>
+        <Button disabled={!confirmed||!draft.trim()||checking} onClick={()=>void verified(()=>{void navigator.clipboard?.writeText(coverageCopy(path,draft)).then(()=>setCopyState('ok'),()=>setCopyState('error'));if(!navigator.clipboard)setCopyState('error');})}>{ui('Copy reviewed worksheet')}</Button>
         {copyState!=='idle'&&<p role="status">{ui(copyState==='ok'?'Copied to clipboard. Not submitted.':'Clipboard unavailable. Select and copy the reviewed text manually.')}</p>}</>}
     </>}
   </section>;

@@ -24,7 +24,7 @@ async function allowed(tx:Tx,actor:Actor,protocolId:string,protocolHash:string,a
   if(!r.rows[0])throw new WorkflowError(404,'Owned clinic protocol version is unavailable.');return r.rows[0];
 }
 function paged<T extends {id:string}>(rows:T[]){return {items:rows.slice(0,30),nextCursor:rows.length>30?rows[29]!.id:null};}
-type Tracked={id:string;protocol_id:string;pmid:string;owner:string;latest:Snapshot};
+type Tracked={id:string;protocol_id:string;pmid:string;owner:string;baseline:Snapshot;latest:Snapshot};
 export async function protocolReviewAction(actor:Actor,action:string,raw:unknown,fetchSource:FetchSource=fromPubmed){
   if(action==='protocols'){
     const b=parse(page,raw);
@@ -48,6 +48,15 @@ export async function protocolReviewAction(actor:Actor,action:string,raw:unknown
     });
   }
   const version=z.object({protocolId:id,protocolHash:hash}).strict();
+  if(action==='version'){
+    const b=parse(version,raw);
+    return practiceTransaction(actor,async tx=>{
+      const v=await allowed(tx,actor,b.protocolId,b.protocolHash,false);
+      if(!v.current)return {current:false,body:null};
+      const row=(await tx.query("SELECT content->>'body' AS body FROM public.workbench_library WHERE id=$1 AND hash=$2 AND physician_id=$3",[b.protocolId,b.protocolHash,actor.userId])).rows[0];
+      return {current:true,body:row?.body??null};
+    });
+  }
   if(action==='links'){
     const b=parse(version,raw);return practiceTransaction(actor,async tx=>{await allowed(tx,actor,b.protocolId,b.protocolHash,false);
       return (await tx.query('SELECT id,pmid,baseline,latest,checked_at,retrying FROM private.protocol_source_links WHERE protocol_id=$1 ORDER BY pmid',[b.protocolId])).rows;});
@@ -76,7 +85,7 @@ export async function protocolReviewAction(actor:Actor,action:string,raw:unknown
 }
 
 export async function runProtocolSourceReviews(fetchSource:FetchSource=fromPubmed,onlyLink?:string){
-  const scan=`SELECT k.id,k.pmid,k.protocol_id,k.latest,l.physician_id AS owner FROM private.protocol_source_links k
+  const scan=`SELECT k.id,k.pmid,k.protocol_id,k.baseline,k.latest,l.physician_id AS owner FROM private.protocol_source_links k
     JOIN public.workbench_library l ON l.id=k.protocol_id WHERE ${owned} AND ${current} AND k.due_at<=now()`;
   const due=(await withoutActor(tx=>tx.query<Tracked>(scan+' AND ($1::uuid IS NULL OR k.id=$1) ORDER BY k.due_at,k.id LIMIT 8',[onlyLink??null]))).rows;
   let checked=0,failed=0;
@@ -89,11 +98,12 @@ export async function runProtocolSourceReviews(fetchSource:FetchSource=fromPubme
       await withoutActor(async tx=>{
         // Serialize distinct changed PMIDs into one open task; never revive an unlinked or withdrawn source.
         await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',['protocol-sources:'+link.protocol_id]);
-        const old=(await tx.query<Tracked>(scan+' AND k.id=$1 FOR UPDATE OF k,l',[link.id])).rows[0];
+        const old=(await tx.query<Tracked>(scan+' AND k.id=$1 FOR UPDATE OF k FOR SHARE OF l',[link.id])).rows[0];
         if(!old||old.latest.hash!==link.latest.hash)return;
         if(old.latest.hash!==next.hash){
           const task=(await tx.query('SELECT id,changes FROM private.protocol_review_tasks WHERE protocol_id=$1 AND reviewed_at IS NULL FOR UPDATE',[link.protocol_id])).rows[0];
-          const changed={from:task?.changes[link.pmid]?.from??old.latest,to:next};
+          const prior=task?.changes[link.pmid];
+          const changed={cited:old.baseline,from:prior?.from??old.latest,to:next,...(prior?{intermediate:old.latest}:{})};
           if(task)await tx.query('UPDATE private.protocol_review_tasks SET changes=changes || $2::jsonb,revision=revision+1,updated_at=now() WHERE id=$1',[task.id,JSON.stringify({[link.pmid]:changed})]);
           else await tx.query('INSERT INTO private.protocol_review_tasks(protocol_id,changes) VALUES($1,$2::jsonb)',[link.protocol_id,JSON.stringify({[link.pmid]:changed})]);
         }

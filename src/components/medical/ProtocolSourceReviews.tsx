@@ -50,14 +50,25 @@ function SourceManager(){
     {protocol&&<SourceEditor key={protocol.id} protocol={protocol}/>}
   </div>;
 }
-function SourceDiff({pmid,from,to}:{pmid:string;from:ProtocolSourceSnapshot;to:ProtocolSourceSnapshot}){
+function SourceDiff({pmid,cited,from,to,intermediate}:{pmid:string}&ProtocolReviewTask['changes'][string]){
   const ui=useUiTranslation();
   const fields=[['Title',from.title,to.title],['Publication date',from.date,to.date],['Journal',from.journal,to.journal],['Publication types',from.types.join('; '),to.types.join('; ')],['Publication notices',from.notices.join('; '),to.notices.join('; ')]];
   return <div className="rounded border p-2"><PMID id={pmid}/> · {to.title}
     {fields.filter(([,a,b])=>a!==b).map(([field,a,b])=><div key={field}><strong>{ui(field)}</strong><p>{ui('Previously')}: {a||ui('Not reported')}</p><p>{ui('Now')}: {b||ui('Not reported')}</p></div>)}
     {from.abstractHash!==to.abstractHash&&<p>{ui('The indexed abstract changed. Open the source to review the wording.')}</p>}
     {from.authorsHash!==to.authorsHash&&<p>{ui('The indexed author list changed.')}</p>}
-    <details><summary>{ui('Source versions')}</summary><p className="break-all">{ui('Previously')}: {from.hash}</p><p className="break-all">{ui('Now')}: {to.hash}</p></details>
+    {intermediate&&<details><summary>{ui('Last intervening source version')}</summary><p>{intermediate.title} · {intermediate.date}</p>{intermediate.notices.map((n,i)=><p key={i}>{n}</p>)}<p className="break-all">{intermediate.hash}</p></details>}
+    {from.hash===to.hash&&<p>{ui('An intervening change was seen. The indexed record now matches its earlier version.')}</p>}
+    <details><summary>{ui('Source versions')}</summary><p>{ui('Originally linked citation')}: {cited.title} · {cited.date}</p><p className="break-all">{cited.hash}</p>{cited.notices.map((n,i)=><p key={i}>{n}</p>)}<p className="break-all">{ui('Previously')}: {from.hash}</p><p className="break-all">{ui('Now')}: {to.hash}</p></details>
+  </div>;
+}
+function CitedProtocol({task}:{task:ProtocolReviewTask}){
+  const ui=useUiTranslation(),client=useWorkflowClient(task.protocol_id+task.protocol_hash);
+  const [version,setVersion]=useState<{current:boolean;body:string|null}|null>(null);
+  async function read(){setVersion(null);const result=await client.run<NonNullable<typeof version>>(base+'version',{protocolId:task.protocol_id,protocolHash:task.protocol_hash});if(result)setVersion(result);}
+  return <div><Button variant="outline" size="sm" disabled={client.busy} onClick={()=>void read()}>{ui('Inspect cited protocol version')}</Button>
+    {version&&(version.current?<details open><summary>{task.name} · v{task.version}</summary><p className="whitespace-pre-wrap break-words">{version.body}</p></details>:<p>{ui('Protocol text withheld: approval is no longer current.')}</p>)}
+    {client.error&&<p role="alert">{client.error}</p>}
   </div>;
 }
 export function ProtocolSourceReviews(){
@@ -73,6 +84,7 @@ export function ProtocolSourceReviews(){
       {page&&!page.items.length&&<p>{ui('No protocol reviews in this view.')}</p>}
       {page?.items.map(t=><article key={t.id} className="space-y-2 rounded border p-3"><h4 className="font-medium">{t.name} · v{t.version}</h4>
         <p>{ui('Detected')}: <time>{t.updated_at}</time></p>
+        <CitedProtocol task={t}/>
         {Object.entries(t.changes).map(([pmid,change])=><SourceDiff key={pmid} pmid={pmid} {...change}/>)}
         {t.reviewed_at?<p>{ui('Reviewed')}: <time>{t.reviewed_at}</time></p>:<Button disabled={client.busy} onClick={()=>void finish(t)}>{ui('I reviewed these changes')}</Button>}
       </article>)}

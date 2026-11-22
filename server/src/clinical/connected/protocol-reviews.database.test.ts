@@ -21,7 +21,7 @@ describe('protocol change review on restricted PostgreSQL',{skip:!process.env.DA
     return (await act<{id:string;pmid:string}[]>(owner,'links',v)).find(r=>r.pmid===pmid)!.id;
   }
   const due=(id:string)=>db.withoutActor(tx=>tx.query('UPDATE private.protocol_source_links SET due_at=now() WHERE id=$1',[id]));
-  type Item={id:string;revision:number;protocol_id:string;version:number;changes:Record<string,{from:{hash:string};to:{notices:string[]}}>};
+  type Item={id:string;revision:number;protocol_id:string;version:number;changes:Record<string,{cited:{hash:string};from:{hash:string};to:{hash:string;notices:string[]};intermediate?:{notices:string[]}}>};
   const queue=async(actor:Actor,reviewed=false)=>(await act<{items:Item[]}>(actor,'queue',{reviewed})).items;
   before(async()=>{db=await import('../../db.js');protocols=await import('./protocol-reviews.js');library=await import('./workbench-library.js');research=await import('./research.js');
     await db.withoutActor(async tx=>{for(const u of [owner,peer])await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())',[u.userId,u.email]);
@@ -34,6 +34,7 @@ describe('protocol change review on restricted PostgreSQL',{skip:!process.env.DA
     await assert.rejects(act(owner,'link',{...v,pmid:'123',sourceHash:'a'.repeat(64),confirmed:true},async()=>makeSource('123')),{status:409});
     const a=await link(v,'123'),b=await link(v,'456');assert.equal(await link(v,'123'),a);
     assert.deepEqual((await act<{items:unknown[]}>(peer,'protocols',{})).items,[]);
+    assert.deepEqual(await act(owner,'version',v),{current:true,body:'Synthetic protocol'});await assert.rejects(act(peer,'version',v),{status:404});
     await due(a);await protocols.runProtocolSourceReviews(async(_,id)=>makeSource(id),a);assert.equal((await queue(owner)).length,0);
     await due(a);await protocols.runProtocolSourceReviews(async(who,id)=>{assert.equal(who,owner.userId);return makeSource(id,'A');},a);
     const first=(await queue(owner))[0]!;assert.equal(first.protocol_id,v.protocolId);assert.equal(first.version,1);
@@ -48,6 +49,10 @@ describe('protocol change review on restricted PostgreSQL',{skip:!process.env.DA
     await act(owner,'review',{id:task!.id,revision:2,confirmed:true});assert.equal((await queue(owner)).length,0);assert.equal((await queue(owner,true))[0]!.id,task!.id);
     await due(a);await protocols.runProtocolSourceReviews(async(_,id)=>makeSource(id,'C'),a);
     const newer=(await queue(owner))[0]!;assert.notEqual(newer.id,task!.id);assert.equal(newer.changes['123']!.from.hash,makeSource('123','A').hash);
+    assert.equal(newer.changes['123']!.cited.hash,makeSource('123').hash);
+    await due(a);await protocols.runProtocolSourceReviews(async(_,id)=>makeSource(id,'A'),a);
+    const reverted=(await queue(owner))[0]!.changes['123']!;assert.equal(reverted.from.hash,reverted.to.hash);
+    assert.deepEqual(reverted.intermediate!.notices,['EIN: Synthetic correction C']);
   });
   it('does not advance on retrieval failure or create a task after unlink, withdrawal or loss of membership',async()=>{
     const v=await newProtocol(),first=await link(v,'111');await due(first);
@@ -56,6 +61,7 @@ describe('protocol change review on restricted PostgreSQL',{skip:!process.env.DA
     await protocols.runProtocolSourceReviews(async(_,id)=>{await act(owner,'unlink',{...v,linkId:first,confirmed:true});return makeSource(id,'late');},first);
     assert.equal((await queue(owner)).some(t=>t.protocol_id===v.protocolId),false);
     const second=await link(v,'222');await due(second);await library.workbenchLibraryAction(owner,'withdraw',{id:v.protocolId,confirmed:true});
+    assert.deepEqual(await act(owner,'version',v),{current:false,body:null});
     let calls=0;const fetch=async(_owner:string,id:string)=>{calls++;return makeSource(id,'changed');};
     await protocols.runProtocolSourceReviews(fetch,second);assert.equal(calls,0);
     await assert.rejects(act(owner,'preview',{...v,pmid:'222',confirmed:true},fetch),{status:404});

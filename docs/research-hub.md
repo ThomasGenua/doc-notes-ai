@@ -20,6 +20,8 @@ The scheduler compares each linked PubMed record's fingerprint and notice metada
 
 Apply standalone migrations 0089 and 0090 before updating the API/frontend. Keep the existing scheduler running, set the deployment's registered NCBI contact, and allow its existing NCBI endpoint. No new provider, signing key or AI flag is required.
 
+Each task preserves the original linked citation separately from the start and end of the current change. If a record returns to its earlier state while the review is open, the last intervening version remains visible. **Inspect cited protocol version** opens the exact owner-authored playbook text after a fresh access and approval check; a withdrawn or expired version no longer returns its text.
+
 ## Follow a question
 
 In **Research → Saved research questions**, save or load a general question. Review the **Query sent to PubMed**, confirm repeated searches separately, then select **Follow this question**. Saving, loading, or searching once is not consent to follow. A publication-year filter has an open-ended upper bound in the displayed watch query, so it still works next year.

@@ -6,7 +6,7 @@ const {post}=vi.hoisted(()=>({post:vi.fn()}));vi.mock('@/lib/api/client',()=>({a
 afterEach(()=>{cleanup();post.mockReset();});
 const old={title:'Original paper',hash:'old',date:'2024',journal:'Journal',types:[],notices:[],authorsHash:'a',abstractHash:'b'};
 it('shows the exact changed sources and sends only the displayed task revision when the owner reviews',async()=>{
-  const t={id:'t',protocol_id:'p',name:'Protocol A',version:2,updated_at:'2026-11-20',revision:3,reviewed_at:null,changes:{'123':{from:old,to:{...old,hash:'new',notices:['EIN: Correction'],abstractHash:'c'}}}};
+  const t={id:'t',protocol_id:'p',name:'Protocol A',version:2,updated_at:'2026-11-20',revision:3,reviewed_at:null,changes:{'123':{cited:old,from:old,to:{...old,hash:'new',notices:['EIN: Correction'],abstractHash:'c'}}}};
   post.mockResolvedValueOnce({data:{items:[t]}}).mockResolvedValueOnce({data:{ok:true}}).mockResolvedValueOnce({data:{items:[]}});
   render(<ProtocolSourceReviews/>);fireEvent.click(screen.getByRole('button',{name:'Clinic protocol source reviews'}));
   await screen.findByText('Protocol A · v2');expect(screen.getByText(/EIN: Correction/)).toBeTruthy();expect(screen.getByText(/indexed abstract changed/)).toBeTruthy();
