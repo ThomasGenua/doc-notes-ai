@@ -1,5 +1,7 @@
 // Editorial snapshots, not a feed. Only original article body text licensed for
 // commercial reuse is excerpted. See docs/canadian-guidance-review.md.
+import additions from './guidanceEditorialCandidates.json';
+import {editorialCandidates} from './guidanceEditorialIntake';
 export interface GuidanceFinding {
   title: string;
   authors: string;
@@ -14,6 +16,7 @@ export interface GuidanceFinding {
 }
 
 export interface GuidanceTopic {
+  editorialScope?:{population:string;excludes:string};
   id: string;
   question: string;
   aliases: readonly string[];
@@ -55,6 +58,7 @@ export const guidanceTopics: readonly GuidanceTopic[] = [
     }],
     differences: null, withdrawn: false,
   },
+  ...editorialCandidates(additions),
 ];
 
 export interface GuidanceRelease {
