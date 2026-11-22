@@ -45,18 +45,20 @@ describe('account deletion covers every table that holds a physician’s rows', 
     // patients, or the user row itself.
     const { rows: reached } = await db.withoutActor((tx) =>
       tx.query<{ t: string }>(
-        `WITH RECURSIVE reached(t) AS (
-           SELECT unnest($1::text[]) UNION SELECT 'users' UNION SELECT 'patients'
+        `WITH RECURSIVE reached(oid) AS (
+           SELECT to_regclass(format('public.%I',name))::oid FROM unnest($1::text[]) AS root(name)
            UNION
-           SELECT con.conrelid::regclass::text
-             FROM pg_constraint con JOIN reached r ON con.confrelid = ('public.' || r.t)::regclass
+           SELECT con.conrelid
+             FROM pg_constraint con JOIN reached r ON con.confrelid = r.oid
             WHERE con.contype = 'f' AND con.confdeltype = 'c' AND con.conrelid <> con.confrelid
          )
-         SELECT t FROM reached`,
-        [ACCOUNT_DELETION_TABLES],
+         SELECT n.nspname || '.' || c.relname AS t FROM reached r JOIN pg_class c ON c.oid=r.oid JOIN pg_namespace n ON n.oid=c.relnamespace`,
+        [[...ACCOUNT_DELETION_TABLES,'users','patients']],
       ),
     );
     const covered = new Set([...reached.map((r) => r.t.replace(/^public\./, '')), ...RETAINED_AFTER_DELETION]);
+    for(const t of ['private.guidance_topic_requests','private.protocol_source_links','private.protocol_review_tasks'])
+      assert.ok(covered.has(t),t+' must be reached by account erasure');
 
     const unaccounted = holders.map((h) => h.t).filter((t) => !covered.has(t)).sort();
     assert.deepEqual(

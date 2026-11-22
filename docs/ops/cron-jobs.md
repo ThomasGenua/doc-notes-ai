@@ -11,6 +11,7 @@ The application defines the work; **the host scheduler must actually run it**. M
 | Restore drill | Restore onto a **separate** host | At least quarterly before and during pilot | Deployment + privacy |
 | Audio retention purge | Existing audio retention path / `AUDIO_RETENTION_DAYS` | Daily | Privacy |
 | Followed research questions | API scheduler job `research-question-watches` (see [Research Hub](../research-hub.md#follow-a-question)); monitor `GET /cron/status` | Every five minutes, processing completed UTC days | Deployment |
+| Clinic protocol source checks | API job `protocol-source-reviews`; monitor `GET /cron/status` and the last successful check shown per source | Polls every five minutes; up to eight due PMIDs per run, daily per link; failed fetches retry after 30 minutes | Deployment |
 | Certificate expiry | Monitor TLS notAfter | Daily | Deployment |
 | Dependency / image updates | Rebuild from lockfiles; do not auto-merge to `main` | Weekly review | Deployment |
 | Pilot metrics snapshot | `npx tsx server/scripts/pilot-report.ts` | Weekly during pilot | Deployment |

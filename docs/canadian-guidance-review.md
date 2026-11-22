@@ -6,6 +6,10 @@ substitutes a PubMed result, AI response or near-match for a missing answer.
 
 ## Try it without a chart
 
+An unmatched question may offer **related questions**, not clinical answers. Age ranges and exclusions are shown before the clinician chooses a catalog question and runs a new exact lookup. Choosing one does not relax licensing, expiry or approval checks. The original wording never leaves the tab.
+
+**We need this topic** is a separate, voluntary request: choose a clinic and a predefined category. The API accepts only those identifiers, not a question, note or patient ID. Active providers can see their clinic's aggregate counts (one request per clinician per category), see or remove their own request, and use the list to prioritize editorial review. A vote cannot publish an answer. Apply standalone migration 0089 before enabling this workflow.
+
 Open **Research → Ask Canadian Guidance**, choose a listed question (or enter
 its exact wording), then **Look up question**. The same panel is available in
 **saved Note Review → Research question and appraisal**. It starts blank even

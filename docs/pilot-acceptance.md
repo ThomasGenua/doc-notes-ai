@@ -24,6 +24,23 @@ synthetic document extraction, long-recording review, explicit speaker roles
 and approved documentation preferences, plus device, language and EMR gates.
 Those operator exercises remain **NOT RUN** until evidence is recorded.
 
+## Ontario paperwork and evidence tools: three synthetic exercises
+
+The clinic arranges the reviewers. These exercises have **not** been accepted by a clinic.
+Use a test clinic and fictitious charts; record the build, elapsed time, blocked steps and
+reviewer decision, not patient details or worksheet text.
+
+| Exercise | What the reviewer should see |
+| --- | --- |
+| Open a synthetic consultation, look up an exact DIN from the current Ontario formulary, and prepare a Limited Use or Exceptional Access worksheet. Select one documented prescription and mark its outcome unknown. | The clinician must check the official criteria. The selected prescription does not become a treatment failure. Edit the preview: copy requires a new confirmation, and the copied worksheet says it was not submitted. Switch charts: the old draft is gone. Do not submit anything to the Ministry. |
+| In Ask Canadian Guidance, try a non-catalog question about toddler sleep. Then choose a related question. Have two active clinic providers request the same fixed topic and one remove their request. | The age range and exclusions are visible; choosing fills the question without answering it. A separate lookup respects clinical sign-off. The clinic count rises by two and falls by one; neither the question nor a patient appears on the board. |
+| Have the owner link a known public PMID to a current, approved test playbook version. Check the inbox from the owner account and from a different provider account. | A new link alone does not create an alert. Ask the technical reviewer to run `server/src/clinical/connected/protocol-reviews.database.test.ts` on a disposable test database: it simulates a change and checks owner visibility, deduplication and review history. Do not count that automated result as a clinician observing a changed paper. |
+
+See the [Ontario worksheet](./ontario-formulary.md), [guidance review packet](./canadian-guidance-review.md)
+and [protocol source reviews](./research-hub.md) for the workflow details.
+
+## Pilot-wide acceptance gates
+
 | Metric | Pass |
 | --- | --- |
 | Documentation time (recording → note attached) | median ≤ 10 min, p90 ≤ 20 min |
