@@ -3,9 +3,16 @@ import {useState} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {SpeakerCorrectionReview} from './SpeakerCorrectionReview';
-import {correctedTurns,type SpeakerFork} from '@/lib/speakerCorrection';
+import {correctedTurns,sameSpeakerFork,type SpeakerFork} from '@/lib/speakerCorrection';
 afterEach(cleanup);
 const original='Patient reported this.\nIndependently edited paragraph.', turns=[{speaker:'patient' as const,text:'I saw this.'}];
+it('applies only the exact saved correction, allowing storage normalization but not stale edits',()=>{
+  const saved:SpeakerFork={edited:'Reviewed wording',changes:[{speaker:'other',participant:'Caregiver',index:0}]};
+  expect(sameSpeakerFork(saved,{changes:[{index:0,participant:'Caregiver ',speaker:'other'}],edited:'Reviewed wording'})).toBe(true);
+  expect(sameSpeakerFork(saved,{...saved,edited:'One more edit'})).toBe(false);
+  expect(sameSpeakerFork(saved,{...saved,changes:[{index:0,speaker:'patient'}]})).toBe(false);
+  expect(sameSpeakerFork(null,saved)).toBe(false);
+});
 it('keeps unrelated text, never applies a generated suggestion, and resets review on any new edit',async()=>{
   const apply=vi.fn(),suggest=vi.fn(async()=> 'Alternate AI wording'),cancel=vi.fn();
   function Fixture(){const [fork,set]=useState<SpeakerFork>({changes:[]});return <SpeakerCorrectionReview original={original} turns={turns} fork={fork} onChange={set} disabled={false} onSuggest={suggest} onCancel={cancel} onApply={()=>apply(fork.edited,correctedTurns(turns,fork.changes))}/>;}

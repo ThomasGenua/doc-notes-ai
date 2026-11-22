@@ -62,7 +62,8 @@ describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL 
     const resumed=await action(actor,'load',{patientId});
     assert.deepEqual(resumed.payload.speakerFork,fork);assert.equal(resumed.payload.note,payload.note);
     await assert.rejects(action(actor,'attach',request({sessionId:newSession,note})),{status:409});
-    current=await action(actor,'save',request({sessionId:newSession,payload}));
+    await assert.rejects(action(actor,'save',request({sessionId:newSession,payload})),{status:409});
+    current=await action(actor,'save',request({sessionId:newSession,payload:{...payload,speakerFork:null}}));
     await assert.rejects(action(actor, 'attach', request({ sessionId: newSession, note: { ...note, notes: 'Not the saved version' } })), { status: 409 });
     const body = request({ sessionId: newSession, note });
     current = await action(actor, 'attach', body);

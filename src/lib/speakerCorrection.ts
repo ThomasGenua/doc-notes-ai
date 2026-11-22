@@ -5,6 +5,12 @@ export type RoleChange={index:number;speaker:TranscriptSpeaker;participant?:stri
 export type SpeakerFork={changes:RoleChange[];edited?:string};
 export type PreviousSpeakerDraft={note:string;changes:RoleChange[]};
 export const MAX_SPEAKER_VERSIONS=5;
+/** Compare content, not JSON property order (the saved copy went through PostgreSQL jsonb). */
+export function sameSpeakerFork(saved:SpeakerFork|null|undefined,current:SpeakerFork):boolean{
+  if(!saved||saved.edited!==current.edited||saved.changes.length!==current.changes.length)return false;
+  return saved.changes.every((a,i)=>{const b=current.changes[i];return a.index===b.index&&a.speaker===b.speaker&&
+    (a.participant?.trim()??'')===(b.participant?.trim()??'');});
+}
 export function changeRole(turns:TranscriptTurn[],fork:SpeakerFork,change:RoleChange):SpeakerFork{
   const old=turns[change.index];if(!old)return fork;
   const next={...change,participant:change.participant?.trimStart()||undefined};

@@ -26,7 +26,7 @@ import { desktopBridge, DesktopRecoveryWriter } from '@/lib/desktop';
 import { useDesktop } from '@/hooks/useDesktop';
 import { useScribeWorkspace } from '@/hooks/useScribeWorkspace';
 import type { ScribeWorkspacePayload } from '@/lib/scribeWorkspace';
-import {correctedTurns,MAX_SPEAKER_VERSIONS,type PreviousSpeakerDraft,type SpeakerFork} from '@/lib/speakerCorrection';
+import {correctedTurns,MAX_SPEAKER_VERSIONS,sameSpeakerFork,type PreviousSpeakerDraft,type SpeakerFork} from '@/lib/speakerCorrection';
 import {SpeakerCorrectionReview} from './SpeakerCorrectionReview';
 import { VisitIntakeReview } from './VisitIntakeReview';
 import type { IntakeSelection } from '@/lib/connectedWorkflows';
@@ -195,6 +195,7 @@ export function VoiceNoteGenerator({
   const [generatedNote, setGeneratedNote] = useState("");
   const [originalAiDraft, setOriginalAiDraft] = useState('');
   const [speakerFork,setSpeakerFork]=useState<SpeakerFork|null>(null);
+  const [speakerManaged,setSpeakerManaged]=useState(false);
   const [previousSpeakerDrafts,setPreviousSpeakerDrafts]=useState<PreviousSpeakerDraft[]>([]);
   const [lockedSections, setLockedSections] = useState<string[]>([]);
   const [visitProblems, setVisitProblems] = useState<string[] | null>(null);
@@ -455,12 +456,12 @@ export function VoiceNoteGenerator({
   const workspacePayload = useMemo<ScribeWorkspacePayload>(() => ({ transcript, note: generatedNote, aiDraft: originalAiDraft, turns,
     preferences, sections: activeSections, problemVisit: visitProblems, templateName: visitProblems !== null ? 'Per-problem visit' : restoredTemplate?.name ?? activeTemplate?.name ?? null,
     isDraft, lockedSections, includedRecordingIds, includedSegments, review: reviewCheckpoint, intakeSelection,
-    ...(speakerFork?{speakerFork}:{}),...(previousSpeakerDrafts.length?{previousSpeakerDrafts}:{}) }),
-  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems, intakeSelection,speakerFork,previousSpeakerDrafts]);
+    ...(speakerManaged?{speakerFork}:{}),...(previousSpeakerDrafts.length?{previousSpeakerDrafts}:{}) }),
+  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems, intakeSelection,speakerFork,speakerManaged,previousSpeakerDrafts]);
   const workspace = useScribeWorkspace(encounterPatientId, appointmentId, user?.id ?? null, workspacePayload, value => {
     setTranscript(value.transcript); setGeneratedNote(value.note); setOriginalAiDraft(value.aiDraft); setTurns(value.turns);
     setIntakeSelection(value.intakeSelection ?? null);
-    setSpeakerFork(value.speakerFork??null);setPreviousSpeakerDrafts(value.previousSpeakerDrafts??[]);
+    setSpeakerFork(value.speakerFork??null);setSpeakerManaged(value.speakerFork!==undefined||!!value.previousSpeakerDrafts?.length);setPreviousSpeakerDrafts(value.previousSpeakerDrafts??[]);
     updatePreferences(value.preferences); setRestoredTemplate({ sections: value.sections, name: value.templateName });
     setVisitProblems(value.problemVisit ?? null);
     setIsDraft(value.isDraft); setLockedSections(value.lockedSections); setIncludedRecordingIds(value.includedRecordingIds);
@@ -1461,7 +1462,7 @@ export function VoiceNoteGenerator({
     setTranscript("");
     setIntakeSelection(null);
     setGeneratedNote("");
-    setSpeakerFork(null);setPreviousSpeakerDrafts([]);
+    setSpeakerFork(null);setSpeakerManaged(false);setPreviousSpeakerDrafts([]);
     setOriginalAiDraft('');
     setCodes(null);
     setAttachedId(null);
@@ -1492,8 +1493,9 @@ export function VoiceNoteGenerator({
   }
 
   const busy = isGenerating || isDiarizing || isTranscribing || isSavingRecovery || recovering || discarding || isAttaching || localRecoveryBusy;
+  const savingSpeakerVersion=previousSpeakerDrafts.length>(workspace.row?.payload?.previousSpeakerDrafts?.length??0);
   const canInsertCalculation = !!encounterPatientId && !!generatedNote.trim() && !busy && !encounterActive && !isDraft && !attachedId
-    && !speakerFork && !lockedSections.length && visitProblems === null && (workspace.writable || workspace.localOnly)
+    && !speakerFork && !savingSpeakerVersion && !lockedSections.length && visitProblems === null && (workspace.writable || workspace.localOnly)
     && !workspace.pendingClose && (!desktop.available || desktop.ready);
 
   return (
@@ -1538,21 +1540,22 @@ export function VoiceNoteGenerator({
         refresh={localRecoveryRefresh} currentRecordingId={localWriter.current?.recordingId}
         onRestore={workspace.recoverDesktop} onWorkingChange={setLocalRecoveryBusy} importPending={workspace.recoveryPending} />
       {speakerFork&&<SpeakerCorrectionReview key={JSON.stringify([user?.id,encounterPatientId,workspace.captureId])} original={generatedNote} turns={turns} fork={speakerFork}
+        canApply={workspace.status==='saved'&&!workspace.dirty&&workspace.row?.payload?.note===generatedNote&&sameSpeakerFork(workspace.row.payload.speakerFork,speakerFork)}
         disabled={!workspace.writable||workspace.localOnly||!!workspace.pendingClose||busy||encounterActive} onChange={setSpeakerFork}
         onSuggest={aiConsented?(t)=>handleGenerateNote(transcript,t,true):undefined}
         onCancel={()=>{if(window.confirm(ui('Discard only the pending speaker correction?')))setSpeakerFork(null);}}
         onApply={()=>{
           if(!speakerFork.changes.length||previousSpeakerDrafts.length>=MAX_SPEAKER_VERSIONS||attachedId)return;
-          const revised=speakerFork.edited??generatedNote,newTurns=correctedTurns(turns,speakerFork.changes);
+          const revised=speakerFork.edited??generatedNote,newTurns=correctedTurns(turns,speakerFork.changes.map(c=>({...c,participant:c.participant?.trim()||undefined})));
           const history=[...previousSpeakerDrafts,{note:generatedNote,changes:speakerFork.changes.map(({index})=>({index,speaker:turns[index].speaker,participant:turns[index].participant}))}];
-          if(new TextEncoder().encode(JSON.stringify({...workspacePayload,turns:newTurns,note:revised,speakerFork:undefined,previousSpeakerDrafts:history,lockedSections:[],review:null})).length>1350000){
+          if(new TextEncoder().encode(JSON.stringify({...workspacePayload,turns:newTurns,note:revised,speakerFork:null,previousSpeakerDrafts:history,lockedSections:[],review:null})).length>1350000){
             toast({title:ui('Workspace size limit. The original has not been replaced.'),variant:'destructive'});return;
           }
           setPreviousSpeakerDrafts(history);setSpeakerFork(null);setTurns(newTurns);setGeneratedNote(revised);
           setLockedSections([]);setReviewCheckpoint(null);setCodes(null);setNoteHistory([]);setStructureIgnored(!Object.keys(splitByHeadings(revised,activeSections.map(s=>s.heading)).sections).length);onNoteGenerated?.(revised);
         }}/>}
       {previousSpeakerDrafts.length>0&&<details className="rounded border p-3"><summary>{ui('Previous speaker versions (read only)')}</summary>{previousSpeakerDrafts.map((d,i)=><div key={i}><p>{ui('Version')} {i+1}</p><pre className="whitespace-pre-wrap">{d.note}</pre></div>)}</details>}
-      <fieldset data-scribe-recording tabIndex={-1} disabled={!!speakerFork || localRecoveryBusy || (desktop.available && !desktop.ready) || (!!encounterPatientId && !workspace.localOnly && (!workspace.writable || !!workspace.pendingClose))} className="space-y-4 min-w-0">
+      <fieldset data-scribe-recording tabIndex={-1} disabled={savingSpeakerVersion||!!speakerFork || localRecoveryBusy || (desktop.available && !desktop.ready) || (!!encounterPatientId && !workspace.localOnly && (!workspace.writable || !!workspace.pendingClose))} className="space-y-4 min-w-0">
       {/* Recording Section */}
       <Card>
         <CardHeader className="pb-3">
@@ -2084,7 +2087,7 @@ export function VoiceNoteGenerator({
             <TabsContent value="speakers" className="mt-0">
               {generatedNote && turns.length > 0 && !attachedId && <><Button size="sm" variant="outline"
                 disabled={busy||encounterActive||workspace.localOnly||!workspace.writable||previousSpeakerDrafts.length>=MAX_SPEAKER_VERSIONS}
-                onClick={()=>setSpeakerFork({changes:[]})}>{ui('Correct participant attribution')}</Button>
+                onClick={()=>{setSpeakerManaged(true);setSpeakerFork({changes:[]});}}>{ui('Correct participant attribution')}</Button>
                 {previousSpeakerDrafts.length>=MAX_SPEAKER_VERSIONS&&<p>{ui('Speaker version limit reached. Previous edits have been kept.')}</p>}</>}
               {turns.length > 0 ? (
                 <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
