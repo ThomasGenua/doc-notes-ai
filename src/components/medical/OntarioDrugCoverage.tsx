@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { apiPost } from '@/lib/api/client';
 import { ONTARIO_EAP, ONTARIO_FORMULARY, ontarioFormularyLinks } from '@/lib/provinces';
 import {CoveragePaperwork} from './CoveragePaperwork';
+import {VisitDrugPicker} from './VisitDrugPicker';
 import type {CoverageChart,CoverageListing} from '@/lib/coveragePaperwork';
 
 const labels = {
@@ -21,25 +22,29 @@ export function OntarioDrugCoverage({ productDin,chart }: { productDin?:string;c
   const [din,setDin]=useState(productDin ?? ''),[listing,setListing]=useState<Listing|null>(null);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const seq=useRef(0);
+  const [manualRevision,setManualRevision]=useState(0);
   useEffect(() => () => { seq.current++; }, []);
-  async function lookup(event:FormEvent) {
-    event.preventDefault();
-    if (!/^\d{8}$/.test(din) || busy) return;
+  function changeDin(value:string){seq.current++;setDin(value);setListing(null);setBusy(false);setFailed(false);}
+  async function checkDin(value:string) {
+    if (!/^\d{8}$/.test(value)) return;
+    setDin(value);
     const token=++seq.current; setBusy(true); setFailed(false); setListing(null);
     try {
-      const {data,error}=await apiPost<Listing>('/clinical/health-canada-drugs/ontario-coverage',{din});
+      const {data,error}=await apiPost<Listing>('/clinical/health-canada-drugs/ontario-coverage',{din:value});
       if (token!==seq.current) return;
-      if (error || !data || data.din!==din || !Object.prototype.hasOwnProperty.call(labels,data.status)) setFailed(true);
+      if (error || !data || data.din!==value || !Object.prototype.hasOwnProperty.call(labels,data.status)) setFailed(true);
       else setListing(data);
     } catch { if(token===seq.current)setFailed(true); }
     finally { if(token===seq.current)setBusy(false); }
   }
+  function lookup(event:FormEvent){event.preventDefault();if(!busy)void checkDin(din);}
   const links=ontarioFormularyLinks(din, listing?.criteriaGroup);
   return <details className="mt-3 space-y-2 rounded border p-3 text-sm">
     <summary className="cursor-pointer font-medium">{ui("Ontario drug coverage (ODB)")}</summary>
-    <p>{ui("Look up a product, not a patient. Only the exact eight-digit identifier is checked on this server. The Ministry index includes DINs, PINs and NPNs; match the product name, strength and form.")}</p>
+    <p>{ui('Coverage is checked by exact product identifier. Ontario name searches stay on this server.')}</p>
+    {!productDin&&<VisitDrugPicker key={manualRevision} onClear={()=>changeDin('')} onConfirm={value=>void checkDin(value)}/>}
     <form className="flex flex-wrap items-end gap-2" onSubmit={lookup}>
-      {productDin ? <span>{ui('DIN {din}',{din})}</span> : <label>{ui("Product identifier (DIN, PIN or NPN)")}<input className="block rounded border bg-background p-2" inputMode="numeric" autoComplete="off" maxLength={8} value={din} onChange={e=>{seq.current++;setDin(e.target.value);setListing(null);setBusy(false);setFailed(false);}}/></label>}
+      {productDin ? <span>{ui('DIN {din}',{din})}</span> : <label>{ui("Product identifier (DIN, PIN or NPN)")}<input className="block rounded border bg-background p-2" inputMode="numeric" autoComplete="off" maxLength={8} value={din} onChange={e=>{changeDin(e.target.value);setManualRevision(v=>v+1);}}/></label>}
       <Button type="submit" size="sm" variant="outline" disabled={busy||!/^\d{8}$/.test(din)}>{ui(busy?'Checking…':'Check Ontario listing')}</Button>
     </form>
     {failed && <p role="alert">{ui("The Ontario snapshot could not be checked. Retry or open the Ministry formulary.")}</p>}

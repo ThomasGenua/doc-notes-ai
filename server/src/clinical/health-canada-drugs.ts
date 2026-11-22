@@ -2,12 +2,19 @@ import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { createDrugDirectory } from './drug-directory.js';
 import { coverageRequest, loadOntarioIndex, ontarioListing } from './ontario-formulary.js';
+import { findOntarioProducts, pickerRequest } from './ontario-picker.js';
 
 const directory = createDrugDirectory();
 /** Patient-free product lookup; details load only for a selected product. */
 export function healthCanadaDrugRoutes(app: Express): void {
   const router = Router();
   const access = [authenticate, requirePaidSubscription, limiter(30, 60_000)];
+  router.post('/clinical/health-canada-drugs/ontario-products', ...access, async (request,response)=>{
+    const parsed=pickerRequest.safeParse(request.body);
+    if(!parsed.success){response.status(400).json({error:'Supply only a drug name and search source.'});return;}
+    try{response.json(await findOntarioProducts(parsed.data,await loadOntarioIndex(),directory));}
+    catch{response.status(503).json({error:'Product search unavailable. Use the exact identifier or retry.'});}
+  });
   router.post('/clinical/health-canada-drugs/ontario-coverage', ...access, async (request, response) => {
     const parsed = coverageRequest.safeParse(request.body);
     if (!parsed.success) { response.status(400).json({error:'Supply only an eight-digit DIN.'}); return; }
