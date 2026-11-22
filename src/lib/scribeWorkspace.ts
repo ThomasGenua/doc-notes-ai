@@ -1,8 +1,11 @@
 import type { ScribePreferences } from '@/hooks/useScribePreferences';
 import type { TemplateSection, TranscriptTurn } from '@/types/medical';
 import type { GroundingCheckpoint } from './groundingCheckpoint';
+import type {SpeakerFork,PreviousSpeakerDraft} from './speakerCorrection';
 
 export interface ScribeWorkspacePayload {
+  speakerFork?: SpeakerFork|null;
+  previousSpeakerDrafts?: PreviousSpeakerDraft[];
   intakeSelection?: { id: string; appointmentId: string; hash: string; fields: Array<'concerns'|'timeline'|'medications'|'allergies'|'changes'|'questions'> } | null;
   transcript: string;
   note: string;

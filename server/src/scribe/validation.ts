@@ -23,7 +23,11 @@ const reviewCheckpoint = z.object({
   inconclusive: z.boolean(),
   marks: z.array(z.tuple([z.string().max(20000), z.object({ statement: z.string().max(10000), kind: z.enum(['contradicted','unsupported','omission','intake']) }).strict()])).max(600),
 }).strict();
+const roleChange=z.object({index:z.number().int().min(0).max(1999),speaker:z.enum(['clinician','patient','interpreter','other']),participant:z.string().trim().min(1).max(80).optional()}).strict();
+const roleChanges=z.array(roleChange).max(2000).refine(a=>new Set(a.map(c=>c.index)).size===a.length);
 export const workspacePayload = z.object({
+  speakerFork:z.object({changes:roleChanges,edited:z.string().max(100000).optional()}).strict().nullable().optional(),
+  previousSpeakerDrafts:z.array(z.object({note:z.string().min(1).max(100000),changes:roleChanges}).strict()).max(5).optional(),
   intakeSelection: intakeSelection.nullable().optional(),
   transcript: z.string().max(200000),
   note: z.string().max(100000),
@@ -46,7 +50,8 @@ export const workspacePayload = z.object({
   includedSegments: z.record(z.string().uuid(), z.number().int().min(0).max(2000))
     .refine(value => Object.keys(value).length <= 30, 'Too many recordings').optional(),
   review: reviewCheckpoint.nullable(),
-}).strict().refine(value => Buffer.byteLength(JSON.stringify(value)) <= MAX_WORKSPACE_BYTES, 'Workspace is too large');
+}).strict().refine(v=>!v.speakerFork||(v.note.trim().length>0&&v.turns.length>0&&v.speakerFork.changes.every(c=>c.index<v.turns.length)),'Invalid correction source')
+  .refine(value => Buffer.byteLength(JSON.stringify(value)) <= MAX_WORKSPACE_BYTES, 'Workspace is too large');
 
 export const phraseInput = z.object({
   shortcut: z.string().regex(/^\.[a-z][a-z0-9_-]{0,39}$/),

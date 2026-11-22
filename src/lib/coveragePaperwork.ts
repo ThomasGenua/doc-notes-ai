@@ -1,4 +1,4 @@
-export type CoverageListing = { din: string; effective: string; status: 'limited-use'|'listed'|'non-benefit'|'not-found'|'outdated'; name?: string; strength?: string; form?: string; criteriaGroup?: string|null };
+export type CoverageListing = { din: string; effective: string; status: 'limited-use'|'listed'|'non-benefit'|'not-found'|'outdated'; name?: string; strength?: string; form?: string; criteriaGroup?: string|null;identitySource?:'Health Canada DPD' };
 export type CoverageChart = { patientId: string; physicianId: string; label: string };
 export type PriorRx = { id: string; medication_name: string; dosage: string; frequency: string; duration:string|null; recorded_on:string; hash:string };
 export type CoveragePath = ''|'lu'|'eap';
@@ -26,6 +26,7 @@ export function coverageDraft(path: Exclude<CoveragePath,''>, listing: CoverageL
     chartLabel && 'Chart: '+chartLabel,
     'Requested product: '+f.product.trim()+' (identifier '+listing.din+')',
     'Formulary snapshot: '+listing.effective+' · '+listing.status,
+    listing.identitySource&&'Product presentation source: '+listing.identitySource,
     'Documented indication: '+f.indication.trim(),
     'Ministry criteria reviewed: '+f.criterion.trim(),
     path==='lu' && 'Clinician-entered Reason for Use code: '+f.reasonCode.trim(),

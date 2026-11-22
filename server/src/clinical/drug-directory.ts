@@ -39,6 +39,29 @@ export function createDrugDirectory(fetcher: typeof fetch = fetch, now: () => nu
     finally { if (key) inFlight.delete(key); }
   }
   return {
+    // An EAP product may be absent from the Ontario snapshot. Resolve the selected
+    // DIN only; never guess a strength/form from a brand or infer eligibility.
+    async presentation(din:string){
+      if(!/^\d{8}$/.test(din))return null;
+      const signal=AbortSignal.timeout(4500);
+      const product=array(await get<Product|Product[]>('drugproduct',{din},signal)).filter(r=>r.drug_identification_number===din);
+      if(product.length!==1)return null;
+      const p=product[0]!,name=p.brand_name;
+      if(p.class_name!=='Human'||!name||!Number.isSafeInteger(p.drug_code)||p.drug_code<=0)return null;
+      const id={id:String(p.drug_code)},[ings,forms]=await Promise.all([get<RecordRow|RecordRow[]>('activeingredient',id,signal),get<RecordRow|RecordRow[]>('form',id,signal)]);
+      const parts=array(ings),allForms=array(forms);
+      if(!parts.length||parts.length>60||Number(p.number_of_ais)!==parts.length||!allForms.length||
+        [...parts,...allForms].some(r=>Number(r.drug_code)!==p.drug_code))return null;
+      const presentations=[...new Set(allForms.map(r=>String(r.pharmaceutical_form_name??'').trim()))];
+      if(presentations.length!==1||!presentations[0])return null;
+      const strengths=[];
+      for(const r of parts){
+        const [ingredient,amount,unit,per,perUnit]=[r.ingredient_name,r.strength,r.strength_unit,r.dosage_value,r.dosage_unit].map(v=>String(v??'').trim());
+        if(!ingredient||!amount||!unit||Boolean(per)!==Boolean(perUnit))return null;
+        strengths.push(ingredient+' '+amount+' '+unit+(per?' / '+per+' '+perUnit:''));
+      }
+      return {din,name,strength:strengths.join('; '),form:presentations[0],directoryVerified:true};
+    },
     async search(query: string) {
       // One deadline across both search and identifier resolution, not 10s per wave.
       const signal = AbortSignal.timeout(4500);

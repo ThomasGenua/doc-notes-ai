@@ -57,6 +57,13 @@ describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL 
   });
   it('attaches and closes atomically, replaying a lost acknowledgement without duplicates', async () => {
     const note = { chief_complaint: 'Cough', notes: payload.note, diagnosis: null, treatment_plan: 'review', audio_path: null, audio_duration_seconds: null, sections: [{heading: 'Plan',text: 'review'}] };
+    const fork={changes:[{index:0,speaker:'patient'}],edited:'A revised paragraph. An unrelated manual edit.'};
+    current=await action(actor,'save',request({sessionId:newSession,payload:{...payload,speakerFork:fork}}));
+    const resumed=await action(actor,'load',{patientId});
+    assert.deepEqual(resumed.payload.speakerFork,fork);assert.equal(resumed.payload.note,payload.note);
+    await assert.rejects(action(actor,'attach',request({sessionId:newSession,note})),{status:409});
+    await assert.rejects(action(actor,'save',request({sessionId:newSession,payload})),{status:409});
+    current=await action(actor,'save',request({sessionId:newSession,payload:{...payload,speakerFork:null}}));
     await assert.rejects(action(actor, 'attach', request({ sessionId: newSession, note: { ...note, notes: 'Not the saved version' } })), { status: 409 });
     const body = request({ sessionId: newSession, note });
     current = await action(actor, 'attach', body);

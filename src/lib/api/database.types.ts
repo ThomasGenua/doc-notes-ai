@@ -11,6 +11,8 @@ export type Json =
 export type ResearchWatchStatus = {generation:string;query:string;start_day:string;checked_through:string|null;state:'active'|'retrying'|'too_broad'}
 // Private workflow tables are not exposed by the generic /data API.
 export type GuidanceTopicTally = {topic:string;total:number;mine:boolean}
+export type ClinicEditorialBoard={canStart:boolean;items:{topic:string;prioritized:boolean;due:string|null}[]}
+export type EapFollowup = {din:string;product:string;status:'preparing'|'submitted'|'information'|'approved'|'not-approved';nextAction:string;recordedOn:string|null;externalRef:string;letterId:string|null;quote:string;expiresOn:string|null;renewOn:string|null}
 export type ProtocolSourceSnapshot = {hash:string;title:string;date:string;journal:string;notices:string[];types:string[];authorsHash:string;abstractHash:string}
 export type TrackedProtocol = {id:string;name:string;version:number;hash:string;current:boolean}
 export type ProtocolSourceLink = {id:string;pmid:string;baseline:ProtocolSourceSnapshot;latest:ProtocolSourceSnapshot;checked_at:string;retrying:boolean}

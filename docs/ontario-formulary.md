@@ -1,5 +1,15 @@
 # Ontario drug listings
 
+### Find the exact presentation during a consultation
+
+Under **Consultation tools → Ontario drug coverage**, search the packaged Ontario product names without contacting a publisher. **Send drug name to Health Canada** is an explicit alternative for brands/ingredients: enter only a drug name. It uses the [Health Canada DPD](https://health-products.canada.ca/api/documentation/dpd-documentation-en.html). No chart is passed as search input. A limited list is not exhaustive. Select the precise strength, form and eight-digit identifier, then confirm to check the Ontario listing. Products without snapshot details can explicitly request a DPD presentation for their exact DIN: the ingredient count, identifiers, strength units, denominators and dosage form must be unambiguous. Otherwise use the exact identifier and verify the product manually. Neither a search result nor a DPD identity establishes coverage.
+
+### Follow up an EAP case separately
+
+Copying a worksheet does **not** create a case. From an EAP worksheet in a linked consultation, **Start a separate chart follow-up** opens a new care workspace with only the product identity filled. Review the patient, enter the next action and follow-up date and explicitly save. Reopen in the chart's **Clinical workflows → Ontario drug coverage follow-up** or the existing clinic worklist. The owning clinician is responsible; naming someone in a checklist does not grant access.
+
+Record an external submission only with its actual date and reference. For a Ministry request for information, approval or refusal, first link the reviewed letter from the same chart and enter a unique supporting passage. Approval expiry and any renewal reminder are clinician-entered; while open, the worklist uses the earlier outstanding date. This is a local record, not a SADIE connector; verify the real response in [SADIE](https://www.ontario.ca/document/sadie-training-aids/track-request-status-and-view-ministry-responses). Existing source, consent, ownership, history and stale-version protections apply. Deploy standalone migration **0091** first.
+
 **Prepare coverage paperwork** starts after an explicit DIN/PIN/NPN lookup. The clinician selects the pathway: Limited Use is available only for an exact Limited Use listing, with the reason code entered by the clinician; Exceptional Access preparation never infers EAP eligibility. Review the live [Ontario criteria](https://www.ontario.ca/page/applying-exceptional-access-program) for the individual request. No official form is submitted or signed.
 
 For linked charts, the API checks ownership and active consent directives before listing prescriptions, then rechecks the chart and exact selected prescription fingerprints before preview and copy. An active directive, changed source, archived chart or failed check withholds the draft. Only chart and source identifiers/fingerprints go to this first-party verification endpoint; no worksheet text is transmitted.

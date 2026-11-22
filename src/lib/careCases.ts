@@ -1,9 +1,11 @@
-export type CareKind = 'discharge' | 'renewal' | 'condition' | 'referral' | 'decision' | 'consultation' | 'discrepancy' | 'response';
+import type {EapFollowup} from './api/database.types';
+export type CareKind = 'discharge' | 'renewal' | 'condition' | 'referral' | 'decision' | 'consultation' | 'discrepancy' | 'response' | 'eap';
 export type CareSourceKind = 'note' | 'document' | 'lab' | 'prescription' | 'referral' | 'checkin';
 export const careLabels: Record<CareKind, string> = {
   discharge: 'Discharge follow-up', renewal: 'Renewal review', condition: 'Condition history', referral: 'Referral preparation',
   decision: 'Clinical decision memory', consultation: 'Specialist-answer review',
   discrepancy:'Cross-record discrepancies',response:'Treatment response review',
+  eap:'Ontario drug coverage follow-up',
 };
 export const renewalDecisions = [['pending','Awaiting review'],['clarification','Needs clarification'],['appointment','Needs appointment'],['declined','Declined with reason'],['prepared','Prepared for external prescribing — not issued']] as const;
 export const careCategories = [['medication','Medication change to review'],['investigation','Pending investigation'],['appointment','Appointment or referral'],['question','Unresolved question'],['requirement','Destination requirement'],['observation','Clinical observation']] as const;
@@ -19,6 +21,7 @@ export interface CareItem {
   responsible: string; dueOn: string | null; outcome: string;
 }
 export interface CarePayload {
+  eap?:EapFollowup|null;
   discrepancies?:Discrepancy[]|null;
   treatmentResponse?:TreatmentResponse|null;
   decisionMemory?: DecisionMemory | null;

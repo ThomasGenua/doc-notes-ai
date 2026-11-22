@@ -6,6 +6,7 @@ import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { unsavedWork } from '@/lib/unsavedWork';
 import { careLabels, careCategories, careDecisions, renewalDecisions, emptyCarePayload, careWorksheet, measurementGroups, refreshCareSource, type CareKind, type CarePayload, type CareSource, type CareItem } from '@/lib/careCases';
 import { DecisionConsultFields } from './DecisionConsultFields';
+import {EapFollowupFields,initialEap,eapStateLabels} from './EapFollowupFields';
 import { CareDraftSuggestions } from './CareDraftSuggestions';
 import { MedicationComparisonPanel } from './MedicationComparisonPanel';
 import { CareCatalog } from './CareCatalog';
@@ -41,10 +42,10 @@ export function CareCaseWorkspace({ patientId, kind, initialId }: { patientId: s
     {client.error && <p role="alert" lang="en">{client.error}</p>}
   </section>;
 }
-export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onSaved }: { patientId: string; id: string; kind: CareKind; existing: boolean; onSaved: () => void }) {
+export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onSaved,drug }: { patientId: string; id: string; kind: CareKind; existing: boolean; onSaved: () => void; drug?:{din:string;product:string} }) {
   const ui = useUiTranslation(), client = useWorkflowClient(`care-editor:${patientId}:${id}`);
-  const [kind, setKind] = useState(initialKind), [title, setTitle] = useState(''), [state, setState] = useState<'open' | 'closed'>('open'), [due, setDue] = useState('');
-  const [payload, setPayload] = useState<CarePayload>(()=>({...emptyCarePayload(),...(initialKind==='discrepancy'?{discrepancies:[]}:initialKind==='response'?{treatmentResponse:emptyTreatmentResponse()}:{})})), [version, setVersion] = useState(0), [context, setContext] = useState<Context | null>(null);
+  const [kind, setKind] = useState(initialKind), [title, setTitle] = useState(drug?('EAP · '+drug.product).slice(0,180):''), [state, setState] = useState<'open' | 'closed'>('open'), [due, setDue] = useState('');
+  const [payload, setPayload] = useState<CarePayload>(()=>({...emptyCarePayload(),...(initialKind==='eap'?{eap:initialEap(drug?.din,drug?.product)}:initialKind==='discrepancy'?{discrepancies:[]}:initialKind==='response'?{treatmentResponse:emptyTreatmentResponse()}:{})})), [version, setVersion] = useState(0), [context, setContext] = useState<Context | null>(null);
   const [sources, setSources] = useState<CareSource[]>([]), [detail, setDetail] = useState<Detail | null>(null), [query, setQuery] = useState('');
   const [preview, setPreview] = useState<CareSource | null>(null), [linkConfirmed, setLinkConfirmed] = useState(false), [confirmed, setConfirmed] = useState(false);
   const [worksheet, setWorksheet] = useState(''), [notice, setNotice] = useState(''), [medicationDocument, setMedicationDocument] = useState<CareSource | null>(null);
@@ -106,6 +107,7 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
       <label className="block">{ui('Workspace title')}<input className="w-full border bg-background p-2" maxLength={180} value={title} onChange={e => { setTitle(e.target.value); changed(); }}/></label>
       <div className="flex flex-wrap gap-4"><label>{ui('Relevant clinical date')}<input type="date" className="block border bg-background p-2" value={payload.details.date ?? ''} onChange={e => editPayload({ ...payload, details: { ...payload.details, date: e.target.value || null } })}/></label>
         <label>{ui('Workspace follow-up date')}<input type="date" className="block border bg-background p-2" value={due} onChange={e => { setDue(e.target.value); changed(); }}/></label></div>
+      {kind==='eap'&&<EapFollowupFields value={payload.eap??initialEap()} sources={sources} existing={existing||version>0} onChange={eap=>editPayload({...payload,eap})}/>}
       {kind === 'renewal' && <div className="grid gap-3 md:grid-cols-2">
         {(['medication', 'dose', 'pharmacy'] as const).map(field => <label key={field}>{ui({ medication: 'Requested medication', dose: 'Requested dose and directions', pharmacy: 'Pharmacy and contact details' }[field])}<input className="block w-full border bg-background p-2" maxLength={field === 'pharmacy' ? 500 : 200} value={payload.details[field]} onChange={e => editPayload({ ...payload, details: { ...payload.details, [field]: e.target.value, decision: 'pending' } })}/></label>)}
         <label>{ui('Renewal review decision')}<select aria-label={ui('Renewal review decision')} className="block border bg-background p-2" value={payload.details.decision} onChange={e => editPayload({ ...payload, details: { ...payload.details, decision: e.target.value as CarePayload['details']['decision'] } })}>{renewalDecisions.map(([value, label]) => <option key={value} value={value}>{ui(label)}</option>)}</select></label>
@@ -162,13 +164,13 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
       <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>{ui('I verified the patient, source links, responsibility and each recorded decision. This does not perform external actions or share chart access.')}</label>
       <div className="flex flex-wrap gap-2"><Button disabled={!confirmed || !title.trim() || !context} onClick={() => void save()}>{ui('Save reviewed workspace')}</Button>
         <Button variant="outline" onClick={() => { if (!dirty.current || window.confirm(ui('Reload and discard these unsaved changes?'))) void load(); }}>{ui('Reload')}</Button>
-        <Button variant="outline" disabled={dirty.current || !version || sources.some(s => payload.sources.find(r => r.id === s.id)?.hash !== s.hash)} onClick={async () => {
+        {kind!=='eap'&&<Button variant="outline" disabled={dirty.current || !version || sources.some(s => payload.sources.find(r => r.id === s.id)?.hash !== s.hash)} onClick={async () => {
           setWorksheet('');
           const current=await client.run<Detail>('care-cases/read',{id,patientId});
           if(!current)return;
           if(current.unavailable||current.stale.length||current.item.version!==version||!current.item.payload){client.setError('A linked source or workspace changed. Reload and review before preparing a worksheet.');return;}
           setWorksheet(careWorksheet(current.item.title,current.item.payload,current.sources));
-        }}>{ui('Prepare source-linked worksheet')}</Button></div>
+        }}>{ui('Prepare source-linked worksheet')}</Button>}</div>
     </fieldset>
     {!!version && <section className="space-y-3"><h4>{ui('Linked follow-up tasks')}</h4>
       <p>{ui('Save decisions first. Create or refresh each accepted task explicitly. Naming a responsible person does not share chart access.')}</p>
@@ -193,6 +195,7 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
     {medicationDocument && <details open><summary>{ui('Separate medication comparison')}</summary><MedicationComparisonPanel key={medicationDocument.id} patientId={patientId} documentId={medicationDocument.id} documentLabel={medicationDocument.label}/></details>}
     {detail?.history.map(event => <details key={event.id}><summary>{event.created_at} · {ui('Version')} {event.details.version} · {event.details.state} · <span translate="no">{event.details.title}</span></summary>
       {event.details.payload&&(kind==='decision'||kind==='consultation')&&<><p>{ui('Historical reviewed snapshot — not current instructions')}</p><pre className="whitespace-pre-wrap rounded bg-muted p-3" lang="en" translate="no">{careWorksheet(event.details.title,event.details.payload,[])}</pre></>}
+      {kind==='eap'&&event.details.payload?.eap&&<><p>{ui('Historical reviewed snapshot — not current instructions')}</p><p>{ui(eapStateLabels[event.details.payload.eap.status])} · {event.details.payload.eap.recordedOn}</p><p>{event.details.payload.eap.nextAction}</p></>}
     </details>)}
     {detail?.nextCursor && <Button variant="outline" onClick={async () => { const page = await client.run<Detail>('care-cases/history', { id, patientId, cursor: detail.nextCursor }); if (page) setDetail({ ...detail, history: [...detail.history, ...page.history], nextCursor: page.nextCursor }); }}>{ui('Load more history')}</Button>}
     {notice && <p role="status">{notice}</p>}{client.error && <p role="alert" lang="en">{client.error}</p>}

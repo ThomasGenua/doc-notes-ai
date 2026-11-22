@@ -21,4 +21,17 @@ describe('clinic topic demand on restricted PostgreSQL',{skip:!process.env.DATAB
     await assert.rejects(action(other,'list',{practiceId}),{status:403});
     assert.deepEqual(await action(owner,'remove',request),[{topic:'blood-pressure',total:1,mine:false}]);
   });
+  it('ranks real active votes, scopes planning to a clinic owner and never grants a clinical release',async()=>{
+    for(const t of ['sleep','lung-screening','kidney-monitoring'])await action(owner,'request',{...request,topic:t});
+    const board=await action(peer,'editorial',{practiceId});
+    assert.equal(board.canStart,false);assert.deepEqual(board.items.map(r=>r.topic),['blood-pressure','kidney-monitoring','lung-screening']);
+    const start={...request,reviewDue:'2099-01-02'};
+    await assert.rejects(action(peer,'start-review',start),{status:403});await assert.rejects(action(other,'editorial',{practiceId}),{status:403});
+    await assert.rejects(action(owner,'start-review',{...start,topic:'sleep'}),{status:409});
+    await assert.rejects(action(owner,'start-review',{...start,question:'private'}),{status:400});
+    const planned=await action(owner,'start-review',start);assert.equal(planned.items[0]?.due,'2099-01-02');assert.deepEqual(await action(owner,'start-review',start),planned);
+    await action(peer,'remove',request);
+    assert.equal((await action(owner,'editorial',{practiceId})).items.find(r=>r.topic===request.topic)?.prioritized,false);
+    assert.equal((await db.withoutActor(tx=>tx.query("SELECT 1 FROM private.guidance_release_events WHERE topic='blood-pressure'"))).rowCount,0);
+  });
 });

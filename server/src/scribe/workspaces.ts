@@ -3,6 +3,7 @@ import { withActor, type Actor } from '../db.js';
 import { InstructionError, requireInstructionChart, uuid } from '../instructions/shared.js';
 import type { ZodIssue } from 'zod';
 import { workspacePayload, workspaceNote } from './validation.js';
+import {validSpeakerTransition} from './speaker-transition.js';
 import { selectedIntake } from '../clinical/connected/intake.js';
 import { writing as allowConnectedWrite } from '../clinical/connected/shared.js';
 
@@ -105,6 +106,15 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
     if ((prior?.version ?? 0) !== body.expectedVersion) fail(409, 'This visit changed on another device. Your local text has not been overwritten.');
     if (prior && action !== 'takeover' && prior.owner_session !== body.sessionId) fail(409, 'This visit is open on another device. Take over explicitly before editing.');
     if (action === 'takeover' && (!prior || body.confirmPatient !== true)) fail(400, 'Confirm the patient before taking over');
+    if (payload && (action === 'save' || action === 'recover')) {
+      // Leave ordinary and legacy workspaces on their existing save path.
+      const priorValue = prior?.payload as {speakerFork?: unknown; previousSpeakerDrafts?: unknown} | undefined;
+      const hasVersions = Boolean(payload.previousSpeakerDrafts?.length);
+      if ((priorValue?.speakerFork || priorValue?.previousSpeakerDrafts || hasVersions) &&
+          (!prior || !validSpeakerTransition(workspacePayload.parse(prior.payload), payload))) {
+        fail(409, 'Reload the saved speaker correction. Prior edited versions cannot be discarded or replaced.');
+      }
+    }
     if (!prior) {
       if (action !== 'save' && action !== 'recover') fail(409, 'Start a workspace first');
       const created = (await tx.query(`INSERT INTO public.scribe_workspaces
@@ -116,7 +126,7 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
     let noteId: string | null = null;
     if (action === 'attach' && note?.success) {
       const saved = workspacePayload.parse(prior.payload);
-      if (saved.isDraft || saved.note !== note.data.notes) fail(409, 'Save and finalise the current draft before attaching');
+      if (saved.speakerFork || saved.isDraft || saved.note !== note.data.notes) fail(409, 'Save and finalise the current draft before attaching');
       if (note.data.audio_path && !note.data.audio_path.startsWith(`${actor.userId}/`)) fail(403, 'Audio does not belong to this clinician');
       const patient = (await tx.query<{first_name: string; last_name: string}>('SELECT first_name,last_name FROM public.patients WHERE id=$1 AND physician_id=$2', [patientId, actor.userId])).rows[0]!;
       // Ownership check, insertion and workspace closure share this transaction.
