@@ -116,7 +116,7 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
     let noteId: string | null = null;
     if (action === 'attach' && note?.success) {
       const saved = workspacePayload.parse(prior.payload);
-      if (saved.isDraft || saved.note !== note.data.notes) fail(409, 'Save and finalise the current draft before attaching');
+      if (saved.speakerFork || saved.isDraft || saved.note !== note.data.notes) fail(409, 'Save and finalise the current draft before attaching');
       if (note.data.audio_path && !note.data.audio_path.startsWith(`${actor.userId}/`)) fail(403, 'Audio does not belong to this clinician');
       const patient = (await tx.query<{first_name: string; last_name: string}>('SELECT first_name,last_name FROM public.patients WHERE id=$1 AND physician_id=$2', [patientId, actor.userId])).rows[0]!;
       // Ownership check, insertion and workspace closure share this transaction.
