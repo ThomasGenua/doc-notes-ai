@@ -7,6 +7,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Shield, CheckCircle, XCircle, AlertTriangle, Play, Loader2, Sparkles } from "lucide-react";
 import { format } from "date-fns";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { hasModule } from "@/lib/jurisdiction";
+import { BillingViewNotAvailable } from "@/components/medical/BillingViewNotAvailable";
 
 interface ClaimWithIssues {
   id: string;
@@ -25,9 +28,23 @@ interface ClaimWithIssues {
 
 export function ClaimScrubberView() {
   const { user } = useAuth();
+  // The scrubber applies US E/M, place-of-service and pediatric CPT rules from
+  // the X12 revenue cycle. Refs #10: refuse to run them for a practice with no
+  // such revenue cycle, rather than only hiding the sidebar link.
+  const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
+  const billsX12 = hasModule(jurisdictionCode, "x12_revenue_cycle");
   const [claims, setClaims] = useState<ClaimWithIssues[]>([]);
   const [loading, setLoading] = useState(false);
   const [scrubbed, setScrubbed] = useState(false);
+
+  if (!billsX12) {
+    return (
+      <BillingViewNotAvailable
+        label="Claim Scrubber"
+        why={`Claim scrubbing applies US E/M, place-of-service and pediatric CPT rules from the X12 revenue cycle. This practice is in ${jurisdiction.label}, which has no such revenue cycle, so there is nothing to scrub.`}
+      />
+    );
+  }
 
   const requestAiFix = async (claimId: string) => {
     setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiLoading: true } : c));
@@ -138,7 +155,7 @@ export function ClaimScrubberView() {
 
       // Diagnosis & service lines
       const dxList: string[] = claimData.diagnosis_codes || [];
-      if (!dxList || dxList.length === 0) issues.push("Missing diagnosis codes (ICD-10)");
+      if (!dxList || dxList.length === 0) issues.push(`Missing diagnosis codes (${jurisdiction.diagnosisSystem})`);
       if (!claimData.service_lines || claimData.service_lines.length === 0) {
         issues.push("Missing service lines (CPT codes)");
       } else {

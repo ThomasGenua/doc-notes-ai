@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Search, Copy, FileCode, Loader2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { toast } from "sonner";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { hasModule } from "@/lib/jurisdiction";
 
 interface CodeResult {
   code: string;
@@ -60,6 +62,12 @@ export function CodeLookupView() {
   const [activeTab, setActiveTab] = useState("icd10");
   const sequence = useRef(0);
 
+  // Diagnosis lookup is a clinical tool in every jurisdiction; only the CPT
+  // half is a billing screen and therefore gated. Refs #10.
+  const { code, jurisdiction } = usePracticeJurisdiction();
+  const billsCpt = hasModule(code, "cpt_procedure_coding");
+  const diagnosisSystem = jurisdiction.diagnosisSystem;
+
   const handleSearch = async () => {
     const query = searchTerm.trim();
     if (!query) return;
@@ -103,10 +111,9 @@ export function CodeLookupView() {
     }
   };
 
-  const renderTab = (tab: 'icd10' | 'cpt') => {
-    const label = tab === 'icd10' ? 'ICD-10' : 'CPT';
+  const renderTab = (tab: 'icd10' | 'cpt', label: string, common: CodeResult[]) => {
     const current = search && search.tab === tab ? search : null;
-    const rows = current ? current.results : (tab === 'icd10' ? COMMON_ICD10 : COMMON_CPT);
+    const rows = current ? current.results : common;
     return (
       <TabsContent value={tab} className="flex-1 overflow-hidden mt-0">
         <Card className="h-full flex flex-col">
@@ -169,14 +176,18 @@ export function CodeLookupView() {
     <div className="flex-1 flex flex-col p-4 sm:p-6 overflow-hidden">
       {/* Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">ICD-10 / CPT Code Lookup</h1>
-        <p className="text-muted-foreground">Search for diagnosis and procedure codes</p>
+        <h1 className="text-2xl font-bold text-foreground">
+          {billsCpt ? `${diagnosisSystem} / CPT Code Lookup` : `${diagnosisSystem} Code Lookup`}
+        </h1>
+        <p className="text-muted-foreground">
+          {billsCpt ? "Search for diagnosis and procedure codes" : "Search for diagnosis codes"}
+        </p>
       </div>
 
       <Tabs value={activeTab} onValueChange={changeTab} className="flex-1 flex flex-col min-h-0">
         <TabsList className="mb-4 w-full sm:w-fit">
-          <TabsTrigger value="icd10" className="flex-1 sm:flex-none">ICD-10<span className="hidden sm:inline">&nbsp;Diagnosis Codes</span></TabsTrigger>
-          <TabsTrigger value="cpt" className="flex-1 sm:flex-none">CPT<span className="hidden sm:inline">&nbsp;Procedure Codes</span></TabsTrigger>
+          <TabsTrigger value="icd10" className="flex-1 sm:flex-none">{diagnosisSystem}<span className="hidden sm:inline">&nbsp;Diagnosis Codes</span></TabsTrigger>
+          {billsCpt && <TabsTrigger value="cpt" className="flex-1 sm:flex-none">CPT<span className="hidden sm:inline">&nbsp;Procedure Codes</span></TabsTrigger>}
         </TabsList>
 
         {/* Search */}
@@ -184,7 +195,7 @@ export function CodeLookupView() {
           <div className="relative flex-1 min-w-0 max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
-              aria-label={activeTab === 'icd10' ? "Search ICD-10 codes" : "Search CPT codes"}
+              aria-label={activeTab === 'icd10' ? `Search ${diagnosisSystem} codes` : "Search CPT codes"}
               placeholder={activeTab === 'icd10' ? "Search by condition or code..." : "Search by procedure or code..."}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -198,8 +209,8 @@ export function CodeLookupView() {
           </Button>
         </div>
 
-        {renderTab('icd10')}
-        {renderTab('cpt')}
+        {renderTab('icd10', diagnosisSystem, COMMON_ICD10)}
+        {billsCpt && renderTab('cpt', 'CPT', COMMON_CPT)}
       </Tabs>
     </div>
   );

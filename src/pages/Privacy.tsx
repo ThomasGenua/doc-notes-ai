@@ -18,7 +18,7 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-11-01T00:00:00Z");
+const LAST_UPDATED = new Date("2026-11-23T00:00:00Z");
 
 /**
  * Where data-subject requests go.
@@ -96,10 +96,11 @@ const Privacy = () => {
             <h2>4. HIPAA</h2>
             <p>GPTDoc ne revendique pas la conformité HIPAA. Avant une utilisation aux États-Unis, la clinique doit faire examiner les accords requis, y compris un accord d’associé commercial, ainsi que l’hébergement et les mesures de sécurité. Les mesures techniques de protection ne constituent pas une certification.</p>
 
-            <h2>5. Conformité canadienne (LPRPDE et lois provinciales sur les renseignements de santé)</h2>
-            <p>Pour les clients canadiens, GPTDoc est conçu pour se conformer à la <em>Loi sur la protection des renseignements personnels et les documents électroniques</em> (LPRPDE) fédérale et, le cas échéant, aux lois provinciales spécifiques aux renseignements de santé (p. ex. la <em>Loi sur la protection des renseignements personnels sur la santé</em> de l'Ontario, la <em>Health Information Act</em> de l'Alberta, ou les lois équivalentes du Manitoba et de la Nouvelle-Écosse).</p>
+            <h2>5. Confidentialité au Canada (LPRPDE et lois provinciales sur les renseignements de santé)</h2>
+            <p>GPTDoc est conçu pour appuyer les obligations de la <em>Loi sur la protection des renseignements personnels et les documents électroniques</em> (LPRPDE) fédérale et, le cas échéant, des lois provinciales sur les renseignements de santé (p. ex. la <em>Loi sur la protection des renseignements personnels sur la santé</em> [LPRPS] de l'Ontario, la <em>Health Information Act</em> de l'Alberta, ou les lois équivalentes du Manitoba et de la Nouvelle-Écosse) : responsabilisation, limitation de la collecte, consentement, mesures de sécurité, transparence, et accès et correction des renseignements. GPTDoc ne revendique pas une conformité certifiée ou achevée à la LPRPDE ou à la LPRPS.</p>
+            <p>La conformité dépend de mesures que ce logiciel ne peut pas mettre en place à lui seul : les contrats de la clinique et de l'exploitant, un hébergement au Canada, un pont vidéo privé configuré, des sauvegardes chiffrées hors machine, et des ententes de traitement signées avec chaque sous-traitant. Les mesures techniques de protection ne constituent pas une certification.</p>
             <p>Lorsque GPTDoc traite des renseignements personnels sur la santé pour le compte d'un médecin ou d'une clinique, ce dernier demeure le dépositaire des renseignements de santé (ou l'équivalent) responsable de ces renseignements; GPTDoc agit comme fournisseur de services de gestion de l'information / mandataire, lié par contrat à n'utiliser ces renseignements que pour fournir le service.</p>
-            <p>Nous appliquons les 10 principes relatifs à l'équité dans le traitement de l'information de la LPRPDE, notamment la responsabilisation, la détermination des fins, la limitation de la collecte/utilisation/conservation, le consentement, l'exactitude, les mesures de sécurité, la transparence, l'accès aux renseignements personnels et la possibilité de contester notre conformité. Notre responsable désigné de la protection de la vie privée au Canada peut être joint à <strong>{PRIVACY_CONTACT}</strong>.</p>
+            <p>Nous appliquons les principes d'équité dans le traitement de l'information de la LPRPDE — responsabilisation, détermination des fins, limitation de la collecte/utilisation/conservation, consentement, exactitude, mesures de sécurité, transparence, accès aux renseignements personnels et possibilité de contester notre traitement — comme cadre de travail, et non comme une certification achevée. Notre responsable désigné de la protection de la vie privée au Canada peut être joint à <strong>{PRIVACY_CONTACT}</strong>.</p>
 
             <h2>6. Sous-traitants</h2>
             <p>Nous faisons appel aux sous-traitants suivants. Un accord de traitement des données doit être en place avec chacun d'eux avant tout traitement de renseignements de santé en production :</p>
@@ -154,10 +155,11 @@ const Privacy = () => {
             <h2>4. HIPAA</h2>
             <p>GPTDoc does not claim HIPAA compliance. Before use in the United States, the clinic must arrange a review of the required agreements, including a Business Associate Agreement, hosting and security practices. Technical safeguards are not a certification.</p>
 
-            <h2>5. Canadian privacy compliance (PIPEDA and provincial health information laws)</h2>
-            <p>For Canadian customers, GPTDoc is designed to comply with the federal <em>Personal Information Protection and Electronic Documents Act</em> (PIPEDA) and, where applicable, provincial health-specific privacy legislation (e.g., Ontario's <em>Personal Health Information Protection Act</em>, Alberta's <em>Health Information Act</em>, and the equivalent statutes in Manitoba and Nova Scotia).</p>
+            <h2>5. Canadian privacy (PIPEDA and provincial health information laws)</h2>
+            <p>GPTDoc is built to support the obligations of the federal <em>Personal Information Protection and Electronic Documents Act</em> (PIPEDA) and, where applicable, provincial health-information legislation (e.g., Ontario's <em>Personal Health Information Protection Act</em> [PHIPA], Alberta's <em>Health Information Act</em>, and the equivalent statutes in Manitoba and Nova Scotia): accountability, limiting collection, consent, safeguards, openness, and individual access and correction. GPTDoc does not claim certified or completed compliance with PIPEDA or PHIPA.</p>
+            <p>Compliance depends on measures no one can finish from this software alone: the clinic's and operator's agreements, hosting in Canada, a configured private video bridge, encrypted off-machine backups, and signed data-processing agreements with each subprocessor. Technical safeguards are not a certification.</p>
             <p>Where GPTDoc processes personal health information on behalf of a physician or clinic, that physician or clinic remains the health information custodian (or equivalent) responsible for the information; GPTDoc acts as their information management service provider / agent, contractually bound to use the information only to provide the service.</p>
-            <p>We follow PIPEDA's 10 fair information principles, including accountability, identifying purposes, limiting collection/use/disclosure/retention, consent, accuracy, safeguards, openness, individual access, and the ability to challenge our compliance. Our designated Canadian Privacy Officer can be reached at <strong>{PRIVACY_CONTACT}</strong>.</p>
+            <p>We follow PIPEDA's fair information principles — accountability, identifying purposes, limiting collection/use/disclosure/retention, consent, accuracy, safeguards, openness, individual access, and the ability to challenge our handling — as a framework rather than as a completed certification. Our designated Canadian Privacy Officer can be reached at <strong>{PRIVACY_CONTACT}</strong>.</p>
 
             <h2>6. Subprocessors</h2>
             <p>We use the following subprocessors. A data-processing agreement must be in place with each of them before any production processing of health information:</p>

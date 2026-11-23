@@ -36,7 +36,7 @@ export type JurisdictionCode = 'CA' | 'GB' | 'US';
 export type JurisdictionModule =
   /** X12 837/835: EDI export, ERA import, payer management, claim scrubbing. */
   | 'x12_revenue_cycle'
-  /** CPT/HCPCS procedure coding and the CPT half of code lookup. */
+  /** CPT/HCPCS procedure coding: superbills, and the CPT tab inside code lookup. */
   | 'cpt_procedure_coding'
   /** CMS quality programmes: MIPS, and the HCC/RAF risk scoring behind them. */
   | 'cms_quality_programs'
@@ -132,7 +132,11 @@ const MODULE_VIEWS: Record<JurisdictionModule, readonly string[]> = {
     'claims-management',
     'claims',
   ],
-  cpt_procedure_coding: ['superbills', 'code-lookup'],
+  // `code-lookup` is deliberately not listed here. Diagnosis lookup is
+  // available in every jurisdiction (ICD-10-CA for CA, ICD-10 for GB,
+  // ICD-10-CM for US); only its CPT tab is gated, and CodeLookupView does
+  // that itself with `hasModule(code, 'cpt_procedure_coding')`. Refs #10.
+  cpt_procedure_coding: ['superbills'],
   cms_quality_programs: ['mips-dashboard', 'risk-stratification'],
   commercial_payer_eligibility: ['eligibility-check', 'batch-eligibility', 'prior-auth'],
   provincial_fee_codes: ['fee-schedules', 'ohip-claims'],

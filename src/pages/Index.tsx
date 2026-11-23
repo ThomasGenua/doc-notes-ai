@@ -25,6 +25,8 @@ import { classifyScheduleRefusal, scheduleRefusalMessage } from "@/lib/scheduleD
 import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
 import { setLetterHandoff } from "@/lib/letterHandoff";
 import { unsavedWork } from "@/lib/unsavedWork";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { viewAvailable } from "@/lib/jurisdiction";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -34,8 +36,9 @@ import { useSecurityPreferences } from "@/hooks/useSecurityPreferences";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, AlertTriangle, LogIn } from "lucide-react";
+import { Loader2, AlertTriangle, LogIn, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DemoBanner } from "@/components/DemoBanner";
 import { PlanAccessNotices } from "@/components/medical/PlanAccessNotices";
 
@@ -217,6 +220,11 @@ export default function Index() {
   const [currentView, setCurrentView, commitCurrentView] = useGuardedState<ViewType>(
     () => (new URLSearchParams(openedWith).has("billing") ? "subscription" : "dashboard"),
   );
+  // Which country the practice bills in, read once here so a deep link or a
+  // legacy-views flag cannot render a US billing screen for a Canadian
+  // practice. Refs #10. The sidebar already filters its links with the same
+  // helper; this is the dispatch-side refusal.
+  const { code: jurisdictionCode } = usePracticeJurisdiction();
   const [reviewQueue,setReviewQueue]=useState(false);
   useEffect(()=>setReviewQueue(false),[user?.id]);
   const [workbenchSeed,setWorkbenchSeed,commitWorkbenchSeed]=useGuardedState<import('@/lib/clinicalWorkbench').WorkbenchEditorSeed|null>(null);
@@ -1020,7 +1028,26 @@ export default function Index() {
               refusing it — a dashboard widget, the global search or any in-app
               button sets currentView directly. */}
           {!isViewEnabled(currentView) && <ViewNotInPilot viewKey={currentView} />}
-          {isViewEnabled(currentView) && rolesLoading && <ViewLoader />}
+          {isViewEnabled(currentView) && !viewAvailable(jurisdictionCode, currentView) && (
+            <div className="flex-1 overflow-auto p-6">
+              <Card className="max-w-2xl">
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-muted-foreground" />
+                    Not available in this practice's jurisdiction
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm text-muted-foreground">
+                  <p>
+                    This screen applies billing rules that don't exist where this practice bills,
+                    so it isn't shown here. Nothing has gone wrong.
+                  </p>
+                  <Button variant="outline" onClick={() => setCurrentView("dashboard")}>Back to dashboard</Button>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+          {isViewEnabled(currentView) && viewAvailable(jurisdictionCode, currentView) && rolesLoading && <ViewLoader />}
           {/* Permissions are decided here as well as in the sidebar, because
               only this refuses to render. Held until the role has loaded:
               permissions start empty, so deciding early would flash "not
@@ -1028,13 +1055,13 @@ export default function Index() {
           {/* A failed load is not a refusal, and must not be reported as one:
               the permission set is empty in both cases, so only rolesError
               separates them. */}
-          {isViewEnabled(currentView) && !rolesLoading && rolesError && (
+          {isViewEnabled(currentView) && viewAvailable(jurisdictionCode, currentView) && !rolesLoading && rolesError && (
             <PermissionsUnavailable error={rolesError} onRetry={retryRoles} />
           )}
-          {isViewEnabled(currentView) && !rolesLoading && !rolesError && !hasViewPermission(currentView, permissions) && (
+          {isViewEnabled(currentView) && viewAvailable(jurisdictionCode, currentView) && !rolesLoading && !rolesError && !hasViewPermission(currentView, permissions) && (
             <ViewNotPermitted />
           )}
-          {isViewEnabled(currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
+          {isViewEnabled(currentView) && viewAvailable(jurisdictionCode, currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
           {currentView === "dashboard" && (
             <DashboardView 
               onNavigate={setCurrentView} 

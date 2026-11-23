@@ -47,6 +47,20 @@ describe('jurisdiction', () => {
     expect(viewAvailable('US', 'mips-dashboard')).toBe(true);
   });
 
+  it('leaves code lookup available everywhere — only its CPT tab is gated', () => {
+    // Diagnosis lookup is a clinical tool, not a billing screen: a Canadian
+    // clinician looks up ICD-10-CA and a UK one ICD-10. The CPT half is gated
+    // inside CodeLookupView by hasModule(code, 'cpt_procedure_coding'), not by
+    // hiding the whole view here. Refs #10.
+    expect(viewAvailable('CA', 'code-lookup')).toBe(true);
+    expect(viewAvailable('GB', 'code-lookup')).toBe(true);
+    expect(viewAvailable('US', 'code-lookup')).toBe(true);
+    // The view no longer hides in Canada, so it must not appear in the list.
+    expect(hiddenViews('CA')).not.toContain('code-lookup');
+    expect(hiddenViews('GB')).not.toContain('code-lookup');
+    expect(hiddenViews('US')).not.toContain('code-lookup');
+  });
+
   it('hides US fee schedules in Canada and vice versa', () => {
     // Symmetric: a US practice has no provincial fee schedule either.
     expect(viewAvailable('CA', 'fee-schedules')).toBe(true);
@@ -92,5 +106,9 @@ describe('jurisdiction', () => {
     // still pass one by one.
     expect(hiddenViews('CA').length).toBeGreaterThanOrEqual(10);
     expect(hiddenViews('US')).toEqual(['fee-schedules', 'ohip-claims']);
+    // Superbills (US CPT) stay hidden in Canada; code lookup does not. Refs #10.
+    expect(hiddenViews('CA')).toContain('superbills');
+    expect(hiddenViews('CA')).toContain('claim-scrubber');
+    expect(hiddenViews('CA')).not.toContain('code-lookup');
   });
 });

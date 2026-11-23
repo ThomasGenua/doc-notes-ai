@@ -67,7 +67,11 @@ vi.mock("@/hooks/useRoleAccess", async () => {
   };
 });
 vi.mock("@/hooks/usePracticeJurisdiction", () => ({
-  usePracticeJurisdiction: () => ({ code: "CA", jurisdiction: { code: "CA" }, loading: false }),
+  usePracticeJurisdiction: () => ({
+    code: "CA",
+    jurisdiction: { code: "CA", label: "Canada", diagnosisSystem: "ICD-10-CA", procedureSystem: "Provincial fee schedule" },
+    loading: false,
+  }),
 }));
 // Footer widgets outside the scope of this suite; both need a context
 // provider (country, language) this render tree does not install.
