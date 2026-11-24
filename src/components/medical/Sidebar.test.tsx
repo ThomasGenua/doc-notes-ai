@@ -252,6 +252,16 @@ describe("the way in to the administrator console", () => {
     expect(screen.getByRole("link", { name: "Administrator console" }).getAttribute("href")).toBe("/admin");
   });
 
+  it("offers office staff the front desk, and nobody else", () => {
+    planStatusStore.set({ ...plan("trial"), frontDesk: { staffOf: [{ practiceId: "p1", practiceName: "Maple Clinic", state: "no_plan", covered: false }] } });
+    renderSidebar();
+    expect(screen.getByRole("link", { name: "Front desk" }).getAttribute("href")).toBe("/front-desk");
+    cleanup();
+    planStatusStore.set({ ...plan("subscription"), frontDesk: { staffOf: [] } });
+    renderSidebar();
+    expect(screen.queryByRole("link", { name: "Front desk" })).toBeNull();
+  });
+
   it("is not drawn for a clinician, whatever their plan, or before the plan is known", () => {
     renderSidebar();
     expect(screen.queryByRole("link", { name: "Administrator console" })).toBeNull();

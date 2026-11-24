@@ -272,6 +272,9 @@ const schema = z.object({
   // a shared-chart collaborator. The pilot therefore supports one independent
   // clinician chart per account, not shared-practice tenancy. No other value
   // is accepted until shared-practice RLS exists across the clinical record.
+  // The one exception is the front desk (server/src/frontdesk/): a paid office
+  // staff seat reaches the schedule and contact details of the clinicians who
+  // allow it, through its own routes, and nothing else of the chart.
   PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
   // Outbound HL7 ORM destination. Unset means lab orders stay queued and
   // the send route returns 503 rather than pretending the message left.
@@ -315,6 +318,12 @@ const schema = z.object({
    * without it the clinic plan is not offered and individual plans are as before.
    */
   STRIPE_CLINIC_MONTHLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /**
+   * The office staff seat's recurring price, charged per staff member
+   * (quantity). Optional: without it staff seats are not offered, and no
+   * staff account reaches the front desk.
+   */
+  STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   /**
    * How many notes a new account may write before it has to subscribe.
    *

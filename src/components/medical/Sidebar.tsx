@@ -57,6 +57,7 @@ import {
   MapPin,
   ClipboardCheck,
   MessagesSquare,
+  ConciergeBell,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,7 +94,10 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   // The account's plan says when it is the operator's own (the server answers
   // "superadmin" as the reason for its access). That only decides whether the
   // link below is drawn: /admin asks the server again on every request.
-  const isAdministrator = usePlanStatus().status?.access.reason === 'superadmin';
+  const planStatus = usePlanStatus().status;
+  const isAdministrator = planStatus?.access.reason === 'superadmin';
+  // Office staff of a practice: the front desk is where their work is.
+  const isOfficeStaff = (planStatus?.frontDesk?.staffOf.length ?? 0) > 0;
   const [mobileOpen, setMobileOpen] = useState(false);
   const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
   const [toolsExpanded, setToolsExpanded] = useState(false);
@@ -451,6 +455,12 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
               )}
             >
               <CreditCard className="w-4 h-4" />{ui("Subscription")}</Button>
+          )}
+          {isOfficeStaff && (
+            <Button asChild variant="ghost" size="sm" className="flex-1 min-h-11 justify-start gap-2">
+              {/* A plain link: the front desk is its own page, outside this shell. */}
+              <a href="/front-desk"><ConciergeBell className="w-4 h-4" />{ui("Front desk")}</a>
+            </Button>
           )}
           {isAdministrator && (
             <Button asChild variant="ghost" size="sm" className="flex-1 min-h-11 justify-start gap-2">

@@ -59,6 +59,18 @@ export const CONSOLE_ACCOUNTS = {
   applicant: { email: 'e2e.applicant@example.test', fullName: 'Kwame Asante', licence: 'CPSO-104729' },
 } as const;
 
+/**
+ * Kept in step with FRONT_DESK_ACCOUNTS in e2e/fixtures.ts: a clinic with a
+ * clinician who opened their schedule to the front desk, one patient on their
+ * list, and an office staff member with a paid seat (front-desk.spec.ts).
+ */
+export const FRONT_DESK_ACCOUNTS = {
+  clinician: { email: 'e2e.desk-clinician@example.test', fullName: 'Imani Clarke' },
+  staff: { email: 'e2e.desk-staff@example.test', fullName: 'Rosa Delgado' },
+  patient: { first: 'Marisol', last: 'Ortega', dob: '1979-05-14' },
+  practice: 'Lakeshore Family Practice',
+} as const;
+
 async function ensurePhysician(email: string, fullName: string): Promise<string> {
   await register(email, E2E_PASSWORD, { full_name: fullName, country: 'CA' }).catch(() => undefined);
 
@@ -216,6 +228,57 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
         [id],
       );
     }
+  });
+
+  // The front desk's clinic. Put back as the spec expects it on every seed: the
+  // spec books visits, registers a patient and closes the clinician's
+  // schedule, so each run starts from one patient, no visits, the schedule
+  // open and one paid staff seat.
+  const deskClinician = await ensurePhysician(FRONT_DESK_ACCOUNTS.clinician.email, FRONT_DESK_ACCOUNTS.clinician.fullName);
+  const deskStaff = await ensurePhysician(FRONT_DESK_ACCOUNTS.staff.email, FRONT_DESK_ACCOUNTS.staff.fullName);
+  await ensureSubscription(deskClinician);
+  await ensurePatients(deskClinician, [{ ...FRONT_DESK_ACCOUNTS.patient, allergies: [] }]);
+  await withoutActor(async (tx) => {
+    for (const id of [deskClinician, deskStaff]) {
+      await tx.query(
+        `INSERT INTO public.onboarding_progress(user_id,completed)
+         VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
+         ON CONFLICT(user_id) DO NOTHING`,
+        [id],
+      );
+    }
+    let practiceId = (await tx.query<{ id: string }>(
+      'SELECT id FROM public.practices WHERE name = $1 AND created_by = $2',
+      [FRONT_DESK_ACCOUNTS.practice, deskClinician],
+    )).rows[0]?.id;
+    if (!practiceId) {
+      practiceId = randomUUID();
+      await tx.query('INSERT INTO public.practices (id, name, country, created_by) VALUES ($1, $2, $3, $4)', [practiceId, FRONT_DESK_ACCOUNTS.practice, 'CA', deskClinician]);
+    }
+    for (const [i, [id, role]] of ([[deskClinician, 'owner'], [deskStaff, 'staff']] as const).entries()) {
+      await tx.query(
+        `INSERT INTO public.practice_members (practice_id, user_id, role, joined_at) VALUES ($1, $2, $3, now() - make_interval(days => $4))
+         ON CONFLICT (practice_id, user_id) DO UPDATE SET is_active = true, role = EXCLUDED.role`,
+        [practiceId, id, role, 10 - i],
+      );
+    }
+    await tx.query(
+      `INSERT INTO public.practice_staff_subscriptions (practice_id, seats, status, current_period_start, current_period_end)
+       VALUES ($1, 1, 'active', now(), now() + interval '1 year')
+       ON CONFLICT (practice_id) DO UPDATE SET seats = 1, status = 'active', current_period_end = now() + interval '1 year'`,
+      [practiceId],
+    );
+    await tx.query(
+      'INSERT INTO public.practice_front_desk_access (practice_id, physician_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [practiceId, deskClinician],
+    );
+    // Visits and patients a previous run made. A patient is archived, never deleted.
+    await tx.query('DELETE FROM public.appointments WHERE physician_id = $1', [deskClinician]);
+    await tx.query(
+      `UPDATE public.patients SET archived_at = now(), archive_reason = 'e2e reseed'
+        WHERE physician_id = $1 AND archived_at IS NULL AND NOT (first_name = $2 AND last_name = $3)`,
+      [deskClinician, FRONT_DESK_ACCOUNTS.patient.first, FRONT_DESK_ACCOUNTS.patient.last],
+    );
   });
 
   // A dedicated first-login account for onboarding.spec.ts, with NO patients.

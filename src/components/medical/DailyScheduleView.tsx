@@ -86,15 +86,14 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
     return () => window.clearInterval(timer);
   }, []);
 
-  // Generate time slots from 7 AM to 7 PM
-  const timeSlots = Array.from({ length: 24 }, (_, i) => {
-    const hour = Math.floor(i / 2) + 7;
-    const minutes = (i % 2) * 30;
-    return setMinutes(setHours(new Date(), hour), minutes);
-  }).filter(time => {
-    const hour = time.getHours();
-    return hour >= 7 && hour < 19;
-  });
+  // Half-hour rows from 7 AM to 7 PM, stretched to take in any visit booked
+  // earlier or later. A visit outside the rows used to be counted above and
+  // drawn nowhere; the front desk and an imported list can both book one.
+  const visitHours = appointments.map((apt) => Number(formatClinicTime(apt.scheduledAt, 'H')));
+  const firstHour = Math.min(7, ...visitHours);
+  const lastHour = Math.max(18, ...visitHours);
+  const timeSlots = Array.from({ length: (lastHour - firstHour + 1) * 2 }, (_, i) =>
+    setMinutes(setHours(new Date(), firstHour + Math.floor(i / 2)), (i % 2) * 30));
 
   const fetchAppointments = useCallback(async () => {
     if (!user) return;
@@ -319,10 +318,15 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
     await fetchAppointments();
   };
 
+  // A visit sits in the half-hour row it starts in: 9:15 under 9:00, 9:40
+  // under 9:30. Matching the row's exact time drew only visits on the hour
+  // or the half hour.
   const getAppointmentsForSlot = (slotTime: Date) => {
-    const slot = format(slotTime, 'HH:mm');
+    const hour = slotTime.getHours();
+    const secondHalf = slotTime.getMinutes() >= 30;
     return appointments.filter(apt => {
-      return formatClinicTime(apt.scheduledAt, 'HH:mm') === slot;
+      const [h, m] = formatClinicTime(apt.scheduledAt, 'HH:mm').split(':').map(Number);
+      return h === hour && (m! >= 30) === secondHalf;
     });
   };
 

@@ -1,7 +1,7 @@
 import type Stripe from 'stripe';
 import { adminPool } from '../db.js';
 import { planKeyForStripePrice } from './plans.js';
-import { clinicPriceId, monthlyPriceId, yearlyPriceId } from './stripe.js';
+import { clinicPriceId, monthlyPriceId, staffPriceId, yearlyPriceId } from './stripe.js';
 
 /**
  * Writes a Stripe subscription onto the account it belongs to.
@@ -17,7 +17,7 @@ import { clinicPriceId, monthlyPriceId, yearlyPriceId } from './stripe.js';
  *   unknown_user   no account could be found for it.
  *   unknown_price  it is for a price this deployment does not sell.
  *   conflict       its customer or subscription is already on another account.
- *   unknown_practice  a clinic plan that names no practice that exists.
+ *   unknown_practice  a clinic plan or office staff seats naming no practice that exists.
  */
 export type SyncOutcome = 'synced' | 'ignored_stale' | 'unknown_user' | 'unknown_price' | 'conflict' | 'unknown_practice';
 
@@ -56,7 +56,9 @@ export async function syncSubscription(
   const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id;
   const priceId = subscription.items?.data?.[0]?.price?.id ?? null;
   const clinicPrice = clinicPriceId();
-  if (priceId && clinicPrice && priceId === clinicPrice) return syncClinicSubscription(subscription, customerId, priceId);
+  if (priceId && clinicPrice && priceId === clinicPrice) return syncPracticeSubscription(subscription, customerId, priceId, CLINIC_PLAN_TABLE);
+  const staffPrice = staffPriceId();
+  if (priceId && staffPrice && priceId === staffPrice) return syncPracticeSubscription(subscription, customerId, priceId, STAFF_SEATS_TABLE);
   // A price this deployment does not sell grants nothing. It is reported, so
   // an operator who changed prices in Stripe and not here can see why.
   const planKey = planKeyForStripePrice(priceId, monthlyPriceId(), yearlyPriceId());
@@ -121,7 +123,20 @@ export async function syncSubscription(
   }
 }
 
-/** A clinic plan's practice: from the metadata this server wrote at checkout, or the customer on file. */
+/**
+ * The two subscriptions a practice can hold: its clinic plan (a seat per
+ * clinician) and its office staff seats. Same shape, same rules; a fixed pair,
+ * so the table name in the statements below is never anything a caller sent.
+ */
+interface PracticeTable { table: 'practice_subscriptions' | 'practice_staff_subscriptions'; planKey: 'clinic_monthly' | 'clinic_staff_monthly' }
+const CLINIC_PLAN_TABLE: PracticeTable = { table: 'practice_subscriptions', planKey: 'clinic_monthly' };
+const STAFF_SEATS_TABLE: PracticeTable = { table: 'practice_staff_subscriptions', planKey: 'clinic_staff_monthly' };
+
+/**
+ * A practice subscription's practice: from the metadata this server wrote at
+ * checkout, or the customer on file for either of the practice's subscriptions
+ * (it has one Stripe customer for both).
+ */
 async function practiceFor(subscription: Stripe.Subscription, customerId: string): Promise<string | null> {
   const candidate = subscription.metadata?.['practice_id'];
   if (candidate && UUID.test(candidate)) {
@@ -129,22 +144,27 @@ async function practiceFor(subscription: Stripe.Subscription, customerId: string
     if (rows[0]) return rows[0].id;
   }
   const { rows } = await adminPool.query<{ practice_id: string }>(
-    'SELECT practice_id FROM public.practice_subscriptions WHERE stripe_customer_id = $1',
+    `SELECT practice_id FROM public.practice_subscriptions WHERE stripe_customer_id = $1
+     UNION ALL
+     SELECT practice_id FROM public.practice_staff_subscriptions WHERE stripe_customer_id = $1
+     LIMIT 1`,
     [customerId],
   );
   return rows[0]?.practice_id ?? null;
 }
 
 /**
- * Writes a clinic plan onto its practice. The same rules as an account's own
- * subscription: fetched from Stripe, and an active one is not replaced by one
- * that has ended or is paid for by a different customer. The number of seats
- * is the subscription's quantity, which the owner changes in Stripe's portal.
+ * Writes a clinic plan, or a practice's office staff seats, onto its practice.
+ * The same rules as an account's own subscription: fetched from Stripe, and an
+ * active one is not replaced by one that has ended or is paid for by a
+ * different customer. The number of seats is the subscription's quantity,
+ * which the owner changes in Stripe's portal.
  */
-async function syncClinicSubscription(
+async function syncPracticeSubscription(
   subscription: Stripe.Subscription,
   customerId: string,
   priceId: string,
+  target: PracticeTable,
 ): Promise<SyncOutcome> {
   const practiceId = await practiceFor(subscription, customerId);
   if (!practiceId) return 'unknown_practice';
@@ -153,10 +173,10 @@ async function syncClinicSubscription(
   const { start, end } = period(subscription);
   try {
     const { rowCount } = await adminPool.query(
-      `INSERT INTO public.practice_subscriptions AS s
+      `INSERT INTO public.${target.table} AS s
          (practice_id, plan_key, seats, purchased_by, stripe_customer_id, stripe_subscription_id, stripe_price_id, status,
           current_period_start, current_period_end, cancel_at_period_end, canceled_at, updated_at)
-       VALUES ($1, 'clinic_monthly', $2, (SELECT id FROM public.users WHERE id::text = $3), $4, $5, $6, $7,
+       VALUES ($1, '${target.planKey}', $2, (SELECT id FROM public.users WHERE id::text = $3), $4, $5, $6, $7,
                to_timestamp($8), to_timestamp($9), $10, to_timestamp($11), now())
        ON CONFLICT (practice_id) DO UPDATE SET
          seats = EXCLUDED.seats,

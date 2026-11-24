@@ -11,7 +11,11 @@ const { status, checkout, portal, confirm, toast } = vi.hoisted(() => ({
   status: vi.fn(), checkout: vi.fn(), portal: vi.fn(), confirm: vi.fn(),
   toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
-vi.mock('@/lib/api/client', () => ({ api: { billing: { status, checkout, portal, confirm } } }));
+// The Office staff card asks which practices this account is a clinician in: none, here.
+const { clinicianAccess } = vi.hoisted(() => ({
+  clinicianAccess: vi.fn(async () => ({ data: { practices: [], staffSeatsOnSale: false }, error: null })),
+}));
+vi.mock('@/lib/api/client', () => ({ api: { billing: { status, checkout, portal, confirm }, frontDesk: { clinicianAccess } } }));
 vi.mock('sonner', () => ({ toast }));
 import { SubscriptionView } from './SubscriptionView';
 

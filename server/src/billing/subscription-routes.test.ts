@@ -22,6 +22,7 @@ const WEBHOOK_SECRET = 'whsec_standin';
 const MONTHLY = 'price_standin_monthly';
 const YEARLY = 'price_standin_yearly';
 const CLINIC = 'price_standin_clinic';
+const STAFF = 'price_standin_staff';
 // Two free notes, so the cap is reached in a test's worth of requests.
 const TRIAL_NOTES = 2;
 
@@ -54,6 +55,7 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
     process.env.STRIPE_PRO_MONTHLY_PRICE_ID = MONTHLY;
     process.env.STRIPE_PRO_YEARLY_PRICE_ID = YEARLY;
     process.env.STRIPE_CLINIC_MONTHLY_PRICE_ID = CLINIC;
+    process.env.STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID = STAFF;
     process.env.TRIAL_NOTE_LIMIT = String(TRIAL_NOTES);
     process.env.BILLING_PAST_DUE_GRACE_DAYS = '7';
 
@@ -665,6 +667,64 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       clinicSubscription(String(sub.id), c.practiceId, 3, { status: 'canceled' });
       await deliver('customer.subscription.deleted', sub);
       assert.equal((await status(c.provider.token)).access.reason, 'trial_ended');
+    });
+
+    it('sells office staff seats to the owner, at CAD 49 a staff member, and covers staff once Stripe reports them paid', async () => {
+      const c = await clinic();
+      const owned = (await (await call(c.owner.token, '/billing/status')).json()) as { clinic: {
+        staffPlan: Json | null; staffCheckoutAvailable: boolean;
+        practices: Array<{ id: string; staff: { seatsUsed: number; subscription: Json | null } }>;
+      } };
+      assert.deepEqual(owned.clinic.staffPlan && [owned.clinic.staffPlan.amount, owned.clinic.staffPlan.currency, owned.clinic.staffPlan.interval], [49, 'cad', 'month']);
+      assert.equal(owned.clinic.staffCheckoutAvailable, true);
+      assert.deepEqual(owned.clinic.practices.map((p) => [p.id, p.staff.seatsUsed, p.staff.subscription]), [[c.practiceId, 1, null]]);
+
+      // The staff member is told where they stand before anything is bought.
+      const before = (await (await call(c.staff.token, '/billing/status')).json()) as { frontDesk: { staffOf: Json[] } };
+      assert.deepEqual(before.frontDesk.staffOf.map((m) => [m.practiceId, m.state, m.covered]), [[c.practiceId, 'no_plan', false]]);
+
+      assert.equal((await post(c.provider.token, '/billing/clinic/staff/checkout', { practiceId: c.practiceId })).status, 403);
+      const opened = await post(c.owner.token, '/billing/clinic/staff/checkout', { practiceId: c.practiceId });
+      assert.equal(opened.status, 200, await opened.clone().text());
+      const sent = requests.find((r) => r.path === '/v1/checkout/sessions')!.form;
+      assert.equal(sent.get('line_items[0][price]'), STAFF);
+      assert.equal(sent.get('line_items[0][quantity]'), '1');
+      assert.equal(sent.get('subscription_data[metadata][practice_id]'), c.practiceId);
+
+      const now = Math.floor(Date.now() / 1000);
+      const seats = subscription(`sub_staff_${randomUUID()}`, null, {
+        customer: `cus_practice_${c.practiceId}`,
+        metadata: { practice_id: c.practiceId },
+        items: { object: 'list', data: [{ id: 'si_staff', quantity: 1, price: { id: STAFF }, current_period_start: now - 3600, current_period_end: now + 30 * 86_400 }] },
+      });
+      assert.equal((await deliver('customer.subscription.created', seats)).body.outcome, 'synced');
+
+      const covered = (await (await call(c.staff.token, '/billing/status')).json()) as { frontDesk: { staffOf: Json[] }; access: Json };
+      assert.deepEqual(covered.frontDesk.staffOf.map((m) => [m.state, m.covered]), [['covered', true]]);
+      // A staff seat is the front desk, not the scribe: the account's own plan is unchanged.
+      assert.equal(covered.access.reason, 'trial');
+      assert.equal((await status(c.provider.token)).access.reason, 'trial');
+
+      // Not sold twice. The practice's one billing account opens the portal for it.
+      assert.equal((await post(c.owner.token, '/billing/clinic/staff/checkout', { practiceId: c.practiceId })).status, 409);
+      const portal = await post(c.owner.token, '/billing/clinic/portal', { practiceId: c.practiceId });
+      assert.equal(portal.status, 200);
+      assert.equal(requests.find((r) => r.path === '/v1/billing_portal/sessions')?.form.get('customer'), `cus_practice_${c.practiceId}`);
+
+      // A clinic plan bought afterwards is the same Stripe customer, and finds the practice by it.
+      const plan = subscription(`sub_clinic_${randomUUID()}`, null, {
+        customer: `cus_practice_${c.practiceId}`,
+        items: { object: 'list', data: [{ id: 'si_clinic', quantity: 3, price: { id: CLINIC }, current_period_start: now - 3600, current_period_end: now + 30 * 86_400 }] },
+      });
+      assert.equal((await deliver('customer.subscription.created', plan)).body.outcome, 'synced');
+      assert.equal((await status(c.provider.token)).access.reason, 'clinic');
+      assert.equal((await status(c.staff.token)).access.reason, 'trial');
+
+      // Ended: the front desk goes with it.
+      subscription(String(seats.id), null, { ...seats, status: 'canceled' });
+      await deliver('customer.subscription.deleted', seats);
+      const ended = (await (await call(c.staff.token, '/billing/status')).json()) as { frontDesk: { staffOf: Json[] } };
+      assert.deepEqual(ended.frontDesk.staffOf.map((m) => [m.state, m.covered]), [['ended', false]]);
     });
 
     it('records a clinic plan that names no practice, and grants nothing', async () => {

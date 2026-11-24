@@ -17,6 +17,8 @@ const PatientPortal = lazy(() => import('./pages/PatientPortal'));
 const PhoneCompanion = lazy(() => import('./pages/PhoneCompanion'));
 // The operator's console. Its own chunk: no clinician's browser downloads it.
 const AdminConsole = lazy(() => import('./pages/admin/AdminPortal'));
+// A clinic's office staff, on the schedules of the clinicians who opened them.
+const FrontDesk = lazy(() => import('./pages/FrontDesk'));
 const Terms = lazy(() => import('./pages/Terms'));
 const FindCare = lazy(() => import('./pages/FindCare'));
 const Privacy = lazy(() => import('./pages/Privacy'));
@@ -35,6 +37,7 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/auth" element={<Auth />} /><Route path="/portal" element={<PatientPortal />} />
       <Route path="/companion" element={<PhoneCompanion />} />
       <Route path="/admin" element={<AdminConsole />} />
+      <Route path="/front-desk" element={<FrontDesk />} />
     </Route>
     <Route path="*" element={<NotFound />} />
   </Route>

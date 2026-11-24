@@ -1,0 +1,466 @@
+import type { Express, NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
+import { adminPool, type Executor } from '../db.js';
+import { config } from '../config.js';
+import { authenticate, limiter } from '../middleware.js';
+import { staffCheckoutAvailable } from '../billing/stripe.js';
+import {
+  allowedClinicians,
+  chooseMembership,
+  confirmFrontDesk,
+  frontDeskTransaction,
+  FrontDeskRefusal,
+  NO_SEAT,
+  NOT_SHARED,
+  staffMemberships,
+  type FrontDeskClinician,
+} from './access.js';
+
+/**
+ * The front desk: what a clinic's office staff can do with a paid seat.
+ *
+ * The day schedule of each clinician in the practice who allows it, booking,
+ * moving, confirming, checking in and cancelling their visits, finding and
+ * registering patients, and correcting a patient's contact details. Nothing
+ * else of the chart: no route here reads a note, a transcript, a prescription,
+ * a result, an allergy, a history or a visit's own notes, and every query names
+ * the columns it returns.
+ *
+ * Every read and change is recorded in audit_logs under the clinician whose
+ * record it is, with the staff member as the actor: reads by the routes below,
+ * changes by the audit triggers on patients and appointments.
+ *
+ * A clinician opens their schedule to their practice's front desk themselves
+ * (PUT /front-desk/clinician). Joining a practice does not do it.
+ */
+
+const uuid = z.string().uuid();
+const VISIT_TYPES = ['new-patient', 'follow-up', 'urgent', 'telehealth', 'phone', 'annual-physical'] as const;
+/** What the front desk may set a visit to. The visit itself is the clinician's: in-room onwards is theirs. */
+const DESK_STATUSES = ['scheduled', 'confirmed', 'checked-in', 'cancelled', 'no-show'] as const;
+/** A visit the front desk may still move: not started. */
+const MOVABLE = new Set(['scheduled', 'confirmed']);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real calendar day, not in the future: "1990-02-31" is not one. */
+const birthDate = z.string().regex(DAY).refine((value) => {
+  const [y, m, d] = value.split('-').map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d && y >= 1900 && date.getTime() <= Date.now();
+}, 'Enter the date of birth.');
+
+/** From a day ago (a walk-in recorded late) to two years ahead. */
+function bookable(at: Date): boolean {
+  return at.getTime() >= Date.now() - 86_400_000 && at.getTime() <= Date.now() + 2 * 365 * 86_400_000;
+}
+const OUT_OF_RANGE = { error: 'Choose a time from today up to two years ahead.', code: 'invalid_request' };
+
+/**
+ * Contact fields as the request sends them: absent means leave it as it is,
+ * an empty value means clear it. Each is stored as the chart stores it.
+ */
+const clearable = (max: number) =>
+  z.string().max(max).optional().transform((value) => (value === undefined ? undefined : value.trim() || null));
+
+const contactFields = {
+  phone: clearable(40),
+  email: clearable(254)
+    .refine((value) => value == null || z.string().email().safeParse(value).success, 'Enter a valid email address.')
+    .transform((value) => (value == null ? value : value.toLowerCase())),
+  address: clearable(300),
+  // Letters and digits only (patients_health_card_shape), so "1234-567-890 AB"
+  // and "1234567890AB" are the same card.
+  healthCardNumber: z.string().max(40).optional()
+    .transform((value) => (value === undefined ? undefined : value.toUpperCase().replace(/[^A-Z0-9]/g, '') || null))
+    .refine((value) => value == null || /^[A-Z0-9]{6,14}$/.test(value), 'Enter the health card number as it is on the card.'),
+  healthCardProvince: z.string().max(4).optional()
+    .transform((value) => (value === undefined ? undefined : value.trim().toUpperCase() || null))
+    .refine((value) => value == null || ['ON', 'BC', 'AB', 'QC', 'MB', 'SK', 'NS', 'NB', 'NL', 'PE', 'YT', 'NT', 'NU'].includes(value), 'Choose a province or territory.'),
+};
+
+/** The contact columns the front desk may write, by the name the request uses. A fixed map: no column comes from a request. */
+const CONTACT_COLUMNS = {
+  phone: 'phone',
+  email: 'email',
+  address: 'address',
+  healthCardNumber: 'health_card_number',
+  healthCardProvince: 'health_card_province',
+} as const;
+
+const registration = z.object({
+  practiceId: uuid,
+  clinicianId: uuid,
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  dateOfBirth: birthDate.optional(),
+  ...contactFields,
+});
+
+const contactChange = z.object({ practiceId: uuid, ...contactFields });
+
+const booking = z.object({
+  practiceId: uuid,
+  clinicianId: uuid,
+  patientId: uuid,
+  scheduledAt: z.string().datetime({ offset: true }),
+  durationMinutes: z.number().int().min(5).max(240).refine((m) => m % 5 === 0, 'Use a multiple of five minutes.'),
+  appointmentType: z.enum(VISIT_TYPES),
+});
+
+const visitChange = z.object({
+  practiceId: uuid,
+  scheduledAt: z.string().datetime({ offset: true }).optional(),
+  durationMinutes: z.number().int().min(5).max(240).refine((m) => m % 5 === 0, 'Use a multiple of five minutes.').optional(),
+  status: z.enum(DESK_STATUSES).optional(),
+  reason: z.string().trim().max(200).optional(),
+}).refine((change) => change.scheduledAt !== undefined || change.durationMinutes !== undefined || change.status !== undefined, {
+  message: 'Nothing to change.',
+});
+
+interface PatientRow {
+  id: string;
+  physician_id: string;
+  first_name: string;
+  last_name: string;
+  date_of_birth: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  health_card_number: string | null;
+  health_card_province: string | null;
+}
+
+/** The only patient columns the front desk ever reads. */
+const PATIENT_COLUMNS = `id, physician_id, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+  phone, email, address, health_card_number, health_card_province`;
+
+const patientOut = (row: PatientRow) => ({
+  id: row.id,
+  clinicianId: row.physician_id,
+  firstName: row.first_name,
+  lastName: row.last_name,
+  dateOfBirth: row.date_of_birth,
+  phone: row.phone,
+  email: row.email,
+  address: row.address,
+  healthCardNumber: row.health_card_number,
+  healthCardProvince: row.health_card_province,
+});
+
+interface VisitRow {
+  id: string;
+  physician_id: string;
+  patient_id: string | null;
+  patient_name: string;
+  scheduled_at: Date;
+  duration_minutes: number;
+  appointment_type: string;
+  status: string;
+}
+
+/** The only visit columns the front desk ever reads. The visit's own notes are the clinician's. */
+const VISIT_COLUMNS = 'id, physician_id, patient_id, patient_name, scheduled_at, duration_minutes, appointment_type, status';
+
+const visitOut = (row: VisitRow) => ({
+  id: row.id,
+  clinicianId: row.physician_id,
+  patientId: row.patient_id,
+  patientName: row.patient_name,
+  scheduledAt: row.scheduled_at.toISOString(),
+  durationMinutes: row.duration_minutes,
+  appointmentType: row.appointment_type,
+  status: row.status,
+});
+
+/** A read, recorded under the clinician whose record it was. */
+async function recordView(executor: Executor, staffUserId: string, clinicianId: string, table: 'appointments' | 'patients', detail: Record<string, unknown>, patientId: string | null = null): Promise<void> {
+  await executor.query(
+    `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, patient_id, new_values)
+     VALUES ($1, $2, 'view', $3, $4, $5::jsonb)`,
+    [clinicianId, staffUserId, table, patientId, JSON.stringify({ front_desk: true, ...detail })],
+  );
+}
+
+const queryText = (req: Request, key: string): string | undefined => {
+  const value = req.query[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+};
+
+/** The practice and seat a staff request is for, refusing an uncovered seat. */
+async function coveredMembership(req: Request, practiceId: string | undefined) {
+  const membership = chooseMembership(await staffMemberships(req.actor.userId), practiceId);
+  if (!membership.covered) throw NO_SEAT;
+  return membership;
+}
+
+async function sharedClinician(practiceId: string, clinicianId: string): Promise<FrontDeskClinician> {
+  const clinician = (await allowedClinicians(practiceId)).find((c) => c.id === clinicianId);
+  if (!clinician) throw NOT_SHARED;
+  return clinician;
+}
+
+function databaseRefusal(error: unknown): FrontDeskRefusal | null {
+  const code = (error as { code?: string }).code;
+  if (code === '23P01') return new FrontDeskRefusal(409, 'visit_overlaps', 'That time overlaps another visit for this clinician.');
+  if (code === '23514') return new FrontDeskRefusal(409, 'visit_change_refused', 'That change is not allowed for this visit.');
+  return null;
+}
+
+export function frontDeskRoutes(app: Express): void {
+  app.use('/front-desk', authenticate);
+  const reads = limiter(120, 60_000);
+  const writes = limiter(60, 60_000);
+
+  /**
+   * The clinician's side: the practices they work in as a clinician, and
+   * whether each one's front desk may run their schedule.
+   */
+  app.get('/front-desk/clinician', async (req, res) => {
+    const { rows } = await adminPool.query<{ id: string; name: string; role: string; allowed: boolean; staff_seats: number | null }>(
+      `SELECT p.id, p.name, m.role,
+              EXISTS (SELECT 1 FROM public.practice_front_desk_access a WHERE a.practice_id = p.id AND a.physician_id = m.user_id) AS allowed,
+              (SELECT ss.seats FROM public.practice_staff_subscriptions ss
+                WHERE ss.practice_id = p.id AND ss.status IN ('active', 'past_due')) AS staff_seats
+         FROM public.practice_members m
+         JOIN public.practices p ON p.id = m.practice_id
+        WHERE m.user_id = $1 AND m.is_active AND m.role IN ('owner', 'admin', 'provider')
+        ORDER BY p.name, p.id
+        LIMIT 20`,
+      [req.actor.userId],
+    );
+    res.json({
+      practices: rows.map((row) => ({ id: row.id, name: row.name, role: row.role, allowed: row.allowed, staffSeats: row.staff_seats ?? 0 })),
+      staffSeatsOnSale: staffCheckoutAvailable(),
+    });
+  });
+
+  app.put('/front-desk/clinician', writes, async (req, res) => {
+    const input = z.object({ practiceId: uuid, allowed: z.boolean() }).parse(req.body);
+    const userId = req.actor.userId;
+    const client = await adminPool.connect();
+    try {
+      await client.query('BEGIN');
+      const member = await client.query(
+        `SELECT 1 FROM public.practice_members
+          WHERE practice_id = $1 AND user_id = $2 AND is_active AND role IN ('owner', 'admin', 'provider')
+          FOR SHARE`,
+        [input.practiceId, userId],
+      );
+      if (!member.rows[0]) {
+        await client.query('ROLLBACK');
+        return void res.status(404).json({ error: 'You are not a clinician in that practice.', code: 'not_practice_clinician' });
+      }
+      const changed = input.allowed
+        ? await client.query(
+          `INSERT INTO public.practice_front_desk_access (practice_id, physician_id) VALUES ($1, $2)
+           ON CONFLICT DO NOTHING`,
+          [input.practiceId, userId],
+        )
+        : await client.query('DELETE FROM public.practice_front_desk_access WHERE practice_id = $1 AND physician_id = $2', [input.practiceId, userId]);
+      if (changed.rowCount) {
+        await client.query(
+          `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, new_values)
+           VALUES ($1, $1, 'update', 'practice_front_desk_access', $2::jsonb)`,
+          [userId, JSON.stringify({ practice_id: input.practiceId, allowed: input.allowed })],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+    res.json({ practiceId: input.practiceId, allowed: input.allowed });
+  });
+
+  /** The staff member's practices, the one chosen, and whose schedules it may run. */
+  app.get('/front-desk', reads, async (req, res) => {
+    const memberships = await staffMemberships(req.actor.userId);
+    const chosen = chooseMembership(memberships, queryText(req, 'practiceId'));
+    res.json({
+      practices: memberships.map((m) => ({ id: m.practiceId, name: m.practiceName, state: m.state, covered: m.covered })),
+      practice: { id: chosen.practiceId, name: chosen.practiceName, state: chosen.state, covered: chosen.covered },
+      clinicians: chosen.covered ? await allowedClinicians(chosen.practiceId) : [],
+      timeZone: config.CLINIC_TIME_ZONE,
+    });
+  });
+
+  /** One day of the clinicians' visits, in the clinic's time zone. */
+  app.get('/front-desk/schedule', reads, async (req, res) => {
+    const membership = await coveredMembership(req, queryText(req, 'practiceId'));
+    const date = queryText(req, 'date');
+    if (!date || !DAY.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      return void res.status(400).json({ error: 'Choose a day.', code: 'invalid_request' });
+    }
+    const clinicians = await allowedClinicians(membership.practiceId);
+    const ids = clinicians.map((c) => c.id);
+    const { rows } = ids.length === 0 ? { rows: [] as VisitRow[] } : await adminPool.query<VisitRow>(
+      `SELECT ${VISIT_COLUMNS}
+         FROM public.appointments
+        WHERE physician_id = ANY($1::uuid[])
+          AND scheduled_at >= ($2::date)::timestamp AT TIME ZONE $3
+          AND scheduled_at < (($2::date) + 1)::timestamp AT TIME ZONE $3
+        ORDER BY scheduled_at, id
+        LIMIT 500`,
+      [ids, date, config.CLINIC_TIME_ZONE],
+    );
+    for (const clinician of clinicians) {
+      await recordView(adminPool, req.actor.userId, clinician.id, 'appointments', {
+        view: 'day_schedule',
+        date,
+        visits: rows.filter((row) => row.physician_id === clinician.id).length,
+      });
+    }
+    res.json({ date, timeZone: config.CLINIC_TIME_ZONE, visits: rows.map(visitOut) });
+  });
+
+  /** Finds a clinician's patients by name, date of birth or health card number. No list of everyone. */
+  app.get('/front-desk/patients', reads, async (req, res) => {
+    const membership = await coveredMembership(req, queryText(req, 'practiceId'));
+    const clinicianId = uuid.parse(queryText(req, 'clinicianId'));
+    await sharedClinician(membership.practiceId, clinicianId);
+    const q = queryText(req, 'q') ?? '';
+    if (q.length < 2 || q.length > 80) {
+      return void res.status(400).json({ error: 'Type at least two letters of the name, a date of birth or a health card number.', code: 'invalid_request' });
+    }
+    // Wildcards are taken out of what was typed: a search for "%" is not a list of everyone.
+    const words = q.toLowerCase().replace(/[%_\\]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 3);
+    const digits = q.replace(/\D/g, '');
+    if (words.length === 0 && digits.length < 6) {
+      return void res.status(400).json({ error: 'Type at least two letters of the name, a date of birth or a health card number.', code: 'invalid_request' });
+    }
+    const { rows } = await adminPool.query<PatientRow>(
+      `SELECT ${PATIENT_COLUMNS}
+         FROM public.patients
+        WHERE physician_id = $1 AND archived_at IS NULL
+          AND (
+            (cardinality($2::text[]) > 0
+              AND (SELECT bool_and(lower(first_name || ' ' || last_name) LIKE '%' || w || '%') FROM unnest($2::text[]) w))
+            OR ($3::text ~ '^\\d{4}-\\d{2}-\\d{2}$' AND to_char(date_of_birth, 'YYYY-MM-DD') = $3::text)
+            OR (length($4::text) >= 6 AND regexp_replace(coalesce(health_card_number, ''), '\\D', '', 'g') LIKE $4::text || '%')
+          )
+        ORDER BY last_name, first_name, id
+        LIMIT 20`,
+      [clinicianId, words, q, digits],
+    );
+    await recordView(adminPool, req.actor.userId, clinicianId, 'patients', { view: 'patient_search', results: rows.length });
+    res.json({ patients: rows.map(patientOut) });
+  });
+
+  /** Registers a patient on a clinician's list: who they are and how to reach them, nothing clinical. */
+  app.post('/front-desk/patients', writes, async (req, res) => {
+    const input = registration.parse(req.body);
+    const patient = await frontDeskTransaction(req.actor.userId, async (tx) => {
+      await confirmFrontDesk(tx, req.actor.userId, input.practiceId, input.clinicianId);
+      const { rows } = await tx.query<PatientRow>(
+        `INSERT INTO public.patients
+           (id, physician_id, first_name, last_name, date_of_birth, phone, email, address, health_card_number, health_card_province)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4::date, $5, $6, $7, $8, $9)
+         RETURNING ${PATIENT_COLUMNS}`,
+        [input.clinicianId, input.firstName, input.lastName, input.dateOfBirth ?? null, input.phone ?? null, input.email ?? null,
+          input.address ?? null, input.healthCardNumber ?? null, input.healthCardProvince ?? null],
+      );
+      return rows[0]!;
+    });
+    res.status(201).json({ patient: patientOut(patient) });
+  });
+
+  /** Corrects how to reach a patient, and their health card. Name and date of birth stay with the clinician. */
+  app.patch('/front-desk/patients/:id', writes, async (req, res) => {
+    const patientId = uuid.parse(req.params.id);
+    const input = contactChange.parse(req.body);
+    const changes = (Object.keys(CONTACT_COLUMNS) as Array<keyof typeof CONTACT_COLUMNS>).filter((key) => input[key] !== undefined);
+    if (changes.length === 0) return void res.status(400).json({ error: 'Nothing to change.', code: 'invalid_request' });
+    const patient = await frontDeskTransaction(req.actor.userId, async (tx) => {
+      const owner = (await tx.query<{ physician_id: string }>(
+        'SELECT physician_id FROM public.patients WHERE id = $1 AND archived_at IS NULL',
+        [patientId],
+      )).rows[0];
+      if (!owner) throw NOT_SHARED;
+      await confirmFrontDesk(tx, req.actor.userId, input.practiceId, owner.physician_id);
+      const { rows } = await tx.query<PatientRow>(
+        `UPDATE public.patients
+            SET ${changes.map((key, i) => `${CONTACT_COLUMNS[key]} = $${i + 3}`).join(', ')}
+          WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL
+          RETURNING ${PATIENT_COLUMNS}`,
+        [patientId, owner.physician_id, ...changes.map((key) => input[key] ?? null)],
+      );
+      if (!rows[0]) throw NOT_SHARED;
+      return rows[0];
+    });
+    res.json({ patient: patientOut(patient) });
+  });
+
+  /** Books a visit with a clinician, for one of that clinician's patients. */
+  app.post('/front-desk/visits', writes, async (req, res) => {
+    const input = booking.parse(req.body);
+    const at = new Date(input.scheduledAt);
+    if (!bookable(at)) return void res.status(400).json(OUT_OF_RANGE);
+    const visit = await frontDeskTransaction(req.actor.userId, async (tx) => {
+      await confirmFrontDesk(tx, req.actor.userId, input.practiceId, input.clinicianId);
+      const patient = (await tx.query<{ first_name: string; last_name: string }>(
+        'SELECT first_name, last_name FROM public.patients WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL FOR SHARE',
+        [input.patientId, input.clinicianId],
+      )).rows[0];
+      if (!patient) throw new FrontDeskRefusal(404, 'patient_not_found', 'That patient is not on this clinician’s list.');
+      const { rows } = await tx.query<VisitRow>(
+        `INSERT INTO public.appointments
+           (physician_id, patient_id, patient_name, appointment_type, scheduled_at, duration_minutes, status)
+         VALUES ($1, $2, $3, $4, $5::timestamptz, $6, 'scheduled')
+         RETURNING ${VISIT_COLUMNS}`,
+        [input.clinicianId, input.patientId, `${patient.first_name} ${patient.last_name}`, input.appointmentType, at.toISOString(), input.durationMinutes],
+      );
+      return rows[0]!;
+    }).catch((error: unknown) => { throw databaseRefusal(error) ?? error; });
+    res.status(201).json({ visit: visitOut(visit) });
+  });
+
+  /** Moves, confirms, checks in or cancels a visit. Once the visit has started it is the clinician's. */
+  app.patch('/front-desk/visits/:id', writes, async (req, res) => {
+    const visitId = uuid.parse(req.params.id);
+    const input = visitChange.parse(req.body);
+    if (input.scheduledAt !== undefined && !bookable(new Date(input.scheduledAt))) return void res.status(400).json(OUT_OF_RANGE);
+    const visit = await frontDeskTransaction(req.actor.userId, async (tx) => {
+      const current = (await tx.query<VisitRow>(`SELECT ${VISIT_COLUMNS} FROM public.appointments WHERE id = $1 FOR UPDATE`, [visitId])).rows[0];
+      if (!current) throw NOT_SHARED;
+      await confirmFrontDesk(tx, req.actor.userId, input.practiceId, current.physician_id);
+      // Before it starts, a visit is the front desk's to move or close. After
+      // check-in only one thing is: a patient who leaves before being seen.
+      const started = !MOVABLE.has(current.status);
+      const moving = input.scheduledAt !== undefined || input.durationMinutes !== undefined;
+      const statusChange = input.status !== undefined && input.status !== current.status;
+      const leftBeforeSeen = current.status === 'checked-in' && input.status === 'cancelled';
+      if (started && (moving || (statusChange && !leftBeforeSeen))) {
+        throw new FrontDeskRefusal(409, 'visit_started', 'This visit has started. Only the clinician can change it now.');
+      }
+      const { rows } = await tx.query<VisitRow>(
+        `UPDATE public.appointments
+            SET scheduled_at = COALESCE($3::timestamptz, scheduled_at),
+                duration_minutes = COALESCE($4, duration_minutes),
+                status = COALESCE($5, status),
+                last_event_reason = $6
+          WHERE id = $1 AND physician_id = $2
+          RETURNING ${VISIT_COLUMNS}`,
+        [visitId, current.physician_id, input.scheduledAt ?? null, input.durationMinutes ?? null, input.status ?? null, input.reason ?? null],
+      );
+      return rows[0]!;
+    }).catch((error: unknown) => { throw databaseRefusal(error) ?? error; });
+    res.json({ visit: visitOut(visit) });
+  });
+
+  app.use('/front-desk', answerRefusals);
+}
+
+/** A refusal or an unreadable request is the caller's to fix, and is answered as one. */
+function answerRefusals(error: unknown, _req: Request, res: Response, next: NextFunction): void {
+  if (error instanceof FrontDeskRefusal) {
+    res.status(error.status).json({ error: error.message, code: error.code });
+    return;
+  }
+  if (error instanceof z.ZodError) {
+    res.status(400).json({ error: 'That request could not be read. Check the values and try again.', code: 'invalid_request' });
+    return;
+  }
+  next(error);
+}

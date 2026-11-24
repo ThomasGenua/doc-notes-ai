@@ -12,6 +12,7 @@ import { planNotice } from "@/lib/planAccess";
 import { planStatusStore } from "@/lib/planStatusStore";
 import { toast } from "sonner";
 import { ClinicPlanCard } from "./ClinicPlanCard";
+import { OfficeStaffCard } from "./OfficeStaffCard";
 
 /** How the subscription's state is named. Anything else reads as inactive. */
 const STATUS_LABELS = {
@@ -265,6 +266,7 @@ export function SubscriptionView() {
         ) : null}
 
         {!failed && !loading && billing?.clinic && <ClinicPlanCard clinic={billing.clinic} />}
+        {!failed && !loading && billing && <OfficeStaffCard clinic={billing.clinic} staffOf={billing.frontDesk?.staffOf ?? []} />}
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-none">
           <div className="flex items-start gap-3">
