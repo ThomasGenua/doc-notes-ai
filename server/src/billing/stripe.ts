@@ -58,6 +58,15 @@ export function clinicCheckoutAvailable(): boolean {
   return Boolean(config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET && clinicPriceId());
 }
 
+export function staffPriceId(): string | undefined {
+  return config.STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID;
+}
+
+/** Office staff seats need the same key and webhook as every other plan, and their own price. */
+export function staffCheckoutAvailable(): boolean {
+  return Boolean(config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET && staffPriceId());
+}
+
 /** Where the browser app lives, for the pages Stripe sends the clinician back to. */
 export function appReturnUrl(outcome: 'success' | 'cancelled' | 'portal'): string {
   const base = (config.APP_URL ?? 'http://localhost:5173').replace(/\/$/, '');

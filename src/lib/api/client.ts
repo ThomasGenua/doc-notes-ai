@@ -124,6 +124,68 @@ export interface BillingStatus extends PlanAccess {
   portalAvailable: boolean;
   /** Absent from a server older than the clinic plan. */
   clinic?: ClinicBilling;
+  /** The practices this account works in as office staff. Absent from a server older than staff seats. */
+  frontDesk?: { staffOf: StaffSeat[] };
+}
+
+/** Where an office staff member's seat stands (server/src/frontdesk/seat-rule.ts). */
+export type StaffSeatState = 'covered' | 'payment_due' | 'over_seats' | 'no_plan' | 'ended';
+
+export interface StaffSeat {
+  practiceId: string;
+  practiceName: string;
+  state: StaffSeatState;
+  covered: boolean;
+}
+
+export interface FrontDeskOverview {
+  practices: Array<{ id: string; name: string; state: StaffSeatState; covered: boolean }>;
+  practice: { id: string; name: string; state: StaffSeatState; covered: boolean };
+  /** The clinicians who opened their schedule to the front desk. Empty when the seat is not covered. */
+  clinicians: Array<{ id: string; name: string }>;
+  timeZone: string;
+}
+
+export interface FrontDeskVisit {
+  id: string;
+  clinicianId: string;
+  patientId: string | null;
+  patientName: string;
+  scheduledAt: string;
+  durationMinutes: number;
+  appointmentType: string;
+  status: string;
+}
+
+export interface FrontDeskPatient {
+  id: string;
+  clinicianId: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  healthCardNumber: string | null;
+  healthCardProvince: string | null;
+}
+
+export interface FrontDeskContact {
+  phone?: string;
+  email?: string;
+  address?: string;
+  healthCardNumber?: string;
+  healthCardProvince?: string;
+}
+
+/** A practice this account is a clinician in, and whether its front desk may run their schedule. */
+export interface FrontDeskClinicianPractice {
+  id: string;
+  name: string;
+  role: 'owner' | 'admin' | 'provider';
+  allowed: boolean;
+  /** Office staff seats the practice pays for now. */
+  staffSeats: number;
 }
 
 export interface ClinicPracticeBilling {
@@ -139,6 +201,16 @@ export interface ClinicPracticeBilling {
     cancel_at_period_end: boolean;
   } | null;
   portalAvailable: boolean;
+  /** Office staff seats: active staff members, and the subscription for them. Absent from an older server. */
+  staff?: {
+    seatsUsed: number;
+    subscription: {
+      status: string;
+      seats: number;
+      current_period_end: string | null;
+      cancel_at_period_end: boolean;
+    } | null;
+  };
 }
 
 export interface ClinicBilling {
@@ -149,6 +221,9 @@ export interface ClinicBilling {
   coveredBy: string | null;
   /** Practices this account owns or administers. */
   practices: ClinicPracticeBilling[];
+  /** Per office staff member. Null (or absent, from an older server) when staff seats are not on sale. */
+  staffPlan?: { amount: number; currency: string; interval: 'month' | 'year' | null; features: string[] } | null;
+  staffCheckoutAvailable?: boolean;
 }
 
 /**
@@ -1378,6 +1453,48 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ practiceId }),
       });
+    },
+    /** Checkout for a practice's office staff seats, one per staff member. Owner only. */
+    staffCheckout(practiceId: string, seats: number): Promise<Result<{ url: string }>> {
+      return request<{ url: string }>('/billing/clinic/staff/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ practiceId, seats }),
+      });
+    },
+  },
+
+  /**
+   * The front desk: a clinic's office staff, with a paid seat, on the schedules
+   * of the clinicians who opened them (server/src/frontdesk/routes.ts).
+   */
+  frontDesk: {
+    overview(practiceId?: string): Promise<Result<FrontDeskOverview>> {
+      return request<FrontDeskOverview>(`/front-desk${practiceId ? `?practiceId=${encodeURIComponent(practiceId)}` : ''}`);
+    },
+    schedule(practiceId: string, date: string): Promise<Result<{ date: string; timeZone: string; visits: FrontDeskVisit[] }>> {
+      return request(`/front-desk/schedule?practiceId=${encodeURIComponent(practiceId)}&date=${encodeURIComponent(date)}`);
+    },
+    findPatients(practiceId: string, clinicianId: string, q: string): Promise<Result<{ patients: FrontDeskPatient[] }>> {
+      return request(`/front-desk/patients?practiceId=${encodeURIComponent(practiceId)}&clinicianId=${encodeURIComponent(clinicianId)}&q=${encodeURIComponent(q)}`);
+    },
+    registerPatient(input: { practiceId: string; clinicianId: string; firstName: string; lastName: string; dateOfBirth?: string } & FrontDeskContact): Promise<Result<{ patient: FrontDeskPatient }>> {
+      return request('/front-desk/patients', { method: 'POST', body: JSON.stringify(input) });
+    },
+    updateContact(patientId: string, input: { practiceId: string } & FrontDeskContact): Promise<Result<{ patient: FrontDeskPatient }>> {
+      return request(`/front-desk/patients/${encodeURIComponent(patientId)}`, { method: 'PATCH', body: JSON.stringify(input) });
+    },
+    bookVisit(input: { practiceId: string; clinicianId: string; patientId: string; scheduledAt: string; durationMinutes: number; appointmentType: string }): Promise<Result<{ visit: FrontDeskVisit }>> {
+      return request('/front-desk/visits', { method: 'POST', body: JSON.stringify(input) });
+    },
+    changeVisit(visitId: string, input: { practiceId: string; scheduledAt?: string; durationMinutes?: number; status?: string; reason?: string }): Promise<Result<{ visit: FrontDeskVisit }>> {
+      return request(`/front-desk/visits/${encodeURIComponent(visitId)}`, { method: 'PATCH', body: JSON.stringify(input) });
+    },
+    /** The practices this account is a clinician in, and whether each one's front desk may run their schedule. */
+    clinicianAccess(): Promise<Result<{ practices: FrontDeskClinicianPractice[]; staffSeatsOnSale: boolean }>> {
+      return request('/front-desk/clinician');
+    },
+    setClinicianAccess(practiceId: string, allowed: boolean): Promise<Result<{ practiceId: string; allowed: boolean }>> {
+      return request('/front-desk/clinician', { method: 'PUT', body: JSON.stringify({ practiceId, allowed }) });
     },
   },
 

@@ -12,10 +12,13 @@ import {
   clinicCheckoutAvailable,
   clinicPriceId,
   monthlyPriceId,
+  staffCheckoutAvailable,
+  staffPriceId,
   stripe,
   yearlyPriceId,
 } from './stripe.js';
 import { syncSubscription, type SyncOutcome } from './subscription-sync.js';
+import { staffMemberships } from '../frontdesk/access.js';
 
 /**
  * GPTDoc's own subscription: what the account has, checkout, the customer
@@ -67,19 +70,34 @@ interface ManagedClinicRow {
   seats: number | null;
   current_period_end: Date | null;
   cancel_at_period_end: boolean | null;
+  /** The practice's Stripe customer, from whichever of its two subscriptions has one. */
   stripe_customer_id: string | null;
+  staff_seats_used: number;
+  staff_status: string | null;
+  staff_seats: number | null;
+  staff_period_end: Date | null;
+  staff_cancel_at_period_end: boolean | null;
 }
 
-/** The practices this account runs (owner or admin), each with its clinic plan and the seats it would need. */
+/**
+ * The practices this account runs (owner or admin), each with its clinic plan
+ * and the seats it would need, and its office staff seats and the staff it has.
+ */
 async function managedClinics(userId: string, practiceId?: string): Promise<ManagedClinicRow[]> {
   const { rows } = await adminPool.query<ManagedClinicRow>(
     `SELECT p.id, p.name, m.role,
             (SELECT count(*)::int FROM public.practice_members o
               WHERE o.practice_id = p.id AND o.is_active AND o.role <> 'staff') AS seats_used,
-            ps.status, ps.seats, ps.current_period_end, ps.cancel_at_period_end, ps.stripe_customer_id
+            ps.status, ps.seats, ps.current_period_end, ps.cancel_at_period_end,
+            COALESCE(ps.stripe_customer_id, ss.stripe_customer_id) AS stripe_customer_id,
+            (SELECT count(*)::int FROM public.practice_members o
+              WHERE o.practice_id = p.id AND o.is_active AND o.role = 'staff') AS staff_seats_used,
+            ss.status AS staff_status, ss.seats AS staff_seats, ss.current_period_end AS staff_period_end,
+            ss.cancel_at_period_end AS staff_cancel_at_period_end
        FROM public.practice_members m
        JOIN public.practices p ON p.id = m.practice_id
        LEFT JOIN public.practice_subscriptions ps ON ps.practice_id = p.id
+       LEFT JOIN public.practice_staff_subscriptions ss ON ss.practice_id = p.id
       WHERE m.user_id = $1 AND m.is_active AND m.role IN ('owner', 'admin')
         AND ($2::uuid IS NULL OR p.id = $2::uuid)
       ORDER BY p.name, p.id
@@ -88,6 +106,17 @@ async function managedClinics(userId: string, practiceId?: string): Promise<Mana
   );
   return rows;
 }
+
+type PlanRow = { amount_cents: number; currency: string; billing_interval: 'month' | 'year' | null; features: unknown };
+
+const planOut = (row: PlanRow | undefined) => row
+  ? {
+      amount: row.amount_cents / 100,
+      currency: row.currency,
+      interval: row.billing_interval,
+      features: Array.isArray(row.features) ? row.features.filter((f): f is string => typeof f === 'string') : [],
+    }
+  : null;
 
 /** The clinic whose plan covers this account, if one does. */
 async function coveringClinic(userId: string): Promise<string | null> {
@@ -101,27 +130,24 @@ async function coveringClinic(userId: string): Promise<string | null> {
 }
 
 async function clinicStatus(userId: string, coveredByClinic: boolean) {
-  const [plan, managed, coveredBy] = await Promise.all([
-    adminPool.query<{ amount_cents: number; currency: string; billing_interval: 'month' | 'year' | null; features: unknown }>(
-      `SELECT amount_cents, currency, billing_interval, features FROM public.gptdoc_plans
-        WHERE key = 'clinic_monthly' AND is_active = true`,
+  const [plans, managed, coveredBy] = await Promise.all([
+    adminPool.query<PlanRow & { key: string }>(
+      `SELECT key, amount_cents, currency, billing_interval, features FROM public.gptdoc_plans
+        WHERE key IN ('clinic_monthly', 'clinic_staff_monthly') AND is_active = true`,
     ),
     managedClinics(userId),
     coveredByClinic ? coveringClinic(userId) : Promise.resolve(null),
   ]);
-  const row = plan.rows[0];
+  const row = plans.rows.find((plan) => plan.key === 'clinic_monthly');
+  const staffRow = plans.rows.find((plan) => plan.key === 'clinic_staff_monthly');
   const client = stripe();
   return {
-    plan: row
-      ? {
-          amount: row.amount_cents / 100,
-          currency: row.currency,
-          interval: row.billing_interval,
-          features: Array.isArray(row.features) ? row.features.filter((f): f is string => typeof f === 'string') : [],
-        }
-      : null,
+    plan: planOut(row),
     checkoutAvailable: Boolean(row) && clinicCheckoutAvailable(),
     coveredBy,
+    /** Office staff seats: per staff member. Null when they are not on sale here. */
+    staffPlan: staffRow && staffPriceId() ? planOut(staffRow) : null,
+    staffCheckoutAvailable: Boolean(staffRow) && staffCheckoutAvailable(),
     practices: managed.map((p) => ({
       id: p.id,
       name: p.name,
@@ -135,6 +161,17 @@ async function clinicStatus(userId: string, coveredByClinic: boolean) {
             cancel_at_period_end: p.cancel_at_period_end ?? false,
           }
         : null,
+      staff: {
+        seatsUsed: p.staff_seats_used,
+        subscription: p.staff_status
+          ? {
+              status: p.staff_status,
+              seats: p.staff_seats ?? 0,
+              current_period_end: p.staff_period_end,
+              cancel_at_period_end: p.staff_cancel_at_period_end ?? false,
+            }
+          : null,
+      },
       // Billing is the owner's: an admin sees the plan but does not pay for it.
       portalAvailable: Boolean(client && p.role === 'owner' && p.stripe_customer_id),
     })),
@@ -185,7 +222,7 @@ export function subscriptionRoutes(app: Express): void {
     ]);
     const used = (type: string) => usage.rows.find((u) => u.usage_type === type)?.used ?? 0;
     const established = row && isPaidPlan(row.plan_key) ? row : null;
-    const clinic = await clinicStatus(userId, access.reason === 'clinic');
+    const [clinic, staffOf] = await Promise.all([clinicStatus(userId, access.reason === 'clinic'), staffMemberships(userId)]);
 
     res.json({
       plans: plans.rows.map((plan) => ({
@@ -214,7 +251,68 @@ export function subscriptionRoutes(app: Express): void {
       checkoutAvailable: checkoutAvailable(),
       portalAvailable: Boolean(stripe() && row?.stripe_customer_id),
       clinic,
+      // The practices this account works in as office staff, and whether its
+      // seat in each is covered: what the front desk link and page go by.
+      frontDesk: { staffOf: staffOf.map((m) => ({ practiceId: m.practiceId, practiceName: m.practiceName, state: m.state, covered: m.covered })) },
     });
+  });
+
+  /**
+   * Checkout for office staff seats: one subscription for the practice, a seat
+   * per staff member, beside its clinic plan. Only the owner buys them. The
+   * number starts at the staff the practice has now and can be changed on
+   * Stripe's page.
+   */
+  app.post('/billing/clinic/staff/checkout', authenticate, limiter(10, 60_000), async (req, res) => {
+    const client = stripe();
+    const price = staffPriceId();
+    if (!client || !price || !staffCheckoutAvailable()) return void res.status(503).json(NOT_CONFIGURED);
+
+    const parsed = z.object({
+      practiceId: z.string().uuid(),
+      seats: z.coerce.number().int().min(1).max(500).optional(),
+    }).safeParse(req.body ?? {});
+    if (!parsed.success) return void res.status(400).json({ error: 'Choose a practice and between 1 and 500 seats.' });
+
+    const userId = req.actor.userId;
+    const practice = (await managedClinics(userId, parsed.data.practiceId))[0];
+    if (!practice || practice.role !== 'owner') {
+      return void res.status(403).json({ error: 'Only the practice owner can buy office staff seats.', code: 'not_practice_owner' });
+    }
+    if (practice.staff_status && isManageableSubscriptionStatus(practice.staff_status)) {
+      return void res.status(409).json({
+        error: 'This practice already has office staff seats. Use Manage clinic billing to change how many.',
+        code: 'staff_seats_already_subscribed',
+      });
+    }
+    const seats = parsed.data.seats ?? Math.max(1, practice.staff_seats_used);
+    const metadata = { practice_id: practice.id, purchased_by: userId };
+    const base: Stripe.Checkout.SessionCreateParams = {
+      mode: 'subscription',
+      line_items: [{ price, quantity: seats, adjustable_quantity: { enabled: true, minimum: 1, maximum: 500 } }],
+      client_reference_id: userId,
+      metadata,
+      subscription_data: { metadata },
+      success_url: `${appReturnUrl('success')}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: appReturnUrl('cancelled'),
+    };
+    try {
+      let session: Stripe.Checkout.Session;
+      try {
+        // The practice's one Stripe customer, shared with its clinic plan when it has one.
+        session = await client.checkout.sessions.create(
+          practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email },
+        );
+      } catch (error) {
+        if (!practice.stripe_customer_id || !isMissing(error)) throw error;
+        session = await client.checkout.sessions.create({ ...base, customer_email: req.actor.email });
+      }
+      if (!session.url) throw new Error('no_url');
+      res.json({ url: session.url });
+    } catch (error) {
+      req.log.error({ stripe: stripeFailure(error) }, 'billing: staff seat checkout could not be opened');
+      res.status(502).json({ error: 'Checkout could not be opened. Nothing was charged. Try again in a moment.' });
+    }
   });
 
   /**
@@ -273,7 +371,7 @@ export function subscriptionRoutes(app: Express): void {
     }
   });
 
-  /** Stripe's portal for the clinic plan: seats, payment method, cancellation. Owner only. */
+  /** Stripe's portal for the practice's clinic plan and office staff seats: seats, payment method, cancellation. Owner only. */
   app.post('/billing/clinic/portal', authenticate, limiter(10, 60_000), async (req, res) => {
     const client = stripe();
     if (!client) return void res.status(503).json(NOT_CONFIGURED);
@@ -284,7 +382,7 @@ export function subscriptionRoutes(app: Express): void {
       return void res.status(403).json({ error: 'Only the practice owner can manage its clinic plan.', code: 'not_practice_owner' });
     }
     if (!practice.stripe_customer_id) {
-      return void res.status(409).json({ error: 'This practice has no clinic plan yet.', code: 'no_billing_account' });
+      return void res.status(409).json({ error: 'This practice has no clinic plan or office staff seats yet.', code: 'no_billing_account' });
     }
     try {
       const session = await client.billingPortal.sessions.create({

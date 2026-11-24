@@ -1,0 +1,156 @@
+import { adminPool, type Executor } from '../db.js';
+import { config } from '../config.js';
+import { staffSeatState, type StaffSeatState } from './seat-rule.js';
+
+/**
+ * Who may use the front desk, and for whose schedule.
+ *
+ * Two things have to be true, and both are read from the database on every
+ * request, never from a token:
+ *
+ *   * the account is an active staff member of the practice and its office
+ *     staff seat is covered (seat-rule.ts);
+ *   * the clinician whose record is touched is an active clinician of the same
+ *     practice and has allowed the front desk (practice_front_desk_access).
+ *
+ * The front desk works on rows that row-level security keeps to their own
+ * clinician, so its writes run on the admin connection (frontDeskTransaction),
+ * and confirmFrontDesk() takes both decisions again inside that transaction,
+ * with the rows they rest on locked, before anything is written.
+ */
+
+export interface StaffMembership {
+  practiceId: string;
+  practiceName: string;
+  state: StaffSeatState;
+  covered: boolean;
+}
+
+interface MembershipRow {
+  practice_id: string;
+  name: string;
+  status: string | null;
+  seats: number | null;
+  current_period_start: Date | null;
+  seat_number: number | null;
+}
+
+/** The practices this account works in as office staff, each with whether its seat is covered. */
+export async function staffMemberships(userId: string, executor: Executor = adminPool, now: Date = new Date()): Promise<StaffMembership[]> {
+  const { rows } = await executor.query<MembershipRow>(
+    `SELECT me.practice_id, p.name, ss.status, ss.seats, ss.current_period_start,
+            (SELECT r.seat FROM (
+               SELECT o.user_id, row_number() OVER (ORDER BY o.joined_at, o.user_id) AS seat
+                 FROM public.practice_members o
+                WHERE o.practice_id = me.practice_id AND o.is_active AND o.role = 'staff'
+             ) r WHERE r.user_id = me.user_id)::int AS seat_number
+       FROM public.practice_members me
+       JOIN public.practices p ON p.id = me.practice_id
+       LEFT JOIN public.practice_staff_subscriptions ss ON ss.practice_id = me.practice_id
+      WHERE me.user_id = $1 AND me.is_active AND me.role = 'staff'
+      ORDER BY p.name, p.id
+      LIMIT 20`,
+    [userId],
+  );
+  return rows.map((row) => {
+    const decided = staffSeatState({
+      subscription: row.status && row.seats ? { status: row.status, seats: row.seats, currentPeriodStart: row.current_period_start } : null,
+      seatNumber: row.seat_number ?? 0,
+      pastDueGraceDays: config.BILLING_PAST_DUE_GRACE_DAYS,
+      now,
+    });
+    return { practiceId: row.practice_id, practiceName: row.name, state: decided.state, covered: decided.covered };
+  });
+}
+
+export interface FrontDeskClinician {
+  id: string;
+  name: string;
+}
+
+/** The clinicians of a practice who have allowed its front desk, by name. */
+export async function allowedClinicians(practiceId: string, executor: Executor = adminPool): Promise<FrontDeskClinician[]> {
+  const { rows } = await executor.query<FrontDeskClinician>(
+    `SELECT m.user_id AS id,
+            COALESCE(NULLIF(btrim(prof.full_name), ''), NULLIF(btrim(u.user_metadata->>'full_name'), ''), u.email) AS name
+       FROM public.practice_members m
+       JOIN public.practice_front_desk_access a ON a.practice_id = m.practice_id AND a.physician_id = m.user_id
+       JOIN public.users u ON u.id = m.user_id AND u.is_active
+       LEFT JOIN public.profiles prof ON prof.user_id = m.user_id
+      WHERE m.practice_id = $1 AND m.is_active AND m.role IN ('owner', 'admin', 'provider')
+      ORDER BY 2, 1
+      LIMIT 100`,
+    [practiceId],
+  );
+  return rows;
+}
+
+/**
+ * A transaction on the admin connection, with the staff member as the actor
+ * the audit triggers record (audit_phi_change files each change under the
+ * clinician whose row it is, with this account as the one who made it).
+ *
+ * It does not pass through row-level security, which admits only a chart's own
+ * clinician. So every statement inside names the clinician it may touch, and
+ * confirmFrontDesk() is called first.
+ */
+export async function frontDeskTransaction<T>(staffUserId: string, fn: (tx: Executor) => Promise<T>): Promise<T> {
+  const client = await adminPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT set_config($1, $2, true)', ['app.clinic_time_zone', config.CLINIC_TIME_ZONE]);
+    await client.query('SELECT set_config($1, $2, true)', [
+      'request.jwt.claims',
+      JSON.stringify({ sub: staffUserId, role: 'authenticated' }),
+    ]);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export class FrontDeskRefusal extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+export const NOT_STAFF = new FrontDeskRefusal(403, 'not_practice_staff', 'The front desk is for a clinic’s office staff. This account is not office staff in a practice.');
+export const NO_SEAT = new FrontDeskRefusal(402, 'staff_seat_required', 'Your clinic has not added an office staff seat for you yet. Ask the practice owner to add one.');
+export const NOT_SHARED = new FrontDeskRefusal(404, 'clinician_not_shared', 'That clinician’s schedule is not open to the front desk.');
+
+/** The practice a request is for: the one named, or the first, and only one where the account is staff. */
+export function chooseMembership(memberships: StaffMembership[], practiceId: string | undefined): StaffMembership {
+  if (memberships.length === 0) throw NOT_STAFF;
+  const chosen = practiceId ? memberships.find((m) => m.practiceId === practiceId) : memberships[0];
+  if (!chosen) throw NOT_STAFF;
+  return chosen;
+}
+
+/**
+ * Inside a front desk transaction, before a write: locks the memberships, the
+ * clinician's permission and the staff subscription, then decides again. A
+ * member removed, a permission withdrawn or a seat cancelled while the request
+ * was on its way is refused, not raced.
+ */
+export async function confirmFrontDesk(tx: Executor, staffUserId: string, practiceId: string, clinicianId: string): Promise<void> {
+  await tx.query(
+    `SELECT 1 FROM public.practice_members
+      WHERE practice_id = $1 AND user_id = ANY($2::uuid[])
+      ORDER BY user_id FOR SHARE`,
+    [practiceId, [staffUserId, clinicianId]],
+  );
+  await tx.query('SELECT 1 FROM public.practice_staff_subscriptions WHERE practice_id = $1 FOR SHARE', [practiceId]);
+  await tx.query(
+    'SELECT 1 FROM public.practice_front_desk_access WHERE practice_id = $1 AND physician_id = $2 FOR SHARE',
+    [practiceId, clinicianId],
+  );
+  const membership = chooseMembership(await staffMemberships(staffUserId, tx), practiceId);
+  if (!membership.covered) throw NO_SEAT;
+  if (!(await allowedClinicians(practiceId, tx)).some((c) => c.id === clinicianId)) throw NOT_SHARED;
+}

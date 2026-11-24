@@ -55,9 +55,9 @@ test('Nginx serves the isolated practice entry and known app routes, not unknown
   const pattern = new RegExp(route[1]!);
   // /admin is the operator's console. Its sections are a query string on that
   // one address, so it needs this entry and no other.
-  for (const path of ['/app', '/setup', '/auth', '/portal', '/companion', '/find-care', '/practice', '/admin']) {
+  for (const path of ['/app', '/setup', '/auth', '/portal', '/companion', '/find-care', '/practice', '/admin', '/front-desk']) {
     assert.ok(pattern.test(path), `Missing app entry: ${path}`);
     assert.ok(pattern.test(path + '/'), `Missing trailing-slash entry: ${path}`);
   }
-  for (const path of ['/not-a-page', '/practice/unknown', '/app/unknown', '/admin/unknown', '/administrator']) assert.ok(!pattern.test(path));
+  for (const path of ['/not-a-page', '/practice/unknown', '/app/unknown', '/admin/unknown', '/administrator', '/front-desk/unknown']) assert.ok(!pattern.test(path));
 });

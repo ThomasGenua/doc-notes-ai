@@ -95,6 +95,20 @@ Each clinician account is an isolated chart owner. Do not sell or configure a
 shared-practice workflow until practice-scoped RLS and matching application
 authorization cover the entire clinical record.
 
+**One deliberate exception: the front desk** (`docs/front-desk.md`). The
+practice owner decided to sell office staff seats before that work is done. A
+staff member with a paid seat reaches, through `server/src/frontdesk/` and
+nothing else, the schedule and patients' contact details of each clinician who
+has turned it on themselves: the day's visits, booking and changing them,
+registering patients and correcting contact details. No note, recording,
+prescription, result, allergy, history or visit note is reachable, every query
+names its columns, and every read and change is written to the clinician's
+audit log with the staff member as the actor. Row-level security is not
+widened: those routes check the seat and the clinician's permission in the
+same transaction as the write, on the admin connection. The privacy impact
+assessment for the pilot assumes solo-clinician charts and must be updated
+before staff seats are sold.
+
 ## Migration sequencing
 
 Migrations run from `server/`:

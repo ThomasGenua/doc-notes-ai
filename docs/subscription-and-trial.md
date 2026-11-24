@@ -53,6 +53,19 @@ One subscription for a practice, charged per seat (CAD 45.00 per clinician per m
 | **Inviting a clinician past the seats paid for says so** before the invitation is created. It is not refused: the colleague keeps their own plan until a seat is added. | The owner may be about to add a seat. | `clinicPlan.test.ts` |
 | **The plan does not share patient charts.** Each clinician's records stay their own. | The same as joining a clinic without a plan. | — |
 
+## Office staff seats
+
+A seat for each member of a practice's office staff, CAD 49.00 per staff member per month, as a subscription of its own beside the clinic plan (`practice_staff_subscriptions`, migration 0093). A covered seat opens the front desk (`docs/front-desk.md`): the day schedule of each clinician who allows it, booking and changing visits, registering patients. It does not cover notes or the scribe: a staff member's own account keeps whatever plan or free notes it has.
+
+| Rule | Why | Kept by |
+|---|---|---|
+| **Every active member whose role is staff takes a staff seat**, in the order they joined. The first *seats* of them are covered. | The same fixed order as clinician seats: adding someone never takes a seat from someone already covered. | `seat-rule.test.ts`, `frontdesk/routes.test.ts` |
+| **A staff seat is paid, or inside the grace period after a failed renewal** (`BILLING_PAST_DUE_GRACE_DAYS`). Cancelled, unpaid, paused or past the grace period: the front desk stops. | The same payment rule as every other plan. | `seat-rule.test.ts` |
+| **Only the practice owner buys staff seats and changes how many** (in Stripe's portal). An admin sees them. | Billing is the owner's decision. | `subscription-routes.ts` (403 `not_practice_owner`) |
+| **A practice that has staff seats is not sold a second set.** | A second subscription is a second bill. | `subscription-routes.ts` (409 `staff_seats_already_subscribed`) |
+| **A practice has one Stripe customer for its clinic plan and its staff seats.** Checkout for either reuses it, and one portal manages both. | One card, one set of invoices for the clinic. | `subscription-routes.test.ts` |
+| **Staff seats are written only from a subscription fetched from Stripe**, by the same path and rules as the clinic plan. | As for every plan. | `subscription-sync.ts` |
+
 ## Routes
 
 | Route | Who | What |
@@ -63,7 +76,8 @@ One subscription for a practice, charged per seat (CAD 45.00 per clinician per m
 | `POST /billing/checkout/confirm` | signed in | Applies a completed checkout on return. |
 | `POST /billing/portal` | signed in | A Stripe customer portal address. |
 | `POST /billing/clinic/checkout` | practice owner | A Stripe Checkout address for the practice's clinic plan (`practiceId`, `seats`; seats can be changed on Stripe's page). |
-| `POST /billing/clinic/portal` | practice owner | Stripe's portal for the clinic plan: seats, card, cancellation. |
+| `POST /billing/clinic/portal` | practice owner | Stripe's portal for the clinic plan and the office staff seats: seats, card, cancellation. |
+| `POST /billing/clinic/staff/checkout` | practice owner | A Stripe Checkout address for the practice's office staff seats (`practiceId`, `seats`). |
 | `POST /billing/webhook` | Stripe | Signed events. |
 
 ## Setting up payment
@@ -76,6 +90,7 @@ Nothing below is needed for the free notes. Until it is done, checkout is off an
 4. Set on the API server: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret), `STRIPE_PRO_MONTHLY_PRICE_ID`, `STRIPE_PRO_YEARLY_PRICE_ID`, and `APP_URL` (where Stripe sends the clinician back to). Do this with test-mode values first.
 5. From `server/`, run `npm run billing:check` with `STRIPE_WEBHOOK_URL` set to the endpoint's address. It reads the key, prices, endpoint, portal and database back and creates nothing. `-- --require-live` fails unless the key is a live one.
    For the clinic plan (optional; without it the plan is not offered): add a third recurring price to the product, **CAD 45.00 every month, per unit** (the quantity is the number of seats), and set `STRIPE_CLINIC_MONTHLY_PRICE_ID`. In the customer portal, allow customers to **update quantities** on that price so owners can add and remove seats. If you charge a different amount, change `gptdoc_plans.amount_cents` for `clinic_monthly` to match, because that is what the screens show.
+   For office staff seats (optional; without them no staff account reaches the front desk): add a recurring price, **CAD 49.00 every month, per unit**, set `STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID`, and allow quantity updates on it in the portal. If you charge a different amount, change `gptdoc_plans.amount_cents` for `clinic_staff_monthly` to match.
 6. Subscribe with a Stripe test card from a test account and confirm that the Subscription screen shows the plan as active.
 
 A restricted key works in place of the secret key if it can write Checkout Sessions and customer portal sessions and read subscriptions, checkout sessions and prices.
@@ -85,7 +100,7 @@ A restricted key works in place of the secret key if it can write Checkout Sessi
 - `SELECT event_id, event_type, status, last_error, received_at FROM stripe_webhook_events ORDER BY received_at DESC LIMIT 20;` shows what arrived and what could not be applied.
 - `unknown_price`: the subscription is for a price that is not one of the two configured here. Fix the price ids and resend the event from the Stripe dashboard.
 - `unknown_user`: the subscription names no account. That happens for a subscription created by hand in the dashboard: set `user_id` in the subscription's metadata to the account's id and resend.
-- `unknown_practice`: a clinic plan whose metadata names no practice (or one since deleted). Set `practice_id` in the subscription's metadata and resend.
+- `unknown_practice`: a clinic plan or office staff seats whose metadata names no practice (or one since deleted). Set `practice_id` in the subscription's metadata and resend.
 - `conflict`: its Stripe customer or subscription is already recorded against another account.
 - Nothing arriving at all: the endpoint's address or signing secret is wrong. Stripe's dashboard shows each delivery and the status this server answered.
 

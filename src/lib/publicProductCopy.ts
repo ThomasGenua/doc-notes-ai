@@ -8,6 +8,7 @@ export function publicProductCopy(language: string) {
     verification: 'Nous visons une vérification du permis sous cinq jours. Ce délai est distinct des notes gratuites et de la facturation. Une vérification en attente ne suspend pas automatiquement l’accès après cinq jours.',
     plans: '50 $ CAD/mois ou 500 $ CAD/an',
     clinicPlan: '45 $ CAD par clinicien par mois',
+    staffSeat: '49 $ CAD par membre du personnel par mois',
     outsideScope: 'Les interactions entre médicaments, la soumission de demandes de paiement OHIP, les appels vidéo intégrés et les dossiers partagés entre cliniciens ne sont pas inclus.',
   } : {
     audience: 'Designed first for independent clinicians in Ontario.',
@@ -16,6 +17,7 @@ export function publicProductCopy(language: string) {
     verification: 'We aim to review your licence within five days. This is separate from free notes and billing. Pending verification does not automatically pause access after five days.',
     plans: 'CAD $50/month or $500/year',
     clinicPlan: 'CAD $45 per clinician per month',
+    staffSeat: 'CAD $49 per staff member per month',
     outsideScope: 'Drug-interaction checking, OHIP claim submission, built-in video calls and shared charts between clinicians are not included.',
   };
 }

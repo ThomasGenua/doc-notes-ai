@@ -390,3 +390,30 @@ describe('a virtual visit', () => {
     expect(screen.queryByRole('link', { name: /Join call/ })).toBeNull();
   });
 });
+
+describe('every visit of the day is drawn', () => {
+  it('puts a visit between half hours in its row, and stretches the day for an early or late one', async () => {
+    rows = [
+      visit('a', 'Quarter Past', '09:15', 'scheduled'),
+      visit('b', 'Early Bird', '06:30', 'scheduled'),
+      visit('c', 'Evening Visit', '21:00', 'scheduled'),
+    ];
+    renderView();
+    expect(await screen.findByText('Quarter Past')).toBeTruthy();
+    expect(screen.getByText('Early Bird')).toBeTruthy();
+    expect(screen.getByText('Evening Visit')).toBeTruthy();
+    // The rows reach the earliest and the latest visit.
+    expect(screen.getByText('6:00 AM')).toBeTruthy();
+    expect(screen.getByText('9:30 PM')).toBeTruthy();
+  });
+
+  it('keeps the day at 7 AM to 7 PM when nothing falls outside it', async () => {
+    rows = [visit('a', 'Ana First', '11:30', 'scheduled')];
+    renderView();
+    await screen.findByText('Ana First');
+    expect(screen.getByText('7:00 AM')).toBeTruthy();
+    expect(screen.getByText('6:30 PM')).toBeTruthy();
+    expect(screen.queryByText('6:30 AM')).toBeNull();
+    expect(screen.queryByText('7:00 PM')).toBeNull();
+  });
+});

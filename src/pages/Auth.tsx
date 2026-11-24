@@ -72,10 +72,12 @@ function AuthForm() {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
-  // Where a sign-in ends up. One named destination besides the app, not a
-  // path from the address bar: the administrator's console sends its
-  // signed-out visitors here with next=admin, and gets them back.
-  const afterSignIn = searchParams.get('next') === 'admin' ? '/admin' : '/app';
+  // Where a sign-in ends up. Named destinations besides the app, not a path
+  // from the address bar: the administrator's console and the front desk send
+  // their signed-out visitors here with next=admin or next=front-desk, and get
+  // them back.
+  const next = searchParams.get('next');
+  const afterSignIn = next === 'admin' ? '/admin' : next === 'front-desk' ? '/front-desk' : '/app';
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Set once signIn() reports the password was correct but a second factor is
