@@ -1,9 +1,9 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useLayoutEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/hooks/useAuth";
 import { LanguageProvider } from "@/hooks/useLanguage";
@@ -12,6 +12,7 @@ import { Loader2 } from "lucide-react";
 import { BusyServerMessage, ErrorBoundary } from "@/components/ErrorBoundary";
 import { RateLimitNotice } from "@/components/RateLimitNotice";
 import { RequireAuth } from "@/components/auth/RequireAuth";
+import { trackPublicPageView } from "@/lib/analytics";
 
 const Landing = lazy(() => import("./pages/Landing"));
 const Index = lazy(() => import("./pages/Index"));
@@ -27,6 +28,12 @@ const AdminPortal = lazy(() => import("./pages/admin/AdminPortal"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
+
+function PublicPageAnalytics() {
+  const { pathname } = useLocation();
+  useLayoutEffect(trackPublicPageView, [pathname]);
+  return null;
+}
 
 const AppLoader = () => (
   <div className="min-h-dvh flex items-center justify-center bg-background">
@@ -48,6 +55,7 @@ const App = () => (
                 it happened. */}
             <RateLimitNotice />
             <BrowserRouter>
+              <PublicPageAnalytics />
               <ErrorBoundary>
               <Suspense fallback={<AppLoader />}>
                 <Routes>

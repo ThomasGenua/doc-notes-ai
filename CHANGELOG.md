@@ -79,6 +79,14 @@ Ontario requires every practice to use an EMR-only model.
    (`src/components/public/PublicShell.tsx`, used by the landing, features,
    how-it-works and FAQ pages) now says GPTDoc's AI features are powered by
    its AI partners, OpenAI and Anthropic (English and French).
+7. **Public website analytics.** GA4 (`G-PCTRFTYNWW`, override or disable
+   with `VITE_GA_MEASUREMENT_ID`) loads only in production builds on
+   gptdoc.ai, and only on the seven public pages (`/`, `/landing`,
+   `/features`, `/how-it-works`, `/faq`, `/privacy`, `/terms`). Google's
+   opt-out flag is checked on every hit, so nothing is sent from the clinical
+   app, sign-in, the portal or admin. Google signals and ad personalisation
+   are off. Replaces the snippet hand-added to `index.html` on the
+   `ga4-live-20261124` deploy, which loaded Google on every page.
 
 ### Files, configuration and migrations
 

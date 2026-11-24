@@ -17,7 +17,7 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-11-14T00:00:00Z");
+const LAST_UPDATED = new Date("2026-11-24T00:00:00Z");
 
 /**
  * Where data-subject requests go.
@@ -70,6 +70,8 @@ const Privacy = () => {
               <li><strong>Données d'utilisation :</strong> journaux d'accès, adresses IP, appareil et navigateur, à des fins de sécurité et d'audit.</li>
             </ul>
 
+            <p>Nous utilisons Google Analytics uniquement sur les pages publiques de notre site pour compter les visites. L’application clinique n’utilise pas Google Analytics et nous ne transmettons aucun renseignement sur les patients à ce service.</p>
+
             <h2>2. Comment nous utilisons vos données</h2>
             <ul>
               <li>Fournir et améliorer le service GPTDoc.</li>
@@ -117,6 +119,8 @@ const Privacy = () => {
               <li><strong>Clinical data (PHI):</strong> patient records, notes, transcripts, lab results, prescriptions.</li>
               <li><strong>Usage data:</strong> access logs, IP addresses, device and browser metadata for security and audit purposes.</li>
             </ul>
+
+            <p>We use Google Analytics only on our public website pages to count visits. Google Analytics does not run in the clinical app or receive patient information.</p>
 
             <h2>2. How we use your information</h2>
             <ul>
