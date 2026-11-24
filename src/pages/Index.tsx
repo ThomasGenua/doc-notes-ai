@@ -1174,7 +1174,7 @@ export default function Index() {
             }} />
           )}
           {currentView === "daily-schedule" && (
-            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} onOpenNote={handleOpenNoteById} onStartLetter={(kind, patientId, sourceNoteId) => {
+            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} onOpenNote={handleOpenNoteById} onOpenPatient={handleOpenPatientById} onStartLetter={(kind, patientId, sourceNoteId) => {
               void unsavedWork.request(() => {
                 setLetterHandoff({ patientId, kind, sourceNoteId });
                 setCurrentView(kind === 'work_note' ? 'work-note' : 'referral-letter');

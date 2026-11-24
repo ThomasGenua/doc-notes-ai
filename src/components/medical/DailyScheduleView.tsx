@@ -60,11 +60,13 @@ interface DailyScheduleViewProps {
   onStartEncounter?: (appointment: Appointment) => void;
   /** Opens the note filed for a visit. It does not change the visit. */
   onOpenNote?: (noteId: string) => void;
+  /** Opens the chart linked to this visit. It does not check in, start, or rebook it. */
+  onOpenPatient?: (patientId: string) => void;
   /** Starts a letter from the signed note on this visit. It does not save or send one. */
   onStartLetter?: (kind: 'referral_letter' | 'work_note', patientId: string, sourceNoteId: string) => void;
 }
 
-export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onStartLetter }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onOpenPatient, onStartLetter }: DailyScheduleViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -624,6 +626,16 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onSt
                                   <CallLink href={joinLink} aria-label={ui('Join call with {name}', { name: appointment.patientName })}>
                                     <Video className="w-3 h-3 mr-1" aria-hidden="true" />{ui('Join call')}
                                   </CallLink>
+                                </Button>
+                              )}
+                              {appointment.patientId && onOpenPatient && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => onOpenPatient(appointment.patientId!)}
+                                >
+                                  {ui('Open the chart')}
                                 </Button>
                               )}
                               {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (

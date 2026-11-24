@@ -33,10 +33,15 @@ vi.mock('@/integrations/supabase/client', () => ({
           if (table === 'patient_notes') {
             return resolve(noteError ? { data: null, error: noteError } : { data: noteRows, error: null });
           }
+          // The booking dialog reads history and whether a note is filed.
+          // Those are not the day's visits, and an empty answer leaves it open.
+          if (table === 'appointment_events' || table === 'encounter_recordings') {
+            return resolve({ data: [], error: null });
+          }
           return resolve({ data: rows, error: null });
         },
       };
-      for (const method of ['eq', 'gte', 'lt', 'neq', 'order', 'in']) chain[method] = () => chain;
+      for (const method of ['eq', 'gte', 'lt', 'neq', 'order', 'in', 'limit']) chain[method] = () => chain;
       chain.update = (values: Row) => ({
         eq: async (_column: string, id: unknown) => {
           updates.push({ id, values });
@@ -277,6 +282,29 @@ describe('starting an encounter', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Start Encounter/ }));
     await waitFor(() => expect(onStartEncounter).toHaveBeenCalledTimes(1));
     expect(updates[0]).toMatchObject({ id: 'a', values: { status: 'with-provider' } });
+  });
+
+  it('opens the chart for a booked visit without checking in, starting it, or opening the booking dialog', async () => {
+    rows = [
+      visit('booked', 'Ana First', '11:30', 'scheduled', { patient_id: 'pat-a' }),
+      visit('unlinked', 'No Chart', '12:00', 'confirmed', { patient_id: null }),
+    ];
+    const onOpenPatient = vi.fn();
+    const onStartEncounter = vi.fn();
+    renderView({ onOpenPatient, onStartEncounter });
+    await screen.findByText('Ana First');
+    const booked = screen.getByText('Ana First').closest('div.rounded-lg') as HTMLElement;
+    fireEvent.click(within(booked).getByRole('button', { name: 'Open the chart' }));
+    expect(onOpenPatient).toHaveBeenCalledTimes(1);
+    expect(onOpenPatient).toHaveBeenCalledWith('pat-a');
+    expect(onStartEncounter).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+    expect(screen.queryByText('Manage Appointment')).toBeNull();
+    const unlinked = screen.getByText('No Chart').closest('div.rounded-lg') as HTMLElement;
+    expect(within(unlinked).queryByRole('button', { name: 'Open the chart' })).toBeNull();
+    fireEvent.click(within(booked).getByRole('button', { name: 'Ana First' }));
+    expect(onOpenPatient).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Manage Appointment')).toBeTruthy();
   });
 
   it('opens the note filed for a visit without changing the visit or showing the note', async () => {
