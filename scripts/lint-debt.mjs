@@ -26,7 +26,7 @@ const require = createRequire(import.meta.url);
 const eslintBin = join(dirname(require.resolve('eslint/package.json')), 'bin/eslint.js');
 
 const CEILINGS = {
-  '@typescript-eslint/no-explicit-any': 237,
+  '@typescript-eslint/no-explicit-any': 229,
   // Everything else at warn severity — today: react-hooks/exhaustive-deps and
   // react-refresh/only-export-components. Deliberately not per-rule: these are
   // small enough to share one number.

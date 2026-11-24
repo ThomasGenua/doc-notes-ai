@@ -14,9 +14,9 @@ const { Client } = createRequire(new URL('../server/package.json', import.meta.u
  *     sign-up form sent back were English on a French form;
  *   - the verification link stayed in the address bar, so a reload spent the
  *     token again and reported that verification had failed;
- *   - setup printed the region as "CA" and told the clinician to leave the
- *     practice name blank if their clinic would invite them — there are no
- *     invitations;
+ *   - setup printed the region as "CA" and the practice-name help now says to
+ *     name the practice to invite colleagues and buy a clinic plan, or leave
+ *     it blank to accept an invitation;
  *   - the first dashboard was a row of zeros whose first action, New
  *     Appointment, cannot be booked until a patient exists.
  *
@@ -100,7 +100,9 @@ test.describe('a new clinician', () => {
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Make the scribe yours' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/Account region: Canada\./)).toBeVisible();
-    await expect(page.getByText(/invite/i)).toHaveCount(0);
+    // The practice-name help explains what the name is for rather than the old
+    // "leave it blank if your clinic will invite you" wording.
+    await expect(page.getByText(/Name it if you run the clinic/)).toBeVisible();
     await page.getByRole('checkbox').first().check();
     await page.getByRole('button', { name: 'Save setup', exact: true }).click();
 
