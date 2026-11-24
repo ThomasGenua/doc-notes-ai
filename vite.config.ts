@@ -31,9 +31,32 @@ function resolveFullSurface(mode: string, env: Record<string, string>): boolean 
   return requested;
 }
 
+/**
+ * The public bridge is refused at runtime, but a production build that ships
+ * with it enabled is still a footgun: someone sets VITE_ALLOW_PUBLIC_BRIDGE
+ * for a demo and forgets to unset it, and the clinic's artifact silently
+ * allows consultations on meet.jit.si. Refs #12.
+ *
+ * Refusing at CONFIGURE time is the point, same as the full-surface guard
+ * above — by the time the bundle exists it is too late. Demos may still set
+ * the flag, but only under a non-production mode (build:dev / full-surface).
+ */
+function refusePublicBridgeInProduction(mode: string, env: Record<string, string>): void {
+  const allowed = (process.env.VITE_ALLOW_PUBLIC_BRIDGE ?? env.VITE_ALLOW_PUBLIC_BRIDGE) === "true";
+  if (allowed && mode === "production") {
+    throw new Error(
+      "VITE_ALLOW_PUBLIC_BRIDGE=true is set for a production build. That permits " +
+        "video visits on the public meet.jit.si bridge, where the room name is the " +
+        "only access control there is. Set VITE_JITSI_DOMAIN to a private bridge and " +
+        "leave VITE_ALLOW_PUBLIC_BRIDGE unset for any build that sees patients.",
+    );
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
   const legacy = (process.env.VITE_ENABLE_LEGACY_VIEWS ?? env.VITE_ENABLE_LEGACY_VIEWS) === "true";
+  refusePublicBridgeInProduction(mode, env);
   return {
     define: { __GPTDOC_BUILD__: JSON.stringify(buildIdentity()) },
     build: { manifest: true },

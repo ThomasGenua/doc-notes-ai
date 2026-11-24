@@ -75,7 +75,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CountrySelector } from "@/components/medical/CountrySelector";
 import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
-import { viewAvailable } from "@/lib/jurisdiction";
+import { viewAvailable, hasModule } from "@/lib/jurisdiction";
 import { usePlanStatus } from "@/lib/planStatusStore";
 
 interface SidebarProps {
@@ -126,7 +126,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     }
   }, [currentView]);
 
-  const { code: jurisdictionCode } = usePracticeJurisdiction();
+  const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
 
   // Minimal and high-level on purpose: a practicing clinician's daily loop —
   // see today's book, pick a patient, record and document the visit, check
@@ -209,7 +209,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "analytics" as ViewType, label: "Analytics", icon: Calculator },
     { id: "data-export" as ViewType, label: "Data Export", icon: FolderOpen },
     { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
-    { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
+    { id: "code-lookup" as ViewType, label: hasModule(jurisdictionCode, "cpt_procedure_coding") ? "ICD-10 / CPT" : jurisdiction.diagnosisSystem, icon: FileCode },
     { id: "drug-interactions" as ViewType, label: "Drug Checker", icon: AlertTriangle },
     { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
     { id: "work-note" as ViewType, label: "Work & School Notes", icon: Briefcase },

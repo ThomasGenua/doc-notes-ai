@@ -13,6 +13,14 @@ Neither real option can be completed from this repository: both need a server,
 a domain and, for a provider or a hosting operator, a signed agreement. What
 the repository provides is the app side and the bridge configuration.
 
+> **Still required of the operator (issue #12 is not closed by this repo).**
+> Host the bridge in Canada or sign a data-processing agreement with whoever
+> does; set `VITE_JITSI_DOMAIN` / `JITSI_*` / `VITE_JITSI_TOKEN_AUTH` to the
+> private bridge; leave `VITE_ALLOW_PUBLIC_BRIDGE` unset for any build that
+> sees patients; and update the subprocessor sentence in `src/pages/Privacy.tsx`
+> only once an agreement actually exists. A production build with
+> `VITE_ALLOW_PUBLIC_BRIDGE=true` is refused at configure time (`vite.config.ts`).
+
 ## How the self-hosted mode works
 
 1. The clinician selects an appointment. The app generates a random room name

@@ -1,5 +1,34 @@
 # Backup and restore
 
+## What the operator still must do first
+
+The code is fail-closed, but it cannot create a keypair, a second AWS account
+or a signed retention decision. Until each of these exists, a production host
+reports `backup` overdue in `/cron/status` — **that is the correct failure, not
+a bug.** Issue #16 is not closed by this repository alone.
+
+- **`BACKUP_AGE_RECIPIENT`** — an age public key. Generate the pair on a machine
+  that is not the application host, store the private key off the backup host
+  (never in git), and set only the public `age1…` key here. See
+  ["Operator setup — 1. The age keypair"](#1-the-age-keypair--on-a-machine-that-is-not-the-application-host)
+  and ["Encryption"](#encryption).
+- **`BACKUP_S3_DEST`** in `ca-central-1` with versioning and Object Lock, in a
+  **different AWS account** from the database host. Provision it with
+  [`deploy/provision-backup-bucket.sh`](../deploy/provision-backup-bucket.sh).
+  See ["Operator setup — 2. A second AWS account and the backup bucket"](#2-a-second-aws-account-and-the-backup-bucket).
+- **Bucket lifecycle and retention** — the `--retention-days` / `--expire-days`
+  decision (COMPLIANCE Object Lock and a lifecycle rule) is a record-keeping
+  decision the operator makes; the scripts refuse to invent it. See
+  ["Operator setup — 2"](#2-a-second-aws-account-and-the-backup-bucket).
+- **A periodic hands-on restore drill.** The `restore-drill` job is tracked by
+  `/cron/status` and must stay **un-automated**: it drops a scratch database, so
+  it runs by hand on the recovery host that holds the age private key. See
+  ["The recovery host and the restore drill"](#4-the-recovery-host-and-the-restore-drill).
+
+Until the first successful drill, `/cron/status` reports `restore-drill`
+overdue, and until the bucket and key exist, `backup` is overdue. Both are
+correct; neither is a defect to suppress with `BACKUP_ALLOW_*` overrides.
+
 Until this document existed there was no backup of any kind, and no restore
 anyone had ever run. On a system holding the only copy of a clinic's charts
 that was the largest single risk in the deployment — larger than any

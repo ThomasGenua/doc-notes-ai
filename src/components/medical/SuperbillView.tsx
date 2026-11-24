@@ -33,6 +33,9 @@ import { format } from "date-fns";
 import { Patient } from "@/types/medical";
 import { generateCMS1500Pdf, CMS1500Data } from "@/utils/cms1500Generator";
 import { escapeHtml } from "@/lib/htmlEscape";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { hasModule } from "@/lib/jurisdiction";
+import { BillingViewNotAvailable } from "@/components/medical/BillingViewNotAvailable";
 
 interface DiagnosisCode {
   code: string;
@@ -87,6 +90,12 @@ const COMMON_PROCEDURE_CODES: ProcedureCode[] = [
 export function SuperbillView({ patients }: SuperbillViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
+  // A superbill is a US CPT/HCPCS artefact. Refs #10: this gate is the
+  // component's own refusal, not just a hidden sidebar link — a deep link or
+  // the legacy-views flag must not present CPT as a Canadian practice's
+  // procedure system.
+  const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
+  const billsCpt = hasModule(jurisdictionCode, "cpt_procedure_coding");
   const [superbills, setSuperbills] = useState<Superbill[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -103,6 +112,15 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
       fetchSuperbills();
     }
   }, [user]);
+
+  if (!billsCpt) {
+    return (
+      <BillingViewNotAvailable
+        label="Superbills"
+        why={`Superbills use US CPT/HCPCS procedure codes and a CMS-1500 claim. This practice is in ${jurisdiction.label}, which has no CPT procedure coding, so there is nothing to bill here.`}
+      />
+    );
+  }
 
   const fetchSuperbills = async () => {
     if (!user) return;
@@ -368,7 +386,7 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
           <div className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Diagnosis Codes (ICD-10)</CardTitle>
+                <CardTitle className="text-lg">Diagnosis Codes ({jurisdiction.diagnosisSystem})</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="relative">
