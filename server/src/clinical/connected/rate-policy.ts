@@ -2,6 +2,7 @@ const reads=new Set(['list','read','prepare','patients','candidates','sources','
 
 /** Budget by operation cost, not by HTTP method. Global auth limits still apply. */
 export function connectedRateBucket(group:string,action:string):'autosave'|'read'|'workflow' {
+  if((group==='visit-booking'&&action==='mine')||(group==='coverage-paperwork'&&['draft-status','draft-load'].includes(action)))return 'read';
   if((group==='pdf'&&action==='save-draft')||(['conversations','document-messages','document-intake'].includes(group)&&action==='save')||(group==='document-intake'&&action==='position'))return 'autosave';
   // These two PDF actions only read draft metadata/history. Unlike inspection,
   // preview, export and reexport, they do not parse or render PDF bytes.

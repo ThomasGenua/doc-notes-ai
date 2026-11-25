@@ -5,8 +5,20 @@ import {calendarDay,recordDaily,replayDaily} from './daily-shared.js';
 import {expectedSource as resultSource,verifyMatchedResult} from './expected-source.js';
 import {readResult} from './results.js';
 import {reportCatalog} from './report-catalog.js';
+import {signedChartNote} from './visit-booking.js';
 export async function expectedResultAction(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   if(action==='sources')return reportCatalog(actor,raw);
+  if(action==='context'){
+    const b=parse(z.object({patientId:id,noteId:id.optional()}).strict(),raw);
+    return withActor(actor,async tx=>{
+      const patient=await patientIdentity(tx,actor,b.patientId);
+      if(b.noteId)await signedChartNote(tx,actor,b.patientId,b.noteId);
+      const items=b.noteId?(await tx.query(`SELECT r.id,r.title,r.expected_on::text AS "expectedOn",r.state FROM private.expected_note_links l
+        JOIN public.expected_results r ON r.id=l.expected_id AND r.patient_id=l.patient_id AND r.physician_id=l.physician_id
+        WHERE l.physician_id=$1 AND l.patient_id=$2 AND l.note_id=$3 ORDER BY r.expected_on,r.id`,[actor.userId,b.patientId,b.noteId])).rows:[];
+      return {patient:{...patient,identityHash:patientIdentityHash(patient)},items};
+    });
+  }
   if(action==='prepare'){
     const body=parse(z.object({id,patientId:id,version:z.number().int().positive()}).strict(),raw);
     return withActor(actor,async tx=>{
@@ -38,7 +50,8 @@ export async function expectedResultAction(actor:Actor,action:string,raw:unknown
       return {item:row,patient,patientIdentityHash:patientIdentityHash(patient),history:history.slice(0,100),historyLimited:history.length>100,sources:[...sources.slice(0,50),...docs.slice(0,50)],sourcesLimited:sources.length>50||docs.length>50};});
   }
   if(action==='source'){const body=parse(z.object({patientId:id,kind:z.enum(['lab','document']),sourceId:id}).strict(),raw);return withActor(actor,tx=>resultSource(tx,actor,body.patientId,body.kind,body.sourceId));}
-  const body=parse(z.object({id,patientId:id,patientIdentityHash:z.string().length(64),version:z.number().int().nonnegative(),mutationId:id,title:z.string().trim().min(1).max(200),requestedOn:calendarDay,expectedOn:calendarDay,plan:z.string().trim().max(3000),contact:z.string().trim().max(2000).default(''),kind:z.enum(['lab','document']).optional(),sourceId:id.optional(),sourceHash:z.string().length(64).optional(),confirmed:z.literal(true)}).strict(),raw);
+  const body=parse(z.object({id,patientId:id,patientIdentityHash:z.string().length(64),version:z.number().int().nonnegative(),mutationId:id,title:z.string().trim().min(1).max(200),requestedOn:calendarDay,expectedOn:calendarDay,plan:z.string().trim().max(3000),contact:z.string().trim().max(2000).default(''),kind:z.enum(['lab','document']).optional(),sourceId:id.optional(),sourceHash:z.string().length(64).optional(),confirmed:z.literal(true),noteOrder:z.object({noteId:id,alreadyOrdered:z.literal(true)}).strict().optional()}).strict(),raw);
+  if(body.noteOrder&&action!=='create')throw new WorkflowError(400,'An order source is set only on creation.');
   if(!['create','update','contact','match','cancel','reopen'].includes(action))throw new WorkflowError(400,'Unknown expected-result action.');
   if(body.expectedOn<body.requestedOn)throw new WorkflowError(400,'The expected return date must not precede the request date.');
   return withActor(actor,async tx=>{
@@ -53,7 +66,11 @@ export async function expectedResultAction(actor:Actor,action:string,raw:unknown
     if(body.requestedOn>today)throw new WorkflowError(400,'Do not record a future test request as already made.');
     if(action==='create'){
       if(row||body.version!==0)throw new WorkflowError(409,'This expected result already exists.');
+      if(body.noteOrder)await signedChartNote(tx,actor,body.patientId,body.noteOrder.noteId);
       await tx.query('INSERT INTO public.expected_results(id,patient_id,physician_id,title,requested_on,expected_on,plan) VALUES($1,$2,$3,$4,$5,$6,$7)',[body.id,body.patientId,actor.userId,body.title,body.requestedOn,body.expectedOn,body.plan]);
+      if(body.noteOrder&&!(await tx.query(`INSERT INTO private.expected_note_links(expected_id,physician_id,patient_id,note_id,requested_on,test_key)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,[body.id,actor.userId,body.patientId,body.noteOrder.noteId,body.requestedOn,body.title.normalize('NFKC').toLowerCase().replace(/\s+/g,' ')])).rowCount)
+        throw new WorkflowError(409,'This test and request date are already tracked from this note. Reopen the existing result.');
     }else{
       if(!row||row.version!==body.version)throw new WorkflowError(409,'The expected result changed. Reload before continuing.');
       if((action==='reopen'&&row.state==='awaiting')||(action!=='reopen'&&row.state!=='awaiting'))throw new WorkflowError(409,'Reopen this item explicitly before changing it.');

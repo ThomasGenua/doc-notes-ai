@@ -41,6 +41,8 @@ export async function confirmedPatientIdentity(tx:Tx,actor:Actor,patientId:strin
 export async function writing(tx: Tx) { await tx.query("SET LOCAL app.connected_workflow_write='on'"); }
 export async function audit(tx: Tx, actor: Actor, patientId: string | null, action: string, recordId: string, metadata: Record<string, unknown> = {}) {
   const table = action.startsWith('care_catalog') ? 'care_catalog'
+    : action.startsWith('coverage_worksheet_') ? 'coverage_worksheet_drafts'
+    : action.startsWith('visit_booking_') ? 'visit_booking_requests'
     : action.startsWith('care_case') ? 'care_cases'
     : action.startsWith('daily_') ? 'daily_workflow_events'
     : action==='document_filing_withdrawn'||action==='filing_resolution_viewed' ? 'document_filing_corrections'
@@ -58,5 +60,5 @@ export async function audit(tx: Tx, actor: Actor, patientId: string | null, acti
     : action.startsWith('intake') ? 'visit_intakes'
     : action.startsWith('medication') ? 'medication_comparison_reviews' : 'result_followthrough';
   await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
-    VALUES($1,$1,'update',$2,$3,$4,$5::jsonb)`, [actor.userId, table, recordId, patientId, JSON.stringify({ workflow: action, ...metadata })]);
+    VALUES($1,$1,$6,$2,$3,$4,$5::jsonb)`, [actor.userId, table, recordId, patientId, JSON.stringify({ workflow: action, ...metadata }),action==='coverage_worksheet_read'?'view':'update']);
 }

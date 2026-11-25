@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolClient } from 'pg';
-import { collectPatientExport, EXPORT_TABLES } from './patient-export-data.js';
+import { collectPatientExport, EXPORT_TABLES,VISIT_EXPORT_QUERIES } from './patient-export-data.js';
 
 function fixture(options: { missing?: boolean; failTable?: string; failAudit?: boolean; large?: boolean } = {}) {
   const calls: Array<{ sql: string; args: unknown[] }> = [];
@@ -24,7 +24,8 @@ describe('patient record export collection', () => {
     const { tx, calls } = fixture();
     const bundle = await collectPatientExport(tx, 'physician', 'patient');
     assert.equal(bundle.manifest.counts.notes, 251);
-    assert.equal(bundle.manifest.included_tables.length, EXPORT_TABLES.length);
+    assert.equal(bundle.manifest.included_tables.length, EXPORT_TABLES.length+Object.keys(VISIT_EXPORT_QUERIES).length);
+    for(const sql of Object.values(VISIT_EXPORT_QUERIES)){assert.ok(sql.includes('patient_id=$1'));assert.ok(sql.includes('physician_id=$2'));assert.ok(!/mutation_id|fingerprint|request_hash/.test(sql));}
     const pages = calls.filter(c => c.sql.includes('FROM public.patient_notes r'));
     assert.equal(pages.length, 2);
     assert.deepEqual(pages[1]!.args, ['patient', 'physician', '249', 250]);
