@@ -1,26 +1,41 @@
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
+import type {Browser,BrowserContext,Page} from '@playwright/test';
 import {test,expect,FRONT_DESK_ACCOUNTS as accounts,E2E_PASSWORD,signInAs,API_URL} from './fixtures';
 
-test('doctor sees the actual booking and rebooking; signed-note tracking and a chart draft survive navigation',async({browser})=>{
-  test.setTimeout(150000);
+type VisitCase={doc:Page;docCtx:BrowserContext;staffPage:()=>Promise<Page>;patientId:string;last:string;doctor:string;routineName:string;windowDay:string;
+  db:{query:(sql:string,args?:unknown[])=>Promise<{rows:Record<string,string>[];rowCount:number|null}>}};
+async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promise<void>){
   const dbUrl=process.env.DATABASE_ADMIN_URL;
   if(!dbUrl||![dbUrl,API_URL].every(u=>['localhost','127.0.0.1'].includes(new URL(u).hostname)))throw Error('Isolated local synthetic database and API required.');
-  const docCtx=await browser.newContext(),staffCtx=await browser.newContext(),doc=await docCtx.newPage(),desk=await staffCtx.newPage();
+  const docCtx=await browser.newContext(),doc=await docCtx.newPage();let staffCtx:BrowserContext|undefined;
+  const staffPage=async()=>{staffCtx=await browser.newContext();const desk=await staffCtx.newPage();await desk.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));return desk;};
   const db=new (createRequire(new URL('../server/package.json',import.meta.url))('pg').Client)({connectionString:dbUrl});
   const patientId=randomUUID(),noteId=randomUUID(),last='Desk'+patientId.slice(0,8),complaint='Synthetic checkout '+last;
   const routineName='Synthetic sweep '+last;
   await db.connect();
   try{
-    await doc.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));await desk.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
+    await doc.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
     const doctor=(await db.query('SELECT id FROM public.users WHERE email=$1',[accounts.clinician.email])).rows[0].id;
     await db.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Synthetic',$3)",[patientId,doctor,last]);
     await db.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,$5,'Private synthetic wording','approved',now(),$2)",[noteId,doctor,patientId,'Synthetic '+last,complaint]);
     // Bootstrap the chart before the app takes its initial provider-scoped snapshot.
     await signInAs(doc,accounts.clinician);
     await doc.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await doc.getByText(complaint,{exact:true}).first().click();
-    await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();await doc.getByRole('button',{name:'Two weeks from encounter'}).click();
     const windowDay=(await db.query('SELECT (public.clinic_today()+3)::text AS day')).rows[0].day;
+    await exercise({doc,docCtx,db,staffPage,patientId,last,doctor,routineName,windowDay});
+  }finally{
+    try{await db.query('BEGIN');await db.query("SET LOCAL app.allow_destructive_purge='on'");
+      await db.query('DELETE FROM private.booking_routines WHERE name=$1 AND created_by=(SELECT id FROM public.users WHERE email=$2)',[routineName,accounts.clinician.email]);
+      await db.query('DELETE FROM public.patient_notes WHERE id=$1',[noteId]);
+      await db.query('DELETE FROM public.patients WHERE id=$1',[patientId]);await db.query('COMMIT');}finally{await db.end();await docCtx.close();await staffCtx?.close();}
+  }
+}
+
+test('a recorded callback changes the doctor’s saved routine; only a real booking closes the request',async({browser})=>{
+  test.setTimeout(150000);
+  await withSignedVisit(browser,async({doc,docCtx,staffPage,db,patientId,last,doctor,routineName,windowDay})=>{
+    await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();await doc.getByRole('button',{name:'Two weeks from encounter'}).click();
     await doc.getByLabel('Earliest date',{exact:true}).fill(windowDay);await doc.getByLabel('Latest date',{exact:true}).fill(windowDay);
     await doc.getByRole('button',{name:'Confirm and send to front desk'}).click();await expect(doc.getByText('Awaiting booking',{exact:true})).toBeVisible();
     const sweep=await docCtx.newPage();await sweep.goto('/app');await sweep.getByRole('button',{name:'Daily Schedule',exact:true}).first().click();
@@ -30,7 +45,7 @@ test('doctor sees the actual booking and rebooking; signed-note tracking and a c
     await routines.getByLabel('Callback filter').selectOption('outstanding');await routines.getByRole('checkbox').check();await routines.getByRole('button',{name:'Save',exact:true}).click();
     const run=routines.getByRole('button',{name:'Run routine'});await run.click();await expect(routines.getByText('Synthetic '+last,{exact:true})).toBeVisible();
     await run.click();await expect(routines.getByText('Compared with your last run.')).toBeVisible();await expect(routines.getByText('Synthetic '+last,{exact:true})).toHaveCount(0);
-    await desk.goto('/front-desk');await desk.locator('#email').fill(accounts.staff.email);await desk.locator('#password').fill(E2E_PASSWORD);
+    const desk=await staffPage();await desk.goto('/front-desk');await desk.locator('#email').fill(accounts.staff.email);await desk.locator('#password').fill(E2E_PASSWORD);
     await desk.getByRole('button',{name:'Sign In',exact:true}).click();await desk.getByRole('button',{name:'Follow-up booking requests'}).click();
     const row=desk.locator('div').filter({has:desk.getByText('Synthetic '+last,{exact:true})}).filter({has:desk.getByRole('button',{name:'Book this request'})}).last();
     await row.getByRole('button',{name:'Callback history'}).click();
@@ -58,6 +73,13 @@ test('doctor sees the actual booking and rebooking; signed-note tracking and a c
     await doc.getByRole('button',{name:'My follow-up bookings'}).click();await doc.getByLabel('Show booked appointments').check();
     const booked=doc.getByText('Synthetic '+last,{exact:true}).locator('..').filter({has:doc.getByRole('button',{name:'Open the note'})});
     await expect(booked).toContainText(windowDay+' 11:10');await booked.getByRole('button',{name:'Open the note'}).click();
+    await expect(doc.getByRole('button',{name:'Track a test I ordered'})).toBeVisible();
+  });
+});
+
+test('a signed-note task and coverage draft survive navigation; an unsupported guidance question stays unanswered',async({browser})=>{
+  test.setTimeout(150000);
+  await withSignedVisit(browser,async({doc,db,patientId,last,windowDay})=>{
     await doc.getByRole('button',{name:'Track a test I ordered'}).click();const reg=doc.getByRole('region',{name:'Expected result workspace'});
     await reg.getByLabel('Requested test',{exact:true}).fill('Synthetic lab');await reg.getByLabel('Request date',{exact:true}).fill('2025-01-10');
     await reg.getByLabel('Expected return date').fill(windowDay);await reg.getByLabel('I verified the patient, dates and intended action.').check();
@@ -78,10 +100,5 @@ test('doctor sees the actual booking and rebooking; signed-note tracking and a c
     await doc.getByText('Ask this visit: Ontario guidance',{exact:true}).click();await doc.getByLabel('Your general question').fill('Synthetic unsupported general question');
     await doc.getByRole('button',{name:'Look up question'}).click();await expect(doc.getByText('No approved source answers this exact question. Try a listed question or review other sources.')).toBeVisible();
     expect((await db.query('SELECT id FROM public.care_cases WHERE patient_id=$1',[patientId])).rowCount).toBe(0);
-  }finally{
-    try{await db.query('BEGIN');await db.query("SET LOCAL app.allow_destructive_purge='on'");
-      await db.query('DELETE FROM private.booking_routines WHERE name=$1 AND created_by=(SELECT id FROM public.users WHERE email=$2)',[routineName,accounts.clinician.email]);
-      await db.query('DELETE FROM public.patient_notes WHERE id=$1',[noteId]);
-      await db.query('DELETE FROM public.patients WHERE id=$1',[patientId]);await db.query('COMMIT');}finally{await db.end();await docCtx.close();await staffCtx.close();}
-  }
+  });
 });
