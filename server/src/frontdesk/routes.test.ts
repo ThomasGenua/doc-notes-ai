@@ -379,6 +379,8 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     const peer=await ok(await post(quiet,'run',input(null)));assert.equal(peer.items.length,0);
     const first=input(null),a=await ok(await post(provider,'run',first));assert.equal(a.first,true);assert.equal(a.items[0]?.change,'new');assert.equal(a.items[0]?.patientName,'Routine Example');
     assert.deepEqual(await ok(await post(provider,'run',first)),a);
+    const logged=await db.adminPool.query("SELECT actor_id FROM public.audit_logs WHERE table_name='booking_routine_runs' AND record_id=$1",[a.runId]);
+    assert.deepEqual(logged.rows,[{actor_id:provider.id}]);
     const b=await ok(await post(provider,'run',input(a.runId)));assert.equal(b.first,false);assert.equal(b.items[0]?.change,'same');
     const desk={practiceId,clinicianId:provider.id,requestId},attempt={...desk,bookingRevision:0,sequence:0,mutationId:randomUUID(),calledAt:new Date().toISOString(),outcome:'voicemail',ownerId:staff.id,nextDay:due,confirmed:true};
     await ok(await send(staff,'POST','/front-desk/followups/callback',attempt));

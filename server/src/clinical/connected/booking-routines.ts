@@ -74,7 +74,7 @@ export async function bookingRoutineAction(actor:Actor,action:string,raw:unknown
       await tx.query('INSERT INTO private.booking_routine_runs(id,routine_id,physician_id,version,previous_id,expected_previous) VALUES($1,$2,$3,$4,$5,$6)',[run.runId,run.id,actor.userId,t.version,earlier,run.previousId]);
       if(current.length)await tx.query('INSERT INTO private.booking_routine_entries(run_id,request_id,fingerprint) SELECT $1,x.id,x.hash FROM unnest($2::uuid[],$3::text[]) x(id,hash)',[run.runId,current.map(r=>r.id),current.map(r=>r.hash)]);
       await tx.query('DELETE FROM private.booking_routine_runs WHERE routine_id=$1 AND physician_id=$2 AND id<>$3 AND id IS DISTINCT FROM $4::uuid',[run.id,actor.userId,run.runId,earlier]);
-      await tx.query("INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,new_values) VALUES($1,$1,'view','visit_booking_requests',$2,'{\"workflow\":\"booking_routine_run\"}'::jsonb)",[actor.userId,run.id]);
+      await tx.query("INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,new_values) VALUES($1,$1,'view','booking_routine_runs',$2,'{\"workflow\":\"booking_routine_run\"}'::jsonb)",[actor.userId,run.runId]);
     }
     const ids=new Set(current.map(r=>r.id));
     return {runId:run.runId,first:!earlier,left:[...old.keys()].filter(k=>!ids.has(k)).length,
