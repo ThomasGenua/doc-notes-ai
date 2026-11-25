@@ -455,7 +455,7 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onOp
       </div>
 
       <MyVisitBookings key={user?.id} onOpenNote={onOpenNote}/>
-      {user&&<ClinicBookingRoutines key={user.id} onOpenNote={onOpenNote}/>}
+      {user&&<ClinicBookingRoutines key={'routines:'+user.id} onOpenNote={onOpenNote}/>}
 
       {/* Stats */}
       <div className={cn("grid grid-cols-2 gap-3 md:gap-4", todayStats.notCheckedIn > 0 ? "md:grid-cols-5" : "md:grid-cols-4")}>
