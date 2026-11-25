@@ -9,9 +9,10 @@ import { guidanceTopics } from '@/lib/canadianGuidanceCatalog';
 import { useGuidanceRegister } from '@/hooks/useGuidanceRegister';
 import {relatedGuidance} from '@/lib/guidanceDiscovery';
 import {GuidanceTopicRequests} from './GuidanceTopicRequests';
+import {VisitGuidanceTopics} from './VisitGuidanceTopics';
 
 
-export function AskCanadianGuidance({ standalone }: { standalone: boolean }) {
+export function AskCanadianGuidance({ standalone,visit=false }: { standalone: boolean;visit?:boolean }) {
   const ui = useUiTranslation();
   const allowPreview = standalone && import.meta.env.DEV && import.meta.env.VITE_CANADIAN_GUIDANCE_REVIEW_PREVIEW === '1';
   const [preview, setPreview] = useState(false);
@@ -49,9 +50,10 @@ export function AskCanadianGuidance({ standalone }: { standalone: boolean }) {
   }, [response, result]);
 
   return <details className="space-y-3 rounded-lg border bg-card p-3" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold">{ui('Ask Canadian Guidance')}</summary>
+    <summary className="cursor-pointer font-semibold">{ui(visit?'Ask this visit: Ontario guidance':'Ask Canadian Guidance')}</summary>
     <p className="text-sm">{ui('Use a general question, without patient details. Lookup stays in this tab and does not change the note.')}</p>
     <p className="text-sm text-muted-foreground">{ui('This small English-language collection is not a live guideline search.')}</p>
+    {visit&&open&&<VisitGuidanceTopics choose={edit} question={question}/>}
     {!register?.releases.length && !allowPreview && <p className="text-sm">{ui('Original publications are available. Reviewed answers require a current register.')}</p>}
     <form onSubmit={submit} className="space-y-3" autoComplete="off">
       <fieldset className="space-y-1"><legend className="text-sm font-medium">{ui('Questions in this collection')}</legend>
@@ -67,7 +69,9 @@ export function AskCanadianGuidance({ standalone }: { standalone: boolean }) {
     </form>
     {request && !result && <p role="status">{ui('Checking sources…')}</p>}
     {result && (result.kind !== 'preview' || (preview && allowPreview)) &&
-      (result.kind !== 'reviewed' || response.day === clinicTodayDate()) && <GuidanceAnswer result={result}/>}
+      (result.kind !== 'reviewed' || response.day === clinicTodayDate()&&!!register&&Date.now()<register.deadline) && <GuidanceAnswer result={result}/>}
+    {visit&&result?.kind==='reviewed'&&register&&Date.now()<register.deadline&&response?.day===clinicTodayDate()&&
+      <p>{ui('This answers the displayed source question only. It does not establish eligibility or a plan for this patient.')}</p>}
     {result?.kind==='unanswered'&&request&&<div className="space-y-2">
       {relatedGuidance(request.text).map(t=><div key={t.id} className="rounded border p-2">
         <p>{ui('Related question, not an answer to your wording')}</p><p lang="en">{t.question}</p><p lang="en">{t.scope}</p>
