@@ -59,13 +59,7 @@ export const CONSOLE_ACCOUNTS = {
   applicant: { email: 'e2e.applicant@example.test', fullName: 'Kwame Asante', licence: 'CPSO-104729' },
 } as const;
 
-/** The front desk's clinic, kept in step with the seed (front-desk.spec.ts). */
-export const FRONT_DESK_ACCOUNTS = {
-  clinician: { email: 'e2e.desk-clinician@example.test', fullName: 'Imani Clarke' },
-  staff: { email: 'e2e.desk-staff@example.test', fullName: 'Rosa Delgado' },
-  patient: { first: 'Marisol', last: 'Ortega', dob: '1979-05-14' },
-  practice: 'Lakeshore Family Practice',
-} as const;
+export { CALLBACK_ACCOUNTS, FRONT_DESK_ACCOUNTS } from '../server/scripts/e2e-clinics';
 
 /** Where auth.setup.ts saves each clinician's session. */
 export function STATE_FILE(who: Who): string {

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import type {Browser,BrowserContext,Page} from '@playwright/test';
-import {test,expect,FRONT_DESK_ACCOUNTS as accounts,E2E_PASSWORD,signInAs,API_URL} from './fixtures';
+import {test,expect,CALLBACK_ACCOUNTS as accounts,E2E_PASSWORD,signInAs,API_URL} from './fixtures';
 
 type VisitCase={doc:Page;docCtx:BrowserContext;staffPage:()=>Promise<Page>;patientId:string;last:string;doctor:string;routineName:string;windowDay:string;
   db:{query:(sql:string,args?:unknown[])=>Promise<{rows:Record<string,string>[];rowCount:number|null}>}};
@@ -46,7 +46,9 @@ test('a recorded callback changes the doctor’s saved routine; only a real book
         WHERE a.physician_id=$2 AND a.status IS DISTINCT FROM 'cancelled' AND a.scheduled_at<instant+interval '15 minutes'
         AND a.scheduled_at+coalesce(a.duration_minutes,30)*interval '1 minute'>instant) ORDER BY d LIMIT 2`,[windowDay,doctor,process.env.CLINIC_TIME_ZONE??'America/Toronto']);
     expect(slots.rows).toHaveLength(2);const [firstTime,secondTime]=slots.rows.map(s=>s.time);
-    await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();await doc.getByRole('button',{name:'Two weeks from encounter'}).click();
+    await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();
+    await expect(doc.getByRole('option',{name:accounts.practice,exact:true}),'the callback fixture must have its own active staff seat and schedule-sharing grant').toBeAttached();
+    await doc.getByRole('button',{name:'Two weeks from encounter'}).click();
     await doc.getByLabel('Earliest date',{exact:true}).fill(windowDay);await doc.getByLabel('Latest date',{exact:true}).fill(windowDay);
     await doc.getByRole('button',{name:'Confirm and send to front desk'}).click();await expect(doc.getByText('Awaiting booking',{exact:true})).toBeVisible();
     const sweep=await docCtx.newPage();await sweep.goto('/app');await sweep.getByRole('button',{name:'Daily Schedule',exact:true}).first().click();
