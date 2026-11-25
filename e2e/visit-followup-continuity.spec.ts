@@ -26,7 +26,7 @@ test('doctor sees the actual booking and rebooking; signed-note tracking and a c
     const sweep=await docCtx.newPage();await sweep.goto('/app');await sweep.getByRole('button',{name:'Daily Schedule',exact:true}).first().click();
     const opener=sweep.getByRole('button',{name:'Saved follow-up routines'});await opener.click();const routines=opener.locator('..');
     await routines.getByLabel(/^Clinic/).selectOption({label:accounts.practice});await routines.getByRole('button',{name:'New routine'}).click();
-    await routines.getByLabel('Routine name').fill(routineName);await routines.getByLabel('Booking due window').selectOption('next_seven');
+    await routines.getByRole('textbox',{name:'Routine name',exact:true}).fill(routineName);await routines.getByLabel('Booking due window').selectOption('next_seven');
     await routines.getByLabel('Callback filter').selectOption('outstanding');await routines.getByRole('checkbox').check();await routines.getByRole('button',{name:'Save',exact:true}).click();
     const run=routines.getByRole('button',{name:'Run routine'});await run.click();await expect(routines.getByText('Synthetic '+last,{exact:true})).toBeVisible();
     await run.click();await expect(routines.getByText('Compared with your last run.')).toBeVisible();await expect(routines.getByText('Synthetic '+last,{exact:true})).toHaveCount(0);

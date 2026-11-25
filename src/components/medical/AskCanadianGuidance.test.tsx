@@ -23,6 +23,14 @@ function openPanel(standalone = false) {
 }
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+// A lookup return value alone must never unlock a clinical answer. Exercise
+// the real register parser, lease and content digest even in display fixtures.
+async function publishTestRelease(topic:GuidanceTopic,reviewedOn=clinicTodayDate(),expiresOn='2099-01-01'){
+  vi.stubGlobal('crypto',webcrypto);
+  const release={topicId:topic.id,sha256:await guidance.guidanceDigest(topic),reviewRecord:'release-1',reviewedOn,expiresOn};
+  vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({schema:1,revision:'1',issuedAt:new Date().toISOString(),releases:[release]})})));
+}
+
 it('withholds an unsigned answer inside Note Review, even with the development flag', async () => {
   vi.stubEnv('VITE_CANADIAN_GUIDANCE_REVIEW_PREVIEW', '1');
   render(<ResearchWorkbench scope="synthetic-patient:synthetic-note"/>);
@@ -88,8 +96,9 @@ it('shows each supporting passage and explicitly recorded differences without bl
     differences: {note: 'Edition B uses a different label.', sourceUrls: ['https://doi.org/10.9999/A', 'https://doi.org/10.9999/B']},
     findings: ['A','B'].map(label => ({...adult.findings[0], url: 'https://doi.org/10.9999/' + label,
       summary: 'Summary ' + label, passage: 'Sample excerpt ' + label, title: 'Test edition ' + label}))};
-  vi.spyOn(guidance, 'lookupGuidance').mockResolvedValue({kind: 'reviewed', topic: fixture, release: {
-    topicId: 'fixture', sha256: 'test-only', reviewRecord: 'TEST', reviewedOn: clinicTodayDate(), expiresOn: '2099-01-01'}});
+  await publishTestRelease(fixture);
+  const lookup=guidance.lookupGuidance;
+  vi.spyOn(guidance,'lookupGuidance').mockImplementation((q,day,options)=>lookup(q,day,{...options,topics:[fixture]}));
   openPanel(); ask(fixture.question);
   await screen.findByText(fixture.differences.note);
   for (const f of fixture.findings) {
@@ -113,8 +122,7 @@ it('does not reveal a late answer after the question changes', async () => {
 it('clears an answer when the clinic day rolls over in a suspended tab', async () => {
   vi.useFakeTimers({toFake: ['Date']});
   vi.setSystemTime(new Date('2026-11-19T04:59:58Z')); // Still Nov 18 in Toronto.
-  vi.spyOn(guidance, 'lookupGuidance').mockResolvedValue({kind: 'reviewed', topic: adult, release: {
-    topicId: adult.id, sha256: 'test-only', reviewRecord: 'TEST', reviewedOn: '2026-11-18', expiresOn: '2026-11-19'}});
+  await publishTestRelease(adult,'2026-11-18','2026-11-19');
   openPanel(); ask(adult.question);
   await screen.findByText(/Ontario clinical review:/);
   vi.setSystemTime(new Date('2026-11-19T05:00:01Z'));
