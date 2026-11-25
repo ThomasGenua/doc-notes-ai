@@ -1,5 +1,7 @@
 # Scribe workspace and clinician editing
 
+See [spoken phrase shortcuts](./clinic-callbacks-and-shortcuts.md#a-spoken-phrase-without-ambient-triggers) for microphone consent, exact phrase names and preview-before-insertion.
+
 This increment builds on recording-upload recovery (PR #159). It does not enable a live EMR connection or change the pilot's clinical scope.
 
 ## Functionality

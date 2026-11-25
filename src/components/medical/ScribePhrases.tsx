@@ -6,7 +6,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 
-export function ScribePhrases({onInsert,disabled=false,patientId=null,onCommandBusy,anchor}:{onInsert:(shortcut:string,text:string)=>void;disabled?:boolean;patientId?:string|null;onCommandBusy?:(busy:boolean)=>void;anchor?:()=>{text:string;cursor:number}}) {
+export function ScribePhrases({onInsert,disabled=false,patientId=null,deviceId=null,onCommandBusy,anchor}:{onInsert:(shortcut:string,text:string)=>void;disabled?:boolean;patientId?:string|null;deviceId?:string|null;onCommandBusy?:(busy:boolean)=>void;anchor?:()=>{text:string;cursor:number}}) {
   const ui = useUiTranslation();
   const [open, setOpen] = useState(false);
   const [phrases, setPhrases] = useState<ScribePhrase[]>([]);
@@ -60,7 +60,7 @@ export function ScribePhrases({onInsert,disabled=false,patientId=null,onCommandB
         onClick={() => { setCommand(false);setHeard('');setSelected(phrase); setEditing(null); setValues({}); }}>{phrase.shortcut}</Button>)}</div>
       <Button size="sm" type="button" variant="outline" disabled={disabled||busy||captureBusy} aria-expanded={command} onClick={()=>{setCommand(!command);setHeard('');setEditing(null);setSelected(null);}}>{ui('Spoken shortcuts')}</Button>
       {command&&!disabled&&<><p>{ui('Say “insert” followed by your saved phrase name. Nothing is inserted until you confirm.')}</p>
-        <SpokenShortcut patientId={patientId} onBusy={commandBusy} onCommand={match} onStart={()=>{point.current=anchor?.()??null;setError(null);setSelected(null);setHeard('');}}/>
+        <SpokenShortcut patientId={patientId} deviceId={deviceId} onBusy={commandBusy} onCommand={match} onStart={()=>{point.current=anchor?.()??null;setError(null);setSelected(null);setHeard('');}}/>
         {heard&&<p>{ui('Command heard')}: <span translate="no">{heard}</span></p>}</>}
       <Button size="sm" variant="outline" disabled={busy || disabled || captureBusy} onClick={() => { setCommand(false);setHeard('');setEditing({ id: crypto.randomUUID(), shortcut: '.', body: '', version: 0 }); setSelected(null); }}>{ui('New phrase')}</Button>
       {selected && <div className="space-y-2">

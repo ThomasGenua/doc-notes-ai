@@ -2234,10 +2234,14 @@ export function VoiceNoteGenerator({
               <Textarea ref={noteEditorRef} aria-label={ui('Edit generated note')} value={generatedNote} disabled={busy || encounterActive || isDraft || !!attachedId}
                 onSelect={e => { noteCursorRef.current = e.currentTarget.selectionStart; }}
                 onChange={e => applyRevisedNote(e.target.value)} className="min-h-64 font-mono text-sm" />
-              <ScribePhrases key={encounterPatientId??'no-chart'} patientId={encounterPatientId} onCommandBusy={setShortcutRecording}
+              <ScribePhrases key={encounterPatientId??'no-chart'} patientId={encounterPatientId} deviceId={microphoneId} onCommandBusy={setShortcutRecording}
                 anchor={()=>({text:noteEditorRef.current?.value??generatedNote,cursor:noteCursorRef.current})} disabled={busy || encounterActive || isDraft || !!attachedId} onInsert={(shortcut, expansion) => {
                 const inserted = insertPhrase(generatedNote, Math.min(noteCursorRef.current, generatedNote.length), shortcut, expansion);
-                applyRevisedNote(inserted.text); noteCursorRef.current = inserted.cursor; noteEditorRef.current?.focus();
+                const editor=noteEditorRef.current;
+                applyRevisedNote(inserted.text); noteCursorRef.current = inserted.cursor;
+                requestAnimationFrame(()=>{if(editor&&noteEditorRef.current===editor&&editor.value===inserted.text&&!editor.disabled){
+                  editor.focus();editor.setSelectionRange(inserted.cursor,inserted.cursor);
+                }});
               }} />
             </div>
             <NoteRefineDialog

@@ -1,5 +1,7 @@
 # Consultation reference tools
 
+For the clinic-ranked question panel, see [general Ontario guidance during a visit](./clinic-callbacks-and-shortcuts.md#general-ontario-guidance-during-a-visit).
+
 Guideline comparisons are five paired public primary-care examples, not clinic protocols. The source links, scope, exclusions and publication/version (when available) can be inspected without approval. The date checked is not a publication date. No publisher text is copied into these pairs. These are short original comparisons, not a substitute for the licensed original.
 
 Run `node --import tsx scripts/review-guideline-comparisons.ts` at repository root for the five proposed comparisons and their exact digests. A designated clinician should open each linked original, check the population, exclusions, dates, limitations and conclusions, and retain an independent signed review. Use the [existing release and withdrawal procedure](canadian-guidance-review.md) with the printed topic ID and digest. There is no default approval. Changed content, a withdrawn or expired review, an unavailable register or a digest mismatch withholds the clinical positions and comparison. No deployment credential is required to prepare the packet.

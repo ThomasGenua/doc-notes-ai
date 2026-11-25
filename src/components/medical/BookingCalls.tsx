@@ -69,7 +69,7 @@ function CallHistory({id,revision,active,desk}:{id:string;revision:number;active
       {page.before&&<Button type="button" onClick={()=>void load(page.before!)}>{ui('Earlier calls')}</Button>}
       {active&&desk&&<><label>{ui('Call time')} ({CLINIC_TIME_ZONE}) <input type="datetime-local" value={called} onChange={e=>setCalled(e.target.value)}/></label>
         <label>{ui('Call outcome')} <select value={outcome} onChange={e=>{setOutcome(e.target.value as BookingCallOutcome);setSaved(false);}}>
-          <option value="">{ui('Choose an outcome')}</option>{Object.entries(outcomes).map(([k,label])=><option key={k} value={k}>{ui(label)}</option>)}</select></label>
+          <option value="">{ui('Choose an outcome')}</option>{(Object.keys(outcomes) as BookingCallOutcome[]).map(k=><option key={k} value={k}>{ui(outcomes[k])}</option>)}</select></label>
         {outcome&&outcome!=='declined'&&<><label>{ui('Next attempt')} <input type="date" min={clinicTodayDate()} value={day} onChange={e=>setDay(e.target.value)}/></label>
           <label>{ui('Responsible staff member')} <select value={owner} onChange={e=>setOwner(e.target.value)}>{page.members?.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label></>}
         <Button type="button" disabled={!called||!outcome||(outcome!=='declined'&&(!owner||day<clinicTodayDate()))} onClick={()=>void save()}>{ui('Record my call')}</Button></>}

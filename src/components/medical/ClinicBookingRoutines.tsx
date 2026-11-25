@@ -7,6 +7,9 @@ import type {BookingRoutineResult,ClinicBookingRoutine,RoutineFilter,RoutineWind
 const base='/clinical/connected/booking-routines/';
 const windows:Record<RoutineWindow,string>={next_week:'Next calendar week',next_seven:'Next seven days',overdue:'Overdue'};
 const filters:Record<RoutineFilter,string>={no_next:'Missing next contact',due_calls:'Callback due now',outstanding:'All outstanding requests',declined:'Declined — clinician review only'};
+const errors={load:'Could not load routines.',save:'Routine not saved. Refresh and check the name and version.',
+  broad:'Narrow the routine: more than 300 requests match.',stale:'Routine changed or unavailable. Refresh before running again.',
+  retry:'Run not confirmed. Retry to check the same run.'};
 type Draft=Pick<ClinicBookingRoutine,'id'|'version'|'name'|'window'|'filter'>;
 const blank=():Draft=>({id:crypto.randomUUID(),version:0,name:'',window:'next_week',filter:'no_next'});
 type Props={onOpenNote?:(id:string)=>void};
@@ -35,13 +38,13 @@ function RoutineClinicPicker({onOpenNote}:Props){
 function RoutineWorkspace({practiceId,onOpenNote}:Props&{practiceId:string}){
   const ui=useUiTranslation(),[routines,setRoutines]=useState<ClinicBookingRoutine[]>([]),[edit,setEdit]=useState<Draft|null>(null);
   const [selected,select]=useState(''),[result,setResult]=useState<BookingRoutineResult|null>(null),[changesOnly,only]=useState(true);
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[mustRefresh,requireRefresh]=useState(false),[confirmed,confirm]=useState(false);
+  const [busy,setBusy]=useState(false),[error,setError]=useState<keyof typeof errors|''>(''),[mustRefresh,requireRefresh]=useState(false),[confirmed,confirm]=useState(false);
   const mounted=useRef(false),lock=useRef(false),token=useRef<{key:string;id:string}|null>(null);
   const load=useCallback(async()=>{
     setBusy(true);setError('');setResult(null);
     const r=await apiPost<{items:ClinicBookingRoutine[]}>(base+'list',{practiceId});
     if(!mounted.current)return;
-    if(r.error||!r.data){setRoutines([]);select('');requireRefresh(true);setError('Could not load routines.');}
+    if(r.error||!r.data){setRoutines([]);select('');requireRefresh(true);setError('load');}
     else {const items=r.data.items;setRoutines(items);select(s=>items.some(t=>t.id===s)?s:items[0]?.id??'');requireRefresh(false);token.current=null;setEdit(null);confirm(false);}
     setBusy(false);
   },[practiceId]);
@@ -53,7 +56,7 @@ function RoutineWorkspace({practiceId,onOpenNote}:Props&{practiceId:string}){
     try{
       const r=await apiPost(base+(remove?'archive':'save'),remove?{practiceId,id:edit.id,version:edit.version,confirmed:true}:{...edit,name:edit.name.trim(),practiceId,confirmed:true});
       if(!mounted.current)return;
-      if(r.error){setError('Routine not saved. Refresh and check the name and version.');requireRefresh(true);return;}
+      if(r.error){setError('save');requireRefresh(true);return;}
       if(!remove)select(edit.id);await load();
     }finally{lock.current=false;if(mounted.current)setBusy(false);}
   }
@@ -68,8 +71,7 @@ function RoutineWorkspace({practiceId,onOpenNote}:Props&{practiceId:string}){
       if(r.error||!r.data){
         const refresh=!!r.error?.status&&r.error.status>=400&&r.error.status<500;
         if(refresh){token.current=null;requireRefresh(true);}
-        setError(r.error?.message==='More than 300 matching requests. Narrow this routine; no comparison was saved.'?'Narrow the routine: more than 300 requests match.':
-          refresh?'Routine changed or unavailable. Refresh before running again.':'Run not confirmed. Retry to check the same run.');return;
+        setError(r.error?.message==='More than 300 matching requests. Narrow this routine; no comparison was saved.'?'broad':refresh?'stale':'retry');return;
       }
       const data=r.data;setResult(data);only(!data.first);token.current=null;
       setRoutines(all=>all.map(item=>item.id===id?{...item,lastRun:data.runId}:item));
@@ -85,7 +87,7 @@ function RoutineWorkspace({practiceId,onOpenNote}:Props&{practiceId:string}){
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2"><Button type="button" variant="outline" disabled={busy} onClick={()=>void load()}>{ui('Refresh')}</Button>
       <Button type="button" variant="outline" disabled={busy||mustRefresh} onClick={()=>begin(blank())}>{ui('New routine')}</Button></div>
-    {busy&&<p role="status">{ui('Loading…')}</p>}{error&&<p role="alert">{ui(error)}</p>}
+    {busy&&<p role="status">{ui('Loading…')}</p>}{error&&<p role="alert">{ui(errors[error])}</p>}
     {!!routines.length&&<label>{ui('Saved routine')} <select disabled={busy} value={selected} onChange={e=>{select(e.target.value);setResult(null);setEdit(null);setError('');token.current=null;}}>
       {routines.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>}
     {current&&!edit&&<div className="space-x-2"><p>{ui(windows[current.window])} · {ui(filters[current.filter])}</p>
@@ -94,9 +96,9 @@ function RoutineWorkspace({practiceId,onOpenNote}:Props&{practiceId:string}){
     {edit&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();void mutate();}}>
       <label className="block">{ui('Routine name')} <input required maxLength={72} value={edit.name} onChange={e=>setEdit({...edit,name:e.target.value})}/></label>
       <label className="block">{ui('Booking due window')} <select value={edit.window} onChange={e=>setEdit({...edit,window:e.target.value as RoutineWindow})}>
-        {Object.entries(windows).map(([k,v])=><option key={k} value={k}>{ui(v)}</option>)}</select></label>
+        {(Object.keys(windows) as RoutineWindow[]).map(k=><option key={k} value={k}>{ui(windows[k])}</option>)}</select></label>
       <label className="block">{ui('Callback filter')} <select value={edit.filter} onChange={e=>setEdit({...edit,filter:e.target.value as RoutineFilter})}>
-        {Object.entries(filters).map(([k,v])=><option key={k} value={k}>{ui(v)}</option>)}</select></label>
+        {(Object.keys(filters) as RoutineFilter[]).map(k=><option key={k} value={k}>{ui(filters[k])}</option>)}</select></label>
       <label className="block"><input type="checkbox" checked={confirmed} onChange={e=>confirm(e.target.checked)}/> {ui('Share these settings only; the routine name contains no patient details.')}</label>
       <div className="flex gap-2"><Button type="submit" disabled={busy||mustRefresh||!confirmed||!edit.name.trim()}>{ui('Save')}</Button>
         <Button type="button" variant="outline" disabled={busy} onClick={()=>setEdit(null)}>{ui('Cancel')}</Button>
