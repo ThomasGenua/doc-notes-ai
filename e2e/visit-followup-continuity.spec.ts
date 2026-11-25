@@ -1,0 +1,64 @@
+import {randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {test,expect,FRONT_DESK_ACCOUNTS as accounts,E2E_PASSWORD,signInAs,API_URL} from './fixtures';
+
+test('doctor sees the actual booking and rebooking; signed-note tracking and a chart draft survive navigation',async({browser})=>{
+  test.setTimeout(150000);
+  const dbUrl=process.env.DATABASE_ADMIN_URL;
+  if(!dbUrl||![dbUrl,API_URL].every(u=>['localhost','127.0.0.1'].includes(new URL(u).hostname)))throw Error('Isolated local synthetic database and API required.');
+  const docCtx=await browser.newContext(),staffCtx=await browser.newContext(),doc=await docCtx.newPage(),desk=await staffCtx.newPage();
+  const db=new (createRequire(new URL('../server/package.json',import.meta.url))('pg').Client)({connectionString:dbUrl});
+  const patientId=randomUUID(),noteId=randomUUID(),last='Desk'+patientId.slice(0,8),complaint='Synthetic checkout '+last;
+  await db.connect();
+  try{
+    await doc.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));await desk.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
+    const doctor=(await db.query('SELECT id FROM public.users WHERE email=$1',[accounts.clinician.email])).rows[0].id;
+    await db.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Synthetic',$3)",[patientId,doctor,last]);
+    await db.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,$5,'Private synthetic wording','approved',now(),$2)",[noteId,doctor,patientId,'Synthetic '+last,complaint]);
+    // Bootstrap the chart before the app takes its initial provider-scoped snapshot.
+    await signInAs(doc,accounts.clinician);
+    await doc.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await doc.getByText(complaint,{exact:true}).first().click();
+    await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();await doc.getByRole('button',{name:'Two weeks from encounter'}).click();
+    const windowDay=await doc.getByLabel('Earliest date',{exact:true}).inputValue();
+    await doc.getByRole('button',{name:'Confirm and send to front desk'}).click();await expect(doc.getByText('Awaiting booking',{exact:true})).toBeVisible();
+    await desk.goto('/front-desk');await desk.locator('#email').fill(accounts.staff.email);await desk.locator('#password').fill(E2E_PASSWORD);
+    await desk.getByRole('button',{name:'Sign In',exact:true}).click();await desk.getByRole('button',{name:'Follow-up booking requests'}).click();
+    const row=desk.locator('div').filter({has:desk.getByText('Synthetic '+last,{exact:true})}).filter({has:desk.getByRole('button',{name:'Book this request'})}).last();
+    async function book(time:string){await row.getByRole('button',{name:'Book this request'}).click();
+      const form=desk.getByRole('button',{name:'Confirm appointment',exact:true}).locator('..');await form.getByLabel('Date',{exact:true}).fill(windowDay);await form.getByLabel('Time',{exact:true}).fill(time);
+      await form.getByRole('button',{name:'Confirm appointment'}).click();await expect(desk.getByText('Appointment booked',{exact:true})).toBeVisible();
+      await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByText(windowDay+' '+time,{exact:true})).toBeVisible();}
+    await book('10:05');await expect(desk.getByText('Private synthetic wording')).toHaveCount(0);
+    const appointment=(await db.query('SELECT id FROM public.appointments WHERE patient_id=$1',[patientId])).rows[0].id;
+    const practice=(await db.query('SELECT id FROM public.practices WHERE name=$1 AND created_by=$2',[accounts.practice,doctor])).rows[0].id;
+    const auth=await (await desk.request.post(API_URL+'/auth/refresh')).json();
+    expect((await desk.request.patch(API_URL+'/front-desk/visits/'+appointment,{headers:{Authorization:'Bearer '+auth.accessToken},data:{practiceId:practice,status:'cancelled'}})).ok()).toBeTruthy();
+    await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByText('Needs rebooking',{exact:true})).toBeVisible();
+    await desk.getByRole('button',{name:'Refresh booking status'}).click();await book('11:10');
+    await doc.getByRole('button',{name:'Daily Schedule',exact:true}).first().click();
+    await doc.getByRole('button',{name:'My follow-up bookings'}).click();await doc.getByLabel('Show booked appointments').check();
+    const booked=doc.getByText('Synthetic '+last,{exact:true}).locator('..').filter({has:doc.getByRole('button',{name:'Open the note'})});
+    await expect(booked).toContainText(windowDay+' 11:10');await booked.getByRole('button',{name:'Open the note'}).click();
+    await doc.getByRole('button',{name:'Track a test I ordered'}).click();const reg=doc.getByRole('region',{name:'Expected result workspace'});
+    await reg.getByLabel('Requested test',{exact:true}).fill('Synthetic lab');await reg.getByLabel('Request date',{exact:true}).fill('2025-01-10');
+    await reg.getByLabel('Expected return date').fill(windowDay);await reg.getByLabel('I verified the patient, dates and intended action.').check();
+    await expect(reg.getByRole('button',{name:'Save expected result'})).toBeDisabled();
+    await reg.getByLabel('I already ordered this test. It was not merely considered.').check();await reg.getByRole('button',{name:'Save expected result'}).click();
+    await expect(doc.getByText('Expected result updated. No order, message or clinical completion was recorded.')).toBeVisible();
+    async function worksheet(){
+      await doc.getByRole('button',{name:'Consultations',exact:true}).first().click();
+      await doc.locator('#scribe-patient').click();await doc.getByRole('option',{name:last+', Synthetic'}).click();
+      await doc.getByText('Consultation tools: coverage, evidence and calculators',{exact:true}).click();await doc.getByText('Ontario drug coverage (ODB)',{exact:true}).click();
+      await doc.getByLabel('Product identifier (DIN, PIN or NPN)').fill('99999999');await doc.getByRole('button',{name:'Check Ontario listing'}).click();
+      await doc.getByRole('button',{name:'Prepare coverage paperwork'}).click();await doc.getByLabel('Paperwork pathway').selectOption('eap');
+      await doc.getByRole('button',{name:'Check for a saved worksheet'}).click();}
+    await worksheet();await doc.getByLabel('Documented therapy history, dates and outcomes (mark unknowns)').fill('Unfinished manual wording.');
+    await doc.getByRole('button',{name:'Save draft to this chart'}).click();await expect(doc.getByText('Draft saved to this chart. Not submitted.')).toBeVisible();
+    await doc.goto('/app');await worksheet();doc.once('dialog',d=>d.accept());await doc.getByRole('button',{name:'Resume saved worksheet'}).click();
+    await expect(doc.getByLabel('Documented therapy history, dates and outcomes (mark unknowns)')).toHaveValue('Unfinished manual wording.');
+    expect((await db.query('SELECT id FROM public.care_cases WHERE patient_id=$1',[patientId])).rowCount).toBe(0);
+  }finally{
+    try{await db.query('BEGIN');await db.query("SET LOCAL app.allow_destructive_purge='on'");await db.query('DELETE FROM public.patient_notes WHERE id=$1',[noteId]);
+      await db.query('DELETE FROM public.patients WHERE id=$1',[patientId]);await db.query('COMMIT');}finally{await db.end();await docCtx.close();await staffCtx.close();}
+  }
+});

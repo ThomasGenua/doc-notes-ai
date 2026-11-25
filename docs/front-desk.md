@@ -55,6 +55,14 @@ Staff join a practice through **Clinic invitations** on the dashboard, with the 
 
 Refusals: `403 not_practice_staff`, `402 staff_seat_required`, `404 clinician_not_shared`, `404 patient_not_found`, `409 visit_overlaps`, `409 visit_started`, `409 visit_change_refused`.
 
+## Follow-ups from a signed note (migration 0094)
+
+In a signed note, choose **Front desk follow-up**, confirm the clinic and a booking window, then **Confirm and send to front desk**. The optional two-week shortcut uses the linked visit's clinic-local date (otherwise the note's creation date), not the day the note is reopened. One active request per signed note prevents duplicates. Withdrawing the request does not cancel an appointment; the clinician may send a new window.
+
+An authorized staff member opens **Front desk → Follow-up booking requests**, selects the clinician and books within the window. The queue contains only the patient's scheduling identity, dates and request state. It does not return a note ID, a quotation or any clinical free text. Clinic membership, paid seat and clinician permission are rechecked for reads and writes; active consent directives withhold the request. Two staff members cannot book one request twice.
+
+The signed note's **Refresh booking status** and **Daily Schedule → My follow-up bookings** read the actual linked appointment. Moving it updates the displayed date; cancellation, no-show or loss of the linked appointment makes the request need rebooking. Only an appointment explicitly booked through the request is linked; an unrelated calendar entry is not proof. This is not clinical completion, patient notification or EMR filing. Include this new workflow in the clinic's staff-access privacy review.
+
 ## Before selling it
 
 - The pilot's privacy impact assessment assumes each clinician's chart is theirs alone. Update it for office staff access before staff seats are sold.
