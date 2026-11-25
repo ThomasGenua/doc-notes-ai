@@ -1,4 +1,14 @@
-export interface ScribePhrase { id: string; shortcut: string; body: string; version: number }
+export type ScribePhrase=import('./api/database.types').SavedScribePhrase;
+const normalized=(s:string)=>s.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
+export const spokenName=(p:ScribePhrase)=>p.spokenTrigger||p.shortcut.slice(1).replace(/[_-]+/g,' ');
+/** Only a complete insertion command can *select* a phrase. Never fuzzy-match clinical speech. */
+export function spokenPhrase(text:string,phrases:readonly ScribePhrase[]){
+  const command=normalized(text).replace(/[.!?。！？]+$/u,'').trim();
+  const match=/^(?:(?:insert|insérer|inserta|insertar|insira|inserir|inserisci)\s+|(?:插入|挿入)\s*)(.+)$/u.exec(command);
+  if(!match)return null;
+  const rows=phrases.filter(p=>normalized(spokenName(p))===match[1]);
+  return rows.length===1?rows[0]:null;
+}
 const PLACEHOLDER = /\{\{([a-zA-Z][a-zA-Z0-9_ ]{0,39})\}\}/g;
 export function phraseFields(body: string): string[] { return [...new Set([...body.matchAll(PLACEHOLDER)].map(match => match[1]))]; }
 export function expandPhrase(body: string, values: Record<string, string>): string {
