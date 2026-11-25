@@ -8,6 +8,7 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {formatClinicTime} from '@/lib/clinicTime';
 import {ReportCatalog,type ReportOption} from './ReportCatalog';
 import {ResultFollowthroughPanel} from './ResultFollowthroughPanel';
+import {ChartExpectedTest} from './ChartExpectedTest';
 const clinicToday=()=>formatClinicTime(new Date(),'yyyy-MM-dd');
 interface Patient{id:string;first_name:string;last_name:string;date_of_birth:string|null;identityHash:string}
 interface Row{id:string;patient_id:string;title:string;requested_on:string;expected_on:string;state:string;plan:string;version:number;first_name?:string;last_name?:string;overdue?:boolean}
@@ -22,30 +23,33 @@ function ExpectedQueue({patientId}:{patientId?:string}){
     <label><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setQueue(null);}}/>{ui('Overdue only')}</label>{' '}
     <Button disabled={client.busy} variant="outline" onClick={()=>void load()}>{ui('Refresh expected results')}</Button>
     {queue&&<><ul>{queue.items.map(row=><li key={row.id} className="border rounded p-2"><span translate="no">{row.first_name} {row.last_name} · {row.title} · {row.expected_on}</span> {row.overdue&&ui('Overdue')}{' '}<Button variant="outline" onClick={()=>void unsavedWork.request(()=>setSelected({id:row.id,patientId:row.patient_id}))}>{ui('Open expected result')}</Button></li>)}</ul>{!queue.items.length&&<p>{ui('No expected results on this page.')}</p>}{queue.nextCursor&&<Button onClick={()=>void load(queue.nextCursor!)}>{ui('Next page')}</Button>}</>}
-    <details><summary>{ui('Register a requested test')}</summary><label>{ui('Search patient name or ISO birth date')}<input className="border p-2 bg-background" value={query} maxLength={100} onChange={e=>{setQuery(e.target.value);setPatients([]);}}/></label>{' '}
+    {patientId?<ChartExpectedTest key={patientId} patientId={patientId} onChanged={()=>void load()}/>:<details><summary>{ui('Register a requested test')}</summary><label>{ui('Search patient name or ISO birth date')}<input className="border p-2 bg-background" value={query} maxLength={100} onChange={e=>{setQuery(e.target.value);setPatients([]);}}/></label>{' '}
       <Button disabled={client.busy||query.trim().length<2} onClick={async()=>{const result=await client.run<{items:Patient[];limited:boolean}>('expected-results/patients',{query});if(result){setPatients(result.items.filter(p=>!patientId||p.id===patientId));setLimited(result.limited);}}}>{ui('Find patient candidates')}</Button>
       {limited&&<p>{ui('More matches exist. Refine the search before selecting a patient.')}</p>}
       {patients.map(p=><Button key={p.id} variant="outline" onClick={()=>void unsavedWork.request(()=>setSelected({id:crypto.randomUUID(),patientId:p.id,patient:p}))}><span translate="no">{p.first_name} {p.last_name} · {p.date_of_birth}</span></Button>)}
-    </details>
+    </details>}
     {client.error&&<p role="alert" lang="en">{client.error}</p>}{selected&&<ExpectedEditor key={selected.id} selection={selected} onChanged={()=>void load()}/>}
   </section>;
 }
-export function ExpectedEditor({selection,onChanged}:{selection:{id:string;patientId:string;patient?:Patient};onChanged:()=>void}){
+export function ExpectedEditor({selection,onChanged}:{selection:{id:string;patientId:string;patient?:Patient;noteId?:string};onChanged:()=>void}){
   const ui=useUiTranslation(),client=useWorkflowClient(selection.id),[detail,setDetail]=useState<Detail|null>(null),[title,setTitle]=useState(''),[requested,setRequested]=useState(clinicToday()),[expected,setExpected]=useState(clinicToday()),[plan,setPlan]=useState(''),[contact,setContact]=useState(''),[selectedReport,setSelectedReport]=useState<ReportOption|null>(null),[source,setSource]=useState<{hash:string;text:string}|null>(null),[confirmed,setConfirmed]=useState(false),[dirty,setDirty]=useState(false),[notice,setNotice]=useState('');
   const [bridge,setBridge]=useState<{source:{hash:string;content:string};kind:'lab'|'document';sourceId:string;existingId:string|null}|null>(null),[tracked,setTracked]=useState<string|null>(null),[bridgeConfirmed,setBridgeConfirmed]=useState(false),startId=useRef(crypto.randomUUID());
   const dirtyRef=useRef(false),abandoned=useRef(false),pending=useRef<Promise<boolean>|null>(null),retry=useRef({signature:'',id:''});
   const patient=detail?.patient??selection.patient,identity=detail?.patientIdentityHash??selection.patient?.identityHash;
-  function change(){dirtyRef.current=true;setDirty(true);setConfirmed(false);setNotice('');}
+  const [ordered,setOrdered]=useState(false);
+  function change(){dirtyRef.current=true;setDirty(true);setConfirmed(false);setOrdered(false);setNotice('');}
   async function load(){const result=await client.run<Detail>('expected-results/read',{id:selection.id,patientId:selection.patientId});if(result&&!abandoned.current){setDetail(result);setTitle(result.item.title);setRequested(result.item.requested_on);setExpected(result.item.expected_on);setPlan(result.item.plan);setContact('');setSelectedReport(null);setSource(null);setBridge(null);setTracked(null);setBridgeConfirmed(false);setConfirmed(false);dirtyRef.current=false;setDirty(false);}}
   async function write(action:string){if(!identity||abandoned.current)return false;
     const body={id:selection.id,patientId:selection.patientId,patientIdentityHash:identity,version:detail?.item.version??0,title,requestedOn:requested,expectedOn:expected,plan,contact,confirmed,...(action==='match'&&selectedReport&&source?{kind:selectedReport.kind,sourceId:selectedReport.id,sourceHash:source.hash}:{})};
-    const signature=JSON.stringify({action,body});if(retry.current.signature!==signature)retry.current={signature,id:crypto.randomUUID()};
-    const result=await client.run(`expected-results/${action}`,{...body,mutationId:retry.current.id});if(!result||abandoned.current)return false;await load();onChanged();setNotice(ui('Expected result updated. No order, message or clinical completion was recorded.'));return true;
+    if(action==='create'&&selection.noteId&&!ordered)return false;
+    const sourced={...body,...(action==='create'&&selection.noteId?{noteOrder:{noteId:selection.noteId,alreadyOrdered:ordered}}:{})};
+    const signature=JSON.stringify({action,body:sourced});if(retry.current.signature!==signature)retry.current={signature,id:crypto.randomUUID()};
+    const result=await client.run(`expected-results/${action}`,{...sourced,mutationId:retry.current.id});if(!result||abandoned.current)return false;await load();onChanged();setNotice(ui('Expected result updated. No order, message or clinical completion was recorded.'));return true;
   }
   function persist(action:string){if(pending.current)return pending.current;pending.current=write(action).finally(()=>{pending.current=null;});return pending.current;}
   // Saving an expectation is itself a clinical action: navigation may not attest for the clinician.
   useUnsavedWork(`expected:${selection.id}`,{dirty:()=>(dirtyRef.current||!!pending.current)&&!abandoned.current,save:async()=>{client.setError('Use the explicit confirmation and save controls before leaving.');return false;},discard:async()=>{await pending.current;dirtyRef.current=false;setDirty(false);},abandon:()=>{abandoned.current=true;client.invalidate();}});
-  useEffect(()=>{if(!selection.patient)void load();
+  useEffect(()=>{if(!selection.patient)void load();else if(selection.noteId){setRequested('');setExpected('');}
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   const awaiting=!detail||detail.item.state==='awaiting';
@@ -61,7 +65,8 @@ export function ExpectedEditor({selection,onChanged}:{selection:{id:string;patie
         <Button variant="outline" disabled={!selectedReport} onClick={async()=>{const result=await client.run<{hash:string;text:string}>('expected-results/source',{patientId:selection.patientId,kind:selectedReport!.kind,sourceId:selectedReport!.id});if(result){setSource(result);setConfirmed(false);}}}>{ui('Review matching report')}</Button>{source&&<pre className="whitespace-pre-wrap max-h-60 overflow-auto" translate="no">{source.text}</pre>}
       </>}
       <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{ui('I verified the patient, dates and intended action.')}</label>
-      <Button disabled={!confirmed||!title.trim()||!requested||!expected||!awaiting} onClick={()=>void persist(detail?'update':'create')}>{ui('Save expected result')}</Button>{' '}
+      {selection.noteId&&!detail&&<label className="block"><input type="checkbox" checked={ordered} onChange={e=>setOrdered(e.target.checked)}/> {ui('I already ordered this test. It was not merely considered.')}</label>}
+      <Button disabled={!confirmed||!title.trim()||!requested||!expected||!awaiting||(!detail&&!!selection.noteId&&!ordered)} onClick={()=>void persist(detail?'update':'create')}>{ui('Save expected result')}</Button>{' '}
       {detail&&awaiting&&<><Button variant="outline" disabled={!confirmed||contact.trim().length<5} onClick={()=>void persist('contact')}>{ui('Record contact attempt')}</Button>{' '}<Button disabled={!confirmed||!source} onClick={()=>void persist('match')}>{ui('Match reviewed report')}</Button>{' '}<Button variant="outline" disabled={!confirmed||plan.trim().length<5} onClick={()=>void persist('cancel')}>{ui('Cancel expectation')}</Button></>}
       {detail&&!awaiting&&<Button disabled={!confirmed||plan.trim().length<5} onClick={()=>void persist('reopen')}>{ui('Reopen expectation')}</Button>}
     </fieldset>

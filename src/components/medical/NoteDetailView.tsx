@@ -79,6 +79,8 @@ import {EncounterDesk} from './EncounterDesk';
 import {NoteReviewControls} from './NoteReviewQueue';
 import { NoteLetterFollowThrough } from './NoteLetterFollowThrough';
 import { BookNextVisit } from './BookNextVisit';
+import { SignedVisitBooking } from './SignedVisitBooking';
+import {ChartExpectedTest} from './ChartExpectedTest';
 import { setLetterHandoff } from '@/lib/letterHandoff';
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
@@ -1651,6 +1653,8 @@ export function NoteDetailView({
       {onNextReview&&onExitReview&&<NoteReviewControls key={note?.id} signed={isLocked} onNext={onNextReview} onSave={()=>handleSave(true)} onExit={onExitReview}
         onSignNext={()=>{openSignDialog();setAdvanceAfterSign(true);}}/>}
       {!isNew&&note?.patientId&&patients.find((item)=>item.id===note.patientId&&!item.archivedAt)&&<BookNextVisit patient={patients.find((item)=>item.id===note.patientId)!}/>}
+      {!isNew&&note?.signedAt&&note.patientId&&<SignedVisitBooking key={note.id+note.patientId} noteId={note.id} patientId={note.patientId}/>}
+      {!isNew&&note?.signedAt&&note.patientId&&<ChartExpectedTest key={'test:'+note.id+note.patientId} noteId={note.id} patientId={note.patientId}/>}
 
       {isLocked&&note?.id&&note.patientId&&<NoteLetterFollowThrough patientId={note.patientId} noteId={note.id}
         onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}

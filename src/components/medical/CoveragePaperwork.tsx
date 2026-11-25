@@ -4,7 +4,8 @@ const Followup=lazy(()=>import('./CareCaseWorkspace').then(m=>({default:m.CareCa
 import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {apiPost} from '@/lib/api/client';
-import {canPrepareLu,coverageCopy,coverageDraft,coverageGaps,initialCoverageFields,type CoverageChart,type CoverageFields,type CoverageListing,type CoveragePath,type PriorRx} from '@/lib/coveragePaperwork';
+import {ChartWorksheetDraft} from './ChartWorksheetDraft';
+import {canPrepareLu,coverageCopy,coverageDraft,coverageGaps,initialCoverageFields,worksheetProductKey,type CoverageChart,type CoverageFields,type CoverageListing,type CoveragePath,type PriorRx} from '@/lib/coveragePaperwork';
 
 function PrescriptionPicker({chart,selected,onToggle}:{chart:CoverageChart;selected:PriorRx[];onToggle:(row:PriorRx)=>void}) {
   const ui=useUiTranslation(),[page,setPage]=useState(0),[retry,setRetry]=useState(0);
@@ -33,11 +34,12 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
   const [fields,setFields]=useState(()=>initialCoverageFields(listing)),[reviewed,setReviewed]=useState(false);
   const [showRx,setShowRx]=useState(false),[prior,setPrior]=useState<PriorRx[]>([]),[draft,setDraft]=useState<string|null>(null);
   const [confirmed,setConfirmed]=useState(false),[copyState,setCopyState]=useState<'idle'|'ok'|'error'>('idle');
+  const [historical,setHistorical]=useState<string|null>(null),[changedDraft,setChangedDraft]=useState(false);
   const seq=useRef(0),[checking,setChecking]=useState(false),[blocked,setBlocked]=useState(false);
   const [caseId,setCaseId]=useState(''),[caseSaved,setCaseSaved]=useState(false);
   useEffect(()=>()=>{seq.current++;},[]);
   const invalidate=()=>{seq.current++;setChecking(false);setBlocked(false);setCopyState('idle');};
-  const resetPreview=()=>{invalidate();setDraft(null);setConfirmed(false);};
+  const resetPreview=()=>{invalidate();if(path==='eap'&&draft!==null)setHistorical(draft);setDraft(null);setConfirmed(false);};
   async function verified(action:()=>void){
     if(!chart){action();return;}
     const token=++seq.current;setChecking(true);setBlocked(false);
@@ -46,7 +48,7 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
       if(token!==seq.current)return;
       if(error||!data?.verified)throw Error('Unverified');
       action();
-    }catch{if(token===seq.current){setBlocked(true);setDraft(null);setConfirmed(false);setPrior([]);setShowRx(false);}}
+    }catch{if(token===seq.current){setBlocked(true);if(path==='eap'&&draft!==null)setHistorical(draft);setDraft(null);setReviewed(false);setConfirmed(false);setPrior([]);setShowRx(false);}}
     finally{if(token===seq.current)setChecking(false);}
   }
   const update=(key:keyof CoverageFields,value:string)=>{resetPreview();setFields(f=>({...f,[key]:value}));};
@@ -57,7 +59,7 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
   if(!open)return <Button type="button" variant="outline" onClick={()=>setOpen(true)}>{ui('Prepare coverage paperwork')}</Button>;
   return <section aria-label={ui('Prepare coverage paperwork')} className="space-y-3 rounded border p-3">
     <h4 className="font-medium">{ui('Prepare coverage paperwork')}</h4>
-    <p>{ui('Working draft only. Nothing is sent to the Ministry or written to the chart. Leaving this visit or changing the product discards the draft.')}</p>
+    <p>{ui('Nothing is sent to the Ministry. Unsaved worksheet edits stay in this tab. Linked EAP worksheets can be saved explicitly to the chart.')}</p>
     <p>{chart?ui('Current chart: {name}',{name:chart.label||ui('Name unavailable')}):ui('No chart linked. Enter documented information manually.')}</p>
     <label className="block">{ui('Paperwork pathway')}<select value={path} className="block rounded border bg-background p-2" onChange={e=>{setPath(e.target.value as CoveragePath);setReviewed(false);setFields(f=>({...f,criterion:'',reasonCode:'',rationale:''}));resetPreview();}}>
       <option value="">{ui('Choose a pathway')}</option>
@@ -70,17 +72,25 @@ export function CoveragePaperwork({listing,chart}:{listing:CoverageListing;chart
       {chart&&!showRx&&<Button variant="outline" onClick={()=>setShowRx(true)}>{ui('Select documented prior prescriptions')}</Button>}
       {chart&&showRx&&<PrescriptionPicker chart={chart} selected={prior} onToggle={row=>{resetPreview();setPrior(p=>p.some(r=>r.id===row.id)?p.filter(r=>r.id!==row.id):[...p,row]);}}/>}
       {field('history',ui('Documented therapy history, dates and outcomes (mark unknowns)'))}{field('rationale',ui('Rationale and outstanding evidence'))}
-      <label className="block"><input type="checkbox" checked={reviewed} onChange={e=>{setReviewed(e.target.checked);resetPreview();}}/> {ui('I checked the current Ministry criteria for this pathway and product.')}</label>
+      <label className="block"><input type="checkbox" checked={reviewed} onChange={e=>{setReviewed(e.target.checked);invalidate();setConfirmed(false);}}/> {ui('I checked the current Ministry criteria for this pathway and product.')}</label>
       {gaps.length>0&&<div><p className="font-medium">{ui('Still needed for this worksheet')}</p><ul className="list-disc pl-5">{gaps.map(g=><li key={g}>{g}</li>)}</ul></div>}
       {blocked&&<p role="alert">{ui('Chart, sharing directive or prescription check failed. Nothing was copied. Review the chart and reselect any sources.')}</p>}
       {checking&&<p role="status">{ui('Checking chart sources…')}</p>}
-      <Button disabled={!!gaps.length||checking} onClick={()=>void verified(()=>{setDraft(coverageDraft(path,listing,fields,prior,chart?.label));setConfirmed(false);setCopyState('idle');})}>{ui('Prepare editable draft')}</Button>
+      <Button disabled={!!gaps.length||checking} onClick={()=>void verified(()=>{setDraft(coverageDraft(path,listing,fields,prior,chart?.label));setChangedDraft(false);setConfirmed(false);setCopyState('idle');})}>{ui('Prepare editable draft')}</Button>
       {draft!==null&&<><label className="block">{ui('Editable worksheet — not submitted')}<textarea className="block w-full rounded border bg-background p-2" rows={10} value={draft} onChange={e=>{invalidate();setDraft(e.target.value);setConfirmed(false);}}/></label>
         <label className="block"><input type="checkbox" checked={confirmed} onChange={e=>{invalidate();setConfirmed(e.target.checked);}}/> {ui('I reviewed this exact draft and its destination before copying.')}</label>
-        <Button disabled={!confirmed||!draft.trim()||checking} onClick={()=>void verified(()=>{void navigator.clipboard?.writeText(coverageCopy(path,draft)).then(()=>setCopyState('ok'),()=>setCopyState('error'));if(!navigator.clipboard)setCopyState('error');})}>{ui('Copy reviewed worksheet')}</Button>
+        <Button disabled={!!gaps.length||!confirmed||!draft.trim()||checking} onClick={()=>void verified(()=>{void navigator.clipboard?.writeText(coverageCopy(path,draft)).then(()=>setCopyState('ok'),()=>setCopyState('error'));if(!navigator.clipboard)setCopyState('error');})}>{ui('Copy reviewed worksheet')}</Button>
         {copyState!=='idle'&&<p role="status">{ui(copyState==='ok'?'Copied to clipboard. Not submitted.':'Clipboard unavailable. Select and copy the reviewed text manually.')}</p>}
         {copyState==='error'&&<textarea aria-label={ui('Reviewed worksheet for manual copy')} readOnly rows={8} className="block w-full rounded border p-2" value={coverageCopy(path,draft)}/>}</>}
     </>}
+    {chart&&path==='eap'&&<><ChartWorksheetDraft key={chart.physicianId+chart.patientId+listing.din} patientId={chart.patientId} din={listing.din}
+      snapshot={{fields:{...fields,reasonCode:''},sources:prior.map(({id,hash})=>({id,hash})),effective:listing.effective,productKey:worksheetProductKey(listing),preview:draft,previousPreview:historical===draft?null:historical}}
+      onResume={r=>{resetPreview();setReviewed(false);setFields(r.draft.fields);setPrior(r.current);setShowRx(false);setCaseSaved(false);
+        const changed=r.changed||r.draft.effective!==listing.effective||r.draft.productKey!==worksheetProductKey(listing);setChangedDraft(changed);
+        setHistorical(changed?(r.draft.preview??r.draft.previousPreview):r.draft.previousPreview);
+        if(!changed)setDraft(r.draft.preview);}}/>
+      {changedDraft&&!blocked&&<p role="alert">{ui('The formulary or prescription sources changed. Review the current sources and rebuild the worksheet before copying.')}</p>}
+      {historical&&<details><summary>{ui('Saved worksheet wording (read only)')}</summary><pre className="whitespace-pre-wrap" translate="no">{historical}</pre></details>}</>}
     {chart&&path==='eap'&&fields.product.trim()&&<>
       <Button type="button" variant="outline" disabled={checking||caseSaved} onClick={()=>void verified(()=>setCaseId(crypto.randomUUID()))}>{ui('Start a separate chart follow-up')}</Button>
       {caseSaved&&<p role="status">{ui('Follow-up saved. Reopen it from the chart or clinic worklist.')}</p>}
