@@ -15,7 +15,7 @@ function Queue({practiceId,clinicianId,refresh,onBooked}:{practiceId:string;clin
     const r=await apiPost<{items:DeskBookingRequest[];next:Cursor|null}>('/front-desk/followups',{practiceId,clinicianId,cursor});
     if(n!==seq.current)return;setBusy(false);setFailed(!!r.error);setItems(old=>r.error?[]:cursor?[...old,...(r.data?.items??[])]:r.data?.items??[]);setNext(r.data?.next??null);
   },[practiceId,clinicianId]);
-  useEffect(()=>{void load();return()=>{++seq.current;};},[load,refresh]);
+  useEffect(()=>{void load();return()=>{seq.current+=1;};},[load,refresh]);
   async function book(){if(!selected||saving.current)return;let scheduledAt:string;try{scheduledAt=clinicAppointmentTime(new Date(day+'T12:00:00'),time).toISOString();}catch{setFailed(true);return;}
     const b={practiceId,clinicianId,patientId:selected.patientId,scheduledAt,durationMinutes:minutes,appointmentType:'follow-up'};
     const key=JSON.stringify([b,selected.id,selected.revision]);if(attempt.current.key!==key)attempt.current={key,id:crypto.randomUUID()};

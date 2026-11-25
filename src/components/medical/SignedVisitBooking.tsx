@@ -20,7 +20,7 @@ export function SignedVisitBooking({noteId,patientId}:{noteId:string;patientId:s
     setPractices(allowed);setPractice(s=>allowed.some(v=>v.id===s)?s:allowed[0]?.id??'');
   },[noteId,patientId]);
   useEffect(()=>{if(!open)return;void load();const focus=()=>{if(!document.hidden)void load();};window.addEventListener('focus',focus);
-    return()=>{++seq.current;window.removeEventListener('focus',focus);};},[open,load]);
+    return()=>{seq.current+=1;window.removeEventListener('focus',focus);};},[open,load]);
   async function mutate(id?:string){if(writing.current)return;writing.current=true;const token=++seq.current;setBusy(true);setFailed(false);
     const common={noteId,patientId,confirmed:true};
     try{const r=await apiPost<{items:VisitBookingStatus[]}>(base+(id?'withdraw':'send'),id?{...common,id}:{...common,id:requestId.current??=crypto.randomUUID(),practiceId:practice,fromDay:from,throughDay:through});

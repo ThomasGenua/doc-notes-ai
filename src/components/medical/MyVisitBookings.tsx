@@ -9,7 +9,7 @@ type Row=VisitBookingStatus&{patientName:string;noteId:string};
 export function MyVisitBookings({onOpenNote}:{onOpenNote?:(id:string)=>void}){
   const ui=useUiTranslation(),[open,setOpen]=useState(false),[booked,setBooked]=useState(false),[rows,setRows]=useState<Row[]>([]),[next,setNext]=useState<Cursor|null>(null);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false),[refresh,setRefresh]=useState(0),seq=useRef(0);
-  useEffect(()=>{if(!open)return;setRows([]);setNext(null);void load();return()=>{++seq.current;};
+  useEffect(()=>{if(!open)return;setRows([]);setNext(null);void load();return()=>{seq.current+=1;};
   // Each filter/refresh starts a fresh first page; only the current epoch can append.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[open,booked,refresh]);
