@@ -28,6 +28,9 @@ async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promi
     try{await db.query('BEGIN');await db.query("SET LOCAL app.allow_destructive_purge='on'");
       await db.query('DELETE FROM private.booking_routines WHERE name=$1 AND created_by=(SELECT id FROM public.users WHERE email=$2)',[routineName,accounts.clinician.email]);
       await db.query('DELETE FROM public.patient_notes WHERE id=$1',[noteId]);
+      // A normal chart purge deliberately preserves appointments. These visits
+      // belong only to this explicit synthetic chart, not a production chart.
+      await db.query('DELETE FROM public.appointments WHERE patient_id=$1 AND physician_id=(SELECT id FROM public.users WHERE email=$2)',[patientId,accounts.clinician.email]);
       await db.query('DELETE FROM public.patients WHERE id=$1',[patientId]);await db.query('COMMIT');}finally{await db.end();await docCtx.close();await staffCtx?.close();}
   }
 }
@@ -35,6 +38,14 @@ async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promi
 test('a recorded callback changes the doctor’s saved routine; only a real booking closes the request',async({browser})=>{
   test.setTimeout(150000);
   await withSignedVisit(browser,async({doc,docCtx,staffPage,db,patientId,last,doctor,routineName,windowDay})=>{
+    // Respect the real no-overlap constraint, including existing anonymous or
+    // synthetic visits. Never clear the clinician's schedule to make room.
+    const slots=await db.query(`WITH slots AS (SELECT d,d AT TIME ZONE $3 AS instant FROM generate_series(
+      $1::date+time '09:00',$1::date+time '16:30',interval '30 minutes') AS d)
+      SELECT to_char(d,'HH24:MI') AS time FROM slots WHERE NOT EXISTS(SELECT 1 FROM public.appointments a
+        WHERE a.physician_id=$2 AND a.status IS DISTINCT FROM 'cancelled' AND a.scheduled_at<instant+interval '15 minutes'
+        AND a.scheduled_at+coalesce(a.duration_minutes,30)*interval '1 minute'>instant) ORDER BY d LIMIT 2`,[windowDay,doctor,process.env.CLINIC_TIME_ZONE??'America/Toronto']);
+    expect(slots.rows).toHaveLength(2);const [firstTime,secondTime]=slots.rows.map(s=>s.time);
     await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();await doc.getByRole('button',{name:'Two weeks from encounter'}).click();
     await doc.getByLabel('Earliest date',{exact:true}).fill(windowDay);await doc.getByLabel('Latest date',{exact:true}).fill(windowDay);
     await doc.getByRole('button',{name:'Confirm and send to front desk'}).click();await expect(doc.getByText('Awaiting booking',{exact:true})).toBeVisible();
@@ -61,18 +72,18 @@ test('a recorded callback changes the doctor’s saved routine; only a real book
       const form=desk.getByRole('button',{name:'Confirm appointment',exact:true}).locator('..');await form.getByLabel('Date',{exact:true}).fill(windowDay);await form.getByLabel('Time',{exact:true}).fill(time);
       await form.getByRole('button',{name:'Confirm appointment'}).click();await expect(desk.getByText('Appointment booked',{exact:true})).toBeVisible();
       await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByText(windowDay+' '+time,{exact:true})).toBeVisible();}
-    await book('10:05');await expect(desk.getByText('Private synthetic wording')).toHaveCount(0);
+    await book(firstTime);await expect(desk.getByText('Private synthetic wording')).toHaveCount(0);
     await run.click();await expect(routines.getByText('No longer matches (not proof of booking): 1')).toBeVisible();await sweep.close();
     const appointment=(await db.query('SELECT id FROM public.appointments WHERE patient_id=$1',[patientId])).rows[0].id;
     const practice=(await db.query('SELECT id FROM public.practices WHERE name=$1 AND created_by=$2',[accounts.practice,doctor])).rows[0].id;
     const auth=await (await desk.request.post(API_URL+'/auth/refresh')).json();
     expect((await desk.request.patch(API_URL+'/front-desk/visits/'+appointment,{headers:{Authorization:'Bearer '+auth.accessToken},data:{practiceId:practice,status:'cancelled'}})).ok()).toBeTruthy();
     await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByText('Needs rebooking',{exact:true})).toBeVisible();
-    await desk.getByRole('button',{name:'Refresh booking status'}).click();await book('11:10');
+    await desk.getByRole('button',{name:'Refresh booking status'}).click();await book(secondTime);
     await doc.getByRole('button',{name:'Daily Schedule',exact:true}).first().click();
     await doc.getByRole('button',{name:'My follow-up bookings'}).click();await doc.getByLabel('Show booked appointments').check();
     const booked=doc.getByText('Synthetic '+last,{exact:true}).locator('..').filter({has:doc.getByRole('button',{name:'Open the note'})});
-    await expect(booked).toContainText(windowDay+' 11:10');await booked.getByRole('button',{name:'Open the note'}).click();
+    await expect(booked).toContainText(windowDay+' '+secondTime);await booked.getByRole('button',{name:'Open the note'}).click();
     await expect(doc.getByRole('button',{name:'Track a test I ordered'})).toBeVisible();
   });
 });
