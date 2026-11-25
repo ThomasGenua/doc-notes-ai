@@ -1,8 +1,10 @@
 /** Standalone API projections: no clinical text is present in the staff queue. */
 export type BookingProgress = 'requested' | 'booked' | 'rebook' | 'withdrawn';
 export interface ExpectedNoteContext {patient:{id:string;first_name:string;last_name:string;date_of_birth:string|null;identityHash:string};items:{id:string;title:string;expectedOn:string;state:string}[]}
-export interface VisitBookingStatus { id:string; fromDay:string; throughDay:string; state:BookingProgress; scheduledAt:string|null; appointmentStatus:string|null }
-export interface DeskBookingRequest { id:string; patientId:string; patientName:string; fromDay:string; throughDay:string; revision:number; state:'requested'|'rebook' }
+export type BookingCallOutcome='no_answer'|'voicemail'|'callback_requested'|'declined';
+export interface BookingCallback {sequence:number;bookingRevision:number;actorName:string;calledAt:string;recordedAt:string;outcome:BookingCallOutcome;nextDay:string|null;ownerName:string|null}
+export interface VisitBookingStatus { id:string; fromDay:string; throughDay:string; state:BookingProgress; scheduledAt:string|null; appointmentStatus:string|null;revision:number;lastCallback:BookingCallback|null }
+export interface DeskBookingRequest { id:string; patientId:string; patientName:string; fromDay:string; throughDay:string; revision:number; state:'requested'|'rebook';lastCallback:BookingCallback|null }
 export interface CoverageWorksheetSnapshot {
   fields:import('../coveragePaperwork').CoverageFields; effective:string; productKey:string; sources:{id:string;hash:string}[]; preview:string|null; previousPreview:string|null;
 }

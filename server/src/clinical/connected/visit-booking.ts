@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { calendarDay } from './daily-shared.js';
+import {callbackHistory,latestCallbackJoin} from './booking-callback-data.js';
 import { audit, chart, id, parse, WorkflowError, type Tx } from './shared.js';
 
 export const bookingJoin = `LEFT JOIN LATERAL (SELECT revision,appointment_id FROM private.visit_booking_links
@@ -22,13 +23,23 @@ export async function signedChartNote(tx:Tx,actor:Actor,patientId:string,noteId:
 const scope=z.object({noteId:id,patientId:id}).strict();
 const send=scope.extend({id,practiceId:id,fromDay:calendarDay,throughDay:calendarDay,confirmed:z.literal(true)}).strict();
 export async function visitBookingAction(actor:Actor,action:string,raw:unknown){
+  if(action==='history'){
+    const b=parse(z.object({requestId:id,before:z.number().int().positive().optional()}).strict(),raw);
+    return withActor(actor,async tx=>{
+      const r=(await tx.query('SELECT patient_id FROM private.visit_booking_requests WHERE id=$1 AND physician_id=$2',[b.requestId,actor.userId])).rows[0];
+      if(!r)throw new WorkflowError(404,'Request not found.');
+      await chart(tx,actor,r.patient_id);
+      await tx.query("INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id) VALUES($1,$1,'view','booking_callbacks',$2,$3)",[actor.userId,b.requestId,r.patient_id]);
+      return callbackHistory(tx,b.requestId,b.before);
+    });
+  }
   if(action==='mine'){
     const b=parse(z.object({booked:z.boolean(),cursor:z.object({day:calendarDay,id}).strict().optional()}).strict(),raw);
     return withActor(actor,async tx=>{
       const {rows}=await tx.query(`SELECT r.id,r.patient_id AS "patientId",r.note_id AS "noteId",p.first_name||' '||p.last_name AS "patientName",
-        r.from_day::text AS "fromDay",r.through_day::text AS "throughDay",${bookingState} AS state,a.scheduled_at AS "scheduledAt",a.status AS "appointmentStatus"
+        r.from_day::text AS "fromDay",r.through_day::text AS "throughDay",${bookingState} AS state,a.scheduled_at AS "scheduledAt",a.status AS "appointmentStatus",cb.summary AS "lastCallback",coalesce(link.revision,0) AS revision
         FROM private.visit_booking_requests r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL
-        ${bookingJoin} WHERE r.physician_id=$1 AND r.withdrawn_at IS NULL AND (((${bookingState})='booked')=$2)
+        ${bookingJoin} ${latestCallbackJoin} WHERE r.physician_id=$1 AND r.withdrawn_at IS NULL AND (((${bookingState})='booked')=$2)
         AND ($3::date IS NULL OR (r.through_day,r.id)>($3::date,$4::uuid)) ORDER BY r.through_day,r.id LIMIT 26`,
         [actor.userId,b.booked,b.cursor?.day??null,b.cursor?.id??null]);
       return {items:rows.slice(0,25),next:rows.length>25?{day:rows[24].throughDay,id:rows[24].id}:null};
@@ -60,7 +71,7 @@ export async function visitBookingAction(actor:Actor,action:string,raw:unknown){
       if(changed.rowCount)await audit(tx,actor,b.patientId,'visit_booking_withdrawn',withdraw.id);
     }
     const {rows}=await tx.query(`SELECT r.id,r.from_day::text AS "fromDay",r.through_day::text AS "throughDay",${bookingState} AS state,
-      a.scheduled_at AS "scheduledAt",a.status AS "appointmentStatus" FROM private.visit_booking_requests r ${bookingJoin}
+      a.scheduled_at AS "scheduledAt",a.status AS "appointmentStatus",cb.summary AS "lastCallback",coalesce(link.revision,0) AS revision FROM private.visit_booking_requests r ${bookingJoin} ${latestCallbackJoin}
       WHERE r.physician_id=$1 AND r.patient_id=$2 AND r.note_id=$3 ORDER BY r.created_at DESC LIMIT 20`,[actor.userId,b.patientId,b.noteId]);
     return {items:rows,visitDay:note.visit_day};
   });
