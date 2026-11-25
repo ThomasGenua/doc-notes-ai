@@ -4,6 +4,9 @@ import { adminPool, type Executor } from '../db.js';
 import { config } from '../config.js';
 import { authenticate, limiter } from '../middleware.js';
 import { staffCheckoutAvailable } from '../billing/stripe.js';
+import { bookingJoin, bookingState, noDirective } from '../clinical/connected/visit-booking.js';
+import { digest } from '../clinical/connected/shared.js';
+import { calendarDay } from '../clinical/connected/daily-shared.js';
 import {
   allowedClinicians,
   chooseMembership,
@@ -105,6 +108,7 @@ const booking = z.object({
   scheduledAt: z.string().datetime({ offset: true }),
   durationMinutes: z.number().int().min(5).max(240).refine((m) => m % 5 === 0, 'Use a multiple of five minutes.'),
   appointmentType: z.enum(VISIT_TYPES),
+  followup: z.object({id:uuid,revision:z.number().int().nonnegative(),mutationId:uuid}).strict().optional(),
 });
 
 const visitChange = z.object({
@@ -392,6 +396,24 @@ export function frontDeskRoutes(app: Express): void {
     res.json({ patient: patientOut(patient) });
   });
 
+  // A scheduling-only queue. No clinical free text, note identifier or drug name.
+  app.post('/front-desk/followups', reads, async (req,res) => {
+    res.set('Cache-Control','no-store');
+    const b=z.object({practiceId:uuid,clinicianId:uuid,cursor:z.object({day:calendarDay,id:uuid}).strict().optional()}).strict().parse(req.body);
+    const result=await frontDeskTransaction(req.actor.userId,async tx=>{
+      await confirmFrontDesk(tx,req.actor.userId,b.practiceId,b.clinicianId);
+      const {rows}=await tx.query(`SELECT r.id,r.patient_id AS "patientId",p.first_name||' '||p.last_name AS "patientName",
+        r.from_day::text AS "fromDay",r.through_day::text AS "throughDay",coalesce(link.revision,0) AS revision,${bookingState} AS state
+        FROM private.visit_booking_requests r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL
+        ${bookingJoin} WHERE r.practice_id=$1 AND r.physician_id=$2 AND r.withdrawn_at IS NULL AND ${noDirective}
+        AND (${bookingState}) IN ('requested','rebook') AND ($3::date IS NULL OR (r.through_day,r.id)>($3::date,$4::uuid))
+        ORDER BY r.through_day,r.id LIMIT 26`,[b.practiceId,b.clinicianId,b.cursor?.day??null,b.cursor?.id??null]);
+      await recordView(tx,req.actor.userId,b.clinicianId,'appointments',{operation:'followup_queue',practice_id:b.practiceId});
+      return {items:rows.slice(0,25),next:rows.length>25?{day:rows[24].throughDay,id:rows[24].id}:null};
+    });
+    res.json(result);
+  });
+
   /** Books a visit with a clinician, for one of that clinician's patients. */
   app.post('/front-desk/visits', writes, async (req, res) => {
     const input = booking.parse(req.body);
@@ -399,6 +421,27 @@ export function frontDeskRoutes(app: Express): void {
     if (!bookable(at)) return void res.status(400).json(OUT_OF_RANGE);
     const visit = await frontDeskTransaction(req.actor.userId, async (tx) => {
       await confirmFrontDesk(tx, req.actor.userId, input.practiceId, input.clinicianId);
+      const f=input.followup;
+      const fingerprint=f?digest([input.practiceId,input.clinicianId,input.patientId,f.id,f.revision,at.toISOString(),input.durationMinutes,input.appointmentType]):'';
+      if(f){
+        // Lock only the request first; a second receptionist must observe the first booking.
+        const args=[f.id,input.patientId,input.clinicianId,input.practiceId];
+        const locked=await tx.query(`SELECT r.id FROM private.visit_booking_requests r JOIN public.patients p ON p.id=r.patient_id
+          AND p.physician_id=r.physician_id AND p.archived_at IS NULL WHERE r.id=$1 AND r.patient_id=$2 AND r.physician_id=$3
+          AND r.practice_id=$4 AND r.withdrawn_at IS NULL AND ${noDirective} FOR UPDATE OF r FOR SHARE OF p`,args);
+        if(!locked.rowCount)throw NOT_SHARED;
+        const replay=(await tx.query('SELECT appointment_id,fingerprint FROM private.visit_booking_links WHERE request_id=$1 AND mutation_id=$2',[f.id,f.mutationId])).rows[0];
+        if(replay){
+          const old=replay.fingerprint===fingerprint&&(await tx.query<VisitRow>(`SELECT ${VISIT_COLUMNS} FROM public.appointments WHERE id=$1 AND patient_id=$2 AND physician_id=$3`,[replay.appointment_id,input.patientId,input.clinicianId])).rows[0];
+          if(!old)throw new FrontDeskRefusal(409,'followup_changed','Booking changed. Refresh the list.');
+          return old;
+        }
+        const row=(await tx.query(`SELECT ${bookingState} AS state,coalesce(link.revision,0) AS revision,
+          ($2::timestamptz>=now() AND ($2::timestamptz AT TIME ZONE $3)::date BETWEEN r.from_day AND r.through_day) AS within
+          FROM private.visit_booking_requests r ${bookingJoin} WHERE r.id=$1`,[f.id,at.toISOString(),config.CLINIC_TIME_ZONE])).rows[0];
+        if(!row?.within||row.revision!==f.revision||!['requested','rebook'].includes(row.state)||input.appointmentType!=='follow-up')
+          throw new FrontDeskRefusal(409,'followup_changed','Check the requested window and refresh the booking status.');
+      }
       const patient = (await tx.query<{ first_name: string; last_name: string }>(
         'SELECT first_name, last_name FROM public.patients WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL FOR SHARE',
         [input.patientId, input.clinicianId],
@@ -411,6 +454,8 @@ export function frontDeskRoutes(app: Express): void {
          RETURNING ${VISIT_COLUMNS}`,
         [input.clinicianId, input.patientId, `${patient.first_name} ${patient.last_name}`, input.appointmentType, at.toISOString(), input.durationMinutes],
       );
+      if(f)await tx.query('INSERT INTO private.visit_booking_links(request_id,revision,appointment_id,mutation_id,fingerprint) VALUES($1,$2,$3,$4,$5)',
+        [f.id,f.revision+1,rows[0]!.id,f.mutationId,fingerprint]);
       return rows[0]!;
     }).catch((error: unknown) => { throw databaseRefusal(error) ?? error; });
     res.status(201).json({ visit: visitOut(visit) });

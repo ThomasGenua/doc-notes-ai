@@ -26,6 +26,8 @@ available. This is not an emergency channel or a promise of response time.
 
 ## Expected results
 
+From a signed note or an open patient's register, **Track a test I ordered** verifies the current chart on the server without a second patient search. From a signed note, enter the actual order date and expected return date, confirm the patient and explicitly attest that the test was ordered. Nothing is inferred from “consider”, and nothing is ordered in an EMR. This creates one ordinary expected-result entry with a signed-note link (migration 0096); reopening the note shows existing entries. An identical test/request date from the same note cannot be added twice by reopening or retrying. Distinct tests can be tracked separately. Matching, review, contact and clinical closure remain separate actions.
+
 Open **Expected results** from the day-closeout workspace or a patient's clinical
 workflows tab. Register a test that has actually been requested, its request date,
 expected return date and follow-up plan. This does not place an order in an EMR.

@@ -122,6 +122,7 @@ describe('the front desk', { skip: !HAS_DB }, () => {
   const schedule = (who: Account, practice = practiceId) => call(who, `/front-desk/schedule?practiceId=${practice}&date=${day}`);
   const refusal = async (response: Response) => [response.status, ((await response.json()) as Json).code];
 
+
   it('is for office staff with a covered seat, and says which it is not', async () => {
     assert.deepEqual(await refusal(await call(notStaff, '/front-desk')), [403, 'not_practice_staff']);
     assert.deepEqual(await refusal(await call(provider, '/front-desk')), [403, 'not_practice_staff']);
@@ -311,5 +312,37 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     assert.equal((await allow(quiet, true)).status, 200);
     assert.equal(((await (await call(quiet, '/front-desk/clinician')).json()) as { practices: Json[] }).practices[0]?.allowed, true);
     assert.equal((await allow(quiet, false)).status, 200);
+  });
+
+  it('links signed checkout to the actual appointment, reopens on cancellation, and never exposes the note',async()=>{
+    await staffSeats(practiceId,1);await allow(provider,true);
+    const patientId=await patient(provider,'Synthetic','Checkout'),noteId=randomUUID(),id=randomUUID();
+    await db.adminPool.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic','Private clinical wording','approved',now(),$2)",[noteId,provider.id,patientId]);
+    const scope={patientId,noteId},scopeDesk={practiceId,clinicianId:provider.id},route='/clinical/connected/visit-booking/';
+    const req={...scope,practiceId,id,fromDay:day,throughDay:day,confirmed:true};
+    const post=(who:Account,path:string,body:object)=>send(who,'POST',path,body);
+    const progress=async()=>((await (await post(provider,route+'list',scope)).json()) as {items:{state:string;scheduledAt:string}[]}).items[0]!;
+    assert.equal((await post(quiet,route+'send',req)).status,404);
+    assert.equal((await post(provider,route+'send',req)).status,200);assert.equal((await post(provider,route+'send',req)).status,200);
+    const q=await (await post(staff,'/front-desk/followups',scopeDesk)).json() as {items:Json[]};const item=q.items.find((v:Json)=>v.id===id)!;
+    assert.deepEqual(Object.keys(item).sort(),['fromDay','id','patientId','patientName','revision','state','throughDay']);
+    const booking={...scopeDesk,patientId,scheduledAt:at('12:15'),durationMinutes:10,appointmentType:'follow-up',followup:{id,revision:0,mutationId:randomUUID()}};
+    const simultaneous=await Promise.all([post(staff,'/front-desk/visits',booking),post(staff,'/front-desk/visits',{...booking,followup:{...booking.followup,mutationId:randomUUID()}})]);
+    assert.deepEqual(simultaneous.map(r=>r.status).sort(),[201,409]);const v=((await simultaneous.find(r=>r.status===201)!.json()) as {visit:{id:string}}).visit;
+    assert.equal((await progress()).state,'booked');assert.equal((await progress()).scheduledAt,at('12:15'));
+    assert.equal((await send(staff,'PATCH','/front-desk/visits/'+v.id,{practiceId,scheduledAt:at('12:30')})).status,200);
+    assert.equal((await progress()).scheduledAt,at('12:30'));
+    assert.equal((await send(staff,'PATCH','/front-desk/visits/'+v.id,{practiceId,status:'cancelled'})).status,200);assert.equal((await progress()).state,'rebook');
+    await allow(provider,false);assert.equal((await post(staff,'/front-desk/followups',scopeDesk)).status,404);
+    await allow(provider,true);const second={...booking,scheduledAt:at('12:45'),followup:{id,revision:1,mutationId:randomUUID()}};
+    const again=await post(staff,'/front-desk/visits',second);assert.equal(again.status,201);
+    const repeated=await post(staff,'/front-desk/visits',second);assert.deepEqual((await repeated.json()) as {visit:{id:string}},(await again.json()) as {visit:{id:string}});
+    assert.equal((await progress()).scheduledAt,at('12:45'));assert.equal((await progress()).state,'booked');
+    const mine=await (await post(provider,route+'mine',{booked:true})).json() as {items:{id:string;noteId:string}[]};
+    assert.ok(mine.items.some(r=>r.id===id&&r.noteId===noteId));
+    const peers=await (await post(quiet,route+'mine',{booked:true})).json() as {items:unknown[]};assert.deepEqual(peers.items,[]);
+    await post(provider,route+'withdraw',{...scope,id,confirmed:true});assert.equal((await progress()).state,'withdrawn');
+    const stillBooked=await db.adminPool.query("SELECT id FROM public.appointments WHERE patient_id=$1 AND status='scheduled'",[patientId]);assert.equal(stillBooked.rowCount,1);
+    await allow(provider,false);await db.adminPool.query('DELETE FROM public.practice_staff_subscriptions WHERE practice_id=$1',[practiceId]);
   });
 });

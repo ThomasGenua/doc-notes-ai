@@ -3,6 +3,8 @@ export type CoverageChart = { patientId: string; physicianId: string; label: str
 export type PriorRx = { id: string; medication_name: string; dosage: string; frequency: string; duration:string|null; recorded_on:string; hash:string };
 export type CoveragePath = ''|'lu'|'eap';
 export type CoverageFields = { product: string; indication: string; criterion: string; reasonCode: string; history: string; rationale: string };
+// A corrected presentation or LU category can change within one effective edition.
+export const worksheetProductKey=(v:CoverageListing)=>JSON.stringify([v.din,v.effective,v.status,v.name??'',v.strength??'',v.form??'',v.criteriaGroup??'',v.identitySource??'']);
 
 export function initialCoverageFields(listing: CoverageListing): CoverageFields {
   return {product: [listing.name, listing.strength, listing.form].filter(Boolean).join(' · '), indication:'', criterion:'', reasonCode:'', history:'', rationale:''};

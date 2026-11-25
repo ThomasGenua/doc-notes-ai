@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LanguageToggle } from '@/components/LanguageToggle';
+import {DeskFollowupQueue} from '@/components/medical/DeskFollowupQueue';
 import { useAuth } from '@/hooks/useAuth';
 import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 import {
@@ -199,6 +200,7 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
         </div>
       )}
 
+      <DeskFollowupQueue key={practiceId} practiceId={practiceId} clinicians={overview.clinicians} refresh={refresh} onBooked={reload}/>
       {booking && (
         <BookVisitDialog
           practiceId={practiceId}

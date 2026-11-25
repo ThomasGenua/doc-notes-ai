@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connectedRateBucket } from './rate-policy.js';
+test('draft reads and the booking receipt list use the read allowance; mutations do not',()=>{
+  for(const action of ['draft-status','draft-load'])assert.equal(connectedRateBucket('coverage-paperwork',action),'read');
+  assert.equal(connectedRateBucket('visit-booking','mine'),'read');
+  assert.equal(connectedRateBucket('visit-booking','send'),'workflow');
+  assert.equal(connectedRateBucket('coverage-paperwork','draft-save'),'workflow');
+});
 test('PDF draft reads do not spend the rendering/write allowance',()=>{
   for(const action of ['drafts','open-draft','history','list'])assert.equal(connectedRateBucket('pdf',action),'read');
   assert.equal(connectedRateBucket('pdf','save-draft'),'autosave');

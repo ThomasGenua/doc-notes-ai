@@ -47,6 +47,12 @@ For the in-visit update, add these three checks before using real data:
 
 ## Pilot-wide acceptance gates
 
+Before trying visit follow-through with real records, rehearse these with synthetic records:
+
+- From a signed note send a confirmed window. A covered receptionist books it, another cannot double-book it, and the clinician sees the actual time. Move it, cancel it, then rebook it. Check both the signed note and **My follow-up bookings**. Revoke sharing and verify that the staff account no longer sees that clinician's queue.
+- Save a partly written EAP worksheet including a manual edit to the generated text. Leave and resume in the same chart. After changing a selected prescription, verify the prior wording is available for comparison but cannot be copied as a verified worksheet. There should be no new care case or submission.
+- From a signed note track one already ordered test without searching for the patient again. Open it from the existing register and try an identical retry from another tab. There must be one expected result, no lab order and no recorded patient contact. A merely considered test must not be recorded.
+
 | Metric | Pass |
 | --- | --- |
 | Documentation time (recording → note attached) | median ≤ 10 min, p90 ≤ 20 min |

@@ -55,6 +55,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+import {MyVisitBookings} from './MyVisitBookings';
+
 interface DailyScheduleViewProps {
   patients: Patient[];
   onStartEncounter?: (appointment: Appointment) => void;
@@ -450,6 +452,8 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onOp
           <AppointmentImportButton onImported={() => void fetchAppointments()} />
         </div>
       </div>
+
+      <MyVisitBookings key={user?.id} onOpenNote={onOpenNote}/>
 
       {/* Stats */}
       <div className={cn("grid grid-cols-2 gap-3 md:gap-4", todayStats.notCheckedIn > 0 ? "md:grid-cols-5" : "md:grid-cols-4")}>
