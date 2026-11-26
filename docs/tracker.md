@@ -36,6 +36,11 @@ working hosted CI and [main protection](./protect-main.md);
 [legal/privacy decisions](./legal-signoff.md);
 and the [synthetic pilot exercise](./pilot-acceptance.md) before live partners.
 
+OSCAR filing stays qualification-gated. An ambiguous note write (`UNKNOWN`) is
+resolved by a clinician through
+[operator reconciliation](./oscar-phase4-validation.md#21-operator-reconciliation-of-ambiguous-writes);
+recording that decision does not enable live filing.
+
 The [pilot release report](./pilot-release-report.md) records these distinctions
 for an exact candidate. Local software, external operations and human approval
 are separate gates. Clinical-decision AI and unreviewed screens remain outside

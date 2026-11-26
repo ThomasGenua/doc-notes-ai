@@ -731,7 +731,9 @@ export function preparedPlatformAdminRoutes(app: Express): void {
              COALESCE(c.connected_provider_count,0)::int AS connected_provider_count,
              COALESCE(c.requires_reauth,false) AS requires_reauth,
              COALESCE(s.successful_note_writes,0)::int AS successful_note_writes,
-             COALESCE(s.failed_note_writes,0)::int AS failed_note_writes
+             COALESCE(s.failed_note_writes,0)::int AS failed_note_writes,
+             COALESCE(s.unresolved_unknown,0)::int AS unresolved_unknown,
+             s.oldest_unresolved_unknown_hours
         FROM public.oscar_integrations i
         JOIN public.practices p ON p.id=i.practice_id
         LEFT JOIN LATERAL (
@@ -743,14 +745,24 @@ export function preparedPlatformAdminRoutes(app: Express): void {
         ) c ON true
         LEFT JOIN LATERAL (
           SELECT count(*) FILTER (WHERE status='SENT') AS successful_note_writes,
-                 count(*) FILTER (WHERE status IN ('FAILED','UNKNOWN')) AS failed_note_writes
+                 count(*) FILTER (WHERE status IN ('FAILED','UNKNOWN')) AS failed_note_writes,
+                 -- An UNKNOWN write is only outstanding until a person records
+                 -- what they found; a reconciled row is history, not a queue.
+                 count(*) FILTER (WHERE status='UNKNOWN' AND reconciled_at IS NULL) AS unresolved_unknown,
+                 round(EXTRACT(EPOCH FROM now()-min(COALESCE(last_attempt_at,created_at))
+                       FILTER (WHERE status='UNKNOWN' AND reconciled_at IS NULL))/3600,1)
+                   AS oldest_unresolved_unknown_hours
             FROM public.oscar_note_syncs
            WHERE integration_id=i.id
         ) s ON true
        ORDER BY i.created_at DESC
     `);
-    const integrations = rows.map((row) => ({
+    const integrations = rows.map(({ unresolved_unknown, oldest_unresolved_unknown_hours, ...row }) => ({
       ...row,
+      unresolvedUnknown: unresolved_unknown,
+      oldestUnresolvedUnknownHours: oldest_unresolved_unknown_hours === null
+        ? null
+        : Number(oldest_unresolved_unknown_hours),
       capabilities: row.mode === 'live' && !config.OSCAR_LIVE_MODE_ENABLED
         ? initialOscarCapabilities('live')
         : row.capabilities,

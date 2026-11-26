@@ -20,6 +20,7 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
   let db: typeof import('../db.js');
   let doctor: { id: string; email: string; token: string };
   let outsider: { id: string; email: string; token: string };
+  let superadmin: { id: string; email: string; token: string };
   let practiceId = '';
   let outsidePracticeId = '';
   let integrationId = '';
@@ -33,6 +34,12 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
   let state = '';
   let requestToken = '';
   let appointmentSelectionToken = '';
+  /** Synthetic rows created by the reconciliation tests, removed in `after`. */
+  const seededNoteIds: string[] = [];
+  const seededPatientIds: string[] = [];
+  let ambiguousSyncId = '';
+  let countSync = { syncId: '', noteId: '', patientId: '', consultationId: '' };
+  let outsideSync = { syncId: '', noteId: '', patientId: '', consultationId: '' };
 
   before(async () => {
     process.env.NODE_ENV = 'test';
@@ -43,7 +50,12 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
     const { issueAccessToken } = await import('../auth/tokens.js');
 
     const { oscarRoutes } = await import('./routes.js');
-    api = createServer(buildApp({ testOnlyRoutes: oscarRoutes }));
+    // The unresolved-write counts live on the prepared Superadmin monitoring
+    // route, which is written but not mounted in the shipped app.
+    const { preparedPlatformAdminRoutes } = await import('../platform/routes.js');
+    api = createServer(buildApp({
+      testOnlyRoutes: (app) => { oscarRoutes(app); preparedPlatformAdminRoutes(app); },
+    }));
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
 
@@ -107,22 +119,30 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
         [liveIntegrationId, doctor.id],
       );
     });
+
+    const adminId = randomUUID();
+    const adminEmail = `oscar-superadmin-${adminId}@test.local`;
+    await db.withoutActor((tx) => tx.query(
+      `INSERT INTO public.users (id,email,email_confirmed_at,is_active,platform_role,user_metadata)
+       VALUES ($1,$2,now(),true,'superadmin',$3::jsonb)`,
+      [adminId, adminEmail, JSON.stringify({ full_name: 'Synthetic Operator' })],
+    ));
+    superadmin = { id: adminId, email: adminEmail, token: await issueAccessToken({ userId: adminId, email: adminEmail }) };
   });
 
   after(async () => {
     await db?.withoutActor(async (tx) => {
       await tx.query(`SELECT set_config('app.allow_destructive_purge','on',true)`);
       await tx.query(`DELETE FROM public.platform_audit_events WHERE actor_user_id = ANY($1) OR practice_id = ANY($2)`, [
-        [doctor?.id, outsider?.id].filter(Boolean),
+        [doctor?.id, outsider?.id, superadmin?.id].filter(Boolean),
         [practiceId, outsidePracticeId].filter(Boolean),
       ]);
       await tx.query(`DELETE FROM public.oscar_integrations WHERE id = ANY($1)`, [[integrationId, outsideIntegrationId, liveIntegrationId].filter(Boolean)]);
-      await tx.query(`DELETE FROM public.patient_notes WHERE id=$1`, [noteId || null]);
-      await tx.query(`DELETE FROM public.patient_notes WHERE id=$1`, [liveGateNoteId || null]);
-      await tx.query(`DELETE FROM public.patients WHERE id=ANY($1)`, [[patientId, liveGatePatientId].filter(Boolean)]);
+      await tx.query(`DELETE FROM public.patient_notes WHERE id=ANY($1)`, [[noteId, liveGateNoteId, ...seededNoteIds].filter(Boolean)]);
+      await tx.query(`DELETE FROM public.patients WHERE id=ANY($1)`, [[patientId, liveGatePatientId, ...seededPatientIds].filter(Boolean)]);
       await tx.query(`DELETE FROM public.practice_members WHERE practice_id = ANY($1)`, [[practiceId, outsidePracticeId].filter(Boolean)]);
       await tx.query(`DELETE FROM public.practices WHERE id = ANY($1)`, [[practiceId, outsidePracticeId].filter(Boolean)]);
-      await tx.query(`DELETE FROM public.users WHERE id = ANY($1)`, [[doctor?.id, outsider?.id].filter(Boolean)]);
+      await tx.query(`DELETE FROM public.users WHERE id = ANY($1)`, [[doctor?.id, outsider?.id, superadmin?.id].filter(Boolean)]);
     });
     if (api) await new Promise<void>((resolve) => api.close(() => resolve()));
     await db?.pool.end();
@@ -138,6 +158,67 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
         ...(init.headers ?? {}),
       },
     });
+
+  /**
+   * A synthetic note whose write outcome is ambiguous, seeded directly because
+   * no adapter call may be allowed to create one on demand. The idempotency key
+   * matches what the send route derives, so the retry guard is exercised against
+   * the real row rather than a lookalike.
+   */
+  const seedAmbiguousSync = async (
+    owner: { id: string },
+    ownerIntegrationId: string,
+    ownerPracticeId: string,
+    minutesAgo: number,
+    notes: string,
+  ) => {
+    const seededPatientId = randomUUID();
+    const seededNoteId = randomUUID();
+    const linkId = randomUUID();
+    const { rows: connections } = await db.adminPool.query<{ id: string }>(
+      `SELECT id FROM public.oscar_provider_connections WHERE integration_id=$1 AND user_id=$2`,
+      [ownerIntegrationId, owner.id],
+    );
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.patients (id,physician_id,first_name,last_name)
+         VALUES ($1,$2,'Synthetic','Ambiguous Write')`,
+        [seededPatientId, owner.id],
+      );
+      await tx.query(
+        `INSERT INTO public.patient_notes
+           (id,physician_id,patient_id,patient_name,chief_complaint,notes,status)
+         VALUES ($1,$2,$3,'Synthetic Ambiguous Write','Write verification',$4,'approved')`,
+        [seededNoteId, owner.id, seededPatientId, notes],
+      );
+      await tx.query(
+        `INSERT INTO public.oscar_consultation_links
+           (id,physician_id,practice_id,integration_id,provider_connection_id,patient_id,note_id,
+            demographic_reference_ciphertext,demographic_reference_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'synthetic-reference-ciphertext',$8)`,
+        [linkId, owner.id, ownerPracticeId, ownerIntegrationId, connections[0]!.id,
+          seededPatientId, seededNoteId, `synthetic-hash-${linkId}`],
+      );
+    });
+    const { rows: hashes } = await db.adminPool.query<{ content_hash: string }>(
+      `SELECT content_hash FROM public.patient_notes WHERE id=$1`,
+      [seededNoteId],
+    );
+    const syncId = randomUUID();
+    await db.adminPool.query(
+      `INSERT INTO public.oscar_note_syncs
+         (id,consultation_link_id,note_id,integration_id,physician_id,status,idempotency_key,
+          attempt_count,last_attempt_at,error_category,error_detail)
+       VALUES ($1,$2,$3,$4,$5,'UNKNOWN',$6,1,now()-($7::int * interval '1 minute'),
+               'stale_send_outcome','A previous send attempt did not record a confirmed outcome.')`,
+      [syncId, linkId, seededNoteId, ownerIntegrationId, owner.id,
+        createHash('sha256').update(`${ownerIntegrationId}:${seededNoteId}:${hashes[0]!.content_hash}`).digest('hex'),
+        minutesAgo],
+    );
+    seededNoteIds.push(seededNoteId);
+    seededPatientIds.push(seededPatientId);
+    return { syncId, noteId: seededNoteId, patientId: seededPatientId, consultationId: linkId };
+  };
 
   it('requires an active subscription even for the test adapter', async () => {
     await db.adminPool.query(`UPDATE public.gptdoc_subscriptions SET status='canceled' WHERE user_id=$1`, [doctor.id]);
@@ -475,6 +556,170 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
       attempt_count: 1,
       error_category: 'stale_send_outcome',
     });
+  });
+
+  it('lists ambiguous writes for their owner and never for another practice', async () => {
+    const { rows: stale } = await db.adminPool.query<{ id: string }>(
+      `SELECT id FROM public.oscar_note_syncs WHERE note_id=$1`,
+      [noteId],
+    );
+    ambiguousSyncId = stale[0]!.id;
+    // A second, older UNKNOWN write for this doctor: it stays unresolved after
+    // the reconciliation test and is what the operational count reports.
+    countSync = await seedAmbiguousSync(doctor, integrationId, practiceId, 180,
+      'Synthetic note for the unresolved-write count. No live OSCAR transmission.');
+    outsideSync = await seedAmbiguousSync(outsider, outsideIntegrationId, outsidePracticeId, 30,
+      'Synthetic note for another practice. No live OSCAR transmission.');
+
+    const mine = await call(doctor.token, '/oscar/syncs/unresolved');
+    assert.equal(mine.status, 200);
+    const mineBody = await mine.json() as {
+      liveModeEnabled: boolean;
+      syncs: Array<{
+        id: string; noteId: string; patientId: string; attemptCount: number;
+        errorCategory: string; patientLabel: string; consultationId: string;
+        integrationId: string;
+      }>;
+    };
+    assert.equal(mineBody.liveModeEnabled, false);
+    const ids = mineBody.syncs.map((row) => row.id);
+    assert.equal(ids.includes(ambiguousSyncId), true, 'the caller\'s ambiguous write is listed');
+    assert.equal(ids.includes(countSync.syncId), true);
+    assert.equal(ids.includes(outsideSync.syncId), false, 'another practice\'s ambiguous write is not listed');
+    assert.equal(ids[0], countSync.syncId, 'oldest attempt first');
+    const listed = mineBody.syncs.find((row) => row.id === ambiguousSyncId);
+    assert.equal(listed?.noteId, noteId);
+    assert.equal(listed?.attemptCount, 1);
+    assert.equal(listed?.errorCategory, 'stale_send_outcome');
+    assert.equal(listed?.integrationId, integrationId);
+    assert.ok(listed?.patientLabel.length, 'the operator can tell which chart needs checking');
+    assert.equal(JSON.stringify(mineBody).includes('Test-adapter note'), false, 'no note body is returned');
+
+    const theirs = await call(outsider.token, '/oscar/syncs/unresolved');
+    assert.equal(theirs.status, 200);
+    const theirIds = ((await theirs.json()) as { syncs: Array<{ id: string }> }).syncs.map((row) => row.id);
+    assert.deepEqual(theirIds, [outsideSync.syncId]);
+  });
+
+  it('refuses a reconciliation with no operator note', async () => {
+    const post = (body: Record<string, unknown>) => call(doctor.token, `/oscar/syncs/${ambiguousSyncId}/reconcile`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    assert.equal((await post({ resolution: 'sent' })).status, 400);
+    assert.equal((await post({ resolution: 'sent', note: '   ' })).status, 400);
+    assert.equal((await post({ resolution: 'sent', note: 'x'.repeat(501) })).status, 400);
+    assert.equal((await post({ note: 'Checked the chart.' })).status, 400);
+    assert.equal((await post({ resolution: 'maybe', note: 'Checked the chart.' })).status, 400);
+
+    const { rows } = await db.adminPool.query<{ reconciled_at: Date | null }>(
+      `SELECT reconciled_at FROM public.oscar_note_syncs WHERE id=$1`,
+      [ambiguousSyncId],
+    );
+    assert.equal(rows[0]?.reconciled_at, null, 'a refused request writes nothing');
+  });
+
+  it('records who resolved an ambiguous write and removes it from the unresolved list', async () => {
+    const reconciliationNote = 'Checked OSCAR chart: note present exactly once.';
+    const response = await call(doctor.token, `/oscar/syncs/${ambiguousSyncId}/reconcile`, {
+      method: 'POST',
+      body: JSON.stringify({ resolution: 'sent', note: reconciliationNote }),
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json() as { sync: Record<string, unknown> };
+    assert.equal(body.sync.id, ambiguousSyncId);
+    assert.equal(body.sync.noteId, noteId);
+    assert.equal(body.sync.integrationId, integrationId);
+    assert.equal(body.sync.status, 'UNKNOWN');
+    assert.equal(body.sync.resolution, 'sent');
+    assert.ok(typeof body.sync.reconciledAt === 'string');
+
+    const { rows } = await db.adminPool.query<{
+      status: string; resolution: string; reconciled_by: string;
+      reconciliation_note: string; reconciled_at: Date | null; attempt_count: number;
+    }>(
+      `SELECT status,resolution,reconciled_by,reconciliation_note,reconciled_at,attempt_count
+         FROM public.oscar_note_syncs WHERE id=$1`,
+      [ambiguousSyncId],
+    );
+    assert.equal(rows[0]?.status, 'UNKNOWN', 'reconciliation never clears the retry guard');
+    assert.equal(rows[0]?.resolution, 'sent');
+    assert.equal(rows[0]?.reconciled_by, doctor.id);
+    assert.equal(rows[0]?.reconciliation_note, reconciliationNote);
+    assert.ok(rows[0]?.reconciled_at instanceof Date);
+    assert.equal(rows[0]?.attempt_count, 1, 'reconciliation is not a send attempt');
+
+    const after = await call(doctor.token, '/oscar/syncs/unresolved');
+    const afterIds = ((await after.json()) as { syncs: Array<{ id: string }> }).syncs.map((row) => row.id);
+    assert.equal(afterIds.includes(ambiguousSyncId), false, 'a reconciled row leaves the queue');
+    assert.equal(afterIds.includes(countSync.syncId), true, 'other unresolved rows stay in it');
+
+    const { rows: audit } = await db.adminPool.query<{ detail: Record<string, unknown> }>(
+      `SELECT detail FROM public.platform_audit_events
+        WHERE event_type='OSCAR_NOTE_SYNC_RECONCILED' AND target_id=$1`,
+      [ambiguousSyncId],
+    );
+    assert.equal(audit.length, 1, 'the reconciliation is audited once');
+    assert.deepEqual(audit[0]?.detail, { resolution: 'sent' });
+    assert.equal(JSON.stringify(audit[0]?.detail).includes('Checked OSCAR chart'), false, 'operator prose stays out of the audit detail');
+
+    const again = await call(doctor.token, `/oscar/syncs/${ambiguousSyncId}/reconcile`, {
+      method: 'POST',
+      body: JSON.stringify({ resolution: 'duplicate', note: 'Second look.' }),
+    });
+    assert.equal(again.status, 409);
+    assert.equal((await again.json() as { code: string }).code, 'sync_already_reconciled');
+  });
+
+  it('still refuses automatic retry for a reconciled not_sent write', async () => {
+    const reconciled = await call(outsider.token, `/oscar/syncs/${outsideSync.syncId}/reconcile`, {
+      method: 'POST',
+      body: JSON.stringify({ resolution: 'not_sent', note: 'Checked chart: note absent. Filing outside GPTDoc.' }),
+    });
+    assert.equal(reconciled.status, 200);
+
+    const retry = await call(outsider.token, `/oscar/notes/${outsideSync.noteId}/send`, {
+      method: 'POST',
+      body: '{}',
+    });
+    assert.equal(retry.status, 409, 'not_sent does not make the row resendable');
+    assert.equal((await retry.json() as { code: string }).code, 'sync_outcome_unknown');
+
+    const { rows } = await db.adminPool.query<{
+      status: string; resolution: string; attempt_count: number; reconciled_at: Date | null;
+    }>(
+      `SELECT status,resolution,attempt_count,reconciled_at FROM public.oscar_note_syncs WHERE id=$1`,
+      [outsideSync.syncId],
+    );
+    assert.deepEqual({
+      status: rows[0]?.status,
+      resolution: rows[0]?.resolution,
+      attempt_count: rows[0]?.attempt_count,
+      reconciled: rows[0]?.reconciled_at !== null,
+    }, { status: 'UNKNOWN', resolution: 'not_sent', attempt_count: 1, reconciled: true });
+  });
+
+  it('reports outstanding ambiguous writes to a Superadmin without exposing their content', async () => {
+    const response = await call(superadmin.token, '/admin/integrations');
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.doesNotMatch(text, /Test-adapter note|Synthetic note for the unresolved|Checked chart/);
+    const body = JSON.parse(text) as {
+      integrations: Array<{
+        id: string;
+        unresolvedUnknown: number;
+        oldestUnresolvedUnknownHours: number | null;
+        failed_note_writes: number;
+      }>;
+    };
+    const mine = body.integrations.find((row) => row.id === integrationId);
+    assert.equal(mine?.unresolvedUnknown, 1, 'the reconciled row is not counted as outstanding');
+    assert.ok((mine?.oldestUnresolvedUnknownHours ?? 0) > 2.8, 'the oldest outstanding write is about three hours old');
+    assert.ok((mine?.oldestUnresolvedUnknownHours ?? 0) < 3.2);
+
+    const theirs = body.integrations.find((row) => row.id === outsideIntegrationId);
+    assert.equal(theirs?.unresolvedUnknown, 0);
+    assert.equal(theirs?.oldestUnresolvedUnknownHours, null, 'a practice with nothing outstanding reports no age');
   });
 
   it('degrades on timeout without deleting a valid provider authorization and recovers after a passing test', async () => {

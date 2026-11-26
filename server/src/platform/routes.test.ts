@@ -316,6 +316,8 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
         requires_reauth: boolean;
         successful_note_writes: number;
         failed_note_writes: number;
+        unresolvedUnknown: number;
+        oldestUnresolvedUnknownHours: number | null;
         capabilities: Record<string, string>;
       }>;
     };
@@ -325,6 +327,8 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
     assert.equal(integration?.requires_reauth, false);
     assert.equal(integration?.successful_note_writes, 0);
     assert.equal(integration?.failed_note_writes, 0);
+    assert.equal(integration?.unresolvedUnknown, 0);
+    assert.equal(integration?.oldestUnresolvedUnknownHours, null);
     assert.equal(integration?.capabilities.note_writeback, 'unverified');
 
     const { rows } = await db.adminPool.query<{
