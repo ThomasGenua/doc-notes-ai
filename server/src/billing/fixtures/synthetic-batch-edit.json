@@ -1,0 +1,26 @@
+{
+  "_label": "SYNTHETIC BATCH EDIT REPORT — not a real MC EDT file. See docs/reference/ohip-remittance-format.md.",
+  "source": "SyntheticRemittance",
+  "synthetic": true,
+  "format": "gptdoc.synthetic-remittance.v1",
+  "kind": "batch_edit",
+  "period": "202609",
+  "errors": [
+    {
+      "healthNumber": "9876543217",
+      "serviceDate": "2026-09-04",
+      "feeCode": "K030A",
+      "submittedCents": 4000,
+      "rejectionCode": "A4",
+      "rejectionText": "Synthetic rejection: service not eligible as submitted"
+    },
+    {
+      "healthNumber": "9876543217",
+      "serviceDate": "2026-09-05",
+      "feeCode": "A001A",
+      "submittedCents": 5000,
+      "rejectionCode": "H1",
+      "rejectionText": "Synthetic rejection: health number and version code do not match"
+    }
+  ]
+}

@@ -8,7 +8,7 @@
  */
 
 import { supabase } from '@/integrations/supabase/client';
-import { apiPost } from '@/lib/api/client';
+import { apiGet, apiPost, apiPostText } from '@/lib/api/client';
 
 export interface OhipServiceItem {
   feeCode: string;
@@ -141,6 +141,69 @@ export function markBatchSubmitted(
   batchId: string,
 ): Promise<{ data: { ok: boolean } | null; error: { message: string } | null }> {
   return apiPost<{ ok: boolean }>(`/billing/ohip/batch/${batchId}/submitted`, {});
+}
+
+export interface ImportedRemittance {
+  imported: boolean;
+  remittanceId: string | null;
+  kind: 'ra' | 'batch_edit';
+  period: string;
+  lineCount: number;
+  matchedCount: number;
+  unmatchedCount: number;
+  ambiguousCount: number;
+  warnings: string[];
+}
+
+/**
+ * The ministry's answer is a file, so the body is the file's text, not JSON.
+ * The server refuses an unrecognised header rather than guessing at a layout.
+ */
+export function importRemittance(
+  text: string,
+): Promise<{ data: ImportedRemittance | null; error: { message: string } | null }> {
+  return apiPostText<ImportedRemittance>('/billing/ohip/remittances', text);
+}
+
+export interface ReconciliationLine {
+  id: string;
+  claimId: string | null;
+  healthNumber: string;
+  serviceDate: string;
+  feeCode: string;
+  submittedCents: number;
+  paidCents: number;
+  adjustmentCents: number;
+  rejectionCode: string | null;
+  rejectionText: string | null;
+  matchStatus: 'matched' | 'unmatched' | 'ambiguous';
+}
+
+export interface OhipReconciliation {
+  period: string;
+  totals: {
+    submittedCents: number;
+    paidCents: number;
+    rejectedCents: number;
+    adjustedCents: number;
+  };
+  counts: { lines: number; matched: number; unmatched: number; ambiguous: number };
+  lines: ReconciliationLine[];
+  unmatchedLines: ReconciliationLine[];
+  ambiguousLines: ReconciliationLine[];
+  topRejectionCodes: { code: string; count: number; submittedCents: number }[];
+  signedUnbilled: {
+    count: number;
+    notes: { noteId: string; patientId: string; signedAt: string }[];
+  };
+}
+
+export function fetchReconciliation(
+  period: string,
+): Promise<{ data: OhipReconciliation | null; error: { message: string } | null }> {
+  return apiGet<OhipReconciliation>(
+    `/billing/ohip/reconciliation?period=${encodeURIComponent(period)}`,
+  );
 }
 
 /**

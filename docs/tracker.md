@@ -41,6 +41,13 @@ resolved by a clinician through
 [operator reconciliation](./oscar-phase4-validation.md#21-operator-reconciliation-of-ambiguous-writes);
 recording that decision does not enable live filing.
 
+OHIP reconciliation now imports a batch edit report or remittance advice and
+matches it to claims by the identity the batch writer embeds. The importer reads
+a labelled synthetic document only: no real MC EDT sample exists in the
+repository, so the fixed-width reader is not shipped and the claims screen
+stays `unreviewed`. See [ohip-reconciliation.md](./ohip-reconciliation.md) and
+[the format note](./reference/ohip-remittance-format.md).
+
 The [pilot release report](./pilot-release-report.md) records these distinctions
 for an exact candidate. Local software, external operations and human approval
 are separate gates. Clinical-decision AI and unreviewed screens remain outside
