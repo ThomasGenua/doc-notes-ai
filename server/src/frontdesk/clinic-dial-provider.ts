@@ -3,7 +3,7 @@ import {z} from 'zod';
 // Most clinics use the manual phone. Do not load the optional carrier's SDK
 // into every API worker on startup; Node caches it on the first actual use.
 const requireCarrier=createRequire(import.meta.url);
-const carrier=()=>requireCarrier('twilio') as typeof import('twilio').default;
+const carrier=()=>requireCarrier('twilio') as typeof import('twilio');
 const line=/^\+1[2-9]\d{2}[2-9]\d{6}$/;
 export function patientNumber(raw:string|null):string|null{
   if(!raw||!/^[+()\d .-]+$/.test(raw))return null;
