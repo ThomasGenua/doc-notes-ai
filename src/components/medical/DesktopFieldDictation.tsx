@@ -28,6 +28,7 @@ function FieldCapture({patientId,deviceId,language,onBusy,platform}:Props&{platf
   useEffect(()=>{if(transcript){setText(previous=>[previous,transcript].filter(Boolean).join(' '));check(false);clearTranscript();}},[transcript,clearTranscript]);
   useEffect(()=>{const off=bridge?.onFieldResult?.(r=>{if(r.id!==id.current)return;id.current='';setPending(false);check(false);
     if(r.reason==='inserted'){setText('');setMessage('inserted');}
+    else if(r.reason==='target-refused')setMessage('target-refused');
     else setMessage(r.reason==='unconfirmed'?'unconfirmed':'stopped');});
     window.addEventListener('blur',release);
     return()=>{off?.();window.removeEventListener('blur',release);clearTimeout(limit.current);held.current=false;if(id.current)void bridge?.cancelField?.(id.current).catch(()=>{});};
@@ -49,5 +50,6 @@ function FieldCapture({patientId,deviceId,language,onBusy,platform}:Props&{platf
     {pending&&<p role="status">{ui('Focus the empty field. {mod}+Shift+F8 selects it; F9 with the same modifiers confirms the visible preview. F10 cancels.',{mod})} <Button type="button" onClick={()=>void bridge?.cancelField?.(id.current)}>{ui('Cancel')}</Button></p>}
     {message&&<p role="status">{message==='inserted'?ui('Text inserted in the selected editor. No chart was filed.'):
       message==='unconfirmed'?ui('Insertion not confirmed. Check the field before retrying.'):
+      message==='target-refused'?ui('This window is not a permitted dictation target. Nothing was typed; the reviewed text stays here for manual copy.'):
       message==='stopped'?ui('Transfer stopped. Verify the empty field and try again.'):ui('Transfer unavailable. No confirmed insertion.')}</p>}</section>;
 }

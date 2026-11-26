@@ -27,3 +27,13 @@ it('offers no field transfer without the development capability',async()=>{
   await waitFor(()=>expect(bridge.capabilities).toHaveBeenCalled());expect(screen.queryByText(/Dictate to an empty/)).toBeNull();
   expect(voice.startListening).not.toHaveBeenCalled();expect(bridge.armField).not.toHaveBeenCalled();
 });
+it('keeps the reviewed text for manual copy when the target is refused',async()=>{
+  render(<DesktopFieldDictation {...props}/>);fireEvent.click(await screen.findByText('Dictate to an empty desktop field (development)'));
+  const input=await screen.findByLabelText('Review field text');
+  fireEvent.change(input,{target:{value:'Synthetic refused words'}});fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button',{name:'Select destination field'}));
+  const req=bridge.armField.mock.calls[0][0];
+  act(()=>bridge.onFieldResult.mock.calls[0][0]({id:req.id,reason:'target-refused'}));
+  expect((input as HTMLTextAreaElement).value).toBe('Synthetic refused words');
+  expect(await screen.findByText(/not a permitted dictation target/)).toBeTruthy();
+});

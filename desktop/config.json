@@ -4,5 +4,12 @@
   "apiUrl": "http://localhost:8080",
   "development": true,
   "updateUrl": null,
-  "publisherName": null
+  "publisherName": null,
+  "fieldDictation": {
+    "enabled": false,
+    "targets": {
+      "pssuite": false,
+      "accuro": false
+    }
+  }
 }
