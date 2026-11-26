@@ -23,7 +23,7 @@ async function main() {
   let electron;
   try {
     await fs.mkdir(path.join(root, 'profile'));
-    for (const file of ['main.cjs', 'preload.cjs', 'policy.cjs', 'vault.cjs', 'call-link.cjs']) await fs.copyFile(path.join(__dirname, '..', file), path.join(root, file));
+    for (const file of ['main.cjs', 'preload.cjs', 'policy.cjs', 'vault.cjs', 'call-link.cjs','field-dictation.cjs']) await fs.copyFile(path.join(__dirname, '..', file), path.join(root, file));
     await fs.writeFile(path.join(root, 'config.json'), JSON.stringify({ development: true, appUrl: origin + '/app', apiUrl: origin }));
     await fs.writeFile(path.join(root, 'entry.cjs'), `const { app, BrowserWindow, shell, dialog } = require('electron');
       global.syntheticCallConfirmation = 0; global.syntheticOpenedCall = null;
@@ -57,6 +57,8 @@ async function main() {
       return { count: rows.length, byte: saved.bytes[0], length: saved.bytes.length, cameraDenied, locked, staleWriteDenied, other: otherRows.length, remaining: (await bridge.listRecovery()).length };
     });
     assert.deepEqual(outcome, { count: 1, byte: 42, length: 32000, cameraDenied: true, locked: true, staleWriteDenied: true, other: 0, remaining: 0 });
+    assert.equal(await page.evaluate(async()=> (await window.gptdocDesktop.capabilities()).fieldDictation),false);
+    assert.equal(await page.evaluate(async()=>{try{await window.gptdocDesktop.armField({id:crypto.randomUUID(),patientId:crypto.randomUUID(),text:'Synthetic',reviewed:true});return false;}catch{return true;}}),true);
     assert.equal(await page.evaluate(() => window.gptdocDesktop.openCall('https://clinic.example.test/synthetic')), false);
     await electron.evaluate(() => { global.syntheticCallConfirmation = 1; });
     assert.equal(await page.evaluate(() => window.gptdocDesktop.openCall('https://clinic.example.test/synthetic')), true);

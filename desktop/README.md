@@ -67,3 +67,7 @@ Still outstanding: Apple/Windows signing and notarization, a verified update cha
 Use synthetic conversations only. For Windows and macOS separately, record the app build, OS version, headset, call platform and permission state. Cover both speakers, tab/system capture, mute/unmute, call termination, Share cancellation, no-audio selection, mic rejection, Bluetooth disconnect/reconnect, pause/resume, sleep/lock, account switch, network loss before/after a flush, disk full, corrupt vault, expiry after restart, recovery with missing/empty parts, and duplicate-import avoidance. Verify no video files or plaintext audio/metadata reach disk and that a cleanly attached note retains the intended patient identity.
 
 `npm test` covers vault and loopback-serving rules. `npm run test:smoke` launches a hidden isolated Electron instance with a synthetic local auth server, checks the real preload/sandbox/OS encryption and navigation containment, and removes its synthetic temporary profile. It does not access a microphone or inference provider. The root frontend tests cover source acquisition, mixing, recorder lifecycle and recovery review. macOS results must be captured on a Mac; Windows results cannot substitute.
+
+## Reviewed field-dictation pilot
+
+For the optional Notepad/TextEdit workflow, native helper compilation and synthetic device checklist, see [Clinic workflows](../docs/clinic-workflows.md#desktop-field-dictation--synthetic-qualification-only). It is disabled by default, not a live EMR integration, and does not share the clipboard.
