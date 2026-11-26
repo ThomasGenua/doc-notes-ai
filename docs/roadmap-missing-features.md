@@ -19,7 +19,7 @@ deliver all workstreams at once. Re-estimate after a clinic and vendor are selec
 | 2 | Complete French UI and patient-facing review | 4–8 weeks | French-Canadian clinical translator and representative clinic reviewers |
 | 3 | OHIP tracking only, then remittance import | 4–6 weeks | Approved billing workflow, current specifications and clinic authorization |
 | 4 | One vendor's live EMR read/filing pilot | 8–16 weeks for the first vendor; 4–8 per additional vendor | Clinic selection, approved API/sandbox, contract and supported write scope |
-| 5 | Licensed two-drug interaction support | 4–8 weeks after licence/API access | Clinical-use rights, data-boundary review and intended-use/regulatory decision |
+| 5 | Licensed drug-interaction support — provider seam implemented; licence and clinical-use review outstanding | 4–8 weeks after licence/API access | Clinical-use rights, data-boundary review and intended-use/regulatory decision |
 
 Start vendor and drug-data procurement discussions in parallel, without sending
 patient data or promising dates. If the first clinic needs a different order,
@@ -29,23 +29,34 @@ Use synthetic fixtures until the clinic explicitly authorizes a pilot.
 ## 1. Two-drug interaction checker
 
 **Current state:** `DrugInteractionView` is a Health Canada drug-product directory.
-It can find products and display ingredients, routes and market status; it does
-not establish whether two medicines interact. Do not reinterpret an empty product
-search as evidence of safety.
+It can find products and display ingredients, routes and market status; the product
+directory itself does not establish whether two medicines interact. Do not
+reinterpret an empty product search as evidence of safety.
+
+**Provider seam implemented (2026-11-26):** `server/src/terminology/drug-interactions.ts`
+and `POST /terminology/interactions` now define the licensed boundary and send only
+normalized names, DINs and ingredients. With no licence the source reports
+`unconfigured` and returns no pairs; it never approximates an interaction. A
+licence-free duplicate-ingredient and duplicate-DIN check is always on, because it
+reads only the list the clinician entered. The DrugBank endpoint must come from the
+signed contract (`DRUGBANK_INTERACTIONS_URL`), and the clinical/regulatory gates below
+remain open. See [drug-interactions.md](drug-interactions.md).
 
 **Scope:** two selected, normalized drug products/ingredients; explicit resolution
 of combination products; duplicate-ingredient checks; interaction severity,
 evidence/source version, clinical explanation and reviewed management guidance.
 Distinguish “no listed interaction in this source” from “safe”, “unsupported drug”,
 “coverage incomplete” and “service unavailable”. No automatic prescribing,
-patient-specific dose advice, medication-list scanning or chart changes in v1.
+patient-specific dose advice, chart scanning or chart changes in v1; the
+medication list is typed by the clinician, not read from a chart.
 
 **Data and licensing:** evaluate a licensed DrugBank clinical API (or an equivalent
 contracted clinical knowledge source). Obtain rights for commercial clinical use,
 display, caching, derived text, update distribution, attribution and audit retention.
 An API key or academic download is not a clinical-use licence. DrugBank's commercial
 licensing requirements and request-logging practices need explicit review; send
-normalized drug IDs only, not names, health-card numbers, chart text or patient IDs.
+normalized drug identifiers only — a name, DIN or ingredient — not health-card
+numbers, chart text, patient IDs, notes or dates.
 Drug pairs and request metadata can still be sensitive in context.
 See [DrugBank licensing FAQ](https://dev.drugbank.com/guides/faqs),
 [API reference](https://docs.drugbank.com/api-docs),
@@ -66,8 +77,10 @@ exemption. [Health Canada SaMD guidance](https://www.canada.ca/en/health-canada/
 **Acceptance:** licensed clinical reference agrees on the reviewed test set;
 combination products, spelling ambiguity, unknown medicines, stale data and outages
 never produce false reassurance; provenance is visible; no PHI leaves in requests
-or logs; clinician explicitly acknowledges limitations. Feature remains disabled
-until the clinical and regulatory release gates are signed off.
+or logs; clinician explicitly acknowledges limitations. Licensed interaction
+results remain unavailable until the clinical and regulatory release gates are
+signed off; the licence-free duplicate checks may run because they display only
+what the clinician entered.
 
 ## 2. OHIP billing tracking
 

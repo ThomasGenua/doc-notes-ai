@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, apiPost } from "@/lib/api/client";
 import { OntarioDrugCoverage } from './OntarioDrugCoverage';
+import { MedicationListInteractionPanel } from './MedicationListInteractionPanel';
 
 interface CanadianDrugProduct {
   detailsLoaded?: boolean;
@@ -186,10 +187,14 @@ export function DrugInteractionView() {
           </Card>
         )}
 
+        <MedicationListInteractionPanel />
+
         <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
           Health Canada&apos;s Drug Product Database confirms regulatory product records; it does not provide patient-specific treatment advice.
-          Verify prescribing details, contraindications, interactions, and provincial formulary coverage before use.
-          This is not a two-drug interaction checker. Product details may be cached for up to 15 minutes.
+          The medication-list check reports only what the licensed interaction source returns, plus duplicate ingredients and DINs in the list itself.
+          When no licence is configured it says so and shows no interaction pairs; an empty result never means a combination is safe.
+          Verify prescribing details, contraindications and provincial formulary coverage before use. This is not a prescribing mandate.
+          Product details may be cached for up to 15 minutes.
         </div>
       </div>
     </div>
