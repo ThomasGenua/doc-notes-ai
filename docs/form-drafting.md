@@ -79,6 +79,50 @@ the database refuses to rewrite it.
 submitting, or filing, and the document says so on its own face. This
 fictional form has nowhere to go.
 
+## Official forms: mechanically fillable, not yet qualified
+
+The forms a clinic actually sends are government and insurer blanks — Ontario's
+4422-84 laboratory requisition, WSIB Form 8, OCF-18 and OCF-23, the CRA T2201,
+the MTO Medical Condition Report, the CPP disability medical report. This change
+makes the *mechanism* work for them. It does not make any of them supported.
+
+- **The blank is the clinic's.** `POST /forms/:templateId/pdf` takes the blank
+  as an upload on that request. No government PDF is downloaded, embedded,
+  committed or cached, and none is redistributed.
+- **Encrypted blanks are decrypted for the request only.** Ontario 4422-84 is
+  encrypted. `server/src/forms/pdf-fill.ts` runs `qpdf --decrypt` on a temp copy
+  inside the app's temp directory, deletes the directory in `finally`, and never
+  stores the password. A blank with only an owner password opens with no
+  password, as it does in a viewer; one with a real user password is refused
+  until the clinic supplies it. If `qpdf` is not installed the route refuses with
+  `unsupported: 'decryption-unavailable'` — it never returns a file it could not
+  open. `server/src/forms/pdf-fill-tools.ts` is the check;
+  `npm run check:document-tools` reports it (qpdf is Apache-2.0, pdf-lib MIT).
+- **The cap is 400 canonical fields, not 100.** 4422-84 alone has 109 fields and
+  112 widgets. A blank with more than `MAX_FORM_FIELDS` is refused with the count
+  named, rather than truncated.
+- **Only names the blank actually has are written.** An answer naming a missing
+  field is refused; fields are never guessed by position. The page count of the
+  output is asserted against the input, so a page cannot be dropped silently.
+- **Only approved answers are used, and the browser cannot post answers.** The
+  route reads the draft inside the caller's transaction, requires `approved`
+  status plus a per-answer approval stamp, and returns 409 otherwise. A draft
+  that is not approved cannot become a filled government form.
+- **Flattening is opt-in.** It is applied only when the request asks, because a
+  flattened file can no longer be corrected.
+- **Every registry entry is unverified.** `server/src/forms/official-forms.ts`
+  records each form's source URL, retrieval date, blank SHA-256, canonical field
+  count and mapping, with `verified: false` and `redistributed: false`
+  throughout. Mappings are empty until somebody reads the canonical names off a
+  specific blank; two mapping rows claiming the same canonical field are refused
+  at load.
+
+What a clinic must still do, every time: obtain the current blank from the
+publisher, confirm the revision its recipient accepts, supply the blank (and its
+password) for the request, and have a person compare the filled output against
+the printed form before it is used. **Generation is not submission** — nothing
+here sends, files or faxes the result.
+
 ## What the server guarantees
 
 The browser sends **identifiers, never content**. A request carrying the text
@@ -155,6 +199,7 @@ PDF format is declared in the schema but not implemented in this change.
 - **At most 20 source records** per draft.
 - **Clinic templates and the fictional demonstration form.** A clinician can draft from their own `custom_forms` row, or from two clinic-authored samples that are labeled as samples and are not government or insurer forms. The Northmoor demonstration form remains fictional. A draft keeps the template snapshot it started with; a later template edit does not change it.
 - **PDF export** of an approved form is produced on the server from that snapshot. Downloading it records generation, not delivery. The form can also be saved to the chart as an immutable completed-form copy.
+- **Official blanks are filled by a separate route** and are not exported through this text/PDF renderer. That route needs the clinic's own blank and an approved draft; see "Official forms" above.
 - **The export ledger records production, not delivery.** It says a document
   was generated from a draft version. It says nothing about whether anything
   was sent, and deliberately so.
@@ -177,6 +222,15 @@ Software tests, all synthetic data, reported separately from model evaluation.
   sources; invented ids, wrong quotes and too-short quotes discarded.
 - `server/src/forms/prompt.test.ts` — the fence, and what the prompt does and
   does not contain.
+- `server/src/forms/pdf-fill.test.ts` — the filler against synthetic blanks
+  generated in the test: 150 fields fill (the old 100 cap is gone), 401 are
+  refused with the count named, an unknown field is refused, every page is kept,
+  an unapproved draft is blocked, and a missing `qpdf` is reported as a typed
+  `decryption-unavailable` rather than a broken file. The encrypted cases — 120
+  fields through `qpdf --decrypt`, an owner-password-only blank with no password,
+  and a wrong password — are skipped with a stated reason when `qpdf` is not
+  installed. The registry's load-time refusal of two rows claiming one canonical
+  field is covered in the same file.
 - `server/src/authz/form-drafts.test.ts` — against Postgres as the ordinary API
   role: row isolation, version conflicts, a draft cannot be moved to another
   patient or change its template, an approved status needs a stamp, an export

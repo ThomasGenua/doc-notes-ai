@@ -83,7 +83,11 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
     cors({
       origin: config.CORS_ORIGINS,
       credentials: true,
-      exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],
+      exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset',
+        // The official-form fill route returns a PDF whose blank/output hashes
+        // are the only way a client can check the file against the export
+        // ledger (forms/routes.ts).
+        'X-Form-Blank-Sha256', 'X-Form-Output-Sha256', 'X-Form-Verification'],
     }),
   );
   // Own bounded parser, limiter and logger. Must precede the ordinary request
