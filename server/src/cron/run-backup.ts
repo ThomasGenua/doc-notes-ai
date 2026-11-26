@@ -98,6 +98,137 @@ export function backupConfigProblems(): string[] {
   return problems;
 }
 
+/**
+ * Live PostgreSQL archive settings, as pg_settings and pg_stat_archiver
+ * report them. Kept as plain data so the rules can be tested without a
+ * database.
+ */
+export interface WalArchiveSettings {
+  archiveMode: string;
+  archiveCommand: string;
+  archiveTimeoutSeconds: number;
+  walLevel: string;
+  lastArchivedAt: Date | null;
+  lastFailedAt: Date | null;
+  failedCount?: number;
+}
+
+/** The RPO target: archive_timeout=300 means at most five minutes of WAL. */
+export const RPO_ARCHIVE_TIMEOUT_SECONDS = 300;
+/** A quiet database must still archive a segment within the hour. */
+const WAL_ARCHIVE_FRESHNESS_MS = 60 * 60 * 1000;
+
+/**
+ * Every reason continuous archiving would not meet the five-minute recovery
+ * point. Empty means the running server is archiving; it does not prove the
+ * shipper is uploading, which is what the drill and the bucket lifecycle
+ * checks are for.
+ */
+export function walArchiveProblems(settings: WalArchiveSettings, now = new Date()): string[] {
+  const problems: string[] = [];
+  const mode = settings.archiveMode.trim();
+  const command = settings.archiveCommand.trim();
+  const level = settings.walLevel.trim();
+
+  if (mode !== 'on' && mode !== 'always') {
+    problems.push(
+      `archive_mode is ${mode || 'off'}: continuous WAL archiving is not configured, so the ` +
+        'recovery point is the last nightly dump.',
+    );
+  }
+  if (!command || command === '(disabled)') {
+    problems.push(
+      'archive_command is empty: PostgreSQL will fill pg_wal and never release a segment, ' +
+        'and no WAL can be replayed.',
+    );
+  }
+  if (!Number.isFinite(settings.archiveTimeoutSeconds) || settings.archiveTimeoutSeconds <= 0) {
+    problems.push(
+      'archive_timeout is 0: WAL is archived only when a segment fills, so a quiet clinic ' +
+        'has no bounded recovery point.',
+    );
+  } else if (settings.archiveTimeoutSeconds > RPO_ARCHIVE_TIMEOUT_SECONDS) {
+    problems.push(
+      `archive_timeout is ${settings.archiveTimeoutSeconds}s; it must be ${RPO_ARCHIVE_TIMEOUT_SECONDS}s ` +
+        'or less for the five-minute RPO target.',
+    );
+  }
+  if (level !== 'replica' && level !== 'logical') {
+    problems.push(`wal_level is ${level || 'unknown'}; it must be replica (or logical) for base-backup recovery.`);
+  }
+
+  if (!settings.lastArchivedAt) {
+    problems.push('PostgreSQL has archived no WAL segments yet (pg_stat_archiver.last_archived_time is null).');
+  } else {
+    const age = now.getTime() - settings.lastArchivedAt.getTime();
+    if (age > WAL_ARCHIVE_FRESHNESS_MS) {
+      const minutes = Math.floor(age / 60_000);
+      problems.push(
+        `the last archived WAL segment is ${minutes} minutes old; it must be under 60. ` +
+          'Check pg_stat_archiver and the archive_command.',
+      );
+    }
+  }
+
+  if (settings.lastFailedAt && (!settings.lastArchivedAt || settings.lastFailedAt > settings.lastArchivedAt)) {
+    const count = settings.failedCount ? ` (${settings.failedCount} failed attempts)` : '';
+    problems.push(
+      `the last WAL archive attempt failed after the last success${count}; ` +
+        'check pg_stat_archiver and the archive_command.',
+    );
+  }
+
+  return problems;
+}
+
+/**
+ * The local retention rule. A retention shorter than the base-backup interval
+ * would prune the only restorable base backup before its replacement exists,
+ * which looks like a green check and is not one.
+ */
+export function walRetentionProblem(
+  raw: string | undefined,
+  baseBackupIntervalDays = 7,
+): string | null {
+  const value = raw?.trim() ?? '';
+  if (!value) {
+    return 'WAL_ARCHIVE_RETENTION_DAYS is unset: local base backups and WAL are never pruned, or a ' +
+      'script invented a period nobody chose.';
+  }
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    return 'WAL_ARCHIVE_RETENTION_DAYS must be a positive whole number of days.';
+  }
+  if (Number(value) < baseBackupIntervalDays) {
+    return (
+      `WAL_ARCHIVE_RETENTION_DAYS is ${value} days, shorter than ` +
+      `WAL_BASE_BACKUP_INTERVAL_DAYS (${baseBackupIntervalDays}): the only base backup can be ` +
+      'pruned before its replacement exists.'
+    );
+  }
+  return null;
+}
+
+/** A missing or stale drill marker is a warning, never a hard failure. */
+export function drillMarkerProblem(
+  lastDrill: Date | null,
+  now = new Date(),
+  markerPath = 'the drill marker',
+): string | null {
+  if (!lastDrill) {
+    return (
+      `no restore drill marker at ${markerPath}: run deploy/restore-drill.sh. ` +
+      'A backup nobody has restored is a hypothesis.'
+    );
+  }
+  const days = Math.floor((now.getTime() - lastDrill.getTime()) / 86_400_000);
+  if (days > 30) {
+    return (
+      `the last restore drill at ${markerPath} was ${days} days ago; the target is every 30 days.`
+    );
+  }
+  return null;
+}
+
 function backupScriptPath(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   return join(here, '..', '..', 'scripts', 'backup.sh');
