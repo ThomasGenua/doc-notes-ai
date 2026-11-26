@@ -36,7 +36,7 @@ import { billingRoutes } from './billing/routes.js';
 import { stripeWebhookRoute, subscriptionRoutes } from './billing/subscription-routes.js';
 import { platformAdminRoutes } from './platform/routes.js';
 import { frontDeskRoutes } from './frontdesk/routes.js';
-import { faxRoutes } from './fax/routes.js';
+import { faxRoutes, faxWebhookRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import {companionRoutes} from './companion/routes.js';
 import { formDraftingRoutes } from './forms/routes.js';
@@ -124,6 +124,10 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
       },
     }),
   );
+
+  // Before the JSON parser: the fax provider signs the exact bytes it sent,
+  // and the route verifies that HMAC over the raw body.
+  faxWebhookRoutes(app);
 
   // Before the JSON parser: Stripe signs the exact bytes it sent, and the
   // route reads them unparsed (billing/subscription-routes.ts).

@@ -5,6 +5,7 @@ import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
 import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { runBackup } from './run-backup.js';
 import { purgeRecordingUploads } from '../scribe/recording-uploads.js';
+import { pollInboundFaxes } from '../fax/poller.js';
 
 /**
  * What is supposed to run, how often, and who runs it.
@@ -68,6 +69,19 @@ export const JOBS: readonly JobDefinition[] = [
       const result = await purgeRecordingUploads();
       // A normal return with failed deletions must not report a healthy job.
       if (result.failed) throw new Error(`Working-audio cleanup failed for ${result.failed} receipt(s); references retained for retry.`);
+      return { detail: { ...result } };
+    },
+  },
+  {
+    name: 'fax-inbound-poll',
+    description:
+      'Recovers inbound faxes missed by the provider webhook and enqueues them into the existing holding queue. ' +
+      'No-op when FAX_PROVIDER is unset; the recorded detail says whether it polled or skipped.',
+    intervalMs: 5 * MINUTE,
+    graceMs: 30 * MINUTE,
+    run: async () => {
+      const result = await pollInboundFaxes();
+      if (result.failed) throw new Error(`Inbound fax poll deferred ${result.failed} item(s) for retry.`);
       return { detail: { ...result } };
     },
   },

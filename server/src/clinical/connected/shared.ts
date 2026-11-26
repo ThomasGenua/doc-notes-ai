@@ -64,3 +64,14 @@ export async function audit(tx: Tx, actor: Actor, patientId: string | null, acti
   await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
     VALUES($1,$1,$6,$2,$3,$4,$5::jsonb)`, [actor.userId, table, recordId, patientId, JSON.stringify({ workflow: action, ...metadata }),action==='coverage_worksheet_read'?'view':'update']);
 }
+
+/**
+ * Audit an event with no clinician behind it — an inbound fax webhook or a lab
+ * feed. actor_id is NULL rather than the physician's id: a provider delivery is
+ * not something the clinician did, and an audit trail that says otherwise is
+ * the kind of false evidence this table exists to prevent.
+ */
+export async function auditSystem(tx: Tx, physicianId: string, table: string, action: string, recordId: string, metadata: Record<string, unknown> = {}) {
+  await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
+    VALUES($1,NULL,$2,$3,$4,NULL,$5::jsonb)`, [physicianId, action, table, recordId, JSON.stringify({ workflow: action, system: true, ...metadata })]);
+}

@@ -34,9 +34,30 @@ export interface FaxSendResult {
   error?: string;
 }
 
+/**
+ * One received fax, in the provider-agnostic shape the inbound webhook and the
+ * poller share. `documentUrl` is fetched server-side; it is never rendered or
+ * logged. The envelope is this deployment's contract, not a documented SRFax
+ * webhook: no real provider has been qualified against it yet.
+ */
+export interface InboundFax {
+  providerMessageId: string;
+  fromFax: string;
+  toFax: string;
+  pages: number;
+  receivedAt: string;
+  documentUrl: string;
+}
+
 export interface FaxProvider {
   readonly name: string;
   send(request: FaxSendRequest): Promise<FaxSendResult>;
+  /**
+   * Undelivered/undownloaded inbound faxes for the poller. Optional because a
+   * provider that only pushes webhooks cannot be listed. Absence is reported as
+   * "not configured", never as "nothing arrived".
+   */
+  listInbound?: () => Promise<InboundFax[]>;
 }
 
 export interface SrfaxConfig {
@@ -45,6 +66,12 @@ export interface SrfaxConfig {
   password: string;
   senderEmail: string;
   senderFax: string;
+  /**
+   * Operator-supplied relay that exposes the documented generic inbound list.
+   * SRFax has no listing implemented here because its real response fields are
+   * not present in this repository to verify; the relay is the honest seam.
+   */
+  inboundFeedUrl?: string;
 }
 
 /**
@@ -53,7 +80,7 @@ export interface SrfaxConfig {
  * this function.
  */
 export function srfaxProvider(cfg: SrfaxConfig): FaxProvider {
-  return {
+  const provider: FaxProvider = {
     name: 'srfax',
     async send(request: FaxSendRequest): Promise<FaxSendResult> {
       const form = new URLSearchParams({
@@ -103,6 +130,35 @@ export function srfaxProvider(cfg: SrfaxConfig): FaxProvider {
       return { ok: true, providerJobId: String(parsed.Result ?? '') };
     },
   };
+
+  if (cfg.inboundFeedUrl) {
+    const feedUrl = cfg.inboundFeedUrl;
+    provider.listInbound = async (): Promise<InboundFax[]> => {
+      let response: Response;
+      try {
+        response = await fetch(feedUrl, {
+          method: 'GET',
+          redirect: 'error',
+          signal: AbortSignal.timeout(30_000),
+          headers: {
+            Accept: 'application/json',
+            // The relay is operator-run; the same account credentials already
+            // used for Queue_Fax authenticate this pull. Never logged.
+            Authorization: `Basic ${Buffer.from(`${cfg.accountId}:${cfg.password}`, 'utf8').toString('base64')}`,
+          },
+        });
+      } catch {
+        throw new Error('Fax inbound feed unreachable');
+      }
+      if (!response.ok) throw new Error(`Fax inbound feed refused the request (${response.status})`);
+      const parsed = (await response.json().catch(() => null)) as { items?: unknown } | null;
+      if (!parsed || !Array.isArray(parsed.items)) throw new Error('Fax inbound feed returned an unexpected shape');
+      if (parsed.items.length > 100) throw new Error('Fax inbound feed returned too many items');
+      return parsed.items as InboundFax[];
+    };
+  }
+
+  return provider;
 }
 
 export interface FaxEnv {
@@ -112,6 +168,7 @@ export interface FaxEnv {
   FAX_PASSWORD?: string | undefined;
   FAX_SENDER_EMAIL?: string | undefined;
   FAX_SENDER_FAX?: string | undefined;
+  FAX_INBOUND_FEED_URL?: string | undefined;
 }
 
 /**
@@ -130,6 +187,8 @@ export function providerFromEnv(env: FaxEnv): FaxProvider | null {
     password: FAX_PASSWORD,
     senderEmail: FAX_SENDER_EMAIL,
     senderFax: FAX_SENDER_FAX,
+    ...(env.FAX_INBOUND_FEED_URL ? { inboundFeedUrl: env.FAX_INBOUND_FEED_URL } : {}),
+
   });
 }
 

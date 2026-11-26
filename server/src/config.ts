@@ -313,6 +313,23 @@ const schema = z.object({
   FAX_SENDER_EMAIL: z.string().optional(),
   FAX_SENDER_FAX: z.string().optional(),
   /**
+   * Shared secret for inbound fax webhooks. Unset means /fax/inbound and
+   * /fax/status answer 503 rather than trusting an unauthenticated caller.
+   * At least 32 characters because this is the only thing standing between a
+   * provider retry and PHI entering the holding queue.
+   */
+  FAX_WEBHOOK_SECRET: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(32, 'FAX_WEBHOOK_SECRET must be at least 32 characters').optional(),
+  ),
+  /**
+   * Operator-supplied relay that lists undelivered inbound faxes for the
+   * poller. It speaks this deployment's generic contract (GET, JSON
+   * { items: InboundFax[] }), not an unverified SRFax action. Unset means the
+   * poller records a skip instead of claiming there was nothing to recover.
+   */
+  FAX_INBOUND_FEED_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  /**
    * Stripe, for GPTDoc's own subscription. This is not patient billing.
    *
    * All optional. Without the secret key and both price IDs the Subscription

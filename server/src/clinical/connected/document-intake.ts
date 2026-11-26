@@ -8,7 +8,9 @@ import {extractDocument,OCR_LANGUAGES,DocumentTextError,type ExtractedPage} from
 import {audit,chart,confirmedPatientIdentity,digest,id,parse,patientIdentityHash,WorkflowError,writing,type Tx} from './shared.js';
 import {inspectIntakePdf,selectedPages,splitIntakePdf,suggestedCategory} from './intake-pdf.js';
 const endpoint=clinicalEndpoint(),s3=new S3Client({region:process.env.AWS_REGION??'ca-central-1',...(endpoint?{endpoint,forcePathStyle:true}:{})});
-interface Intake {id:string;physician_id:string;file_name:string;source_path:string;source_etag:string;source_hash:string;page_count:number;pages:ExtractedPage[];state:string;version:number}
+interface Intake {id:string;physician_id:string;file_name:string;source_path:string;source_etag:string;source_hash:string;page_count:number|null;pages:ExtractedPage[];state:string;version:number;source:string;source_ref:string|null;received_at:Date|null;duplicate_of_intake_id:string|null;source_meta:Record<string,unknown>}
+/** Only uploaded and inbound-fax rows have PDF pages the sorting workspace can split. */
+function requiresPdf(row:Intake){if(row.source!=='upload'&&row.source!=='efax')throw new WorkflowError(409,'This held item has no PDF pages. Review the raw laboratory message; do not file it from the sorting workspace.');}
 const base=z.object({id,version:z.number().int().positive()});
 const pageList=z.array(z.number().int().min(1).max(20)).min(1).max(20);
 let processing=0;
@@ -49,7 +51,7 @@ async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   }
   if(action==='list'){
     const body=parse(z.object({cursor:id.optional(),state:z.enum(['held','filed','dismissed']).default('held')}).strict(),raw);
-    return withActor(actor,async tx=>{const rows=(await tx.query('SELECT id,file_name,page_count,state,version,created_at FROM public.document_intakes WHERE physician_id=$1 AND state=$2 AND ($3::uuid IS NULL OR id>$3) ORDER BY id LIMIT 21',[actor.userId,body.state,body.cursor??null])).rows;return {items:rows.slice(0,20),nextCursor:rows.length>20?rows[19].id:null};});
+    return withActor(actor,async tx=>{const rows=(await tx.query('SELECT id,file_name,page_count,state,version,created_at,source,source_ref,received_at,duplicate_of_intake_id,source_meta FROM public.document_intakes WHERE physician_id=$1 AND state=$2 AND ($3::uuid IS NULL OR id>$3) ORDER BY id LIMIT 21',[actor.userId,body.state,body.cursor??null])).rows;return {items:rows.slice(0,20),nextCursor:rows.length>20?rows[19].id:null};});
   }
   if(action==='read'){
     const body=parse(z.object({id}).strict(),raw);
@@ -62,7 +64,7 @@ async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   }
   if(action==='preview'||action==='extract'){
     const body=parse(base.extend({language:z.enum(Object.keys(OCR_LANGUAGES) as ['en','fr','es','pt','zh','ja','it']).default('en')}).strict(),raw);
-    const row=await withActor(actor,tx=>intake(tx,actor,body.id));current(row,body.version);
+    const row=await withActor(actor,tx=>intake(tx,actor,body.id));current(row,body.version);requiresPdf(row);
     return bounded(async()=>{const bytes=await original(row,actor);
       if(action==='preview')return {pdfBase64:bytes.toString('base64')};
       const pages=await extractDocument(bytes,body.language);
@@ -73,7 +75,7 @@ async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   }
   if(action==='candidates'){
     const body=parse(base.extend({pages:pageList,query:z.string().trim().max(100).default('')}).strict(),raw);
-    return withActor(actor,async tx=>{const row=await intake(tx,actor,body.id);current(row,body.version);const pages=selectedPages(body.pages,row.page_count);
+    return withActor(actor,async tx=>{const row=await intake(tx,actor,body.id);current(row,body.version);requiresPdf(row);const pages=selectedPages(body.pages,row.page_count!);
       const text=row.pages.filter(p=>pages.includes(p.page)).map(p=>p.text).join('\n').toLocaleLowerCase();
       const pattern=`%${body.query.replace(/[\\%_]/g,'\\$&')}%`;
       const rows=(await tx.query(`SELECT id,first_name,last_name,date_of_birth,
@@ -90,9 +92,9 @@ async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   }
   if(action==='save'){
     const body=parse(base.extend({mutationId:id,draft:z.object({pages:z.array(z.number().int().min(1).max(20)).max(20),patientId:id.nullable(),title:z.string().max(200),category:z.enum(['general','lab','imaging','referral','discharge'])}).strict()}).strict(),raw);
-    return withActor(actor,async tx=>{const row=await intake(tx,actor,body.id,true);const prior=(await tx.query('SELECT draft_mutation_id,draft_request_hash FROM public.document_intakes WHERE id=$1 AND physician_id=$2',[body.id,actor.userId])).rows[0],hash=digest(body);
+    return withActor(actor,async tx=>{const row=await intake(tx,actor,body.id,true);requiresPdf(row);const prior=(await tx.query('SELECT draft_mutation_id,draft_request_hash FROM public.document_intakes WHERE id=$1 AND physician_id=$2',[body.id,actor.userId])).rows[0],hash=digest(body);
       if(prior.draft_mutation_id===body.mutationId){if(prior.draft_request_hash!==hash)throw new WorkflowError(409,'Retry content changed.');return {version:row.version};}
-      current(row,body.version);if(body.draft.pages.length)selectedPages(body.draft.pages,row.page_count);if(body.draft.patientId)await chart(tx,actor,body.draft.patientId);await writing(tx);
+      current(row,body.version);if(body.draft.pages.length)selectedPages(body.draft.pages,row.page_count!);if(body.draft.patientId)await chart(tx,actor,body.draft.patientId);await writing(tx);
       const updated=(await tx.query('UPDATE public.document_intakes SET draft=$2::jsonb,draft_mutation_id=$3,draft_request_hash=$4,version=version+1,updated_at=now() WHERE id=$1 RETURNING version',[body.id,JSON.stringify(body.draft),body.mutationId,hash])).rows[0];return {version:updated.version};});
   }
   if(action!=='file')throw new WorkflowError(400,'Unknown document sorting action.');
@@ -102,11 +104,11 @@ async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   const replay=await withActor(actor,previous);if(replay){if(replay.request_hash!==hash)throw new WorkflowError(409,'This retry ID names different filing instructions.');return {documentId:replay.document_id};}
   const row=await withActor(actor,async tx=>{
     await confirmedPatientIdentity(tx,actor,body.patientId,body.patientIdentityHash);
-    const incoming=await intake(tx,actor,body.id);current(incoming,body.version);
-    await unfiledPages(tx,actor,incoming.source_hash,selectedPages(body.pages,incoming.page_count));return incoming;
+    const incoming=await intake(tx,actor,body.id);current(incoming,body.version);requiresPdf(incoming);
+    await unfiledPages(tx,actor,incoming.source_hash,selectedPages(body.pages,incoming.page_count!));return incoming;
   });
   return bounded(async()=>{
-    const bytes=await original(row,actor),pages=selectedPages(body.pages,row.page_count),output=await splitIntakePdf(bytes,pages),outputHash=byteHash(output);
+    const bytes=await original(row,actor),pages=selectedPages(body.pages,row.page_count!),output=await splitIntakePdf(bytes,pages),outputHash=byteHash(output);
     const key=`${actor.userId}/intake-copies/${body.mutationId}.pdf`;
     // A lost response may leave this deterministic object. Reuse only exact bytes.
     try{await s3.send(new PutObjectCommand({...clinicalObject(key),Body:output,ContentType:'application/pdf',ContentLength:output.length,ServerSideEncryption:'AES256',IfNoneMatch:'*'}),{abortSignal:AbortSignal.timeout(15000)});}

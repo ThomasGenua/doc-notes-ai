@@ -15,8 +15,27 @@ export interface HL7Message {
     dateTime: string;
     messageId: string;
   };
-  pid: { patientId: string; patientName: string; dateOfBirth: string; gender: string };
-  obr: { testName: string; testCode: string; orderDate: string; resultDate: string };
+  pid: {
+    patientId: string;
+    /** PID-3 component 1, usually a health number or MRN. */
+    healthNumber: string;
+    /** PID-5 components 1 and 2, kept separately so a name match is never guessed. */
+    familyName: string;
+    givenName: string;
+    patientName: string;
+    dateOfBirth: string;
+    gender: string;
+  };
+  obr: {
+    testName: string;
+    testCode: string;
+    orderDate: string;
+    resultDate: string;
+    /** OBR-16 (fallback ORC-12), family and given name. */
+    orderingProvider: string;
+    /** OBR-25 result status as sent (F, P, C, …). */
+    resultStatus: string;
+  };
   obx: {
     testName: string;
     value: string;
@@ -29,11 +48,20 @@ export interface HL7Message {
 
 export function parseHL7(raw: string): HL7Message | null {
   try {
-    const segments = raw.split(/\r?\n/).filter((s) => s.trim());
+    // HL7 v2's default segment terminator is a bare carriage return, which is
+    // what buildMsaAck/buildOrm emit. Accept CR, LF and CRLF: splitting only on
+    // newline made a real \r-delimited ORU look like one giant MSH segment.
+    const segments = raw.split(/\r\n|\r|\n/).filter((s) => s.trim());
     const msg: HL7Message = {
       msh: { sendingApp: '', sendingFacility: '', messageType: '', dateTime: '', messageId: '' },
-      pid: { patientId: '', patientName: '', dateOfBirth: '', gender: '' },
-      obr: { testName: '', testCode: '', orderDate: '', resultDate: '' },
+      pid: {
+        patientId: '', healthNumber: '', familyName: '', givenName: '',
+        patientName: '', dateOfBirth: '', gender: '',
+      },
+      obr: {
+        testName: '', testCode: '', orderDate: '', resultDate: '',
+        orderingProvider: '', resultStatus: '',
+      },
       obx: [],
     };
 
@@ -48,17 +76,31 @@ export function parseHL7(raw: string): HL7Message | null {
         msg.msh.dateTime = formatHL7Date(fields[6] || '');
         msg.msh.messageId = fields[9] || '';
       } else if (type === 'PID') {
-        msg.pid.patientId = fields[3]?.split('^')[0] || '';
-        const nameParts = (fields[5] || '').split('^');
-        msg.pid.patientName = `${nameParts[1] || ''} ${nameParts[0] || ''}`.trim();
+        // PID-3 may repeat with '~'; the first repetition is the primary id.
+        const idParts = ((fields[3] || '').split('~')[0] || '').split('^');
+        msg.pid.healthNumber = idParts[0] || '';
+        msg.pid.patientId = msg.pid.healthNumber;
+        const nameParts = ((fields[5] || '').split('~')[0] || '').split('^');
+        msg.pid.familyName = nameParts[0] || '';
+        msg.pid.givenName = nameParts[1] || '';
+        msg.pid.patientName = `${msg.pid.givenName} ${msg.pid.familyName}`.trim();
         msg.pid.dateOfBirth = formatHL7Date(fields[7] || '');
         msg.pid.gender = fields[8] || '';
+      } else if (type === 'ORC') {
+        if (!msg.obr.orderingProvider) {
+          const parts = (fields[12] || '').split('^');
+          msg.obr.orderingProvider = [parts[2], parts[1]].filter(Boolean).join(' ').trim() || parts[0] || '';
+        }
       } else if (type === 'OBR') {
         const testParts = (fields[4] || '').split('^');
         msg.obr.testCode = testParts[0] || '';
         msg.obr.testName = testParts[1] || testParts[0] || '';
         msg.obr.orderDate = formatHL7Date(fields[7] || '');
         msg.obr.resultDate = formatHL7Date(fields[22] || fields[7] || '');
+        const providerParts = (fields[16] || '').split('^');
+        const provider = [providerParts[2], providerParts[1]].filter(Boolean).join(' ').trim() || providerParts[0] || '';
+        if (provider) msg.obr.orderingProvider = provider;
+        msg.obr.resultStatus = fields[25] || '';
       } else if (type === 'OBX') {
         const testParts = (fields[3] || '').split('^');
         msg.obx.push({

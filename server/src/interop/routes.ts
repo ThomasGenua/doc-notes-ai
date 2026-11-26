@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { Express, NextFunction, Request, Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
+import { Hl7InboundError, ingestHl7Inbound } from './hl7-inbound.js';
 import { emrReadiness, requireEmrAdapter } from './emr-adapter.js';
 
 /** Result segments accepted in one ORU message; each becomes one insert. */
@@ -63,6 +64,30 @@ export function interopRoutes(app: Express): void {
   app.get('/interop/emr/readiness', authenticate, (_req, res) => res.json(emrReadiness()));
   // Fail closed; accepting a URL or credentials here would invent an integration.
   app.post('/interop/emr/file', authenticate, (_req, _res) => requireEmrAdapter(null));
+  /**
+   * Inbound lab results enter the holding queue, not a chart.
+   *
+   * Authenticated by the same per-physician lab key as /interop/hl7/oru, so
+   * the physician whose key received the message is the owner of the queue
+   * item. Unlike the older ORU route, this one does not write lab_results and
+   * does not match on name plus date alone: see interop/hl7-inbound.ts.
+   */
+  app.post('/interop/hl7/inbound', authenticateOrLabKey, limiter(60, 60_000), express.text({ type: ['application/hl7-v2', 'text/plain'], limit: '1mb' }), async (req, res) => {
+    const raw = typeof req.body?.payload === 'string'
+      ? req.body.payload
+      : typeof req.body === 'string'
+        ? req.body
+        : '';
+    if (!raw) return res.status(400).json({ error: 'HL7 payload is required.' });
+    try {
+      const result = await ingestHl7Inbound(req.actor, raw);
+      return res.status(result.idempotent ? 200 : 202).json(result);
+    } catch (error) {
+      if (error instanceof Hl7InboundError) return res.status(error.status).json({ error: error.message });
+      req.log?.error('interop: inbound HL7 ingestion failed');
+      return res.status(500).json({ error: 'The laboratory message could not be held for review.' });
+    }
+  });
   app.post('/interop/hl7/oru', authenticateOrLabKey, limiter(30, 60_000), async (req, res) => {
     const raw = typeof req.body?.payload === 'string'
       ? req.body.payload

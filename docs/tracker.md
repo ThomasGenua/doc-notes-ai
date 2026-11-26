@@ -52,3 +52,11 @@ The [pilot release report](./pilot-release-report.md) records these distinctions
 for an exact candidate. Local software, external operations and human approval
 are separate gates. Clinical-decision AI and unreviewed screens remain outside
 the agreed pilot boundary.
+
+Inbound e-fax and HL7 results now enter the existing document holding queue as
+held, unassigned items (`source='efax'` or `'hl7'`); neither path files to a
+chart. The fax webhook and delivery receipt routes are tested with synthetic
+signatures only. The envelope is this deployment's contract, not a qualified
+SRFax webhook, and the poller needs an operator relay at
+`FAX_INBOUND_FEED_URL`. No live fax provider or laboratory feed has been called.
+See [document-intake-and-messaging.md](./document-intake-and-messaging.md#inbound-sources).
