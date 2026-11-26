@@ -284,14 +284,23 @@ const schema = z.object({
    */
   AUTH_ANONYMOUS_REQUESTS_PER_HOUR: z.coerce.number().int().positive().default(30),
   // Core clinical rows are owned by physician_id. Practice membership exists
-  // for administrative modules, but it does not make a nurse/front-desk user
-  // a shared-chart collaborator. The pilot therefore supports one independent
-  // clinician chart per account, not shared-practice tenancy. No other value
-  // is accepted until shared-practice RLS exists across the clinical record.
-  // The one exception is the front desk (server/src/frontdesk/): a paid office
-  // staff seat reaches the schedule and contact details of the clinicians who
-  // allow it, through its own routes, and nothing else of the chart.
-  PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
+  // for administrative modules, but by itself it does not make a nurse or
+  // front-desk user a shared-chart collaborator.
+  //
+  //   solo-clinician  one independent clinician chart per account. The
+  //                   default, and unchanged: no coverage grant can exist
+  //                   (server/src/index.ts refuses to boot if one does).
+  //   team-coverage   a practice's owner/administrator may grant one account
+  //                   a timed, revocable window on ONE patient's chart
+  //                   (chart_coverage_grants). Ownership does not move; the
+  //                   grant is checked by server/src/authz/coverage.ts and by
+  //                   the matching RLS policies in migration 0108.
+  //
+  // The other exception remains the front desk (server/src/frontdesk/): a paid
+  // office staff seat reaches the schedule and contact details of the
+  // clinicians who allow it, through its own routes, and nothing else of the
+  // chart.
+  PILOT_TENANCY_MODE: z.enum(['solo-clinician', 'team-coverage']).default('solo-clinician'),
   // Outbound HL7 ORM destination. Unset means lab orders stay queued and
   // the send route returns 503 rather than pretending the message left.
   LAB_INTERFACE_URL: z.string().optional(),

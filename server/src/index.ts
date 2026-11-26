@@ -5,6 +5,7 @@ import { pool } from './db.js';
 import { attachRealtime, closeRealtime } from './realtime/routes.js';
 import { startScheduler } from './cron/scheduler.js';
 import { startInstructionWorker } from './instructions/service.js';
+import { assertCoverageMode } from './authz/coverage.js';
 
 const app = buildApp();
 
@@ -31,9 +32,20 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
-server.listen(config.PORT, '0.0.0.0', () => {
-  console.log(`[server] listening on 0.0.0.0:${config.PORT}`);
-});
+// Solo tenancy is inert: a chart coverage grant in the table while the mode is
+// solo-clinician is a deployment that believes a second clinician has access
+// this process will not honour. Refuse to start rather than let that be found
+// at a chart. In team-coverage the check is a no-op.
+assertCoverageMode()
+  .then(() => {
+    server.listen(config.PORT, '0.0.0.0', () => {
+      console.log(`[server] listening on 0.0.0.0:${config.PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error('[tenancy] refusing to start:', err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
 
 // Scheduled maintenance — the encounter-audio retention purge, and warnings for
 // the jobs this process cannot run. Started after listen() so a scheduler fault

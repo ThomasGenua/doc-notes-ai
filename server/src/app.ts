@@ -36,6 +36,7 @@ import { billingRoutes } from './billing/routes.js';
 import { stripeWebhookRoute, subscriptionRoutes } from './billing/subscription-routes.js';
 import { platformAdminRoutes } from './platform/routes.js';
 import { frontDeskRoutes } from './frontdesk/routes.js';
+import { coverageGrantRoutes } from './coverage/routes.js';
 import { faxRoutes, faxWebhookRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import {companionRoutes} from './companion/routes.js';
@@ -246,6 +247,9 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   // A clinic's office staff, with a paid seat, on the schedules of the
   // clinicians who allow it. Its own guard covers everything under /front-desk.
   frontDeskRoutes(app);
+  // Timed chart coverage: a practice owner grants one account a window on one
+  // patient's chart. Its own guard covers /practice/coverage-grants.
+  coverageGrantRoutes(app);
   faxRoutes(app);
   accountRoutes(app);
   directoryListingRoutes(app);
