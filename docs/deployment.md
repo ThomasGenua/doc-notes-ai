@@ -90,10 +90,47 @@ modules, but it does not grant a nurse or front-desk account shared access to
 those chart rows. Pretending otherwise would produce a clinic where staff see
 empty lists rather than the clinician's record.
 
-`PILOT_TENANCY_MODE=solo-clinician` is therefore the only server-accepted mode.
-Each clinician account is an isolated chart owner. Do not sell or configure a
-shared-practice workflow until practice-scoped RLS and matching application
-authorization cover the entire clinical record.
+`PILOT_TENANCY_MODE=solo-clinician` remains the default and the mode a pilot
+runs in. Each clinician account is an isolated chart owner. Do not sell or
+configure a shared-practice workflow until practice-scoped RLS and matching
+application authorization cover the entire clinical record.
+
+### Team coverage (opt-in, one patient at a time)
+
+A deployment that deliberately supports a locum, covering physician, resident,
+PA/NP or clinic nurse may set `PILOT_TENANCY_MODE=team-coverage`. This does not
+make a practice's charts shared. It lets a practice owner or administrator
+grant one account a timed, revocable window on ONE patient's chart:
+
+- a grant lives in `chart_coverage_grants` (migration 0108), with a role of
+  `locum`, `covering`, `resident`, `np` or `nurse`, a required reason, and a
+  window of at most 90 days;
+- `patients.physician_id` never changes, and a grantee write must stay on the
+  owner's chart (`private.chart_owner`);
+- the owner keeps full access before, during and after the window;
+- an expired or revoked grant denies on the next check — there is no cache;
+- grants are managed only through `GET/POST/DELETE /practice/coverage-grants`,
+  which is owner/administrator-only. The table is not exposed through `/data`.
+
+Operator steps for one clinic:
+
+1. Apply migrations (`cd server; npm run migrate`) so `0108` exists.
+2. Set `PILOT_TENANCY_MODE=team-coverage` for that deployment only, and restart.
+3. As the practice owner, create the grant:
+   `POST /practice/coverage-grants` with `practiceId`, `patientId`,
+   `granteeUserId`, `role`, `startsAt`, `endsAt` and `reason`.
+4. Revoke early with `DELETE /practice/coverage-grants/:id`.
+
+Solo deployments are unaffected: with no grant rows the coverage policies and
+the application predicate add nothing. If a grant row exists while the mode is
+`solo-clinician`, the server refuses to boot rather than leaving a clinic that
+believes it is covered unable to open the chart.
+
+The bespoke feature routes that filter `physician_id` directly (letters, form
+drafting, documents, scribe recordings, visit packets, instructions) remain
+owner-only in this change. The chart screens served through `/data` are the
+covered surface; widening a feature route requires converting its own
+`physician_id` filters to the patient's owner, and that is not done here.
 
 **One deliberate exception: the front desk** (`docs/front-desk.md`). The
 practice owner decided to sell office staff seats before that work is done. A

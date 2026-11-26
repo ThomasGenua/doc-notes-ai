@@ -19,6 +19,7 @@ import {
   viaPatientOwnership,
   type Scope,
 } from './scopes.js';
+import { chartCoverageScope } from './coverage-scope.js';
 
 export type Action = 'select' | 'insert' | 'update' | 'delete';
 
@@ -994,6 +995,12 @@ const POLICIES: Record<string, TablePolicy> = {
 /**
  * Returns the WHERE fragment authorizing `actor` for `action` on `table`.
  * Unknown table or unlisted action denies.
+ *
+ * Coverage grants are added here rather than in each table's entry so there is
+ * exactly one place the chart's grant arm exists. It applies only to the
+ * tables listed in COVERAGE_CHART_TABLES and only to actions the registry
+ * already allows, so an unregistered table still fails closed. In solo mode
+ * chartCoverageScope() returns null and the fragment is unchanged.
  */
 export function scopeFor(
   table: string,
@@ -1002,8 +1009,15 @@ export function scopeFor(
   actor: Actor,
   params: ParamBuilder,
 ): string {
-  const scope = POLICIES[table]?.[action] ?? denyAll;
-  return scope(alias, actor, params);
+  const registered = POLICIES[table]?.[action];
+  if (!registered) return denyAll(alias, actor, params);
+  // An explicit deny is a decision, not an empty slot: coverage must never be
+  // OR-ed into it (note_revisions.insert, note_cosignatures.insert, and every
+  // table whose delete is refused would otherwise gain a grantee arm).
+  if (registered === denyAll) return registered(alias, actor, params);
+  const base = registered(alias, actor, params);
+  const coverage = chartCoverageScope(table, action, alias, actor, params);
+  return coverage ? `(${base} OR ${coverage})` : base;
 }
 
 export function isTableExposed(table: string): boolean {
