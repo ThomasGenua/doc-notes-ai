@@ -292,6 +292,7 @@ describe('what the helper has no way to do', () => {
       'extension/lib/menus.js',
       'extension/lib/protocol.js',
       'extension/manifest.json',
+      'extension/manifest.production.json',
       'extension/panel/boot.js',
       'extension/panel/panel.css',
       'extension/panel/panel.html',

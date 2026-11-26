@@ -105,7 +105,10 @@ saved.
 
 ## Install it (for trying it out)
 
-There is no build step. The folder is the extension.
+`manifest.json` in this folder is the **development** manifest: it names GPTDoc
+at `gptdoc.ai` and on `localhost` ports 4173, 5173 and 8081, so the helper can be
+tried against a development copy of GPTDoc. There is no compile step for
+loading the folder this way.
 
 1. Open `chrome://extensions` (Edge: `edge://extensions`).
 2. Turn on **Developer mode**.
@@ -114,52 +117,76 @@ There is no build step. The folder is the extension.
 5. Reload any GPTDoc tab that was already open. The helper only starts
    listening to a page when the page loads.
 
-Clinicians cannot be asked to do that. For a clinic it has to be published
-first (below), so it can be installed from the store or by the clinic's IT.
+Clinicians cannot be asked to do that. For a clinic the store package is built
+and published (below), so it can be installed from the store or by the clinic's
+IT.
+
+## Build the store package
+
+A store upload must not carry the development manifest: with those origins in
+it, any program serving a page on the localhost ports could hand the helper text
+under a patient's name. There are two manifests and a script that checks the
+difference between them.
+
+| File | What it is for |
+| --- | --- |
+| `manifest.json` | Development. What **Load unpacked** reads, localhost included. |
+| `manifest.production.json` | The store manifest. The same, with the localhost origins and the plain-HTTP optional permission removed. |
+| `build.mjs` | Validates both and writes the zip. Plain Node, no dependencies. |
+
+```
+npm run check:extension   # validate only; writes nothing; exits non-zero on any problem
+npm run build:extension   # writes dist/gptdoc-emr-helper-<version>.zip
+```
+
+The check parses both manifests, fails if their versions or any field other than
+the origins disagree, fails if the production manifest still names `localhost`,
+`127.0.0.1` or a plain `http://` address, and fails if any file named by either
+manifest, by the panel page or by an `import` is missing. The zip holds only
+what the browser loads: `manifest.json` (the production one, renamed),
+`background.js`, `content/`, `lib/`, `panel/` and `icons/`. It leaves out this
+README, `STORE.md` and the build script. Timestamps are fixed and entries are
+sorted, so the same tree gives the same bytes on the same Node.
+
+The check runs in CI beside `check:bundle-scope`, and in
+`scripts/pre-merge-check.sh`. `extension/build.test.mjs` holds both sides: the
+development manifest still names localhost, the production one does not, the
+version is the same in both, and `--check` passes on the committed tree.
 
 ## Publish it
 
-Not done, and not something this repository can do: it needs the product
-owner's developer account.
+The listing copy, permission justifications, privacy text, screenshot checklist
+and the account steps are in [`STORE.md`](STORE.md). Publishing itself is not
+something this repository can do: it needs the product owner's developer
+accounts, and the steps that need a person are marked there.
 
-1. Take the development addresses out first: the `localhost` and `127.0.0.1`
-   lines in `content_scripts[0].matches` in `manifest.json`, and the same lines
-   in `GPTDOC_ORIGINS` in `lib/protocol.js`. They are there so the helper can be
-   tried against a development copy of GPTDoc. In a published helper they
-   would let any program serving a page on those ports hand it text under a
-   patient's name. The two lists must still agree; a test compares them.
-2. Zip the contents of this folder, without `README.md` if you like (it is not
-   used).
-3. In the Chrome Web Store developer dashboard, create an item and upload the
-   zip. The store asks what each permission is for:
+1. `npm run check:extension && npm run build:extension`.
+2. Upload `dist/gptdoc-emr-helper-<version>.zip` to the Chrome Web Store
+   developer dashboard and to Edge Add-ons — not this folder, which is the
+   development manifest.
+3. Bump `version` in **both** manifests for every upload. The check fails if
+   they disagree.
 
-   | Permission | What it is for |
-   | --- | --- |
-   | `storage` | Holds one note, in memory only, for up to 15 minutes |
-   | `alarms` | Forgets that note after 15 minutes |
-   | `sidePanel` | The panel that shows whose note is held and the Insert buttons |
-   | `scripting` | Types the note into the field the clinician clicked |
-   | `activeTab` | Lets it type into a tab only after its button or menu is pressed there |
-   | `contextMenus` | The right-click menu, for EMR windows that have no toolbar |
-   | Optional site access | Asked for one site at a time, when the clinician presses "Always allow" |
-
-4. The store's privacy form: the helper handles health information, on the
-   clinician's own machine, and collects and transmits none of it. The store
-   will want a privacy policy that says the same.
-5. Edge Add-ons is a separate listing, from the same folder.
-
-Bump `version` in `manifest.json` for every upload.
+One thing the production manifest does not change: `lib/protocol.js` still lists
+the development origins, because the build ships that file as written. The list
+is the background script's second lock — it refuses to type into GPTDoc's own
+pages, and checks again where a note came from — and it cannot be reached from a
+localhost page, because the browser does not run the listening script there
+under the production manifest. If GPTDoc moves, both lists change together
+(below).
 
 ## Another address for GPTDoc
 
 The helper listens on `gptdoc.ai`, `www.gptdoc.ai`, and the addresses a
 development machine uses. A clinic that runs GPTDoc at its own address needs a
-build of the helper that names it, in two places that must agree:
+build of the helper that names it, in three places that must agree:
 
 - `content_scripts[0].matches` in `manifest.json`
+- `content_scripts[0].matches` in `manifest.production.json`
 - `GPTDOC_ORIGINS` in `lib/protocol.js`
 
-A test compares the two lists and fails when they differ. There is no settings
+The check compares the two manifests and fails when they differ, and a test
+compares the development manifest with `GPTDOC_ORIGINS`. There is no settings
 page for this: an address typed into a settings page would be an address the
 helper takes notes from, and that list should not be a thing a page or a
 stranger can talk a clinician into changing.
@@ -173,7 +200,10 @@ and messages in GPTDoc are in all six of its languages.
 
 | File | What it does |
 | --- | --- |
-| `manifest.json` | What the helper asks the browser for |
+| `manifest.json` | What the helper asks the browser for, in development |
+| `manifest.production.json` | The same for a store upload: GPTDoc's two HTTPS origins, no localhost |
+| `build.mjs` | Checks the two manifests and the files they name, and writes the store zip |
+| `STORE.md` | Listing copy, permission justifications, privacy text and the steps that need a person |
 | `content/gptdoc-page.js` | Listens to a GPTDoc page and passes a note to the background script |
 | `background.js` | Holds the note, forgets it, draws the right-click menu, types from it |
 | `lib/protocol.js` | What a note must look like to be taken, and which addresses are GPTDoc |
@@ -196,6 +226,14 @@ npx vitest run src/lib/emrHelper.test.ts src/lib/emrHelperInsert.test.tsx src/li
 These run the helper's own files against a stand-in for the browser: what
 counts as a note, who it is taken from, how long it is held, where it is typed
 and where it is refused, and what the panel says each time.
+
+```
+node --test extension/build.test.mjs
+```
+
+This is the packaging line: the production manifest has no localhost origin,
+the development manifest still does, the version agrees in both, and
+`--check` passes without writing. It is part of `npm run test:diagnostics`.
 
 ```
 node scripts/check-emr-helper.mjs

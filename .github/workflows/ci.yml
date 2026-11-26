@@ -53,6 +53,12 @@ jobs:
       # no pilot screen missing.
       - name: Bundle scope
         run: npm run check:bundle-scope
+      # The helper is loaded unpacked in development, where localhost is
+      # allowed. The store package must not carry those origins, and every file
+      # the manifest names must still be in it. A packaging step nobody checks
+      # is how a helper that listens on port 5173 reaches a clinic.
+      - name: Extension package
+        run: npm run check:extension
 
   server:
     name: API server

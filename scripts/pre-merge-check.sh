@@ -156,6 +156,7 @@ if step build "$WT" npm run build; then
 else
   record block bundle-scope dependency_failed
 fi
+step extension-package "$WT" npm run check:extension
 step api-typecheck "$WT/server" npm run typecheck
 step api-test "$WT/server" npm test
 

@@ -113,6 +113,27 @@ the same trust the page's own Copy button already has.
 It does not touch the clipboard, writes nothing to disk and logs nothing. A
 test reads every file in `extension/` and fails if any of that changes.
 
+## Packaging and status
+
+**Built, not published.** `npm run build:extension` writes
+`dist/gptdoc-emr-helper-<version>.zip` from
+`extension/manifest.production.json`; `npm run check:extension` validates the
+same tree without writing and is part of CI and the pre-merge check. No
+developer account has been created, nothing has been uploaded to the Chrome Web
+Store or Edge Add-ons, and no listing has been reviewed. The account, fee,
+privacy-policy URL and listing steps are in
+[`extension/STORE.md`](../extension/STORE.md) and need the product owner.
+
+**Web EMRs only.** It types into fields on web pages. Desktop EMRs — PS Suite,
+Accuro — are programs, not pages, and no browser extension can type into them;
+Copy in GPTDoc is the way there. A field inside a frame served by a different
+site from the page around it is refused too.
+
+**Not tried against a live EMR.** Everything below is tested on stand-in pages
+with the same kinds of field. It has not been run against OSCAR, Juno, TELUS CHR
+or Med Access, and Edge has not been tried at all. That test has to happen in a
+clinic's test chart before a clinic relies on it.
+
 ## What is tested, and what is not
 
 Run from the repository root.
@@ -126,6 +147,7 @@ Run from the repository root.
 | What counts as a note, who it is taken from, how long it is held, the menu, the manifest, "sends nothing" | `src/lib/emrHelperExtension.test.ts` | Unit, with a stand-in for the browser |
 | GPTDoc's real half joined to the helper's real listener and background script | The last section of the same file | Unit |
 | The side panel | `src/lib/emrHelperPanel.test.ts` | Unit |
+| The store package: no localhost, one version, `--check` clean | `extension/build.test.mjs` | Node test |
 | The extension itself in Chromium | `scripts/check-emr-helper.mjs` | By hand |
 
 The last one loads `extension/` into a real browser and uses it against two
@@ -149,8 +171,10 @@ pages served locally. It is not part of `vitest` or `playwright test`.
 
 ## Before a clinic uses it
 
-1. Publish it (see the README). Until then it can only be loaded by hand in
-   developer mode, which is not something to ask of a clinic.
+1. Publish it. The package is built (`npm run build:extension`); publishing
+   needs the product owner's store accounts (see `extension/STORE.md`). Until
+   then it can only be loaded by hand in developer mode, which is not something
+   to ask of a clinic.
 2. Try it in that clinic's EMR, in a test chart: each kind of field the note
    goes into, then save the chart and read what was saved.
 3. Decide whether the clinic's EMR opens the chart in a pop-up window. If it
