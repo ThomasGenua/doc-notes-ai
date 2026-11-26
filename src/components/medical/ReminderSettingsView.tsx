@@ -1,233 +1,302 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Bell, MessageSquare, Mail, Clock, Save } from "lucide-react";
 import { toast } from "sonner";
+import { apiGet, apiPut } from "@/lib/api/client";
+
+/**
+ * The reminder policy the hourly job reads.
+ *
+ * This screen used to write to browser storage and report success; no job read
+ * it and no patient was ever contacted. It now saves through PUT /reminders/settings
+ * and only says "saved" after that response says the row was written. There is
+ * no optimistic success: a failed save leaves the previous saved state on
+ * screen and an error the clinician can read.
+ */
 
 interface ReminderSettings {
   enabled: boolean;
-  smsEnabled: boolean;
-  emailEnabled: boolean;
-  timing: string[];
-  smsTemplate: string;
-  emailSubject: string;
-  emailTemplate: string;
+  visitReminderHoursBefore: number;
+  portalMessageNudge: boolean;
+  followUpNudge: boolean;
+  includeClinicName: boolean;
+  channel: 'email';
+  updatedAt: string | null;
 }
 
+interface ReminderSettingsResponse {
+  practice: { id: string; name: string } | null;
+  saved: boolean;
+  settings: ReminderSettings;
+}
+
+const DEFAULTS: ReminderSettings = {
+  enabled: false,
+  visitReminderHoursBefore: 48,
+  portalMessageNudge: false,
+  followUpNudge: false,
+  includeClinicName: false,
+  channel: 'email',
+  updatedAt: null,
+};
+
 export function ReminderSettingsView() {
-  const [settings, setSettings] = useState<ReminderSettings>({
-    enabled: true,
-    smsEnabled: true,
-    emailEnabled: true,
-    timing: ['24h', '2h'],
-    smsTemplate: "Hi {patient_name}, this is a reminder of your appointment with {provider_name} on {date} at {time}. Reply CONFIRM to confirm or call us to reschedule.",
-    emailSubject: "Appointment Reminder - {date}",
-    emailTemplate: `Dear {patient_name},
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [practice, setPractice] = useState<ReminderSettingsResponse['practice']>(null);
+  const [saved, setSaved] = useState(false);
+  const [settings, setSettings] = useState<ReminderSettings>(DEFAULTS);
+  const [reload, setReload] = useState(0);
 
-This is a friendly reminder of your upcoming appointment:
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+    void apiGet<ReminderSettingsResponse>('/reminders/settings').then((result) => {
+      if (!active) return;
+      setLoading(false);
+      if (result.error || !result.data) {
+        setLoadError(result.error?.message ?? 'Could not load reminder settings');
+        return;
+      }
+      setPractice(result.data.practice);
+      setSaved(result.data.saved);
+      setSettings({ ...DEFAULTS, ...result.data.settings });
+    });
+    return () => {
+      active = false;
+    };
+  }, [reload]);
 
-Date: {date}
-Time: {time}
-Provider: {provider_name}
-Location: {location}
-
-Please arrive 15 minutes early to complete any necessary paperwork.
-
-If you need to reschedule, please call us at {practice_phone} or reply to this email.
-
-We look forward to seeing you!
-
-Best regards,
-{practice_name}`,
-  });
-
-  const timingOptions = [
-    { value: '1w', label: '1 week before' },
-    { value: '3d', label: '3 days before' },
-    { value: '48h', label: '48 hours before' },
-    { value: '24h', label: '24 hours before' },
-    { value: '2h', label: '2 hours before' },
-    { value: '1h', label: '1 hour before' },
-  ];
-
-  const toggleTiming = (value: string) => {
-    setSettings(prev => ({
-      ...prev,
-      timing: prev.timing.includes(value)
-        ? prev.timing.filter(t => t !== value)
-        : [...prev.timing, value],
-    }));
-  };
-
-  const handleSave = () => {
-    // In a real app, save to database
-    localStorage.setItem('reminder_settings', JSON.stringify(settings));
+  async function handleSave() {
+    setSaving(true);
+    setSaveError(null);
+    const result = await apiPut<ReminderSettingsResponse>('/reminders/settings', {
+      enabled: settings.enabled,
+      visitReminderHoursBefore: settings.visitReminderHoursBefore,
+      portalMessageNudge: settings.portalMessageNudge,
+      followUpNudge: settings.followUpNudge,
+      includeClinicName: settings.includeClinicName,
+      channel: settings.channel,
+    });
+    setSaving(false);
+    if (result.error || !result.data) {
+      const message = result.error?.message ?? 'Could not save reminder settings';
+      setSaveError(message);
+      toast.error(message);
+      return;
+    }
+    setPractice(result.data.practice);
+    setSaved(true);
+    setSettings({ ...DEFAULTS, ...result.data.settings });
     toast.success('Reminder settings saved');
-  };
+  }
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex flex-col p-6">
+        <p role="status" className="text-muted-foreground">Loading reminder settings…</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex-1 flex flex-col p-6">
+        <div role="alert" className="rounded-md border border-destructive/40 p-4">
+          <p className="font-medium">{loadError}</p>
+          <p className="text-sm text-muted-foreground">
+            Nothing was changed. Retry before relying on these settings.
+          </p>
+          <Button className="mt-3" variant="outline" onClick={() => setReload((n) => n + 1)}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const noPractice = !practice;
 
   return (
     <div className="flex-1 flex flex-col p-6 overflow-y-auto">
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Appointment Reminders</h1>
-          <p className="text-muted-foreground">Configure automated appointment reminders</p>
+          <p className="text-muted-foreground">
+            {practice ? `Email reminders for ${practice.name}` : 'Configure email reminders'}
+          </p>
         </div>
-        <Button variant="medical" onClick={handleSave}>
+        <Button variant="medical" onClick={handleSave} disabled={saving || noPractice}>
           <Save className="w-4 h-4 mr-2" />
-          Save Settings
+          {saving ? 'Saving…' : 'Save Settings'}
         </Button>
       </div>
 
       <div className="max-w-3xl space-y-6">
-        {/* Master Toggle */}
+        {noPractice && (
+          <div role="alert" className="rounded-md border border-amber-500/40 p-4 text-sm">
+            Link this account to a practice before saving reminder settings. Nothing is sent from
+            an account with no saved policy.
+          </div>
+        )}
+
+        {saveError && (
+          <div role="alert" className="rounded-md border border-destructive/40 p-4 text-sm">
+            {saveError} Nothing was changed.
+          </div>
+        )}
+
+        {saved && !saveError && (
+          <p className="text-sm text-muted-foreground">
+            These settings are saved and the hourly reminder job will use them.
+          </p>
+        )}
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Bell className="w-5 h-5 text-primary" />
               Reminder System
             </CardTitle>
-            <CardDescription>Enable or disable all appointment reminders</CardDescription>
+            <CardDescription>Enable or disable all reminder emails</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium">Enable Reminders</p>
+                <p className="font-medium">Enable reminders</p>
                 <p className="text-sm text-muted-foreground">
-                  Send automated reminders to patients before appointments
+                  Send reminder emails to patients with an address on file
                 </p>
               </div>
               <Switch
                 checked={settings.enabled}
-                onCheckedChange={(checked) => setSettings(prev => ({ ...prev, enabled: checked }))}
+                onCheckedChange={(checked) => setSettings((prev) => ({ ...prev, enabled: checked }))}
               />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Notification Channel</CardTitle>
+            <CardDescription>Email is the only channel this deployment sends</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-between p-4 border rounded-lg">
+              <div className="flex items-center gap-3">
+                <Mail className="w-5 h-5 text-primary" />
+                <div>
+                  <p className="font-medium">Email</p>
+                  <p className="text-sm text-muted-foreground">
+                    No SMS, push notification or third-party analytics is sent.
+                  </p>
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>
 
         {settings.enabled && (
           <>
-            {/* Channels */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Notification Channels</CardTitle>
-                <CardDescription>Choose how to send reminders</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex items-center justify-between p-4 border rounded-lg">
-                  <div className="flex items-center gap-3">
-                    <MessageSquare className="w-5 h-5 text-primary" />
-                    <div>
-                      <p className="font-medium">SMS Text Messages</p>
-                      <p className="text-sm text-muted-foreground">Send reminders via text message</p>
-                    </div>
-                  </div>
-                  <Switch
-                    checked={settings.smsEnabled}
-                    onCheckedChange={(checked) => setSettings(prev => ({ ...prev, smsEnabled: checked }))}
-                  />
-                </div>
-                <div className="flex items-center justify-between p-4 border rounded-lg">
-                  <div className="flex items-center gap-3">
-                    <Mail className="w-5 h-5 text-primary" />
-                    <div>
-                      <p className="font-medium">Email</p>
-                      <p className="text-sm text-muted-foreground">Send reminders via email</p>
-                    </div>
-                  </div>
-                  <Switch
-                    checked={settings.emailEnabled}
-                    onCheckedChange={(checked) => setSettings(prev => ({ ...prev, emailEnabled: checked }))}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Timing */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Clock className="w-5 h-5 text-primary" />
-                  Reminder Timing
+                  Visit Reminder Window
                 </CardTitle>
-                <CardDescription>When to send reminders before appointments</CardDescription>
+                <CardDescription>
+                  How many hours before an appointment the reminder is sent (24 to 168)
+                </CardDescription>
               </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {timingOptions.map(option => (
-                    <Button
-                      key={option.value}
-                      variant={settings.timing.includes(option.value) ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => toggleTiming(option.value)}
-                    >
-                      {option.label}
-                    </Button>
-                  ))}
-                </div>
-                <p className="text-sm text-muted-foreground mt-3">
-                  Selected: {settings.timing.length === 0 ? 'None' : settings.timing.map(t => 
-                    timingOptions.find(o => o.value === t)?.label
-                  ).join(', ')}
-                </p>
+              <CardContent className="space-y-2">
+                <Label htmlFor="visit-reminder-hours">Hours before the visit</Label>
+                <Input
+                  id="visit-reminder-hours"
+                  type="number"
+                  min={24}
+                  max={168}
+                  value={settings.visitReminderHoursBefore}
+                  onChange={(event) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      visitReminderHoursBefore: Number(event.target.value),
+                    }))
+                  }
+                />
               </CardContent>
             </Card>
 
-            {/* Templates */}
             <Card>
               <CardHeader>
-                <CardTitle>Message Templates</CardTitle>
+                <CardTitle className="flex items-center gap-2">
+                  <MessageSquare className="w-5 h-5 text-primary" />
+                  Portal and Follow-up Nudges
+                </CardTitle>
                 <CardDescription>
-                  Customize reminder messages. Use variables: {'{patient_name}'}, {'{provider_name}'}, {'{date}'}, {'{time}'}, {'{location}'}, {'{practice_name}'}, {'{practice_phone}'}
+                  These emails name only that there is something to see. They never contain a
+                  message, a diagnosis, a visit reason or a provider name.
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <Tabs defaultValue="sms">
-                  <TabsList>
-                    <TabsTrigger value="sms">SMS Template</TabsTrigger>
-                    <TabsTrigger value="email">Email Template</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="sms" className="space-y-4">
-                    <div className="space-y-2">
-                      <Label>SMS Message (max 160 chars recommended)</Label>
-                      <Textarea
-                        value={settings.smsTemplate}
-                        onChange={(e) => setSettings(prev => ({ ...prev, smsTemplate: e.target.value }))}
-                        rows={4}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {settings.smsTemplate.length} characters
-                      </p>
-                    </div>
-                  </TabsContent>
-                  <TabsContent value="email" className="space-y-4">
-                    <div className="space-y-2">
-                      <Label>Email Subject</Label>
-                      <Input
-                        value={settings.emailSubject}
-                        onChange={(e) => setSettings(prev => ({ ...prev, emailSubject: e.target.value }))}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Email Body</Label>
-                      <Textarea
-                        value={settings.emailTemplate}
-                        onChange={(e) => setSettings(prev => ({ ...prev, emailTemplate: e.target.value }))}
-                        rows={12}
-                        className="font-mono text-sm"
-                      />
-                    </div>
-                  </TabsContent>
-                </Tabs>
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between p-4 border rounded-lg">
+                  <div>
+                    <p className="font-medium">New portal message</p>
+                    <p className="text-sm text-muted-foreground">
+                      At most one nudge per patient every 24 hours.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={settings.portalMessageNudge}
+                    onCheckedChange={(checked) =>
+                      setSettings((prev) => ({ ...prev, portalMessageNudge: checked }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between p-4 border rounded-lg">
+                  <div>
+                    <p className="font-medium">Overdue follow-up booking</p>
+                    <p className="text-sm text-muted-foreground">
+                      At most one nudge per patient every 7 days.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={settings.followUpNudge}
+                    onCheckedChange={(checked) =>
+                      setSettings((prev) => ({ ...prev, followUpNudge: checked }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between p-4 border rounded-lg">
+                  <div>
+                    <p className="font-medium">Include the clinic name</p>
+                    <p className="text-sm text-muted-foreground">
+                      Off by default. The clinic name is the only practice detail an email may
+                      carry, and only when you turn this on.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={settings.includeClinicName}
+                    onCheckedChange={(checked) =>
+                      setSettings((prev) => ({ ...prev, includeClinicName: checked }))
+                    }
+                  />
+                </div>
               </CardContent>
             </Card>
           </>
         )}
+
+        <p className="text-sm text-muted-foreground">
+          Every reminder email includes a one-click unsubscribe link that works without signing
+          in. A patient who unsubscribes is not emailed again, even if these settings stay on.
+        </p>
       </div>
     </div>
   );

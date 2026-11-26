@@ -131,9 +131,11 @@ describe('the view readiness inventory', () => {
     const shipped = PILOT_VIEWS.map((key) => VIEW_READINESS[key]);
     expect(shipped.every((v) => v.status === 'pilot')).toBe(true);
     // demo screens are the ones that tell a user something was saved when it
-    // was not. None of them may be reachable in the shipped default.
+    // was not. The last one was reminder-settings, which now persists through
+    // /reminders/settings and is acted on by the hourly job. Zero is the
+    // correct count from here: a new demo is the defect re-entering.
     const demos = Object.entries(VIEW_READINESS).filter(([, v]) => v.status === 'demo');
-    expect(demos.length).toBeGreaterThan(0);
+    expect(demos, 'a demo screen reports success and stores nothing').toEqual([]);
     expect(demos.some(([key]) => PILOT_VIEWS.includes(key))).toBe(false);
   });
 

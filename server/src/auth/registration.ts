@@ -416,7 +416,7 @@ async function issueToken(
   userId: string,
   purpose: Purpose,
   ttlMinutes: number,
-  deliver: (token: string) => Promise<void>,
+  deliver: (token: string) => Promise<unknown>,
 ): Promise<void> {
   await tx.query(
     `UPDATE public.one_time_tokens SET consumed_at = now()

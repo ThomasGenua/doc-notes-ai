@@ -79,7 +79,20 @@ export function mailDeliveryConfigured(): boolean {
   return Boolean(RESEND_KEY?.trim() || (!isProduction && CAPTURE_DIR?.trim()));
 }
 
-export async function send(mail: Mail): Promise<void> {
+/**
+ * What the provider said about a delivery.
+ *
+ * The reminder job needs the provider's message id for its audit log, so that
+ * "we sent one" can be reconciled against "Resend accepted one". Existing
+ * callers ignored the return value when this was Promise<void>; widening it
+ * to an object keeps them compiling and gives the log something real to hold.
+ */
+export interface SendResult {
+  /** Resend's message id, when the provider returned one. */
+  id: string | null;
+}
+
+export async function send(mail: Mail): Promise<SendResult> {
   if (CAPTURE_DIR) {
     await mkdir(CAPTURE_DIR, { recursive: true });
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -98,7 +111,7 @@ export async function send(mail: Mail): Promise<void> {
     if (!CAPTURE_DIR) {
       console.info(`\n--- mail (dev) ---\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n---\n`);
     }
-    return;
+    return { id: null };
   }
 
   // One budget for the whole exchange, body read included: a provider that
@@ -135,6 +148,13 @@ export async function send(mail: Mail): Promise<void> {
   if (!response.ok) {
     throw new Error(`Mail delivery failed: ${response.status} ${await failureDetail(response)}`);
   }
+
+  // The provider's id is the only part of a successful response worth keeping.
+  // A body that cannot be parsed is not a failed delivery — the message was
+  // accepted — so this stays non-throwing and returns null rather than turning
+  // a sent reminder into a retry that sends it twice.
+  const accepted = (await response.json().catch(() => null)) as { id?: unknown } | null;
+  return { id: typeof accepted?.id === 'string' ? accepted.id : null };
 }
 
 /**

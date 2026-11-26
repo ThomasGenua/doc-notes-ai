@@ -49,6 +49,8 @@ import { healthCanadaDrugRoutes } from './clinical/health-canada-drugs.js';
 import { guidanceRegisterRoutes } from './public/guidance-register.js';
 import { connectedWorkflowRoutes } from './clinical/connected/routes.js';
 import { documentationPreferenceRoutes } from './documentation/preferences.js';
+import { reminderSettingsRoutes } from './notifications/settings.js';
+import { unsubscribeRoutes } from './notifications/unsubscribe.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { globalLimiters } from './middleware.js';
 import { pool } from './db.js';
@@ -236,6 +238,9 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   guidanceRegisterRoutes(app);
   connectedWorkflowRoutes(app);
   documentationPreferenceRoutes(app);
+  reminderSettingsRoutes(app);
+  // Unauthenticated by design: the signed token in the link is the credential.
+  unsubscribeRoutes(app);
   telehealthRoutes(app);
   triageMessageRoutes(app);
   riskCalculatorRoutes(app);
