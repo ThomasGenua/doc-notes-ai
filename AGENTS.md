@@ -16,3 +16,17 @@
   is a clinical-notes app, and it is the only path when DeepSeek returns a
   transport error. Do not delete it to simplify the code.
 - `deepseek-chat` is retired; finding it means a bug.
+
+## Handoff: 2026-11-26
+
+**Changed.** `190168c0` moved the model ids to `deepseek-flash` and corrected
+the pre-launch report that still named `deepseek-chat`; `73a5a059` added the
+model-provider section above. Both are on the remote, rebased onto current
+`main`.
+
+**Verified:** `tsc --noEmit` exit 0, and both code paths in
+`server/src/ai/providers.ts` now return `deepseek-flash`.
+
+**Left alone deliberately.** The Anthropic failover stays, as this file already
+records. `deepseek-chat` appears nowhere in tracked source; if it reappears, it
+is a regression.
