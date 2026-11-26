@@ -26,14 +26,14 @@ function FieldCapture({patientId,deviceId,language,onBusy,platform}:Props&{platf
   useEffect(()=>{if(voice.recordingState==='recording'&&!held.current)stop.current();},[voice.recordingState]);
   useEffect(()=>{if(voice.transcript){const spoken=voice.transcript;setText(previous=>[previous,spoken].filter(Boolean).join(' '));check(false);voice.clearTranscript();}},[voice.transcript,voice.clearTranscript]);
   useEffect(()=>{const off=bridge?.onFieldResult?.(r=>{if(r.id!==id.current)return;id.current='';setPending(false);check(false);
-    if(r.reason==='inserted'){setText('');setMessage('Text inserted in the selected editor. No chart was filed.');}
-    else setMessage(r.reason==='unconfirmed'?'Insertion not confirmed. Check the field before retrying.':'Transfer stopped. Verify the empty field and try again.');});
+    if(r.reason==='inserted'){setText('');setMessage('inserted');}
+    else setMessage(r.reason==='unconfirmed'?'unconfirmed':'stopped');});
     window.addEventListener('blur',release);
     return()=>{off?.();window.removeEventListener('blur',release);clearTimeout(limit.current);held.current=false;if(id.current)void bridge?.cancelField?.(id.current).catch(()=>{});};
   },[bridge]);
   async function arm(){if(!checked||recording||id.current||!bridge?.armField)return;
     const key=crypto.randomUUID();id.current=key;setPending(true);setMessage('');
-    try{await bridge.armField({id:key,patientId,text,reviewed:true});}catch{if(id.current===key){id.current='';setPending(false);setMessage('Transfer unavailable. No confirmed insertion.');}}
+    try{await bridge.armField({id:key,patientId,text,reviewed:true});}catch{if(id.current===key){id.current='';setPending(false);setMessage('unavailable');}}
   }
   const dest=platform==='win32'?'Notepad':'TextEdit',mod=platform==='win32'?'Ctrl':'Cmd';
   return <section className="space-y-2"><p>{ui('Synthetic pilot only. Dictate in GPTDoc, review the words, then select a blank field in {editor}. No EMR filing.',{editor:dest})}</p>
@@ -46,5 +46,7 @@ function FieldCapture({patientId,deviceId,language,onBusy,platform}:Props&{platf
     <Button type="button" disabled={pending||!checked||recording||!text.trim()||text.length>600} onClick={()=>void arm()}>{ui('Select destination field')}</Button>
     {text.length>600&&<p>{ui('Shorten the field to 600 characters or fewer.')}</p>}
     {pending&&<p role="status">{ui('Focus the empty field. {mod}+Shift+F8 selects it; F9 with the same modifiers confirms the visible preview. F10 cancels.',{mod})} <Button type="button" onClick={()=>void bridge?.cancelField?.(id.current)}>{ui('Cancel')}</Button></p>}
-    {message&&<p role="status">{ui(message)}</p>}</section>;
+    {message&&<p role="status">{message==='inserted'?ui('Text inserted in the selected editor. No chart was filed.'):
+      message==='unconfirmed'?ui('Insertion not confirmed. Check the field before retrying.'):
+      message==='stopped'?ui('Transfer stopped. Verify the empty field and try again.'):ui('Transfer unavailable. No confirmed insertion.')}</p>}</section>;
 }

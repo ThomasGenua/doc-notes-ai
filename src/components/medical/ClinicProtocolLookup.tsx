@@ -64,6 +64,7 @@ function ProvincialComparison(){
   return <section><label>{ui('Compare with an Ontario source if applicable')} <select value={id} onChange={e=>choose(e.target.value)}><option value="">{ui('Choose a source question')}</option>
     {topics.map(t=><option key={t.id} value={t.id}>{t.question}</option>)}</select></label>
     {result?.kind==='reviewed'?<><GuidanceAnswer result={result}/><label>{ui('My comparison for this session')} <select value={difference} onChange={e=>mark(e.target.value)}>
-      {['Not assessed','Requirements differ','No difference identified by me','Cannot determine'].map(k=><option key={k} value={k}>{ui(k)}</option>)}</select></label></>:
+      <option value="">{ui('Not assessed')}</option><option value="different">{ui('Requirements differ')}</option>
+      <option value="same">{ui('No difference identified by me')}</option><option value="unknown">{ui('Cannot determine')}</option></select></label></>:
       <p>{ui('No applicable provincial answer confirmed. Do not infer agreement.')}</p>}</section>;
 }

@@ -17,10 +17,10 @@ guard AXIsProcessTrusted(),let app=NSWorkspace.shared.frontmostApplication,
       let original=element(attr(sys,kAXFocusedUIElementAttribute)) else {exit(1)}
 let process=app.processIdentifier
 let axApp=AXUIElementCreateApplication(process)
-guard let win=element(attr(axApp,kAXFocusedWindowAttribute)) else {exit(1)}
+guard let win=element(attr(axApp,kAXFocusedWindowAttribute)),let title=attr(win,kAXTitleAttribute) as? String,!title.isEmpty else {exit(1)}
 func check()->Bool {
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier==process,
-          let w=element(attr(axApp,kAXFocusedWindowAttribute)),CFEqual(w,win),
+          let w=element(attr(axApp,kAXFocusedWindowAttribute)),CFEqual(w,win),(attr(w,kAXTitleAttribute) as? String)==title,
           let f=element(attr(sys,kAXFocusedUIElementAttribute)),CFEqual(original,f),
           let role=attr(f,kAXRoleAttribute) as? String, [kAXTextAreaRole,kAXTextFieldRole].contains(role),
           (attr(f,kAXSubroleAttribute) as? String) != kAXSecureTextFieldSubrole,
