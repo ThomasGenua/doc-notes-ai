@@ -1,6 +1,7 @@
 import {after,before,describe,it,mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {reserveMockPubMed} from './mock-pubmed-fixture.js';
 describe('patient-free research watches and grounded follow-ups in a restricted database',{skip:!process.env.DATABASE_URL},()=>{
   let db:typeof import('../../db.js'),watch:typeof import('./research-watches.js'),notebook:typeof import('./research-notebook.js'),research:typeof import('./research.js'),followup:typeof import('./research-followup.js'),config:typeof import('../../config.js').config;
   const owner={userId:randomUUID(),email:`${randomUUID()}@test.invalid`},peer={userId:randomUUID(),email:`${randomUUID()}@test.invalid`};
@@ -16,7 +17,8 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
     await db.withoutActor(async tx=>{for(const user of [owner,peer])await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())',[user.userId,user.email]);});
   });
   after(async()=>{mock.restoreAll();await db?.withoutActor(async tx=>{await tx.query("SET LOCAL app.allow_destructive_purge='on'");await tx.query('DELETE FROM public.users WHERE id=ANY($1)',[[owner.userId,peer.userId]]);});await db?.pool.end();if(db?.pool!==db?.adminPool)await db?.adminPool.end();});
-  it('discovers a new paper and a separate linked correction, deduplicates overlap, protects ownership, and stops on archive',async()=>{
+  it('discovers a new paper and a separate linked correction, deduplicates overlap, protects ownership, and stops on archive',async t=>{
+    await reserveMockPubMed(t,db.pool);
     const b=await request(),act=watch.researchWatchAction;
     await assert.rejects(act(peer,'follow',b),{status:404});await assert.rejects(act(owner,'follow',{...b,query:'(Unapproved text)'}),{status:409});
     await assert.rejects(act(owner,'follow',{...b,confirmed:false}),{status:400});
@@ -55,7 +57,8 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
     await act(owner,'unfollow',{id:b.id,generation:next.generation});assert.equal((await act(owner,'list',{})).items.length,0);
     assert.equal((await db.withActor(owner,tx=>tx.query('SELECT * FROM private.research_watches WHERE question_id=$1',[b.id]))).rowCount,1);
   });
-  it('checks source hashes and notices before model disclosure and sends only the selected source material',async()=>{
+  it('checks source hashes and notices before model disclosure and sends only the selected source material',async t=>{
+    await reserveMockPubMed(t,db.pool);
     const active=config.AI_RESEARCH_FOLLOWUPS_ENABLED,oldKey=process.env.AI_GATEWAY_API_KEY;
     config.AI_RESEARCH_FOLLOWUPS_ENABLED=true;process.env.AI_GATEWAY_API_KEY='synthetic-stub-only';
     // Trial accounts with no consumed notes can use the model under the existing access rule.

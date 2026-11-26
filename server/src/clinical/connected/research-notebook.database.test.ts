@@ -1,6 +1,7 @@
 import {after,before,describe,it,mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {reserveMockPubMed} from './mock-pubmed-fixture.js';
 describe('private research notebook — restricted database',{skip:!process.env.DATABASE_URL},()=>{
   let db:typeof import('../../db.js'),notebook:typeof import('./research-notebook.js'),library:typeof import('./workbench-library.js'),research:typeof import('./research.js');
   const owner={userId:randomUUID(),email:`${randomUUID()}@test.local`},peer={userId:randomUUID(),email:`${randomUUID()}@test.local`};
@@ -47,10 +48,16 @@ describe('private research notebook — restricted database',{skip:!process.env.
     const records=(await entry()).items;assert.equal(records.length,1);assert.equal(records[0]!.content.minutes,12);assert.equal(records[0]!.content.accredited,false);assert.equal(records[0]!.source_available,true);
     assert.ok(!JSON.stringify(records).includes('No clinical recommendation can be drawn'));assert.equal((await entry(peer)).items.length,0);
   });
-  it('rechecks only authorized saved IDs and never rewrites approval, date or snapshot',async()=>{
+  it('rechecks only authorized saved IDs and never rewrites approval, date or snapshot',async t=>{
+    await reserveMockPubMed(t,db.pool);
     const fetcher=mock.method(globalThis,'fetch',async(input:URL|string|Request)=>{const url=new URL(String(input));assert.equal(url.hostname,'eutils.ncbi.nlm.nih.gov');assert.equal(url.searchParams.get('id'),'12345');assert.equal(url.searchParams.has('term'),false);return new Response(medline);});
     const body={libraryId:lid,libraryHash,confirmed:true};
     await assert.rejects(research.researchAction(peer,'recheck',body),{status:404});assert.equal(fetcher.mock.calls.length,0);
+    await db.withoutActor(async tx=>{
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext('research:pubmed'))");
+      await assert.rejects(research.researchAction(owner,'recheck',body),{status:429});
+    });
+    assert.equal(fetcher.mock.calls.length,0);
     const same=await research.researchAction(owner,'recheck',body) as {items:Array<{changed:boolean}>};assert.equal(same.items[0]!.changed,false);
     fetcher.mock.mockImplementation(async()=>new Response(medline+'EIN - Correction requires review\n'));
     const changed=await research.researchAction(owner,'recheck',body) as {items:Array<{changed:boolean;notices:string[]}>};assert.equal(changed.items[0]!.changed,true);assert.equal(changed.items[0]!.notices.length,1);
