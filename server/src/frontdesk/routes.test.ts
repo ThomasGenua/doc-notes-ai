@@ -341,7 +341,20 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     await Promise.all([clinicDial(staff.id,dial,'start',settings,fakeRing),clinicDial(staff.id,dial,'start',settings,fakeRing)]);
     assert.equal(dispatches,1);await assert.rejects(connectClinicCall(dial.id,settings,'CA'+'c'.repeat(32)));
     await phone('416-555-0124');await assert.rejects(connectClinicCall(dial.id,settings,sid));await phone('416-555-0123');
-    assert.match(await connectClinicCall(dial.id,settings,sid),/\+14165550123/);
+    // Use the actual public route, URL-encoded form parser and provider
+    // signature. Set only synthetic webhook configuration, after fake dispatch.
+    const {default:twilio}=await import('twilio'),{connectPath}=await import('./clinic-dial-provider.js');
+    const syntheticEnv={CLINIC_DIAL_ENABLED:'true',CLINIC_DIAL_PRACTICE_ID:practiceId,CLINIC_DIAL_CALLER_ID:settings.from,
+      CLINIC_DIAL_DESK_NUMBER:settings.desk,CLINIC_DIAL_PUBLIC_ORIGIN:settings.origin,CLINIC_DIAL_ACCOUNT_SID:settings.account,CLINIC_DIAL_AUTH_TOKEN:settings.token};
+    const previous=Object.keys(syntheticEnv).map(k=>[k,process.env[k]] as const);
+    try{Object.assign(process.env,syntheticEnv);
+      const path=connectPath(dial.id),form={AccountSid:settings.account,CallSid:sid,Digits:'1'};
+      const webhook=(signature:string)=>fetch(base+path,{method:'POST',headers:{'x-twilio-signature':signature},body:new URLSearchParams(form)});
+      assert.equal((await webhook('invalid')).status,403);
+      const signed=twilio.getExpectedTwilioSignature(settings.token,settings.origin+path,form);
+      const bridged=await webhook(signed);assert.equal(bridged.status,200);assert.match(bridged.headers.get('content-type')??'',/xml/);
+      assert.match(await bridged.text(),/\+14165550123/);assert.doesNotMatch(await (await webhook(signed)).text(),/<Dial|<Number/);
+    }finally{for(const [k,v] of previous){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
     await assert.rejects(connectClinicCall(dial.id,settings,sid));
     const dialHistory=await (await post(staff,'/front-desk/followups/history',deskScope)).json() as {items:unknown[];dialAttempts:unknown[]};
     assert.equal(dialHistory.items.length,0);assert.equal(dialHistory.dialAttempts.length,1);assert.equal((await progress()).state,'requested');
