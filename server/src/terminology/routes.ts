@@ -3,6 +3,7 @@ import { withActor, type Actor } from '../db.js';
 import { authenticate, limiter } from '../middleware.js';
 import { readLanguage } from '../ai/language.js';
 import { uuid } from '../instructions/service.js';
+import { interactionRoutes } from './interaction-route.js';
 
 export interface Term { id: string; term: string; preferred: string; language: string; enabled: boolean; version: number }
 const WORD = /^[\p{L}\p{M}\p{N} .,'’()+/-]+$/u;
@@ -24,6 +25,11 @@ export async function terminologyHint(actor: Actor, language: string | null): Pr
 }
 
 export function terminologyRoutes(app: Express): void {
+  // Registered before `/terminology/:action` so the dedicated interaction
+  // route is not shadowed. Same authentication and per-clinician limiting as
+  // the dictionary: an interaction query is a signed-in clinical action.
+  interactionRoutes(app, [authenticate, limiter(60, 60_000)]);
+
   app.post('/terminology/:action', authenticate, limiter(90, 60_000), async (req, res) => {
     const body = req.body ?? {};
     const action = String(req.params.action);
