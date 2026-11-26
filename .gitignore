@@ -60,6 +60,10 @@ tmp/
 output/pdf/
 desktop/release/
 desktop/native-bin/
+# A crashed signed release build must never leave a staged production config
+# or a generated builder config where `git add -A` can commit it.
+desktop/config.release.json
+desktop/.electron-builder.release.json
 
 # Private, operator-generated synthetic model captures and review worksheets.
 server/eval-artifacts/

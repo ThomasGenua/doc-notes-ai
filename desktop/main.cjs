@@ -3,6 +3,7 @@ const path = require('node:path');
 const { validateConfig, isTrustedFrame, UUID } = require('./policy.cjs');
 const fieldTargets = require('./field-targets.cjs');
 const { RecoveryVault } = require('./vault.cjs');
+const { startUpdater } = require('./updater.cjs');
 const config = validateConfig(require('./config.json'));
 let window, field, account = null, epoch = 0, recording = false, blocker = null, accountTimer = null;
 function lock() {
@@ -140,9 +141,31 @@ else {
         defaultId: 0, cancelId: 0, message: 'Recording is still active. Closing can lose the audio not yet saved.' }) === 0) event.preventDefault();
     });
     window.once('ready-to-show', () => window.show());
+    // Never let a missing optional module (development checkouts) turn a
+    // start-up into a crash; a packaged release build requires it.
+    const autoUpdater = (() => { try { return require('electron-updater').autoUpdater; } catch { return null; } })();
+    const updates = startUpdater({
+      isPackaged: app.isPackaged,
+      feedUrl: process.env.GPTDOC_UPDATE_FEED || config.updateUrl,
+      currentVersion: app.getVersion(),
+      autoUpdater,
+      isBusy: () => recording,
+      prompt: async ({ kind, version }) => {
+        if (kind === 'busy') {
+          await dialog.showMessageBox(window, { type: 'info', buttons: ['OK'], defaultId: 0, cancelId: 0,
+            message: 'A GPTDoc update is ready',
+            detail: 'Finish and stop the current recording first. Nothing is installed or restarted while a recording is active; the update waits for you to choose Restart.' });
+          return false;
+        }
+        const choice = await dialog.showMessageBox(window, { type: 'info', buttons: ['Later', 'Restart and install'], defaultId: 0, cancelId: 0,
+          message: `GPTDoc ${version} is ready to install`,
+          detail: 'Restarting closes the app and installs the signed update. Save any note you are working on first. The update check sends no patient data and the update is only installed if the operating system verifies its signature.' });
+        return choice.response === 1;
+      },
+    });
     ipcMain.handle('gptdoc:capabilities', event => {
       trusted(event);
-      return { apiOrigin: config.apiUrl, platform: process.platform, development: config.development, systemAudio: true, offlineRecovery: true, automaticUpdates: false, fieldDictation:fieldAvailable() };
+      return { apiOrigin: config.apiUrl, platform: process.platform, development: config.development, systemAudio: true, offlineRecovery: true, automaticUpdates: updates.enabled, fieldDictation:fieldAvailable() };
     });
     ipcMain.handle('gptdoc:bind-session', async (event, token) => {
       trusted(event);

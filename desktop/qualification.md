@@ -1,6 +1,6 @@
 # Desktop qualification — development only
 
-No public release or automatic update channel is enabled. Apple Developer/notarization access, Windows signing credentials and a Mac test device have not been provided. Live Canadian EMR filing remains disabled. This checklist does not establish Ontario qualification, PHIPA compliance or clinical accuracy.
+The signed-release and verified-update gate is implemented, but no certificates, Apple notarization account, update host or device qualification evidence has been provided, so no public release or automatic update channel is enabled here. Live Canadian EMR filing remains disabled. This checklist does not establish Ontario qualification, PHIPA compliance or clinical accuracy.
 
 ## Reproducible evidence on each target
 
@@ -41,12 +41,38 @@ only Notepad and TextEdit; setting a config flag does not by itself add EMR
 insertion. Do not claim EMR support, and do not mark a row verified, until the
 manual test above is recorded with the OS, EMR version and a synthetic patient.
 
-## Signing and update work when resources are available
+## Signing, notarization and the verified-update gate
 
-1. Use owner-controlled signing identities stored in the OS/keychain or approved secret manager; never paste certificates/passwords into chat or commit them. Public packaging needs a separate reviewed configuration: the current build script deliberately disables signing and publishing.
-2. Build on each target. Run `npm run check:signature -- <artifact> <expected-identity>` there. Verify both Windows application and installer; for Mac verify the application, then separately validate the distributed DMG with Gatekeeper/stapler. Exercise clean install and upgrade under a non-admin clinic account.
-3. Select an approved HTTPS update host and a packaging-compatible signed updater. The current Windows artifact is NSIS; Electron's built-in Squirrel updater is not an NSIS update implementation. Do not flip `automaticUpdates` or merely add an update URL.
-4. Before enabling updates, implement and test publisher/signature verification, artifact integrity, pinned channel and monotonic version policy, rollback/recovery for failed installs, no installation/restart during recording or unsaved work, explicit user scheduling and managed-clinic rollout controls. Test tampered artifacts, wrong publisher, downgrade, interrupted download, offline launch, revoked certificate, invalid feed and failed restart. Keep patient/visit identifiers out of update requests and logs.
-5. Keep `check:release` blocking until target-platform evidence, independent security/privacy review, signing and verified update delivery are actually complete. No environment string is a substitute for those results.
+The packaging gate is implemented; the certificates, the Apple account and the update host are not. `npm run package:windows` / `package:mac` stay unsigned development builds. Only `npm run package:release:windows` / `package:release:mac` sign and configure updates, and they **fail** (never warn) when a prerequisite is absent, naming the missing variable.
 
-Primary references: [Electron security](https://www.electronjs.org/docs/latest/tutorial/security), [code signing](https://www.electronjs.org/docs/latest/tutorial/code-signing), [updater platform requirements](https://www.electronjs.org/docs/latest/api/auto-updater). Preparation only; no release credentials or update service have been provisioned.
+Prerequisites, held on the release machine only and never committed:
+
+1. Windows OV or EV code-signing certificate with its private key: `GPTDOC_WINDOWS_CERTIFICATE_FILE` (path to the `.pfx`) or `GPTDOC_WINDOWS_CERTIFICATE_SUBJECT` (exact subject in the certificate store), plus `CSC_KEY_PASSWORD`. A publicly trusted CA certificate is required; a self-signed certificate is not a release identity.
+2. Apple Developer Program membership and a Developer ID Application certificate: `GPTDOC_APPLE_IDENTITY` (or `CSC_LINK` plus `CSC_KEY_PASSWORD`). Notarization needs `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and the 10-character `APPLE_TEAM_ID`.
+3. An approved HTTPS update host that will serve `latest.yml` (Windows) or `latest-mac.yml` (macOS), the installers and the `.blockmap` files, supplied in `GPTDOC_UPDATE_FEED`.
+4. A release `config.json` with `development: false`, real HTTPS app/API URLs and the same `updateUrl`, supplied in `GPTDOC_DESKTOP_CONFIG`. The committed `config.json` is development-only and release-check rejects it.
+5. The real product identity in `desktop/package.json`: `build.appId` and `build.productName` are currently the development values (`ca.gptdoc.desktop.dev`, "GPTDoc Development"). Change them in a reviewed commit before the first public release; the gate does not rewrite them.
+
+What the gate proves on each target OS, and refuses otherwise:
+
+- The artifact exists in the packaging output and, on Windows, `signtool verify /pa` reports a valid Authenticode signature; on macOS, `codesign --verify --deep --strict` and `spctl -a -vv` accept the `.app`, and a `.dmg` is present.
+- `latest.yml` / `latest-mac.yml` exists and every sha512 it records includes the artifact's sha512. A mismatch, a missing metadata file or a missing `.blockmap` fails.
+- The artifact's own reported version and the metadata version equal `package.json`.
+- The packaged configuration is not `development` and contains no `localhost`/`127.0.0.1`/`[::1]` URL.
+- `GPTDOC_DESKTOP_QUALIFICATION_REFERENCE` and `GPTDOC_SIGNING_ATTESTATION_REFERENCE` point at independently reviewed evidence.
+- A non-Windows/non-macOS host returns `platform-skip` with a non-zero exit; a skip is never a pass.
+
+The updater (`desktop/updater.cjs`, policy in `desktop/policy.cjs`) is enabled only in a packaged build with an HTTPS feed. It checks on launch and every six hours, refuses an equal or lower version, downloads in the background, asks before restarting, refuses to restart during a recording, and relies on electron-updater plus the OS for signature verification. It sends no telemetry and no patient identifiers, and it does not roll back, select a channel or re-download and compare the feed's bytes.
+
+Human checklist before the first real publish:
+
+1. Build and gate on Windows and on a Mac, as separate runs. Keep the gate's JSON output and artifact hashes with the tester, date, OS build and architecture.
+2. `npm run check:signature -- <artifact> <thumbprint or team id>` with an identity confirmed out of band (not from the same machine that signed).
+3. Clean install and upgrade under a non-admin clinic account; confirm the installer publisher name and that macOS Gatekeeper accepts the stapled notarization without disabling protections.
+4. Point a test client at a staging feed and confirm: a higher version is offered and installs after approval; an equal or lower version is refused; an unsigned or wrong-publisher artifact is refused by the OS; a tampered artifact fails electron-updater's checksum; an interrupted download retries; an offline launch still starts; a revoked certificate is refused.
+5. Confirm the updater never restarts during a recording and sends no patient or visit identifier.
+6. Only then upload the artifacts and metadata to the approved host. Publishing is a human step; no script in this repository uploads or publishes.
+
+Still not implemented here: rollback for a bad release, staged/managed clinic rollout, a second channel, and independent verification that the feed serves the exact bytes the gate checked. Keep `check:release` blocking until those, plus target-platform evidence and independent security/privacy review, are actually complete. No environment string is a substitute for those results.
+
+Primary references: [Electron security](https://www.electronjs.org/docs/latest/tutorial/security), [code signing](https://www.electronjs.org/docs/latest/tutorial/code-signing), [updater platform requirements](https://www.electronjs.org/docs/latest/api/auto-updater), [electron-builder code signing](https://www.electron.build/code-signing).
