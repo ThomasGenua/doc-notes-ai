@@ -1,4 +1,4 @@
-import { after, before, describe, it } from 'node:test';
+﻿import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
@@ -34,6 +34,12 @@ describe('inbound fax holding queue and delivery receipts', { skip: !HAS_DB }, (
     receivedAt: '2026-11-26T12:00:00.000Z',
     documentUrl: 'https://fax.example.test/synthetic/1.pdf',
   });
+  async function pdfWithTitle(title: string): Promise<Buffer> {
+    const document = await PDFDocument.create();
+    document.addPage([612, 792]);
+    document.setTitle(title);
+    return Buffer.from(await document.save());
+  }
   const deps = {
     fetchDocument: async () => ({ bytes: pdf, contentType: 'application/pdf' as const }),
     storePdf: async () => '"synthetic-etag"',
@@ -111,11 +117,20 @@ describe('inbound fax holding queue and delivery receipts', { skip: !HAS_DB }, (
   });
 
   it('links an identical PDF from a different provider message instead of re-filing', async () => {
-    const original = await inbound.ingestInboundFax(event('synthetic-msg-original'), deps);
-    const duplicate = await inbound.ingestInboundFax(event('synthetic-msg-copy'), deps);
-    assert.equal(duplicate.duplicate, true);
-    assert.equal(duplicate.duplicateOf, original.intakeId);
-    assert.notEqual(duplicate.intakeId, original.intakeId);
+    // This case needs bytes no earlier case in this file has filed: the dedupe
+    // index is content-hash based, so reusing the shared `pdf` would make the
+    // assertion depend on the order of the tests above it.
+    const shared = pdf;
+    pdf = await pdfWithTitle('synthetic-dedupe');
+    try {
+      const original = await inbound.ingestInboundFax(event('synthetic-msg-original'), deps);
+      const duplicate = await inbound.ingestInboundFax(event('synthetic-msg-copy'), deps);
+      assert.equal(duplicate.duplicate, true);
+      assert.equal(duplicate.duplicateOf, original.intakeId);
+      assert.notEqual(duplicate.intakeId, original.intakeId);
+    } finally {
+      pdf = shared;
+    }
   });
 
   it('does not let a clinician in another practice read the held fax', async () => {
@@ -188,3 +203,4 @@ describe('inbound fax holding queue and delivery receipts', { skip: !HAS_DB }, (
     assert.equal(row.failure_detail, 'NO_ANSWER');
   });
 });
+

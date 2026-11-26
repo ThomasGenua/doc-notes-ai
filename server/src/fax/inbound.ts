@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+﻿import { createHash, randomUUID } from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { isProduction } from '../config.js';
@@ -14,7 +14,7 @@ import { normalizeFaxNumber, type InboundFax } from './provider.js';
  *
  * The route verifies the HMAC envelope and calls this; the poller lists the
  * provider's undelivered faxes and calls the same function. Reusing one path is
- * the point — a second copy is where "the webhook item is filed but the polled
+ * the point â€” a second copy is where "the webhook item is filed but the polled
  * one is not" hides.
  *
  * Nothing here files to a chart. The row goes into public.document_intakes with
@@ -253,7 +253,7 @@ async function pageCountOf(bytes: Buffer): Promise<number> {
   try {
     return (await inspectIntakePdf(bytes)).pageCount;
   } catch {
-    throw new FaxInboundError(422, 'The inbound fax is not a static, unencrypted PDF of 1–20 pages.');
+    throw new FaxInboundError(422, 'The inbound fax is not a static, unencrypted PDF of 1â€“20 pages.');
   }
 }
 
@@ -401,7 +401,12 @@ export async function applyFaxStatus(value: unknown): Promise<FaxStatusResult> {
     else if (job.status === 'failed' && event.status !== 'delivered') final = 'failed';
     else if (nextRank < currentRank) final = job.status as FaxStatus;
 
-    const changed = final !== job.status || (event.reasonCode ?? null) !== job.provider_reason_code;
+    // A receipt that carries no reason code must not erase one an earlier
+    // receipt supplied: a late "sent" after "delivered" has nothing to say
+    // about why the fax was delivered, and nulling the code loses the only
+    // evidence of it.
+    const reasonCode = event.reasonCode ?? job.provider_reason_code;
+    const changed = final !== job.status || reasonCode !== job.provider_reason_code;
     if (changed) {
       await tx.query(
         `UPDATE public.fax_jobs
@@ -410,9 +415,10 @@ export async function applyFaxStatus(value: unknown): Promise<FaxStatusResult> {
                 provider_status_at = COALESCE($4::timestamptz, now()),
                 failure_detail = CASE WHEN $2 = 'failed' THEN COALESCE($3, 'provider reported failure') ELSE failure_detail END
           WHERE id = $1`,
-        [job.id, final, event.reasonCode, event.occurredAt],
+        [job.id, final, reasonCode, event.occurredAt],
       );
     }
     return { found: true, jobId: job.id, status: final, changed };
   });
 }
+

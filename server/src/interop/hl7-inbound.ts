@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+﻿import { createHash, randomUUID } from 'node:crypto';
 import { withActor, type Actor } from '../db.js';
 import { auditSystem, writing, type Tx } from '../clinical/connected/shared.js';
 import { buildMsaAck, parseHL7 } from './hl7.js';
@@ -134,11 +134,16 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown): Promise
   try {
     return await withActor(actor, async (tx) => {
       await writing(tx);
+      // No FOR SHARE here: a row lock requires UPDATE privilege, and the
+      // clinician role deliberately holds only SELECT/INSERT on this queue.
+      // Two concurrent deliveries of one control id are settled by the
+      // unique index and the conflict path below, not by locking the read.
+      // Found by running this suite against a real RLS-enforcing database.
       const prior = await tx.query<{ intake_id: string | null; matched_patient_id: string | null; unmatched_reason: string | null }>(
         `SELECT intake_id, matched_patient_id, unmatched_reason
            FROM public.inbound_hl7_messages
           WHERE physician_id = $1 AND control_id = $2
-          FOR SHARE`,
+`,
         [actor.userId, controlId],
       );
       if (prior.rows[0]?.intake_id) {

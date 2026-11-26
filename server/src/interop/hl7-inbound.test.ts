@@ -1,4 +1,4 @@
-import { after, before, describe, it } from 'node:test';
+﻿import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { parseHL7 } from './hl7.js';
@@ -16,6 +16,8 @@ function message(controlId: string, patient: {
   family?: string;
   given?: string;
   dob?: string;
+  /** Distinct result value; the clinical duplicate hash ignores the control id. */
+  value?: string;
 } = {}): string {
   const msh = ['MSH', '^~\\&', 'SYNTHLAB', 'SYNTHLAB', 'GPTDOC', 'CLINIC', '20261126120000', '', 'ORU^R01', controlId, 'P', '2.5'];
   const pid = ['PID', '', '', `${patient.healthNumber ?? '1234567890'}^^^ON^HC`, '', `${patient.family ?? 'Synthetic'}^${patient.given ?? 'Alpha'}`, '', patient.dob ?? '19800102', 'F'];
@@ -23,7 +25,7 @@ function message(controlId: string, patient: {
     'OBR', '1', '', '', 'GLU^Synthetic Panel', '', '', '20261126120000', '',
     '', '', '', '', '', '', '', '1234^Synthetic^Pathologist', '', '', '', '', '', '', '', '', 'F',
   ];
-  const obx = ['OBX', '1', 'NM', 'GLU^Glucose', '', '5.4', 'mmol/L', '3.5-11', 'N', '', '', 'F'];
+  const obx = ['OBX', '1', 'NM', 'GLU^Glucose', '', `${patient.value ?? '5.4'}`, 'mmol/L', '3.5-11', 'N', '', '', 'F'];
   return [msh, pid, obr, obx].map((segments) => segments.join('|')).join('\r');
 }
 
@@ -145,13 +147,16 @@ describe('HL7 inbound holding queue', { skip: !HAS_DB }, () => {
   });
 
   it('is idempotent by control id and links a clinically duplicate message', async () => {
-    const raw = message(`CTRL-IDEMPOTENT-${suffix}`);
+    // A clinically distinct result value, so this case owns its own content
+    // hash: the duplicate index ignores the control id by design, and reusing
+    // the earlier tests' values would make this assertion depend on their order.
+    const raw = message(`CTRL-IDEMPOTENT-${suffix}`, { value: '6.1' });
     const first = await inbound.ingestHl7Inbound(owner, raw);
     const replay = await inbound.ingestHl7Inbound(owner, raw);
     assert.equal(replay.idempotent, true);
     assert.equal(replay.intakeId, first.intakeId);
 
-    const duplicate = await inbound.ingestHl7Inbound(owner, message(`CTRL-DUPLICATE-${suffix}`));
+    const duplicate = await inbound.ingestHl7Inbound(owner, message(`CTRL-DUPLICATE-${suffix}`, { value: '6.1' }));
     assert.equal(duplicate.duplicate, true);
     assert.equal(duplicate.duplicateOf, first.intakeId);
     assert.notEqual(duplicate.intakeId, first.intakeId);
@@ -177,3 +182,4 @@ describe('HL7 inbound holding queue', { skip: !HAS_DB }, () => {
     assert.equal(listed.items.some((item) => item.id === result.intakeId), false);
   });
 });
+
