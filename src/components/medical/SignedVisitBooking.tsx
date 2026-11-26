@@ -5,6 +5,7 @@ import {addCalendarDays,clinicTodayDate} from '@/lib/followUpDates';
 import {formatClinicTime} from '@/lib/clinicTime';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {Button} from '@/components/ui/button';
+import {BookingCalls} from './BookingCalls';
 
 const base='/clinical/connected/visit-booking/';
 const labels={requested:'Awaiting booking',booked:'Appointment booked',rebook:'Needs rebooking',withdrawn:'Request withdrawn'} as const;
@@ -35,7 +36,8 @@ export function SignedVisitBooking({noteId,patientId}:{noteId:string;patientId:s
     <Button type="button" variant="outline" onClick={()=>void load()}>{ui('Refresh booking status')}</Button>
     {rows.map(r=><div key={r.id}><strong>{ui(labels[r.state])}</strong> · {r.fromDay} – {r.throughDay}
       {r.scheduledAt&&r.state==='booked'&&<p>{formatClinicTime(new Date(r.scheduledAt),'yyyy-MM-dd HH:mm')}
-        {(formatClinicTime(new Date(r.scheduledAt),'yyyy-MM-dd')<r.fromDay||formatClinicTime(new Date(r.scheduledAt),'yyyy-MM-dd')>r.throughDay)&&' · '+ui('Outside requested window')}</p>}</div>)}
+        {(formatClinicTime(new Date(r.scheduledAt),'yyyy-MM-dd')<r.fromDay||formatClinicTime(new Date(r.scheduledAt),'yyyy-MM-dd')>r.throughDay)&&' · '+ui('Outside requested window')}</p>}
+      <BookingCalls {...r}/></div>)}
     {active&&<Button type="button" variant="outline" onClick={()=>{if(window.confirm(ui('Withdraw this request? The appointment is not cancelled.')))void mutate(active.id);}}>{ui('Withdraw booking request')}</Button>}
     {ready&&!active&&(practices.length?<><label>{ui('Clinic')}<select value={practice} onChange={e=>setPractice(e.target.value)}>{practices.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <Button type="button" variant="outline" disabled={!visitDay} onClick={()=>{const day=addCalendarDays(visitDay,14);setFrom(day);setThrough(day);}}>{ui('Two weeks from encounter')}</Button>

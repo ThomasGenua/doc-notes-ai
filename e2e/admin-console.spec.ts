@@ -39,11 +39,15 @@ test.describe('the administrator console', () => {
       await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible({ timeout: 20_000 });
       await expect(page).toHaveURL(/\/admin$/);
 
-      // The newest accounts, with what each gave and what it may do.
-      const newest = page.getByRole('row').filter({ hasText: applicant.email });
-      await expect(newest).toContainText(applicant.licence);
-      await expect(newest).toContainText('CPSO · Ontario');
-      await expect(newest).toContainText(/Free notes: \d+ of \d+ used/);
+      // The dashboard is intentionally a five-account snapshot. The applicant
+      // is not necessarily one of those five when independent clinics are seeded.
+      await expect(page.getByRole('table').getByRole('button', { name: /^Open / })).toHaveCount(5);
+      await page.getByRole('link', { name: 'All accounts' }).click();
+      await page.getByRole('textbox', { name: 'Search accounts' }).fill(applicant.email);
+      const account = page.getByRole('row').filter({ hasText: applicant.email });
+      await expect(account).toContainText(applicant.licence);
+      await expect(account).toContainText('CPSO · Ontario');
+      await expect(account).toContainText(/Free notes: \d+ of \d+ used/);
 
       // The queue: this clinician is waiting, with a number to check.
       await page.getByRole('navigation', { name: 'Console sections' }).first().getByRole('link', { name: /^Licences/ }).click();
@@ -113,6 +117,7 @@ test.describe('the administrator console', () => {
       // On a phone a list scrolls inside its own frame. The page does not scroll sideways.
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/admin?section=users');
+      await page.getByRole('textbox', { name: 'Search accounts' }).fill(applicant.email);
       await expect(page.getByRole('row').filter({ hasText: applicant.email })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     } finally {

@@ -5,6 +5,7 @@ import {clinicAppointmentTime} from '@/lib/clinicTime';
 import {clinicTodayDate} from '@/lib/followUpDates';
 import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
+import {BookingCalls} from './BookingCalls';
 
 type Cursor={day:string;id:string};
 function Queue({practiceId,clinicianId,refresh,onBooked}:{practiceId:string;clinicianId:string;refresh:number;onBooked:()=>void}){
@@ -30,7 +31,8 @@ function Queue({practiceId,clinicianId,refresh,onBooked}:{practiceId:string;clin
     {busy&&<p role="status">{ui('Loading…')}</p>}{failed&&<p role="alert">{ui('Could not confirm the request. Refresh before retrying.')}</p>}
     {sent&&<p role="status">{ui('Appointment booked')}</p>}{!busy&&!failed&&!items.length&&<p>{ui('No booking requests waiting.')}</p>}
     {items.map(r=><div key={r.id}><span translate="no">{r.patientName}</span> · {r.fromDay} – {r.throughDay} · {ui(r.state==='rebook'?'Needs rebooking':'Awaiting booking')}{' '}
-      <Button type="button" variant="outline" onClick={()=>{setSelected(r);setDay(r.fromDay<clinicTodayDate()?clinicTodayDate():r.fromDay);setTime('');setSent(false);}}>{ui('Book this request')}</Button></div>)}
+      <Button type="button" variant="outline" onClick={()=>{setSelected(r);setDay(r.fromDay<clinicTodayDate()?clinicTodayDate():r.fromDay);setTime('');setSent(false);}}>{ui('Book this request')}</Button>
+      <BookingCalls {...r} desk={{practiceId,clinicianId,refresh:()=>void load()}}/></div>)}
     {next&&<Button type="button" onClick={()=>void load(next)}>{ui('Next page')}</Button>}
     {selected&&<div className="space-y-2 rounded border p-2"><strong translate="no">{selected.patientName}</strong>{' '}
       <label>{ui('Date')}<input type="date" min={selected.fromDay} max={selected.throughDay} value={day} onChange={e=>setDay(e.target.value)}/></label>{' '}

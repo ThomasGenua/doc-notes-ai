@@ -5,6 +5,8 @@ import { config } from '../config.js';
 import { authenticate, limiter } from '../middleware.js';
 import { staffCheckoutAvailable } from '../billing/stripe.js';
 import { bookingJoin, bookingState, noDirective } from '../clinical/connected/visit-booking.js';
+import {latestCallbackJoin} from '../clinical/connected/booking-callback-data.js';
+import {deskCallbacks} from './callbacks.js';
 import { digest } from '../clinical/connected/shared.js';
 import { calendarDay } from '../clinical/connected/daily-shared.js';
 import {
@@ -397,15 +399,21 @@ export function frontDeskRoutes(app: Express): void {
   });
 
   // A scheduling-only queue. No clinical free text, note identifier or drug name.
+  app.post('/front-desk/followups/history',reads,async(req,res)=>{
+    res.set('Cache-Control','no-store').json(await deskCallbacks(req.actor.userId,req.body,false));
+  });
+  app.post('/front-desk/followups/callback',writes,async(req,res)=>{
+    res.set('Cache-Control','no-store').json(await deskCallbacks(req.actor.userId,req.body,true));
+  });
   app.post('/front-desk/followups', reads, async (req,res) => {
     res.set('Cache-Control','no-store');
     const b=z.object({practiceId:uuid,clinicianId:uuid,cursor:z.object({day:calendarDay,id:uuid}).strict().optional()}).strict().parse(req.body);
     const result=await frontDeskTransaction(req.actor.userId,async tx=>{
       await confirmFrontDesk(tx,req.actor.userId,b.practiceId,b.clinicianId);
       const {rows}=await tx.query(`SELECT r.id,r.patient_id AS "patientId",p.first_name||' '||p.last_name AS "patientName",
-        r.from_day::text AS "fromDay",r.through_day::text AS "throughDay",coalesce(link.revision,0) AS revision,${bookingState} AS state
+        r.from_day::text AS "fromDay",r.through_day::text AS "throughDay",coalesce(link.revision,0) AS revision,${bookingState} AS state,cb.summary AS "lastCallback"
         FROM private.visit_booking_requests r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL
-        ${bookingJoin} WHERE r.practice_id=$1 AND r.physician_id=$2 AND r.withdrawn_at IS NULL AND ${noDirective}
+        ${bookingJoin} ${latestCallbackJoin} WHERE r.practice_id=$1 AND r.physician_id=$2 AND r.withdrawn_at IS NULL AND ${noDirective}
         AND (${bookingState}) IN ('requested','rebook') AND ($3::date IS NULL OR (r.through_day,r.id)>($3::date,$4::uuid))
         ORDER BY r.through_day,r.id LIMIT 26`,[b.practiceId,b.clinicianId,b.cursor?.day??null,b.cursor?.id??null]);
       await recordView(tx,req.actor.userId,b.clinicianId,'appointments',{operation:'followup_queue',practice_id:b.practiceId});

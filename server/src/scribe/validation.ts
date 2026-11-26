@@ -54,6 +54,7 @@ export const workspacePayload = z.object({
   .refine(value => Buffer.byteLength(JSON.stringify(value)) <= MAX_WORKSPACE_BYTES, 'Workspace is too large');
 
 export const phraseInput = z.object({
+  spokenTrigger: z.string().transform(s=>s.normalize('NFKC').trim().replace(/\s+/gu,' ')).pipe(z.string().min(1).max(60).regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} '-]*$/u)).nullable().optional(),
   shortcut: z.string().regex(/^\.[a-z][a-z0-9_-]{0,39}$/),
   body: z.string().min(1).max(5000).refine(value => value.trim().length > 0),
 }).strict();

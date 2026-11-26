@@ -1,5 +1,7 @@
 # Clinic pilot acceptance
 
+The [callback, spoken-shortcut, guidance and routine exercises](./clinic-callbacks-and-shortcuts.md#pilot-checks--synthetic-records-only) extend this packet. Use synthetic records for these exercises.
+
 Do this on the production candidate with synthetic patients, then repeat the
 workflow with the clinic lead before any real encounter. Record build SHA,
 deployment URL, date, clinician, observer, browser/device and every deviation.

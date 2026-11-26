@@ -1,5 +1,7 @@
 # Front desk
 
+See [callback history and saved follow-up routines](./clinic-callbacks-and-shortcuts.md) for booking-request calls, responsibilities and dates.
+
 What a clinic's office staff can do with a paid seat: run the schedules of the clinicians who allow it. One page, `/front-desk`, for an account that is staff in a practice whose office staff seat covers it.
 
 This is the one deliberate exception to solo-clinician charts (`docs/deployment.md`). It is narrow on purpose.
