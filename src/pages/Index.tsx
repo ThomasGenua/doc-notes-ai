@@ -122,12 +122,8 @@ const OhipClaimsView = lazy(() => import("@/components/medical/OhipClaimsView").
 const ClaimFormView = lazy(() => import("@/components/medical/ClaimFormView").then(m => ({ default: m.ClaimFormView })));
 const PaymentPostingView = lazy(() => import("@/components/medical/PaymentPostingView").then(m => ({ default: m.PaymentPostingView })));
 const EligibilityCheckView = lazy(() => import("@/components/medical/EligibilityCheckView").then(m => ({ default: m.EligibilityCheckView })));
-const EDIExportView = lazy(() => import("@/components/medical/EDIExportView").then(m => ({ default: m.EDIExportView })));
-const BatchEligibilityView = lazy(() => import("@/components/medical/BatchEligibilityView").then(m => ({ default: m.BatchEligibilityView })));
 const DenialAnalyticsView = lazy(() => import("@/components/medical/DenialAnalyticsView").then(m => ({ default: m.DenialAnalyticsView })));
 const PatientStatementsView = lazy(() => import("@/components/medical/PatientStatementsView").then(m => ({ default: m.PatientStatementsView })));
-const ARAgingReportView = lazy(() => import("@/components/medical/ARAgingReportView").then(m => ({ default: m.ARAgingReportView })));
-const ERAImportView = lazy(() => import("@/components/medical/ERAImportView").then(m => ({ default: m.ERAImportView })));
 const AppointmentRemindersView = lazy(() => import("@/components/medical/AppointmentRemindersView").then(m => ({ default: m.AppointmentRemindersView })));
 const RoleManagementView = lazy(() => import("@/components/medical/RoleManagementView").then(m => ({ default: m.RoleManagementView })));
 const PediatricGrowthChartsView = lazy(() => import("@/components/medical/PediatricGrowthChartsView").then(m => ({ default: m.PediatricGrowthChartsView })));
@@ -142,7 +138,6 @@ const FHIRExportView = lazy(() => import("@/components/medical/FHIRExportView").
 const ReferralTrackingView = lazy(() => import("@/components/medical/ReferralTrackingView").then(m => ({ default: m.ReferralTrackingView })));
 const ClaimScrubberView = lazy(() => import("@/components/medical/ClaimScrubberView").then(m => ({ default: m.ClaimScrubberView })));
 const CarePlanBuilderView = lazy(() => import("@/components/medical/CarePlanBuilderView").then(m => ({ default: m.CarePlanBuilderView })));
-const MIPSDashboardView = lazy(() => import("@/components/medical/MIPSDashboardView").then(m => ({ default: m.MIPSDashboardView })));
 const PrivacyRecordsView = lazy(() => import("@/components/medical/PrivacyRecordsView").then(m => ({ default: m.PrivacyRecordsView })));
 const IncidentReportingView = lazy(() => import("@/components/medical/IncidentReportingView").then(m => ({ default: m.IncidentReportingView })));
 const PaymentPlanView = lazy(() => import("@/components/medical/PaymentPlanView").then(m => ({ default: m.PaymentPlanView })));
@@ -159,7 +154,6 @@ const CredentialingTrackerView = lazy(() => import("@/components/medical/Credent
 const MultiLocationView = lazy(() => import("@/components/medical/MultiLocationView").then(m => ({ default: m.MultiLocationView })));
 const BatchPrintView = lazy(() => import("@/components/medical/BatchPrintView").then(m => ({ default: m.BatchPrintView })));
 const HL7LabInterfaceView = lazy(() => import("@/components/medical/HL7LabInterfaceView").then(m => ({ default: m.HL7LabInterfaceView })));
-const CCDAImportView = lazy(() => import("@/components/medical/CCDAImportView").then(m => ({ default: m.CCDAImportView })));
 const FHIRSubscriptionsView = lazy(() => import("@/components/medical/FHIRSubscriptionsView").then(m => ({ default: m.FHIRSubscriptionsView })));
 const AIObservabilityView = lazy(() => import("@/components/medical/AIObservabilityView").then(m => ({ default: m.AIObservabilityView })));
 const ClientObservabilityView = lazy(() => import("@/components/medical/ClientObservabilityView").then(m => ({ default: m.ClientObservabilityView })));
@@ -176,7 +170,6 @@ const DirectMessagingInboxView = lazy(() => import("@/components/medical/DirectM
 const DeviceIntegrationsView = lazy(() => import("@/components/medical/DeviceIntegrationsView").then(m => ({ default: m.DeviceIntegrationsView })));
 const PharmacogenomicsView = lazy(() => import("@/components/medical/PharmacogenomicsView").then(m => ({ default: m.PharmacogenomicsView })));
 const RevenueDashboardView = lazy(() => import("@/components/medical/RevenueDashboardView").then(m => ({ default: m.RevenueDashboardView })));
-const PatientKioskView = lazy(() => import("@/components/medical/PatientKioskView").then(m => ({ default: m.PatientKioskView })));
 const SdohScreeningView = lazy(() => import("@/components/medical/SdohScreeningView").then(m => ({ default: m.SdohScreeningView })));
 const CommunityResourcesView = lazy(() => import("@/components/medical/CommunityResourcesView").then(m => ({ default: m.CommunityResourcesView })));
 const BehavioralHealthView = lazy(() => import("@/components/medical/BehavioralHealthView").then(m => ({ default: m.BehavioralHealthView })));
@@ -1258,12 +1251,8 @@ export default function Index() {
           {currentView === "claims-management" && <ClaimFormView patients={patients} />}
           {currentView === "payment-posting" && <PaymentPostingView />}
           {currentView === "eligibility-check" && <EligibilityCheckView patients={patients} />}
-          {currentView === "edi-export" && <EDIExportView patients={patients} />}
-          {currentView === "batch-eligibility" && <BatchEligibilityView />}
           {currentView === "denial-analytics" && <DenialAnalyticsView />}
           {currentView === "patient-statements" && <PatientStatementsView />}
-          {currentView === "ar-aging" && <ARAgingReportView />}
-          {currentView === "era-import" && <ERAImportView />}
           {currentView === "appointment-reminders" && <AppointmentRemindersView />}
           {currentView === "role-management" && <RoleManagementView />}
           {currentView === "growth-charts" && <PediatricGrowthChartsView />}
@@ -1279,7 +1268,6 @@ export default function Index() {
           {currentView === "claim-scrubber" && <ClaimScrubberView />}
           {currentView === "denial-workqueue" && <DenialWorkqueueView />}
           {currentView === "care-plans" && <CarePlanBuilderView />}
-          {currentView === "mips-dashboard" && <MIPSDashboardView />}
           {currentView === "incident-reports" && <IncidentReportingView />}
           {currentView === "privacy-records" && <PrivacyRecordsView />}
           {currentView === "payment-plans" && <PaymentPlanView />}
@@ -1296,7 +1284,6 @@ export default function Index() {
           {currentView === "multi-location" && <MultiLocationView />}
           {currentView === "batch-print" && <BatchPrintView />}
           {currentView === "hl7-lab-interface" && <HL7LabInterfaceView />}
-          {currentView === "ccda-import" && <CCDAImportView />}
           {currentView === "fhir-subscriptions" && <FHIRSubscriptionsView />}
           {currentView === "ai-observability" && <AIObservabilityView />}
           {currentView === "client-observability" && <ClientObservabilityView />}
@@ -1313,7 +1300,6 @@ export default function Index() {
           {currentView === "device-integrations" && <DeviceIntegrationsView />}
           {currentView === "pharmacogenomics" && <PharmacogenomicsView />}
           {currentView === "revenue-dashboard" && <RevenueDashboardView />}
-          {currentView === "patient-kiosk" && <PatientKioskView />}
           {currentView === "sdoh-screenings" && <SdohScreeningView />}
           {currentView === "sdoh-resources" && <CommunityResourcesView />}
           {currentView === "behavioral-health" && <BehavioralHealthView />}

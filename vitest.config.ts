@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 
 // Set this in the parent before Vitest creates either fork or thread workers.
@@ -58,6 +58,12 @@ export default defineConfig({
       // importable.
       "server/src/citations/**/*.spec.ts",
     ],
+    /**
+     * Archived screens are not maintained, linted, type-checked or tested.
+     * Their tests moved with them; running them would keep claiming coverage
+     * for code the application no longer imports.
+     */
+    exclude: [...configDefaults.exclude, "src/components/medical/_archive/**"],
     env: {
       // The API client reads these at module load through src/lib/citations.ts's
       // import graph. Placeholders for module construction only — nothing in

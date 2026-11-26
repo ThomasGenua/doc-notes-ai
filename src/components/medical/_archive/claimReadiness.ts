@@ -1,4 +1,4 @@
-import type { EDIValidationError } from '@/types/edi';
+import type { EDIValidationError } from './edi';
 
 /**
  * Whether a claim can honestly be turned into an 837 — and if not, exactly what

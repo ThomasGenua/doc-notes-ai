@@ -25,7 +25,7 @@ import {
   Link2,
   Link2Off
 } from "lucide-react";
-import { parseERA835, generateSampleERA835, ERA835Payment, ERA835Claim } from "@/utils/era835Parser";
+import { parseERA835, generateSampleERA835, ERA835Payment, ERA835Claim } from "./era835Parser";
 import { classifyAdjustments, CARC_MAP } from "@/utils/carcCodes";
 
 interface MatchedClaim extends ERA835Claim {
