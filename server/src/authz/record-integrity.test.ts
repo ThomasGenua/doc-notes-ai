@@ -91,6 +91,19 @@ describe('record integrity', { skip: !HAS_DB }, () => {
     if (db.adminPool !== db.pool) await db.adminPool.end();
   });
 
+  it('allows unfinished drafts but refuses a new signature with a standalone starter blank', async () => {
+    const body = 'Examination performed: ***\nFindings observed: ***';
+    const write = (sql:string, values:unknown[]) => db.withActor(actor,tx=>tx.query(sql,values));
+    const insert = 'INSERT INTO public.patient_notes(physician_id,patient_id,patient_name,notes,status) VALUES($1,$2,\'Record Keep\',$3,$4) RETURNING id,signed_at';
+    const refusesBlank = (e: {code?:string;constraint?:string}) => e.code==='23514' && e.constraint==='note_signature_unfilled_blank';
+    await assert.rejects(write(insert,[physicianId,patientId,body,'approved']),refusesBlank);
+    const {rows:[draft]}=await write(insert,[physicianId,patientId,body,'soap_pending']);
+    assert.equal(draft.signed_at,null);
+    await assert.rejects(write("UPDATE public.patient_notes SET status='approved' WHERE id=$1",[draft.id]),refusesBlank);
+    const {rows:[signed]}=await write("UPDATE public.patient_notes SET notes=$2,status='approved' WHERE id=$1 RETURNING signed_at",[draft.id,'Reviewed: ***tenderness***, ***éruption***, ***診察***']);
+    assert.ok(signed.signed_at);
+  });
+
   it('signs an approved note and refuses later edits, deletes, and stale versions', async () => {
     const { rows } = await db.withActor(actor, (tx) =>
       tx.query<{ id: string; version: number; signed_at: string; content_hash: string }>(

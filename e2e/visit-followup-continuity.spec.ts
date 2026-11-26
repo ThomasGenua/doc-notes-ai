@@ -81,12 +81,25 @@ test('a recorded callback changes the doctor’s saved routine; only a real book
     const auth=await (await desk.request.post(API_URL+'/auth/refresh')).json();
     expect((await desk.request.patch(API_URL+'/front-desk/visits/'+appointment,{headers:{Authorization:'Bearer '+auth.accessToken},data:{practiceId:practice,status:'cancelled'}})).ok()).toBeTruthy();
     await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByText('Needs rebooking',{exact:true})).toBeVisible();
+    await expect(doc.getByText('Cancelled',{exact:true}).last()).toBeVisible();
     await desk.getByRole('button',{name:'Refresh booking status'}).click();await book(secondTime);
     await doc.getByRole('button',{name:'Daily Schedule',exact:true}).first().click();
     await doc.getByRole('button',{name:'My follow-up bookings'}).click();await doc.getByLabel('Show booked appointments').check();
     const booked=doc.getByText('Synthetic '+last,{exact:true}).locator('..').filter({has:doc.getByRole('button',{name:'Open the note'})});
-    await expect(booked).toContainText(windowDay+' '+secondTime);await booked.getByRole('button',{name:'Open the note'}).click();
+    await expect(booked).toContainText(windowDay+' '+secondTime);
+    const linked=(await db.query("SELECT id FROM public.appointments WHERE patient_id=$1 AND status='scheduled'",[patientId])).rows[0].id;
+    expect((await desk.request.patch(API_URL+'/front-desk/visits/'+linked,{headers:{Authorization:'Bearer '+auth.accessToken},data:{practiceId:practice,status:'checked-in'}})).ok()).toBeTruthy();
+    await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(booked.getByText('Checked in',{exact:true})).toBeVisible();
+    const clinicianSession=await (await doc.request.post(API_URL+'/auth/refresh')).json();
+    expect((await doc.request.patch(API_URL+'/data/appointments?id=eq.'+linked,{headers:{Authorization:'Bearer '+clinicianSession.accessToken},data:{status:'completed'}})).ok()).toBeTruthy();
+    await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(booked.getByText('Visit marked completed')).toBeVisible();
+    await expect(booked).toContainText('No clinician confirmation recorded');await booked.getByRole('button',{name:'Open the note'}).click();
     await expect(doc.getByRole('button',{name:'Track a test I ordered'})).toBeVisible();
+    await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();
+    const confirm=doc.getByRole('button',{name:'Record clinical confirmation'});await expect(confirm).toBeDisabled();
+    await doc.getByRole('checkbox',{name:'I reviewed this visit and confirm the follow-up issue was addressed.'}).check();await confirm.click();
+    await expect(doc.getByText(/Clinician confirmed the issue was addressed/)).toBeVisible();
+    await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByRole('button',{name:'Withdraw clinical confirmation'})).toBeDisabled();
   });
 });
 
@@ -112,6 +125,19 @@ test('a signed-note task and coverage draft survive navigation; an unsupported g
     await expect(doc.getByLabel('Documented therapy history, dates and outcomes (mark unknowns)')).toHaveValue('Unfinished manual wording.');
     await doc.getByText('Ask this visit: Ontario guidance',{exact:true}).click();await doc.getByLabel('Your general question').fill('Synthetic unsupported general question');
     await doc.getByRole('button',{name:'Look up question'}).click();await expect(doc.getByText('No approved source answers this exact question. Try a listed question or review other sources.')).toBeVisible();
+    const outbound:unknown[]=[];
+    await doc.route('**/clinical/connected/research/search',async route=>{
+      outbound.push(route.request().postDataJSON());await route.fulfill({json:{sources:[],total:'0',queryTranslation:'',retrievedAt:new Date().toISOString()}});
+    });
+    await doc.getByRole('button',{name:'Continue in PubMed research'}).click();
+    const research=doc.getByRole('region',{name:'PubMed research draft'});
+    await expect(research.getByLabel('Question to send to PubMed')).toHaveValue('Synthetic unsupported general question');
+    const retrieve=research.getByRole('button',{name:'Retrieve PubMed sources'});await expect(retrieve).toBeDisabled();
+    const check=research.getByRole('checkbox',{name:/I reviewed this exact query/});await check.check();
+    await research.getByLabel('Question to send to PubMed').fill('Synthetic general research question');
+    await expect(check).not.toBeChecked();await expect(retrieve).toBeDisabled();expect(outbound).toEqual([]);
+    await check.check();await retrieve.click();await expect(research.getByText(/Retrieved 0 of 0/)).toBeVisible();
+    expect(outbound).toEqual([{query:'Synthetic general research question',confirmed:true}]);
     expect((await db.query('SELECT id FROM public.care_cases WHERE patient_id=$1',[patientId])).rowCount).toBe(0);
   });
 });

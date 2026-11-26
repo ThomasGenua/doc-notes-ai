@@ -40,6 +40,17 @@ Where explicitly enabled, **Ask the model about these sources** names the provid
 
 ## Canadian guidance references: external discovery and manual citations
 
+If the local guidance lookup has no approved answer, **Continue in PubMed
+research** opens an editable draft containing only the general question.
+This is a separate literature search, not a substitute approved answer.
+No chart, note, transcript or patient identifier is passed in by the app.
+Remove any identifying details you typed, approve the exact query and click
+**Retrieve PubMed sources** to send it. Opening the draft, checking the box,
+or editing the query does not search. Edits clear the approval. The draft
+stays in this view and replacing it requires confirmation; previously open
+PICO worksheets are not overwritten. Model use, appraisal saving and
+external links retain their own controls.
+
 **Ask Canadian Guidance** is a separate, local lookup at the top of this
 workspace and in saved Note Review. It uses a small, versioned collection of
 licensed passages, not the external links or clinician notes below. An exact

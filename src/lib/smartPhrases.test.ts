@@ -4,6 +4,7 @@ import {
   mergePhrases,
   nextBlank,
   normalizeTrigger,
+  STARTER_PHRASES,
   phraseProblem,
   unfilledBlanks,
   type SmartPhrase,
@@ -15,6 +16,19 @@ const phrases: SmartPhrase[] = [
 ];
 
 describe('smart phrase expansion', () => {
+  it('keeps a clinician-authored override when a built-in field list changes', () => {
+    const own = {trigger:'.normalpe',expansion:'My own examination prompts: ***'};
+    expect(mergePhrases([own]).find(p=>p.trigger===own.trigger)).toMatchObject({...own,builtIn:false});
+  });
+
+  it.each(STARTER_PHRASES)('$trigger only inserts unanswered fields, never chart findings or a plan', phrase => {
+    const lines = phrase.expansion.split('\n');
+    for (const line of lines) expect(line).toMatch(/^[^:*\n]+: \*\*\*$/);
+    const inserted = expandAtCaret(phrase.trigger, phrase.trigger.length, STARTER_PHRASES)!;
+    expect(unfilledBlanks(inserted.text)).toBe(lines.length);
+    expect(inserted.text.slice(inserted.selectionStart, inserted.selectionEnd)).toBe('***');
+  });
+
   it('replaces a shortcut typed at the caret and selects the first blank', () => {
     const r = expandAtCaret('Seen today. .htn', 16, phrases, ' ');
     expect(r?.text).toBe('Seen today. BP: *** ');

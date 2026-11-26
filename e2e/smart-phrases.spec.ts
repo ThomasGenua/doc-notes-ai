@@ -22,29 +22,29 @@ test.describe('smart phrases', () => {
 
     const notes = page.locator('#notes');
     await notes.click();
-    await page.keyboard.type('.htn');
+    await page.keyboard.type('.normalpe');
     await page.keyboard.press('Space');
-    await expect(notes).toHaveValue(/^Hypertension follow-up\.\nHome BP readings: \*\*\*/);
-    // The first blank is selected, so typing replaces it.
-    await page.keyboard.type('128/82');
-    await expect(notes).toHaveValue(/Home BP readings: 128\/82\nOffice BP: \*\*\*/);
+    await expect(notes).toHaveValue(/^Examination performed: \*\*\*\nFindings observed: \*\*\*\s*$/);
 
     await page.getByRole('button', { name: 'Save Note' }).click();
     await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
     await page.getByRole('button').filter({ hasText: complaint }).first().click();
 
     const bar = page.getByRole('region', { name: 'Sign this note' });
-    await expect(bar).toContainText('3 blanks (***) to fill before signing');
+    await expect(bar).toContainText('2 blanks (***) to fill before signing');
     await bar.getByRole('button', { name: 'Review & sign' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('alert')).toContainText('There are 3 unfilled blanks');
+    await expect(dialog.getByRole('alert')).toContainText('There are 2 unfilled blanks');
     await dialog.getByRole('checkbox').click();
     await expect(dialog.getByRole('button', { name: 'Sign and lock' })).toBeDisabled();
     await dialog.getByRole('button', { name: 'Go to first blank' }).click();
     await expect(dialog).toBeHidden();
 
-    const filled = (await notes.inputValue()).replaceAll('***', '3');
-    await notes.fill(filled);
+    await expect(notes).toBeFocused();
+    await page.keyboard.type('Inspection of left wrist');
+    await page.keyboard.press('F2');
+    await page.keyboard.type('Small dorsal bruise');
+    await expect(notes).toHaveValue(/Examination performed: Inspection of left wrist\nFindings observed: Small dorsal bruise/);
     await expect(bar).not.toContainText('blank');
 
     await page.keyboard.press('Control+Enter');
@@ -59,7 +59,7 @@ test.describe('smart phrases', () => {
       `patient_notes?select=status,notes&chief_complaint=eq.${encodeURIComponent(complaint)}`,
     );
     expect(saved!.status).toBe('approved');
-    expect(saved!.notes).toContain('Home BP readings: 128/82');
+    expect(saved!.notes).toContain('Findings observed: Small dorsal bruise');
     expect(saved!.notes).not.toContain('***');
   });
 
