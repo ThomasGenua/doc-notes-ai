@@ -34,6 +34,17 @@ const connectionTestInput = z.object({
   /** Test-adapter only. Never accepted for a live integration. */
   simulate: z.enum(['authentication_failure', 'authorization_failure', 'timeout', 'unavailable']).optional(),
 });
+/**
+ * What a human decided about an ambiguous write, and what they checked.
+ * `sent` means the note is in the chart once; `duplicate` means an earlier
+ * attempt already put it there; `not_sent` means it is not in the chart; and
+ * `abandoned` means the operator stopped tracking this write on purpose.
+ * The note is the operator's evidence, never the clinical note body.
+ */
+const reconciliationInput = z.object({
+  resolution: z.enum(['sent', 'not_sent', 'duplicate', 'abandoned']),
+  note: z.string().trim().min(1).max(500),
+});
 
 interface IntegrationAccess {
   id: string;
@@ -618,11 +629,142 @@ export function oscarRoutes(app: Express): void {
     );
     if (!linkRows[0]) { res.json({ linked: false, sync: null }); return; }
     const { rows } = await adminPool.query(
-      `SELECT status,attempt_count,last_attempt_at,sent_at,error_category,error_detail
+      `SELECT status,attempt_count,last_attempt_at,sent_at,error_category,error_detail,
+              resolution,reconciled_at,reconciliation_note
          FROM public.oscar_note_syncs WHERE note_id=$1 AND physician_id=$2`,
       [noteId, req.actor.userId],
     );
     res.json({ linked: true, consultationId: linkRows[0].consultation_id, integrationName: linkRows[0].integration_name, mode: linkRows[0].mode, sync: rows[0] ?? { status: 'NOT_SENT', attempt_count: 0 } });
+  });
+
+  /**
+   * Ambiguous writes a person still has to look at in OSCAR: `UNKNOWN`, not yet
+   * reconciled, oldest first. Scoped exactly like the rest of the OSCAR surface
+   * — the caller must own the synchronization row and be an active member of the
+   * integration's practice — so this cannot become a sideways view of another
+   * clinician's chart. Identifiers and failure metadata only: no note body.
+   */
+  app.get('/oscar/syncs/unresolved', authenticate, requirePaidSubscription, async (req, res) => {
+    const { rows } = await adminPool.query<{
+      id: string; integration_id: string; integration_name: string; mode: 'live' | 'test';
+      note_id: string; consultation_link_id: string; patient_id: string;
+      first_name: string | null; last_name: string | null;
+      attempt_count: number; error_category: string | null;
+      last_attempt_at: Date | null; created_at: Date; updated_at: Date;
+    }>(
+      `SELECT s.id,s.integration_id,i.display_name AS integration_name,i.mode,
+              s.note_id,s.consultation_link_id,l.patient_id,p.first_name,p.last_name,
+              s.attempt_count,s.error_category,s.last_attempt_at,s.created_at,s.updated_at
+         FROM public.oscar_note_syncs s
+         JOIN public.oscar_integrations i ON i.id=s.integration_id
+         JOIN public.practice_members pm ON pm.practice_id=i.practice_id AND pm.user_id=$1 AND pm.is_active
+         JOIN public.users u ON u.id=$1 AND u.is_active
+         JOIN public.oscar_consultation_links l ON l.id=s.consultation_link_id
+         JOIN public.patients p ON p.id=l.patient_id
+        WHERE s.physician_id=$1 AND s.status='UNKNOWN' AND s.reconciled_at IS NULL
+        ORDER BY COALESCE(s.last_attempt_at,s.created_at) ASC`,
+      [req.actor.userId],
+    );
+    res.json({
+      syncs: rows.map((row) => ({
+        id: row.id,
+        integrationId: row.integration_id,
+        integrationName: row.integration_name,
+        mode: row.mode,
+        noteId: row.note_id,
+        consultationId: row.consultation_link_id,
+        patientId: row.patient_id,
+        patientLabel: [row.first_name, row.last_name].filter(Boolean).join(' '),
+        attemptCount: row.attempt_count,
+        errorCategory: row.error_category,
+        lastAttemptAt: row.last_attempt_at,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })),
+      liveModeEnabled: config.OSCAR_LIVE_MODE_ENABLED,
+    });
+  });
+
+  /**
+   * Records what a human found in OSCAR for one ambiguous write.
+   *
+   * Deliberately narrow: it never contacts OSCAR, never changes `status`, and
+   * never clears the retry guard. `not_sent` records that the note is not in the
+   * chart; re-queueing that row is a separate, explicit action that does not
+   * exist yet. This is bookkeeping on a decision a person made, not a retry.
+   */
+  app.post('/oscar/syncs/:id/reconcile', authenticate, requirePaidSubscription, async (req, res) => {
+    const syncId = uuid.safeParse(req.params.id);
+    if (!syncId.success) { res.status(404).json({ error: 'OSCAR synchronization not found' }); return; }
+    const input = reconciliationInput.safeParse(req.body ?? {});
+    if (!input.success) {
+      res.status(400).json({
+        error: 'Record what you found in OSCAR: choose a resolution and add a note of 1 to 500 characters.',
+        code: 'invalid_reconciliation',
+      });
+      return;
+    }
+
+    const { rows } = await adminPool.query<{
+      id: string; note_id: string; integration_id: string; practice_id: string;
+      resolution: string; reconciled_at: Date;
+    }>(
+      `UPDATE public.oscar_note_syncs s
+          SET reconciled_at=now(),reconciled_by=$2,reconciliation_note=$3,
+              resolution=$4,updated_at=now()
+         FROM public.oscar_integrations i
+        WHERE s.id=$1 AND s.integration_id=i.id AND s.physician_id=$2
+          AND s.status='UNKNOWN' AND s.reconciled_at IS NULL
+          AND EXISTS (
+            SELECT 1 FROM public.practice_members pm
+             WHERE pm.practice_id=i.practice_id AND pm.user_id=$2 AND pm.is_active
+          )
+        RETURNING s.id,s.note_id,s.integration_id,i.practice_id,s.resolution,s.reconciled_at`,
+      [syncId.data, req.actor.userId, input.data.note, input.data.resolution],
+    );
+    const reconciled = rows[0];
+    if (!reconciled) {
+      const { rows: existing } = await adminPool.query<{ status: string; reconciled_at: Date | null }>(
+        `SELECT s.status,s.reconciled_at
+           FROM public.oscar_note_syncs s
+           JOIN public.oscar_integrations i ON i.id=s.integration_id
+           JOIN public.practice_members pm ON pm.practice_id=i.practice_id AND pm.user_id=$2 AND pm.is_active
+          WHERE s.id=$1 AND s.physician_id=$2`,
+        [syncId.data, req.actor.userId],
+      );
+      if (!existing[0]) { res.status(404).json({ error: 'OSCAR synchronization not found' }); return; }
+      res.status(409).json({
+        error: existing[0].reconciled_at
+          ? 'This OSCAR synchronization was already reconciled.'
+          : 'Only a write whose outcome is unknown can be reconciled.',
+        code: existing[0].reconciled_at ? 'sync_already_reconciled' : 'sync_not_reconcilable',
+      });
+      return;
+    }
+
+    // The audit records the decision, not the operator's prose: the existing
+    // helper strips note-shaped detail keys, and the note can never be mistaken
+    // for clinical content in the audit trail either.
+    await syncEvent(reconciled.integration_id, null, req.actor.userId, 'OSCAR_NOTE_SYNC_RECONCILED', 'success', undefined, { resolution: reconciled.resolution });
+    await recordPlatformAudit({
+      actorUserId: req.actor.userId,
+      eventType: 'OSCAR_NOTE_SYNC_RECONCILED',
+      targetType: 'oscar_note_sync',
+      targetId: reconciled.id,
+      practiceId: reconciled.practice_id,
+      outcome: 'success',
+      detail: { resolution: reconciled.resolution },
+    });
+    res.json({
+      sync: {
+        id: reconciled.id,
+        noteId: reconciled.note_id,
+        integrationId: reconciled.integration_id,
+        status: 'UNKNOWN',
+        resolution: reconciled.resolution,
+        reconciledAt: reconciled.reconciled_at,
+      },
+    });
   });
 
   app.post('/oscar/notes/:noteId/send', authenticate, requirePaidSubscription, async (req, res) => {

@@ -128,9 +128,10 @@ atomically claims `SENDING`; concurrent callers cannot both transmit. Confirmed
 A finalized note changed after synchronization preparation is refused.
 
 `UNKNOWN` is reserved for an ambiguous live outcome. It disables automatic and
-doctor-initiated blind retry and asks the doctor to verify OSCAR first. Actual
-cross-system idempotency remains dependent on the live note API's supported
-reference/search behavior.
+doctor-initiated blind retry and asks the doctor to verify OSCAR first. A
+clinician then records what they found through the reconciliation flow in
+section 21. Actual cross-system idempotency remains dependent on the live note
+API's supported reference/search behavior.
 
 ## 11. Error and retry handling
 
@@ -145,8 +146,8 @@ valid provider authorization; a passing connection test restores it.
 
 A send left in `SENDING` for more than two minutes becomes `UNKNOWN` rather
 than being reclaimed for automatic resend. The doctor-facing retry remains
-blocked until OSCAR is checked. This release has no operator reconciliation
-endpoint.
+blocked until OSCAR is checked. A clinician resolves the row through the
+operator flow in section 21; that flow records the decision and does not resend.
 
 Live integration creation and all live access routes are blocked by default.
 `OSCAR_LIVE_MODE_ENABLED` defaults to `false`; only clinic/vendor authorization
@@ -159,8 +160,11 @@ evidence that a clinic's OSCAR installation is compatible or qualified.
 Superadmin can view organization/integration status, mode, base path, configured
 timezone, capability states, provider counts, reauthorization state, last
 connection-test result, last success/failure, and successful/failed note-write
-counts. The connection test performs only provider identity retrieval. It does
-not create appointments, patients, consultations, or notes.
+counts. Two further counts make an ambiguous write visible operationally:
+`unresolvedUnknown` (writes still `UNKNOWN` and not yet resolved by a person)
+and `oldestUnresolvedUnknownHours` (the age of the oldest such write, or `null`
+when there is none). The connection test performs only provider identity
+retrieval. It does not create appointments, patients, consultations, or notes.
 
 The portal does not return credential ciphertext, OAuth tokens, patient charts,
 transcripts, or note bodies.
@@ -193,18 +197,26 @@ The migration was applied to the configured PostgreSQL database. Generated
 frontend database types were refreshed. Existing Phase 3 migrations were not
 rewritten.
 
+`server/migrations/0105_oscar_sync_reconciliation.sql` adds the nullable
+reconciliation columns described in section 21 (`reconciled_at`,
+`reconciled_by`, `reconciliation_note`, `resolution`), a completeness constraint,
+and a partial index over unresolved `UNKNOWN` rows. It is additive: no existing
+synchronization row is rewritten, reinterpreted or deleted.
+
 ## 15. Audit logging
 
 Structured OSCAR events cover connection start/completion/test/revocation,
 provider and appointment retrieval, patient lookup, consultation start, note
-send start/success/failure, and reauthorization. Platform audit records selected
-administrative/connection changes. Audit detail is recursively minimized and
-rejects keys associated with credentials, tokens, patients, appointments,
-transcripts, notes, or clinical content.
+send start/success/failure, reconciliation of an ambiguous write, and
+reauthorization. Platform audit records selected administrative/connection
+changes. Audit detail is recursively minimized and rejects keys associated with
+credentials, tokens, patients, appointments, transcripts, notes, or clinical
+content.
 
 The audit determines provider actor, integration/organization, operation,
 timestamp, outcome, and safe error category without storing a note or
-transcript body.
+transcript body. A reconciliation audit row records the resolution and never
+the operator's prose, which lives only on the synchronization row.
 
 ## 16. Automated test results
 
@@ -214,9 +226,12 @@ normalization, appointment-token tampering/expiry, two-tenant ID manipulation,
 OAuth persistence/reconnect/disconnect in Mock/Test mode, connection test,
 timeout recovery, patient no-match, transactional consultation deduplication,
 encrypted external references, draft refusal, cross-tenant note denial, atomic
-concurrent send, confirmed-send replay, stale-send-to-`UNKNOWN` handling, and
-the default-off live-mode gate. These are automated Mock/Test or route-boundary
-results only; they do not prove compatibility with any real OSCAR installation.
+concurrent send, confirmed-send replay, stale-send-to-`UNKNOWN` handling,
+operator reconciliation of an ambiguous write (owner-scoped queue, required
+operator note, audited resolution, retry still refused afterwards, and the
+Superadmin outstanding counts), and the default-off live-mode gate. These are
+automated Mock/Test or route-boundary results only; they do not prove
+compatibility with any real OSCAR installation.
 
 Live-installation results are not included in automated test counts.
 
@@ -268,6 +283,54 @@ context cache was added.
 5. Formalize OAuth transaction, sync-event, and platform-audit retention.
 6. Add a reviewed, operator-only first-Superadmin bootstrap procedure if still
    required; do not create a browser-accessible elevation path.
+
+## 21. Operator reconciliation of ambiguous writes
+
+**What `UNKNOWN` means.** A send was claimed — the row moved to `SENDING` — and
+then no confirmed outcome was recorded: the process died, the connection dropped,
+or the response never arrived. GPTDoc therefore cannot say whether the note is in
+the OSCAR chart. It refuses to resend, because a second write could duplicate the
+note. Before this change the refusal was permanent: nothing recorded that a person
+had checked.
+
+**Who may resolve it.** The clinician who owns the synchronization row, acting as
+an active member of the integration's practice. A Superadmin sees the outstanding
+counts (section 12) but cannot reconcile, and does not gain a path to another
+account's chart. The same rule applies to the read endpoint, which returns only
+that caller's unresolved rows.
+
+**The four resolutions.**
+
+| Resolution | Meaning |
+|---|---|
+| `sent` | Verified in OSCAR: the note is present exactly once. |
+| `not_sent` | Verified in OSCAR: the note is not in the chart. |
+| `duplicate` | An earlier attempt already filed it; nothing further is needed. |
+| `abandoned` | A person decided to stop tracking this write. |
+
+Every reconciliation requires a short operator note (1–500 characters) recording
+what was checked, and records who resolved it and when.
+
+**What reconciliation is not.** It never contacts OSCAR, never changes `status`,
+never clears the idempotency key, never fabricates `sent_at` or an external note
+reference, and never re-queues the row. A reconciled `not_sent` row therefore
+remains `UNKNOWN`, and both the automatic and doctor-initiated retry paths still
+refuse it. An explicit, audited re-queue action is deliberately out of scope for
+this change; until it exists, a note a clinician wants filed after a `not_sent`
+finding must be handled outside this flow.
+
+**Surface.** `GET /oscar/syncs/unresolved` lists the caller's `UNKNOWN`,
+unreconciled writes oldest first with patient/visit identifiers, attempt count,
+last error category and timestamp — never a note body.
+`POST /oscar/syncs/:id/reconcile` takes `{ "resolution": "...", "note": "..." }`
+and writes one platform audit entry. There is no separate reconciliation screen;
+these are the endpoints a clinician or operator tool calls.
+
+**Live mode stays off.** Reconciliation is bookkeeping about a decision a person
+made. It does not qualify the connector: `OSCAR_LIVE_MODE_ENABLED` remains
+`false`, the `live_schema_unverified` refusal is unchanged, and no reconciliation
+path can produce a live write. Nothing in this section has been verified against
+a live OSCAR installation.
 
 ## Mandatory live-installation checklist
 
