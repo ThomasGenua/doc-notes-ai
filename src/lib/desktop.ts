@@ -4,12 +4,13 @@ export interface RecoverySegment {
   visitId?: string; appointmentId?: string | null;
   durationSeconds: number; size: number; createdAt: number; expiresAt: number;
 }
+export type FieldResultReason = 'inserted' | 'unconfirmed' | 'cancelled' | 'expired' | 'unavailable' | 'target-refused';
 export interface DesktopBridge {
   version: 1;
   capabilities(): Promise<{ apiOrigin: string; platform: string; development: boolean; systemAudio: boolean; offlineRecovery: boolean; automaticUpdates: boolean;fieldDictation?:boolean }>;
   armField?(input:{id:string;patientId:string;text:string;reviewed:true}):Promise<boolean>;
   cancelField?(id:string):Promise<void>;
-  onFieldResult?(cb:(result:{id:string;reason:string})=>void):()=>void;
+  onFieldResult?(cb:(result:{id:string;reason:FieldResultReason})=>void):()=>void;
   bindSession(token: string): Promise<{ userId: string }>;
   lock(): Promise<void>;
   openCall?(url: string): Promise<boolean>;

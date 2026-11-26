@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, desktopCapturer, dialog, safeStorage, globalShortcut, powerMonitor, powerSaveBlocker, shell } = require('electron');
 const path = require('node:path');
 const { validateConfig, isTrustedFrame, UUID } = require('./policy.cjs');
+const fieldTargets = require('./field-targets.cjs');
 const { RecoveryVault } = require('./vault.cjs');
 const config = validateConfig(require('./config.json'));
 let window, field, account = null, epoch = 0, recording = false, blocker = null, accountTimer = null;
@@ -44,10 +45,23 @@ else {
     const ses = window.webContents.session;
     const helper=path.join(app.isPackaged?path.join(process.resourcesPath,'field-native'):path.join(__dirname,'native-bin'),
       process.platform==='win32'?'gptdoc-field.exe':'gptdoc-field');
-    const fieldAvailable=()=>config.development&&process.env.GPTDOC_FIELD_DICTATION_DEV==='1'&&require('node:fs').existsSync(helper);
+    const fieldAvailable=()=>fieldTargets.fieldDictationAvailable({
+      development:config.development,fieldDictation:config.fieldDictation,
+      devFlag:process.env.GPTDOC_FIELD_DICTATION_DEV==='1',helperExists:require('node:fs').existsSync(helper)});
+    // The helper prints a fixed label only after proving the foreground
+    // process, a non-empty window title and a focused, empty, writable field.
+    // Map that proven fact through the registry; never accept a renderer string.
+    const allowTarget=value=>{
+      const id=fieldTargets.targetForLabel(value)??fieldTargets.targetById(value)?.id;
+      const entry=id?fieldTargets.targetById(id):null;if(!entry)return false;
+      return fieldTargets.classifyTarget({platform:entry.platform,processName:entry.processName??entry.bundle,
+        windowTitle:typeof value==='string'?value:entry.id,focusedIsTextInput:true},
+        {devFlag:process.env.GPTDOC_FIELD_DICTATION_DEV==='1',config:config.fieldDictation}).allowed;
+    };
     let overlay=null;
     field=require('./field-dictation.cjs').fieldTransfer({
       keys:globalShortcut,available:fieldAvailable,identity:()=>currentAccount()+':'+epoch,
+      allowTarget,
       launch:events=>require('./field-native.cjs')(helper,process.platform,events),
       clear:()=>{const old=overlay;overlay=null;if(old&&!old.isDestroyed())old.destroy();},
       notify:(id,reason)=>{if(window&&!window.isDestroyed())window.webContents.send('gptdoc:field-result',{id,reason});},

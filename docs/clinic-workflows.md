@@ -87,10 +87,17 @@ sources conflict.
 
 ## Desktop field dictation — synthetic qualification only
 
-The development client accepts an empty native **Windows Notepad** or **macOS
-TextEdit** field; no browser, terminal, password box, populated field, or EMR
-adapter is enabled. Outputs are not filed into GPTDoc. This is not system-wide
-background listening. Clinical use and publicly distributed signed binaries
+The development client has two verified native targets — an empty **Windows
+Notepad** or **macOS TextEdit** field — and two opt-in, **unverified** targets
+for **PS Suite** and **Accuro**. The EMR targets are never enabled by default:
+each requires `GPTDOC_FIELD_DICTATION_DEV=1`, `fieldDictation.enabled=true` and
+that exact target set to `true` in `desktop/config.json`, and their
+process/bundle names remain placeholders until a human observes them on a real
+install. Any other window, an unknown process, a populated field, a password
+control or a window without a focused text input is refused with a typed reason;
+nothing is typed, and the reviewed text stays on screen for manual copy. Outputs
+are not filed into GPTDoc. This is not system-wide background listening.
+Clinical use, EMR use in particular, and publicly distributed signed binaries
 are not qualified.
 
 On the target OS, install desktop dependencies and run

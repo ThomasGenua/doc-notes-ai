@@ -7,7 +7,7 @@ function acceptable(text){
   return typeof text==='string' && text.trim().length>0 && text.length<=600 &&
     text.split('\n').length<=8 && !/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(text);
 }
-function fieldTransfer({keys,available,identity,launch,preview,clear,notify,timer=setTimeout,untimer=clearTimeout}){
+function fieldTransfer({keys,available,identity,launch,preview,clear,notify,allowTarget=null,timer=setTimeout,untimer=clearTimeout}){
   let live=null;
   function finish(reason){
     const s=live;if(!s)return;live=null;untimer(s.timer);
@@ -24,7 +24,14 @@ function fieldTransfer({keys,available,identity,launch,preview,clear,notify,time
       if(!same(s)){finish('cancelled');return;}if(s.phase!=='armed')return;
       s.phase='selecting';
       try{s.helper=launch({
-        ready:label=>{if(!same(s)||s.phase!=='selecting')return;
+        ready:(label,target)=>{if(!same(s)||s.phase!=='selecting')return;
+          // The native helper has already proved the foreground process and an
+          // empty, focused, writable text field before printing READY. The
+          // target gate runs before any preview or write: an unknown or
+          // disabled target is refused, never typed into. With no gate
+          // supplied (tests and older callers) behaviour is unchanged.
+          if(allowTarget){let ok=false;try{ok=allowTarget(target===undefined?label:target)===true;}catch{ok=false;}
+            if(!ok){finish('target-refused');return;}}
           s.phase='showing';
           try{preview({token:s.previewToken,text:s.text,label});}catch{finish('unavailable');}},
         lost:()=>{if(live===s)finish(s.phase==='writing'?'unconfirmed':'cancelled');},

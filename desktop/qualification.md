@@ -19,6 +19,28 @@ Use synthetic patients and conversations only. Record the source commit, artifac
 | Downloads | PDF preview and approved export; interrupted download; explicit same-copy retry matches archived bytes |
 | Lifecycle | Sleep/lock, suspend/resume, sign-out, account switch and shutdown during recording; no hidden active input after stop |
 
+## Desktop EMR targets
+
+Field dictation writes only into a target listed in `desktop/field-targets.cjs`.
+A `verified: false` entry means the process/bundle name is an **unverified
+placeholder**: it has not been observed on a real clinic install and must not be
+quoted as fact. An unknown window, a populated field, a password control or a
+missing focused text input is refused; nothing is typed and the reviewed text is
+left for manual copy.
+
+| Target | Process / bundle | Status | Must be true before enabling | Manual test on a real install |
+| --- | --- | --- | --- | --- |
+| Windows Notepad | `notepad.exe` | Verified development target | `development: true`, built helper, `GPTDOC_FIELD_DICTATION_DEV=1` | Existing synthetic checklist below |
+| macOS TextEdit | `com.apple.TextEdit` | Verified development target | As Notepad, plus macOS Accessibility approval for the tested helper | Existing synthetic checklist below |
+| PS Suite | `pssuite.exe` — **placeholder, unverified** | `verified: false` | Confirm the real executable; extend the native helper's explicit allowlist; `GPTDOC_FIELD_DICTATION_DEV=1`; `fieldDictation.enabled=true`; `fieldDictation.targets.pssuite=true` | 1. Synthetic patient, empty note field. 2. Confirm the foreground title and process with Task Manager/Process Explorer. 3. Arm, focus, F8 then F9. 4. Confirm text lands only in the intended empty field, never a chart lookup, password or multi-patient window. 5. Change focus or patient mid-transfer and confirm refusal. |
+| Accuro | `accuro.exe` — **placeholder, unverified** | `verified: false` | As PS Suite, with `fieldDictation.targets.accuro=true` | As PS Suite, on a real Accuro install. |
+
+This has **not** been tested on PS Suite or Accuro. The shipped native helpers
+(`desktop/native/field-win.cs`, `desktop/native/field-mac.swift`) still accept
+only Notepad and TextEdit; setting a config flag does not by itself add EMR
+insertion. Do not claim EMR support, and do not mark a row verified, until the
+manual test above is recorded with the OS, EMR version and a synthetic patient.
+
 ## Signing and update work when resources are available
 
 1. Use owner-controlled signing identities stored in the OS/keychain or approved secret manager; never paste certificates/passwords into chat or commit them. Public packaging needs a separate reviewed configuration: the current build script deliberately disables signing and publishing.

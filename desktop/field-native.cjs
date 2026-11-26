@@ -10,7 +10,7 @@ module.exports=function nativeTarget(executable,platform,events){
   child.on('error',lost);child.once('close',lost);child.stdin.on('error',lost);
   lines.on('line',line=>{
     if(closed)return;
-    if(!ready&&line==='READY'){ready=true;events.ready(platform==='win32'?'Windows Notepad':'macOS TextEdit');}
+    if(!ready&&line==='READY'){ready=true;events.ready(platform==='win32'?'Windows Notepad':'macOS TextEdit',platform==='win32'?'notepad':'textedit');}
     else if(ready&&line==='INSERTED'){close();events.inserted();}
     else lost();
   });
