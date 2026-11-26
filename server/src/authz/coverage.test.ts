@@ -152,17 +152,24 @@ describe('chart coverage with a database', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    await deleteGrants().catch(() => undefined);
-    await db?.withoutActor(async (tx) => {
-      await tx.query('DELETE FROM public.patients WHERE id = ANY($1::uuid[])', [[patientCovered, patientNotCovered, otherPatient]]);
-      await tx.query('DELETE FROM public.practice_members WHERE practice_id = ANY($1::uuid[])', [[practiceId, otherPracticeId]]);
-      await tx.query('DELETE FROM public.practices WHERE id = ANY($1::uuid[])', [[practiceId, otherPracticeId]]);
-      await tx.query('DELETE FROM public.users WHERE id = ANY($1::uuid[])', [[owner.id, grantee.id, otherOwner.id]]);
-    });
-    process.env.PILOT_TENANCY_MODE = 'solo-clinician';
-    if (api) await new Promise<void>((resolve) => api.close(() => resolve()));
-    await db?.pool.end();
-    if (db && db.adminPool !== db.pool) await db.adminPool.end();
+    try {
+      await deleteGrants().catch(() => undefined);
+      await db?.withoutActor(async (tx) => {
+        // The patients table refuses a hard delete without this flag; without it
+        // the hook threw and left the HTTP listener open, which hung the run.
+        await tx.query("SET LOCAL app.allow_destructive_purge='on'");
+        await tx.query('DELETE FROM public.patients WHERE id = ANY($1::uuid[])', [[patientCovered, patientNotCovered, otherPatient]]);
+        await tx.query('DELETE FROM public.practice_members WHERE practice_id = ANY($1::uuid[])', [[practiceId, otherPracticeId]]);
+        await tx.query('DELETE FROM public.practices WHERE id = ANY($1::uuid[])', [[practiceId, otherPracticeId]]);
+        await tx.query('DELETE FROM public.users WHERE id = ANY($1::uuid[])', [[owner.id, grantee.id, otherOwner.id]]);
+      });
+    } finally {
+      // finally, not after: a failed cleanup must not keep the process alive.
+      process.env.PILOT_TENANCY_MODE = 'solo-clinician';
+      if (api) await new Promise<void>((resolve) => api.close(() => resolve()));
+      await db?.pool.end();
+      if (db && db.adminPool !== db.pool) await db.adminPool.end();
+    }
   });
 
   const call = (user: { id: string }, path: string, init: RequestInit = {}) =>
@@ -178,7 +185,9 @@ describe('chart coverage with a database', { skip: !HAS_DB }, () => {
   it('always lets the owner in, grant or no grant', async () => {
     assert.equal(await canAccessChart(actorOf(owner), patientCovered, { write: false }), true);
     assert.equal(await canAccessChart(actorOf(owner), patientCovered, { write: true }), true);
-    assert.equal(await canAccessChart(actorOf(owner), otherPatient, { write: true }), true);
+    // Another practice's chart is not the owner's. This assertion previously
+    // said `true`, which would have been a cross-practice chart read.
+    assert.equal(await canAccessChart(actorOf(owner), otherPatient, { write: true }), false);
   });
 
   it('lets an active grantee read and write, and denies outside the window', async () => {

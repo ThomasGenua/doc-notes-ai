@@ -155,18 +155,20 @@ export function coverageGrantRoutes(app: Express): void {
     const input = parsed.data;
     const startsAt = new Date(input.startsAt);
     const endsAt = new Date(input.endsAt);
-    const problem = validateCoverageWindow({ startsAt, endsAt, reason: input.reason });
-    if (problem) throw new CoverageRefusal(400, 'invalid_window', problem);
-    // The database refuses this too (chart_coverage_grants_not_self); saying so
-    // here gives the administrator a reason instead of a constraint violation.
-    if (input.granteeUserId === request.actor.userId) {
-      throw new CoverageRefusal(400, 'self_grant', 'You cannot grant yourself cover on a patient’s chart.');
-    }
 
     const grant = await withActor(request.actor, async (tx) => {
       if (!(await isPracticeAdmin(tx, input.practiceId, request.actor.userId))) {
         throw new CoverageRefusal(403, 'not_practice_admin', 'Only the practice owner or an administrator can grant chart coverage.');
       }
+
+      const problem = validateCoverageWindow({ startsAt, endsAt, reason: input.reason });
+      if (problem) throw new CoverageRefusal(400, 'invalid_window', problem);
+      // The database refuses this too (chart_coverage_grants_not_self); saying so
+      // here gives the administrator a reason instead of a constraint violation.
+      if (input.granteeUserId === request.actor.userId) {
+        throw new CoverageRefusal(400, 'self_grant', 'You cannot grant yourself cover on a patient’s chart.');
+      }
+
       if (!(await patientOwnerInPractice(tx, input.practiceId, input.patientId))) {
         throw new CoverageRefusal(404, 'patient_not_in_practice', 'That patient is not on a clinician’s list in this practice.');
       }
