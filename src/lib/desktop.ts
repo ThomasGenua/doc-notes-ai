@@ -6,7 +6,10 @@ export interface RecoverySegment {
 }
 export interface DesktopBridge {
   version: 1;
-  capabilities(): Promise<{ apiOrigin: string; platform: string; development: boolean; systemAudio: boolean; offlineRecovery: boolean; automaticUpdates: boolean }>;
+  capabilities(): Promise<{ apiOrigin: string; platform: string; development: boolean; systemAudio: boolean; offlineRecovery: boolean; automaticUpdates: boolean;fieldDictation?:boolean }>;
+  armField?(input:{id:string;patientId:string;text:string;reviewed:true}):Promise<boolean>;
+  cancelField?(id:string):Promise<void>;
+  onFieldResult?(cb:(result:{id:string;reason:string})=>void):()=>void;
   bindSession(token: string): Promise<{ userId: string }>;
   lock(): Promise<void>;
   openCall?(url: string): Promise<boolean>;

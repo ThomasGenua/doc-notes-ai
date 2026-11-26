@@ -55,6 +55,7 @@ backups/
 tmp/
 output/pdf/
 desktop/release/
+desktop/native-bin/
 
 # Private, operator-generated synthetic model captures and review worksheets.
 server/eval-artifacts/

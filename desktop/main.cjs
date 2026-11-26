@@ -3,8 +3,9 @@ const path = require('node:path');
 const { validateConfig, isTrustedFrame, UUID } = require('./policy.cjs');
 const { RecoveryVault } = require('./vault.cjs');
 const config = validateConfig(require('./config.json'));
-let window, account = null, epoch = 0, recording = false, blocker = null, accountTimer = null;
+let window, field, account = null, epoch = 0, recording = false, blocker = null, accountTimer = null;
 function lock() {
+  field?.cancel();
   account = null; ++epoch;
   clearTimeout(accountTimer); accountTimer = null;
   recording = false;
@@ -41,6 +42,36 @@ else {
         nodeIntegration: false, webSecurity: true, webviewTag: false, partition: 'gptdoc-development' },
     });
     const ses = window.webContents.session;
+    const helper=path.join(app.isPackaged?path.join(process.resourcesPath,'field-native'):path.join(__dirname,'native-bin'),
+      process.platform==='win32'?'gptdoc-field.exe':'gptdoc-field');
+    const fieldAvailable=()=>config.development&&process.env.GPTDOC_FIELD_DICTATION_DEV==='1'&&require('node:fs').existsSync(helper);
+    let overlay=null;
+    field=require('./field-dictation.cjs').fieldTransfer({
+      keys:globalShortcut,available:fieldAvailable,identity:()=>currentAccount()+':'+epoch,
+      launch:events=>require('./field-native.cjs')(helper,process.platform,events),
+      clear:()=>{const old=overlay;overlay=null;if(old&&!old.isDestroyed())old.destroy();},
+      notify:(id,reason)=>{if(window&&!window.isDestroyed())window.webContents.send('gptdoc:field-result',{id,reason});},
+      preview:({token,text,label})=>{
+        const w=new BrowserWindow({width:660,height:310,useContentSize:true,frame:false,focusable:false,alwaysOnTop:true,show:false,
+          skipTaskbar:true,resizable:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,
+            preload:path.join(__dirname,'field-preview-preload.cjs'),partition:'gptdoc-field-preview'}});
+        overlay=w;w.setContentProtection(true);w.setIgnoreMouseEvents(true);
+        w.webContents.setWindowOpenHandler(()=>({action:'deny'}));w.webContents.on('will-navigate',e=>e.preventDefault());
+        w.on('closed',()=>{if(overlay===w)field.cancel();});
+        w.webContents.on('render-process-gone',()=>{if(overlay===w)field.cancel();});
+        void w.loadFile(path.join(__dirname,'field-preview.html')).then(()=>{
+          if(overlay!==w||w.isDestroyed())return;w.showInactive();
+          const mod=process.platform==='darwin'?'Cmd':'Ctrl';
+          w.webContents.send('field:show',{token,label,text,keys:mod+'+Shift+F9: insert reviewed text · '+mod+'+Shift+F10: cancel'});
+        }).catch(()=>{if(overlay===w)field.cancel();});
+      },
+    });
+    ipcMain.on('field:visible',(event,token,fits)=>{
+      if(overlay&&!overlay.isDestroyed()&&overlay.isVisible()&&event.sender===overlay.webContents&&event.senderFrame===overlay.webContents.mainFrame)
+        field.shown(token,fits===true);
+    });
+    ipcMain.handle('gptdoc:field-arm',(event,input)=>{trusted(event);if(recording)throw new Error('Stop the encounter recording first');return field.arm(input);});
+    ipcMain.handle('gptdoc:field-cancel',(event,id)=>{trusted(event);if(UUID.test(id))field.cancel(id);});
     ses.setPermissionCheckHandler((contents, permission, origin, details) =>
       Boolean(account) && contents === window.webContents && origin === config.appOrigin && details.isMainFrame &&
       (permission === 'display-capture' || (permission === 'media' && details.mediaType === 'audio')));
@@ -97,11 +128,12 @@ else {
     window.once('ready-to-show', () => window.show());
     ipcMain.handle('gptdoc:capabilities', event => {
       trusted(event);
-      return { apiOrigin: config.apiUrl, platform: process.platform, development: config.development, systemAudio: true, offlineRecovery: true, automaticUpdates: false };
+      return { apiOrigin: config.apiUrl, platform: process.platform, development: config.development, systemAudio: true, offlineRecovery: true, automaticUpdates: false, fieldDictation:fieldAvailable() };
     });
     ipcMain.handle('gptdoc:bind-session', async (event, token) => {
       trusted(event);
       const bindingEpoch = ++epoch;
+      field.cancel();
       account = null;
       try {
       if (typeof token !== 'string' || token.length > 8192) throw new Error('Invalid session');
@@ -133,7 +165,7 @@ else {
     ipcMain.handle('gptdoc:recording-state', (event, active) => {
       trusted(event);
       if (typeof active !== 'boolean') throw new Error('Invalid recording state');
-      if (active) currentAccount();
+      if (active) {currentAccount();field.cancel();}
       recording = active;
       if (active && blocker === null) blocker = powerSaveBlocker.start('prevent-app-suspension');
       if (!active && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }

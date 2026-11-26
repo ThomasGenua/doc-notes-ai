@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
+import { PromiseSweep } from './PromiseSweep';
 import { ReferralAttention } from './ReferralAttention';
 import { OpenLetterDrafts } from './OpenLetterDrafts';
 import { DueTaskReminders } from './DueTaskReminders';
@@ -153,6 +154,7 @@ export function DayCloseoutView({
 
       <div className="p-4 md:p-6 space-y-4">
         <ClinicActionInbox daily onOpenPatient={onOpenPatient} onOpenNote={onOpenNote}/>
+        <PromiseSweep onOpenNote={onOpenNote}/>
         <ScopeNote sources={sources} loading={loading} />
 
         {loading && <p className="text-sm text-muted-foreground">{ui("Checking the day\u2026")}</p>}

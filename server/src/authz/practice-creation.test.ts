@@ -188,9 +188,12 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
     // Atomicity is the whole point, so it is asserted rather than assumed: a
     // blank name is refused by the function after nothing has been written,
     // and no stray membership is left behind.
-    const before = await db.withoutActor(async (tx) =>
-      (await tx.query<{ n: string }>(`SELECT count(*) AS n FROM public.practice_members`)).rows[0]!.n,
-    );
+    // Other suites create clinics concurrently. Assert both rows for this
+    // unique fixture account, not the membership total across the database.
+    const ownedCounts = () => db.withoutActor(async tx => (await tx.query(
+      `SELECT (SELECT count(*) FROM public.practices WHERE created_by=$1) AS clinics,
+              (SELECT count(*) FROM public.practice_members WHERE user_id=$1) AS members`,[alice.id])).rows[0]);
+    const before = await ownedCounts();
 
     const response = await fetch(`${baseUrl}/rpc/create_practice`, {
       method: 'POST',
@@ -199,10 +202,7 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
     });
     assert.equal(response.status, 400, await response.text());
 
-    const after = await db.withoutActor(async (tx) =>
-      (await tx.query<{ n: string }>(`SELECT count(*) AS n FROM public.practice_members`)).rows[0]!.n,
-    );
-    assert.equal(after, before, 'a rejected create must leave no membership behind');
+    assert.deepEqual(await ownedCounts(), before, 'a rejected create must leave neither a clinic nor a membership for this caller');
   });
 
   it('exposes only the allowlisted functions', async () => {

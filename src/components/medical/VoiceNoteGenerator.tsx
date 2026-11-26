@@ -19,6 +19,7 @@ import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { CaptureSourcePicker } from './CaptureSourcePicker';
 import { ClinicReadinessCheck } from './ClinicReadinessCheck';
 import {PhoneMicrophone} from './PhoneMicrophone';
+import {DesktopFieldDictation} from './DesktopFieldDictation';
 import {usePhoneMicrophone} from '@/hooks/usePhoneMicrophone';
 import { callAudioAvailable, type CaptureMode } from '@/lib/captureSources';
 import { DesktopRecoveryPanel } from './DesktopRecoveryPanel';
@@ -367,6 +368,7 @@ export function VoiceNoteGenerator({
   const [structureIgnored, setStructureIgnored] = useState(false);
   const [refineOpen, setRefineOpen] = useState(false);
   const [shortcutRecording,setShortcutRecording]=useState(false);
+  const [fieldBusy,setFieldBusy]=useState(false);
   /**
    * Previous versions of the note, most recent last.
    *
@@ -1760,6 +1762,8 @@ export function VoiceNoteGenerator({
             }}
           />
 
+          {desktop.ready && aiConsented && user && encounterPatientId && !encounterActive && !busy && !shortcutRecording && !phone.selected &&
+            <DesktopFieldDictation key={user.id+':'+encounterPatientId} patientId={encounterPatientId} deviceId={microphoneId} language={preferences.encounterLanguage} onBusy={setFieldBusy}/>}
           {/* Shape and language. Locked while recording: changing the spoken
               language mid-encounter would apply to the next segment only, so
               the transcript would be half hinted and half detected. */}
@@ -1854,7 +1858,7 @@ export function VoiceNoteGenerator({
                 toggleListening();
               }}
               disabled={
-                shortcutRecording || (!encounterActive && (!aiConsented || !encounterPatientId || (captureMode === 'telehealth' && !callConsent) || visitLinkChecking)) ||
+                fieldBusy || shortcutRecording || (!encounterActive && (!aiConsented || !encounterPatientId || (captureMode === 'telehealth' && !callConsent) || visitLinkChecking)) ||
                 recordingState === 'starting' ||
                 recordingState === 'finishing' || recovering || discarding || isAttaching ||
                 (!encounterActive && (isTranscribing || isSavingRecovery || flushFailed))
@@ -2235,7 +2239,7 @@ export function VoiceNoteGenerator({
                 onSelect={e => { noteCursorRef.current = e.currentTarget.selectionStart; }}
                 onChange={e => applyRevisedNote(e.target.value)} className="min-h-64 font-mono text-sm" />
               <ScribePhrases key={encounterPatientId??'no-chart'} patientId={encounterPatientId} deviceId={microphoneId} onCommandBusy={setShortcutRecording}
-                anchor={()=>({text:noteEditorRef.current?.value??generatedNote,cursor:noteCursorRef.current})} disabled={busy || encounterActive || isDraft || !!attachedId} onInsert={(shortcut, expansion) => {
+                anchor={()=>({text:noteEditorRef.current?.value??generatedNote,cursor:noteCursorRef.current})} disabled={fieldBusy || busy || encounterActive || isDraft || !!attachedId} onInsert={(shortcut, expansion) => {
                 const inserted = insertPhrase(generatedNote, Math.min(noteCursorRef.current, generatedNote.length), shortcut, expansion);
                 const editor=noteEditorRef.current;
                 applyRevisedNote(inserted.text); noteCursorRef.current = inserted.cursor;

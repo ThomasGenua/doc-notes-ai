@@ -6,6 +6,13 @@ contextBridge.exposeInMainWorld('gptdocDesktop', Object.freeze({
   bindSession: token => invoke('bind-session', token),
   lock: () => invoke('lock'),
   openCall: url => invoke('open-call', url),
+  armField: input => invoke('field-arm',input),
+  cancelField: id => invoke('field-cancel',id),
+  onFieldResult: callback=>{
+    const listener=(_event,result)=>callback(result);
+    ipcRenderer.on('gptdoc:field-result',listener);
+    return ()=>ipcRenderer.removeListener('gptdoc:field-result',listener);
+  },
   putRecovery: input => invoke('recovery-put', input),
   listRecovery: () => invoke('recovery-list'),
   readRecovery: id => invoke('recovery-read', id),

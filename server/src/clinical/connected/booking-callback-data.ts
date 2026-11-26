@@ -9,5 +9,6 @@ export const latestCallbackJoin = `LEFT JOIN LATERAL (SELECT ${callbackJson} AS 
 export async function callbackHistory(tx:Executor, requestId:string, before?:number) {
   const {rows}=await tx.query(`SELECT ${callbackJson} AS event FROM private.booking_callbacks c
     WHERE request_id=$1 AND ($2::int IS NULL OR sequence<$2) ORDER BY sequence DESC LIMIT 21`,[requestId,before??null]);
-  return {items:rows.slice(0,20).map(r=>r.event),before:rows.length>20?rows[19].event.sequence:null};
+  const dialAttempts=before?[]:(await tx.query('SELECT requested_at AS "requestedAt",state FROM private.clinic_dial_attempts WHERE request_id=$1 ORDER BY requested_at DESC LIMIT 5',[requestId])).rows;
+  return {items:rows.slice(0,20).map(r=>r.event),before:rows.length>20?rows[19].event.sequence:null,dialAttempts};
 }
