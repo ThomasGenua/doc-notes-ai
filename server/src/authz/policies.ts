@@ -224,6 +224,16 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
     update: ownedByPhysician,
   },
+  // The ministry's answer to a batch. Written by /billing/ohip/remittances,
+  // never by /data, and immutable once imported: a ledger of what the ministry
+  // said is evidence, not a draft. Read is scoped to the physician like the
+  // claims it reconciles.
+  ohip_remittances: {
+    select: ownedByPhysician,
+  },
+  ohip_remittance_lines: {
+    select: ownedByPhysician,
+  },
   // Outbound fax ledger. Rows are created and driven by the /fax routes, but
   // they belong to the physician who sent them; no delete, because "we faxed
   // it" is exactly the claim this table exists to prove or refute.

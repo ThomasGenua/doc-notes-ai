@@ -1,0 +1,38 @@
+{
+  "_label": "SYNTHETIC REMITTANCE — not a real MC EDT file. See docs/reference/ohip-remittance-format.md.",
+  "source": "SyntheticRemittance",
+  "synthetic": true,
+  "format": "gptdoc.synthetic-remittance.v1",
+  "kind": "ra",
+  "period": "202609",
+  "lines": [
+    {
+      "healthNumber": "9876543217",
+      "serviceDate": "2026-09-04",
+      "feeCode": "A007A",
+      "submittedCents": 3745,
+      "paidCents": 3745,
+      "adjustmentCents": 0
+    },
+    {
+      "healthNumber": "9876543217",
+      "serviceDate": "2026-09-04",
+      "feeCode": "K030A",
+      "submittedCents": 4000,
+      "paidCents": 0,
+      "adjustmentCents": 0,
+      "rejectionCode": "A4",
+      "rejectionText": "Synthetic rejection: service not eligible as submitted"
+    },
+    {
+      "healthNumber": "9876543217",
+      "serviceDate": "2026-09-05",
+      "feeCode": "A001A",
+      "submittedCents": 5000,
+      "paidCents": 4200,
+      "adjustmentCents": -800,
+      "rejectionCode": "AD",
+      "rejectionText": "Synthetic adjustment: paid at the schedule rate"
+    }
+  ]
+}

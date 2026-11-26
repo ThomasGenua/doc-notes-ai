@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileText, Plus, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,9 +17,11 @@ import {
   claimTotalCents,
   fetchBatches,
   fetchClaims,
+  fetchReconciliation,
   formatCents,
   generateBatch,
   healthNumberValid,
+  importRemittance,
   loadProviderParticulars,
   markBatchSubmitted,
   saveProviderParticulars,
@@ -27,6 +29,7 @@ import {
   type OhipClaim,
   type OhipClaimBatch,
   type OhipProviderParticulars,
+  type OhipReconciliation,
   type OhipServiceItem,
 } from '@/lib/ohip';
 import {
@@ -118,6 +121,15 @@ export function OhipClaimsView() {
   const [unbilled, setUnbilled] = useState<SignedNoteRow[]>([]);
   const [claimPatients, setClaimPatients] = useState<Map<string, ClaimPatient>>(new Map());
   const [visitTimes, setVisitTimes] = useState<Map<string, string>>(new Map());
+  // The ministry's answer for one billing period. Importing is explicit — a
+  // file the clinician downloaded from MC EDT — and the panel only ever reads
+  // the reconciliation; it does not rewrite claim amounts.
+  const [remitPeriod, setRemitPeriod] = useState(() =>
+    ontarioDate(new Date().toISOString()).slice(0, 7).replace('-', ''),
+  );
+  const [reconciliation, setReconciliation] = useState<OhipReconciliation | null>(null);
+  const [remitLoading, setRemitLoading] = useState(false);
+  const [importingRemit, setImportingRemit] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -150,6 +162,28 @@ export function OhipClaimsView() {
   useEffect(() => {
     if (user) void load();
   }, [user, load]);
+
+  const loadReconciliation = useCallback(
+    async (period: string) => {
+      if (!/^\d{6}$/.test(period)) {
+        setReconciliation(null);
+        return;
+      }
+      setRemitLoading(true);
+      const { data, error } = await fetchReconciliation(period);
+      setRemitLoading(false);
+      if (error) {
+        toast({ title: 'Could not load reconciliation', description: error.message, variant: 'destructive' });
+        return;
+      }
+      setReconciliation(data);
+    },
+    [toast],
+  );
+
+  useEffect(() => {
+    if (user) void loadReconciliation(remitPeriod);
+  }, [user, remitPeriod, loadReconciliation]);
 
   const patientName = useMemo(() => {
     const index = new Map(patients.map((p) => [p.id, p.name]));
@@ -284,6 +318,40 @@ export function OhipClaimsView() {
     void load();
   };
 
+  const onImportRemittance = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setImportingRemit(true);
+    const text = await file.text();
+    const { data, error } = await importRemittance(text);
+    setImportingRemit(false);
+    // Clear the control so choosing the same file again is possible; the
+    // server still treats the re-import as a no-op by file hash.
+    input.value = '';
+    if (error || !data) {
+      toast({
+        title: 'Remittance not imported',
+        description: error?.message ?? 'Unknown error',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setRemitPeriod(data.period);
+    toast({
+      title: data.imported ? 'Remittance imported' : 'Already imported',
+      description: `${data.lineCount} line(s): ${data.matchedCount} matched, ${data.unmatchedCount} unmatched, ${data.ambiguousCount} ambiguous.`,
+    });
+    if (data.warnings.length) {
+      toast({
+        title: `${data.warnings.length} line(s) skipped`,
+        description: data.warnings.slice(0, 3).join(' · '),
+      });
+    }
+    void load();
+    void loadReconciliation(data.period);
+  };
+
   const startClaimFromNote = (note: SignedNoteRow) => {
     const patient = note.patient_id ? claimPatients.get(note.patient_id) : undefined;
     if (!patient) return;
@@ -365,7 +433,7 @@ export function OhipClaimsView() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="signed-unbilled" className="scroll-mt-6">
         <CardHeader>
           <CardTitle className="text-base">Signed visits not billed yet</CardTitle>
           <p className="text-sm text-muted-foreground">
@@ -563,6 +631,114 @@ export function OhipClaimsView() {
             The file is offered for download only when it is generated; the ledger keeps its
             SHA-256, not its contents. Upload through GO Secure → MC EDT → Upload, then attest here.
           </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Remittance</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Import the ministry&apos;s batch edit report or remittance advice for a billing period.
+            The import is a ledger of what arrived: it never changes a claim&apos;s amounts or status.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="remit-period">Billing period</Label>
+              <Input
+                id="remit-period"
+                value={remitPeriod}
+                maxLength={6}
+                inputMode="numeric"
+                placeholder="YYYYMM"
+                className="w-32"
+                onChange={(e) => setRemitPeriod(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="remit-file">Batch edit report or remittance advice</Label>
+              <Input
+                id="remit-file"
+                type="file"
+                accept=".json,.txt,application/json,text/plain"
+                disabled={importingRemit}
+                onChange={(e) => void onImportRemittance(e)}
+              />
+            </div>
+            {importingRemit && <p className="text-sm text-muted-foreground">Importing…</p>}
+            {remitLoading && <p className="text-sm text-muted-foreground">Loading period…</p>}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            The importer reads a labelled synthetic reconciliation document until a real MC EDT
+            sample is supplied; the fixed-width ministry layout is not implemented yet.
+          </p>
+
+          {reconciliation && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Paid</p>
+                  <p className="text-lg font-semibold">{formatCents(reconciliation.totals.paidCents)}</p>
+                </div>
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Rejected</p>
+                  <p className="text-lg font-semibold">{formatCents(reconciliation.totals.rejectedCents)}</p>
+                </div>
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Adjusted</p>
+                  <p className="text-lg font-semibold">{formatCents(reconciliation.totals.adjustedCents)}</p>
+                </div>
+                <div className="rounded-md border border-border p-3">
+                  <p className="text-xs text-muted-foreground">Lines</p>
+                  <p className="text-lg font-semibold">{reconciliation.counts.lines}</p>
+                </div>
+              </div>
+
+              <p className="text-sm">
+                {reconciliation.counts.matched} matched · {reconciliation.counts.unmatched} unmatched ·{' '}
+                {reconciliation.counts.ambiguous} ambiguous
+              </p>
+              {reconciliation.counts.unmatched + reconciliation.counts.ambiguous > 0 && (
+                <p className="text-sm text-destructive">
+                  Unmatched and ambiguous lines are recorded but never assigned to a claim.
+                </p>
+              )}
+
+              <div className="space-y-1">
+                <p className="text-sm font-medium">Top rejection codes</p>
+                {reconciliation.topRejectionCodes.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No rejections in this period.</p>
+                ) : (
+                  <ul className="divide-y divide-border" aria-label="Top rejection codes">
+                    {reconciliation.topRejectionCodes.map((code) => (
+                      <li key={code.code} className="flex items-center justify-between gap-2 py-1.5">
+                        <span className="font-mono text-sm">{code.code}</span>
+                        <span className="text-sm text-muted-foreground">
+                          {code.count} claim(s) · {formatCents(code.submittedCents)} submitted
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Signed visits in this period with no claim:{' '}
+                  <strong>{reconciliation.signedUnbilled.count}</strong>
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11"
+                  onClick={() => document.getElementById('signed-unbilled')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                >
+                  Review signed visits
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

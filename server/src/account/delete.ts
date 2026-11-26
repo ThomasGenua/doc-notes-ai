@@ -110,6 +110,11 @@ const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
   byPhysician('interop_messages'),
   byPhysician('emr_handoff_events'),
   byPhysician('emr_handoffs'),
+  // Remittance lines before claims: a matched line points at a claim with
+  // ON DELETE SET NULL, and deleting the claim first would null that pointer
+  // while the line's matched state still asserts one. Empty the answer first.
+  byPhysician('ohip_remittance_lines'),
+  byPhysician('ohip_remittances'),
   byPhysician('ohip_claims'),
   byPhysician('ohip_claim_batches'),
   byPatient('patient_payments'),

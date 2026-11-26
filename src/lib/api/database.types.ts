@@ -3631,6 +3631,142 @@ export type Database = {
           },
         ]
       }
+      ohip_remittance_lines: {
+        Row: {
+          adjustment_cents: number
+          claim_id: string | null
+          created_at: string
+          fee_code: string
+          health_number: string
+          id: string
+          match_status: string
+          paid_cents: number
+          physician_id: string
+          rejection_code: string | null
+          rejection_text: string | null
+          remittance_id: string
+          service_date: string
+          submitted_cents: number
+        }
+        Insert: {
+          adjustment_cents?: number
+          claim_id?: string | null
+          created_at?: string
+          fee_code: string
+          health_number: string
+          id?: string
+          match_status: string
+          paid_cents?: number
+          physician_id: string
+          rejection_code?: string | null
+          rejection_text?: string | null
+          remittance_id: string
+          service_date: string
+          submitted_cents?: number
+        }
+        Update: {
+          adjustment_cents?: number
+          claim_id?: string | null
+          created_at?: string
+          fee_code?: string
+          health_number?: string
+          id?: string
+          match_status?: string
+          paid_cents?: number
+          physician_id?: string
+          rejection_code?: string | null
+          rejection_text?: string | null
+          remittance_id?: string
+          service_date?: string
+          submitted_cents?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ohip_remittance_lines_claim_id_fkey"
+            columns: ["claim_id"]
+            isOneToOne: false
+            referencedRelation: "ohip_claims"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ohip_remittance_lines_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ohip_remittance_lines_remittance_id_fkey"
+            columns: ["remittance_id"]
+            isOneToOne: false
+            referencedRelation: "ohip_remittances"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ohip_remittances: {
+        Row: {
+          ambiguous_count: number
+          created_at: string
+          file_name: string
+          file_sha256: string
+          id: string
+          imported_by: string
+          kind: string
+          line_count: number
+          matched_count: number
+          period: string
+          physician_id: string
+          received_at: string
+          unmatched_count: number
+        }
+        Insert: {
+          ambiguous_count: number
+          created_at?: string
+          file_name?: string
+          file_sha256: string
+          id?: string
+          imported_by: string
+          kind: string
+          line_count: number
+          matched_count: number
+          period: string
+          physician_id: string
+          received_at?: string
+          unmatched_count: number
+        }
+        Update: {
+          ambiguous_count?: number
+          created_at?: string
+          file_name?: string
+          file_sha256?: string
+          id?: string
+          imported_by?: string
+          kind?: string
+          line_count?: number
+          matched_count?: number
+          period?: string
+          physician_id?: string
+          received_at?: string
+          unmatched_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ohip_remittances_imported_by_fkey"
+            columns: ["imported_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ohip_remittances_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       onboarding_progress: {
         Row: {
           completed: Json

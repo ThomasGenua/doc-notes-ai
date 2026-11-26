@@ -630,7 +630,7 @@ async function request<T>(
   const observedEpoch = diagnosticsEpoch;
   try {
     const headers = new Headers(init.headers);
-    headers.set('Content-Type', 'application/json');
+    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
 
     const response = await fetch(`${API_URL}${path}`, {
@@ -967,6 +967,19 @@ export function apiDelete<T = null>(path: string): Promise<Result<T>> {
 
 export function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<Result<T>> {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body), signal });
+}
+
+/**
+ * A raw-text POST, for a file body the server parses itself. Same session,
+ * refresh-and-replay and error shape as `apiPost`; the only difference is the
+ * Content-Type, which `request` otherwise pins to application/json.
+ */
+export function apiPostText<T>(path: string, text: string): Promise<Result<T>> {
+  return request<T>(path, {
+    method: 'POST',
+    body: text,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
 }
 
 /** A separate, bounded handshake; never subscribes to patient events or disturbs
