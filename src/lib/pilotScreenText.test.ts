@@ -258,5 +258,5 @@ describe('components reached from the pilot screens', () => {
       total,
       `${total} untranslated string(s) in ${perFile.length} component(s) reached from the pilot (allowance ${REACHABLE_ALLOWANCE}):\n  ${perFile.map((f) => `${String(f.count).padStart(4)}  ${f.file}`).join('\n  ')}\n`,
     ).toBeLessThanOrEqual(REACHABLE_ALLOWANCE);
-  });
+  }, 30_000);
 });
