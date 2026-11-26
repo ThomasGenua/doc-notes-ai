@@ -81,17 +81,24 @@ does not save to a chart, validate a citation or send instructions to a patient.
 There is no LLM answer, retrieval backend, paid database access or automatic medical
 recommendation. The older excluded Evidence screen was not enabled.
 
-## Phone microphone: development qualification only
+## Phone capture: LAN development and configured production path
 
-This is an audio-only, same-account, direct WebRTC prototype, not an iOS/Android
-native app or a production cross-device synchronisation service. It is disabled
-by default. `COMPANION_PAIRING_ENABLED=true` enables the endpoints only outside
-`NODE_ENV=production`; production refuses them even when the flag is true.
+This is an audio-only, same-account, direct WebRTC capture client, not an
+iOS/Android native app. It is disabled by default. Outside production,
+`COMPANION_PAIRING_ENABLED=true` enables it for qualification. In production it
+also requires a configured TURN relay (`TURN_URL`, `TURN_USERNAME`,
+`TURN_CREDENTIAL`) and a frontend built with `VITE_PHONE_COMPANION=1`; without
+TURN the server refuses to start a capture session rather than falling back to
+host candidates. See [phone-capture.md](./phone-capture.md) for the state
+machine, encrypted offline queue, handoff and the real-device/TURN checks that
+remain.
 
-1. Serve the web app and API over clinic-approved HTTPS on a reachable local
-   network. A phone cannot reach the developer computer via `localhost`, and
-   ordinary HTTP LAN addresses do not satisfy browser microphone requirements.
-   Desktop and phone must use the same application origin/account.
+1. Serve the web app and API over clinic-approved HTTPS. Development still
+   needs a reachable LAN address (a phone cannot use `localhost`, and ordinary
+   HTTP LAN addresses do not satisfy browser microphone requirements). Off the
+   LAN, configure TURN and build the companion surface with
+   `VITE_PHONE_COMPANION=1`. Desktop and phone must use the same application
+   origin/account.
 2. In an in-person scribe session, select the patient, expand **Use a phone
    microphone (development)** and pair. On the phone, sign in first, then scan.
 3. Match the server-read patient identity and six-digit code on both devices.
@@ -100,9 +107,13 @@ by default. `COMPANION_PAIRING_ENABLED=true` enables the endpoints only outside
 4. The desktop's normal patient/AI-consent checks and Record button are still
    required. Until then the phone is sharing audio with the computer, but the
    scribe is not recording or transcribing it. No audio is played aloud.
-5. Pause, disconnect, leave the page, lock the app, lose the media/signalling link
-   or change patient/capture context: stop sharing. Re-pair explicitly to resume.
-   The computer microphone never starts as a silent fallback.
+5. Pause, disconnect, leave the page or lock the app: stop sharing. A transient
+   media/signalling loss retries the same pair with bounded backoff (1s, 2s, 4s,
+   8s, 8s) and never creates a second encounter. While disconnected, the phone
+   buffers encrypted chunks in IndexedDB; "Send to desktop review" commits them
+   through the existing recording reserve/complete/reconcile route. A full queue
+   (30 minutes / 200 MB) refuses new chunks and says so. The computer microphone
+   never starts as a silent fallback.
 
 Security/operational boundaries:
 
@@ -115,17 +126,20 @@ Security/operational boundaries:
   changed identity end the pair. Capture ID is a locally reserved workspace ID,
   not a vendor encounter match.
 - Two-minute invitation expiry, bounded memory/payloads, audio-only signalling,
-  one immutable offer/answer, 20-second server heartbeat expiry, shorter client
-  failure timeout and a 90-minute maximum. Late media permission results are
-  stopped. No automatic reconnect.
-- No STUN/TURN service is configured. Some LANs, VPNs or firewalls will not work.
-  No audio passes through the API; it holds ephemeral signalling, including ICE
-  network metadata, and discards it on close/expiry. Request bodies are redacted
-  by the existing logging policy.
+  one immutable ordinary offer/answer, an explicit reconnect renegotiation,
+  20-second server heartbeat expiry, shorter client failure timeout and a
+  90-minute maximum. Late media permission results are stopped.
+- TURN is operator configuration, not a hosted dependency. The server logs only
+  the count of ICE servers. Without TURN in production it refuses a capture
+  session. No audio passes through the API; it holds ephemeral signalling,
+  including ICE network metadata, and discards it on close/expiry. Request bodies
+  are redacted by the existing logging policy.
 - Single server process only. Restart ends all pairs; multi-instance deployment,
-  relay infrastructure, independent recording leases across unrelated sessions,
-  offline phone recovery, cross-network operation and native OS qualification are
-  not implemented. Do not enable for real patient use on these tests alone.
+  independent recording leases across unrelated sessions, true background phone
+  capture, cross-network operation and native OS qualification are not
+  implemented. The encrypted queue is bounded and local to one phone; it is not a
+  cross-device synchronisation service. Do not enable for real patient use on
+  these tests alone.
 
 ## Pilot rehearsal and remaining clinical work
 
@@ -152,10 +166,12 @@ automatically translated.
 
 Use the lockfiles and synthetic database, never a production/clinical database.
 Run frontend/server typechecks; focused tests for `visitCompletion`, `reviewFocus`,
-`researchWorkbench`, `pilotRehearsal`, `phoneCompanion`, `FinishVisitPanel` and
-`ResearchWorkbench`; existing grounding, recording, encounter-board, language
-and handoff regressions. Backend tests include `companion/sessions.test.ts`,
-`companion/routes.database.test.ts`, `interop/emr-adapter.test.ts` and
+`researchWorkbench`, `pilotRehearsal`, `phoneCompanion`, `companion/offlineQueue`,
+`companion/reconnect`, `companion/gate`, `companion/handoff`, `serviceWorker`,
+`FinishVisitPanel` and `ResearchWorkbench`; existing grounding, recording,
+encounter-board, language and handoff regressions. Backend tests include
+`companion/sessions.test.ts`, `companion/routes.database.test.ts`,
+`interop/emr-adapter.test.ts` and
 `clinical/connected/encounter-work.database.test.ts` under restricted RLS.
 
 `e2e/connected-visit-workbench.spec.ts` uses the existing authenticated synthetic

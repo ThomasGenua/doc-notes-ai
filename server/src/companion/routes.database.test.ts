@@ -43,6 +43,7 @@ describe('phone pairing HTTP authorization',{skip:!process.env.DATABASE_URL||!pr
   it('fails closed when disabled even with a valid authenticated request',async()=>{
     const {config}=await import('../config.js');config.COMPANION_PAIRING_ENABLED=false;
     assert.equal((await post('create',{patientId,visitId})).status,503);
-    const r=await fetch(`${base}/companion/availability`,{headers:{Authorization:`Bearer ${token}`}});assert.deepEqual(await r.json(),{enabled:false,developmentOnly:true,relay:false});
+    const r=await fetch(`${base}/companion/availability`,{headers:{Authorization:`Bearer ${token}`}});const availability=await r.json() as {enabled:boolean;developmentOnly:boolean;relay:boolean;iceServerCount:number;iceServers:unknown[];reason:string};
+    assert.equal(availability.enabled,false);assert.equal(availability.developmentOnly,true);assert.equal(availability.relay,false);assert.equal(availability.iceServerCount,0);assert.deepEqual(availability.iceServers,[]);assert.match(availability.reason,/COMPANION_PAIRING_ENABLED/);
   });
 });

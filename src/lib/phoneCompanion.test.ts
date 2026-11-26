@@ -22,7 +22,12 @@ it('stops the microphone when the phone page is hidden',async()=>{
   const request=vi.fn().mockImplementation(async(path:string)=>({data:path.endsWith('/join')?pair:{approved:true,phoneJoined:true,description:null},error:null}));
   const state=vi.fn(),link=new PhoneCompanion('phone',state,vi.fn(),vi.fn(),request);await link.join('invite');await vi.advanceTimersByTimeAsync(1);await link.share();Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));expect(stop).toHaveBeenCalledOnce();expect(state).toHaveBeenCalledWith('ended');
 });
-it('ends on a signalling timeout and does not auto-reconnect',async()=>{
+it('enters a bounded reconnect state on a signalling timeout instead of ending the pair',async()=>{
   const request=vi.fn().mockImplementation((path:string)=>path.endsWith('/exchange')?new Promise(()=>{}):Promise.resolve({data:pair,error:null}));
-  const state=vi.fn(),error=vi.fn(),link=new PhoneCompanion('phone',state,vi.fn(),error,request);await link.join('invite');await vi.advanceTimersByTimeAsync(9000);expect(error).toHaveBeenCalledOnce();expect(state).toHaveBeenCalledWith('ended');const count=request.mock.calls.length;await vi.advanceTimersByTimeAsync(30000);expect(request).toHaveBeenCalledTimes(count);
+  const state=vi.fn(),error=vi.fn(),link=new PhoneCompanion('phone',state,vi.fn(),error,request);await link.join('invite');
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(error).not.toHaveBeenCalled();expect(state).toHaveBeenCalledWith('reconnecting');expect(state).not.toHaveBeenCalledWith('ended');
+  const before=request.mock.calls.length;await vi.advanceTimersByTimeAsync(1000);
+  expect(request.mock.calls.length).toBeGreaterThan(before);
+  link.close();
 });

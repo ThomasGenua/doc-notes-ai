@@ -18,9 +18,9 @@ export function usePhoneMicrophone(patientId:string|null,visitId:string|null,own
     if(!patientId||!visitId||!owner||busy)return;
     stop();setSelected(true);setBusy(true);setError('');const mine=epoch.current;
     try{
-      const availability=await apiGet<{enabled:boolean}>('/companion/availability');
+      const availability=await apiGet<{enabled:boolean;reason?:string|null}>('/companion/availability');
       if(mine!==epoch.current)return;
-      if(!availability.data?.enabled)throw Error('Phone pairing is disabled. It requires an explicitly enabled development server and device qualification.');
+      if(!availability.data?.enabled)throw Error(availability.data?.reason??'Phone pairing is disabled. It requires an explicitly enabled server and device qualification.');
       const current=new PhoneCompanion('desktop',s=>{if(mine===epoch.current)setState(s);},s=>{if(mine===epoch.current){stream.current=s;if(!s)endCapture();}},e=>{if(mine===epoch.current)setError(e);});link.current=current;
       const created=await current.create(patientId,visitId);if(mine===epoch.current)setPair(created);else current.close();
     }catch(e){if(mine===epoch.current)setError(e instanceof Error?e.message:'Pairing failed.');}

@@ -99,6 +99,15 @@ describe('the service worker cache allowlist', () => {
     expect(mayCache(get('https://api.example.com/patients/123'))).toBe(false);
   });
 
+  it('leaves the companion manifest, signalling and audio to the network', () => {
+    // The companion route gets its own manifest so a phone can install the
+    // capture screen. The worker itself still caches only the empty shell.
+    for (const path of ['/companion', '/companion.webmanifest', '/companion/exchange', '/companion/renegotiate',
+      '/scribe/recordings/reserve', '/scribe/recordings/complete', '/scribe/recordings/reconcile']) {
+      expect(mayCache(get(`${ORIGIN}${path}`)), path).toBe(false);
+    }
+  });
+
   it('does not treat a static path with a query string as the static file', () => {
     // `/index.html?patient=123` is not the shell, and a signed URL is exactly
     // this shape: a path that looks harmless with everything in the query.

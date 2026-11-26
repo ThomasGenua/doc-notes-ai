@@ -40,20 +40,52 @@ export async function openRecording(args: {
   physicianId: string;
   patientId: string | null;
   appointmentId?: string | null;
+  /** Optional caller-generated id. A retried handoff reuses the same row. */
+  id?: string;
 }): Promise<Result<RecordingHandle>> {
   const { data, error } = await supabase
     .from('encounter_recordings')
     .insert({
+      ...(args.id ? { id: args.id } : {}),
       physician_id: args.physicianId,
       patient_id: args.patientId,
       appointment_id: args.appointmentId ?? null,
     })
-    .select('id')
+    .select('id,segment_keys,duration_seconds')
     .single();
+  if (error && args.id) {
+    // A lost insert acknowledgement or a second handoff finds the same row.
+    // Never adopt a row owned by another clinician.
+    const existing = await supabase
+      .from('encounter_recordings')
+      .select('id,segment_keys,duration_seconds')
+      .eq('id', args.id)
+      .eq('physician_id', args.physicianId)
+      .maybeSingle();
+    if (existing.data && !existing.error) {
+      const row = existing.data as { id: string; segment_keys: string[]; duration_seconds: number };
+      return { data: { id: row.id, segmentKeys: row.segment_keys, durationSeconds: row.duration_seconds }, error: null };
+    }
+  }
   if (error || !data) {
     return { data: null, error: { message: error?.message ?? 'Could not open the recording' } };
   }
-  return { data: { id: (data as { id: string }).id, segmentKeys: [], durationSeconds: 0 }, error: null };
+  const row = data as { id: string; segment_keys?: string[]; duration_seconds?: number };
+  return { data: { id: row.id, segmentKeys: row.segment_keys ?? [], durationSeconds: row.duration_seconds ?? 0 }, error: null };
+}
+
+/** Reads an existing recording without opening a new empty one. */
+export async function findRecording(args: { id: string; physicianId: string }): Promise<Result<RecordingHandle | null>> {
+  const { data, error } = await supabase
+    .from('encounter_recordings')
+    .select('id,segment_keys,duration_seconds')
+    .eq('id', args.id)
+    .eq('physician_id', args.physicianId)
+    .maybeSingle();
+  if (error) return { data: null, error: { message: error.message } };
+  if (!data) return { data: null, error: null };
+  const row = data as { id: string; segment_keys: string[]; duration_seconds: number };
+  return { data: { id: row.id, segmentKeys: row.segment_keys, durationSeconds: row.duration_seconds }, error: null };
 }
 
 /**

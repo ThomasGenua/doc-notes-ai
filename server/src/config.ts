@@ -102,8 +102,24 @@ const schema = z.object({
     AI_RESEARCH_FOLLOWUPS_ENABLED:z.enum(['true','false']).default('false').transform(v=>v==='true'),
   AI_DISCREPANCY_DRAFTS_ENABLED:z.enum(['true','false']).default('false').transform(v=>v==='true'),
   RESEARCH_CONTACT_EMAIL:z.union([z.email(),z.literal('')]).default(''),
-  // Single-instance, same-network development pairing. Production always refuses it.
+  // Phone capture pairing. Off by default. In production it additionally
+  // requires a configured TURN relay; see companion/sessions.ts.
   COMPANION_PAIRING_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  /**
+   * TURN relay for phone capture. All three or none. TURN_URL accepts a
+   * comma-separated list of turn:/turns: URLs. Credentials are server-owned
+   * and passed to the browser only inside an authenticated pairing response;
+   * they are never logged and never written to the offline queue.
+   */
+  TURN_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().optional().refine(
+      (v) => v === undefined || v.split(',').map((s) => s.trim()).filter(Boolean).every((url) => /^turns?:[^\s]+$/i.test(url)),
+      'TURN_URL must be one or more comma-separated turn: or turns: URLs',
+    ),
+  ),
+  TURN_USERNAME: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  TURN_CREDENTIAL: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   AI_WORKBENCH_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   // Separate from the switch above on purpose. AI_CLINICAL_FUNCTIONS_ENABLED
   // is the pilot decision for authenticated clinical functions a clinician
@@ -447,6 +463,14 @@ const schema = z.object({
         code: z.ZodIssueCode.custom,
         path: ['JITSI_DOMAIN'],
         message: 'JITSI_DOMAIN, JITSI_JWT_APP_ID and JITSI_JWT_APP_SECRET must be set together',
+      });
+    }
+    const turn = [env.TURN_URL, env.TURN_USERNAME, env.TURN_CREDENTIAL];
+    if (turn.some(Boolean) && !turn.every(Boolean)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['TURN_URL'],
+        message: 'TURN_URL, TURN_USERNAME and TURN_CREDENTIAL must be set together',
       });
     }
   })
