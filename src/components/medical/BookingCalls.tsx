@@ -5,10 +5,12 @@ import {CLINIC_TIME_ZONE,clinicAppointmentTime,formatClinicTime} from '@/lib/cli
 import {clinicTodayDate} from '@/lib/followUpDates';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {Button} from '@/components/ui/button';
+import {ClinicDial} from './ClinicDial';
+import type {ClinicDialAttempt} from '@/lib/api/database.types';
 
 const outcomes={no_answer:'No answer',voicemail:'Left voicemail',callback_requested:'Callback requested',declined:'Patient declined booking'} as const;
 type Desk={practiceId:string;clinicianId:string;refresh:()=>void};
-type Page={items:BookingCallback[];before:number|null;members?:{id:string;name:string}[];self?:string};
+type Page={items:BookingCallback[];before:number|null;members?:{id:string;name:string}[];self?:string;dialAttempts?:ClinicDialAttempt[]};
 const localTime=(d:Date)=>formatClinicTime(d,"yyyy-MM-dd'T'HH:mm");
 
 function CallLine({call,current}:{call:BookingCallback;current:boolean}){
@@ -39,7 +41,7 @@ function CallHistory({id,revision,active,desk}:{id:string;revision:number;active
     if(n!==epoch.current)return;
     setBusy(false);
     if(r.error||!r.data){setPage(null);setFailed(true);return;}
-    const data=r.data;setPage(old=>({...data,items:before?[...(old?.items??[]),...data.items]:data.items}));
+    const data=r.data;setPage(old=>({...data,dialAttempts:before?old?.dialAttempts:data.dialAttempts,items:before?[...(old?.items??[]),...data.items]:data.items}));
     if(!before)setOwner(data.self??'');
   }
   useEffect(()=>{void load();return()=>{epoch.current+=1;}; // parent keys by identity, scope and booking revision
@@ -67,6 +69,9 @@ function CallHistory({id,revision,active,desk}:{id:string;revision:number;active
     {page&&<>{!page.items.length&&<p>{ui('No calls recorded.')}</p>}
       {page.items.map((call,i)=><CallLine key={call.sequence} call={call} current={active&&i===0&&revision===call.bookingRevision}/>)}
       {page.before&&<Button type="button" onClick={()=>void load(page.before!)}>{ui('Earlier calls')}</Button>}
+      {!!page.dialAttempts?.length&&<div><p>{ui('Recent dial attempts — not proof of contact')}</p>{page.dialAttempts.map(a=><p key={a.requestedAt}>{formatClinicTime(new Date(a.requestedAt),'yyyy-MM-dd HH:mm')} · {ui(a.state==='bridge_requested'?'Connection requested':a.state==='desk_requested'?'Clinic phone requested':'Initiation not confirmed')}</p>)}</div>}
+      {active&&desk&&!(page.items[0]?.bookingRevision===revision&&page.items[0]?.outcome==='declined')&&<ClinicDial key={desk.practiceId+desk.clinicianId+id+revision} scope={{requestId:id,revision,practiceId:desk.practiceId,clinicianId:desk.clinicianId}}
+        requested={at=>{setCalled(localTime(new Date(at)));void load();}}/>}
       {active&&desk&&<><label>{ui('Call time')} ({CLINIC_TIME_ZONE}) <input type="datetime-local" value={called} onChange={e=>setCalled(e.target.value)}/></label>
         <label>{ui('Call outcome')} <select value={outcome} onChange={e=>{setOutcome(e.target.value as BookingCallOutcome);setSaved(false);}}>
           <option value="">{ui('Choose an outcome')}</option>{(Object.keys(outcomes) as BookingCallOutcome[]).map(k=><option key={k} value={k}>{ui(outcomes[k])}</option>)}</select></label>

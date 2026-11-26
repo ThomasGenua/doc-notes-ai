@@ -18,7 +18,7 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-11-23T00:00:00Z");
+const LAST_UPDATED = new Date("2026-11-25T00:00:00Z");
 
 /**
  * Where data-subject requests go.
@@ -178,6 +178,7 @@ const Privacy = () => {
             <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, your charts and everything filed in them — notes, letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, tasks and handoffs, patient intake reports, forms, documents and recordings — are permanently deleted from our systems, along with your uploaded files. We keep the audit log (who opened or changed a record), sign-in records and the AI-consent and chart-merge history, none of which contains chart content. Records from tools outside the pilot (billing claims, care plans, flowsheets) are not removed automatically; contact us to have them removed. Account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
 
             <h2>9. International data transfers</h2>
+            <p>Calling from the clinic number is optional and off by default. If your clinic enables it, its telephone provider, Twilio, receives the clinic numbers to ring the front desk. If staff confirm the connection, Twilio also receives the patient’s phone number and carries the call audio. GPTDoc does not send the chart or patient name, or request call recording or transcription. The provider and telephone networks may process call data outside Canada; ask your clinic about its provider terms and retention.</p>
             <p>Identifiable encounter information, including the patient’s recorded voice, is sent to the AI provider for transcription and drafting when a clinician uses these features. The default service is Lovable’s gateway, treated as a provider outside Canada. Using that service therefore involves a transfer outside Canada; hosting the database in Canada does not make this AI processing Canadian.</p>
             <p>The production service refuses AI processing until the operator has approved its data-processing configuration. The clinician must confirm the patient’s consent, and the displayed notice identifies whether processing is declared to occur in Canada or outside Canada. A different provider can be configured, but a hosting declaration is not independent verification.</p>
             <p>Retained records, documents and recordings are stored in GPTDoc’s configured database and file-storage services. This policy does not guarantee that all those services are located in Canada. Before uploading patient information, contact <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a> for the providers, processing countries and retention terms that apply to your clinic.</p>

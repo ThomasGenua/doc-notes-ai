@@ -5,7 +5,21 @@ import {test,expect,CALLBACK_ACCOUNTS as accounts,E2E_PASSWORD,signInAs,API_URL}
 
 type VisitCase={doc:Page;docCtx:BrowserContext;staffPage:()=>Promise<Page>;patientId:string;last:string;doctor:string;routineName:string;windowDay:string;
   db:{query:(sql:string,args?:unknown[])=>Promise<{rows:Record<string,string>[];rowCount:number|null}>}};
-async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promise<void>){
+test('end of day reconciles a signed promise with one real chart task, and leaves patient-owned work alone',async({browser})=>{
+  await withSignedVisit(browser,async({doc,db,last,patientId})=>{
+    await doc.getByRole('button',{name:'End of Day',exact:true}).first().click();
+    await doc.getByText('Untracked promises in signed notes',{exact:true}).click();
+    await doc.getByRole('button',{name:'Check signed notes'}).click();
+    const quote='We will call about the '+last+' report.';
+    const row=doc.getByRole('group',{name:'Synthetic '+last,exact:true}).filter({hasText:quote});
+    await expect(row).toBeVisible();await expect(row).not.toContainText('Patient will arrange');
+    await row.getByLabel('Review decision').selectOption('create');
+    await row.getByRole('button',{name:'Confirm review decision'}).click();await expect(row).toHaveCount(0);
+    await doc.getByRole('button',{name:'Check signed notes'}).click();await expect(doc.getByText(quote,{exact:true})).toHaveCount(0);
+    expect((await db.query('SELECT source_quote FROM public.tasks WHERE patient_id=$1',[patientId])).rows).toEqual([{source_quote:quote}]);
+  },true);
+});
+async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promise<void>,promised=false){
   const dbUrl=process.env.DATABASE_ADMIN_URL;
   if(!dbUrl||![dbUrl,API_URL].every(u=>['localhost','127.0.0.1'].includes(new URL(u).hostname)))throw Error('Isolated local synthetic database and API required.');
   const docCtx=await browser.newContext(),doc=await docCtx.newPage();let staffCtx:BrowserContext|undefined;
@@ -18,7 +32,7 @@ async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promi
     await doc.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
     const doctor=(await db.query('SELECT id FROM public.users WHERE email=$1',[accounts.clinician.email])).rows[0].id;
     await db.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Synthetic',$3)",[patientId,doctor,last]);
-    await db.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,$5,'Private synthetic wording','approved',now(),$2)",[noteId,doctor,patientId,'Synthetic '+last,complaint]);
+    await db.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,$5,$6,'approved',now(),$2)",[noteId,doctor,patientId,'Synthetic '+last,complaint,promised?'We will call about the '+last+' report.\nPatient will arrange transportation.':'Private synthetic wording']);
     // Bootstrap the chart before the app takes its initial provider-scoped snapshot.
     await signInAs(doc,accounts.clinician);
     await doc.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await doc.getByText(complaint,{exact:true}).first().click();
@@ -62,6 +76,8 @@ test('a recorded callback changes the doctor’s saved routine; only a real book
     await desk.getByRole('button',{name:'Sign In',exact:true}).click();await desk.getByRole('button',{name:'Follow-up booking requests'}).click();
     const row=desk.locator('div').filter({has:desk.getByText('Synthetic '+last,{exact:true})}).filter({has:desk.getByRole('button',{name:'Book this request'})}).last();
     await row.getByRole('button',{name:'Callback history'}).click();
+    await row.getByRole('button',{name:'Call from clinic number'}).click();
+    await expect(row.getByText('Integrated calling is disabled for this clinic. Use the usual clinic phone.')).toBeVisible();
     await row.getByLabel('Call outcome').selectOption('voicemail');await row.getByLabel('Next attempt',{exact:true}).fill(windowDay);
     await row.getByRole('button',{name:'Record my call'}).click();
     await expect(row.getByText(/Left voicemail/).first()).toBeVisible();
