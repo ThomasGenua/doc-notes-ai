@@ -10,6 +10,7 @@ import { useGuidanceRegister } from '@/hooks/useGuidanceRegister';
 import {relatedGuidance} from '@/lib/guidanceDiscovery';
 import {GuidanceTopicRequests} from './GuidanceTopicRequests';
 import {VisitGuidanceTopics} from './VisitGuidanceTopics';
+import {GuidancePubmedDraft} from './GuidancePubmedDraft';
 
 
 export function AskCanadianGuidance({ standalone,visit=false }: { standalone: boolean;visit?:boolean }) {
@@ -19,6 +20,7 @@ export function AskCanadianGuidance({ standalone,visit=false }: { standalone: bo
   const [open,setOpen]=useState(false);
   const register=useGuidanceRegister(open);
   const [question, setQuestion] = useState('');
+  const [researchSource,setResearchSource]=useState<string|null>(null);
   const [request, setRequest] = useState<{text: string; preview: boolean} | null>(null);
   const [response, setResponse] = useState<{request: typeof request; result: GuidanceResult; day: string; register: typeof register} | null>(null);
   const result = request && response?.request === request && response.register === register ? response.result : null;
@@ -72,6 +74,12 @@ export function AskCanadianGuidance({ standalone,visit=false }: { standalone: bo
       (result.kind !== 'reviewed' || response.day === clinicTodayDate()&&!!register&&Date.now()<register.deadline) && <GuidanceAnswer result={result}/>}
     {visit&&result?.kind==='reviewed'&&register&&Date.now()<register.deadline&&response?.day===clinicTodayDate()&&
       <p>{ui('This answers the displayed source question only. It does not establish eligibility or a plan for this patient.')}</p>}
+    {request&&researchSource!==request.text&&(result?.kind==='unanswered'||result?.kind==='withheld'||result?.kind==='unavailable')&&
+      <Button type="button" variant="outline" onClick={()=>{
+        if(researchSource!==null&&researchSource!==request.text&&!window.confirm(ui('Replace the current PubMed draft and its unsaved research?')))return;
+        setResearchSource(request.text);
+      }}>{ui('Continue in PubMed research')}</Button>}
+    {researchSource!==null&&<GuidancePubmedDraft key={researchSource} source={researchSource} onClose={()=>setResearchSource(null)}/>}
     {result?.kind==='unanswered'&&request&&<div className="space-y-2">
       {relatedGuidance(request.text).map(t=><div key={t.id} className="rounded border p-2">
         <p>{ui('Related question, not an answer to your wording')}</p><p lang="en">{t.question}</p><p lang="en">{t.scope}</p>

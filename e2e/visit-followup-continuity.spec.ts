@@ -125,6 +125,19 @@ test('a signed-note task and coverage draft survive navigation; an unsupported g
     await expect(doc.getByLabel('Documented therapy history, dates and outcomes (mark unknowns)')).toHaveValue('Unfinished manual wording.');
     await doc.getByText('Ask this visit: Ontario guidance',{exact:true}).click();await doc.getByLabel('Your general question').fill('Synthetic unsupported general question');
     await doc.getByRole('button',{name:'Look up question'}).click();await expect(doc.getByText('No approved source answers this exact question. Try a listed question or review other sources.')).toBeVisible();
+    const outbound:unknown[]=[];
+    await doc.route('**/clinical/connected/research/search',async route=>{
+      outbound.push(route.request().postDataJSON());await route.fulfill({json:{sources:[],total:'0',queryTranslation:'',retrievedAt:new Date().toISOString()}});
+    });
+    await doc.getByRole('button',{name:'Continue in PubMed research'}).click();
+    const research=doc.getByRole('region',{name:'PubMed research draft'});
+    await expect(research.getByLabel('Question to send to PubMed')).toHaveValue('Synthetic unsupported general question');
+    const retrieve=research.getByRole('button',{name:'Retrieve PubMed sources'});await expect(retrieve).toBeDisabled();
+    const check=research.getByRole('checkbox',{name:/I reviewed this exact query/});await check.check();
+    await research.getByLabel('Question to send to PubMed').fill('Synthetic general research question');
+    await expect(check).not.toBeChecked();await expect(retrieve).toBeDisabled();expect(outbound).toEqual([]);
+    await check.check();await retrieve.click();await expect(research.getByText(/Retrieved 0 of 0/)).toBeVisible();
+    expect(outbound).toEqual([{query:'Synthetic general research question',confirmed:true}]);
     expect((await db.query('SELECT id FROM public.care_cases WHERE patient_id=$1',[patientId])).rowCount).toBe(0);
   });
 });
