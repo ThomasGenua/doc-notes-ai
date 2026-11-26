@@ -166,6 +166,9 @@ describe('reminder notifications job', { skip: !HAS_DB }, () => {
   after(async () => {
     if (!db) return;
     await db.withoutActor(async (tx) => {
+      // patient_notes and patients refuse a hard delete without this flag; the
+      // hook threw on it and the suite failed after every case had passed.
+      await tx.query("SET LOCAL app.allow_destructive_purge='on'");
       await tx.query(`DELETE FROM public.notification_log WHERE physician_id = ANY($1::uuid[])`, [created.users]);
       await tx.query(`DELETE FROM public.reminder_settings WHERE physician_id = ANY($1::uuid[])`, [created.users]);
       await tx.query(`DELETE FROM public.notification_optouts WHERE patient_id = ANY($1::uuid[])`, [created.patients]);
