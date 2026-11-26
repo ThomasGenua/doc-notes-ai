@@ -321,7 +321,7 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     const scope={patientId,noteId},scopeDesk={practiceId,clinicianId:provider.id},route='/clinical/connected/visit-booking/';
     const req={...scope,practiceId,id,fromDay:day,throughDay:day,confirmed:true};
     const post=(who:Account,path:string,body:object)=>send(who,'POST',path,body);
-    const progress=async()=>((await (await post(provider,route+'list',scope)).json()) as {items:{state:string;scheduledAt:string}[]}).items[0]!;
+    const progress=async()=>((await (await post(provider,route+'list',scope)).json()) as {items:{state:string;scheduledAt:string;appointmentStatus:string|null;issueReview:{addressed:boolean;sequence:number}|null}[]}).items[0]!;
     assert.equal((await post(quiet,route+'send',req)).status,404);
     assert.equal((await post(provider,route+'send',req)).status,200);assert.equal((await post(provider,route+'send',req)).status,200);
     const q=await (await post(staff,'/front-desk/followups',scopeDesk)).json() as {items:Json[]};const item=q.items.find((v:Json)=>v.id===id)!;
@@ -344,6 +344,8 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     const simultaneous=await Promise.all([post(staff,'/front-desk/visits',booking),post(staff,'/front-desk/visits',{...booking,followup:{...booking.followup,mutationId:randomUUID()}})]);
     assert.deepEqual(simultaneous.map(r=>r.status).sort(),[201,409]);const v=((await simultaneous.find(r=>r.status===201)!.json()) as {visit:{id:string}}).visit;
     assert.equal((await progress()).state,'booked');assert.equal((await progress()).scheduledAt,at('12:15'));
+    const review={...scope,id,revision:1,sequence:0,addressed:true,confirmed:true};
+    assert.equal((await post(provider,route+'review-issue',review)).status,409);
     assert.equal((await post(staff,callPath,{...call,sequence:2,mutationId:randomUUID()})).status,409);
     assert.equal((await send(staff,'PATCH','/front-desk/visits/'+v.id,{practiceId,scheduledAt:at('12:30')})).status,200);
     assert.equal((await progress()).scheduledAt,at('12:30'));
@@ -351,13 +353,37 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     await allow(provider,false);assert.equal((await post(staff,'/front-desk/followups',scopeDesk)).status,404);
     await allow(provider,true);const second={...booking,scheduledAt:at('12:45'),followup:{id,revision:1,mutationId:randomUUID()}};
     const again=await post(staff,'/front-desk/visits',second);assert.equal(again.status,201);
-    const repeated=await post(staff,'/front-desk/visits',second);assert.deepEqual((await repeated.json()) as {visit:{id:string}},(await again.json()) as {visit:{id:string}});
+    const rebooked=(await again.json()) as {visit:{id:string}};
+    const repeated=await post(staff,'/front-desk/visits',second);assert.deepEqual(await repeated.json(),rebooked);
     assert.equal((await progress()).scheduledAt,at('12:45'));assert.equal((await progress()).state,'booked');
     const mine=await (await post(provider,route+'mine',{booked:true})).json() as {items:{id:string;noteId:string}[]};
     assert.ok(mine.items.some(r=>r.id===id&&r.noteId===noteId));
     const peers=await (await post(quiet,route+'mine',{booked:true})).json() as {items:unknown[]};assert.deepEqual(peers.items,[]);
+    assert.equal((await send(staff,'PATCH','/front-desk/visits/'+rebooked.visit.id,{practiceId,status:'no-show'})).status,200);
+    assert.equal((await progress()).state,'rebook');assert.equal((await progress()).appointmentStatus,'no-show');assert.equal((await progress()).issueReview,null);
+    const third=await post(staff,'/front-desk/visits',{...booking,scheduledAt:at('13:05'),followup:{id,revision:2,mutationId:randomUUID()}});
+    assert.equal(third.status,201);const finalVisit=(await third.json()) as {visit:{id:string}};
+    assert.equal((await send(staff,'PATCH','/front-desk/visits/'+finalVisit.visit.id,{practiceId,status:'checked-in'})).status,200);
+    assert.equal((await progress()).appointmentStatus,'checked-in');assert.equal((await progress()).issueReview,null);
+    await db.withActor({userId:provider.id,email:provider.email},tx=>tx.query("UPDATE public.appointments SET status='completed' WHERE id=$1",[finalVisit.visit.id]));
+    assert.equal((await progress()).appointmentStatus,'completed');assert.equal((await progress()).issueReview,null);
+    const current={...review,revision:3};
+    assert.equal((await post(quiet,route+'review-issue',current)).status,404);
+    assert.notEqual((await post(staff,route+'review-issue',current)).status,200);
+    assert.equal((await post(provider,route+'review-issue',review)).status,409); // old, cancelled appointment
+    assert.equal((await post(provider,route+'review-issue',{...current,confirmed:false})).status,400);
+    assert.equal((await post(provider,route+'review-issue',current)).status,200);
+    assert.equal((await post(provider,route+'review-issue',current)).status,200); // lost acknowledgement
+    assert.equal((await progress()).issueReview?.addressed,true);
+    assert.equal((await post(provider,route+'review-issue',{...current,addressed:false})).status,409);
+    assert.equal((await post(provider,route+'review-issue',{...current,addressed:false,sequence:1})).status,200);
+    assert.equal((await progress()).issueReview?.addressed,false);
+    assert.equal((await post(provider,route+'review-issue',current)).status,409); // obsolete replay cannot reinstate it
+    const refreshed=await (await post(provider,route+'mine',{booked:true})).json() as {items:{id:string;issueReview:{sequence:number;addressed:boolean}|null}[]};
+    const latest=refreshed.items.find(r=>r.id===id)?.issueReview;assert.equal(latest?.sequence,2);assert.equal(latest?.addressed,false);
+    assert.equal((await db.adminPool.query('SELECT sequence FROM private.booking_issue_reviews WHERE request_id=$1',[id])).rowCount,2);
     await post(provider,route+'withdraw',{...scope,id,confirmed:true});assert.equal((await progress()).state,'withdrawn');
-    const stillBooked=await db.adminPool.query("SELECT id FROM public.appointments WHERE patient_id=$1 AND status='scheduled'",[patientId]);assert.equal(stillBooked.rowCount,1);
+    const stillBooked=await db.adminPool.query("SELECT id FROM public.appointments WHERE patient_id=$1 AND status='completed'",[patientId]);assert.equal(stillBooked.rowCount,1);
     await allow(provider,false);await db.adminPool.query('DELETE FROM public.practice_staff_subscriptions WHERE practice_id=$1',[practiceId]);
   });
 

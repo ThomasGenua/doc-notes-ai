@@ -74,6 +74,7 @@ export const VISIT_EXPORT_QUERIES={
   visit_booking_requests:'SELECT id,note_id,practice_id,from_day,through_day,withdrawn_at,created_at FROM private.visit_booking_requests WHERE patient_id=$1 AND physician_id=$2 ORDER BY id',
   visit_booking_history:'SELECT l.request_id,l.revision,l.appointment_id FROM private.visit_booking_links l JOIN private.visit_booking_requests r ON r.id=l.request_id WHERE r.patient_id=$1 AND r.physician_id=$2 ORDER BY l.request_id,l.revision',
   booking_callbacks:'SELECT c.request_id,c.sequence,c.booking_revision,c.actor_name,c.called_at,c.recorded_at,c.outcome,c.owner_name,c.next_day FROM private.booking_callbacks c JOIN private.visit_booking_requests r ON r.id=c.request_id WHERE r.patient_id=$1 AND r.physician_id=$2 ORDER BY c.request_id,c.sequence',
+  booking_issue_reviews:'SELECT e.request_id,e.booking_revision,e.sequence,e.actor_id,e.addressed,e.recorded_at FROM private.booking_issue_reviews e JOIN private.visit_booking_requests r ON r.id=e.request_id WHERE r.patient_id=$1 AND r.physician_id=$2 ORDER BY e.request_id,e.booking_revision,e.sequence',
   coverage_worksheet_drafts:'SELECT din,version,updated_at,payload FROM private.coverage_worksheet_drafts WHERE patient_id=$1 AND physician_id=$2 ORDER BY din',
   expected_result_note_links:`SELECT l.expected_id,l.note_id,l.requested_on FROM private.expected_note_links l JOIN public.expected_results r ON r.id=l.expected_id AND r.patient_id=l.patient_id AND r.physician_id=l.physician_id
     WHERE l.patient_id=$1 AND l.physician_id=$2 AND NOT EXISTS(SELECT 1 FROM public.document_filing_corrections c WHERE r.source_kind='document' AND c.document_id=r.source_id) ORDER BY l.expected_id`,
@@ -166,7 +167,7 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
   const manifest = {
     snapshot: 'repeatable-read',
     counts: Object.fromEntries(Object.entries(sections).map(([key, rows]) => [key, rows.length])),
-    included_tables: [...EXPORT_TABLES.map(([, table]) => table),'visit_booking_requests','visit_booking_links','booking_callbacks','coverage_worksheet_drafts','expected_note_links'],
+    included_tables: [...EXPORT_TABLES.map(([, table]) => table),'visit_booking_requests','visit_booking_links','booking_callbacks','booking_issue_reviews','coverage_worksheet_drafts','expected_note_links'],
     exclusions: ['Attachment and audio file contents (document metadata only)', 'Original PDF binary archives (download separately from completed form history)', 'Withdrawn document copies and directly linked drafts, messages, tasks and cached briefs (restricted correction review required)', 'External EMR records', 'Tables not listed in included_tables'],
   };
   // Record preparation before returning PHI, atomically with the snapshot read.

@@ -8,7 +8,8 @@ export type RoutineWindow='next_week'|'next_seven'|'overdue';
 export type RoutineFilter='no_next'|'due_calls'|'outstanding'|'declined';
 export interface ClinicBookingRoutine {id:string;name:string;window:RoutineWindow;filter:RoutineFilter;version:number;canEdit:boolean;lastRun:string|null}
 export interface BookingRoutineResult {runId:string;first:boolean;left:number;items:{id:string;noteId:string;patientName:string;due:string;owner:string|null;ownerId:string|null;nextDay:string|null;outcome:BookingCallOutcome|null;change:'new'|'changed'|'same'}[]}
-export interface VisitBookingStatus { id:string; fromDay:string; throughDay:string; state:BookingProgress; scheduledAt:string|null; appointmentStatus:string|null;revision:number;lastCallback:BookingCallback|null }
+export interface BookingIssueReview {sequence:number;addressed:boolean;recordedAt:string}
+export interface VisitBookingStatus { id:string; fromDay:string; throughDay:string; state:BookingProgress; scheduledAt:string|null; appointmentStatus:string|null;revision:number;lastCallback:BookingCallback|null;issueReview:BookingIssueReview|null }
 export interface DeskBookingRequest { id:string; patientId:string; patientName:string; fromDay:string; throughDay:string; revision:number; state:'requested'|'rebook';lastCallback:BookingCallback|null }
 export interface CoverageWorksheetSnapshot {
   fields:import('../coveragePaperwork').CoverageFields; effective:string; productKey:string; sources:{id:string;hash:string}[]; preview:string|null; previousPreview:string|null;

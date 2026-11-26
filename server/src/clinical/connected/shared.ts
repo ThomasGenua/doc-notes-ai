@@ -42,6 +42,7 @@ export async function writing(tx: Tx) { await tx.query("SET LOCAL app.connected_
 export async function audit(tx: Tx, actor: Actor, patientId: string | null, action: string, recordId: string, metadata: Record<string, unknown> = {}) {
   const table = action.startsWith('care_catalog') ? 'care_catalog'
     : action.startsWith('coverage_worksheet_') ? 'coverage_worksheet_drafts'
+    : action==='visit_booking_issue_review' ? 'booking_issue_reviews'
     : action.startsWith('visit_booking_') ? 'visit_booking_requests'
     : action.startsWith('care_case') ? 'care_cases'
     : action.startsWith('daily_') ? 'daily_workflow_events'

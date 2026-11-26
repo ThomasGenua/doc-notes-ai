@@ -81,12 +81,25 @@ test('a recorded callback changes the doctor’s saved routine; only a real book
     const auth=await (await desk.request.post(API_URL+'/auth/refresh')).json();
     expect((await desk.request.patch(API_URL+'/front-desk/visits/'+appointment,{headers:{Authorization:'Bearer '+auth.accessToken},data:{practiceId:practice,status:'cancelled'}})).ok()).toBeTruthy();
     await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByText('Needs rebooking',{exact:true})).toBeVisible();
+    await expect(doc.getByText('Cancelled',{exact:true}).last()).toBeVisible();
     await desk.getByRole('button',{name:'Refresh booking status'}).click();await book(secondTime);
     await doc.getByRole('button',{name:'Daily Schedule',exact:true}).first().click();
     await doc.getByRole('button',{name:'My follow-up bookings'}).click();await doc.getByLabel('Show booked appointments').check();
     const booked=doc.getByText('Synthetic '+last,{exact:true}).locator('..').filter({has:doc.getByRole('button',{name:'Open the note'})});
-    await expect(booked).toContainText(windowDay+' '+secondTime);await booked.getByRole('button',{name:'Open the note'}).click();
+    await expect(booked).toContainText(windowDay+' '+secondTime);
+    const linked=(await db.query("SELECT id FROM public.appointments WHERE patient_id=$1 AND status='scheduled'",[patientId])).rows[0].id;
+    expect((await desk.request.patch(API_URL+'/front-desk/visits/'+linked,{headers:{Authorization:'Bearer '+auth.accessToken},data:{practiceId:practice,status:'checked-in'}})).ok()).toBeTruthy();
+    await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(booked.getByText('Checked in',{exact:true})).toBeVisible();
+    const clinicianSession=await (await doc.request.post(API_URL+'/auth/refresh')).json();
+    expect((await doc.request.patch(API_URL+'/data/appointments?id=eq.'+linked,{headers:{Authorization:'Bearer '+clinicianSession.accessToken},data:{status:'completed'}})).ok()).toBeTruthy();
+    await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(booked.getByText('Visit marked completed')).toBeVisible();
+    await expect(booked).toContainText('No clinician confirmation recorded');await booked.getByRole('button',{name:'Open the note'}).click();
     await expect(doc.getByRole('button',{name:'Track a test I ordered'})).toBeVisible();
+    await doc.getByRole('button',{name:'Front desk follow-up',exact:true}).click();
+    const confirm=doc.getByRole('button',{name:'Record clinical confirmation'});await expect(confirm).toBeDisabled();
+    await doc.getByRole('checkbox',{name:'I reviewed this visit and confirm the follow-up issue was addressed.'}).check();await confirm.click();
+    await expect(doc.getByText(/Clinician confirmed the issue was addressed/)).toBeVisible();
+    await doc.getByRole('button',{name:'Refresh booking status'}).click();await expect(doc.getByRole('button',{name:'Withdraw clinical confirmation'})).toBeDisabled();
   });
 });
 

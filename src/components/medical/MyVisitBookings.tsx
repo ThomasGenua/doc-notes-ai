@@ -5,6 +5,7 @@ import {formatClinicTime} from '@/lib/clinicTime';
 import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {BookingCalls} from './BookingCalls';
+import {BookingAttendance} from './BookingAttendance';
 type Cursor={day:string;id:string};
 type Row=VisitBookingStatus&{patientName:string;noteId:string};
 export function MyVisitBookings({onOpenNote}:{onOpenNote?:(id:string)=>void}){
@@ -25,6 +26,7 @@ export function MyVisitBookings({onOpenNote}:{onOpenNote?:(id:string)=>void}){
       {rows.map(r=><div key={r.id}><span translate="no">{r.patientName}</span> · {r.fromDay} – {r.throughDay} · {ui(r.state==='booked'?'Appointment booked':r.state==='rebook'?'Needs rebooking':'Awaiting booking')}
         {r.state==='booked'&&r.scheduledAt&&' · '+formatClinicTime(new Date(r.scheduledAt),'yyyy-MM-dd HH:mm')}{' '}
         {onOpenNote&&<Button type="button" variant="outline" onClick={()=>onOpenNote(r.noteId)}>{ui('Open the note')}</Button>}
+        <BookingAttendance row={r}/>
         <BookingCalls {...r}/></div>)}
       {next&&<Button type="button" disabled={busy} onClick={()=>void load(next)}>{ui('Next page')}</Button>}</>}
   </section>;
