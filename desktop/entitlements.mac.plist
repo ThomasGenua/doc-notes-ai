@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Microphone/call audio is the only data capability the app needs. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<!-- Sign-in, transcription and update checks use outbound HTTPS only. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- Required by Chromium's V8 under the hardened runtime; it is a runtime
+	     requirement, not a data or device capability. Do not add JIT-less
+	     variants without re-testing the packaged application on a Mac. -->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>
