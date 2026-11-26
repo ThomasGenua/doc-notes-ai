@@ -29,7 +29,7 @@ Before enabling it for a clinic:
 - Verify the sending domain with SPF, DKIM and DMARC, then send one real message to a controlled inbox. A green test suite does not prove inbox placement.
 - Confirm `APP_URL` is the public portal URL. Every message links to `${APP_URL}/portal`; the unsubscribe link is `${APP_URL}/notifications/unsubscribe?token=…`.
 - Decide whether the practice may include its own name in the email (`include_clinic_name`, off by default).
-- Watch the `sent`, `failed`, `optedOut` and `skipped` counts in the run detail. A failed send is logged and does not stop the next patient; repeated failures point at the provider or the domain, not the scheduler.
+- Watch the `sent`, `failed` and `optedOut` counts in the run detail. A failed send is logged and does not stop the next patient; repeated failures point at the provider or the domain, not the scheduler.
 - Do not enable it for a practice until the clinic has reviewed the wording and the opt-out route with its privacy lead.
 
 ## Do not

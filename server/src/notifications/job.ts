@@ -49,7 +49,6 @@ export interface ReminderJobDetail {
   sent: number;
   failed: number;
   optedOut: number;
-  skipped: number;
 }
 
 export interface ReminderJobOptions {
@@ -203,7 +202,6 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
     sent: 0,
     failed: 0,
     optedOut: 0,
-    skipped: 0,
   };
 
   const settings = await db.query<{ n: number }>(SETTINGS_COUNT_SQL, [options.physicianIds ?? null]);
