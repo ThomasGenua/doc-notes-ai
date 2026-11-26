@@ -20,6 +20,14 @@
     <!-- Installable to a home screen. A scribe is used with a phone in the
          room, and a browser tab with an address bar is not that. -->
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // The companion route has its own start_url so a phone's home-screen
+      // shortcut opens capture, not the clinic dashboard. Set before paint so
+      // installability does not depend on the React bundle running first.
+      if (location.pathname === '/companion') {
+        document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/companion.webmanifest');
+      }
+    </script>
     <meta name="theme-color" content="#0f172a" />
     <link rel="apple-touch-icon" href="/favicon.png" />
     <!-- Both spellings: the apple- prefix is what iOS Safari still reads, the

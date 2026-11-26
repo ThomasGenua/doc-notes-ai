@@ -1,9 +1,32 @@
 import {createHash,randomBytes,randomInt,randomUUID} from 'node:crypto';
 export class PairingError extends Error {constructor(public status:number,message:string){super(message);}}
-export const companionEnabled=(configured:boolean,production:boolean)=>configured&&!production;
+export interface IceServerConfig {urls:string[];username?:string;credential?:string}
+export interface TurnConfig {TURN_URL?:string|undefined;TURN_USERNAME?:string|undefined;TURN_CREDENTIAL?:string|undefined}
+/**
+ * A production capture session needs a relay: host candidates alone only work
+ * on the same LAN, and silently falling back to them is the failure this
+ * function exists to prevent. Development may still run without TURN for local
+ * qualification.
+ */
+export const companionEnabled=(configured:boolean,production:boolean,turnConfigured=false)=>configured&&(!production||turnConfigured);
+export function companionRefusal(configured:boolean,production:boolean,turnConfigured:boolean):string|null {
+  if(!configured)return 'Phone capture is disabled. Set COMPANION_PAIRING_ENABLED=true only for an approved deployment.';
+  if(production&&!turnConfigured)return 'Phone capture requires a TURN relay in production. Configure TURN_URL, TURN_USERNAME and TURN_CREDENTIAL; host candidates alone are not accepted.';
+  return null;
+}
+export function companionIceServers(env:TurnConfig):IceServerConfig[] {
+  if(!env.TURN_URL||!env.TURN_USERNAME||!env.TURN_CREDENTIAL)return [];
+  const urls=env.TURN_URL.split(',').map(url=>url.trim()).filter(Boolean);
+  if(!urls.length)return [];
+  return [{urls,username:env.TURN_USERNAME,credential:env.TURN_CREDENTIAL}];
+}
 type Role='desktop'|'phone';
 type Description={type:'offer'|'answer';sdp:string};
-interface Pair {id:string;owner:string;patientId:string;visitId:string;identityHash:string;inviteHash:string;desktopHash:string;phoneHash:string|null;code:string;expires:number;approved:boolean;last:Record<Role,number>;offer:Description|null;answer:Description|null}
+interface Pair {id:string;owner:string;patientId:string;visitId:string;identityHash:string;inviteHash:string;desktopHash:string;phoneHash:string|null;code:string;expires:number;approved:boolean;last:Record<Role,number>;offer:Description|null;answer:Description|null;revision:number}
+function validDescription(role:Role,description:Description):boolean {
+  return description.type===(role==='desktop'?'offer':'answer')&&Boolean(description.sdp)&&description.sdp.length<=20_000&&
+    (description.sdp.match(/^m=audio /gm)??[]).length===1&&!/^m=(?!audio )/m.test(description.sdp);
+}
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
 const secret=()=>randomBytes(32).toString('base64url');
 /** Ephemeral signalling only. Never stores audio, transcripts or patient names.
@@ -17,7 +40,7 @@ export class CompanionSessions {
     if([...this.pairs.values()].some(p=>p.owner===owner))throw new PairingError(409,'Close the existing phone pairing first.');
     if(this.pairs.size>=1000)throw new PairingError(503,'Pairing is temporarily unavailable.');
     const invite=secret(),participant=secret(),now=this.now();
-    const p:Pair={id:randomUUID(),owner,patientId,visitId,identityHash,inviteHash:hash(invite),desktopHash:hash(participant),phoneHash:null,code:String(randomInt(100000,1000000)),expires:now+120_000,approved:false,last:{desktop:now,phone:now},offer:null,answer:null};
+    const p:Pair={id:randomUUID(),owner,patientId,visitId,identityHash,inviteHash:hash(invite),desktopHash:hash(participant),phoneHash:null,code:String(randomInt(100000,1000000)),expires:now+120_000,approved:false,last:{desktop:now,phone:now},offer:null,answer:null,revision:0};
     this.pairs.set(p.id,p);return {id:p.id,invite,participant,code:p.code,expiresAt:new Date(p.expires).toISOString()};
   }
   join(owner:string,invite:string){
@@ -41,14 +64,24 @@ export class CompanionSessions {
     const p=this.get(owner,id,role,participant);p.last[role]=this.now();
     if(description){
       if(!p.approved)throw new PairingError(409,'Confirm both devices before sending audio.');
-      if(description.type!==(role==='desktop'?'offer':'answer')||!description.sdp||description.sdp.length>20_000||
-        (description.sdp.match(/^m=audio /gm)??[]).length!==1||/^m=(?!audio )/m.test(description.sdp))throw new PairingError(400,'Only one audio stream is permitted.');
+      if(!validDescription(role,description))throw new PairingError(400,'Only one audio stream is permitted.');
       if(role==='phone'&&!p.offer)throw new PairingError(409,'No desktop offer is available.');
       const key=role==='desktop'?'offer':'answer';
       if(p[key]&&JSON.stringify(p[key])!==JSON.stringify(description))throw new PairingError(409,'Changed signalling requires a new pairing.');
       p[key]=description;
     }
-    return {approved:p.approved,phoneJoined:!!p.phoneHash,description:role==='desktop'?p.answer:p.offer,expiresAt:new Date(p.expires).toISOString()};
+    return {approved:p.approved,phoneJoined:!!p.phoneHash,description:role==='desktop'?p.answer:p.offer,revision:p.revision,expiresAt:new Date(p.expires).toISOString()};
+  }
+  /** ICE restart on the same encounter: replaces one side of the negotiation
+   * without creating a second pair or a second audio track. */
+  renegotiate(owner:string,id:string,role:Role,participant:string,description:Description){
+    const p=this.get(owner,id,role,participant);p.last[role]=this.now();
+    if(!p.approved)throw new PairingError(409,'Confirm both devices before reconnecting audio.');
+    if(!validDescription(role,description))throw new PairingError(400,'Only one audio stream is permitted.');
+    if(role==='desktop'){p.offer=description;p.answer=null;}
+    else {if(!p.offer)throw new PairingError(409,'No desktop offer is available.');p.answer=description;}
+    p.revision++;
+    return {approved:p.approved,phoneJoined:!!p.phoneHash,description:role==='desktop'?p.answer:p.offer,revision:p.revision,expiresAt:new Date(p.expires).toISOString()};
   }
   close(owner:string,id:string,role:Role,participant:string){
     if(!this.pairs.has(id))return {closed:true};

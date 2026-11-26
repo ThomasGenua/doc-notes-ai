@@ -8,9 +8,10 @@ Scribing-focused, solo-clinician, clinical AI off by default. Not a
 replacement EMR and not operationally certified.
 
 The [connected visit workbench](docs/connected-visit-workbench.md) covers unified
-visit status, focused source review, explicit PubMed research, synthetic pilot
-rehearsal and development-only phone-microphone pairing. PS Suite support remains
-manual export; no live TELUS connector is enabled.
+visit status, focused source review, explicit PubMed research and synthetic pilot
+rehearsal. [Phone capture](docs/phone-capture.md) describes the configured-TURN,
+reconnecting, encrypted-offline-queue path and the real-device checks that remain.
+PS Suite support remains manual export; no live TELUS connector is enabled.
 
 **This is not production software.** `main` is not currently pilot-ready.
 See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
