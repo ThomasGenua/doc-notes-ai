@@ -31,6 +31,7 @@ import { exportAppointmentsToICS } from "@/utils/exportUtils";
 import { CheckInDialog } from "./CheckInDialog";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
 import { toast } from "sonner";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 interface AppointmentsListViewProps {
   onNewAppointment: () => void;
@@ -40,6 +41,7 @@ interface AppointmentsListViewProps {
 }
 
 export function AppointmentsListView({ onNewAppointment, onSelectAppointment, onOpenNote }: AppointmentsListViewProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -99,7 +101,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
     // Unchecked, this fell through to logAction below and recorded an audit
     // entry for a status change that never happened.
     if (error) {
-      toast.error('Failed to update appointment status');
+      toast.error(ui('Failed to update appointment status'));
       return;
     }
 
@@ -134,7 +136,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
       .eq('id', checkInAppointment.id);
 
     if (error) {
-      toast.error('Failed to check in patient');
+      toast.error(ui('Failed to check in patient'));
       return;
     }
 
@@ -148,7 +150,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
       newValues: { status: 'confirmed', checkedIn: true },
     });
 
-    toast.success(`${checkInAppointment.patientName} checked in`);
+    toast.success(ui('{name} checked in', { name: checkInAppointment.patientName }));
     setCheckInAppointment(null);
     fetchAppointments();
   };
@@ -159,12 +161,12 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
       : filteredAppointments;
     
     if (toExport.length === 0) {
-      toast.error('No appointments to export');
+      toast.error(ui('No appointments to export'));
       return;
     }
     
     exportAppointmentsToICS(toExport);
-    toast.success(`${toExport.length} appointment(s) exported to iCal`);
+    toast.success(ui('{count} appointment(s) exported to iCal', { count: toExport.length }));
   };
 
   const toggleSelection = (id: string, e: React.MouseEvent) => {
@@ -195,7 +197,11 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
         supabase.from('appointments').update({ status }).eq('id', id)
       )
     );
-    toast.success(`${selectedIds.size} appointment(s) ${action}ed`);
+    toast.success(
+      action === 'confirm'
+        ? ui('Confirmed {count} appointment(s)', { count: selectedIds.size })
+        : ui('Cancelled {count} appointment(s)', { count: selectedIds.size }),
+    );
     setSelectedIds(new Set());
     fetchAppointments();
   };
@@ -229,10 +235,16 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
       'no-show': { color: 'bg-warning text-warning dark:bg-warning/10 dark:text-warning', icon: AlertCircle },
     };
     const { color, icon: Icon } = variants[status] || variants.scheduled;
+    const label = status === 'scheduled' ? ui('Scheduled')
+      : status === 'confirmed' ? ui('Confirmed')
+      : status === 'completed' ? ui('Completed')
+      : status === 'cancelled' ? ui('Cancelled')
+      : status === 'no-show' ? ui('No-show')
+      : status;
     return (
       <span className={cn("inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium", color)}>
         <Icon className="w-3 h-3" />
-        {status.replace('-', ' ')}
+        {label}
       </span>
     );
   };
@@ -247,29 +259,29 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
       <div className="p-6 border-b border-border">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-foreground">Appointments</h1>
-            <p className="text-muted-foreground">Manage your schedule</p>
+            <h1 className="text-2xl font-semibold text-foreground">{ui("Appointments")}</h1>
+            <p className="text-muted-foreground">{ui("Manage your schedule")}</p>
           </div>
           <div className="flex gap-2">
             {selectedIds.size > 0 && (
               <>
                 <Button variant="outline" onClick={() => handleBatchAction('confirm')}>
                   <CheckCircle className="w-4 h-4 mr-2" />
-                  Confirm ({selectedIds.size})
+                  {ui("Confirm ({count})", { count: selectedIds.size })}
                 </Button>
                 <Button variant="outline" onClick={() => handleBatchAction('cancel')}>
                   <XCircle className="w-4 h-4 mr-2" />
-                  Cancel ({selectedIds.size})
+                  {ui("Cancel ({count})", { count: selectedIds.size })}
                 </Button>
               </>
             )}
             <Button variant="outline" onClick={handleExportICS}>
               <Download className="w-4 h-4 mr-2" />
-              Export iCal
+              {ui("Export iCal")}
             </Button>
             <Button onClick={onNewAppointment}>
               <Plus className="w-4 h-4 mr-2" />
-              New Appointment
+              {ui("New Appointment")}
             </Button>
           </div>
         </div>
@@ -334,7 +346,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
               checked={selectedIds.size === filteredAppointments.length && filteredAppointments.length > 0}
               onCheckedChange={toggleSelectAll}
             />
-            <span className="text-sm text-muted-foreground">Select all</span>
+            <span className="text-sm text-muted-foreground">{ui("Select all")}</span>
           </div>
         )}
 
@@ -344,13 +356,15 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
             <Card>
               <CardContent className="p-12 text-center">
                 <Calendar className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
-                <h3 className="text-lg font-medium text-foreground mb-1">No appointments</h3>
+                <h3 className="text-lg font-medium text-foreground mb-1">{ui("No appointments")}</h3>
                 <p className="text-muted-foreground mb-4">
-                  {selectedDate ? `No appointments on ${format(selectedDate, 'MMMM d')}` : 'No appointments this week'}
+                  {selectedDate
+                    ? ui('No appointments on {date}', { date: format(selectedDate, 'MMMM d') })
+                    : ui('No appointments this week')}
                 </p>
                 <Button onClick={onNewAppointment}>
                   <Plus className="w-4 h-4 mr-2" />
-                  Schedule Appointment
+                  {ui("Schedule Appointment")}
                 </Button>
               </CardContent>
             </Card>
@@ -392,7 +406,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                             <Clock className="w-4 h-4" />
                             {format(appointment.scheduledAt, 'h:mm a')}
                           </span>
-                          <span>{appointment.durationMinutes} min</span>
+                          <span>{ui('{count} min', { count: appointment.durationMinutes })}</span>
                           <span className="capitalize">{appointment.appointmentType.replace('-', ' ')}</span>
                         </div>
                       </div>
@@ -404,10 +418,10 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                             e.stopPropagation();
                             setBriefAppointment(appointment);
                           }}
-                          title="AI pre-charting brief"
+                          title={ui("AI pre-charting brief")}
                         >
                           <Sparkles className="w-3 h-3 mr-1" />
-                          Brief
+                          {ui("Brief")}
                         </Button>
                         {appointment.status === 'scheduled' && (
                           <>
@@ -420,7 +434,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                               }}
                             >
                               <UserCheck className="w-3 h-3 mr-1" />
-                              Check In
+                              {ui("Check In")}
                             </Button>
                             <Button 
                               size="sm" 
@@ -430,7 +444,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                                 handleStatusChange(appointment.id, 'cancelled');
                               }}
                             >
-                              Cancel
+                              {ui("Cancel")}
                             </Button>
                           </>
                         )}
@@ -443,7 +457,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                               handleStatusChange(appointment.id, 'completed');
                             }}
                           >
-                            Complete
+                            {ui("Complete")}
                           </Button>
                         )}
                       </div>

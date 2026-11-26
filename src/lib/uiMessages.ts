@@ -80,6 +80,7 @@ import { PRE_CHART_MESSAGES } from './preChartMessages';
 import { BILLING_PRIVACY_MESSAGES } from './billingPrivacyMessages';
 import { PRODUCT_CLARITY_MESSAGES } from './productClarityMessages';
 import { ORDER_REQUISITION_MESSAGES } from './orderRequisitionMessages';
+import { VISIT_WORKFLOW_MESSAGES } from './visitWorkflowMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -100,6 +101,7 @@ export const UI_MESSAGES = {
   ...BILLING_PRIVACY_MESSAGES,
   ...PRODUCT_CLARITY_MESSAGES,
   ...ORDER_REQUISITION_MESSAGES,
+  ...VISIT_WORKFLOW_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
   'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],
   'SHA-256': ['SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256', 'SHA-256'],

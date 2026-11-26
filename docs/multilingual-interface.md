@@ -101,6 +101,31 @@ interface. It restores English before ending.
 
 Translations remain implementation drafts, not native-speaker sign-off.
 
+## Visit workflow coverage (P11)
+
+The clinical visit path now asks for every visible string through the catalog:
+the scribe gate, new-consultation dialog, appointment list, appointment
+reminders, patient check-in dialog and kiosk, document intake and the note
+review/signing panels. `pilotScreenText.test.ts` holds those files at zero
+untranslated strings, and `frenchCoverage.test.ts` audits both translation
+layers:
+
+- the legacy `en`/`fr` marketing dictionary must have the same keys in both
+  directions;
+- every catalog row must have a French value, and the English source may only
+  appear in French for a unit, product name, code or a word genuinely spelled
+  the same in French;
+- the visit-workflow vocabulary is asserted directly (`Arrivée du patient`,
+  `Rendez-vous`, `Signer cette note`, `Téléverser des documents`, …).
+
+What stays English is deliberate. Note text, starter-note bodies, worksheets and
+patient handouts are clinical content, not interface copy. French starter bodies
+exist in `VISIT_TEMPLATES_FR` with the same blank-only rule, but
+`TEMPLATES_FR_APPROVED` is false: they are not offered until a named clinician
+review is recorded in [clinical French review](clinical-french-review.md). Other
+non-pilot screens still render English and are reported as such on the Features
+page.
+
 ## Clinical content is separate
 
 Interface selection never changes encounter language, note output language,

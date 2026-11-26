@@ -20,7 +20,9 @@ describe('public claims match the shipped product', () => {
     expect(screen.getByText('PubMed search with source links')).toBeTruthy();
     expect(screen.getByText('Open Research in the app navigation')).toBeTruthy();
     expect(screen.getByText('Not a two-drug interaction checker')).toBeTruthy();
-    expect(document.body.textContent).toContain('A complete French interface is not yet available');
+    expect(document.body.textContent).toContain('The visit workflow interface');
+    expect(document.body.textContent).toContain('French starter-note bodies are included but stay switched off until a named clinician has reviewed them');
+    expect(document.body.textContent).not.toContain('A complete French interface is not yet available');
     expect(document.body.textContent).toContain('experimental drug directory, where enabled');
     expect(document.body.textContent).toContain('Diagnosis and treatment recommendations are not included');
     expect(document.body.textContent).not.toContain('Clinical AI is off');

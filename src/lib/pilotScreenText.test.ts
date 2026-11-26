@@ -240,6 +240,43 @@ describe('pilot screens and the interface catalog', () => {
 });
 
 /**
+ * The visit-workflow panels this branch translated.
+ *
+ * Most are outside the pilot's dispatch today (the kiosk and the documents
+ * screen are not enabled in the launch surface), but they are the schedule,
+ * check-in, document intake and scribe panels the French clinical experience
+ * claims. Pinning them at zero means a new English string in any of them fails
+ * here rather than shipping in a French clinic.
+ */
+const VISIT_WORKFLOW = [
+  'components/medical/ScribeAppGate.tsx',
+  'components/medical/NewConsultationDialog.tsx',
+  'components/medical/AppointmentsListView.tsx',
+  'components/medical/AppointmentRemindersView.tsx',
+  'components/medical/CheckInDialog.tsx',
+  'components/medical/CheckInKioskView.tsx',
+  'components/medical/DocumentsView.tsx',
+  'components/medical/DocumentIntakeWorkspace.tsx',
+  'components/medical/DocumentReviewInbox.tsx',
+  'components/medical/VisitIntakeReview.tsx',
+  'components/medical/NoteIntakeInsert.tsx',
+  'components/medical/NoteReviewQueue.tsx',
+  'components/medical/NoteSignBar.tsx',
+];
+
+describe('visit workflow panels', () => {
+  for (const rel of VISIT_WORKFLOW) {
+    it(`${rel} asks for every visible string through ui()`, () => {
+      const found = unwrappedText(`${SRC}${rel}`);
+      expect(
+        found.length,
+        `${found.length} visible string(s) in ${rel} bypass the catalog and render English in every language:\n  ${found.join('\n  ')}\n`,
+      ).toBe(0);
+    });
+  }
+});
+
+/**
  * The dialogs and widgets opened from the pilot screens. Pinned at 320 across
  * 27 components when first measured, and now at none: a string added to any
  * of them without a catalog entry fails here. Never raise it.
