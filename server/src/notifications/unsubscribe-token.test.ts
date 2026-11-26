@@ -56,9 +56,16 @@ describe('unsubscribe tokens', () => {
     const issued = tokens.issueUnsubscribeToken(patientId, 'email');
     const parts = tokens.parseUnsubscribeToken(issued.token);
     assert.ok(parts);
-    const last = issued.token.at(-1);
-    const replacement = last === 'A' ? 'B' : 'A';
-    const tampered = tokens.parseUnsubscribeToken(issued.token.slice(0, -1) + replacement);
+    // Flip a character in the MIDDLE of the MAC. The final base64url character
+    // of a 32-byte MAC carries only two significant bits, so changing it can
+    // decode to the very same bytes: the tampering proves nothing, and the case
+    // passed or failed depending on which character happened to be last.
+    const [prefix, tokenId, expires, mac] = issued.token.split('.');
+    assert.ok(mac, 'the issued token has four segments');
+    const at = Math.floor(mac.length / 2);
+    const replacement = mac[at] === 'A' ? 'B' : 'A';
+    const tamperedMac = mac.slice(0, at) + replacement + mac.slice(at + 1);
+    const tampered = tokens.parseUnsubscribeToken([prefix, tokenId, expires, tamperedMac].join('.'));
     assert.ok(tampered);
     assert.equal(
       tokens.verifyUnsubscribeToken(tampered, {
