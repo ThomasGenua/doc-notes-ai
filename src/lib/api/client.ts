@@ -969,6 +969,10 @@ export function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): P
   return request<T>(path, { method: 'POST', body: JSON.stringify(body), signal });
 }
 
+export function apiPut<T>(path: string, body: unknown): Promise<Result<T>> {
+  return request<T>(path, { method: 'PUT', body: JSON.stringify(body) });
+}
+
 /**
  * A raw-text POST, for a file body the server parses itself. Same session,
  * refresh-and-replay and error shape as `apiPost`; the only difference is the

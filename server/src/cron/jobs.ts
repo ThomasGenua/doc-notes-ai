@@ -6,6 +6,7 @@ import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { runBackup } from './run-backup.js';
 import { purgeRecordingUploads } from '../scribe/recording-uploads.js';
 import { pollInboundFaxes } from '../fax/poller.js';
+import { runReminderNudges } from '../notifications/job.js';
 
 /**
  * What is supposed to run, how often, and who runs it.
@@ -82,6 +83,21 @@ export const JOBS: readonly JobDefinition[] = [
     run: async () => {
       const result = await pollInboundFaxes();
       if (result.failed) throw new Error(`Inbound fax poll deferred ${result.failed} item(s) for retry.`);
+      return { detail: { ...result } };
+    },
+  },
+  {
+    name: 'reminder-notifications',
+    description:
+      'Sends PHI-free reminder emails for practices that saved an enabled reminder_settings row: ' +
+      'an upcoming visit, a new portal message, or an overdue follow-up booking. ' +
+      'One per appointment and one per patient per run; portal nudges at most every 24 hours and ' +
+      'follow-up nudges at most every 7 days. Respects notification_optouts before every send. ' +
+      'Email only; no SMS, push or analytics.',
+    intervalMs: HOUR,
+    graceMs: 2 * HOUR,
+    run: async () => {
+      const result = await runReminderNudges();
       return { detail: { ...result } };
     },
   },

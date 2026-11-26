@@ -30,6 +30,20 @@ The 0065 increment passed 63 targeted backend checks, 15 focused UI/translation 
 
 The original increment below requires migration `0064_practice_workflows.sql`; the follow-on package/pilot tools above additionally require 0065. Apply migrations through the normal release process before deploying their API/UI. No production migration or deployment was performed during implementation.
 
+## Reminder email policy (0109)
+
+`reminder-settings` is no longer a browser preference. One row per physician/practice lives in `public.reminder_settings`, is read and written through `GET/PUT /reminders/settings`, and is acted on by the hourly `reminder-notifications` job. A practice that has never saved the screen has no row and receives nothing.
+
+- **What is sent:** an email before an upcoming visit inside the configured 24–168 hour window; at most one nudge per patient per 24 hours for a new portal message; at most one nudge per patient per 7 days for an overdue follow-up booking whose window has closed with no live appointment.
+- **What the email says:** only that there is something to see and where to sign in. The visit text is “You have an upcoming visit at your clinic — sign in to confirm”; the message text is “You have a new message from your clinic”; the follow-up text says the clinic is waiting to book a follow-up. English first, French second.
+- **What it never contains:** patient name, diagnosis, visit reason, appointment date or time, provider or staff name, message subject or body, lab result, check-in answer or any other clinical detail. The clinic name appears only when the practice turns that option on.
+- **Opt-out:** every email carries a one-click, HMAC-signed link that expires after 30 days and works without signing in. The URL contains no patient id. Opening it writes `public.notification_optouts`; every later send checks that table first. A suppressed send is counted, not retried.
+- **Audit:** `public.notification_log` records the patient, clinician, kind, channel, time, outcome and provider message id. It has no subject or body column, so clinical text cannot be retained there by accident.
+- **Not sent:** SMS, push notifications, third-party analytics, appointment confirmations or replies, message contents, lab results, check-in questions, or anything to a patient without an address on file. Email is the only channel.
+- **Tests:** `server/src/notifications/job.test.ts` proves one send per appointment on rerun, opt-out suppression, portal and follow-up caps, and that a provider failure is logged without blocking the next patient. `settings.test.ts` proves the settings round-trip and per-clinician ownership. `messages.test.ts` asserts on the rendered payload that clinical fields cannot reach it. The screen is covered by `ReminderSettingsView.test.tsx` and remains `unreviewed` in `viewReadiness.ts` because no end-to-end spec exercises it.
+
+Delivery still needs a verified sending domain (SPF, DKIM, DMARC) and a real inbox test; the code path is not evidence that mail reaches an inbox. See [scheduled jobs](./ops/cron-jobs.md).
+
 ## Available workflows
 
 - **Patient check-ins and clinician-directed recalls:** a responsible clinician selects the patient, exact questions/instructions and due date. Reports remain patient-, caregiver-, staff- or clinician-attributed. Responses can be corrected before review; every submitted version is retained. Reviewed responses are immutable; a new follow-up is required for subsequent changes. The comparison view shows reports over time, without inferred scores or automatic treatment recommendations.
@@ -40,7 +54,7 @@ The original increment below requires migration `0064_practice_workflows.sql`; t
 - **EMR readiness:** persistent vendor/province and approval-evidence references. Missing evidence stays visible and does not activate an adapter. The existing contract scenarios remain available; no live Canadian EMR adapter is registered.
 - **PDF qualification:** inspect the immutable blank/mapping, fill with synthetic answers, reopen and verify values/appearances, render every page, and attest to source revision, permission and layout. Qualification binds the exact blank, mapping and sample answers. This is an operator attestation, not government/clinic approval, and does not override export safeguards or make an unsupported PDF safe.
 
-Clinician entry: patient → Clinical workflows → Practice follow-through. Shared work is also available on the dashboard and patient portal. Caregivers do not need a patient-chart association to accept an invitation and access their limited shared work. Loading shared work is explicit; nothing is emailed or sent by SMS. A visible portal assignment does **not** prove the patient has read it. Contact attempts and closure require explicit documentation.
+Clinician entry: patient → Clinical workflows → Practice follow-through. Shared work is also available on the dashboard and patient portal. Caregivers do not need a patient-chart association to accept an invitation and access their limited shared work. Loading shared work is explicit; nothing in that workflow is emailed or sent by SMS — reminder emails are the separate policy above. A visible portal assignment does **not** prove the patient has read it. Contact attempts and closure require explicit documentation.
 
 The 0064 and 0065 controls are translated into French, Spanish, Portuguese, Simplified Chinese, Japanese and Italian. Clinical text is not translated by the UI dictionary. Server validation messages remain explicitly English. These translations have not been clinically validated for patient-facing deployment.
 

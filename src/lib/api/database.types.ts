@@ -3480,6 +3480,93 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_log: {
+        Row: {
+          channel: string
+          event_key: string | null
+          id: string
+          kind: string
+          patient_id: string
+          physician_id: string
+          provider_message_id: string | null
+          sent_at: string
+          status: string
+        }
+        Insert: {
+          channel?: string
+          event_key?: string | null
+          id?: string
+          kind: string
+          patient_id: string
+          physician_id: string
+          provider_message_id?: string | null
+          sent_at?: string
+          status?: string
+        }
+        Update: {
+          channel?: string
+          event_key?: string | null
+          id?: string
+          kind?: string
+          patient_id?: string
+          physician_id?: string
+          provider_message_id?: string | null
+          sent_at?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      notification_optouts: {
+        Row: {
+          channel: string
+          created_at: string
+          id: string
+          patient_id: string
+          source: string
+        }
+        Insert: {
+          channel?: string
+          created_at?: string
+          id?: string
+          patient_id: string
+          source: string
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          id?: string
+          patient_id?: string
+          source?: string
+        }
+        Relationships: []
+      }
+      notification_unsubscribe_tokens: {
+        Row: {
+          channel: string
+          created_at: string
+          expires_at: string
+          patient_id: string
+          token_id: string
+          used_at: string | null
+        }
+        Insert: {
+          channel?: string
+          created_at?: string
+          expires_at: string
+          patient_id: string
+          token_id: string
+          used_at?: string | null
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          expires_at?: string
+          patient_id?: string
+          token_id?: string
+          used_at?: string | null
+        }
+        Relationships: []
+      }
       ohip_claim_batches: {
         Row: {
           batch_date: string
@@ -5872,6 +5959,45 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      reminder_settings: {
+        Row: {
+          channel: string
+          enabled: boolean
+          follow_up_nudge: boolean
+          id: string
+          include_clinic_name: boolean
+          physician_id: string
+          portal_message_nudge: boolean
+          practice_id: string
+          updated_at: string
+          visit_reminder_hours_before: number
+        }
+        Insert: {
+          channel?: string
+          enabled?: boolean
+          follow_up_nudge?: boolean
+          id?: string
+          include_clinic_name?: boolean
+          physician_id: string
+          portal_message_nudge?: boolean
+          practice_id: string
+          updated_at?: string
+          visit_reminder_hours_before?: number
+        }
+        Update: {
+          channel?: string
+          enabled?: boolean
+          follow_up_nudge?: boolean
+          id?: string
+          include_clinic_name?: boolean
+          physician_id?: string
+          portal_message_nudge?: boolean
+          practice_id?: string
+          updated_at?: string
+          visit_reminder_hours_before?: number
+        }
+        Relationships: []
       }
       role_permissions: {
         Row: {
