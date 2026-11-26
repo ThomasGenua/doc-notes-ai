@@ -1,5 +1,5 @@
-import type { Express } from 'express';
-import { authenticate } from '../middleware.js';
+import express, { type Express } from 'express';
+import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
@@ -7,6 +7,8 @@ import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
 import { checkProposal, type CheckedProposal } from './evidence.js';
 import { renderApprovedForm } from './render-document.js';
+import { answersForBlank, blankSha256, officialForm } from './official-forms.js';
+import { approvedAnswers, fillPdfForm, MAX_FORM_BYTES, PdfFillError } from './pdf-fill.js';
 import { aiAccessRefusal } from '../billing/access.js';
 
 const GATEWAY = gatewayUrl();
@@ -328,6 +330,181 @@ export function formDraftingRoutes(app: Express): void {
       return res.status(status).json({ error: message });
     }
   });
+
+  /**
+   * Fill the clinic's own official blank with the approved answers.
+   *
+   * The route is generic on purpose: `:templateId` selects a registry entry
+   * (official-forms.ts), and the blank is the file the clinic uploads for this
+   * request. No government PDF is shipped, fetched or cached here, and nothing
+   * in the registry is described as supported or verified.
+   *
+   * What the browser may send: the blank, the draft id, the password for its
+   * own copy of the blank, and whether to flatten. What it may not send: the
+   * answers. Those are read from the draft row inside the caller's transaction,
+   * so a request cannot fill a form with text the browser wrote.
+   */
+  app.post(
+    '/forms/:templateId/pdf',
+    authenticate,
+    // Each request buffers a PDF and may spawn qpdf; a stuck client should not
+    // be able to do that in a loop. Same shape as /transcribe-audio's limit.
+    limiter(20, 60_000),
+    // The global express.json() ignores multipart, so the body reaches here
+    // unparsed. The limit is enforced while the upload is arriving; the exact
+    // file size is checked again below.
+    express.raw({ type: 'multipart/form-data', limit: MAX_FORM_BYTES + 64 * 1024 }),
+    async (req, res) => {
+      const entry = officialForm(String(req.params.templateId ?? ''));
+      // Unknown id before anything is parsed as a draft: a form this build does
+      // not know cannot be filled even by accident.
+      if (!entry) return res.status(404).json({ error: 'Unknown official form' });
+
+      const raw = req.body as unknown;
+      const contentType = req.headers['content-type'];
+      if (!Buffer.isBuffer(raw) || !contentType?.startsWith('multipart/form-data')) {
+        return res.status(415).json({ error: 'Upload the blank as a multipart/form-data PDF' });
+      }
+
+      // Node's own multipart parser, via the undici Response implementation, the
+      // same approach as /transcribe-audio.
+      let upload: FormData;
+      try {
+        upload = await new Response(raw, { headers: { 'content-type': contentType } }).formData();
+      } catch {
+        return res.status(400).json({ error: 'Malformed multipart upload' });
+      }
+
+      const blank = upload.get('blank');
+      if (!(blank instanceof File) || blank.size === 0) {
+        return res.status(400).json({ error: 'Attach the clinic’s blank PDF as "blank"' });
+      }
+      // A declared type is honoured: an image renamed to .pdf is refused here
+      // rather than after pdf-lib has guessed at it. pdf-fill.ts also checks the
+      // %PDF- magic and the size.
+      if (blank.type && blank.type !== 'application/pdf') {
+        return res.status(415).json({ error: 'The blank must be uploaded as application/pdf' });
+      }
+      if (blank.size > MAX_FORM_BYTES) {
+        return res.status(413).json({ error: 'The blank is larger than 3 MB' });
+      }
+
+      const draftId = upload.get('draftId');
+      if (typeof draftId !== 'string' || !draftId) {
+        return res.status(400).json({ error: 'draftId is required' });
+      }
+      // The password belongs to the clinic's copy of the blank. It is passed to
+      // qpdf for this request and is never written to a row, a log or a file.
+      const passwordValue = upload.get('password');
+      const password = typeof passwordValue === 'string' && passwordValue ? passwordValue : null;
+      const flattenValue = upload.get('flatten');
+      const flatten = flattenValue === '1' || flattenValue === 'true';
+
+      const bytes = Buffer.from(await blank.arrayBuffer());
+
+      try {
+        const result = await withActor(req.actor, async (tx) => {
+          const draft = (
+            await tx.query<{
+              id: string;
+              patient_id: string;
+              status: string;
+              approved_at: Date | null;
+              version: number;
+              template_snapshot: unknown;
+              answers: Record<string, { state?: string; value?: string; approvedAt?: string | null }> | null;
+            }>(
+              `SELECT id, patient_id, status, approved_at, version, template_snapshot, answers
+                 FROM public.form_drafts WHERE id = $1 AND physician_id = $2`,
+              [draftId, req.actor.userId],
+            )
+          ).rows[0];
+          if (!draft) return { status: 404, body: { error: 'Draft not found' } } as const;
+
+          // 409, not 403: the request is allowed, the draft is just not
+          // approveable-into-a-file yet.
+          const answers = approvedAnswers({
+            status: draft.status,
+            approvedAt: draft.approved_at,
+            answers: draft.answers,
+          });
+
+          const snapshot = Array.isArray(draft.template_snapshot) ? draft.template_snapshot : [];
+          const { canonical } = answersForBlank(entry, snapshot, answers);
+          if (Object.keys(canonical).length === 0) {
+            return {
+              status: 422,
+              body: { error: 'The approved draft has no answers to place on a blank.' },
+            } as const;
+          }
+
+          const filled = await fillPdfForm({
+            blank: bytes,
+            password,
+            answers: canonical,
+            flatten,
+          });
+
+          // Recorded before the bytes are returned, so a clinic cannot hold a
+          // file the ledger does not know about. `answers_snapshot` holds the
+          // values that went on the blank — the same artifact the clinician
+          // downloaded — and the audit row holds the two hashes. Never the
+          // password, and never the blank itself.
+          await tx.query(
+            `INSERT INTO public.form_draft_exports (draft_id, physician_id, draft_version, format, answers_snapshot)
+             VALUES ($1,$2,$3,'pdf',$4::jsonb)`,
+            [draft.id, req.actor.userId, draft.version, JSON.stringify(answers)],
+          );
+          await tx.query(
+            `INSERT INTO public.audit_logs (physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
+             VALUES ($1,$1,'export','patients',$2,$2,$3::jsonb)`,
+            [
+              req.actor.userId,
+              draft.patient_id,
+              JSON.stringify({
+                document: 'official_form_pdf',
+                template_id: entry.id,
+                draft_id: draft.id,
+                draft_version: draft.version,
+                blank_sha256: filled.blankSha256,
+                output_sha256: filled.outputSha256,
+                field_count: filled.filledFields.length,
+                decrypted: filled.decrypted,
+                flattened: filled.flattened,
+                // No verification claim: this is a mechanism, and the registry
+                // entry stays unverified until a person reviews the output.
+                verified: false,
+              }),
+            ],
+          );
+
+          return { status: 200, body: filled } as const;
+        });
+
+        if (result.status !== 200) return res.status(result.status).json(result.body);
+
+        const filled = result.body;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${entry.id}-filled.pdf"`);
+        // The hashes are what makes the file checkable against the ledger.
+        res.setHeader('X-Form-Blank-Sha256', filled.blankSha256);
+        res.setHeader('X-Form-Output-Sha256', filled.outputSha256);
+        // Every registry entry is unverified in this change; the header says so
+        // to any client that renders the download without reading the docs.
+        res.setHeader('X-Form-Verification', 'unverified');
+        return res.status(200).send(filled.bytes);
+      } catch (error) {
+        if (error instanceof PdfFillError) {
+          return res.status(error.status).json({
+            error: error.message,
+            code: error.code,
+            ...(error.unsupported ? { unsupported: error.unsupported } : {}),
+          });
+        }
+        throw error;
+      }
+    },
+  );
 }
 
 /** What the client is told about a source. Never its content — it already has none. */

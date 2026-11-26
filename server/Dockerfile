@@ -28,6 +28,9 @@ FROM node:22-bookworm-slim AS runtime
 
 # pg_dump / psql for backup.sh and the migrate grant step.
 # age so BACKUP_AGE_RECIPIENT can actually encrypt.
+# qpdf (Apache-2.0) so an encrypted official blank can be decrypted for a fill
+# request; without it the route refuses with decryption-unavailable rather than
+# writing a broken file. Checked by `npm run check:document-tools`.
 # Match the Compose server's major version: pg_dump 15 cannot dump Postgres 16.
 # PGDG repository/key: https://www.postgresql.org/download/linux/debian/
 RUN apt-get update \
@@ -36,7 +39,7 @@ RUN apt-get update \
  && curl --fail --proto '=https' --tlsv1.2 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
  && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client-16 age poppler-utils tesseract-ocr \
+ && apt-get install -y --no-install-recommends postgresql-client-16 age poppler-utils tesseract-ocr qpdf \
     tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-por \
     tesseract-ocr-chi-sim tesseract-ocr-jpn tesseract-ocr-ita \
  && rm -rf /var/lib/apt/lists/*

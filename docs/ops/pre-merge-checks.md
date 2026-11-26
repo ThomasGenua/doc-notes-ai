@@ -108,6 +108,10 @@ permission to retry until it appears green.
   and `CHECK_DB_PASSWORD` are no longer reused.
 - `poppler-utils` and `tesseract-ocr` with the `eng fra spa por chi-sim jpn
   ita` language packs.
+- `qpdf` (Apache-2.0) for encrypted official-form blanks. `npm run
+  check:document-tools` in `server/` reports it; without it the official-form
+  fill route refuses with `unsupported: 'decryption-unavailable'` instead of
+  writing a file it could not open.
 - A Playwright Chromium (`npx playwright install chromium`).
 - An explicitly selected disposable S3-compatible local service:
   `CHECK_STORAGE_ENDPOINT`, `CHECK_STORAGE_ACCESS_KEY` and
