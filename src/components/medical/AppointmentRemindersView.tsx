@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { format, addDays, isAfter } from "date-fns";
 
 interface Reminder {
@@ -24,6 +25,7 @@ interface Reminder {
 }
 
 export function AppointmentRemindersView() {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
   const [reminders, setReminders] = useState<Reminder[]>([]);
@@ -65,7 +67,7 @@ export function AppointmentRemindersView() {
         .lte("scheduled_at", weekFromNow);
 
       if (!appointments || appointments.length === 0) {
-        toast({ title: "No upcoming appointments", description: "No appointments found in the next 7 days." });
+        toast({ title: ui("No upcoming appointments"), description: ui("No appointments found in the next 7 days.") });
         setGenerating(false);
         return;
       }
@@ -75,7 +77,7 @@ export function AppointmentRemindersView() {
       const newAppts = appointments.filter(a => !existingIds.has(a.id));
 
       if (newAppts.length === 0) {
-        toast({ title: "All set", description: "Reminders already exist for all upcoming appointments." });
+        toast({ title: ui("All set"), description: ui("Reminders already exist for all upcoming appointments.") });
         setGenerating(false);
         return;
       }
@@ -109,14 +111,14 @@ export function AppointmentRemindersView() {
       // worse off than one that knows they are not.
       const { error } = await api.from("appointment_reminders").insert(remindersToInsert);
       if (error) {
-        toast({ title: "Could not generate reminders", description: error.message, variant: "destructive" });
+        toast({ title: ui("Could not generate reminders"), description: error.message, variant: "destructive" });
         setGenerating(false);
         return;
       }
-      toast({ title: "Reminders generated", description: `${remindersToInsert.length} reminders created.` });
+      toast({ title: ui("Reminders generated"), description: ui('{count} reminders created.', { count: remindersToInsert.length }) });
       fetchReminders();
     } catch (e) {
-      toast({ title: "Error", description: "Failed to generate reminders.", variant: "destructive" });
+      toast({ title: ui("Error"), description: ui("Failed to generate reminders."), variant: "destructive" });
     }
     setGenerating(false);
   };
@@ -134,17 +136,17 @@ export function AppointmentRemindersView() {
       // Reporting "sent" on that response is how a practice ends up trusting a
       // reminder log that describes nothing that happened.
       if (data?.success) {
-        toast({ title: "Reminder sent", description: "The reminder was delivered." });
+        toast({ title: ui("Reminder sent"), description: ui("The reminder was delivered.") });
       } else {
         toast({
-          title: "Not sent",
-          description: data?.error ?? "The reminder could not be delivered.",
+          title: ui("Not sent"),
+          description: data?.error ?? ui("The reminder could not be delivered."),
           variant: "destructive",
         });
       }
       fetchReminders();
     } catch {
-      toast({ title: "Failed", description: "Could not send reminder.", variant: "destructive" });
+      toast({ title: ui("Failed"), description: ui("Could not send reminder."), variant: "destructive" });
     }
     setSending(null);
   };
@@ -164,7 +166,12 @@ export function AppointmentRemindersView() {
     const variants: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
       pending: "outline", sent: "default", failed: "destructive", cancelled: "secondary",
     };
-    return <Badge variant={variants[status] || "outline"}>{status}</Badge>;
+    const label = status === 'pending' ? ui('Pending')
+      : status === 'sent' ? ui('Sent')
+      : status === 'failed' ? ui('Failed')
+      : status === 'cancelled' ? ui('Cancelled')
+      : status;
+    return <Badge variant={variants[status] || "outline"}>{label}</Badge>;
   };
 
   return (
@@ -175,8 +182,8 @@ export function AppointmentRemindersView() {
             <Bell className="w-5 h-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-foreground">Appointment Reminders</h1>
-            <p className="text-sm text-muted-foreground">{reminders.length} reminders total</p>
+            <h1 className="text-xl font-semibold text-foreground">{ui("Appointment Reminders")}</h1>
+            <p className="text-sm text-muted-foreground">{ui('{count} reminders total', { count: reminders.length })}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -185,19 +192,19 @@ export function AppointmentRemindersView() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="sent">Sent</SelectItem>
-              <SelectItem value="failed">Failed</SelectItem>
+              <SelectItem value="all">{ui("All")}</SelectItem>
+              <SelectItem value="pending">{ui("Pending")}</SelectItem>
+              <SelectItem value="sent">{ui("Sent")}</SelectItem>
+              <SelectItem value="failed">{ui("Failed")}</SelectItem>
             </SelectContent>
           </Select>
           <Button variant="outline" onClick={fetchReminders}>
             <RefreshCw className="w-4 h-4 mr-2" />
-            Refresh
+            {ui("Refresh")}
           </Button>
           <Button variant="medical" onClick={generateReminders} disabled={generating}>
             {generating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Bell className="w-4 h-4 mr-2" />}
-            Generate Reminders
+            {ui("Generate Reminders")}
           </Button>
         </div>
       </div>
@@ -210,7 +217,7 @@ export function AppointmentRemindersView() {
         ) : filtered.length === 0 ? (
           <div className="text-center py-12 text-muted-foreground">
             <Bell className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <p>No reminders found. Click "Generate Reminders" to create reminders for upcoming appointments.</p>
+            <p>{ui('No reminders found. Click "Generate Reminders" to create reminders for upcoming appointments.')}</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -222,10 +229,10 @@ export function AppointmentRemindersView() {
                     <div>
                       <p className="font-medium text-foreground">{reminder.patient_name}</p>
                       <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                        <span>Scheduled: {format(new Date(reminder.scheduled_for), "MMM d, yyyy h:mm a")}</span>
+                        <span>{ui('Scheduled: {time}', { time: format(new Date(reminder.scheduled_for), "MMM d, yyyy h:mm a") })}</span>
                         {reminder.channel === "email" && <Mail className="w-3 h-3" />}
                         {reminder.channel === "sms" && <Phone className="w-3 h-3" />}
-                        <span>{reminder.patient_email || reminder.patient_phone || "No contact"}</span>
+                        <span>{reminder.patient_email || reminder.patient_phone || ui("No contact")}</span>
                       </div>
                       {reminder.error_message && (
                         <p className="text-xs text-destructive mt-1">{reminder.error_message}</p>
@@ -246,7 +253,7 @@ export function AppointmentRemindersView() {
                         ) : (
                           <>
                             <Send className="w-4 h-4 mr-1" />
-                            Send
+                            {ui("Send")}
                           </>
                         )}
                       </Button>

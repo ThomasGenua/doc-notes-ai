@@ -1,4 +1,5 @@
 import { BLANK, normalizeTrigger, type SmartPhrase } from './smartPhrases';
+import type { Language } from './uiLanguage';
 import type { Translate } from './uiMessages';
 
 /**
@@ -88,6 +89,111 @@ export function visitTemplateLabels(ui: Translate): Record<VisitTemplateId, { na
     'mental-health': { name: ui('Mental health visit'), description: ui('Reported symptoms, observations and safety discussion') },
     prenatal: { name: ui('Prenatal visit'), description: ui('Gestation, symptoms, measurements and next visit') },
   };
+}
+
+/**
+ * French starter bodies.
+ *
+ * A translation aid, not validated clinical content. The same rule as the
+ * English starters applies without exception: every field the doctor supplies
+ * is a "***" blank, no finding, normal exam, denial or action taken is
+ * pre-filled, and a note started from one cannot be signed untouched.
+ *
+ * These are not offered until `TEMPLATES_FR_APPROVED` is true, which requires
+ * the named clinician review recorded in docs/clinical-french-review.md. Until
+ * then the note body stays in English, the deliberate choice recorded above.
+ */
+const frSoap = (s: string[], o: string[], a: string[], p: string[], extra?: { heading: string; lines: string[] }) =>
+  [
+    `SUBJECTIF:\n${s.join('\n')}`,
+    `OBJECTIF:\n${o.join('\n')}`,
+    ...(extra ? [`${extra.heading}:\n${extra.lines.join('\n')}`] : []),
+    `ÉVALUATION:\n${a.join('\n')}`,
+    `PLAN:\n${p.join('\n')}`,
+  ].join('\n\n');
+
+export const VISIT_TEMPLATES_FR: VisitTemplate[] = [
+  {
+    id: 'annual',
+    body: frSoap(
+      ['Examen médical annuel. Préoccupations soulevées aujourd’hui : ***', 'Anamnèse de l’intervalle : ***', 'Médicaments : ***', 'Allergies : ***', 'Mode de vie (tabagisme, alcool, activité, alimentation), selon la discussion : ***', 'Soins préventifs discutés : ***'],
+      ['Signes vitaux : TA ***, FC ***, poids ***, taille ***', 'Examen : ***'],
+      ['1. ***'],
+      ['1. ***', 'Suivi : ***'],
+    ),
+  },
+  {
+    id: 'follow-up',
+    body: frSoap(
+      ['Suivi de ***.', 'Depuis la dernière visite : ***', 'Médicaments et effets indésirables rapportés : ***'],
+      ['Signes vitaux : TA ***, FC ***', 'Constatations pertinentes : ***'],
+      ['1. *** – évolution : ***'],
+      ['1. ***', 'Suivi : ***'],
+    ),
+  },
+  {
+    id: 'acute',
+    body: frSoap(
+      ['Motif de consultation : ***', 'Début et durée : ***', 'Gravité : ***', 'Symptômes associés rapportés : ***', 'Antécédents pertinents : ***'],
+      ['Signes vitaux : TA ***, FC ***, FR ***, T° ***, SpO2 ***', 'Examen : ***'],
+      ['1. ***'],
+      ['1. ***', 'Consignes de retour : ***'],
+    ),
+  },
+  {
+    id: 'mental-health',
+    body: frSoap(
+      ['Motif de la visite : ***', 'Humeur, sommeil et fonctionnement rapportés : ***', 'Facteurs de stress et soutiens : ***', 'Consommation de substances, selon la discussion : ***', 'Scores de dépistage, s’il y a lieu : ***'],
+      ['Observations de l’état mental : ***'],
+      ['1. ***'],
+      ['1. ***', 'Suivi : ***'],
+      { heading: 'SÉCURITÉ', lines: ['Évaluation de la sécurité réalisée et discutée : ***'] },
+    ),
+  },
+  {
+    id: 'prenatal',
+    body: frSoap(
+      ['Âge gestationnel : *** (méthode de datation : ***)', 'Symptômes et préoccupations rapportés : ***', 'Mouvements fœtaux rapportés : ***'],
+      ['TA ***, poids ***', 'Hauteur utérine : ***', 'Fréquence cardiaque fœtale : ***', 'Urine, s’il y a lieu : ***'],
+      ['1. ***'],
+      ['1. ***', 'Prochaine visite : ***'],
+    ),
+  },
+];
+
+/**
+ * Whether a named clinician has reviewed the French starter bodies. It stays
+ * false until the review is recorded in docs/clinical-french-review.md; the
+ * flag is a person's sign-off, not a translation milestone. Setting it true
+ * does not make the bodies validated patient-facing content.
+ */
+export const TEMPLATES_FR_APPROVED = false;
+
+/** The starters offered in this interface language. French needs both fr and the review flag. */
+export function visitTemplatesFor(language: Language, approved: boolean = TEMPLATES_FR_APPROVED): VisitTemplate[] {
+  return language === 'fr' && approved ? VISIT_TEMPLATES_FR : VISIT_TEMPLATES;
+}
+
+/**
+ * Canonical section order of a starter, independent of the language its
+ * headings are written in. Used to hold the French bodies to the same structure
+ * as the English ones.
+ */
+const SECTION_KEYS: Record<string, string> = {
+  SUBJECTIVE: 'SUBJECTIVE', SUBJECTIF: 'SUBJECTIVE',
+  OBJECTIVE: 'OBJECTIVE', OBJECTIF: 'OBJECTIVE',
+  SAFETY: 'SAFETY', SÉCURITÉ: 'SAFETY',
+  ASSESSMENT: 'ASSESSMENT', ÉVALUATION: 'ASSESSMENT',
+  PLAN: 'PLAN',
+};
+
+export function templateSections(body: string): string[] {
+  return body.split('\n')
+    .filter((line) => /^[A-ZÉÈÀÂÎÔÛÇ]+:$/.test(line))
+    .map((line) => {
+      const heading = line.slice(0, -1);
+      return SECTION_KEYS[heading] ?? heading;
+    });
 }
 
 /**

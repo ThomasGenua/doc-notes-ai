@@ -7,6 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Monitor, Search, CheckCircle, RotateCcw, Maximize, Minimize, UserCheck } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 import { format } from "date-fns";
 
@@ -23,6 +24,7 @@ interface TodayAppointment {
 const INACTIVITY_TIMEOUT = 30000; // 30 seconds
 
 export function CheckInKioskView() {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [appointments, setAppointments] = useState<TodayAppointment[]>([]);
@@ -92,11 +94,11 @@ export function CheckInKioskView() {
       .eq("id", appointmentId);
     
     if (error) {
-      toast.error("Check-in failed");
+      toast.error(ui("Check-in failed"));
     } else {
       setCheckedIn(appointmentId);
       setAppointments(prev => prev.map(a => a.id === appointmentId ? { ...a, check_in_status: "checked-in" } : a));
-      toast.success("Checked in successfully!");
+      toast.success(ui("Checked in successfully!"));
       setTimeout(resetKiosk, 5000);
     }
   };
@@ -117,12 +119,12 @@ export function CheckInKioskView() {
       <div className="flex-1 flex items-center justify-center bg-background p-8">
         <Card className="w-full max-w-lg text-center p-8">
           <CheckCircle className="w-24 h-24 text-primary mx-auto mb-6" />
-          <h2 className="text-3xl font-bold text-foreground mb-2">You're Checked In!</h2>
+          <h2 className="text-3xl font-bold text-foreground mb-2">{ui("You're Checked In!")}</h2>
           <p className="text-xl text-muted-foreground mb-2">{apt?.patient_name}</p>
           <p className="text-lg text-muted-foreground">
-            Appointment at {apt ? format(new Date(apt.scheduled_at), "h:mm a") : ""}
+            {ui('Appointment at {time}', { time: apt ? format(new Date(apt.scheduled_at), "h:mm a") : "" })}
           </p>
-          <p className="text-muted-foreground mt-6">Please have a seat. We'll call you shortly.</p>
+          <p className="text-muted-foreground mt-6">{ui("Please have a seat. We'll call you shortly.")}</p>
         </Card>
       </div>
     );
@@ -138,8 +140,8 @@ export function CheckInKioskView() {
               <Monitor className="w-6 h-6 text-primary" />
             </div>
             <div>
-              <h1 className="text-3xl font-bold text-foreground">Patient Check-In</h1>
-              <p className="text-muted-foreground">Search your name to check in</p>
+              <h1 className="text-3xl font-bold text-foreground">{ui("Patient Check-In")}</h1>
+              <p className="text-muted-foreground">{ui("Search your name to check in")}</p>
             </div>
           </div>
           <div className="flex gap-2">
@@ -158,7 +160,7 @@ export function CheckInKioskView() {
             <div className="relative">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-6 h-6 text-muted-foreground" />
               <Input
-                placeholder="Enter your name to find your appointment..."
+                placeholder={ui("Enter your name to find your appointment...")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-14 h-16 text-xl"
@@ -171,7 +173,7 @@ export function CheckInKioskView() {
         {/* Results */}
         {filteredAppointments.length > 0 && (
           <div className="space-y-4">
-            <h2 className="text-xl font-semibold text-foreground">Today's Appointments</h2>
+            <h2 className="text-xl font-semibold text-foreground">{ui("Today's Appointments")}</h2>
             {filteredAppointments.map(apt => (
               <Card key={apt.id} className="hover:shadow-md transition-shadow">
                 <CardContent className="p-6 flex items-center justify-between">
@@ -186,11 +188,11 @@ export function CheckInKioskView() {
                   </div>
                   {apt.check_in_status === "checked-in" ? (
                     <Badge className="text-lg px-4 py-2 bg-primary/10 text-primary border-primary/20">
-                      <CheckCircle className="w-5 h-5 mr-2" /> Checked In
+                      <CheckCircle className="w-5 h-5 mr-2" /> {ui("Checked In")}
                     </Badge>
                   ) : (
                     <Button size="lg" className="text-lg px-8 py-6 h-auto" onClick={() => handleCheckIn(apt.id)}>
-                      Check In
+                      {ui("Check In")}
                     </Button>
                   )}
                 </CardContent>
@@ -202,7 +204,7 @@ export function CheckInKioskView() {
         {searchQuery.length >= 2 && filteredAppointments.length === 0 && (
           <Card>
             <CardContent className="p-8 text-center">
-              <p className="text-xl text-muted-foreground">No appointments found. Please check with the front desk.</p>
+              <p className="text-xl text-muted-foreground">{ui("No appointments found. Please check with the front desk.")}</p>
             </CardContent>
           </Card>
         )}

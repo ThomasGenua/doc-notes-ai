@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 export interface StartedConsultation {
   /** Optional visit label. Not a patient name and not written to a chart. */
@@ -28,6 +29,7 @@ interface NewConsultationDialogProps {
  * GPTDoc does not collect or store a patient name or chart number here.
  */
 export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewConsultationDialogProps) {
+  const ui = useUiTranslation();
   const [label, setLabel] = useState("");
 
   const reset = () => setLabel("");
@@ -50,15 +52,14 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewCons
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Stethoscope className="h-5 w-5 text-primary" />
-            New Consultation
+            {ui("New Consultation")}
           </DialogTitle>
           <DialogDescription>
-            Record or type the visit, approve the speaker draft, then save the SOAP note.
-            GPTDoc does not ask for or store a patient name.
+            {ui("Record or type the visit, approve the speaker draft, then save the SOAP note. GPTDoc does not ask for or store a patient name.")}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2 py-2">
-          <Label htmlFor="consult-label">Label (optional)</Label>
+          <Label htmlFor="consult-label">{ui("Label (optional)")}</Label>
           <Input
             id="consult-label"
             value={label}
@@ -66,20 +67,20 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewCons
             onKeyDown={(event) => {
               if (event.key === "Enter") start();
             }}
-            placeholder="Room 2, follow-up, morning clinic"
+            placeholder={ui("Room 2, follow-up, morning clinic")}
             autoComplete="off"
             autoFocus
           />
           <p className="text-xs text-muted-foreground">
-            This label stays on the note so you can find the visit. GPTDoc does not create a patient chart.
+            {ui("This label stays on the note so you can find the visit. GPTDoc does not create a patient chart.")}
           </p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {ui("Cancel")}
           </Button>
           <Button type="button" variant="medical" onClick={start}>
-            Start Consultation
+            {ui("Start Consultation")}
           </Button>
         </DialogFooter>
       </DialogContent>

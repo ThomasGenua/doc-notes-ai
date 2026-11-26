@@ -226,7 +226,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
 
   const handleBulkUpload = async () => {
     if (!user || fileQueue.length === 0 || !uploadData.patientName) {
-      toast.error("Please add files and enter patient name");
+      toast.error(ui("Please add files and enter patient name"));
       return;
     }
 
@@ -247,7 +247,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
     setUploading(false);
     
     if (failCount === 0) {
-      toast.success(`${successCount} file${successCount > 1 ? 's' : ''} uploaded successfully`);
+      toast.success(ui('Uploaded {count} file(s) successfully', { count: successCount }));
       setUploadModalOpen(false);
       setFileQueue([]);
       setUploadData({
@@ -258,7 +258,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       });
       fetchDocuments();
     } else {
-      toast.error(`${failCount} of ${successCount + failCount} files failed to upload`);
+      toast.error(ui('{failed} of {total} files failed to upload', { failed: failCount, total: successCount + failCount }));
     }
   };
 
@@ -270,7 +270,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
     if (data?.signedUrl) {
       window.open(data.signedUrl, '_blank');
     } else {
-      toast.error("Failed to get document URL");
+      toast.error(ui("Failed to get document URL"));
     }
   };
 
@@ -289,7 +289,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       .eq('id', doc.id);
 
     if (dbError) {
-      toast.error("Failed to delete document");
+      toast.error(ui("Failed to delete document"));
     } else {
       await logAction({
         action: 'delete',
@@ -298,7 +298,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         patientId: doc.patientId,
         patientName: doc.patientName,
       });
-      toast.success("Document deleted");
+      toast.success(ui("Document deleted"));
       fetchDocuments();
     }
   };
@@ -310,15 +310,15 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
   };
 
   const getCategoryLabel = (category: PatientDocument['category']) => {
-    const labels: Record<PatientDocument['category'], string> = {
-      'lab-report': 'Lab Report',
-      'imaging': 'Imaging',
-      'referral': 'Referral',
-      'consent': 'Consent Form',
-      'insurance': 'Insurance',
-      'general': 'General',
-    };
-    return labels[category];
+    switch (category) {
+      case 'lab-report': return ui('Lab Report');
+      case 'imaging': return ui('Imaging');
+      case 'referral': return ui('Referral');
+      case 'consent': return ui('Consent Form');
+      case 'insurance': return ui('Insurance');
+      case 'general': return ui('General');
+      default: return category;
+    }
   };
 
   const formatFileSize = (bytes: number) => {
@@ -339,12 +339,12 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Documents</h1>
-          <p className="text-muted-foreground">{documents.length} documents stored</p>
+          <h1 className="text-2xl font-bold text-foreground">{ui("Documents")}</h1>
+          <p className="text-muted-foreground">{ui('{count} documents stored', { count: documents.length })}</p>
         </div>
         <Button variant="medical" onClick={() => setUploadModalOpen(true)}>
           <Upload className="w-4 h-4 mr-2" />
-          Upload Documents
+          {ui("Upload Documents")}
         </Button>
       </div>
 
@@ -353,7 +353,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Search documents..."
+            placeholder={ui("Search documents...")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-9"
@@ -361,16 +361,16 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         </div>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
           <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="Category" />
+            <SelectValue placeholder={ui("Category")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Categories</SelectItem>
-            <SelectItem value="lab-report">Lab Report</SelectItem>
-            <SelectItem value="imaging">Imaging</SelectItem>
-            <SelectItem value="referral">Referral</SelectItem>
-            <SelectItem value="consent">Consent Form</SelectItem>
-            <SelectItem value="insurance">Insurance</SelectItem>
-            <SelectItem value="general">General</SelectItem>
+            <SelectItem value="all">{ui("All Categories")}</SelectItem>
+            <SelectItem value="lab-report">{ui("Lab Report")}</SelectItem>
+            <SelectItem value="imaging">{ui("Imaging")}</SelectItem>
+            <SelectItem value="referral">{ui("Referral")}</SelectItem>
+            <SelectItem value="consent">{ui("Consent Form")}</SelectItem>
+            <SelectItem value="insurance">{ui("Insurance")}</SelectItem>
+            <SelectItem value="general">{ui("General")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -383,11 +383,11 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         ) : filteredDocuments.length === 0 ? (
           <EmptyState
             icon={FolderOpen}
-            title="No documents"
-            description="Upload lab reports, imaging, referrals, consents, or insurance docs."
+            title={ui("No documents")}
+            description={ui("Upload lab reports, imaging, referrals, consents, or insurance docs.")}
             action={
               <Button variant="outline" onClick={() => setUploadModalOpen(true)}>
-                <Upload className="w-4 h-4 mr-2" /> Upload document
+                <Upload className="w-4 h-4 mr-2" /> {ui("Upload document")}
               </Button>
             }
           />
@@ -441,7 +441,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       <Dialog open={uploadModalOpen} onOpenChange={setUploadModalOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Upload Documents</DialogTitle>
+            <DialogTitle>{ui("Upload Documents")}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             {/* Drag and Drop Zone */}
@@ -459,10 +459,10 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
             >
               <Upload className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
               <p className="text-sm font-medium text-foreground mb-1">
-                Drag & drop files here, or click to browse
+                {ui("Drag & drop files here, or click to browse")}
               </p>
               <p className="text-xs text-muted-foreground">
-                PDF, images, or documents (max 10MB each, up to 10 files)
+                {ui("PDF, images, or documents (max 10MB each, up to 10 files)")}
               </p>
             </div>
             <input
@@ -477,7 +477,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
             {/* File Queue */}
             {fileQueue.length > 0 && (
               <div className="space-y-2 max-h-40 overflow-y-auto">
-                <Label>Files to upload ({fileQueue.length})</Label>
+                <Label>{ui("Files to upload ({count})", { count: fileQueue.length })}</Label>
                 {fileQueue.map((item) => (
                   <div key={item.id} className="flex items-center gap-3 p-2 bg-muted/50 rounded-lg">
                     <div className="flex-1 min-w-0">
@@ -508,10 +508,10 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
             )}
 
             <div className="space-y-2">
-              <Label>Select Patient</Label>
+              <Label>{ui("Select Patient")}</Label>
               <Select value={uploadData.patientId} onValueChange={handlePatientSelect}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Choose patient..." />
+                  <SelectValue placeholder={ui("Choose patient...")} />
                 </SelectTrigger>
                 <SelectContent>
                   {patients.map((patient) => (
@@ -523,15 +523,15 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Or Enter Patient Name *</Label>
+              <Label>{ui("Or Enter Patient Name *")}</Label>
               <Input
-                placeholder="Patient name"
+                placeholder={ui("Patient name")}
                 value={uploadData.patientName}
                 onChange={(e) => setUploadData(prev => ({ ...prev, patientName: e.target.value }))}
               />
             </div>
             <div className="space-y-2">
-              <Label>Category (applies to all files)</Label>
+              <Label>{ui("Category (applies to all files)")}</Label>
               <Select
                 value={uploadData.category}
                 onValueChange={(v: PatientDocument['category']) => setUploadData(prev => ({ ...prev, category: v }))}
@@ -540,19 +540,19 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="general">General</SelectItem>
-                  <SelectItem value="lab-report">Lab Report</SelectItem>
-                  <SelectItem value="imaging">Imaging</SelectItem>
-                  <SelectItem value="referral">Referral</SelectItem>
-                  <SelectItem value="consent">Consent Form</SelectItem>
-                  <SelectItem value="insurance">Insurance</SelectItem>
+                  <SelectItem value="general">{ui("General")}</SelectItem>
+                  <SelectItem value="lab-report">{ui("Lab Report")}</SelectItem>
+                  <SelectItem value="imaging">{ui("Imaging")}</SelectItem>
+                  <SelectItem value="referral">{ui("Referral")}</SelectItem>
+                  <SelectItem value="consent">{ui("Consent Form")}</SelectItem>
+                  <SelectItem value="insurance">{ui("Insurance")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Description</Label>
+              <Label>{ui("Description")}</Label>
               <Textarea
-                placeholder="Optional description for all files..."
+                placeholder={ui("Optional description for all files...")}
                 value={uploadData.description}
                 onChange={(e) => setUploadData(prev => ({ ...prev, description: e.target.value }))}
                 rows={2}
@@ -561,14 +561,16 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setUploadModalOpen(false); setFileQueue([]); }}>
-              Cancel
+              {ui("Cancel")}
             </Button>
             <Button 
               variant="medical" 
               onClick={handleBulkUpload} 
               disabled={uploading || fileQueue.length === 0}
             >
-              {uploading ? "Uploading..." : `Upload ${fileQueue.length} File${fileQueue.length !== 1 ? 's' : ''}`}
+              {uploading
+                ? ui("Uploading...")
+                : ui(fileQueue.length === 1 ? "Upload {count} file" : "Upload {count} files", { count: fileQueue.length })}
             </Button>
           </DialogFooter>
         </DialogContent>

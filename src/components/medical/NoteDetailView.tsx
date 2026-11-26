@@ -110,7 +110,7 @@ import { NoteSignBar } from "./NoteSignBar";
 import { useSmartPhrases } from "@/hooks/useSmartPhrases";
 import { useSmartPhraseKeys } from "@/hooks/useSmartPhraseKeys";
 import { nextBlank, unfilledBlanks } from "@/lib/smartPhrases";
-import { VISIT_TEMPLATES, applyTemplateText, customTemplateBody, expandTemplatePhrases, templateNeedsConfirm, visitTemplateLabels, type TemplateMode } from "@/lib/visitTemplates";
+import { applyTemplateText, customTemplateBody, expandTemplatePhrases, templateNeedsConfirm, visitTemplateLabels, visitTemplatesFor, type TemplateMode } from "@/lib/visitTemplates";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { WorkbenchDraftImport } from './WorkbenchDraftImport';
 import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
@@ -1135,6 +1135,7 @@ export function NoteDetailView({
   const phraseKeys = useSmartPhraseKeys(notesRef, formData.notes, setNotesText, smartPhrases);
   const signBlanks = unfilledBlanks(formData.notes);
   const templateLabels = visitTemplateLabels(ui);
+  const templatesForInterface = visitTemplatesFor(interfaceLanguage);
   const [pendingTemplate, setPendingTemplate] = useState<{ name: string; body: string } | null>(null);
   const putTemplate = (name: string, body: string, mode: TemplateMode) => {
     const next = applyTemplateText(formData.notes, body, mode);
@@ -1587,7 +1588,7 @@ export function NoteDetailView({
                   <LayoutTemplate className="w-4 h-4 mr-2" />{ui("Templates")}</Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
-                {VISIT_TEMPLATES.map((t) => (
+                {templatesForInterface.map((t) => (
                   <DropdownMenuItem key={t.id} onClick={() => chooseTemplate(templateLabels[t.id].name, t.body)} className="flex-col items-start gap-0.5">
                     <span>{templateLabels[t.id].name}</span>
                     <span className="text-xs text-muted-foreground">{templateLabels[t.id].description}</span>
@@ -2454,7 +2455,7 @@ export function NoteDetailView({
                 <div className="rounded-lg border border-dashed bg-muted/30 p-3 space-y-2" role="group" aria-label={ui("Start from a visit template")}>
                   <p className="text-xs text-muted-foreground">{ui("Start from a visit template. Each *** is a blank to fill in before signing.")}</p>
                   <div className="flex flex-wrap gap-2">
-                    {VISIT_TEMPLATES.map((t) => (
+                    {templatesForInterface.map((t) => (
                       <Button key={t.id} type="button" size="sm" variant="outline" className="h-8" title={templateLabels[t.id].description}
                         onClick={() => chooseTemplate(templateLabels[t.id].name, t.body)}>
                         {templateLabels[t.id].name}
