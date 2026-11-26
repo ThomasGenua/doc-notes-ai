@@ -11,8 +11,8 @@ import { apiGet, apiPut } from "@/lib/api/client";
 /**
  * The reminder policy the hourly job reads.
  *
- * This screen used to write to localStorage and report success; no job read it
- * and no patient was ever contacted. It now saves through PUT /reminders/settings
+ * This screen used to write to browser storage and report success; no job read
+ * it and no patient was ever contacted. It now saves through PUT /reminders/settings
  * and only says "saved" after that response says the row was written. There is
  * no optimistic success: a failed save leaves the previous saved state on
  * screen and an error the clinician can read.
