@@ -175,9 +175,10 @@ if (!dbUrl) {
     if (archiveProblems.length) failures.push(...archiveProblems);
     else passes.push('archive_mode is on, archive_command is set, and archived WAL is under an hour old.');
   } catch (e) {
-    const message = `Cannot inspect PostgreSQL archive settings (${errorMessage(e)}).`;
-    if (process.env.NODE_ENV === 'production') failures.push(message);
-    else skips.push(message);
+    // A URL was supplied, so an unreachable or unreadable server is a real
+    // failure rather than a skip. Only the absence of a URL is a skip outside
+    // production, handled above.
+    failures.push(`Cannot inspect PostgreSQL archive settings (${errorMessage(e)}).`);
   } finally {
     await client.end().catch(() => {});
   }
