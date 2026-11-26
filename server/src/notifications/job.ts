@@ -70,7 +70,13 @@ WITH settings AS (
   -- edits both, but must not receive two emails for one appointment.
   SELECT DISTINCT ON (rs.physician_id)
          rs.physician_id, rs.practice_id, rs.visit_reminder_hours_before,
-         rs.portal_message_nudge, rs.follow_up_nudge, rs.include_clinic_name,
+         rs.portal_message_nudge, rs.follow_up_nudge,
+         -- A patient row carries no practice id, so there is no fact that says
+         -- which of a multi-practice clinician's clinics this patient belongs
+         -- to. Naming one of them would be a guess in an email, so the clinic
+         -- name is included only when the account has a single enabled policy.
+         (rs.include_clinic_name
+          AND count(*) OVER (PARTITION BY rs.physician_id) = 1) AS include_clinic_name,
          p.name AS practice_name
     FROM public.reminder_settings rs
     JOIN public.practices p ON p.id = rs.practice_id
