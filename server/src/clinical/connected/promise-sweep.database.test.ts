@@ -1,0 +1,34 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+test('reconciles exact own signed notes, not another chart or an external action',{skip:!process.env.DATABASE_URL},async t=>{
+  const db=await import('../../db.js'),{promiseSweep:act}=await import('./promise-sweep.js');
+  const owners=[randomUUID(),randomUUID()],patient=randomUUID(),note=randomUUID(),other=randomUUID();
+  const actor={userId:owners[0]!,email:'synthetic@example.invalid'},peer={...actor,userId:owners[1]!};
+  t.after(async()=>{try{await db.withoutActor(async tx=>{await tx.query("SET LOCAL app.allow_destructive_purge='on'");await tx.query('DELETE FROM public.patient_notes WHERE id=$1',[note]);await tx.query('DELETE FROM public.patients WHERE id=ANY($1)',[[patient,other]]);await tx.query('DELETE FROM public.users WHERE id=ANY($1)',[owners]);});}finally{await db.pool.end();if(db.adminPool!==db.pool)await db.adminPool.end();}});
+  const day=await db.withoutActor(async tx=>{
+    for(const id of owners)await tx.query("INSERT INTO public.users(id,email) VALUES($1,$2)",[id,id+'@test.invalid']);
+    for(const id of [patient,other])await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name,date_of_birth) VALUES($1,$2,'Synthetic','Person','1975-01-01')",[id,actor.userId]);
+    await tx.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status) VALUES($1,$2,$3,'Synthetic','We will call Friday.\nPatient will call us.\nI will arrange follow-up.','approved')",[note,actor.userId,patient]);
+    return (await tx.query('SELECT public.clinic_today()::text AS day')).rows[0].day;
+  });
+  type Result={items:{patientId:string;noteId:string;key:string;quote:string;version:number}[]};
+  const list=async(who=actor)=>(await act(who,'list',{day}) as Result).items;
+  const initial=await list();assert.equal(initial.length,2);assert.deepEqual(await list(peer),[]);
+  const line=initial[0]!,scope={noteId:note,patientId:patient,key:line.key,version:line.version};
+  const body={...scope,decision:'create',taskId:null,confirmed:true};
+  await assert.rejects(act(peer,'resolve',body),{status:404});
+  await assert.rejects(act(actor,'resolve',{...body,patientId:other}),{status:404});
+  await assert.rejects(act(actor,'resolve',{...body,version:999}),{status:409});
+  await Promise.all([act(actor,'resolve',body),act(actor,'resolve',body)]);
+  assert.equal((await list()).length,1);
+  const tasks=await db.withActor(actor,tx=>tx.query('SELECT id,source_quote FROM public.tasks WHERE source_note_id=$1',[note]));
+  assert.equal(tasks.rowCount,1);assert.equal(tasks.rows[0].source_quote,line.quote);
+  const otherLine=(await list())[0]!;
+  await act(actor,'resolve',{...body,key:otherLine.key,decision:'link',taskId:tasks.rows[0].id});
+  assert.equal((await list()).length,0);
+  await db.withActor(actor,tx=>tx.query("UPDATE public.tasks SET status='cancelled',closure_outcome='created-in-error' WHERE id=$1",[tasks.rows[0].id]));
+  assert.equal((await list()).length,2);
+  await act(actor,'resolve',{...body,decision:'elsewhere'});
+  await act(actor,'resolve',{...body,key:otherLine.key,decision:'dismiss'});assert.equal((await list()).length,0);
+});

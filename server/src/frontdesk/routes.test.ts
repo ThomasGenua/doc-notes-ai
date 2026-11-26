@@ -327,6 +327,24 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     const q=await (await post(staff,'/front-desk/followups',scopeDesk)).json() as {items:Json[]};const item=q.items.find((v:Json)=>v.id===id)!;
     assert.deepEqual(Object.keys(item).sort(),['fromDay','id','lastCallback','patientId','patientName','revision','state','throughDay']);
     const deskScope={...scopeDesk,requestId:id},callPath='/front-desk/followups/callback';
+    // Synthetic carrier: a request is not a contact outcome or a booking.
+    const {clinicDial,connectClinicCall}=await import('./clinic-dial.js');
+    const settings={practice:practiceId,from:'+14165550100',desk:'+14165550101',account:'AC'+'a'.repeat(32),token:'t'.repeat(32),origin:'https://example.test'};
+    const dialScope={...deskScope,revision:0},sid='CA'+'b'.repeat(32);
+    const phone=(value:string)=>db.adminPool.query("UPDATE public.patients SET phone=$2, preferred_contact_method='phone' WHERE id=$1",[patientId,value]);
+    await phone('416-555-0123');
+    await assert.rejects(clinicDial(otherStaff.id,dialScope,'preview',settings));
+    const preview=await clinicDial(staff.id,dialScope,'preview',settings) as {contactHash:string;number:string};
+    assert.equal(preview.number,'+14165550123');
+    const dial={...dialScope,id:randomUUID(),contactHash:preview.contactHash,confirmed:true};let dispatches=0;
+    const fakeRing=async()=>{dispatches++;return sid;};
+    await Promise.all([clinicDial(staff.id,dial,'start',settings,fakeRing),clinicDial(staff.id,dial,'start',settings,fakeRing)]);
+    assert.equal(dispatches,1);await assert.rejects(connectClinicCall(dial.id,settings,'CA'+'c'.repeat(32)));
+    await phone('416-555-0124');await assert.rejects(connectClinicCall(dial.id,settings,sid));await phone('416-555-0123');
+    assert.match(await connectClinicCall(dial.id,settings,sid),/\+14165550123/);
+    await assert.rejects(connectClinicCall(dial.id,settings,sid));
+    const dialHistory=await (await post(staff,'/front-desk/followups/history',deskScope)).json() as {items:unknown[];dialAttempts:unknown[]};
+    assert.equal(dialHistory.items.length,0);assert.equal(dialHistory.dialAttempts.length,1);assert.equal((await progress()).state,'requested');
     const call={...deskScope,bookingRevision:0,sequence:0,mutationId:randomUUID(),calledAt:new Date().toISOString(),outcome:'voicemail',ownerId:staff.id,nextDay:day,confirmed:true};
     assert.equal((await post(otherStaff,callPath,call)).status,403);
     assert.equal((await post(staff,callPath,{...call,ownerId:lateStaff.id})).status,400);
@@ -340,6 +358,7 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     assert.equal((await progress()).state,'requested');
     const declined={...call,sequence:1,mutationId:randomUUID(),outcome:'declined',ownerId:null,nextDay:null};
     assert.equal((await post(staff,callPath,declined)).status,200);assert.equal((await progress()).state,'requested');
+    await assert.rejects(clinicDial(staff.id,dialScope,'preview',settings));
     const booking={...scopeDesk,patientId,scheduledAt:at('12:15'),durationMinutes:10,appointmentType:'follow-up',followup:{id,revision:0,mutationId:randomUUID()}};
     const simultaneous=await Promise.all([post(staff,'/front-desk/visits',booking),post(staff,'/front-desk/visits',{...booking,followup:{...booking.followup,mutationId:randomUUID()}})]);
     assert.deepEqual(simultaneous.map(r=>r.status).sort(),[201,409]);const v=((await simultaneous.find(r=>r.status===201)!.json()) as {visit:{id:string}}).visit;

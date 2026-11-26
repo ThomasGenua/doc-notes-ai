@@ -7,6 +7,7 @@ import { staffCheckoutAvailable } from '../billing/stripe.js';
 import { bookingJoin, bookingState, noDirective } from '../clinical/connected/visit-booking.js';
 import {latestCallbackJoin} from '../clinical/connected/booking-callback-data.js';
 import {deskCallbacks} from './callbacks.js';
+import {clinicDial,clinicDialRoutes} from './clinic-dial.js';
 import { digest } from '../clinical/connected/shared.js';
 import { calendarDay } from '../clinical/connected/daily-shared.js';
 import {
@@ -216,6 +217,9 @@ export function frontDeskRoutes(app: Express): void {
   app.use('/front-desk', authenticate);
   const reads = limiter(120, 60_000);
   const writes = limiter(60, 60_000);
+  clinicDialRoutes(app);
+  app.post('/front-desk/followups/dial-preview',reads,async(req,res)=>{res.set('Cache-Control','no-store').json(await clinicDial(req.actor.userId,req.body,'preview'));});
+  app.post('/front-desk/followups/dial-start',limiter(8,60000),async(req,res)=>{res.set('Cache-Control','no-store').json(await clinicDial(req.actor.userId,req.body,'start'));});
 
   /**
    * The clinician's side: the practices they work in as a clinician, and

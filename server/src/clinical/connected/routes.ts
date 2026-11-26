@@ -43,6 +43,7 @@ import {guidanceDemandAction} from './guidance-demand.js';
 import {protocolReviewAction} from './protocol-reviews.js';
 import {coveragePaperworkAction} from './coverage-paperwork.js';
 import {visitBookingAction} from './visit-booking.js';
+import {promiseSweep} from './promise-sweep.js';
 import {bookingRoutineAction} from './booking-routines.js';
 import {researchFollowup} from './research-followup.js';
 import {AiAccessError} from '../../billing/access.js';
@@ -67,6 +68,7 @@ export function connectedWorkflowRoutes(app: Express) {
       if(group==='protocol-reviews')return res.json(await protocolReviewAction(req.actor,action,body));
       if(group==='coverage-paperwork')return res.json(await coveragePaperworkAction(req.actor,action,body));
       if(group==='visit-booking')return res.json(await visitBookingAction(req.actor,action,body));
+      if(group==='promise-sweep')return res.json(await promiseSweep(req.actor,action,body));
       if(group==='booking-routines')return res.json(await bookingRoutineAction(req.actor,action,body));
       if (group === 'encounter-work') return res.json(await encounterWorkAction(req.actor, action, body));
       if (group === 'workbench') return res.json(await workbenchAction(req.actor, action, body));

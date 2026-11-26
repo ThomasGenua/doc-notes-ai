@@ -16,6 +16,23 @@ export async function linkedLibrary(tx: Tx, references: {id:string;hash:string}[
   return items;
 }
 export async function workbenchLibraryAction(actor:Actor, action:string, raw:unknown):Promise<unknown> {
+  if(action==='clinic-protocols'){
+    const b=parse(z.object({practiceId:id,after:id.optional()}).strict(),raw);
+    return practiceTransaction(actor,async tx=>{
+      if(!(await tx.query('SELECT public.workbench_provider($1,$2) AS ok',[b.practiceId,actor.userId])).rows[0]?.ok)
+        throw new WorkflowError(403,'Active clinic membership required.');
+      const {rows}=await tx.query(`SELECT l.id,l.name,l.version,l.content->>'body' AS body,l.content->>'revision' AS revision,
+        l.content->>'sourceUrl' AS url,l.content->>'publishedOn' AS published,l.content->>'reviewBy' AS "reviewBy",
+        l.content->>'province' AS province,l.content->>'owner' AS owner
+        FROM public.workbench_library l WHERE l.practice_id=$1 AND l.kind='playbook' AND l.approved AND NOT l.withdrawn
+        AND public.workbench_provider($1,l.physician_id) AND l.content->>'approvalReference'<>''
+        AND l.content->>'permissionConfirmed'='true' AND l.content->>'noPatientData'='true'
+        AND l.content->>'publishedOn'<=public.clinic_today()::text AND l.content->>'reviewBy'>=public.clinic_today()::text
+        AND private.current_clinic_playbook(l.id,$1)
+        AND ($2::uuid IS NULL OR l.id>$2) ORDER BY l.id LIMIT 21`,[b.practiceId,b.after??null]);
+      return {sources:rows.slice(0,20),next:rows.length>20?rows[19].id:null};
+    });
+  }
   if(action==='review-queue'){
     const body=parse(z.object({window:z.enum(['due','soon','all']),cursor:z.object({reviewBy:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),id}).strict().optional()}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
