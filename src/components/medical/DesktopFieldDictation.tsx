@@ -15,16 +15,17 @@ function FieldCapture({patientId,deviceId,language,onBusy,platform}:Props&{platf
   const ui=useUiTranslation(),bridge=desktopBridge(),[text,setText]=useState(''),[checked,check]=useState(false),[pending,setPending]=useState(false),[message,setMessage]=useState('');
   const id=useRef(''),held=useRef(false),opening=useRef(false),[starting,setStarting]=useState(false),limit=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const voice=useVoiceDictation({patientId,deviceId,language,aiConsent:true,browserPreview:false,authoritative:'server',retainAudio:false});
+  const {transcript,clearTranscript}=voice;
   const stop=useRef(voice.stopListening);stop.current=voice.stopListening;
   function release(){held.current=false;clearTimeout(limit.current);stop.current();}
   function start(){if(held.current||opening.current||pending||voice.isTranscribing||voice.recordingState!=='ready')return;
-    opening.current=true;held.current=true;setStarting(true);check(false);setMessage('');voice.clearTranscript();
+    opening.current=true;held.current=true;setStarting(true);check(false);setMessage('');clearTranscript();
     limit.current=setTimeout(release,15000);void voice.startListening().finally(()=>{opening.current=false;setStarting(false);if(!held.current)stop.current();});
   }
   const recording=starting||voice.recordingState!=='ready'||voice.isTranscribing;
   useEffect(()=>{onBusy(recording||pending);return()=>onBusy(false);},[recording,pending,onBusy]);
   useEffect(()=>{if(voice.recordingState==='recording'&&!held.current)stop.current();},[voice.recordingState]);
-  useEffect(()=>{if(voice.transcript){const spoken=voice.transcript;setText(previous=>[previous,spoken].filter(Boolean).join(' '));check(false);voice.clearTranscript();}},[voice.transcript,voice.clearTranscript]);
+  useEffect(()=>{if(transcript){setText(previous=>[previous,transcript].filter(Boolean).join(' '));check(false);clearTranscript();}},[transcript,clearTranscript]);
   useEffect(()=>{const off=bridge?.onFieldResult?.(r=>{if(r.id!==id.current)return;id.current='';setPending(false);check(false);
     if(r.reason==='inserted'){setText('');setMessage('inserted');}
     else setMessage(r.reason==='unconfirmed'?'unconfirmed':'stopped');});

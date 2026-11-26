@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useAuth} from '@/hooks/useAuth';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {apiPost} from '@/lib/api/client';
@@ -19,12 +19,15 @@ function Lookup(){
   const [rows,setRows]=useState<ClinicProtocolSource[]>([]),[searched,setSearched]=useState(''),[selected,setSelected]=useState('');
   const [error,setError]=useState(false),[busy,setBusy]=useState(false),epoch=useRef(0),[reload,setReload]=useState(0);
   const [next,setNext]=useState<string|null>(null),lease=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
-  const reset=()=>{epoch.current++;clearTimeout(lease.current);setRows([]);setSearched('');setSelected('');setNext(null);setBusy(false);setError(false);};
+  const invalidate=useCallback(()=>{epoch.current++;clearTimeout(lease.current);},[]);
+  const reset=useCallback(()=>{
+    invalidate();setRows([]);setSearched('');setSelected('');setNext(null);setBusy(false);setError(false);
+  },[invalidate]);
   useEffect(()=>{let live=true;void apiPost<Clinic[]>('/clinical/connected/guidance-demand/practices',{}).then(r=>{
     if(live){setClinics(r.data??[]);setError(!!r.error);if(r.data?.length===1)setClinic(r.data[0].id);}
   }).catch(()=>{if(live)setError(true);});return()=>{live=false;};},[reload]);
   useEffect(()=>{const hide=()=>{if(document.hidden)reset();};window.addEventListener('blur',reset);window.addEventListener('offline',reset);
-    document.addEventListener('visibilitychange',hide);return()=>{epoch.current++;clearTimeout(lease.current);window.removeEventListener('blur',reset);window.removeEventListener('offline',reset);document.removeEventListener('visibilitychange',hide);};},[]);
+    document.addEventListener('visibilitychange',hide);return()=>{invalidate();window.removeEventListener('blur',reset);window.removeEventListener('offline',reset);document.removeEventListener('visibilitychange',hide);};},[invalidate,reset]);
   async function lookup(after?:string){
     if(!clinic||!question.trim())return;
     if(!after)reset();const n=++epoch.current;setBusy(true);setError(false);
