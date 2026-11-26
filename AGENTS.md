@@ -5,3 +5,14 @@
 - Visit-type starter notes live in `src/lib/visitTemplates.ts` with unit tests: every field is a `***` blank and nothing pre-fills a finding, so an untouched starter can never be signed.
 - Privacy breach and consent directive rules (retention, who to notify, by province) live in `src/lib/privacyRules.ts` with unit tests, so the breach log and the chart warning agree.
 - OHIP claim pre-fill from a signed note lives in `src/lib/ohipFromNote.ts` and fills only chart facts (patient, card, visit date), never fee or diagnostic codes.
+
+## Model providers
+
+- `server/src/ai/providers.ts` is the whole switch. DeepSeek is primary when
+  `DEEPSEEK_API_KEY` is set and no `AI_GATEWAY_URL` is configured; the id is
+  `deepseek-flash`.
+- The Anthropic path (`ANTHROPIC_MODEL`, default `claude-sonnet-5-5`) stays as a
+  failover used only when the primary chat call fails. That is deliberate: this
+  is a clinical-notes app, and it is the only path when DeepSeek returns a
+  transport error. Do not delete it to simplify the code.
+- `deepseek-chat` is retired; finding it means a bug.
