@@ -18,7 +18,7 @@ import {
   diagnosisCodeOf,
   procedureCodeOf,
   relationshipCode,
-} from '@/lib/edi/claimReadiness';
+} from './claimReadiness';
 import { useAuth } from '@/hooks/useAuth';
 import { format as formatDate } from 'date-fns';
 import { Patient } from '@/types/medical';
@@ -28,14 +28,14 @@ import {
   EDIValidationError,
   EDIExportResult,
   PLACE_OF_SERVICE_CODES,
-} from '@/types/edi';
+} from './edi';
 import {
   generateEDI837P,
   generateBatchEDI837P,
   validateClaimForEDI,
   generateControlNumber,
   exportClaimAsJSON,
-} from '@/utils/edi837Generator';
+} from './edi837Generator';
 
 interface EDIExportViewProps {
   patients: Patient[];

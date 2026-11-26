@@ -190,7 +190,10 @@ describe('in-app navigation under the pilot gate', () => {
     // Wider than the pilot: a target with no entry in VIEW_READINESS is a view
     // nothing dispatches, which empties the main pane with no error at all.
     // One such entry — "SDOH Referrals" — was already found and removed by hand.
-    const files = globSync('src/components/**/*.tsx', { cwd: process.cwd() });
+    const files = globSync('src/components/**/*.tsx', { cwd: process.cwd() })
+      // Archived components are not part of the application tree. They are
+      // kept for history, not audited for links they can no longer render.
+      .filter((f) => !f.split('\\').join('/').includes('/_archive/'));
     expect(files.length).toBeGreaterThan(100);
 
     const unknown: string[] = [];

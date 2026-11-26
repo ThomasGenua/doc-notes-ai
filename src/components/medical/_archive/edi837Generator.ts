@@ -9,7 +9,7 @@ import {
   EDIExportResult,
   EDIServiceLine,
   EDIDiagnosisCode,
-} from '@/types/edi';
+} from './edi';
 import { format } from 'date-fns';
 
 // Segment terminator and element separator

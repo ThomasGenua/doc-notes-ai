@@ -1,7 +1,7 @@
 /**
  * What each screen in this application actually does.
  *
- * The premise is that 125 dispatched views is not a product — it is 125
+ * The premise is that 128 dispatched views is not a product — it is 128
  * claims, and until now nothing recorded which of them are true. A screen that
  * queries no table looks identical, from the sidebar, to one that works. Three
  * of them collected clinical or administrative data, told the user it was
@@ -34,9 +34,12 @@
  *               all. These are the ones that must not be in front of a
  *               clinician.
  *   disabled    Deliberately turned off, with an explanation on the screen
- *               itself rather than a blank panel.
+ *               itself rather than a blank panel. A note beginning
+ *               "Archived 2026-11:" is a stronger claim: the component was
+ *               moved to src/components/medical/_archive/, its sidebar entry
+ *               was removed, and Index.tsx no longer dispatches it at all.
  *   unreviewed  Queries real tables, every write in it checks its error, and
- *               nothing verifies it end to end. This is 96 of the 125.
+ *               nothing verifies it end to end. This is 92 of the 135 entries.
  *
  * `unreviewed` is the honest majority and it is deliberately not called
  * "ready". It grew when the unchecked writes were fixed, which is the right
@@ -60,6 +63,9 @@
  */
 
 export type ViewStatus = 'pilot' | 'ready' | 'partial' | 'demo' | 'disabled' | 'unreviewed';
+
+/** Notes beginning with this were archived and are no longer dispatched at all. */
+export const ARCHIVED_PREFIX = 'Archived 2026-11:';
 
 export interface ViewReadiness {
   status: ViewStatus;
@@ -109,12 +115,12 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'appointment-form': { status: 'ready', component: 'AppointmentFormView', note: "Reviewed 2026-11-16. e2e/shipped-screens.spec.ts books through it from the calendar. Fixed: a repeat could end before the appointment it repeats." },
   'appointment-reminders': { status: 'unreviewed', component: 'AppointmentRemindersView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'appointments': { status: 'unreviewed', component: 'AppointmentsListView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'ar-aging': { status: 'unreviewed', component: 'ARAgingReportView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'ar-aging': { status: 'disabled', component: 'ARAgingReportView', note: "Archived 2026-11: US accounts-receivable aging for payer claims, not the Canadian billing path. No Canadian workflow depends on it; the component is in src/components/medical/_archive/ and is not dispatched." },
   'annual-exam': { status: 'pilot', component: 'AnnualExamView', note: "Queries real tables. e2e/practice-modules.spec.ts (@full-surface) exercises create, save and read-back, and another clinician's isolation. Clinically approved for the pilot by the product owner on 2026-11-08." },
   'audit-analytics': { status: 'unreviewed', component: 'AuditAnalyticsView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'audit-log': { status: 'unreviewed', component: 'AuditLogView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'auto-avs': { status: 'unreviewed', component: 'AutoAVSView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'batch-eligibility': { status: 'unreviewed', component: 'BatchEligibilityView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'batch-eligibility': { status: 'disabled', component: 'BatchEligibilityView', note: "Archived 2026-11: US payer eligibility batches, not a Canadian coverage workflow. No Canadian workflow depends on it; the component is in src/components/medical/_archive/ and is not dispatched." },
   'batch-print': { status: 'unreviewed', component: 'BatchPrintView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'behavioral-health': { status: 'unreviewed', component: 'BehavioralHealthView', note: "Queries real tables (10 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'bhm-caseload': { status: 'unreviewed', component: 'BhmCaseloadView', note: "Queries real tables (9 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -124,7 +130,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'care-gap-outreach': { status: 'unreviewed', component: 'CareGapOutreachView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'care-gaps': { status: 'unreviewed', component: 'CareGapsWidget', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'care-plans': { status: 'unreviewed', component: 'CarePlanBuilderView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'ccda-import': { status: 'demo', component: 'CCDAImportView', note: "Parses C-CDA in the browser and reports \"imported\". Nothing is written to any table." },
+  'ccda-import': { status: 'disabled', component: 'CCDAImportView', note: "Archived 2026-11: C-CDA import demo that parsed in the browser, reported success and persisted nothing. No Canadian workflow depends on it; the component is in src/components/medical/_archive/ and is not dispatched." },
   'chat': { status: 'unreviewed', component: 'ChatView', note: "Queries real tables (1 call sites). Reviewed 2026-11-16 for layout and attachment errors (e2e/shipped-screens.spec.ts opens it on a phone); a model answer is not verified end to end." },
   'check-in-kiosk': { status: 'unreviewed', component: 'CheckInKioskView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'claim-scrubber': { status: 'unreviewed', component: 'ClaimScrubberView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -152,10 +158,10 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'documents': { status: 'unreviewed', component: 'DocumentsView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'drug-interactions': { status: 'unreviewed', component: 'DrugInteractionView', note: "Queries real tables (1 call sites). Reviewed 2026-11-16 (no defect found; e2e/shipped-screens.spec.ts opens it on a phone); a live Health Canada search is not verified end to end." },
   'econsults': { status: 'pilot', component: 'EconsultsView', note: "Queries real tables. e2e/practice-modules.spec.ts (@full-surface) exercises create, save and read-back, and another clinician's isolation. Clinically approved for the pilot by the product owner on 2026-11-08." },
-  'edi-export': { status: 'unreviewed', component: 'EDIExportView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'edi-export': { status: 'disabled', component: 'EDIExportView', note: "Archived 2026-11: US HIPAA X12 837P claim export, not the Canadian billing path. No Canadian workflow depends on it; the component and its EDI helpers are in src/components/medical/_archive/ and are not dispatched." },
   'education-assignments': { status: 'unreviewed', component: 'EducationAssignmentsView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'eligibility-check': { status: 'unreviewed', component: 'EligibilityCheckView', note: "Queries real tables (2 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'era-import': { status: 'unreviewed', component: 'ERAImportView', note: "Queries real tables (9 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'era-import': { status: 'disabled', component: 'ERAImportView', note: "Archived 2026-11: US HIPAA X12 835 remittance import, not the Canadian billing path. No Canadian workflow depends on it; the component and its ERA parser are in src/components/medical/_archive/ and are not dispatched." },
   'evidence': { status: 'unreviewed', component: 'EvidenceView', note: "Queries real tables (11 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'fee-schedules': { status: 'unreviewed', component: 'FeeScheduleView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'ohip-claims': { status: 'unreviewed', component: 'OhipClaimsView', note: "Queries ohip_claims/ohip_claim_batches and the /billing/ohip routes; writes check their errors. The MC EDT file layout has not been conformance-tested against the ministry's test environment, and no end-to-end spec exercises the screen." },
@@ -179,7 +185,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'medication-favorites': { status: 'unreviewed', component: 'MedicationFavoritesView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'medication-timeline': { status: 'unreviewed', component: 'MedicationTimelineView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'message-templates': { status: 'unreviewed', component: 'MessageTemplatesView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'mips-dashboard': { status: 'disabled', component: 'MIPSDashboardView', note: "Turned off deliberately: a US CMS program, unimplemented, and the screen says so." },
+  'mips-dashboard': { status: 'disabled', component: 'MIPSDashboardView', note: "Archived 2026-11: US CMS MIPS program, unimplemented and unreviewed. No Canadian workflow depends on it; the component is in src/components/medical/_archive/ and is not dispatched." },
   'multi-location': { status: 'unreviewed', component: 'MultiLocationView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'no-show-risk': { status: 'unreviewed', component: 'NoShowRiskView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'note-detail': { status: 'pilot', component: 'NoteDetailView', note: "Edit, approve or reject, export the note as PDF, and record the EMR handoff (approved → export attempted → export confirmed). Covered end-to-end." },
@@ -190,7 +196,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'patient-detail': { status: 'pilot', component: 'PatientDetailView', note: "The chart. Covered end-to-end." },
   'patient-education': { status: 'ready', component: 'PatientEducationView', note: "A static education library. Renders its own content; nothing to persist." },
   'patient-feedback': { status: 'unreviewed', component: 'PatientFeedbackView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'patient-kiosk': { status: 'demo', component: 'PatientKioskView', note: "Collects demographics, insurance and consents, reports completion, and stores none of it." },
+  'patient-kiosk': { status: 'disabled', component: 'PatientKioskView', note: "Archived 2026-11: kiosk demo that collected demographics, insurance and consents, reported completion and stored none of it. No Canadian workflow depends on it; the component is in src/components/medical/_archive/ and is not dispatched." },
   'patient-statements': { status: 'unreviewed', component: 'PatientStatementsView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'patients': { status: 'pilot', component: 'PatientsListView', note: "Patient list — choosing who the encounter is for. Covered end-to-end." },
   'payer-management': { status: 'unreviewed', component: 'PayerManagementView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -255,8 +261,17 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
  * row-level policies are what stop a user reading another practice's data.
  * This decides what the product presents as finished.
  */
+export function isArchivedView(key: string): boolean {
+  return VIEW_READINESS[key]?.note.startsWith(ARCHIVED_PREFIX) ?? false;
+}
+
 export function isViewEnabled(key: string): boolean {
-  const status = VIEW_READINESS[key]?.status;
+  const entry = VIEW_READINESS[key];
+  // An archived screen has no lazy import and no render branch; no flag
+  // reopens it. VITE_ENABLE_ALL_VIEWS is for reaching screens that still
+  // exist and are merely gated, not for resurrecting code that was removed.
+  if (entry?.note.startsWith(ARCHIVED_PREFIX)) return false;
+  const status = entry?.status;
   // Main opens the whole registry for development. Launch opens legacy views
   // the same way. Either flag is enough.
   if (import.meta.env.VITE_ENABLE_ALL_VIEWS) return Boolean(status);

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { VIEW_READINESS, PILOT_VIEWS, isViewEnabled } from './viewReadiness';
+import { VIEW_READINESS, PILOT_VIEWS, isArchivedView, isViewEnabled } from './viewReadiness';
 import { VIEW_PERMISSIONS, hasViewPermission } from '@/hooks/useRoleAccess';
 
 /**
@@ -40,11 +40,49 @@ describe('the view readiness inventory', () => {
   });
 
   it('describes no view the application cannot render', () => {
-    const stale = Object.keys(VIEW_READINESS).filter((key) => !dispatched.includes(key));
+    // Archived entries are the deliberate exception: Index.tsx no longer
+    // imports or dispatches them. Everything else must still have a branch.
+    const stale = Object.keys(VIEW_READINESS).filter(
+      (key) => !dispatched.includes(key) && !isArchivedView(key),
+    );
     expect(
       stale,
-      'VIEW_READINESS entries for views Index.tsx no longer dispatches. Remove them.',
+      'VIEW_READINESS entries for views Index.tsx no longer dispatches. Remove them, ' +
+        'or mark them archived if the component moved to _archive/.',
     ).toEqual([]);
+  });
+
+  it('dispatches no screen it says it archived', () => {
+    // An archived screen is a deleted screen that stays legible in the
+    // inventory. If a branch comes back, the archive is a label rather than a
+    // fact — and the bundle ships code nobody maintains again.
+    const archived = Object.keys(VIEW_READINESS).filter(isArchivedView).sort();
+    expect(archived).toEqual([
+      'ar-aging',
+      'batch-eligibility',
+      'ccda-import',
+      'edi-export',
+      'era-import',
+      'mips-dashboard',
+      'patient-kiosk',
+    ]);
+    for (const key of archived) {
+      expect(VIEW_READINESS[key].status, key).toBe('disabled');
+      expect(dispatched, `${key} is archived but Index.tsx still renders it`).not.toContain(key);
+      expect(isViewEnabled(key), `${key} is archived but the gate would open it`).toBe(false);
+    }
+  });
+
+  it('keeps the disabled screens that still explain themselves in the dispatcher', () => {
+    // These two are deliberately gated, not archived: the screen exists to say
+    // why it is off. They are the reason the archive check above is scoped to
+    // the "Archived 2026-11:" marker rather than every disabled entry.
+    for (const key of ['device-integrations', 'direct-messaging']) {
+      expect(VIEW_READINESS[key].status, key).toBe('disabled');
+      expect(isArchivedView(key), key).toBe(false);
+      expect(dispatched, key).toContain(key);
+      expect(isViewEnabled(key), key).toBe(false);
+    }
   });
 
   it('ships a pilot surface that is the scribe workflow', () => {
@@ -136,10 +174,14 @@ describe('the pilot gate', () => {
     expect(blocked).toContain('patient-kiosk');
   });
 
-  it('opens the whole surface when VITE_ENABLE_ALL_VIEWS is set', () => {
+  it('opens the whole surface when VITE_ENABLE_ALL_VIEWS is set, except what was archived', () => {
     vi.stubEnv('VITE_ENABLE_ALL_VIEWS', '1');
     expect(isViewEnabled('prescriptions')).toBe(true);
-    expect(isViewEnabled('patient-kiosk')).toBe(true);
+    expect(isViewEnabled('reminder-settings')).toBe(true);
+    // Archived screens were removed from the dispatcher, so there is no screen
+    // for the flag to open. It must not claim one is reachable.
+    expect(isViewEnabled('patient-kiosk')).toBe(false);
+    expect(isViewEnabled('batch-eligibility')).toBe(false);
   });
 });
 
