@@ -99,7 +99,7 @@ describe('an encrypted blank with more fields than the old cap', () => {
   // Individual `it`s rather than a skipped suite: a suite-level skip is visible
   // in the TAP stream but the runner's summary counts zero skipped tests, and a
   // summary that says nothing was skipped is the wrong thing to report.
-  it('fills all 120 fields, preserves both pages, and returns an unencrypted file', needsQpdf, async () => {
+  it('fills all 120 fields, preserves every page, and returns an unencrypted file', needsQpdf, async () => {
     const plain = await syntheticBlank(120);
     const blank = await encrypted(plain);
     const answers = answersFor(120);
