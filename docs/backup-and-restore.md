@@ -20,10 +20,18 @@ a bug.** Issue #16 is not closed by this repository alone.
   decision (COMPLIANCE Object Lock and a lifecycle rule) is a record-keeping
   decision the operator makes; the scripts refuse to invent it. See
   ["Operator setup — 2"](#2-a-second-aws-account-and-the-backup-bucket).
-- **A periodic hands-on restore drill.** The `restore-drill` job is tracked by
-  `/cron/status` and must stay **un-automated**: it drops a scratch database, so
-  it runs by hand on the recovery host that holds the age private key. See
-  ["The recovery host and the restore drill"](#4-the-recovery-host-and-the-restore-drill).
+- **A local WAL archive and a host timer.** `archive_mode=on` writes segments to
+  a directory owned by the postgres user; `deploy/wal-archive.sh` ships them
+  encrypted and prunes them. Neither the directory nor the timer can be created
+  from this repository. See
+  ["Continuous WAL archiving"](#continuous-wal-archiving-point-in-time-recovery)
+  and ["Operator setup — 4"](#4-continuous-wal-archiving-on-the-database-host).
+- **A periodic hands-on restore drill.** Two drills exist: the dump drill
+  (`server/scripts/restore-drill.sh`, tracked by `/cron/status`) and the
+  point-in-time drill (`deploy/restore-drill.sh`, which writes the marker
+  `npm run backup:check` reads). Both are **un-automated** by design. The PITR
+  drill starts a scratch container and must never be pointed at production. See
+  ["The point-in-time drill"](#the-point-in-time-drill).
 
 Until the first successful drill, `/cron/status` reports `restore-drill`
 overdue, and until the bucket and key exist, `backup` is overdue. Both are
@@ -34,7 +42,7 @@ anyone had ever run. On a system holding the only copy of a clinic's charts
 that was the largest single risk in the deployment — larger than any
 application bug, because every one of those is recoverable and this is not.
 
-Two scripts, both in `server/scripts/`:
+The nightly dump pair, both in `server/scripts/`:
 
 ```bash
 # Take a backup
@@ -62,10 +70,12 @@ Every dump is listed with `pg_restore --list` immediately after it is written,
 and deleted if that fails. A dump that cannot be read is not a backup, and the
 time to find out is now rather than during an incident.
 
-**Retention is deliberately not implemented.** Deleting old backups should be a
-decision with a stated period behind it, made by whoever carries the retention
-obligation — the same reasoning the encounter-audio retention migration used.
-Point a scheduler at `backup.sh` and expire its output somewhere with a policy.
+**Dump retention is deliberately not implemented.** Deleting old backups should
+be a decision with a stated period behind it, made by whoever carries the
+retention obligation — the same reasoning the encounter-audio retention
+migration used. Point a scheduler at `backup.sh` and expire its output somewhere
+with a policy. (The separate WAL archive has its own explicit retention; see
+"Continuous WAL archiving" below.)
 
 ## Where a dump must not go
 
@@ -211,23 +221,113 @@ losing the host, and a nightly green tick for one is false comfort.
 
 ## Schedule, RPO and RTO
 
-**RPO — 24 hours, and that is probably not good enough.** A nightly `pg_dump`
-means a failure at 23:00 loses a full clinic day: every note, every result,
-every prescription written since the last dump. State whether that is
-acceptable before running a practice on it, because it is a clinical and legal
-question rather than a technical one.
+**RPO target — five minutes.** The nightly dump is still taken, but it is no
+longer the recovery point. PostgreSQL archives WAL continuously with
+`archive_timeout = 300`, which forces a segment switch every five minutes even
+when the clinic is idle. A failure therefore loses at most the transactions
+since the last archived segment, not a full clinic day.
 
-Getting the RPO to minutes needs continuous WAL archiving and point-in-time
-recovery, which `pg_dump` cannot provide at any frequency — a dump is a
-snapshot, and taking snapshots hourly is expensive and still loses an hour.
-That is a change to how Postgres is deployed (`archive_command` to the same
-off-site bucket, or a managed provider that does it), not a change to these
-scripts.
+Five minutes is the target at the database. The off-account copy adds the
+shipper interval: `deploy/wal-archive.sh` runs from a host timer, so set that
+timer to every minute if a remote-only recovery must also hold the five-minute
+number. Without the shipper running, the archive survives a dropped table but
+not the loss of the host — which is the case the second account exists for.
 
-**RTO — approximately 30 minutes for a 500 MB database**, measured as: fetch
-the dump, decrypt, `restore.sh`, verify, repoint the application. Measure it on
-your own data rather than trusting that number, and measure it again whenever
-the database grows materially. An RTO nobody has timed is a guess.
+**RTO target — 30 minutes for a 500 MB database**, measured as: restore the
+latest base backup, replay WAL to the declared timestamp, run the sanity
+queries, verify, repoint the application. The drill prints its own wall time;
+measure it on your own data rather than trusting that number, and measure it
+again whenever the database grows materially. An RTO nobody has timed is a
+guess.
+
+The previous 24-hour number is what a nightly dump alone provides. Whether five
+minutes is acceptable remains a clinical and legal decision; what changed is
+that the engineering answer is now in the repository instead of deferred.
+
+### Continuous WAL archiving (point-in-time recovery)
+
+| File | What it does |
+|---|---|
+| `deploy/pg-archive-wal.sh` | `archive_command`: validates `%f`, copies `%p` into the local archive under a temporary name, then renames it |
+| `deploy/postgres/pitr.conf` | The four settings for a standalone PostgreSQL server |
+| `compose.production.yml` | Applies the same settings to the Compose `postgres` service |
+| `deploy/wal-archive.sh` | Weekly `pg_basebackup`, encrypted shipping, `pg_archivecleanup` retention |
+| `deploy/restore-drill.sh` | Scratch-container PITR drill and the marker `backup:check` reads |
+
+`wal_level=replica` and `archive_mode=on` are restart settings;
+`archive_timeout=300` can be reloaded. The archive directory is **local and
+plaintext**, exactly as the data directory is. Nothing leaves the host except
+the age-encrypted objects `wal-archive.sh` uploads to `BACKUP_S3_DEST` (the
+existing separate-account bucket) or, when that is unset, to
+`WAL_ARCHIVE_REMOTE` through `rclone`. There is no upload path that silently
+falls back to local-only.
+
+`deploy/wal-archive.sh` takes a base backup at most every
+`WAL_BASE_BACKUP_INTERVAL_DAYS` (default 7), ships every WAL segment and
+timeline history file that has not been shipped yet, then runs
+`pg_archivecleanup` with the oldest retained base backup's start WAL. Retention
+must be at least the base-backup interval; the script refuses a shorter one
+because it would prune the only restorable backup before its replacement
+exists. Shipped objects are tracked with markers under `.shipped`, so running
+the timer every minute does not create a new S3 version of the same object.
+
+`restore_command` is deliberately **not** in the running configuration. Only the
+scratch cluster the drill builds gets one:
+
+```
+restore_command = 'cp /wal-archive/%f %p'
+recovery_target_time = '2026-11-26 14:30:00+00'
+recovery_target_action = 'promote'
+```
+
+An `archive_command` that fails leaves segments in `pg_wal` and eventually stops
+the database. The usual cause is the directory not being writable by the
+postgres user (it must be owned by uid 999 in the Compose image). `SELECT * FROM
+pg_stat_archiver` shows `failed_count` and `last_failed_time`; `npm run
+backup:check` fails on a failure that is newer than the last success.
+
+### The point-in-time drill
+
+Run this monthly on a host that can read the archive — the recovery host, or a
+copy of the archive there. It needs no production connection string and refuses
+`TARGET_ENV=production`.
+
+```bash
+PITR_TARGET_TIME='2026-11-26 14:30:00+00' \
+WAL_ARCHIVE_DIR=/var/lib/gptdoc/wal-archive \
+  sh deploy/restore-drill.sh
+```
+
+Choose a target after the newest base backup and at least one `archive_timeout`
+behind now, so the WAL containing it has reached the archive. A target later
+than the last archived WAL correctly times out instead of reporting a recovery
+it did not reach.
+
+What it does:
+
+1. picks the newest `base-*.done` under `$WAL_ARCHIVE_DIR/base`;
+2. extracts `base.tar.gz` and `pg_wal.tar.gz` into a `mktemp` directory;
+3. writes `restore_command`, `recovery_target_time`, `recovery_target_action`
+   and `recovery.signal` into **that scratch** `PGDATA` only;
+4. starts `postgres:16` in a container with no published port, mounting the
+   archive read-only at `/wal-archive`;
+5. waits for `pg_is_in_recovery()` to become false (the target was reached and
+   the cluster promoted);
+6. `SELECT count(*) FROM public.patient_notes`;
+7. `SELECT … FROM public.audit_logs ORDER BY created_at DESC, id DESC LIMIT 1`;
+8. prints the achieved RPO (requested target minus the last replayed
+   transaction, falling back to the latest audit row if promotion cleared the
+   replay timestamp) and the RTO (drill wall time, excluding the archive
+   download);
+9. writes `${BACKUP_DRILL_MARKER:-${BACKUP_DIR:-./backups}/restore-drill.last}`,
+   which `npm run backup:check` reads to warn when no drill has run in 30 days.
+
+The two queries are the minimum evidence, not the whole check. In a real
+exercise, choose a known note written at a known time, recover to just after it,
+and read that note back. For a true disaster drill, point `WAL_ARCHIVE_DIR` at a
+copy downloaded from the encrypted bucket: downloading the archive is an
+operator step (`TODO(human)`), because this script deliberately holds no backup
+account credentials.
 
 ### The encounter-audio purge runs itself
 
@@ -302,6 +402,21 @@ the application does not choose the legal retention period.
 the twelve-digit id of that separate account, preventing a typo or DNS/config
 mistake from silently targeting a bucket with the same name elsewhere.
 
+`npm --prefix server run backup:check` (from a host with `server/node_modules`
+and `DATABASE_ADMIN_URL` set) covers the point-in-time path as well: it
+reads the live server's `archive_mode`, `archive_command`, `archive_timeout` and
+`wal_level` from `pg_settings`, and `pg_stat_archiver` for a WAL segment archived
+in the last hour or a failed attempt newer than the last success. It also
+requires `WAL_ARCHIVE_RETENTION_DAYS` to be set and at least the base-backup
+interval. `warn` lines (including a missing or stale drill marker) do not change
+the exit code; `FAIL` lines do. The check is read-only and never touches the
+archive volume.
+
+The host timer that ships WAL is not in `scheduled_job_runs`, so `/cron/status`
+does not know about it. Monitor its log and the object timestamps in the backup
+bucket; a shipper that stops leaves the database archiving happily to a disk
+that dies with the host.
+
 Every job is listed there whether or not this process can run it. That is the
 point: **a job nothing has ever run reports as overdue, not as absent.** On a
 fresh deployment `restore-drill` is overdue from the first request. Run it on
@@ -323,6 +438,12 @@ critical tables are readable, drops the scratch database, and records the
 success. It does not compare an old backup to today's live row counts — those
 should differ after normal use. `restore.sh` refuses production database names.
 The private key still does not belong on the application host.
+
+`deploy/restore-drill.sh` is the point-in-time drill and a separate exercise: it
+writes `restore-drill.last`, which `backup:check` reads. `/cron/status` still
+tracks only the dump drill, because only that one records a job run (and only
+that one may connect to the source database). Both are human-run; neither should
+be automated onto a production host.
 
 ## Operator setup
 
@@ -386,6 +507,10 @@ BACKUP_S3_EXPECTED_BUCKET_OWNER=<backup account id, 12 digits>
 BACKUP_REQUIRE_OBJECT_LOCK=true
 BACKUP_ALLOW_PLAINTEXT=false
 BACKUP_ALLOW_LOCAL_ONLY=false
+# Point-in-time recovery. Retention is enforced by deploy/wal-archive.sh; the
+# marker is written by deploy/restore-drill.sh and read by backup:check.
+WAL_ARCHIVE_RETENTION_DAYS=30
+BACKUP_DRILL_MARKER=/var/backups/gptdoc/restore-drill.last
 ```
 
 Then, from `server/` on that host:
@@ -401,20 +526,159 @@ COMPLIANCE) and lifecycle rule. It never writes. The next nightly run (or
 `GET /cron/status` should then show `backup` with
 `"encrypted": true, "off_machine": true`.
 
-### 4. The recovery host and the restore drill
+### 4. Continuous WAL archiving on the database host
+
+Do this before the first production start with the production overlay. The
+overlay requires `WAL_ARCHIVE_DIR`; without it `docker compose` refuses to
+start rather than silently running without a recovery point.
+
+1. Create the archive directory on a dedicated disk, owned by the postgres user
+   in the image. It must be outside the repository.
+
+   ```bash
+   sudo install -d -o 999 -g 999 -m 700 /var/lib/gptdoc/wal-archive
+   ```
+
+   A directory owned by root is the most common cause of `archive_command`
+   failures; the database fills `pg_wal` and eventually stops.
+
+2. Set the host and shipper values in the Compose `.env`:
+
+   ```env
+   WAL_ARCHIVE_DIR=/var/lib/gptdoc/wal-archive
+   WAL_ARCHIVE_RETENTION_DAYS=30
+   WAL_BASE_BACKUP_INTERVAL_DAYS=7
+   WAL_ARCHIVE_REPLICATION_URL=postgres://gptdoc_replication:<generated>@127.0.0.1:5432/gptdoc
+   # Only if BACKUP_S3_DEST is unset; otherwise the existing S3 helper is used.
+   WAL_ARCHIVE_REMOTE=
+   ```
+
+3. Create a replication role once, as the cluster superuser. The password is
+   generated and stored with the other secrets; it never goes in this
+   repository. `TODO(human)` on an existing cluster, because `deploy/initdb`
+   only runs on a fresh volume.
+
+   ```sql
+   CREATE ROLE gptdoc_replication LOGIN REPLICATION PASSWORD '<generated>';
+   GRANT CONNECT ON DATABASE gptdoc TO gptdoc_replication;
+   ```
+
+   `pg_basebackup` uses this role. Do not use the application or superuser role
+   for the weekly base backup. The production overlay publishes Postgres on
+   `127.0.0.1:5432` only, for this host-side connection; keep it off the public
+   firewall.
+
+   The host also needs `pg_basebackup`, `pg_archivecleanup`, `tar`, `age`, and
+   either `node` with `server/node_modules` installed (for the existing S3
+   helper) or `rclone` for `WAL_ARCHIVE_REMOTE`. Missing tools are hard failures,
+   not silent skips.
+
+4. Restart PostgreSQL and verify the live settings:
+
+   ```bash
+   docker compose -f docker-compose.yml -f compose.production.yml up -d postgres
+   docker compose exec -T -u postgres postgres psql -U postgres -tAc \
+     "SELECT name || '=' || setting FROM pg_settings \
+      WHERE name IN ('archive_mode','archive_timeout','wal_level')"
+   ```
+
+   Expect `archive_mode=on`, `archive_timeout=300`, `wal_level=replica`.
+
+5. Take and ship the first base backup by hand, so a broken destination is found
+   now rather than a week later:
+
+   ```bash
+   cd /srv/gptdoc
+   set -a; . ./.env; set +a
+   sh deploy/wal-archive.sh
+   ```
+
+   It prints the base backup, the number of WAL files and base-backup files
+   shipped, and the retention cutoff. It exits non-zero when no destination,
+   no `age`, or no `pg_basebackup` is available; it does not fall back to a
+   local-only copy.
+
+6. Run it from a host timer every minute. Shipping is incremental, so the
+   cadence costs little; retention runs on the same pass.
+
+   ```cron
+   * * * * * cd /srv/gptdoc && set -a && . ./.env && set +a && sh deploy/wal-archive.sh >> /var/log/gptdoc-wal.log 2>&1
+   ```
+
+7. Verify from a host that has the repository's `server/node_modules`. The
+   check script is a `tsx` tool and `tsx` is a development dependency, so it is
+   deliberately not in the API image:
+
+   ```bash
+   cd /srv/gptdoc
+   set -a; . ./.env; set +a
+   export DATABASE_ADMIN_URL="postgres://gptdoc_admin:${GPTDOC_ADMIN_PASSWORD}@127.0.0.1:5432/gptdoc"
+   cd server
+   npm ci          # once; installs the check's tsx and pg dependencies
+   npm run backup:check -- --live
+   ```
+
+   URL-encode special characters in the admin password if it contains them. A
+   `warn` about the drill marker is expected on the app host until the marker is
+   copied there or `BACKUP_DRILL_MARKER` points at a mounted copy; it does not
+   fail the check. A `FAIL` on `archive_mode`, `archive_command`,
+   `archive_timeout`, WAL freshness or retention is not.
+
+**Encryption and the off-account rule.** The local archive is plaintext, in the
+same trust domain as the data directory. Every object the shipper uploads is
+encrypted with `BACKUP_AGE_RECIPIENT` first; production refuses to ship
+plaintext unless `BACKUP_ALLOW_PLAINTEXT=true` records a documented exception
+(never where patients are seen). The destination is the existing
+`BACKUP_S3_DEST` in the separate account, or `WAL_ARCHIVE_REMOTE` through
+`rclone` when that is unset. If neither is configured the shipper exits non-zero.
+A base backup or WAL segment uploaded unencrypted is a reportable breach of every
+patient in the practice, not an inconvenience.
+
+**Watch the shipper.** `archive_mode` succeeding only proves the segment reached
+the local disk. `pg_stat_archiver.failed_count` is what `backup:check` reads;
+the shipper's own failures are in `/var/log/gptdoc-wal.log` and in the absence of
+new objects in the bucket. Alert on both. `TODO(human)` for the alert route.
+
+### 5. The recovery host and the restore drills
 
 On a machine that holds the age private key and **read-only** credentials to the
 backup bucket (an IAM user in the backup account with `s3:GetObject` on the
-prefix), schedule `restore-drill.sh` monthly as described under "Knowing whether
-any of it ran". Until the first drill succeeds `/cron/status` reports
-`restore-drill` overdue, which is correct.
+prefix), run both drills monthly:
+
+```bash
+# Dump drill: proves the encrypted nightly dump still restores.
+BACKUP_AGE_IDENTITY=/secure/off-host/age-key.txt \
+DATABASE_ADMIN_URL=postgres://gptdoc_admin:...@db/gptdoc \
+  server/scripts/restore-drill.sh /secure/download/gptdoc-....dump.age
+
+# PITR drill: proves WAL replay reaches a declared timestamp.
+PITR_TARGET_TIME='2026-11-26 14:30:00+00' \
+WAL_ARCHIVE_DIR=/var/lib/gptdoc/wal-archive \
+  sh deploy/restore-drill.sh
+```
+
+Until the first dump drill succeeds `/cron/status` reports `restore-drill`
+overdue, which is correct. The PITR drill writes
+`${BACKUP_DRILL_MARKER:-${BACKUP_DIR:-./backups}/restore-drill.last}`;
+run `backup:check` on the host that holds the marker, or point
+`BACKUP_DRILL_MARKER` at a mounted copy when the drill runs elsewhere.
 
 ## What is still missing
 
 These need infrastructure or a decision, not code:
 
 - **The operator setup above** — the age keypair, the second-account bucket,
-  the retention periods `N`/`M`, and the recovery host. Until then production
-  backups fail visibly rather than writing plaintext or local-only dumps.
-- **Continuous archiving.** See the RPO note above; the 24-hour RPO is a
-  clinical and legal decision, not a technical one.
+  the retention periods `N`/`M`, the archive directory, the replication role,
+  the host timer and the recovery host. Until then production backups fail
+  visibly rather than writing plaintext or local-only dumps.
+- **A downloader for a remote-only PITR drill.** `deploy/restore-drill.sh` reads
+  the local archive. Proving the encrypted off-account copy restores requires
+  downloading the base backup and its WAL first; that is a human step
+  (`TODO(human)`) because the drill host deliberately has no write credentials
+  and the repository has no object-list/download loop for WAL.
+- **Alerting on the shipper.** A host timer is not in `/cron/status`. Until a
+  monitor reads `/var/log/gptdoc-wal.log` or the bucket object timestamps, a
+  shipper that stops is visible only to someone who looks.
+- **The five-minute RPO decision itself.** WAL archiving makes five minutes
+  possible; whether that is the record-keeping standard the practice must meet
+  is still a clinical and legal decision, not a technical one.

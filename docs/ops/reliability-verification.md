@@ -60,6 +60,39 @@ a disposable Postgres database, migrated schema, non-BYPASSRLS API role, seeded
 synthetic accounts and the local model stub, as described by the E2E setup in
 `.github/workflows/ci.yml`. Reading that setup does not enable the workflow.
 
+## Point-in-time recovery drill
+
+Continuous archiving is configuration plus a host timer, not a code path a unit
+test can prove. The repository-side evidence is:
+
+- `deploy/postgres/pitr.conf` and the `postgres` service in
+  `compose.production.yml` set `wal_level=replica`, `archive_mode=on`,
+  `archive_timeout=300` and an `archive_command` that writes into
+  `WAL_ARCHIVE_DIR`;
+- `deploy/wal-archive.sh` takes the base backup, encrypts and ships WAL, and
+  prunes old local history;
+- `npm --prefix server run backup:check` reads `pg_settings` and
+  `pg_stat_archiver` and fails when the live server is not archiving;
+- `deploy/restore-drill.sh` proves replay to a declared timestamp and writes the
+  marker that `backup:check` reads.
+
+Run the drill on a disposable host that has the archive, or a copy of it:
+
+```sh
+PITR_TARGET_TIME='2026-11-26 14:30:00+00' \
+WAL_ARCHIVE_DIR=/var/lib/gptdoc/wal-archive \
+  sh deploy/restore-drill.sh
+```
+
+It refuses `TARGET_ENV=production`, publishes no port, and removes its container
+and scratch data on exit. Expected evidence is a promoted cluster, a non-zero
+`public.patient_notes` count, one latest `public.audit_logs` row, the achieved
+RPO in seconds and the drill wall time.
+
+This change syntax-checks the shell scripts (`sh -n`) and tests the
+archive-setting rules; it does not run a base backup, a restore or a deploy. A
+drill that has not been run is not evidence that recovery works.
+
 ## Verification on this branch
 
 - Production build and marketing prerender checks passed; frontend/API

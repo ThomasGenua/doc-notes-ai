@@ -51,6 +51,10 @@ playwright-report/
 backups/
 *.dump
 
+# Local WAL archive if an operator points WAL_ARCHIVE_DIR at the repository.
+# Production points it at a dedicated disk outside the working tree.
+wal-archive/
+
 # Local font tooling and synthetic PDF render checks, never patient records.
 tmp/
 output/pdf/

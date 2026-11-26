@@ -5,6 +5,12 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  drillMarkerProblem,
+  walArchiveProblems,
+  walRetentionProblem,
+  type WalArchiveSettings,
+} from './run-backup.js';
 
 /**
  * A dump must not be able to become a commit.
@@ -93,5 +99,114 @@ describe('backup destination', () => {
     } finally {
       rmSync(dest, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * Continuous WAL archiving is the difference between a five-minute recovery
+ * point and a lost clinic day. These rules are what `npm run backup:check`
+ * applies to the live pg_settings, so a server that looks healthy but is not
+ * archiving fails the check rather than reporting a green tick.
+ */
+const NOW = new Date('2026-11-26T18:00:00Z');
+const HEALTHY_ARCHIVE: WalArchiveSettings = {
+  archiveMode: 'on',
+  archiveCommand: '/bin/sh /opt/gptdoc/pg-archive-wal.sh %p %f',
+  archiveTimeoutSeconds: 300,
+  walLevel: 'replica',
+  lastArchivedAt: new Date('2026-11-26T17:57:00Z'),
+  lastFailedAt: null,
+  failedCount: 0,
+};
+
+describe('WAL archive settings', () => {
+  it('accepts a server that is archiving within the RPO target', () => {
+    assert.deepEqual(walArchiveProblems(HEALTHY_ARCHIVE, NOW), []);
+  });
+
+  it('requires archive_mode on', () => {
+    const problems = walArchiveProblems({ ...HEALTHY_ARCHIVE, archiveMode: 'off' }, NOW);
+    assert.match(problems.join(' '), /archive_mode is off/);
+  });
+
+  it('requires a non-empty archive_command', () => {
+    assert.match(
+      walArchiveProblems({ ...HEALTHY_ARCHIVE, archiveCommand: '  ' }, NOW).join(' '),
+      /archive_command is empty/,
+    );
+    assert.match(
+      walArchiveProblems({ ...HEALTHY_ARCHIVE, archiveCommand: '(disabled)' }, NOW).join(' '),
+      /archive_command is empty/,
+    );
+  });
+
+  it('requires archive_timeout at or below five minutes', () => {
+    assert.match(
+      walArchiveProblems({ ...HEALTHY_ARCHIVE, archiveTimeoutSeconds: 0 }, NOW).join(' '),
+      /archive_timeout is 0/,
+    );
+    assert.match(
+      walArchiveProblems({ ...HEALTHY_ARCHIVE, archiveTimeoutSeconds: 600 }, NOW).join(' '),
+      /must be 300s or less/,
+    );
+  });
+
+  it('requires wal_level that can restore a base backup', () => {
+    const problems = walArchiveProblems({ ...HEALTHY_ARCHIVE, walLevel: 'minimal' }, NOW);
+    assert.match(problems.join(' '), /wal_level is minimal/);
+  });
+
+  it('flags an archive that has never run', () => {
+    const problems = walArchiveProblems({ ...HEALTHY_ARCHIVE, lastArchivedAt: null }, NOW);
+    assert.match(problems.join(' '), /archived no WAL segments yet/);
+  });
+
+  it('flags WAL older than an hour', () => {
+    const problems = walArchiveProblems(
+      { ...HEALTHY_ARCHIVE, lastArchivedAt: new Date('2026-11-26T16:30:00Z') },
+      NOW,
+    );
+    assert.match(problems.join(' '), /90 minutes old/);
+  });
+
+  it('flags an archive attempt that failed after the last success', () => {
+    const problems = walArchiveProblems(
+      {
+        ...HEALTHY_ARCHIVE,
+        lastFailedAt: new Date('2026-11-26T17:59:00Z'),
+        failedCount: 3,
+      },
+      NOW,
+    );
+    assert.match(problems.join(' '), /last WAL archive attempt failed/);
+  });
+});
+
+describe('WAL retention', () => {
+  it('requires a positive retention period', () => {
+    assert.match(walRetentionProblem(undefined) ?? '', /is unset/);
+    assert.match(walRetentionProblem('0') ?? '', /positive whole number/);
+    assert.match(walRetentionProblem('seven') ?? '', /positive whole number/);
+  });
+
+  it('refuses retention shorter than the base-backup interval', () => {
+    assert.match(walRetentionProblem('3', 7) ?? '', /shorter than/);
+    assert.equal(walRetentionProblem('30', 7), null);
+  });
+});
+
+describe('restore drill marker', () => {
+  it('warns when no drill has run', () => {
+    const problem = drillMarkerProblem(null, NOW, '/var/backups/gptdoc/restore-drill.last');
+    assert.match(problem ?? '', /no restore drill marker/);
+  });
+
+  it('warns when the last drill is older than 30 days', () => {
+    const problem = drillMarkerProblem(new Date('2026-10-01T00:00:00Z'), NOW, '/tmp/marker');
+    assert.match(problem ?? '', /56 days ago/);
+  });
+
+  it('is quiet for a drill inside 30 days', () => {
+    assert.equal(drillMarkerProblem(new Date('2026-11-20T00:00:00Z'), NOW, '/tmp/marker'), null);
   });
 });

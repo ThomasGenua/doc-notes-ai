@@ -19,6 +19,12 @@ This documentation does not close or edit issues.
   **backup encryption and off-machine storage**. Code support does not prove
   keys, a second-account target or a separate-host restore drill exist.
   Follow [backup-and-restore.md](./backup-and-restore.md).
+- Continuous WAL archiving and a point-in-time restore drill are now in the
+  repository (`deploy/wal-archive.sh`, `deploy/restore-drill.sh`), with the RPO
+  target stated as five minutes. Configuration and a syntax-checked script are
+  not evidence that archiving runs or that a drill has passed: check
+  `npm run backup:check` and the drill marker. See
+  [backup-and-restore.md](./backup-and-restore.md#continuous-wal-archiving-point-in-time-recovery).
 - [#20](https://github.com/ThomasGenua/doc-notes-ai/issues/20) concerns
   **code-scanning results in the Security tab**. The owner must confirm
   entitlement/configuration, successful analysis and result upload. An unstarted

@@ -7,8 +7,9 @@ The application defines the work; **the host scheduler must actually run it**. M
 | Job | Command / entry | Suggested cadence | Owner |
 | --- | --- | --- | --- |
 | Database backup | Encrypted dump to the off-account bucket (`deploy/` backup scripts) | At least daily; verify immutable flag | Deployment |
-| Backup freshness check | `deploy/qualify-production.sh` backup probes or equivalent | Daily | Deployment |
-| Restore drill | Restore onto a **separate** host | At least quarterly before and during pilot | Deployment + privacy |
+| WAL archiving and base backup | Host timer running `deploy/wal-archive.sh`; PostgreSQL writes WAL through `deploy/pg-archive-wal.sh` | Timer every minute; base backup at most weekly | Deployment |
+| Backup freshness check | `npm --prefix server run backup:check` (live archive and bucket) or `deploy/qualify-production.sh` probes | Daily | Deployment |
+| Restore drill | Dump drill (`server/scripts/restore-drill.sh`) and PITR drill (`deploy/restore-drill.sh`) onto a **separate** host | At least quarterly before and during pilot; PITR marker warns after 30 days | Deployment + privacy |
 | Audio retention purge | Existing audio retention path / `AUDIO_RETENTION_DAYS` | Daily | Privacy |
 | Followed research questions | API scheduler job `research-question-watches` (see [Research Hub](../research-hub.md#follow-a-question)); monitor `GET /cron/status` | Every five minutes, processing completed UTC days | Deployment |
 | Clinic protocol source checks | API job `protocol-source-reviews`; monitor `GET /cron/status` and the last successful check shown per source | Polls every five minutes; up to eight due PMIDs per run, daily per link; failed fetches retry after 30 minutes | Deployment |
@@ -37,3 +38,5 @@ Before enabling it for a clinic:
 - Rely on a developer laptop
 - Run backups only in the same account as production without immutability
 - Skip restore drills because dumps exist
+- Treat a local WAL archive as an off-machine backup: it dies with the host
+- Assume `archive_mode=on` proves the shipper uploaded anything

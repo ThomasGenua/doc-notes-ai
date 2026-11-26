@@ -400,11 +400,11 @@ What is still unconfigured, and cannot be done from a repository:
 - a **schedule** — the crontab is in `docs/backup-and-restore.md`
 - **lifecycle retention**, and a **periodic restore drill**
 
-Point-in-time recovery is not set up at all. The RPO is a nightly dump, so a
-failure at 23:00 loses a clinic day; getting to minutes needs WAL archiving,
-which is a change to how Postgres is deployed rather than to these scripts.
-That is a clinical and legal decision — see the RPO note in
-`docs/backup-and-restore.md`.
+Point-in-time recovery is configured in `compose.production.yml` and shipped by
+`deploy/wal-archive.sh`; the RPO target is five minutes with
+`archive_timeout=300`. A repository configuration is not evidence that the host
+timer runs — the operator steps and the drill are in
+`docs/backup-and-restore.md#continuous-wal-archiving-point-in-time-recovery`.
 
 ## Staging
 

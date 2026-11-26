@@ -5,6 +5,34 @@
 # listener and obtains/renews certificates for APP_DOMAIN and API_DOMAIN.
 
 services:
+  postgres:
+    # Continuous WAL archiving, so the recovery point is minutes rather than a
+    # full clinic day. The archive is a host directory (WAL_ARCHIVE_DIR in
+    # .env); it must be owned by uid 999, the postgres user in this image.
+    # deploy/wal-archive.sh ships it encrypted to the separate backup account.
+    # See docs/backup-and-restore.md.
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300
+      - -c
+      - 'archive_command=/bin/sh /opt/gptdoc/pg-archive-wal.sh %p %f'
+    environment:
+      # The container path; the host path comes from WAL_ARCHIVE_DIR below.
+      WAL_ARCHIVE_DIR: /var/lib/postgresql/wal-archive
+    # Loopback only, so the host-side pg_basebackup in deploy/wal-archive.sh
+    # can reach the database. Not a public listener; Postgres still requires
+    # password authentication for this connection.
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - '${WAL_ARCHIVE_DIR:?set WAL_ARCHIVE_DIR in .env to the host archive directory}:/var/lib/postgresql/wal-archive'
+      - ./deploy/pg-archive-wal.sh:/opt/gptdoc/pg-archive-wal.sh:ro
+
   frontend:
     build:
       args:
