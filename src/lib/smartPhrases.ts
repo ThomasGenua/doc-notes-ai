@@ -39,68 +39,19 @@ export function phraseProblem(trigger: string, expansion: string, ui: Translate 
   return null;
 }
 
-/** Starter phrases for Canadian primary care. A doctor's own phrase with the same shortcut wins. */
+// Keep the familiar shortcuts, but only insert labels. The clinician supplies every
+// finding, negative, action and follow-up plan; a starter is never a clinical assertion.
+function starter(trigger: string, fields: readonly string[]): SmartPhrase {
+  return { trigger, expansion: fields.map(label => `${label}: ${BLANK}`).join('\n') };
+}
 export const STARTER_PHRASES: SmartPhrase[] = [
-  {
-    trigger: '.normalpe',
-    expansion:
-      'General: Alert, well-appearing, no acute distress.\n' +
-      'HEENT: Normocephalic. Pupils equal and reactive. TMs clear. Oropharynx clear.\n' +
-      'Neck: Supple, no lymphadenopathy.\n' +
-      'CVS: Normal S1 S2, no murmurs.\n' +
-      'Resp: Clear to auscultation bilaterally, no wheezes or crackles.\n' +
-      'Abdo: Soft, non-tender, no organomegaly.\n' +
-      'Ext: No edema.',
-  },
-  {
-    trigger: '.ros',
-    expansion:
-      'ROS: Denies fever, chills, weight loss, chest pain, shortness of breath, abdominal pain, ' +
-      'change in bowel or bladder habits. Otherwise negative except as noted in HPI.',
-  },
-  {
-    trigger: '.htn',
-    expansion:
-      'Hypertension follow-up.\n' +
-      'Home BP readings: ***\n' +
-      'Office BP: ***\n' +
-      'Medications reviewed, adherence: ***\n' +
-      'Plan: Continue current regimen. Lifestyle counselling (sodium, activity, alcohol). ' +
-      'Labs: creatinine, eGFR, electrolytes, urine ACR as due. Follow up in *** months.',
-  },
-  {
-    trigger: '.dm2',
-    expansion:
-      'Type 2 diabetes follow-up.\n' +
-      'Last A1c: *** (date ***)\n' +
-      'Home glucose: ***\n' +
-      'Hypoglycaemia: ***\n' +
-      'Foot exam: ***\n' +
-      'Eye exam up to date: ***\n' +
-      'Plan: Continue current therapy. A1c every 3 months until at target. ' +
-      'Annual eGFR and urine ACR. Statin and vaccinations reviewed. Follow up in *** months.',
-  },
-  {
-    trigger: '.uri',
-    expansion:
-      'Viral upper respiratory infection, *** days of symptoms. No red flags.\n' +
-      'Plan: Supportive care, fluids, rest. Antibiotics not indicated. ' +
-      'Return if fever beyond 3 days, shortness of breath, or worsening after initial improvement.',
-  },
-  {
-    trigger: '.wellbaby',
-    expansion:
-      'Well-baby visit, age ***.\n' +
-      'Growth: weight ***, length ***, head circumference *** (plotted on WHO charts).\n' +
-      'Feeding: ***\n' +
-      'Development: ***\n' +
-      'Rourke Baby Record reviewed. Immunizations per provincial schedule: ***\n' +
-      'Anticipatory guidance given: safe sleep, car seat, vitamin D.',
-  },
-  {
-    trigger: '.fu',
-    expansion: 'Follow up in *** weeks, sooner if symptoms worsen or new concerns arise.',
-  },
+  starter('.normalpe', ['Examination performed', 'Findings observed']),
+  starter('.ros', ['Symptoms asked about', 'Patient responses']),
+  starter('.htn', ['Home BP readings', 'Office BP', 'Medication history', 'Assessment', 'Plan and follow-up']),
+  starter('.dm2', ['Glycaemic history', 'Monitoring results and dates', 'Examination findings', 'Assessment', 'Plan and follow-up']),
+  starter('.uri', ['Symptoms and duration', 'Relevant positives and negatives', 'Assessment', 'Plan and return advice']),
+  starter('.wellbaby', ['Age and concerns', 'Growth measurements', 'Feeding and development', 'Examination findings', 'Immunization history', 'Plan and counselling']),
+  starter('.fu', ['Follow-up interval and reason', 'Return advice']),
 ];
 
 /** Starter phrases with the doctor's own merged over them, sorted by shortcut. */
