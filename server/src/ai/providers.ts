@@ -48,14 +48,15 @@ export function openAiApiKey(): string {
 export function openAiFastModel(): string {
   const explicit = process.env.OPENAI_FAST_MODEL?.trim();
   if (explicit) return explicit;
-  if (deepseekKey() && !process.env.AI_GATEWAY_URL?.trim()) return 'deepseek-chat';
+  // DeepSeek retired deepseek-chat; the current standard id is deepseek-flash.
+  if (deepseekKey() && !process.env.AI_GATEWAY_URL?.trim()) return 'deepseek-flash';
   return 'gpt-4.1-mini';
 }
 
 export function openAiProModel(): string {
   const explicit = process.env.OPENAI_PRO_MODEL?.trim();
   if (explicit) return explicit;
-  if (deepseekKey() && !process.env.AI_GATEWAY_URL?.trim()) return 'deepseek-chat';
+  if (deepseekKey() && !process.env.AI_GATEWAY_URL?.trim()) return 'deepseek-flash';
   return 'gpt-4.1';
 }
 
@@ -76,7 +77,7 @@ export function anthropicMessagesUrl(): string {
 }
 
 export function anthropicModel(): string {
-  return process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-4-20250514';
+  return process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-5-5';
 }
 
 export function providerHost(url: string): string {

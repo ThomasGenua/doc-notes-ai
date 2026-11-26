@@ -130,7 +130,7 @@ No push performed. `.env` not committed.
 ## AI provider configuration (DeepSeek + Deepgram) — 2026-09-19
 
 ### Configuration
-- **Note generation:** `DEEPSEEK_API_KEY` in local `server/.env`. When `AI_GATEWAY_URL` is unset, chat completions use `https://api.deepseek.com/v1/chat/completions` with model `deepseek-chat` (`server/src/ai/providers.ts`). Explicit gateway / OpenAI env still wins.
+- **Note generation:** `DEEPSEEK_API_KEY` in local `server/.env`. When `AI_GATEWAY_URL` is unset, chat completions use `https://api.deepseek.com/v1/chat/completions` with model `deepseek-flash` (`server/src/ai/providers.ts`). Explicit gateway / OpenAI env still wins.
 - **Transcription:** `DEEPGRAM_API_KEY` in local `server/.env`. When AI gateway audio is not configured, `/transcribe-audio` uses Deepgram `nova-2` at `api.deepgram.com/v1/listen` (`server/src/ai/transcribe.ts`). Gateway path unchanged when `AI_GATEWAY_URL` + `AI_GATEWAY_API_KEY` are set.
 - Secrets are **not** committed. Placeholders added to `server/.env.example`.
 
