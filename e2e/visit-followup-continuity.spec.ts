@@ -6,20 +6,24 @@ import {test,expect,CALLBACK_ACCOUNTS as accounts,E2E_PASSWORD,signInAs,API_URL}
 type VisitCase={doc:Page;docCtx:BrowserContext;staffPage:()=>Promise<Page>;patientId:string;last:string;doctor:string;routineName:string;windowDay:string;
   db:{query:(sql:string,args?:unknown[])=>Promise<{rows:Record<string,string>[];rowCount:number|null}>}};
 test('end of day reconciles a signed promise with one real chart task, and leaves patient-owned work alone',async({browser})=>{
+  test.setTimeout(120000); // Includes real login, a cold dashboard, database verification and cleanup; assertion deadlines are unchanged.
   await withSignedVisit(browser,async({doc,db,last,patientId})=>{
     await doc.getByRole('button',{name:'End of Day',exact:true}).first().click();
     await doc.getByText('Untracked promises in signed notes',{exact:true}).click();
-    await doc.getByRole('button',{name:'Check signed notes'}).click();
+    const scan=async()=>{const [response]=await Promise.all([
+      doc.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/clinical/connected/promise-sweep/list'),
+      doc.getByRole('button',{name:'Check signed notes'}).click()]);expect(response.ok()).toBeTruthy();};
+    await scan();
     const quote='We will call about the '+last+' report.';
     const row=doc.getByRole('group',{name:'Synthetic '+last,exact:true}).filter({hasText:quote});
     await expect(row).toBeVisible();await expect(row).not.toContainText('Patient will arrange');
     await row.getByLabel('Review decision').selectOption('create');
     await row.getByRole('button',{name:'Confirm review decision'}).click();await expect(row).toHaveCount(0);
-    await doc.getByRole('button',{name:'Check signed notes'}).click();await expect(doc.getByText(quote,{exact:true})).toHaveCount(0);
+    await scan();await expect(doc.getByText(quote,{exact:true})).toHaveCount(0);
     expect((await db.query('SELECT source_quote FROM public.tasks WHERE patient_id=$1',[patientId])).rows).toEqual([{source_quote:quote}]);
-  },true);
+  },'day');
 });
-async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promise<void>,promised=false){
+async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promise<void>,entry:'day'|'note'='note'){
   const dbUrl=process.env.DATABASE_ADMIN_URL;
   if(!dbUrl||![dbUrl,API_URL].every(u=>['localhost','127.0.0.1'].includes(new URL(u).hostname)))throw Error('Isolated local synthetic database and API required.');
   const docCtx=await browser.newContext(),doc=await docCtx.newPage();let staffCtx:BrowserContext|undefined;
@@ -32,15 +36,16 @@ async function withSignedVisit(browser:Browser,exercise:(visit:VisitCase)=>Promi
     await doc.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
     const doctor=(await db.query('SELECT id FROM public.users WHERE email=$1',[accounts.clinician.email])).rows[0].id;
     await db.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Synthetic',$3)",[patientId,doctor,last]);
-    await db.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,$5,$6,'approved',now(),$2)",[noteId,doctor,patientId,'Synthetic '+last,complaint,promised?'We will call about the '+last+' report.\nPatient will arrange transportation.':'Private synthetic wording']);
+    await db.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,$5,$6,'approved',now(),$2)",[noteId,doctor,patientId,'Synthetic '+last,complaint,entry==='day'?'We will call about the '+last+' report.\nPatient will arrange transportation.':'Private synthetic wording']);
     // Bootstrap the chart before the app takes its initial provider-scoped snapshot.
     await signInAs(doc,accounts.clinician);
-    await doc.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await doc.getByText(complaint,{exact:true}).first().click();
+    if(entry==='note'){await doc.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();await doc.getByText(complaint,{exact:true}).first().click();}
     const windowDay=(await db.query('SELECT (public.clinic_today()+3)::text AS day')).rows[0].day;
     await exercise({doc,docCtx,db,staffPage,patientId,last,doctor,routineName,windowDay});
   }finally{
     try{await db.query('BEGIN');await db.query("SET LOCAL app.allow_destructive_purge='on'");
       await db.query('DELETE FROM private.booking_routines WHERE name=$1 AND created_by=(SELECT id FROM public.users WHERE email=$2)',[routineName,accounts.clinician.email]);
+      await db.query('DELETE FROM public.tasks WHERE source_note_id=$1 AND patient_id=$2 AND physician_id=(SELECT id FROM public.users WHERE email=$3)',[noteId,patientId,accounts.clinician.email]);
       await db.query('DELETE FROM public.patient_notes WHERE id=$1',[noteId]);
       // A normal chart purge deliberately preserves appointments. These visits
       // belong only to this explicit synthetic chart, not a production chart.

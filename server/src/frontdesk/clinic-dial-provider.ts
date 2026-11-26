@@ -1,5 +1,9 @@
-import twilio from 'twilio';
+import {createRequire} from 'node:module';
 import {z} from 'zod';
+// Most clinics use the manual phone. Do not load the optional carrier's SDK
+// into every API worker on startup; Node caches it on the first actual use.
+const requireCarrier=createRequire(import.meta.url);
+const carrier=()=>requireCarrier('twilio') as typeof import('twilio').default;
 const line=/^\+1[2-9]\d{2}[2-9]\d{6}$/;
 export function patientNumber(raw:string|null):string|null{
   if(!raw||!/^[+()\d .-]+$/.test(raw))return null;
@@ -18,7 +22,7 @@ export function dialSettings(env:NodeJS.ProcessEnv=process.env){
 export type Settings=NonNullable<ReturnType<typeof dialSettings>>;
 export const connectPath=(id:string)=>'/telephony/clinic-dial/'+id+'/connect';
 export async function ringDesk(s:Settings,id:string){
-  const xml=new twilio.twiml.VoiceResponse();
+  const xml=new (carrier().twiml.VoiceResponse)();
   xml.gather({numDigits:1,timeout:8,method:'POST',action:s.origin+connectPath(id)}).say('Clinic callback. Press one to connect.');xml.hangup();
   // Only the clinic handset is disclosed at this point. No patient number,
   // name, chart, recording or transcription is sent in this request.
@@ -30,8 +34,8 @@ export async function ringDesk(s:Settings,id:string){
 }
 export function validateDialWebhook(s:Settings,id:string,signature:string,body:Record<string,string>){
   return body.AccountSid===s.account&&body.Digits==='1'&&/^CA[\da-f]{32}$/i.test(body.CallSid??'')&&
-    twilio.validateRequest(s.token,signature,s.origin+connectPath(id),body);
+    carrier().validateRequest(s.token,signature,s.origin+connectPath(id),body);
 }
 export function bridgeXml(s:Settings,to:string){
-  const xml=new twilio.twiml.VoiceResponse();xml.dial({callerId:s.from,timeout:25,record:'do-not-record'}).number(to);xml.hangup();return xml.toString();
+  const xml=new (carrier().twiml.VoiceResponse)();xml.dial({callerId:s.from,timeout:25,record:'do-not-record'}).number(to);xml.hangup();return xml.toString();
 }
