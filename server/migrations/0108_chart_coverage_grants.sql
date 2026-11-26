@@ -28,7 +28,10 @@ CREATE TABLE IF NOT EXISTS public.chart_coverage_grants (
   practice_id uuid NOT NULL REFERENCES public.practices(id) ON DELETE CASCADE,
   patient_id uuid NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
   grantee_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
-  granted_by_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+  -- CASCADE, not RESTRICT: deleting an account must not fail because it once
+  -- granted cover. Removing the grantor removes the cover with them, which is
+  -- the safe direction; the account deletion is itself the deliberate purge.
+  granted_by_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('locum', 'covering', 'resident', 'np', 'nurse')),
   starts_at timestamptz NOT NULL,
   ends_at timestamptz NOT NULL,
@@ -67,6 +70,11 @@ CREATE POLICY chart_coverage_grants_read ON public.chart_coverage_grants
   USING (
     grantee_user_id = auth.uid()
     OR granted_by_user_id = auth.uid()
+    -- The clinician whose chart it is can always see who is covering it, even
+    -- if they are not the practice's owner/administrator.
+    OR EXISTS (SELECT 1 FROM public.patients p
+                WHERE p.id = chart_coverage_grants.patient_id
+                  AND p.physician_id = auth.uid())
     OR EXISTS (SELECT 1 FROM public.practice_members pm
                 WHERE pm.practice_id = chart_coverage_grants.practice_id
                   AND pm.user_id = auth.uid()
