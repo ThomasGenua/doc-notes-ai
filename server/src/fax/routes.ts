@@ -1,9 +1,81 @@
+import express, { type Express } from 'express';
 import { createHash } from 'node:crypto';
-import type { Express } from 'express';
-import { authenticate } from '../middleware.js';
+import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { config } from '../config.js';
-import { normalizeFaxNumber, providerFromEnv, type FaxProvider } from './provider.js';
+import { normalizeFaxNumber } from './provider.js';
+import { faxProvider } from './current.js';
+import { applyFaxStatus, FaxInboundError, ingestInboundFax } from './inbound.js';
+import { verifyFaxWebhook } from './webhook-signature.js';
+
+export { setFaxProviderForTests } from './current.js';
+
+/**
+ * Inbound provider callbacks. Registered before express.json() in app.ts so the
+ * HMAC covers the exact bytes the provider signed; a parsed-then-reserialised
+ * body is not the same body.
+ *
+ * Both routes are unauthenticated by design — the provider has no clinician
+ * session — and fail closed when FAX_WEBHOOK_SECRET is unset. The envelope is
+ * this deployment's documented contract; no live fax provider has been
+ * qualified against it yet.
+ */
+
+const MAX_WEBHOOK_BYTES = '1mb';
+
+function rawBody(req: express.Request): Buffer {
+  return Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+}
+
+function verify(req: express.Request): { ok: true } | { ok: false; status: number; error: string } {
+  return verifyFaxWebhook(
+    config.FAX_WEBHOOK_SECRET,
+    req.header('x-fax-timestamp'),
+    req.header('x-fax-signature'),
+    rawBody(req),
+  );
+}
+
+function parseJson(body: Buffer): unknown {
+  try {
+    return JSON.parse(body.toString('utf8'));
+  } catch {
+    throw new FaxInboundError(400, 'Invalid fax webhook JSON.');
+  }
+}
+
+export function faxWebhookRoutes(app: Express): void {
+  const raw = express.raw({ type: () => true, limit: MAX_WEBHOOK_BYTES });
+
+  app.post('/fax/inbound', limiter(120, 60_000), raw, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const signature = verify(req);
+    if (!signature.ok) return void res.status(signature.status).json({ error: signature.error });
+    try {
+      const result = await ingestInboundFax(parseJson(rawBody(req)));
+      res.status(result.idempotent ? 200 : 202).json(result);
+    } catch (error) {
+      if (error instanceof FaxInboundError) return void res.status(error.status).json({ error: error.message });
+      req.log?.error('fax: inbound ingestion failed');
+      res.status(500).json({ error: 'The inbound fax could not be queued.' });
+    }
+  });
+
+  app.post('/fax/status', limiter(120, 60_000), raw, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const signature = verify(req);
+    if (!signature.ok) return void res.status(signature.status).json({ error: signature.error });
+    try {
+      const result = await applyFaxStatus(parseJson(rawBody(req)));
+      if (!result.found) return void res.status(404).json({ error: 'Unknown fax provider job id.' });
+      res.json(result);
+    } catch (error) {
+      if (error instanceof FaxInboundError) return void res.status(error.status).json({ error: error.message });
+      req.log?.error('fax: status receipt failed');
+      res.status(500).json({ error: 'The fax status receipt could not be recorded.' });
+    }
+  });
+}
 
 /**
  * Sending a fax is a PHI disclosure: the document names a patient and leaves
@@ -24,19 +96,6 @@ import { normalizeFaxNumber, providerFromEnv, type FaxProvider } from './provide
 
 const MAX_CONTENT_CHARS = 100_000;
 
-// Resolved once per process, like the AI gateway. A restart picks up new
-// credentials; nothing hot-swaps mid-request.
-let provider: FaxProvider | null | undefined;
-
-function faxProvider(): FaxProvider | null {
-  if (provider === undefined) provider = providerFromEnv(config);
-  return provider;
-}
-
-/** Test seam: lets the suite install a fake wire and restore the real one. */
-export function setFaxProviderForTests(next: FaxProvider | null | undefined): void {
-  provider = next;
-}
 
 export function faxRoutes(app: Express): void {
   app.post('/fax/send', authenticate, async (req, res, next) => {

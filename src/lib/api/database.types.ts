@@ -1860,6 +1860,8 @@ export type Database = {
           patient_id: string | null
           physician_id: string
           provider_job_id: string | null
+          provider_reason_code: string | null
+          provider_status_at: string | null
           recipient_fax: string
           recipient_name: string
           referral_id: string | null
@@ -1877,6 +1879,8 @@ export type Database = {
           patient_id?: string | null
           physician_id: string
           provider_job_id?: string | null
+          provider_reason_code?: string | null
+          provider_status_at?: string | null
           recipient_fax: string
           recipient_name: string
           referral_id?: string | null
@@ -1894,6 +1898,8 @@ export type Database = {
           patient_id?: string | null
           physician_id?: string
           provider_job_id?: string | null
+          provider_reason_code?: string | null
+          provider_status_at?: string | null
           recipient_fax?: string
           recipient_name?: string
           referral_id?: string | null

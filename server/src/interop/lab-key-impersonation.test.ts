@@ -102,10 +102,8 @@ describe('lab integration key identity', { skip: !HAS_DB }, () => {
   });
 
   function oru(patientId: string, messageId: string): string {
-    // parseHL7 splits segments on /\r?\n/ — a bare \r (real HL7's segment
-    // terminator, and what this file's own buildMsaAck/buildOrm emit) never
-    // matches that regex, so \r\n is required here for the parser to see more
-    // than one segment.
+    // CRLF is one of the three terminators parseHL7 accepts (CR, LF, CRLF);
+    // keep it explicit so this fixture stays readable.
     return [
       `MSH|^~\\&|LAB|LAB|GPTDOC|CLINIC|20260101000000||ORU^R01|${messageId}|P|2.5`,
       `PID|||${patientId}^^^GPTDOC||Patient^Test||20000101|M`,
