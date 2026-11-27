@@ -176,6 +176,11 @@ export const RETAINED_AFTER_DELETION: readonly string[] = [
   'recording_upload_reservations',
   // Audit and security records.
   'audit_logs', 'break_glass_access', 'login_history', 'login_attempts', 'patient_ai_consent_events',
+  // The tail of the retained audit chain. audit_logs survives account closure, so
+  // deleting the pointer to its last row would leave a retained chain that the
+  // next append (or a restore) could start beside. It holds a seq, a hash and a
+  // physician uuid -- no patient, no note, no name.
+  'audit_chain_tips',
   // Privacy breach records: PIPEDA keeps them 24 months, Quebec Law 25 five years.
   'privacy_breaches',
   'patient_merge_events', 'command_idempotency',

@@ -48,14 +48,48 @@ describe('patient export HTTP and database boundaries', { skip: !process.env.DAT
     assert.equal(audit.rows.length, 1);
     assert.equal(audit.rows[0].new_values.export_type, 'patient_access_bundle_prepared');
   });
-  it('holds one snapshot when another session edits the chart', async () => {
+  it('never assembles a bundle from two snapshots when another session edits the chart', async () => {
     const { collectPatientExport } = await import('./patient-export-data.js');
-    await db.withActor(actor, async tx => {
+    // This used to assert the pre-edit value, i.e. that no retry happened. The audit
+    // chain can now refuse one append when another session appended inside the same
+    // window (20261127120000_audit-chain-tip.sql), and withActor runs the export again
+    // on a fresh snapshot instead of failing the clinician request.
+    //
+    // Which snapshot wins is not the property that matters: an access export may
+    // legitimately include a note written while the request was in flight. A bundle
+    // assembled from two different points in time is the defect, so the concurrent
+    // writer edits the patient row AND its notes in one transaction, and the bundle
+    // must agree with itself.
+    let firstAttempt = true;
+    const bundle = await db.withActor(actor, async tx => {
       await tx.query('SELECT id FROM public.patients WHERE id=$1', [patient]);
-      await db.withActor(actor, otherTx => otherTx.query("UPDATE public.patients SET first_name='Changed' WHERE id=$1", [patient]));
-      const bundle = await collectPatientExport(tx, actor.userId, patient);
-      assert.equal(bundle.patient.first_name, 'Synthetic');
+      if (firstAttempt) {
+        firstAttempt = false;
+        // One transaction, two tables: pg cannot send both statements in one
+        // parameterised query, and the point is that they commit together.
+        await db.withActor(actor, async otherTx => {
+          await otherTx.query("UPDATE public.patients SET first_name='Changed' WHERE id=$1", [patient]);
+          await otherTx.query("UPDATE public.patient_notes SET notes='Changed note' WHERE patient_id=$1", [patient]);
+        });
+      }
+      return collectPatientExport(tx, actor.userId, patient);
     }, { repeatableRead: true });
+
+    // The control: the concurrent edit must have forced the retry, or this test
+    // passes without exercising the refusal it exists for. A bundle still showing
+    // the pre-edit value means no append was refused and the case went untested.
+    assert.equal(bundle.patient.first_name, 'Changed', 'expected the retried snapshot to include the concurrent edit');
+    // The export spreads its sections onto the bundle, so the notes array is a
+    // property of the returned object rather than of its declared type.
+    const noteRows = (bundle as unknown as { notes: Array<{ notes?: string; note_text?: string }> }).notes;
+    const notes = new Set(noteRows.map(n => n.notes ?? n.note_text));
+    assert.equal(notes.size, 1, 'every note must come from one snapshot');
+    const expected = bundle.patient.first_name === 'Changed' ? 'Changed note' : 'Synthetic note';
+    assert.deepEqual(
+      [...notes],
+      [expected],
+      `the patient row (${bundle.patient.first_name}) and the notes must come from the same snapshot`,
+    );
   });
   it('stores only bounded review summaries and refuses invalid enum values', async () => {
     await db.withActor(actor, tx => tx.query("INSERT INTO public.pilot_metric_events(physician_id,event,edited_sections,format_change,length_change,duration_ms) VALUES ($1,'note_approved',8,'bullets','shorter',1250)", [actor.userId]));

@@ -226,4 +226,150 @@ describe('audit_logs hash chain', { skip: !HAS_DB }, () => {
       );
     }
   });
+
+  // Messages kept as constants so the assertions below read without escaped quotes
+  // inside them; the wording is the part a failure has to explain.
+  const serializationFailureExpected = 'the append must be refused with a serialization failure';
+  const streamHasOneTip = 'the stream must have exactly one tip';
+  const tipNamesLastRow = 'the tip must name the hash of the last row';
+  const tipIsHighestSeq = 'the tip must be the highest seq in the stream';
+  const retriedOnce = 'the refused attempt must be retried exactly once and succeed';
+
+  it('refuses an append whose snapshot predates another writer, instead of forking', async () => {
+    // The fork signature found on four streams: an export in REPEATABLE READ was
+    // assigned a HIGHER seq than an update that committed first, and both chained
+    // onto the same predecessor. The export had read the tail from a snapshot older
+    // than that commit. The trigger must refuse that append, because a chain is only
+    // worth anything if the one thing it cannot do is silently fork.
+    //
+    // This is the shape, not a hypothesis: patient-export.ts runs the disclosure
+    // insert inside { repeatableRead: true }.
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, record_id)
+         VALUES ($1, $1, 'view', 'chain_probe', $2)`,
+        [physician, randomUUID()],
+      );
+    });
+
+    const stale = await db.connectWithoutActor();
+    try {
+      await stale.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      // Establish the snapshot, as the export does before it appends.
+      await stale.query(
+        'SELECT count(*) FROM public.audit_logs WHERE physician_id = $1',
+        [physician],
+      );
+
+      // Another writer appends and commits while that snapshot is fixed.
+      await db.withoutActor(async (tx) => {
+        await tx.query(
+          `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, record_id)
+           VALUES ($1, $1, 'update', 'chain_probe', $2)`,
+          [physician, randomUUID()],
+        );
+      });
+
+      await assert.rejects(
+        () =>
+          stale.query(
+            `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, record_id)
+             VALUES ($1, $1, 'export', 'chain_probe', $2)`,
+            [physician, randomUUID()],
+          ),
+        (error: { code?: string }) => error.code === '40001',
+        serializationFailureExpected,
+      );
+      await stale.query('ROLLBACK');
+    } finally {
+      stale.release();
+    }
+  });
+
+  it('chains the retried append onto the true tail, leaving the stream unforked', async () => {
+    // What withActor does with the refusal above: run the transaction again on a
+    // fresh snapshot. The point is that the retry is not merely allowed -- it
+    // produces a chain whose seq order, prev_hash links and tip agree, which the
+    // forked version did not.
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, record_id)
+         VALUES ($1, $1, 'export', 'chain_probe', $2)`,
+        [physician, randomUUID()],
+      );
+    });
+
+    const result = await chain();
+    assert.equal(Number(result?.broken_links), 0, 'the retried append must not break a link');
+    assert.equal(Number(result?.forked_rows), 0, 'the retried append must not fork the chain');
+  });
+
+  it('keeps the chain tip on the last appended row of the stream', async () => {
+    // If the tip ever disagreed with the tail of audit_logs, the next append would
+    // chain onto a hash that is not the last one in the stream -- the same fork by
+    // a slower route. Asserted against the stream rather than against a constant.
+    const { rows } = await db.withoutActor(async (tx) =>
+      tx.query<{ seq: string; row_hash: string; tail_hash: string }>(
+        `SELECT t.seq, t.row_hash, a.row_hash AS tail_hash
+           FROM public.audit_chain_tips t
+           JOIN public.audit_logs a
+             ON a.physician_id = t.physician_id AND a.seq = t.seq
+          WHERE t.physician_id = $1`,
+        [physician],
+      ),
+    );
+    assert.equal(rows.length, 1, streamHasOneTip);
+    assert.equal(rows[0]!.row_hash, rows[0]!.tail_hash, tipNamesLastRow);
+
+    const { rows: tail } = await db.withoutActor(async (tx) =>
+      tx.query<{ seq: string }>(
+        `SELECT seq FROM public.audit_logs WHERE physician_id = $1 ORDER BY seq DESC LIMIT 1`,
+        [physician],
+      ),
+    );
+    assert.equal(rows[0]!.seq, tail[0]!.seq, tipIsHighestSeq);
+  });
+
+  it('retries a refused repeatable-read append once and succeeds on a fresh snapshot', async () => {
+    // The end-to-end shape of the fix: patient export runs in REPEATABLE READ, so
+    // an append can be refused (previous test). withActor must run the transaction
+    // again rather than turning that into a 409 for the clinician. Attempt 1 writes
+    // a competing audit row from outside the transaction, which is exactly what a
+    // second device doing anything to the same chart causes.
+    let attempts = 0;
+    const finished = await db.withActor(
+      { userId: physician, email: 'chain@test.local' },
+      async (tx) => {
+        attempts += 1;
+        // Establish this transaction snapshot before anyone else writes.
+        await tx.query(
+          'SELECT count(*) FROM public.audit_logs WHERE physician_id = $1',
+          [physician],
+        );
+        if (attempts === 1) {
+          await db.withoutActor(async (other) => {
+            await other.query(
+              `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, record_id)
+               VALUES ($1, $1, 'update', 'chain_probe', $2)`,
+              [physician, randomUUID()],
+            );
+          });
+        }
+        await tx.query(
+          `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, record_id)
+           VALUES ($1, $1, 'export', 'chain_probe', $2)`,
+          [physician, randomUUID()],
+        );
+        return attempts;
+      },
+      { repeatableRead: true },
+    );
+
+    assert.equal(finished, 2, retriedOnce);
+    assert.equal(attempts, 2, retriedOnce);
+
+    const health = await chain();
+    assert.equal(Number(health?.broken_links), 0, 'the retried transaction must leave links intact');
+    assert.equal(Number(health?.forked_rows), 0, 'the retried transaction must not fork the chain');
+  });
 });
