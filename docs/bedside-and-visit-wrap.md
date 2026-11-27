@@ -1,0 +1,24 @@
+# In-room evidence: clinical release checklist
+
+The starter list is an editorial selection, **not** a claim about the pilot clinic’s demand.
+Five fixed questions open official Ontario program material, including the
+[Colorectal Cancer Screening Recommendations Summary](https://www.cancercareontario.ca/en/guidelines-advice/cancer-continuum/screening/resources-healthcare-providers/colorectal-cancer-screening-summary).
+Program webpages are link-only. No permission to copy a screening algorithm is assumed.
+
+| Candidate question | Primary publication and rights | What the reviewer must distinguish |
+|---|---|---|
+| Post-operative colonoscopy | [Kennedy et al., 2022](https://www.mdpi.com/1718-7729/29/2/62), CC BY 4.0 | Complete versus incomplete perioperative assessment; colon versus rectal cancer; age, inherited syndromes, and cancer team plan. Not population screening. |
+| Who owns follow-up? | [Galica et al., 2022](https://www.mdpi.com/1718-7729/29/2/40), CC BY 4.0 | Shared responsibilities after curative treatment, not a default transfer to the family physician. |
+| Mammography trade-offs | [Pillay et al., 2024](https://doi.org/10.1186/s13643-024-02539-8), CC BY 4.0 | Patient preferences, not provincial program criteria, individual benefit estimates or a screening directive. |
+| Food allergy panels | [Al Ghamdi et al., 2024](https://doi.org/10.1186/s13223-024-00937-0), CC BY 4.0 | Repeatedly tolerated foods versus symptoms after a particular food. No advice to challenge at home. |
+| Family penicillin history | [Jeimy et al., 2020](https://doi.org/10.1186/s13223-020-00494-2), CC BY 4.0 | Family history alone is not an unknown or positive personal history. No chart delabelling or prescription. |
+
+Summaries and patient discussion wording are GPTDoc adaptations, not publisher endorsements.
+Only short excerpts of the cited articles’ own text are reproduced, not their tables or graphics.
+Check for corrections and newer evidence before each approval. Use `npm run guidance:review`
+and the [operator procedure](canadian-guidance-review.md); reviewing includes the **patient wording**, where supplied.
+No release credentials or approvals ship with the product.
+
+For five clinic days ask clinicians to tally only categories: what did they leave the
+app to look up, and what did they still have to write after a note? Use the counts to
+select the next ten questions and two bundles. Do not collect names, chart text or recordings.

@@ -1,8 +1,15 @@
 # Ask Canadian Guidance: source register and Ontario reviewer packet
 
-**Shipped status: two candidate questions; neither is clinically approved by this repository.**
+**Shipped status: two sleep candidates, five additional bedside evidence candidates, and five official Ontario pathway shortcuts. None is clinically approved by this repository.**
 The normal app offers original publication links for these questions. It never
 substitutes a PubMed result, AI response or near-match for a missing answer.
+
+In a visit, selecting a bedside question runs an exact local lookup. Ontario surveillance
+and shared follow-up are separate from population screening. National society statements
+are labelled Canada, not Ontario policy. The five shortcuts open the provincial program's
+own criteria (family history, abnormal FIT, cervical recall, and two breast screening
+questions); they do not reproduce a decision tree or compute eligibility. The source
+links work before a clinic approves anything. See [the bedside release and pilot checklist](bedside-and-visit-wrap.md).
 
 ## Try it without a chart
 

@@ -6,6 +6,7 @@ import { clinicTodayDate } from '@/lib/followUpDates';
 import {lookupGuidance,MAX_GUIDANCE_QUESTION,referencesOnly,type GuidanceResult} from '@/lib/canadianGuidance';
 import {GuidanceAnswer} from './GuidanceAnswer';
 import { guidanceTopics } from '@/lib/canadianGuidanceCatalog';
+import { ontarioPathways } from '@/lib/ontarioBedside';
 import { useGuidanceRegister } from '@/hooks/useGuidanceRegister';
 import {relatedGuidance} from '@/lib/guidanceDiscovery';
 import {GuidanceTopicRequests} from './GuidanceTopicRequests';
@@ -25,6 +26,10 @@ export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalon
   const [response, setResponse] = useState<{request: typeof request; result: GuidanceResult; day: string; register: typeof register} | null>(null);
   const result = request && response?.request === request && response.register === register ? response.result : null;
   function edit(value: string) { setRequest(null); setResponse(null); setQuestion(value); }
+  function pick(value: string) {
+    edit(value);
+    if (visit) setRequest({text: value, preview: false});
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (question.trim()) setRequest({text: question, preview: allowPreview && preview});
@@ -60,7 +65,11 @@ export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalon
     <form onSubmit={submit} className="space-y-3" autoComplete="off">
       <fieldset className="space-y-1"><legend className="text-sm font-medium">{ui('Questions in this collection')}</legend>
         {guidanceTopics.filter(topic => !topic.withdrawn).map(topic => <Button type="button" key={topic.id} variant="outline" size="sm"
-          className="mr-2 text-left" lang="en" onClick={() => edit(topic.question)}>{topic.question}</Button>)}
+          className="mr-2 h-auto whitespace-normal text-left" lang="en" onClick={() => pick(topic.question)}>{topic.question}</Button>)}
+      </fieldset>
+      <fieldset className="space-y-1"><legend className="text-sm font-medium">{ui('Ontario program pathways · links only')}</legend>
+        {ontarioPathways.map(p => <Button key={p.question} type="button" variant="outline" size="sm" className="mr-2 h-auto whitespace-normal text-left"
+          lang="en" onClick={()=>{edit(p.question);setRequest({text:p.question,preview:false});}}>{p.question}</Button>)}
       </fieldset>
       <label className="block">{ui('Your general question')}<input className="block w-full rounded border bg-background p-2"
         value={question} onChange={e => edit(e.target.value)} maxLength={MAX_GUIDANCE_QUESTION} spellCheck={false} autoComplete="off" /></label>
