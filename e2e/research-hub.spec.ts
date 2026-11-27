@@ -78,7 +78,10 @@ test('resume review removes one navigation click without signing, sending or fil
   await page.reload();guide=await note();const requests:string[]=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/clinical/'))requests.push(new URL(r.url()).pathname);});
   const shortcutStart=Date.now();await guide.getByRole('button',{name:'Resume next unfinished review'}).click();await expect(guide.getByRole('button',{name:'Open EMR handoff'})).toBeVisible();const shortcutMs=Date.now()-shortcutStart;
   // The note's existing background letter-status reader may complete after the click.
-  const readOnlyPaths=['/clinical/connected/encounter-work/board','/clinical/letters/draft-for-note'];
+  // Opening a note also lists its working visit-document drafts. That is a read
+  // (POST only because it is a workflow action), so it is allowed here; nothing
+  // on this path signs, sends or files anything.
+  const readOnlyPaths=['/clinical/connected/encounter-work/board','/clinical/letters/draft-for-note','/clinical/connected/visit-documents/list'];
   expect(requests,JSON.stringify(requests)).toContain('/clinical/connected/encounter-work/board');expect(requests.filter(path=>!readOnlyPaths.includes(path))).toEqual([]);await expect(guide.getByText('No filing confirmation — clinic EMR',{exact:true})).toBeVisible();
   await test.info().attach('synthetic-navigation-measurements',{body:JSON.stringify({scope:'Synthetic UI navigation only; not clinician time saved or clinical validation',baselineClicks:2,shortcutClicks:1,baselineMs,shortcutMs,requests},null,2),contentType:'application/json'});
   const stored=await(await http.get(`${API_URL}/data/patient_notes?select=notes&chief_complaint=eq.${encodeURIComponent(title)}`,{headers})).json();expect(stored[0].notes).toBe('Synthetic signed text stays unchanged.');
