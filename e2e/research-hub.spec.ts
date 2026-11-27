@@ -83,3 +83,58 @@ test('resume review removes one navigation click without signing, sending or fil
   await test.info().attach('synthetic-navigation-measurements',{body:JSON.stringify({scope:'Synthetic UI navigation only; not clinician time saved or clinical validation',baselineClicks:2,shortcutClicks:1,baselineMs,shortcutMs,requests},null,2),contentType:'application/json'});
   const stored=await(await http.get(`${API_URL}/data/patient_notes?select=notes&chief_complaint=eq.${encodeURIComponent(title)}`,{headers})).json();expect(stored[0].notes).toBe('Synthetic signed text stays unchanged.');
 });
+
+/**
+ * The de-identify helper runs in the browser and the CPD export is a local
+ * download, so neither needs a model call. This pins the two properties that
+ * matter for PHIPA: a seeded identifier never survives the scrub, and the CSV
+ * that leaves the machine contains the scrubbed wording rather than the raw
+ * vignette.
+ */
+test('the local identifier scrubber strips a seeded health card and the Canadian CPD CSV carries only the scrubbed text',async({alicePage:page})=>{
+  test.setTimeout(60_000);
+  await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
+  const healthCard='1234-567-890',phone='555-010-0100',marker=randomUUID();
+  await hub(page);
+  await page.getByText('De-identify a lab panel or clinical vignette before searching (browser-only)',{exact:true}).click();
+  await page.getByLabel('Case text to de-identify').fill(`Synthetic vignette. Ontario health card ${healthCard}. Callback ${phone}. Reviewed 2026-01-15.`);
+  await page.getByRole('button',{name:'Scan & strip identifiers locally'}).click();
+  await expect(page.getByText('Identifiers flagged and removed: 3',{exact:true})).toBeVisible();
+  const cleaned=page.getByTestId('deidentified-case-text');
+  await expect(cleaned).toContainText('[HEALTH_CARD_REMOVED]');
+  await expect(cleaned).toContainText('[PHONE_REMOVED]');
+  await expect(cleaned).toContainText('[DATE_REMOVED]');
+  await expect(cleaned).not.toContainText(healthCard);
+  await expect(cleaned).not.toContainText(phone);
+  const redacted=(await cleaned.innerText()).trim();
+
+  // The journal list is stubbed so the entry, and therefore the exported row,
+  // is exactly the text the scrubber just produced. Nothing is written to the
+  // database and nothing leaves the browser.
+  const entry={id:randomUUID(),name:`Synthetic CPD ${marker}`,version:1,source_available:true,content:{
+    question:'What does the synthetic evidence show?',reflection:redacted,minutes:12,learnedOn:'2026-01-15',
+    libraryId:randomUUID(),libraryHash:'a'.repeat(64),sourceName:'Synthetic source',sourceVersion:1,
+    sourceUrl:'https://example.test/synthetic',archived:false,accredited:false,cpdFramework:'cfpc_mainpro_self_learning'}};
+  await page.route('**/clinical/connected/research-notebook/list',async route=>{
+    const body=route.request().postDataJSON() as {kind?:string}|null;
+    if(body?.kind!=='research-learning')return route.continue();
+    await route.fulfill({json:{items:[entry],nextCursor:null}});
+  });
+  await page.getByRole('button',{name:'Personal learning journal',exact:true}).click();
+  const journal=page.getByRole('region',{name:'Personal learning journal'});
+  await journal.getByRole('button',{name:'Load learning entries'}).click();
+  await expect(journal.locator('summary').filter({hasText:entry.name})).toBeVisible();
+  const download=page.waitForEvent('download');
+  await journal.getByRole('button',{name:'Export Canadian CPD log (.csv)'}).click();
+  const downloaded=await download;expect(downloaded.suggestedFilename()).toBe('canadian-cpd-learning-log.csv');
+  const csv=await readFile((await downloaded.path())!,'utf8');
+  const [header,...rows]=csv.split('\r\n');
+  expect(header).toBe('"Entry Name","Learning Date","Self-Reported Minutes","Hours","Canadian CPD Framework (Self-Documented)","Estimated RCPSC Section 2 Credits","Clinical Question","Reflection","Learning Outcome","Practice Impact","Reference Title","Reference URL","Evidence Snapshot Hash","Accredited Status"');
+  const body=rows.join('\n');
+  expect(body).toContain('[HEALTH_CARD_REMOVED]');
+  expect(body).toContain('[PHONE_REMOVED]');
+  expect(body).toContain('Self-documented only (not accredited by GPTDoc)');
+  expect(body).not.toContain(healthCard);
+  expect(body).not.toContain(phone);
+  await page.unroute('**/clinical/connected/research-notebook/list');
+});

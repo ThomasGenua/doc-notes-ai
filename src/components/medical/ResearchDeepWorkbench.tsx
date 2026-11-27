@@ -298,7 +298,7 @@ export function ResearchDeepWorkbench({ scope }: { scope: string }) {
             <p className="font-medium">
               {ui('Identifiers flagged and removed: {count}', { count: scrubbed.findings.length })}
             </p>
-            <p className="whitespace-pre-wrap" translate="no">{scrubbed.cleaned}</p>
+            <p className="whitespace-pre-wrap" translate="no" data-testid="deidentified-case-text">{scrubbed.cleaned}</p>
           </div>
         )}
       </details>

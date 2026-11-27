@@ -2,11 +2,11 @@ import {randomUUID} from 'node:crypto';
 import {test,expect,API_URL,openApp,PATIENTS,listName} from './fixtures';
 import type {Page} from '@playwright/test';
 test.beforeAll(()=>{if(!['localhost','127.0.0.1'].includes(new URL(API_URL).hostname))throw new Error('Synthetic localhost API only.');});
-async function seed(page:Page){
+async function seed(page:Page,noteBody?:string){
   const http=page.context().request,session=await (await http.post(`${API_URL}/auth/refresh`)).json() as {accessToken:string;user:{id:string}},headers={Authorization:`Bearer ${session.accessToken}`};
   const patient=(await (await http.get(`${API_URL}/data/patients?select=id&last_name=eq.${PATIENTS.alice[0].last}`,{headers})).json() as {id:string}[])[0]!.id;
   const marker=`WORKBENCH-${randomUUID()}`,quote=`No procedure was performed for synthetic case ${marker}.`,title=`Synthetic ${marker}`;
-  const result=await http.post(`${API_URL}/data/patient_notes`,{headers,data:{physician_id:session.user.id,patient_id:patient,patient_name:'Synthetic fixture',chief_complaint:title,notes:quote,status:'approved'}});expect(result.ok(),await result.text()).toBeTruthy();
+  const result=await http.post(`${API_URL}/data/patient_notes`,{headers,data:{physician_id:session.user.id,patient_id:patient,patient_name:'Synthetic fixture',chief_complaint:title,notes:noteBody??quote,status:'approved'}});expect(result.ok(),await result.text()).toBeTruthy();
   return {http,headers,patient,quote,title,marker};
 }
 async function openWorkbench(page:Page){await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));await openApp(page);await page.getByRole('button',{name:'Patients',exact:true}).first().click();await page.getByText(listName(PATIENTS.alice[0]),{exact:true}).first().click();await page.getByRole('tab',{name:'Clinical workflows',exact:true}).click();await page.getByRole('button',{name:'Clinical workbench',exact:true}).click();return page.getByRole('region',{name:'Clinical workbench',exact:true});}
@@ -52,4 +52,40 @@ for(const kind of ['referral','instructions'] as const)test(`reviewed workbench 
   const work=await openWorkbench(page);await work.getByRole('button',{name:'Load workbenches'}).click();await work.getByRole('button',{name:`${s.title} · v${version}`,exact:true}).click();await work.locator('summary').filter({hasText:/^Linked drafts$/}).click();await work.getByRole('button',{name:'Open in unsigned editor'}).click();
   const importer=page.getByRole('region',{name:'Import reviewed workbench draft'});await importer.getByRole('button',{name:'Preview current draft'}).click();await expect(importer.locator('pre')).toContainText(s.quote);await importer.getByRole('checkbox').check();await importer.getByRole('button',{name:'Insert into blank editor'}).click();await expect(importer.getByRole('status')).toHaveText('Added to unsaved draft — review before saving');
   if(kind==='instructions')await expect(page.locator('#instr-source')).toHaveValue(new RegExp(s.marker));else await expect(page.getByRole('heading',{name:'Referral Letters',exact:true})).toBeVisible();
+});
+
+/**
+ * Draft values are a convenience, never an input. The scanner copies numbers it
+ * found in the clinician's own text into calculator fields, so the Calculate
+ * action must stay refused until the clinician ticks that they checked every
+ * value and unit — and a result must not appear before then.
+ */
+test('values suggested from a draft stay unverified and calculation is refused until the clinician confirms them',async({alicePage:page})=>{
+  await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
+  const s=await seed(page,'Synthetic vitals recorded today. Weight: 80 kg. Height: 170 cm.');
+  await openApp(page);
+  await page.getByRole('button',{name:'Clinical Notes',exact:true}).first().click();
+  await page.getByText(s.title,{exact:true}).first().click();
+
+  const calculators=page.locator('details').filter({has:page.locator('summary').filter({hasText:'Consultation calculators'})});
+  await calculators.locator('summary').first().click();
+  await calculators.getByRole('button',{name:'Suggest values from draft'}).click();
+
+  // What the scanner found is shown as the exact matched text — no invented
+  // value, no silently filled field the clinician cannot see.
+  await expect(calculators.getByText('Weight: 80 kg',{exact:true})).toBeVisible();
+  await expect(calculators.getByText('Height: 170 cm',{exact:true})).toBeVisible();
+  const verified=calculators.getByRole('checkbox',{name:'I verified every suggested value and unit against the patient record.'});
+  await expect(verified).toBeVisible();
+  await expect(verified).not.toBeChecked();
+
+  const calculate=calculators.getByRole('button',{name:'Calculate',exact:true});
+  await expect(calculate).toBeDisabled();
+  await expect(calculators.getByRole('status')).toHaveCount(0);
+
+  await verified.check();
+  await expect(calculate).toBeEnabled();
+  await verified.uncheck();
+  await expect(calculate).toBeDisabled();
+  await expect(calculators.getByRole('status')).toHaveCount(0);
 });

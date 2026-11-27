@@ -91,6 +91,68 @@ describe('patient export HTTP and database boundaries', { skip: !process.env.DAT
       `the patient row (${bundle.patient.first_name}) and the notes must come from the same snapshot`,
     );
   });
+  // A draft is working material, not part of the signed chart, and a research
+  // thread is patient-free material owned by the physician. Both are absent
+  // from EXPORT_TABLES on purpose; this test makes that a decision rather than
+  // an omission. It needs the admin role only to remove the research thread,
+  // whose policy deliberately grants no DELETE to the clinician.
+  it('excludes working visit document drafts and patient-free research threads', { skip: !process.env.DATABASE_ADMIN_URL }, async () => {
+    const { EXPORT_TABLES, VISIT_EXPORT_QUERIES } = await import('./patient-export-data.js');
+    const tables = EXPORT_TABLES.map(([, table]) => table as string);
+    for (const table of ['visit_document_drafts', 'research_threads']) {
+      assert.equal(tables.includes(table), false, `${table} must not be an export table`);
+      assert.equal(
+        Object.values(VISIT_EXPORT_QUERIES).some(sql => sql.includes(table)),
+        false,
+        `${table} must not appear in a dedicated visit export query`,
+      );
+    }
+
+    const noteId = randomUUID();
+    const draftId = randomUUID();
+    const threadId = randomUUID();
+    const draftMarker = `UNSIGNED-DRAFT-${randomUUID()}`;
+    const threadMarker = `RESEARCH-THREAD-${randomUUID()}`;
+    try {
+      await db.withActor(actor, async tx => {
+        await tx.query(
+          "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes) VALUES($1,$2,$3,'Synthetic Export','Synthetic signed note')",
+          [noteId, actor.userId, patient],
+        );
+        await tx.query(
+          `INSERT INTO private.visit_document_drafts
+             (id,physician_id,patient_id,note_id,kind,title,request_prompt,content,mutation_id,request_hash)
+           VALUES($1,$2,$3,$4,'referral','Synthetic unsigned draft','Draft a synthetic letter.',$5,$1,$6)`,
+          [draftId, actor.userId, patient, noteId, draftMarker, 'a'.repeat(64)],
+        );
+        await tx.query(
+          `INSERT INTO private.research_threads(id,physician_id,title,mode,payload,mutation_id,request_hash)
+           VALUES($1,$2,$3,'cited_chat',$4::jsonb,$1,$5)`,
+          [threadId, actor.userId, threadMarker, JSON.stringify({ question: 'Synthetic patient-free question', sources: [], turns: [] }), 'b'.repeat(64)],
+        );
+      });
+
+      const response = await call(patient, token);
+      assert.equal(response.status, 200);
+      const bundle = await response.json() as Record<string, unknown> & {
+        manifest: { included_tables: string[] };
+      };
+      for (const key of ['visit_document_drafts', 'research_threads']) {
+        assert.equal(key in bundle, false, `${key} must not be a section of the bundle`);
+        assert.equal(bundle.manifest.included_tables.includes(key), false, `${key} must not be listed as included`);
+      }
+      const serialized = JSON.stringify(bundle);
+      assert.equal(serialized.includes(draftMarker), false, 'an unsigned visit draft must not reach the patient');
+      assert.equal(serialized.includes(threadMarker), false, 'a patient-free research thread must not reach the patient');
+    } finally {
+      await db.withoutActor(async tx => {
+        await tx.query("SET LOCAL app.allow_destructive_purge='on'");
+        await tx.query('DELETE FROM private.visit_document_drafts WHERE id=$1', [draftId]);
+        await tx.query('DELETE FROM private.research_threads WHERE id=$1', [threadId]);
+        await tx.query('DELETE FROM public.patient_notes WHERE id=$1', [noteId]);
+      });
+    }
+  });
   it('stores only bounded review summaries and refuses invalid enum values', async () => {
     await db.withActor(actor, tx => tx.query("INSERT INTO public.pilot_metric_events(physician_id,event,edited_sections,format_change,length_change,duration_ms) VALUES ($1,'note_approved',8,'bullets','shorter',1250)", [actor.userId]));
     await assert.rejects(db.withActor(actor, tx => tx.query("INSERT INTO public.pilot_metric_events(physician_id,event,format_change) VALUES ($1,'note_approved','free text')", [actor.userId])), { code: '23514' });
