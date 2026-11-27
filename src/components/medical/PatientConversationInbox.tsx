@@ -5,6 +5,7 @@ import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {unsavedWork} from '@/lib/unsavedWork';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
+import {RefillReview} from './RefillReview';
 type State='needs_action'|'waiting_patient'|'resolved';
 interface Row{id:string;patient_id:string;subject:string;first_name:string;last_name:string;unread:number;state:State;last_activity:string;follow_up_on:string|null;follow_up_due:boolean;waiting_too_long:boolean}
 type Cursor={at:string;id:string};
@@ -49,6 +50,7 @@ export function ConversationEditor({row,onChanged}:{row:Pick<Row,'id'|'patient_i
   return <section className="border rounded p-3 space-y-3" aria-label={ui('Conversation workspace')}>
     {data&&<><h3 translate="no">{data.patient.first_name} {data.patient.last_name} · {data.patient.date_of_birth??ui('Date of birth not recorded')}</h3>
       <p>{ui(data.state==='needs_action'?'Needs action':data.state==='resolved'?'Resolved':'Waiting for patient')}</p><ul className="space-y-2">{data.messages.map(m=><li key={m.id} className="border rounded p-2"><p>{ui(m.sender_type==='patient'?'Patient':'Clinician')} · {new Date(m.created_at).toLocaleString()} · {m.is_read?ui('Read'):ui('Unread')}</p><strong translate="no">{m.subject}</strong><p className="whitespace-pre-wrap" translate="no">{m.content}</p></li>)}</ul>
+      {data.messages.filter(m=>m.sender_type==='patient'&&m.id===row.id&&/^Refill Request:/i.test(m.subject)).map(m=><RefillReview key={m.id} kind="portal" patientId={row.patient_id} sourceId={m.id}/>)}
       <Button variant="outline" disabled={client.busy||dirty||!data.messages.some(m=>m.sender_type==='patient'&&!m.is_read)} onClick={async()=>{const messages=data.messages.filter(m=>m.sender_type==='patient'&&!m.is_read).map(m=>m.id);if(await client.run('conversations/mark-read',{id:row.id,patientId:row.patient_id,messages})){await load();onChanged();}}}>{ui('Mark displayed patient messages read')}</Button>
       {data.older&&<Button variant="outline" disabled={dirty||client.busy} onClick={()=>void load(data.older)}>{ui('Older messages')}</Button>}
       <fieldset disabled={client.busy} className="space-y-2">

@@ -14,6 +14,19 @@ async function tracked(tx: Tx, actor: Actor, patientId: string, resultId: string
   return { row, source };
 }
 export async function resultCommunication(actor: Actor, action: string, raw: unknown) {
+  if(action==='callback-prepare'){
+    const b=parse(scope.strict(),raw);
+    return withActor(actor,async tx=>{
+      const {row,source}=await tracked(tx,actor,b.patientId,b.id),patient=await patientIdentity(tx,actor,b.patientId);
+      const work=(await tx.query('SELECT version,follow_up_on::text FROM public.result_contact_work WHERE id=$1 AND physician_id=$2',[b.id,actor.userId])).rows[0]??null;
+      const history=(await tx.query(`SELECT id,details FROM public.daily_workflow_events
+        WHERE physician_id=$1 AND patient_id=$2 AND kind='result_contact' AND record_id=$3 AND details->>'action'='callback'
+        ORDER BY created_at DESC,id DESC LIMIT 20`,[actor.userId,b.patientId,b.id])).rows;
+      await audit(tx,actor,b.patientId,'result_communication_viewed',b.id);
+      return {patient,title:row.title,patientIdentityHash:patientIdentityHash(patient),sourceHash:source.hash,
+        resultCurrent:source.hash===row.source_hash,reviewed:row.state!=='received',work,history};
+    });
+  }
   if (action === 'prepare' || action === 'history') {
     const body = parse(scope.extend({ cursor: id.optional() }).strict(), raw);
     return withActor(actor, async tx => {
@@ -45,8 +58,10 @@ export async function resultCommunication(actor: Actor, action: string, raw: unk
     outcome: z.string().trim().max(2000).default(''),
     occurredAt: z.string().datetime({ offset: true }).optional(),
     disposition: z.enum(['attempted', 'reached', 'not_appropriate']).optional(),
+    taskTitle:z.string().trim().min(1).max(180).optional(),
   }).strict(), raw);
-  if (!['send', 'contact', 'follow-up', 'resolve'].includes(action)) throw new WorkflowError(400, 'Unknown result communication action.');
+  if (!['send', 'contact', 'callback', 'follow-up', 'resolve'].includes(action)) throw new WorkflowError(400, 'Unknown result communication action.');
+  if(body.taskTitle&&(action!=='callback'||!body.followUpOn))throw new WorkflowError(400,'Choose a due date for the callback task.');
   return withActor(actor, async tx => {
     // Verify present chart access even on a successful retry.
     await chart(tx, actor, body.patientId);
@@ -54,7 +69,7 @@ export async function resultCommunication(actor: Actor, action: string, raw: unk
     if (replay) return replay;
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`result-contact:${body.id}`]);
     const { row, source } = await tracked(tx, actor, body.patientId, body.id);
-    await confirmedPatientIdentity(tx, actor, body.patientId, body.patientIdentityHash);
+    const patient=await confirmedPatientIdentity(tx, actor, body.patientId, body.patientIdentityHash);
     if (source.hash !== body.sourceHash || source.hash !== row.source_hash) throw new WorkflowError(409, 'The result changed. Review the current source before communicating.');
     const work = (await tx.query('SELECT version FROM public.result_contact_work WHERE id=$1 AND physician_id=$2 FOR UPDATE', [body.id, actor.userId])).rows[0];
     if ((work?.version ?? 0) !== body.version) throw new WorkflowError(409, 'Communication follow-up changed. Reload before continuing.');
@@ -74,15 +89,30 @@ export async function resultCommunication(actor: Actor, action: string, raw: unk
       await tx.query(`INSERT INTO public.portal_conversation_work(id,physician_id,patient_id,state,follow_up_on)
         VALUES($1,$2,$3,'waiting_patient',$4)`, [messageId, actor.userId, body.patientId, body.followUpOn]);
     }
-    if (action === 'contact' && (!body.disposition || !body.occurredAt || body.outcome.length < 5)) throw new WorkflowError(400, 'Record the contact time, actual outcome and disposition.');
+    if ((action === 'contact'||action==='callback') && (!body.disposition || !body.occurredAt || body.outcome.length < 5)) throw new WorkflowError(400, 'Record the contact time, actual outcome and disposition.');
     if (body.occurredAt && Date.parse(body.occurredAt) > Date.now()) throw new WorkflowError(400, 'A contact attempt cannot be recorded in the future.');
+    let noteId:string|null=null,taskId:string|null=null;
+    if(action==='callback'){
+      if(row.state==='received'||!['attempted','reached'].includes(body.disposition!))throw new WorkflowError(409,'Review the current result and choose the actual outcome of the call.');
+      if(body.disposition==='reached'){
+        noteId=randomUUID();
+        await tx.query(`INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,chief_complaint,notes,template_name,status)
+          VALUES($1,$2,$3,$4,$5,$6,'Telephone follow-up','draft')`,[noteId,actor.userId,body.patientId,patient.first_name+' '+patient.last_name,
+          'Result callback: '+String(row.title).slice(0,150),'Telephone contact: '+body.occurredAt+'\n'+body.outcome]);
+      }
+      if(body.taskTitle){
+        taskId=randomUUID();
+        await tx.query("INSERT INTO public.tasks(id,physician_id,patient_id,patient_name,title,description,due_date,status,task_type,priority) VALUES($1,$2,$3,$4,$5,$6,$7,'pending','follow_up','medium')",
+          [taskId,actor.userId,body.patientId,patient.first_name+' '+patient.last_name,body.taskTitle,'Result callback: '+String(row.title),body.followUpOn]);
+      }
+    }
     if (action === 'follow-up' && !body.followUpOn) throw new WorkflowError(400, 'Choose a follow-up date.');
     if (action === 'resolve' && body.outcome.length < 5) throw new WorkflowError(400, 'Record why communication follow-up is resolved. Clinical follow-up stays separate.');
     await tx.query(`INSERT INTO public.result_contact_work(id,physician_id,patient_id,state,follow_up_on)
       VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET state=$4,follow_up_on=$5,version=result_contact_work.version+1,updated_at=now()`,
     [body.id, actor.userId, body.patientId, action === 'resolve' ? 'resolved' : 'open', action === 'resolve' ? null : body.followUpOn]);
     return recordDaily(tx, actor, body.patientId, 'result_contact', body.id, body.mutationId, request,
-      { action, outcome: body.outcome, occurredAt: body.occurredAt ?? null, disposition: body.disposition ?? null, followUpOn: body.followUpOn, messageId },
-      { version: body.version + 1, messageId });
+      { action, outcome: body.outcome, occurredAt: body.occurredAt ?? null, disposition: body.disposition ?? null, followUpOn: body.followUpOn, messageId,...(action==='callback'?{noteId,taskId}:{}) },
+      { version: body.version + 1, messageId,...(action==='callback'?{noteId,taskId}:{}) });
   });
 }

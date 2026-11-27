@@ -59,7 +59,9 @@ export async function careSource(tx: Tx, actor: Actor, patientId: string, ref: {
       measurement: { name: row.test_name, value: row.value == null ? '' : String(row.value), unit: row.unit, range: row.reference_range } };
   }
   const row = ref.kind === 'prescription'
-    ? (await tx.query('SELECT id,medication_name,dosage,frequency,status,created_at,expiration_date,refills_remaining FROM public.prescriptions WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE', [ref.id, patientId, actor.userId])).rows[0]
+    // Prescriptions are read-only for the clinician role. A row-locking
+    // SELECT applies UPDATE RLS and would silently hide existing prescriptions.
+    ? (await tx.query('SELECT id,medication_name,dosage,frequency,status,created_at,expiration_date,refills_remaining FROM public.prescriptions WHERE id=$1 AND patient_id=$2 AND physician_id=$3', [ref.id, patientId, actor.userId])).rows[0]
     : (await tx.query('SELECT id,specialist_name,reason,notes,status,report_summary,created_at,updated_at FROM public.referrals WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE', [ref.id, patientId, actor.userId])).rows[0];
   if (!row) throw new WorkflowError(404, 'Selected record is not available on this chart.');
   return { ...ref, label: String(row.medication_name ?? row.specialist_name), hash: digest(row), content: JSON.stringify(row, null, 2), date: row.created_at?.toISOString() ?? null };

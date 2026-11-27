@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect,useRef, useState } from 'react';
+import {VisitScanReview} from './VisitScanReview';
 import { FilePlus2, FileUp, Mic, NotebookPen, Trash2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -49,11 +50,16 @@ export function VisitContextPane({
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfNotice, setPdfNotice] = useState<string | null>(null);
   const pdfInput = useRef<HTMLInputElement>(null);
+  const [scan,setScan]=useState<File|null>(null);
+  const current=useRef({patientId,context,disabled,onContextChange});
+  current.current={patientId,context,disabled,onContextChange};
+  const alive=useRef(false);useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
 
   const addSource = (source: VisitContextSource) => {
-    if (context.sources.length >= MAX_SOURCES) return;
-    if (context.sources.some((s) => s.label === source.label && s.excerpt === source.excerpt)) return;
-    onContextChange({ ...context, sources: [...context.sources, source] });
+    const last=current.current;
+    if (!alive.current||last.disabled||last.patientId!==patientId||last.context.sources.length >= MAX_SOURCES) return false;
+    if (last.context.sources.some((s) => s.label === source.label && s.excerpt === source.excerpt)) return false;
+    last.onContextChange({ ...last.context, sources: [...last.context.sources, source] });return true;
   };
 
   const removeSource = (index: number) => {
@@ -139,6 +145,7 @@ export function VisitContextPane({
     try {
       const excerpt = await extractPdfExcerpt(new Uint8Array(await file.arrayBuffer()));
       if (excerpt.scanned) {
+        if(alive.current&&current.current.patientId===patientId&&!current.current.disabled)setScan(file);
         setPdfNotice(ui('This PDF has no selectable text, so nothing was attached. It may be a scan.'));
         return;
       }
@@ -293,6 +300,7 @@ export function VisitContextPane({
           {pdfError && <p role="alert" className="text-xs text-destructive">{pdfError}</p>}
           {pdfNotice && <p role="status" className="text-xs text-muted-foreground">{pdfNotice}</p>}
         </div>
+        {patientId&&<VisitScanReview key={patientId+':'+(scan?.name??'')+':'+(scan?.lastModified??'')} patientId={patientId} candidate={scan} disabled={disabled||context.sources.length>=MAX_SOURCES} onAttach={addSource} onClearCandidate={()=>setScan(null)}/>}
 
         <div className="grid gap-2 sm:grid-cols-2">
           <input
