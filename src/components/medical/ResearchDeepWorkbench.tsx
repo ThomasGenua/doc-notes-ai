@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useAuth } from '@/hooks/useAuth';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { findResearchPassages, type FollowupClaim } from '@/lib/researchPassages';
 import { deidentifyCaseText, type DeidentifyResult } from '@/lib/deidentifyCase';
@@ -90,7 +90,9 @@ const TIER_LABELS: Record<EvidenceTier, string> = {
 
 export function ResearchDeepWorkbench({ scope }: { scope: string }) {
   const ui = useUiTranslation();
-  const { user } = useAuth();
+  // Optional: this pane also renders inside standalone previews and tests.
+  // Without a provider the province falls back to the default rather than throwing.
+  const { user } = useOptionalAuth() ?? { user: null };
   // The app records the clinician's province in account metadata; normalise it
   // through the shared province list so an unknown or lowercase value does not
   // become a server-side 400.
