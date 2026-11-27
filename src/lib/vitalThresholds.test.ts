@@ -43,11 +43,15 @@ describe('critical ranges are the database’s', () => {
     expect(comparisonsIn(definition)).toEqual(ours());
   });
 
+  // A live connect plus two queries does not fit vitest's default 5 s once the
+  // whole suite is competing for the machine, and it failed there before it ever
+  // failed on a threshold. The connect is bounded so an unreachable database
+  // still fails rather than hanging, and the case gets a budget of its own.
   it('match the CHECK constraint in a migrated database, when one is available', async () => {
     const url = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
     if (!url) return; // reported by the migration test above; this one needs a live database
     // The server's driver, loaded by path: the root package does not depend on pg.
-    type Db = { Client: new (config: { connectionString: string }) => { connect(): Promise<void>; end(): Promise<void>; query<T>(sql: string): Promise<{ rows: T[] }> } };
+    type Db = { Client: new (config: { connectionString: string; connectionTimeoutMillis?: number }) => { connect(): Promise<void>; end(): Promise<void>; query<T>(sql: string): Promise<{ rows: T[] }> } };
     let pg: (Db & { default?: Db }) | null = null;
     try {
       pg = (await import(/* @vite-ignore */ fileURLToPath(new URL('../../server/node_modules/pg/lib/index.js', import.meta.url)))) as Db & { default?: Db };
@@ -55,7 +59,7 @@ describe('critical ranges are the database’s', () => {
       return;
     }
     const Client = (pg.default ?? pg).Client;
-    const client = new Client({ connectionString: url });
+    const client = new Client({ connectionString: url, connectionTimeoutMillis: 10_000 });
     await client.connect();
     try {
       // A database that has not been migrated has nothing to compare against.
@@ -69,7 +73,7 @@ describe('critical ranges are the database’s', () => {
     } finally {
       await client.end();
     }
-  });
+  }, 30_000);
 });
 
 describe('assessing a value', () => {
