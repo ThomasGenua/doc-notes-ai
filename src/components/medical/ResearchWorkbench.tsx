@@ -11,9 +11,10 @@ import {AskCanadianGuidance} from './AskCanadianGuidance';
 import {CanadianGuidelineComparison} from './CanadianGuidelineComparison';
 import {CanadianGuidelinesDirectory} from './CanadianGuidelinesDirectory';
 import {ResearchDeepWorkbench} from './ResearchDeepWorkbench';
+import type {ProvinceCode} from '@/lib/provinces';
 const input='block w-full rounded border bg-background p-2';
-export function ResearchWorkbench({scope,standalone=false,showGuidance=true}:{scope:string;standalone?:boolean;showGuidance?:boolean}) {return <Workbench key={scope} scope={scope} standalone={standalone} showGuidance={showGuidance}/>;}
-function Workbench({scope,standalone,showGuidance}:{scope:string;standalone:boolean;showGuidance:boolean}) {
+export function ResearchWorkbench({scope,standalone=false,showGuidance=true,province}:{scope:string;standalone?:boolean;showGuidance?:boolean;province?:ProvinceCode}) {return <Workbench key={scope} scope={scope} standalone={standalone} showGuidance={showGuidance} province={province}/>;}
+function Workbench({scope,standalone,showGuidance,province}:{scope:string;standalone:boolean;showGuidance:boolean;province?:ProvinceCode}) {
   const ui=useUiTranslation(),[question,setQuestion]=useState(emptyResearchQuestion),[appraisal,setAppraisal]=useState(emptyAppraisal),[approved,setApproved]=useState(false),[notice,setNotice]=useState('');
   const dirty=useRef(false);
   const reset=()=>{setQuestion(emptyResearchQuestion());setAppraisal(emptyAppraisal());setApproved(false);setNotice('');dirty.current=false;};
@@ -24,7 +25,7 @@ function Workbench({scope,standalone,showGuidance}:{scope:string;standalone:bool
   const Container=standalone?'section':'details';
   return <Container className="min-w-0 rounded-lg border p-4 space-y-3 [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10">{standalone?<h2>{ui('Research question and appraisal')}</h2>:<summary>{ui('Research question and appraisal')}</summary>}
     {showGuidance&&<><AskCanadianGuidance standalone={standalone}/><CanadianGuidelineComparison/><CanadianGuidelinesDirectory/></>}
-    <ResearchDeepWorkbench scope={scope}/>
+    <ResearchDeepWorkbench scope={scope} province={province}/>
     <p>{ui('Build a general research question. No chart text is included. PubMed opens only when you choose; do not enter patient identifiers or identifying details.')}</p>
     <div className="grid gap-3 sm:grid-cols-2">{([
       ['population','Population or condition'],['intervention','Intervention or exposure'],['comparison','Comparison (optional)'],['outcome','Outcome (optional)'],

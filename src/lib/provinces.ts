@@ -193,3 +193,14 @@ export function labCoverageNote(country: string | null | undefined, province: st
   if (/\bpsa\b|prostate[\s-]*specific/i.test(testName)) return 'on_psa';
   return null;
 }
+
+/** The clinician's province from account metadata, normalised through the list above.
+ *  Unknown, missing or lowercase values fall back to the default rather than
+ *  becoming a server-side 400. */
+export function provinceFromUser(
+  user: { user_metadata?: Record<string, unknown> | null } | null | undefined,
+): ProvinceCode {
+  const raw = user?.user_metadata?.province;
+  const code = typeof raw === 'string' ? raw.trim().toUpperCase() : null;
+  return findProvince(code)?.code ?? DEFAULT_PROVINCE;
+}

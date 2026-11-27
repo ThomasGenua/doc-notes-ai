@@ -45,6 +45,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { provinceFromUser } from "@/lib/provinces";
 import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
 import { editedSectionNames, summarizeReview } from '@/lib/reviewBurden';
 import { fetchAndMergeReviewSessions } from '@/lib/reviewSession';
@@ -1680,7 +1681,7 @@ export function NoteDetailView({
           onInsert={!isLocked&&loadedNoteId===note.id&&chartPatientId===note.patientId&&saveState!=='saving'
             ? text=>setFormData(current=>current.notes.includes(text)?current:{...current,notes:[current.notes.trimEnd(),text].filter(Boolean).join('\n\n')})
             : null}/>
-        <ResearchWorkbench scope={`${note.patientId}:${note.id}`}/>
+        <ResearchWorkbench scope={`${note.patientId}:${note.id}`} province={provinceFromUser(user)}/>
       </>}
 
       {/* On the note as well as on the task list. The task screen is not in

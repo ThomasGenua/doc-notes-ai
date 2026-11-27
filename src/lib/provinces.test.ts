@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { billingCodeHint, defaultBillingCode, LAB_COVERAGE_NOTES, labCoverageNote, labRequisitionRule, licenseLabel, PROVINCES, requisitionPaymentLabel, scheduleBillingCode, suggestedBillingCode } from './provinces';
+import { billingCodeHint, defaultBillingCode, LAB_COVERAGE_NOTES, labCoverageNote, labRequisitionRule, licenseLabel, PROVINCES, provinceFromUser, requisitionPaymentLabel, scheduleBillingCode, suggestedBillingCode } from './provinces';
 
 describe('regional billing defaults', () => {
   it('suggests OHIP K738 for Ontario e-consults', () => {
@@ -111,5 +111,18 @@ describe('lab requisition rules', () => {
     expect(labCoverageNote('CA', 'ON', 'Complete Blood Count (CBC)')).toBeNull();
     expect(labCoverageNote('CA', 'BC', 'Vitamin D')).toBeNull();
     expect(labCoverageNote('US', 'ON', 'PSA')).toBeNull();
+  });
+});
+
+describe('clinician province from account metadata', () => {
+  it('reads the recorded province, including lowercase and untrimmed values', () => {
+    expect(provinceFromUser({ user_metadata: { province: 'BC' } })).toBe('BC');
+    expect(provinceFromUser({ user_metadata: { province: 'qc' } })).toBe('QC');
+  });
+  it('falls back to the default instead of throwing when it is missing or unknown', () => {
+    expect(provinceFromUser(null)).toBe('ON');
+    expect(provinceFromUser({ user_metadata: {} })).toBe('ON');
+    expect(provinceFromUser({ user_metadata: { province: 42 } })).toBe('ON');
+    expect(provinceFromUser({ user_metadata: { province: 'XX' } })).toBe('ON');
   });
 });

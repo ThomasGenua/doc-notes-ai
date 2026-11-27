@@ -4,11 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useOptionalAuth } from '@/hooks/useAuth';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { findResearchPassages, type FollowupClaim } from '@/lib/researchPassages';
 import { deidentifyCaseText, type DeidentifyResult } from '@/lib/deidentifyCase';
-import { DEFAULT_PROVINCE, findProvince, type ProvinceCode } from '@/lib/provinces';
+import { DEFAULT_PROVINCE, type ProvinceCode } from '@/lib/provinces';
 
 type EvidenceTier = 'guideline' | 'systematic_review' | 'randomized_trial' | 'observational_or_other';
 
@@ -88,16 +87,11 @@ const TIER_LABELS: Record<EvidenceTier, string> = {
   observational_or_other: 'Observational / Other',
 };
 
-export function ResearchDeepWorkbench({ scope }: { scope: string }) {
+export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope: string; province?: ProvinceCode }) {
   const ui = useUiTranslation();
-  // Optional: this pane also renders inside standalone previews and tests.
-  // Without a provider the province falls back to the default rather than throwing.
-  const { user } = useOptionalAuth() ?? { user: null };
-  // The app records the clinician's province in account metadata; normalise it
-  // through the shared province list so an unknown or lowercase value does not
-  // become a server-side 400.
-  const profileProvince = typeof user?.user_metadata?.province === 'string' ? user.user_metadata.province : null;
-  const province = findProvince(profileProvince)?.code ?? DEFAULT_PROVINCE;
+  // The caller owns the auth read and passes the normalised province down, so
+  // this pane still renders inside standalone previews and tests.
+  const province = provinceProp ?? DEFAULT_PROVINCE;
   const ontario = province === 'ON';
   const client = useWorkflowClient(`research-deep:${scope}`);
   const [question, setQuestion] = useState('');
