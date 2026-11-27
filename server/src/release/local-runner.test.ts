@@ -40,7 +40,10 @@ test('the journal preserves missing/interrupted checks and cannot overwrite a fi
   assert.equal(evaluateLocalChecks(result, build).status, 'failed');
   const summary = record(file, 'summary').toString();
   assert.match(summary, /^ {2}test +failed \(interrupted\)$/m);
-  assert.match(summary, /^ {2}26 checks not run$/m);
+  // Everything except the two checks this run touched: lint finished, test was
+  // interrupted. Computed, not written down: adding a check to the inventory
+  // broke this assertion once (extension-package) with a hard-coded count.
+  assert.match(summary, new RegExp(`^ {2}${LOCAL_CHECK_IDS.length - 2} checks not run$`, 'm'));
   assert.match(summary, /^Not covered locally: container-images, native-ocr, deno, codeql, hosted-ci$/m);
   assert.match(summary, /^Outcome: failed$/m);
   const before = await readFile(file, 'utf8');
