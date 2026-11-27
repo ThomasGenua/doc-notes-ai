@@ -63,6 +63,50 @@ export interface Actor {
 export type Executor = Pick<pg.PoolClient, 'query'>;
 
 /**
+ * Retrying wrapper: the audit chain can refuse a repeatable-read transaction,
+ * and the refusal is correct rather than fatal.
+ *
+ * The chain trigger reads the per-physician chain tip with FOR UPDATE
+ * (20261127120000_audit-chain-tip.sql). A REPEATABLE READ transaction whose
+ * snapshot predates another writer commit gets 40001 instead of a stale tip,
+ * because chaining onto the stale tip forks the chain. Running the transaction
+ * again on a fresh snapshot both sees the newer tip and re-reads the bundle
+ * consistently, which is what the caller asked for.
+ *
+ * Only a server-raised error is retried. InstructionError also carries
+ * code 40001 for a genuine business conflict -- the record changed on another
+ * device -- and re-running that would overwrite the other writer change
+ * instead of telling the user about it.
+ *
+ * fn must therefore be safe to run twice. The first attempt transaction is rolled
+ * back, so its database writes are gone, but anything it did outside the database
+ * -- a log line, an external call -- is not.
+ */
+const MAX_SERIALIZATION_RETRIES = 2;
+
+function isStaleSnapshotFailure(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, severity } = error as { code?: unknown; severity?: unknown };
+  // node-postgres sets severity on errors the server raised; an app-thrown
+  // InstructionError does not.
+  return code === "40001" && typeof severity === "string";
+}
+
+export async function withActor<T>(
+  actor: Actor,
+  fn: (tx: Executor) => Promise<T>,
+  options: { repeatableRead?: boolean } = {},
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await runActorTransaction(actor, fn, options);
+    } catch (error) {
+      if (!isStaleSnapshotFailure(error) || attempt >= MAX_SERIALIZATION_RETRIES) throw error;
+    }
+  }
+}
+
+/**
  * Runs `fn` inside a transaction whose database session is bound to `actor`.
  *
  * When ENFORCE_DATABASE_RLS is on, the actor's id is published to
@@ -77,7 +121,7 @@ export type Executor = Pick<pg.PoolClient, 'query'>;
  * released on COMMIT or ROLLBACK and cannot leak to the next checkout of this
  * pooled connection.
  */
-export async function withActor<T>(
+async function runActorTransaction<T>(
   actor: Actor,
   fn: (tx: Executor) => Promise<T>,
   options: { repeatableRead?: boolean } = {},

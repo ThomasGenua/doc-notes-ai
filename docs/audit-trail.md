@@ -212,6 +212,44 @@ operator with `service_role` verifies every stream. It returns `broken_links`
 (a row whose `prev_hash` does not match its predecessor) and `forked_rows` (a
 predecessor claimed by more than one row); both must be zero.
 
+### A snapshot older than the chain is refused, not chained
+
+Ordering by `seq` fixed the order of rows that had already been written. It did
+not fix which row the builder chains onto, and until
+`20261127120000_audit-chain-tip.sql` a transaction whose snapshot predated
+another writer's commit could still chain onto a predecessor that already had a
+child. Found 2026-11-27, on the same table, from four forked streams.
+
+The trigger read the tail with a plain `SELECT`. Under READ COMMITTED each
+statement takes a fresh snapshot, so after the advisory lock the tail read sees
+the other writer's committed row. Under REPEATABLE READ -- which
+`patient-export.ts` uses deliberately, so a multi-page bundle is internally
+consistent -- the snapshot is fixed at the transaction first query. That
+transaction can block on the lock, be granted it *after* the other writer
+committed, and still read a tail that predates the commit.
+
+All four forks are the same shape: an `export` row whose `created_at` is
+*earlier* than an `update` row and whose `seq` is later, because the export
+opened first and appended second. No concurrency inside the trigger was needed
+to produce it: one session in REPEATABLE READ, one in READ COMMITTED, and a
+lock that had to wait.
+
+`public.audit_chain_tips` now records each stream last hash, updated by the
+trigger in the same transaction as the row. The trigger reads it `FOR UPDATE`:
+
+- READ COMMITTED re-reads the newest committed version, so the tail is right.
+- REPEATABLE READ raises `40001` when the tip changed after the snapshot began,
+  instead of handing back the stale row.
+
+`withActor` then runs the transaction again on a fresh snapshot, twice at most,
+so the clinician sees a result rather than a conflict. The retried export still
+reads one snapshot throughout -- a later one, never a mixture of two. That is
+what its test asserts, along with the fact that the retry actually happened.
+
+The four forked streams were left alone. No chain was re-baselined: rewriting
+them is an operator decision recorded in `audit_chain_rebaselines`, not something
+a bug fix should do quietly.
+
 ### When the chain is rewritten
 
 Recomputing hashes is sometimes necessary — the digest changed twice, and the
