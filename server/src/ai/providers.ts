@@ -11,7 +11,8 @@
  *
  * AI Assistant fallback:
  *   ANTHROPIC_API_KEY — used only when DeepSeek/primary chat fails with a
- *   transport/provider availability error. Never exposed to the browser.
+ *   transport/provider availability error, and only by
+ *   chatCompletionWithFailover() below. Never exposed to the browser.
  *
  * Transcription still expects an OpenAI-compatible /v1/audio/transcriptions
  * endpoint (AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY). DeepSeek chat does
@@ -48,7 +49,8 @@ export function openAiApiKey(): string {
 export function openAiFastModel(): string {
   const explicit = process.env.OPENAI_FAST_MODEL?.trim();
   if (explicit) return explicit;
-  // DeepSeek retired deepseek-chat; the current standard id is deepseek-flash.
+  // The DeepSeek id retired in 2026 is deliberately not named here: the
+  // provider-scan test asserts that dead id appears nowhere in server/src.
   if (deepseekKey() && !process.env.AI_GATEWAY_URL?.trim()) return 'deepseek-flash';
   return 'gpt-4.1-mini';
 }
@@ -99,4 +101,178 @@ export function isProviderAvailabilityFailure(status: number | null, err?: unkno
   }
   if (status == null) return true;
   return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+/**
+ * Raised when the deployment has no usable primary chat provider.
+ *
+ * It is typed, not a string match, so a route can answer 503 ("this is not
+ * configured here") rather than 502 ("the provider failed") without guessing
+ * from the message.
+ */
+export class AiProviderNotConfiguredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AiProviderNotConfiguredError';
+  }
+}
+
+export type ChatCompletionProvider = 'deepseek' | 'anthropic' | 'gateway';
+
+export interface ChatCompletionRequest {
+  /** Instructions the model must follow. Sent verbatim. */
+  system: string;
+  /** The untrusted material to work on. Sent verbatim. */
+  user: string;
+  maxTokens: number;
+  /** Per-attempt timeout; defaults to AI_CHAT_TIMEOUT_MS. */
+  timeoutMs?: number;
+  /** Tests only: replaces globalThis.fetch so no request leaves the process. */
+  fetchImpl?: typeof fetch;
+  /**
+   * Optional sink. Receives the provider id and HTTP status only — never the
+   * prompt, the completion, or anything derived from either.
+   */
+  log?: { warn: (obj: unknown, msg?: string) => void };
+}
+
+export interface ChatCompletionResult {
+  content: string;
+  provider: ChatCompletionProvider;
+  model: string;
+  failover: boolean;
+}
+
+/**
+ * One chat call, with the one failover this deployment actually has.
+ *
+ * The primary is the OpenAI-compatible endpoint behind openAiChatUrl() — in a
+ * deployment with no AI_GATEWAY_URL that is DeepSeek, and that is the only
+ * case this helper serves: a gateway deployment posts to gatewayUrl() itself
+ * and never reaches here. Anthropic is tried once, and only for a
+ * transport/provider-availability failure. A 400/401/403/404/413/422 is a
+ * content, auth or contract problem, so failing over would hide it and pay a
+ * second provider to do so.
+ *
+ * Nothing is added to either body: the supplied system/user strings are the
+ * whole conversation. Logging is limited to provider and status.
+ */
+export async function chatCompletionWithFailover(
+  request: ChatCompletionRequest,
+): Promise<ChatCompletionResult> {
+  const doFetch = request.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = request.timeoutMs ?? AI_CHAT_TIMEOUT_MS;
+
+  if (process.env.AI_GATEWAY_URL?.trim()) {
+    // Callers branch on AI_GATEWAY_URL before choosing this helper. Reaching
+    // here means that branch is wrong, and silently using DeepSeek would send
+    // patient content somewhere the gateway deployment did not assess.
+    throw new AiProviderNotConfiguredError(
+      'AI_GATEWAY_URL is set; the chat failover helper is only used by direct-provider deployments.',
+    );
+  }
+
+  const primaryUrl = openAiChatUrl();
+  const primaryKey = openAiApiKey();
+  if (!primaryUrl || !primaryKey) {
+    throw new AiProviderNotConfiguredError(
+      'No primary chat provider is configured. Set DEEPSEEK_API_KEY, or configure AI_GATEWAY_URL with AI_GATEWAY_API_KEY.',
+    );
+  }
+
+  const primaryModel = openAiFastModel();
+  let primary: Response | null = null;
+  let primaryError: unknown;
+  try {
+    primary = await doFetch(primaryUrl, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Authorization: `Bearer ${primaryKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: primaryModel,
+        max_tokens: request.maxTokens,
+        messages: [
+          { role: 'system', content: request.system },
+          { role: 'user', content: request.user },
+        ],
+      }),
+    });
+  } catch (err) {
+    primaryError = err;
+  }
+
+  if (!primary) {
+    if (!isProviderAvailabilityFailure(null, primaryError)) {
+      request.log?.warn({ provider: 'deepseek', status: null }, 'chat provider request failed; not failing over');
+      throw primaryError instanceof Error ? primaryError : new Error('Chat provider request failed.');
+    }
+    request.log?.warn({ provider: 'deepseek', status: null }, 'chat provider unavailable; failing over');
+  } else if (primary.ok) {
+    return {
+      content: await openAiChatContent(primary),
+      provider: 'deepseek',
+      model: primaryModel,
+      failover: false,
+    };
+  } else if (!isProviderAvailabilityFailure(primary.status)) {
+    // Content, auth or contract failure: surface it rather than masking it
+    // behind a second provider (and a second bill).
+    request.log?.warn({ provider: 'deepseek', status: primary.status }, 'chat provider refused the request; not failing over');
+    throw new Error(`Chat provider responded ${primary.status}.`);
+  } else {
+    request.log?.warn({ provider: 'deepseek', status: primary.status }, 'chat provider unavailable; failing over');
+  }
+
+  const failoverKey = anthropicApiKey();
+  if (!failoverKey) {
+    throw new Error('The primary chat provider failed and ANTHROPIC_API_KEY is not configured for failover.');
+  }
+  const failoverModel = anthropicModel();
+  let secondary: Response;
+  try {
+    secondary = await doFetch(anthropicMessagesUrl(), {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        'x-api-key': failoverKey,
+        'anthropic-version': '2023-06-01',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: failoverModel,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: [{ role: 'user', content: request.user }],
+      }),
+    });
+  } catch (err) {
+    request.log?.warn({ provider: 'anthropic', status: null }, 'chat failover transport failure');
+    throw err instanceof Error ? err : new Error('Chat failover request failed.');
+  }
+  if (!secondary.ok) {
+    request.log?.warn({ provider: 'anthropic', status: secondary.status }, 'chat failover failed');
+    throw new Error(`Chat failover provider responded ${secondary.status}.`);
+  }
+  return {
+    content: await anthropicChatContent(secondary),
+    provider: 'anthropic',
+    model: failoverModel,
+    failover: true,
+  };
+}
+
+async function openAiChatContent(response: Response): Promise<string> {
+  const wire = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
+  const content = wire.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') throw new Error('Chat provider returned no content.');
+  return content;
+}
+
+async function anthropicChatContent(response: Response): Promise<string> {
+  const wire = (await response.json()) as { content?: Array<{ text?: unknown }> };
+  const text = wire.content?.[0]?.text;
+  if (typeof text !== 'string') throw new Error('Chat failover provider returned no content.');
+  return text;
 }

@@ -92,6 +92,57 @@ describe('encounter-consent request flag', () => {
   });
 });
 
+describe('deepgram ambient-transcription boundary', () => {
+  it('refuses in production until acknowledged with an explicit credential-free HTTPS endpoint', async () => {
+    const { config } = await import('../config.js');
+    const { deepgramBoundaryRefusal } = await import('./boundary.js');
+    const prior = {
+      env: config.NODE_ENV,
+      acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED,
+      url: process.env.DEEPGRAM_API_URL,
+    };
+    try {
+      config.NODE_ENV = 'production';
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
+      process.env.DEEPGRAM_API_URL = 'https://deepgram.example.ca/v1/listen';
+      assert.match(deepgramBoundaryRefusal() ?? '', /not been acknowledged/);
+
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
+      delete process.env.DEEPGRAM_API_URL;
+      assert.match(deepgramBoundaryRefusal() ?? '', /DEEPGRAM_API_URL/);
+
+      const unsafe = [
+        'http://deepgram.example.ca/v1/listen',
+        'https://user:pw@deepgram.example.ca/v1/listen',
+        'https://deepgram.example.ca/v1/listen?t=1',
+        'https://deepgram.example.ca/v1/listen#x',
+      ];
+      for (const url of unsafe) {
+        process.env.DEEPGRAM_API_URL = url;
+        const refusal = deepgramBoundaryRefusal();
+        assert.notEqual(refusal, null, url);
+        // The refusal names what is wrong, never the URL itself: its query
+        // string or embedded credential may be the secret.
+        assert.ok(!(refusal ?? '').includes('user:pw'), 'refusal must not echo credentials');
+        assert.ok(!(refusal ?? '').includes('t=1'), 'refusal must not echo the query string');
+      }
+
+      process.env.DEEPGRAM_API_URL = 'https://deepgram.example.ca/v1/listen';
+      assert.equal(deepgramBoundaryRefusal(), null);
+
+      config.NODE_ENV = 'development';
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
+      process.env.DEEPGRAM_API_URL = 'http://insecure.example.ca/v1/listen';
+      assert.equal(deepgramBoundaryRefusal(), null);
+    } finally {
+      config.NODE_ENV = prior.env;
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = prior.acknowledged;
+      if (prior.url === undefined) delete process.env.DEEPGRAM_API_URL;
+      else process.env.DEEPGRAM_API_URL = prior.url;
+    }
+  });
+});
+
 describe('clinical functions flag in the public boundary state', () => {
   it('reports whether the clinical-decision functions can run, so the client can hide what would only 403', async () => {
     const { config } = await import('../config.js');

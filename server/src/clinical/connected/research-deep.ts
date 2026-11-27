@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { config } from '../../config.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../../ai/boundary.js';
+import { AiProviderNotConfiguredError, chatCompletionWithFailover } from '../../ai/providers.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { loadOntarioIndex, ontarioListing } from '../ontario-formulary.js';
 import { digest, id, parse, WorkflowError } from './shared.js';
@@ -294,8 +295,6 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
     }
     const refusal = dataBoundaryRefusal();
     if (refusal) throw new WorkflowError(503, refusal);
-    const key = process.env.AI_GATEWAY_API_KEY;
-    if (!key) throw new WorkflowError(503, 'The research model is not configured.');
     await assertAiAccess(actor.userId);
 
     const ids = body.sources.map((s) => s.pmid);
@@ -342,37 +341,58 @@ Rules:
 
     let rawBrief: unknown;
     try {
-      const response = await fetch(gatewayUrl(), {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(75_000),
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'google/gemini-2.5-flash',
-          max_tokens: 4500,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            {
-              role: 'user',
-              content: JSON.stringify({
-                question: body.question,
-                sources: sources.map(({ pmid, title, journal, date, publicationTypes, abstract, openAccessExcerpt }) => ({
-                  pmid,
-                  title,
-                  journal,
-                  date,
-                  publicationTypes,
-                  abstract,
-                  ...(openAccessExcerpt ? { pmc_oa: openAccessExcerpt } : {}),
-                })),
-              }),
-            },
-          ],
-        }),
+      const userPayload = JSON.stringify({
+        question: body.question,
+        sources: sources.map(({ pmid, title, journal, date, publicationTypes, abstract, openAccessExcerpt }) => ({
+          pmid,
+          title,
+          journal,
+          date,
+          publicationTypes,
+          abstract,
+          ...(openAccessExcerpt ? { pmc_oa: openAccessExcerpt } : {}),
+        })),
       });
-      const wire = JSON.parse(await boundedText(response, 120_000)) as { choices?: Array<{ message?: { content?: string } }> };
-      rawBrief = JSON.parse((wire.choices?.[0]?.message?.content ?? '').replace(/^```(?:json)?\s*|\s*```$/g, ''));
-    } catch {
+
+      let content: string;
+      if (process.env.AI_GATEWAY_URL?.trim()) {
+        // Gateway deployment: unchanged. This is the endpoint and model the
+        // production pilot was assessed for, and the boundary gate above has
+        // already refused a production start without a usable URL.
+        const key = process.env.AI_GATEWAY_API_KEY;
+        if (!key) throw new WorkflowError(503, 'The research model is not configured.');
+        const response = await fetch(gatewayUrl(), {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(75_000),
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'google/gemini-2.5-flash',
+            max_tokens: 4500,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPayload },
+            ],
+          }),
+        });
+        const wire = JSON.parse(await boundedText(response, 120_000)) as { choices?: Array<{ message?: { content?: string } }> };
+        content = wire.choices?.[0]?.message?.content ?? '';
+      } else {
+        // Direct-provider deployment: one call path, with the single
+        // availability failover providers.ts owns.
+        const completion = await chatCompletionWithFailover({
+          system: systemPrompt,
+          user: userPayload,
+          maxTokens: 4500,
+          timeoutMs: 75_000,
+        });
+        content = completion.content;
+      }
+
+      rawBrief = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+    } catch (err) {
+      if (err instanceof WorkflowError) throw err;
+      if (err instanceof AiProviderNotConfiguredError) throw new WorkflowError(503, err.message);
       throw new WorkflowError(502, 'The deep evidence brief could not be generated. Retrieved sources remain available.');
     }
 
