@@ -62,7 +62,8 @@ function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
             v.comparison&&<small>{ui('Since')} {formatClinicTime(new Date(v.comparison),'yyyy-MM-dd')}</small>}
           {v.facts.map(f=><Button type="button" key={f.kind} variant="link" size="sm" className="h-auto whitespace-normal text-left" onClick={()=>void read(v,f)}>
             {ui(labels[f.state]??'Open current source')}: {f.kind!=='booking'&&<span translate="no">{f.label} · </span>}
-            {f.kind==='booking'&&ui('window ends')+' '}{f.kind==='document'?formatClinicTime(new Date(f.date),'yyyy-MM-dd'):f.date}
+            {f.kind==='booking'&&!f.bookedFor&&ui('window ends')+' '}{f.bookedFor?formatClinicTime(new Date(f.bookedFor),'yyyy-MM-dd HH:mm'):
+              f.kind==='document'?formatClinicTime(new Date(f.date),'yyyy-MM-dd'):f.date}
           </Button>)}
           {!v.facts.length&&v.patientId&&<span>{ui('No matching items in these GPTDoc records.')}</span>}
           {v.patientId&&onOpenPatient&&<Button type="button" size="sm" variant="outline" onClick={()=>onOpenPatient(v.patientId!)}>{ui('Open chart')}</Button>}

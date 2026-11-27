@@ -36,10 +36,10 @@ async function source(tx:Tx,actor:Actor,b:{patientId:string;noteId:string}){
   if((await tx.query(`SELECT 1 FROM public.consent_directives WHERE patient_id=$1 AND physician_id=$2
     AND effective_on<=public.clinic_today() AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today()) LIMIT 1`,[b.patientId,actor.userId])).rowCount)
     throw new WorkflowError(409,'Review the active consent directive before preparing paperwork.');
-  const adds=(await tx.query('SELECT id,body FROM public.note_addenda WHERE note_id=$1 AND physician_id=$2 ORDER BY id',[b.noteId,actor.userId])).rows;
+  const adds=(await tx.query('SELECT id,body,created_at FROM public.note_addenda WHERE note_id=$1 AND physician_id=$2 ORDER BY created_at,id',[b.noteId,actor.userId])).rows;
   const {assessment,plan}=reviewedAssessmentAndPlan(n.notes,n.sections);
   return {hash:digest({patient,n,adds}),patientName:[patient.first_name,patient.last_name].join(' '),visitType:n.visit_type as string,hasAddenda:!!adds.length,
-    signedText:String(n.notes??''),addenda:adds.map(a=>String(a.body)),
+    signedText:String(n.notes??''),addenda:adds.map(a=>({at:a.created_at,body:String(a.body)})),
     items:kinds.map(kind=>({kind,title:titles[kind],content:paperworkText(kind,n.day,assessment,plan,!!adds.length)}))};
 }
 export async function paperworkAction(actor:Actor,action:string,raw:unknown){

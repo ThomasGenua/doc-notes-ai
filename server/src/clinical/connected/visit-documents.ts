@@ -131,6 +131,7 @@ export async function visitDocumentAction(actor: Actor, action: string, raw: unk
       )).rows[0];
 
       if(prior?.bundle_kind){
+        if(body.kind!==prior.bundle_kind)throw new WorkflowError(409,'Start a new document to use a different audience.');
         const current=await currentPaperworkHash(tx,actor,body);
         if((body.reviewedSourceHash??prior.bundle_source_hash)!==current)
           throw new WorkflowError(409,'Review the current signed note and addenda before updating this bundle draft.');

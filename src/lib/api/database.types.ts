@@ -2,11 +2,11 @@
 export type PaperworkKind = 'gp_letter' | 'patient_take_home' | 'work_note';
 export interface PaperworkPreview {
   noteId:string; patientId:string; patientName:string; visitType:string; sourceHash:string; defaultsVersion:number;
-  selected:PaperworkKind[]; hasAddenda:boolean; addenda:string[]; signedText:string;
+  selected:PaperworkKind[]; hasAddenda:boolean; addenda:{at:string;body:string}[]; signedText:string;
   items:{kind:PaperworkKind;title:string;content:string;existing:boolean;stale:boolean}[];
 }
 export interface PreparedPaperwork {noteId:string; patientId:string; created:PaperworkKind[]; kept:PaperworkKind[]}
-export interface MorningFact {kind:'document'|'booking'|'expected';id:string;label:string;state:string;date:string;hash:string}
+export interface MorningFact {kind:'document'|'booking'|'expected';id:string;label:string;state:string;date:string;bookedFor:string|null;hash:string}
 export interface MorningVisit {appointmentId:string;patientId:string|null;name:string;scheduledAt:string;comparison:string|null;status:'unlinked'|'withheld'|'no-prior'|'available';facts:MorningFact[]}
 export interface MorningCursor {day:string;at:string;id:string}
 export interface MorningPage {day:string;checkedAt:string;items:MorningVisit[];next:MorningCursor|null}

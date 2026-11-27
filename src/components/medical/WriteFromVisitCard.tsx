@@ -15,6 +15,7 @@ import { printContent } from '@/utils/printUtils';
 import { escapeHtml } from '@/lib/htmlEscape';
 import {apiPost} from '@/lib/api/client';
 import type {PaperworkPreview} from '@/lib/api/database.types';
+import {formatClinicTime} from '@/lib/clinicTime';
 import {
   checkVisitDocumentGroundingLocal,
   VISIT_DOCUMENT_KIND_LABELS,
@@ -295,7 +296,7 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={writing}
+                  disabled={writing||bundleTab}
                   onClick={() => {
                     // With a space after it, ready to be finished: who it is for, how long, what to stress.
                     setKind(starter.kind);
@@ -347,7 +348,7 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
                 {bundleTab&&<div className="space-y-1 rounded border p-2">
                   <Button type="button" variant="outline" onClick={()=>void reviewSource()}>{ui('Review current signed source')}</Button>
                   {review&&<><pre className="whitespace-pre-wrap" translate="no">{review.signedText}</pre>
-                    {review.addenda.map((body,i)=><p className="whitespace-pre-wrap" key={i} translate="no">{ui('Addendum')}: {body}</p>)}
+                    {review.addenda.map((a,i)=><p className="whitespace-pre-wrap" key={i} translate="no">{ui('Addendum')} · {formatClinicTime(new Date(a.at),'yyyy-MM-dd HH:mm zzz')}: {a.body}</p>)}
                     <label><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/> {ui('I reconciled this draft with the signed note and all addenda. Save the tab to record this review.')}</label></>}
                 </div>}
                 <Label htmlFor="write-from-visit-draft">{ui('Draft')}</Label>

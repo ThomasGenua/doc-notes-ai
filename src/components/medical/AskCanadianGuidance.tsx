@@ -22,6 +22,7 @@ export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalon
   const [open,setOpen]=useState(seed!==undefined);
   const register=useGuidanceRegister(open);
   const [question, setQuestion] = useState(seed??'');
+  const [browse,setBrowse]=useState('');
   const [researchSource,setResearchSource]=useState<string|null>(null);
   const [patientView,setPatientView]=useState<{id:string;sha:string;record:string}|null>(null);
   const [request, setRequest] = useState<{text: string; preview: boolean} | null>(null);
@@ -38,6 +39,12 @@ export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalon
     event.preventDefault();
     if (question.trim()) setRequest({text: question, preview: allowPreview && preview});
   }
+  // This narrows the shelf, never the exact-match/release gate. It is not sent anywhere.
+  const words=browse.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const onShelf=(s:string)=>!visit||words.every(w=>s.toLowerCase().includes(w));
+  const shelf=guidanceTopics.filter(t=>!t.withdrawn&&onShelf(t.question+' '+(t.editorialScope?.population??'')+' '+t.findings[0]?.jurisdiction));
+  if(visit)shelf.sort((a,b)=>Number(b.findings[0]?.jurisdiction==='Ontario')-Number(a.findings[0]?.jurisdiction==='Ontario'));
+  const pathways=ontarioPathways.filter(p=>onShelf(p.question+' '+p.label));
 
   useEffect(() => {
     if (!request) return;
@@ -66,15 +73,19 @@ export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalon
     <p className="text-sm text-muted-foreground">{ui('This small English-language collection is not a live guideline search.')}</p>
     {visit&&open&&<VisitGuidanceTopics choose={edit} question={question}/>}
     {!register?.releases.length && !allowPreview && <p className="text-sm">{ui('Original publications are available. Reviewed answers require a current register.')}</p>}
+    {visit&&<label className="block">{ui('Find a bedside question')}<input type="search" autoComplete="off" spellCheck={false}
+      maxLength={MAX_GUIDANCE_QUESTION} className="block w-full rounded border bg-background p-2" value={browse}
+      onChange={e=>{setBrowse(e.target.value);edit('');}}/></label>}
     <form onSubmit={submit} className="space-y-3" autoComplete="off">
       <fieldset className="space-y-1"><legend className="text-sm font-medium">{ui('Questions in this collection')}</legend>
-        {guidanceTopics.filter(topic => !topic.withdrawn).map(topic => <Button type="button" key={topic.id} variant="outline" size="sm"
+        {shelf.map(topic => <Button type="button" key={topic.id} variant="outline" size="sm"
           className="mr-2 h-auto whitespace-normal text-left" lang="en" onClick={() => pick(topic.question)}>{topic.question}</Button>)}
       </fieldset>
       <fieldset className="space-y-1"><legend className="text-sm font-medium">{ui('Ontario program pathways · links only')}</legend>
-        {ontarioPathways.map(p => <Button key={p.question} type="button" variant="outline" size="sm" className="mr-2 h-auto whitespace-normal text-left"
+        {pathways.map(p => <Button key={p.question} type="button" variant="outline" size="sm" className="mr-2 h-auto whitespace-normal text-left"
           lang="en" onClick={()=>{edit(p.question);setRequest({text:p.question,preview:false});}}>{p.question}</Button>)}
       </fieldset>
+      {visit&&!shelf.length&&!pathways.length&&<p role="status">{ui('No matching listed question. You can still enter a general question below.')}</p>}
       <label className="block">{ui('Your general question')}<input className="block w-full rounded border bg-background p-2"
         value={question} onChange={e => edit(e.target.value)} maxLength={MAX_GUIDANCE_QUESTION} spellCheck={false} autoComplete="off" /></label>
       {allowPreview && <label className="block text-sm"><input type="checkbox" checked={preview} onChange={e => {

@@ -8,7 +8,7 @@ import {digest,id,parse,WorkflowError} from './shared.js';
 const cursor=z.object({at:z.string().datetime({offset:true}),id,day:calendarDay}).strict();
 const list=z.object({after:cursor.optional()}).strict();
 const read=z.object({appointmentId:id,patientId:id,kind:z.enum(['document','booking','expected']),id,hash:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
-type Fact={id:string;label:string;state:string;date:string;revision:number;detail?:string;noteId?:string};
+type Fact={id:string;label:string;state:string;date:string;revision:number;detail?:string;bookedFor?:string|null};
 const pageSize=40;
 // Bound the appointment set *before* looking up the most relevant row per
 // category. No per-patient AI calls, OCR, cached prose or EMR dependency.
@@ -34,7 +34,9 @@ const roster=`WITH slots AS MATERIALIZED (
      AND r.source_path=d.file_path AND d.uploaded_at>prior.scheduled_at AND d.uploaded_at<=now()
    ORDER BY d.uploaded_at DESC,d.id LIMIT 1) doc ON true
  LEFT JOIN LATERAL (SELECT jsonb_build_object('id',r.id,'label','Follow-up','state',${bookingState},'date',r.through_day,
-      'revision',coalesce(link.revision,0),'detail',concat_ws(' / ',r.from_day,r.through_day,a.scheduled_at),'noteId',r.note_id) AS fact
+      'revision',coalesce(link.revision,0),'bookedFor',CASE WHEN (${bookingState})='booked' THEN a.scheduled_at END,
+      'detail',concat('Requested window: ',r.from_day,' – ',r.through_day,CASE WHEN (${bookingState})='booked' THEN
+        concat(' · Booked: ',to_char(a.scheduled_at AT TIME ZONE current_setting('app.clinic_time_zone'),'YYYY-MM-DD HH24:MI'),' ',current_setting('app.clinic_time_zone')) ELSE '' END)) AS fact
    FROM private.visit_booking_requests r ${bookingJoin}
    WHERE s.allowed AND r.patient_id=s.chart_id AND r.physician_id=$1 AND r.withdrawn_at IS NULL
      AND (a.id IS NULL OR a.status NOT IN ('completed','checkout'))
@@ -72,7 +74,7 @@ export async function morningChangesAction(actor:Actor,action:string,raw:unknown
     }
     const items=rows.slice(0,pageSize).map(r=>({appointmentId:r.id,patientId:r.allowed?r.chart_id:null,name:r.patient_name,scheduledAt:r.scheduled_at,
       comparison:r.prior,status:!r.patient_id?'unlinked':!r.chart_id||!r.allowed?'withheld':!r.prior?'no-prior':'available',
-      facts:kinds.flatMap(kind=>{const f=r[kind];return f?[{kind,id:f.id,label:f.label,state:f.state,date:f.date,hash:digest(f)}]:[];})}));
+      facts:kinds.flatMap(kind=>{const f=r[kind];return f?[{kind,id:f.id,label:f.label,state:f.state,date:f.date,bookedFor:f.bookedFor??null,hash:digest(f)}]:[];})}));
     if(items.length)await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id)
       SELECT $1,$1,'view','morning_list',v.id,v.patient_id FROM public.appointments v WHERE v.physician_id=$1 AND v.id=ANY($2::uuid[])`,
       [actor.userId,items.map(i=>i.appointmentId)]);
