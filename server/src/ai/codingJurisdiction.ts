@@ -51,6 +51,7 @@ const JURISDICTION_DEPENDENT = new Set([
   'icd-lookup',
   'voice-to-note',
   'note-style-preview',
+  'visit-copilot',
 ]);
 
 export function dependsOnJurisdiction(name: string): boolean {

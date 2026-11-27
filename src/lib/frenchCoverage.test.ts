@@ -71,7 +71,12 @@ const INVARIANT_IN_FRENCH = new Set([
   'Description', 'Type', 'Messages', 'Document', 'Documents', 'Date', 'Logo', 'OCR', 'Microphone', 'Format',
   'Standard', 'SOAP', 'Minutes', 'Canada', 'MD-12345', 'Blue Cross Blue Shield', 'XYZ123456789', 'GRP001',
   'ICD-10', 'CPT', 'PMID', 'SHA-256', 'DIN {din}', '15 minutes', '30 minutes', '45 minutes', '{count} min',
-  '{count} minutes', '{minutes} min', 'µmol/L', 'mg/dL', 'mmHg', 'bpm', '/min', 'kg', 'cm', 'Dose {number}',
+  '{count} minutes', '{minutes} min', 'µmol/L', 'mg/dL', 'g/dL', 'g/L', 'mmol/L', 'mmHg', 'bpm', '/min', 'kg', 'lb', 'cm', 'Dose {number}', 'Dose (mg)',
+  'Impression', 'Intervention', 'OPTN / UNOS (2016)',
+  'Bush et al. (1998)', 'Cockcroft & Gault (1976)', 'Figge et al. (1998)', 'Kline et al. (2004)',
+  'Kroenke et al. (2001)', 'Lim et al. (2003)', 'McIsaac et al. (1998)', 'Payne et al. (1973)',
+  'Pisters et al. (2010)', 'Pugh et al. (1973)', 'Six et al. (2008)', 'Spitzer et al. (2006)',
+  'Wells et al. (2000)', 'Wells et al. (2003)',
   'via {method}', '{name} ({relationship})', '{time} · {source} · correction', 'Correction — {reason}',
   '{title} — {language}, {date}', '· version',
 ]);

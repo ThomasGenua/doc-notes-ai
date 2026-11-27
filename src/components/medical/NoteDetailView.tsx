@@ -86,6 +86,7 @@ import { CriticalFactsTray } from "./CriticalFactsTray";
 import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { WriteFromVisitCard } from "./WriteFromVisitCard";
+import { VisitCopilotPanel } from "./VisitCopilotPanel";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { isEmrExportTemplate } from "@/utils/pdfGenerator";
 import { formatChartContext } from "@/lib/chartContext";
@@ -1736,11 +1737,22 @@ export function NoteDetailView({
         <WriteFromVisitCard
           key={note.id}
           patientId={note.patientId ?? null}
+          noteId={note.id}
           note={formData.notes || note.notes || ''}
           transcript={formData.transcript || note.transcript || null}
           noteLanguage={note.noteLanguage ?? null}
           signed={isLocked}
           fileStem={`visit-document-${formatClinicTime(note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt), 'yyyy-MM-dd')}`}
+        />
+      )}
+
+      {!isNew && note?.id && (
+        <VisitCopilotPanel
+          key={`copilot:${note.id}`}
+          patientId={note.patientId ?? null}
+          note={formData.notes || note.notes || ''}
+          transcript={formData.transcript || note.transcript || null}
+          signed={isLocked}
         />
       )}
 

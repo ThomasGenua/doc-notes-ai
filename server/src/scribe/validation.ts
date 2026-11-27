@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SUPPORTED_LANGUAGE_CODES } from '../ai/language.js';
+import { CAPTURE_MODES, visitContextSchema } from '../ai/visitContext.js';
 import { intakeSelection } from '../clinical/connected/intake.js';
 
 /**
@@ -29,6 +30,8 @@ export const workspacePayload = z.object({
   speakerFork:z.object({changes:roleChanges,edited:z.string().max(100000).optional()}).strict().nullable().optional(),
   previousSpeakerDrafts:z.array(z.object({note:z.string().min(1).max(100000),changes:roleChanges}).strict()).max(5).optional(),
   intakeSelection: intakeSelection.nullable().optional(),
+  captureMode: z.enum(CAPTURE_MODES).optional(),
+  visitContext: visitContextSchema.nullable().optional(),
   transcript: z.string().max(200000),
   note: z.string().max(100000),
   aiDraft: z.string().max(100000),

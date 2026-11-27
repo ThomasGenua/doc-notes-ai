@@ -28,4 +28,14 @@ describe('local presentation-only observations', () => {
     expect(detectDocumentationEdits('1. Diabetes\n2. Asthma\n3. Follow up', 'Diabetes\nAsthma\nFollow up', 'en')).toEqual([]);
     expect(detectDocumentationEdits('The patient has asthma.', 'Asthma.', 'en')).toEqual([]);
   });
+  it('recognizes numbered-plan and concise-vitals-line edits when every clinical fact stays identical', () => {
+    const beforePlan = 'ASSESSMENT:\nHypertension.\n\nPLAN:\nContinue ramipril 5 mg daily\nFollow up in 4 weeks';
+    const afterPlan = 'ASSESSMENT:\nHypertension.\n\nPLAN:\n1. Continue ramipril 5 mg daily\n2. Follow up in 4 weeks';
+    expect(detectDocumentationEdits(beforePlan, afterPlan, 'en')).toEqual(['numbered-plan']);
+    expect(detectDocumentationEdits(beforePlan, afterPlan.replace('5 mg', '10 mg'), 'en')).toEqual([]);
+
+    const splitVitals = 'BP 120/80 mmHg\nHR 72/min\nRR 14/min';
+    const oneLineVitals = 'Vitals: BP 120/80 mmHg, HR 72/min, RR 14/min';
+    expect(detectDocumentationEdits(splitVitals, oneLineVitals, 'en')).toEqual(['concise-vitals-line']);
+  });
 });

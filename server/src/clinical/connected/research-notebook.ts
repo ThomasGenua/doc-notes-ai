@@ -5,6 +5,7 @@ import {calendarDay} from './daily-shared.js';
 import {practiceTransaction} from './practice-work.js';
 const short=z.string().trim().max(180).refine(v=>Array.from(v).every(c=>c.charCodeAt(0)>=32&&c.charCodeAt(0)!==127));
 const kinds=z.enum(['research-question','research-learning']);
+const cpdFrameworks = z.enum(['none', 'cfpc_mainpro_self_learning', 'rcpsc_section_2_plp']);
 export const savedQuestion=z.object({population:short.refine(Boolean),intervention:short.refine(Boolean),comparison:short,outcome:short,design:z.enum(['any','trial','review','guideline']),since:z.string().regex(/^(?:19\d{2}|20\d{2})?$/)}).strict();
 async function audit(tx:Tx,actor:Actor,recordId:string,operation:string,kind:string){
   await tx.query("INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,new_values) VALUES($1,$1,'update','practice_work_configs',$2,$3::jsonb)",[actor.userId,recordId,JSON.stringify({operation,kind})]);
@@ -35,7 +36,7 @@ export async function researchNotebookAction(actor:Actor,action:string,raw:unkno
     });
   }
   const common={id,name:short.refine(Boolean),confirmed:z.literal(true),noPatientData:z.literal(true)};
-  const body=action==='save-question'?parse(z.object({...common,question:savedQuestion}).strict(),raw):action==='save-learning'?parse(z.object({...common,libraryId:id,libraryHash:z.string().regex(/^[a-f0-9]{64}$/),question:z.string().trim().min(1).max(1200),reflection:z.string().trim().min(1).max(4000),minutes:z.number().int().min(1).max(480),learnedOn:calendarDay}).strict(),raw):null;
+  const body=action==='save-question'?parse(z.object({...common,question:savedQuestion}).strict(),raw):action==='save-learning'?parse(z.object({...common,libraryId:id,libraryHash:z.string().regex(/^[a-f0-9]{64}$/),question:z.string().trim().min(1).max(1200),reflection:z.string().trim().min(1).max(4000),minutes:z.number().int().min(1).max(480),learnedOn:calendarDay,cpdFramework:cpdFrameworks.optional(),learningOutcome:z.string().trim().max(1200).optional(),practiceImpact:z.string().trim().max(1200).optional()}).strict(),raw):null;
   if(!body)throw new WorkflowError(400,'Unknown notebook action.');
   const kind=action==='save-question'?'research-question':'research-learning';
   return practiceTransaction(actor,async tx=>{
@@ -49,7 +50,7 @@ export async function researchNotebookAction(actor:Actor,action:string,raw:unkno
       const source=(await tx.query("SELECT id,name,content,version FROM public.workbench_library WHERE id=$1 AND hash=$2 AND physician_id=$3 AND kind='evidence' AND NOT withdrawn FOR SHARE",[body.libraryId,body.libraryHash,actor.userId])).rows[0];
       if(!source)throw new WorkflowError(409,'Choose an available evidence version that you own.');
       // References only: never copy the appraisal, patient records or abstracts.
-      content={question:body.question,reflection:body.reflection,minutes:body.minutes,learnedOn:body.learnedOn,libraryId:body.libraryId,libraryHash:body.libraryHash,sourceName:source.name,sourceVersion:source.version,sourceUrl:source.content.sourceUrl,archived:false,noPatientData:true,accredited:false};
+      content={question:body.question,reflection:body.reflection,minutes:body.minutes,learnedOn:body.learnedOn,libraryId:body.libraryId,libraryHash:body.libraryHash,sourceName:source.name,sourceVersion:source.version,sourceUrl:source.content.sourceUrl,archived:false,noPatientData:true,accredited:false,...(body.cpdFramework&&body.cpdFramework!=='none'?{cpdFramework:body.cpdFramework}:{}),...(body.learningOutcome?{learningOutcome:body.learningOutcome}:{}),...(body.practiceImpact?{practiceImpact:body.practiceImpact}:{})};
     }else{
       if(body.question.since&&body.question.since>today.slice(0,4))throw new WorkflowError(400,'Publication year cannot be in the future.');
       content={question:body.question,archived:false,noPatientData:true};

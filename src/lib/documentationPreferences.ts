@@ -1,6 +1,11 @@
 import { apiPost } from '@/lib/api/client';
 
-export type DocumentationRule = 'bullets' | 'prose' | 'expand-vitals';
+export type DocumentationRule =
+  | 'bullets'
+  | 'prose'
+  | 'expand-vitals'
+  | 'numbered-plan'
+  | 'concise-vitals-line';
 export interface DocumentationPreference {
   id: string; rule_id: DocumentationRule; enabled: boolean; previous_enabled: boolean | null; version: number;
 }
@@ -10,14 +15,26 @@ export interface DocumentationState {
   language: string;
 }
 export const DOCUMENTATION_RULE_LABELS: Record<DocumentationRule, string> = {
-  bullets: 'Use bullet points', prose: 'Use continuous prose', 'expand-vitals': 'Write vital-sign names in full',
+  bullets: 'Use bullet points',
+  prose: 'Use continuous prose',
+  'expand-vitals': 'Write vital-sign names in full',
+  'numbered-plan': 'Number plan items',
+  'concise-vitals-line': 'Keep vital signs on one summary line',
 };
 const bullet = /^\s*[-*•]\s+/u;
+const numbered = /^\s*\d+\.\s+/u;
 const normalized = (text: string) => text.replace(/\s+/gu, ' ').trim();
 const withoutBullets = (text: string) => text.split(/\r?\n/u).map(line => line.replace(bullet, '')).join('\n');
+const withoutNumbering = (text: string) => text.split(/\r?\n/u).map(line => line.replace(numbered, '')).join('\n');
 const vitalWords: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bBP\b/gu, 'blood pressure'], [/\bHR\b/gu, 'heart rate'], [/\bRR\b/gu, 'respiratory rate'],
 ];
+const vitalPrefix = /^\s*(?:BP|HR|RR|Temp|Temperature|SpO2|Weight|Wt|Height|Ht)\b/i;
+
+function planSlice(text: string): string | null {
+  const match = /(?:^|\n)PLAN:\s*\n([\s\S]+?)(?:\n[A-Z][A-Z /_-]{2,}:|$)/i.exec(text);
+  return match?.[1]?.trim() ?? null;
+}
 
 /**
  * The original and edited texts stay in memory. Only closed rule identifiers
@@ -39,6 +56,35 @@ export function detectDocumentationEdits(original: string, edited: string, langu
   if (language === 'en' && vitalWords.some(([pattern]) => before.match(pattern))) {
     const expanded = vitalWords.reduce((text, [pattern, word]) => text.replace(pattern, word), before);
     if (normalized(expanded) === normalized(after) && normalized(before) !== normalized(after)) rules.push('expand-vitals');
+  }
+  // Numbered plan items: detect ADDING sequential numbering inside an explicit PLAN: section
+  // without altering any clinical wording. Stripping numbering or arbitrary numbering stays ignored.
+  const beforePlan = planSlice(original), afterPlan = planSlice(edited);
+  if (beforePlan && afterPlan && normalized(before.replace(beforePlan, '')) === normalized(after.replace(afterPlan, ''))) {
+    const beforePlanLines = beforePlan.split(/\r?\n/u).filter((l) => l.trim());
+    const afterPlanLines = afterPlan.split(/\r?\n/u).filter((l) => l.trim());
+    const beforeNumbered = beforePlanLines.filter((l) => numbered.test(l)).length;
+    const afterNumbered = afterPlanLines.filter((l) => numbered.test(l)).length;
+    if (
+      beforeNumbered === 0 &&
+      afterNumbered >= 2 &&
+      afterNumbered === afterPlanLines.length &&
+      normalized(withoutBullets(beforePlan)) === normalized(withoutNumbering(afterPlan))
+    ) {
+      rules.push('numbered-plan');
+    }
+  }
+  // Compact single-line vitals: detect joining 3+ separate vital lines with commas/semicolons
+  // while keeping every measurement and unit byte-for-byte identical.
+  const origLines = original.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean);
+  const editLines = edited.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean);
+  const origVitalLines = origLines.filter((l) => vitalPrefix.test(l));
+  if (origVitalLines.length >= 3 && editLines.length < origLines.length) {
+    const compactNormalize = (s: string) => s.replace(/^vitals:\s*/i, '').replace(/[,;]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    const editHasSingleVitals = editLines.some((l) => origVitalLines.every((vl) => l.includes(vl)));
+    if (editHasSingleVitals && compactNormalize(original) === compactNormalize(edited)) {
+      rules.push('concise-vitals-line');
+    }
   }
   return rules;
 }
