@@ -88,6 +88,7 @@ import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { WriteFromVisitCard } from "./WriteFromVisitCard";
 import { VisitCopilotPanel } from "./VisitCopilotPanel";
+import {SelectionEvidence} from './SelectionEvidence';
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { isEmrExportTemplate } from "@/utils/pdfGenerator";
 import { formatChartContext } from "@/lib/chartContext";
@@ -2496,13 +2497,14 @@ export function NoteDetailView({
                 lang={note?.noteLanguage || undefined}
                 value={formData.notes}
                 onChange={(e) =>
-                  setFormData({ ...formData, notes: e.target.value })
+                  !isLocked && setFormData({ ...formData, notes: e.target.value })
                 }
-                onKeyDown={phraseKeys.onKeyDown}
+                onKeyDown={isLocked?undefined:phraseKeys.onKeyDown}
                 placeholder={ui("Enter clinical notes, observations, assessment, and plan...")}
                 className="min-h-[300px] resize-y"
-                disabled={isLocked}
+                readOnly={isLocked}
               />
+              <SelectionEvidence key={note?.id??notePatientId??'draft'} editor={notesRef}/>
             </div>
           </div>
 

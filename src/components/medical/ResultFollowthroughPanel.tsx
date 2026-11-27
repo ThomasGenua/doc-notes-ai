@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import {ReportCatalog,type ReportOption} from './ReportCatalog';
 import {ResultNextActions} from './ResultNextActions';
+import {ResultCallback} from './ResultCallback';
 import {unsavedWork} from '@/lib/unsavedWork';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 interface Item { id: string; patient_id: string; title: string; state: string; plan: string; communication: string; due_date: string | null; version: number; overdue?: boolean; first_name?: string; last_name?: string }
@@ -90,6 +91,7 @@ export function ResultFollowthroughPanel({ patientId, initialId, initialSource, 
       </div>
       <details><summary>{ui("Recorded history (latest 100 events)")}</summary>{detail.events.map(event => <div key={event.version} className="border-t py-2"><p>{new Date(event.created_at).toLocaleString()} · {ui(labels[event.state])} {ui("· version")} {event.version}</p><p className="whitespace-pre-wrap">{event.details.communication}</p><p className="whitespace-pre-wrap">{event.details.plan}</p></div>)}</details>
     </fieldset>}
+    {detail&&<ResultCallback key={detail.item.patient_id+detail.item.id} id={detail.item.id} patientId={detail.item.patient_id}/>}
     {detail&&<ResultNextActions key={detail.item.id} id={detail.item.id} patientId={detail.item.patient_id} showLinkedTask={showLinkedTask}/>}
     {client.error && <p role="alert">{ui(client.error)}</p>}{notice && <p role="status">{ui(notice)}</p>}
   </section>;

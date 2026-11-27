@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import { useGuardedState } from '@/hooks/useGuardedState';
 import { openNoteSelection } from '@/lib/openNote';
+import {OpenChartNoteContext} from '@/lib/openChartNoteContext';
 import { viewTitle } from '@/lib/viewTitle';
 import {ReviewQueueStart} from '@/components/medical/NoteReviewQueue';
 import {nextReviewNote} from '@/lib/noteReviewQueue';
@@ -1006,7 +1007,7 @@ export default function Index() {
           onNewChat={handleNewChat}
         />
       </Suspense>
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <OpenChartNoteContext.Provider value={handleOpenNoteById}><main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* Not a page of its own: a refresh that failed after roles had loaded
             keeps the last good permissions, so nothing on screen — least of all
             a recording — is replaced because of it. */}
@@ -1320,7 +1321,7 @@ export default function Index() {
           )}
           </>)}
         </Suspense>
-      </main>
+      </main></OpenChartNoteContext.Provider>
       <Suspense fallback={null}>
         <MobileClinicNav currentView={currentView} onViewChange={setCurrentView} />
       </Suspense>

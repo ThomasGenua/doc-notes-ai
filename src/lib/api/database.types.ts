@@ -12,6 +12,7 @@ export interface BookingIssueReview {sequence:number;addressed:boolean;recordedA
 export interface PromiseCandidate {noteId:string;patientId:string;patientName:string;version:number;key:string;quote:string}
 export type PromiseDisposition='create'|'link'|'elsewhere'|'dismiss';
 export type ClinicDialAttempt={requestedAt:string;state:'reserved'|'desk_requested'|'bridge_requested'|'unknown'|'failed'};
+export type ResultDialScope={patientId:string;id:string;sourceHash:string};
 export type ClinicDialPreview={enabled:false}|{enabled:true;name:string;birthDate:string;number:string;from:string;contactHash:string};
 export interface ClinicProtocolSource {id:string;name:string;version:number;body:string;revision:string;url:string;published:string;reviewBy:string;province:string;owner:string}
 export interface VisitBookingStatus { id:string; fromDay:string; throughDay:string; state:BookingProgress; scheduledAt:string|null; appointmentStatus:string|null;revision:number;lastCallback:BookingCallback|null;issueReview:BookingIssueReview|null }

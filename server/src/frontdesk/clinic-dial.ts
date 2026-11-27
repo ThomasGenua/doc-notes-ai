@@ -6,6 +6,8 @@ import {digest} from '../clinical/connected/shared.js';
 import {bookingJoin,bookingState,noDirective} from '../clinical/connected/visit-booking.js';
 import {confirmFrontDesk,frontDeskTransaction,FrontDeskRefusal,NOT_SHARED} from './access.js';
 import {bridgeXml,dialSettings,patientNumber,ringDesk,validateDialWebhook,type Settings} from './clinic-dial-provider.js';
+import {connectResultCall} from './result-dial.js';
+import {dispatchReservedCall} from './clinic-dial-dispatch.js';
 
 const uuid=z.string().uuid(),scope=z.object({practiceId:uuid,clinicianId:uuid,requestId:uuid,revision:z.number().int().nonnegative()}).strict();
 const start=scope.extend({id:uuid,contactHash:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.literal(true)}).strict();
@@ -46,19 +48,13 @@ export async function clinicDial(actor:string,raw:unknown,action:'preview'|'star
     return {at:row.requested_at as Date};
   });
   if(prepared.preview)return prepared.preview;if(prepared.existing)return prepared.existing;
-  let sid:string;
-  try{sid=await ring(s,create!.id);}catch{
-    await adminPool.query("UPDATE private.clinic_dial_attempts SET state='unknown' WHERE id=$1 AND state='reserved'",[create!.id]);
-    return {state:'unknown',requestedAt:prepared.at};
-  }
-  await adminPool.query("UPDATE private.clinic_dial_attempts SET state='desk_requested',provider_sid=$2 WHERE id=$1 AND state='reserved'",[create!.id,sid]);
-  return {state:'desk_requested',requestedAt:prepared.at};
+  return dispatchReservedCall(s,create!.id,prepared.at!,ring);
 }
 export async function connectClinicCall(id:string,s:Settings,sid:string){
   const a=(await adminPool.query(`SELECT a.actor_id,a.contact_hash,a.revision,a.request_id,r.practice_id,r.physician_id
     FROM private.clinic_dial_attempts a JOIN private.visit_booking_requests r ON r.id=a.request_id
     WHERE a.id=$1 AND a.provider_sid=$2 AND a.state='desk_requested' AND a.requested_at>now()-interval '90 seconds'`,[id,sid])).rows[0];
-  if(!a)throw stale();
+  if(!a)return connectResultCall(id,s,sid);
   return frontDeskTransaction(a.actor_id,async tx=>{
     const c=await contact(tx,a.actor_id,{practiceId:a.practice_id,clinicianId:a.physician_id,requestId:a.request_id,revision:a.revision},s);
     if(c.contactHash!==a.contact_hash||!(await tx.query("UPDATE private.clinic_dial_attempts SET state='bridge_requested' WHERE id=$1 AND provider_sid=$2 AND state='desk_requested' AND requested_at>now()-interval '90 seconds' RETURNING id",[id,sid])).rowCount)throw stale();

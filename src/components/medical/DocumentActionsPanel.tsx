@@ -6,6 +6,7 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {MedicationComparisonPanel} from './MedicationComparisonPanel';
 import {DocumentMessageRelease} from './DocumentMessageRelease';
 import {DocumentActionPackage} from './DocumentActionPackage';
+import {RefillReview} from './RefillReview';
 import {unsavedWork} from '@/lib/unsavedWork';
 interface Action {id:string;kind:'task'|'message';title:string;text:string;quote:string;dueDate:string|null;decision:'pending'|'approve'|'reject'}
 interface Review {id:string;source_hash:string;actions:Action[];state:string;version:number}
@@ -47,6 +48,7 @@ export function DocumentActionsPanel({patientId,documentId}:{patientId:string;do
     {data&&<>
       <p translate="no">{data.patient.first_name} {data.patient.last_name} · {data.patient.date_of_birth ?? ui('Date of birth not recorded')}</p>
       <details><summary>{ui('Reviewed source text')}</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap text-sm" translate="no">{data.source.content}</pre></details>
+      <RefillReview patientId={patientId} sourceId={documentId} kind="document"/>
       <DocumentActionPackage key={`${patientId}:${documentId}:${data.sourceHash}:${data.history.length}`} patientId={patientId} documentId={documentId} onMessage={(reviewId,actionId)=>void unsavedWork.request(()=>setMessage({reviewId,actionId}))} onMedications={()=>{if(medicationSection.current){medicationSection.current.open=true;medicationSection.current.scrollIntoView({block:'center'});}}}/>
       {!!data.duplicates.length&&<div role="status"><p>{ui('Possible duplicate documents with identical reviewed pages on this chart. Check existing actions before continuing.')}</p><ul>{data.duplicates.map(row=><li key={row.id}>{row.file_name}</li>)}</ul></div>}
       {stale&&<p role="alert">{ui('This saved draft uses an older source. Dismiss it and review the current document before creating actions.')}</p>}

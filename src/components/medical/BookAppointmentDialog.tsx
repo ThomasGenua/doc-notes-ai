@@ -43,7 +43,7 @@ import { callLinkProblem, safeCallLink, visitModality } from "@/lib/virtualVisit
 interface BookAppointmentDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  patients: Patient[];
+  patients: Pick<Patient,'id'|'firstName'|'lastName'>[];
   selectedDate: Date;
   appointment?: Appointment | null;
   /** A new booking opened from one chart. The patient cannot be switched. */

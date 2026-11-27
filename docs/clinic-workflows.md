@@ -1,5 +1,7 @@
 # Clinic follow-through and field dictation
 
+For the refill comparison, results callback note, highlighted-text evidence lookup, and scan/photo capture, see the [everyday clinician pilot guide](everyday-clinician-workflows.md).
+
 ## A signed promise without a task
 
 In **End of Day → Untracked promises in signed notes**, choose the date the

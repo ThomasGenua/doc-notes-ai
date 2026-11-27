@@ -37,6 +37,7 @@ import { noteBlocks, preserveLockedSections } from '@/lib/noteRevision';
 import { insertPhrase } from '@/lib/scribePhrases';
 import { ScribePhrases } from './ScribePhrases';
 import { ConsultationReferenceTools } from './ConsultationReferenceTools';
+import {SelectionEvidence} from './SelectionEvidence';
 import { ProblemVisitSetup } from './ProblemVisitSetup';
 import { ProblemNoteEditor } from './ProblemNoteEditor';
 import { problemVisitSections, validVisitProblems } from '@/lib/problemVisit';
@@ -1794,6 +1795,7 @@ export function VoiceNoteGenerator({
           <ProblemVisitSetup problems={visitProblems} patientId={encounterPatientId} onChange={names => { setVisitProblems(names); setRestoredTemplate(null); }}
             disabled={encounterActive || busy || !!generatedNote || !!attachedId} />
           <VisitContextPane
+            key={JSON.stringify([user?.id,encounterPatientId,appointmentId,workspace.captureId])}
             patientId={encounterPatientId}
             captureMode={scribeStyleMode}
             onCaptureModeChange={setScribeStyleMode}
@@ -2261,6 +2263,7 @@ export function VoiceNoteGenerator({
               <Textarea ref={noteEditorRef} aria-label={ui('Edit generated note')} value={generatedNote} disabled={busy || encounterActive || isDraft || !!attachedId}
                 onSelect={e => { noteCursorRef.current = e.currentTarget.selectionStart; }}
                 onChange={e => applyRevisedNote(e.target.value)} className="min-h-64 font-mono text-sm" />
+              <SelectionEvidence key={JSON.stringify([encounterPatientId,workspace.captureId])} editor={noteEditorRef}/>
               <ScribePhrases key={encounterPatientId??'no-chart'} patientId={encounterPatientId} deviceId={microphoneId} onCommandBusy={setShortcutRecording}
                 anchor={()=>({text:noteEditorRef.current?.value??generatedNote,cursor:noteCursorRef.current})} disabled={fieldBusy || busy || encounterActive || isDraft || !!attachedId} onInsert={(shortcut, expansion) => {
                 const inserted = insertPhrase(generatedNote, Math.min(noteCursorRef.current, generatedNote.length), shortcut, expansion);

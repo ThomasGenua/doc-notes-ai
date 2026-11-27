@@ -2,20 +2,22 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Pill, RefreshCw, AlertCircle, Calendar } from "lucide-react";
+import { RefreshCw, AlertCircle, Calendar } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
-import { format, addDays, isBefore } from "date-fns";
+import {addCalendarDays,clinicTodayDate} from '@/lib/followUpDates';
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import {RefillReview} from './RefillReview';
 
 interface RenewalItem {
   id: string;
+  patientId: string | null;
   patientName: string;
   medicationName: string;
   dosage: string;
-  refillsRemaining: number;
-  expirationDate?: Date;
+  refillsRemaining: number | null;
+  expirationDate?: string;
   reason: 'no-refills' | 'expiring-soon';
 }
 
@@ -24,36 +26,34 @@ interface PrescriptionRenewalQueueProps {
 }
 
 export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueueProps) {
-  const ui = useUiTranslation();
   const { user } = useAuth();
+  return user&&isViewEnabled('prescriptions')?<Renewals key={user.id} physicianId={user.id} onNavigate={onNavigate}/>:null;
+}
+function Renewals({physicianId,onNavigate}:PrescriptionRenewalQueueProps&{physicianId:string}){
+  const ui = useUiTranslation();
   const [renewalItems, setRenewalItems] = useState<RenewalItem[]>([]);
 
 
   useEffect(() => {
-    if (user) fetchRenewals();
-  }, [user]);
-
-
-  const fetchRenewals = async () => {
-    if (!user) return;
-
+    let current=true;
+    void (async()=>{
     const { data } = await api
       .from('prescriptions')
       .select('*')
-      .eq('physician_id', user.id)
+      .eq('physician_id', physicianId)
       .neq('status', 'discontinued')
       .order('created_at', { ascending: false });
 
-    if (data) {
-      const thirtyDaysFromNow = addDays(new Date(), 30);
+    if (data&&current) {
+      const today=clinicTodayDate(),thirtyDaysFromNow=addCalendarDays(today,30);
       const items: RenewalItem[] = [];
 
-      data.forEach((rx: any) => {
-        const expirationDate = rx.expiration_date ? new Date(rx.expiration_date) : undefined;
-        const refillsRemaining = rx.refills_remaining ?? rx.refills ?? 0;
+      data.forEach((rx) => {
+        const expirationDate = rx.expiration_date?.slice(0,10);
+        const refillsRemaining = rx.refills_remaining ?? null; // the original authorization is not a remaining count
 
         // Check if no refills remaining
-        if (refillsRemaining <= 0 && rx.status !== 'discontinued') {
+        if (refillsRemaining != null && refillsRemaining <= 0 && rx.status !== 'discontinued') {
           items.push({
             id: rx.id,
             patientName: rx.patient_name,
@@ -62,10 +62,11 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
             refillsRemaining,
             expirationDate,
             reason: 'no-refills',
+            patientId: rx.patient_id,
           });
         }
         // Check if expiring soon (within 30 days)
-        else if (expirationDate && isBefore(expirationDate, thirtyDaysFromNow) && !isBefore(expirationDate, new Date())) {
+        else if (expirationDate && expirationDate>=today && expirationDate<=thirtyDaysFromNow) {
           items.push({
             id: rx.id,
             patientName: rx.patient_name,
@@ -74,26 +75,20 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
             refillsRemaining,
             expirationDate,
             reason: 'expiring-soon',
+            patientId: rx.patient_id,
           });
         }
       });
 
       setRenewalItems(items.slice(0, 5));
     }
-  };
+    })();
+    return ()=>{current=false;};
+  }, [physicianId]);
 
   if (renewalItems.length === 0) {
     return null;
   }
-
-  // Not rendered when `prescriptions` is not in this build — the whole widget is a
-  // doorway into that screen. The gate sits AFTER every hook and every
-  // declaration, deliberately, and the history is worth its four lines:
-  // above the hooks it made every hook conditional (rules-of-hooks), and
-  // above the fetch declarations it left the mounted effect calling a
-  // const that never initialized — the dashboard crashed with a TDZ error
-  // in the shipped build. Returning null HERE is the only safe row.
-  if (!isViewEnabled('prescriptions')) return null;
 
   return (
     <Card>
@@ -109,10 +104,9 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
           {renewalItems.map((item) => (
             <div
               key={item.id}
-              className="flex items-center gap-3 p-3 rounded-lg bg-warning dark:bg-warning/10 border border-warning dark:border-warning cursor-pointer hover:bg-warning dark:hover:bg-warning/10 transition-colors"
-              onClick={() => onNavigate('prescriptions')}
+              className="space-y-2 p-3 rounded-lg bg-warning dark:bg-warning/10 border border-warning dark:border-warning"
             >
-              <div className="w-8 h-8 rounded-lg bg-warning/10 flex items-center justify-center">
+              <div className="flex items-center gap-3"><div className="w-8 h-8 rounded-lg bg-warning/10 flex items-center justify-center">
                 {item.reason === 'no-refills' ? (
                   <AlertCircle className="w-4 h-4 text-warning" />
                 ) : (
@@ -130,8 +124,9 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
               <Badge variant="outline" className="text-warning border-warning text-xs">
                 {item.reason === 'no-refills'
                   ? ui('No refills')
-                  : item.expirationDate && ui('Exp {date}', { date: format(item.expirationDate, 'MMM d') })}
-              </Badge>
+                  : item.expirationDate && ui('Exp {date}', { date: item.expirationDate })}
+              </Badge></div>
+              {item.patientId&&<RefillReview kind="prescription" sourceId={item.id} patientId={item.patientId}/>}
             </div>
           ))}
         </div>

@@ -16,6 +16,10 @@ test('expensive PDF operations and unknown actions keep the stricter allowance',
   assert.equal(connectedRateBucket('unknown','open-draft'),'workflow');
 });
 test('other existing queue reads and autosaves retain their budgets',()=>{
+  assert.equal(connectedRateBucket('result-communication','callback-prepare'),'read');
+  assert.equal(connectedRateBucket('result-communication','callback'),'workflow');
+  assert.equal(connectedRateBucket('visit-scan','verify'),'read');
+  assert.equal(connectedRateBucket('visit-scan','extract'),'workflow');
   assert.equal(connectedRateBucket('research','sources'),'read');
   assert.equal(connectedRateBucket('document-intake','position'),'autosave');
   assert.equal(connectedRateBucket('document-messages','save'),'autosave');

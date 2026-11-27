@@ -13,13 +13,13 @@ import {VisitGuidanceTopics} from './VisitGuidanceTopics';
 import {GuidancePubmedDraft} from './GuidancePubmedDraft';
 
 
-export function AskCanadianGuidance({ standalone,visit=false }: { standalone: boolean;visit?:boolean }) {
+export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalone: boolean;visit?:boolean;seed?:string }) {
   const ui = useUiTranslation();
   const allowPreview = standalone && import.meta.env.DEV && import.meta.env.VITE_CANADIAN_GUIDANCE_REVIEW_PREVIEW === '1';
   const [preview, setPreview] = useState(false);
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(seed!==undefined);
   const register=useGuidanceRegister(open);
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(seed??'');
   const [researchSource,setResearchSource]=useState<string|null>(null);
   const [request, setRequest] = useState<{text: string; preview: boolean} | null>(null);
   const [response, setResponse] = useState<{request: typeof request; result: GuidanceResult; day: string; register: typeof register} | null>(null);
@@ -51,7 +51,7 @@ export function AskCanadianGuidance({ standalone,visit=false }: { standalone: bo
     return () => { window.clearTimeout(timer); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check); };
   }, [response, result]);
 
-  return <details className="space-y-3 rounded-lg border bg-card p-3" onToggle={e=>setOpen(e.currentTarget.open)}>
+  return <details open={open} className="space-y-3 rounded-lg border bg-card p-3" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary className="cursor-pointer font-semibold">{ui(visit?'Ask this visit: Ontario guidance':'Ask Canadian Guidance')}</summary>
     <p className="text-sm">{ui('Use a general question, without patient details. Lookup stays in this tab and does not change the note.')}</p>
     <p className="text-sm text-muted-foreground">{ui('This small English-language collection is not a live guideline search.')}</p>
