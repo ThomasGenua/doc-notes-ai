@@ -42,6 +42,17 @@ export default defineConfig({
      * is west of Greenwich, which is the direction that exposes the bug.
      */
     environment: "node",
+    /**
+     * Five seconds is not a budget a test that reads the repository, or opens
+     * the clinic database, can keep while four hundred other files compete for
+     * the same machine. Two consecutive full runs here failed on two different
+     * victims - a repository scan and a live constraint read - each of which
+     * passes alone. That is an intermittently red suite caused by the runner
+     * rather than by the change under test, which is the failure mode this
+     * project has explicitly refused to accept. Fifteen seconds still fails a
+     * genuine hang.
+     */
+    testTimeout: 15_000,
     include: [
       "src/**/*.test.ts",
       "src/**/*.test.tsx",
