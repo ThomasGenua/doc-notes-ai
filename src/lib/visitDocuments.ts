@@ -7,6 +7,7 @@ export interface VisitDocumentGrounding {
 }
 
 export interface SavedVisitDocument {
+  fromBundle?: boolean;
   id: string;
   noteId: string;
   patientId: string;

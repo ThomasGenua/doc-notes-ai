@@ -369,6 +369,7 @@ export function NoteDetailView({
   const isLocked = Boolean(note?.signedAt) || (!isNew && note?.status === "approved");
   /** Video or phone, when the note is linked to a virtual visit. */
   const linkedVirtualVisit = visitModality(visitOptions.find((visit) => visit.id === linkedVisitId)?.appointmentType);
+  const [paperworkEpoch,setPaperworkEpoch]=useState(0);
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -1666,6 +1667,7 @@ export function NoteDetailView({
         onStartWorkNote={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'work_note',sourceNoteId:note.id});onNavigate('work-note');});}:undefined}/>}
 
       {!isNew&&note?.id&&note.patientId&&<FinishVisitPanel noteId={note.id} patientId={note.patientId}
+        onDocumentsPrepared={()=>setPaperworkEpoch(e=>e+1)} onOpenDocuments={()=>document.getElementById('visit-document-tabs')?.scrollIntoView({block:'start'})}
         refreshKey={`${note.version}:${note.signedAt}:${followUpTaskEpoch}:${noteAddenda.length}`}
         hasUnsavedEdits={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==(note.patientId??'')||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
         signed={isLocked} onReviewNote={()=>{document.getElementById('notes')?.scrollIntoView({block:'center'});document.getElementById('notes')?.focus();}}
@@ -1738,6 +1740,7 @@ export function NoteDetailView({
       {!isNew && note?.id && (
         <WriteFromVisitCard
           key={note.id}
+          refreshKey={paperworkEpoch}
           patientId={note.patientId ?? null}
           noteId={note.id}
           note={formData.notes || note.notes || ''}

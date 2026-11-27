@@ -6,11 +6,13 @@ import {isVisitBoard,visitCompletion} from '@/lib/visitCompletion';
 import {VisitCompletionSummary} from './VisitCompletionSummary';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {ChartLetterHistory} from './ChartLetterHistory';
+import {VisitPaperworkBundle} from './VisitPaperworkBundle';
 
 const steps=['Review note','Patient instructions','Referral review','Follow-up review','Export and filing'] as const;
 interface Props{noteId:string;patientId:string;refreshKey:string;hasUnsavedEdits:boolean;signed:boolean;onReviewNote:()=>void;onSign:()=>void;onInstructions:()=>void;onReferral?:()=>void;onWorkNote?:()=>void;onOpenLetter?:(kind:'referral_letter'|'work_note')=>void;onFollowUp:()=>void;onTasks:()=>void;onPacket:()=>void;onHandoff:()=>void}
-export function FinishVisitPanel(props:Props){return <Guide key={`${props.patientId}:${props.noteId}`} {...props}/>;}
-function Guide(p:Props){
+type BundleProps={onDocumentsPrepared?:()=>void;onOpenDocuments?:()=>void};
+export function FinishVisitPanel(props:Props&BundleProps){return <Guide key={`${props.patientId}:${props.noteId}`} {...props}/>;}
+function Guide(p:Props&BundleProps){
   const ui=useUiTranslation(),[open,setOpen]=useState(false),[step,setStep]=useState(0),[snapshot,setSnapshot]=useState<EncounterBoard|null>(null);
   const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false),epoch=useRef(0);
   const resumeNext=useRef(false);
@@ -39,6 +41,9 @@ function Guide(p:Props){
     <Button variant="outline" disabled={busy||p.hasUnsavedEdits} onClick={()=>{if(open)void refresh(true);else{resumeNext.current=true;setOpen(true);}}}>{ui('Resume next unfinished review')}</Button>
     {open&&<><p>{ui('A guided review, not automatic completion. Signing, sending and filing remain separate actions.')}</p>
       {p.hasUnsavedEdits&&<p role="alert">{ui('Unsaved note changes: status and generated drafts use the saved note. Save and refresh before proceeding.')}</p>}
+      {p.onDocumentsPrepared&&p.onOpenDocuments&&(p.signed&&!p.hasUnsavedEdits
+        ?<VisitPaperworkBundle key={p.refreshKey} noteId={p.noteId} patientId={p.patientId} onPrepared={p.onDocumentsPrepared} onOpen={p.onOpenDocuments}/>
+        :<p>{ui('Paperwork bundles become available after the note is signed.')}</p>)}
       <nav aria-label={ui('Visit review steps')} className="flex flex-wrap gap-2">{steps.map((label,index)=><Button key={label} variant={step===index?'default':'outline'} aria-current={step===index?'step':undefined} onClick={()=>{setStep(index);if(index===2)setLettersOpened(true);}}>{index+1}. {ui(label)}</Button>)}</nav>
       <Button variant="ghost" disabled={busy} onClick={()=>void refresh()}>{ui('Refresh visit status')}</Button>
       {busy&&<p role="status">{ui('Loading…')}</p>}{failed&&<p role="alert">{ui('Visit status unavailable. Nothing is marked complete; retry the status check.')}</p>}

@@ -22,3 +22,15 @@ No release credentials or approvals ship with the product.
 For five clinic days ask clinicians to tally only categories: what did they leave the
 app to look up, and what did they still have to write after a note? Use the counts to
 select the next ten questions and two bundles. Do not collect names, chart text or recordings.
+
+## Finish a visit
+
+After signing, open **Finish this visit → Preview paperwork bundle**. Check the patient
+and each proposed document, choose the kinds, and confirm. Optionally remember those
+kinds for **your** visits of the same linked appointment type; unlinked notes have their
+own bucket. No patient text is stored in preferences. The source is the persisted
+signed note, never a transcript or an early AI assessment. If an addendum exists,
+clinical sections stay blank until reconciled. Work notes never inherit the diagnosis.
+The result opens the existing visit document editor. A retry keeps all existing tabs
+of the selected kinds, including manual drafts. Nothing is signed, sent, prescribed
+or filed. Apply standalone migration **0114** before using this feature.

@@ -1,4 +1,11 @@
 /** Standalone API projections: no clinical text is present in the staff queue. */
+export type PaperworkKind = 'gp_letter' | 'patient_take_home' | 'work_note';
+export interface PaperworkPreview {
+  noteId:string; patientId:string; patientName:string; visitType:string; sourceHash:string; defaultsVersion:number;
+  selected:PaperworkKind[]; hasAddenda:boolean; addenda:string[]; signedText:string;
+  items:{kind:PaperworkKind;title:string;content:string;existing:boolean;stale:boolean}[];
+}
+export interface PreparedPaperwork {noteId:string; patientId:string; created:PaperworkKind[]; kept:PaperworkKind[]}
 export type BookingProgress = 'requested' | 'booked' | 'rebook' | 'withdrawn';
 export interface ExpectedNoteContext {patient:{id:string;first_name:string;last_name:string;date_of_birth:string|null;identityHash:string};items:{id:string;title:string;expectedOn:string;state:string}[]}
 export interface SavedScribePhrase {id:string;shortcut:string;body:string;version:number;spokenTrigger?:string|null}

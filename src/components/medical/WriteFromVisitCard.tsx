@@ -13,6 +13,8 @@ import { gatewayErrorMessage } from '@/lib/scribe';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { printContent } from '@/utils/printUtils';
 import { escapeHtml } from '@/lib/htmlEscape';
+import {apiPost} from '@/lib/api/client';
+import type {PaperworkPreview} from '@/lib/api/database.types';
 import {
   checkVisitDocumentGroundingLocal,
   VISIT_DOCUMENT_KIND_LABELS,
@@ -35,6 +37,7 @@ const STARTERS = [
 ] as const;
 
 interface Props {
+  refreshKey?:number;
   patientId: string | null;
   /** When provided, clinicians can save and revisit multiple document tabs per visit note. */
   noteId?: string | null;
@@ -59,7 +62,7 @@ interface Props {
  * tabs (referral, patient take-home, work note, GP letter, custom) to the visit
  * and run a deterministic number/dose grounding check before printing or copying.
  */
-export function WriteFromVisitCard({ patientId, noteId = null, note, transcript, noteLanguage, signed, fileStem = 'visit-document' }: Props) {
+export function WriteFromVisitCard({ patientId, noteId = null, note, transcript, noteLanguage, signed, refreshKey=0, fileStem = 'visit-document' }: Props) {
   const ui = useUiTranslation();
   const { toast } = useToast();
   const docClient = useWorkflowClient(`visit-documents:${noteId ?? 'ephemeral'}`);
@@ -70,6 +73,9 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
   const [savedDocs, setSavedDocs] = useState<SavedVisitDocument[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [activeVersion, setActiveVersion] = useState(0);
+  const [bundleTab,setBundleTab]=useState(false),[review,setReview]=useState<PaperworkPreview|null>(null),[checked,setChecked]=useState(false);
+  const activeTab=useRef<string|null>(null);
+  useEffect(()=>()=>{activeTab.current=null;},[]);
   const [writing, setWriting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const asked = useRef(0);
@@ -86,7 +92,7 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteId, patientId]);
+  }, [noteId, patientId,refreshKey]);
 
   const blanks = (draft.match(/\*\*\*/g) ?? []).length;
   const grounding = draft.trim() ? checkVisitDocumentGroundingLocal(draft, note, transcript) : null;
@@ -139,9 +145,11 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
       content: draft,
       language: noteLanguage ?? null,
       expectedVersion: activeDocId ? activeVersion : 0,
+      ...(bundleTab&&checked&&review?{reviewedSourceHash:review.sourceHash}:{}),
       mutationId: crypto.randomUUID(),
     });
     if (!res?.item) return;
+    activeTab.current=res.item.id;setBundleTab(!!res.item.fromBundle);setReview(null);setChecked(false);
     setActiveDocId(res.item.id);
     setActiveVersion(res.item.version);
     setSavedDocs((prev) => [res.item, ...prev.filter((d) => d.id !== res.item.id)]);
@@ -159,12 +167,14 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
     if (!res?.deleted) return;
     setSavedDocs((prev) => prev.filter((d) => d.id !== doc.id));
     if (activeDocId === doc.id) {
+      activeTab.current=null;setBundleTab(false);setReview(null);setChecked(false);
       setActiveDocId(null);
       setActiveVersion(0);
     }
   };
 
   const openSavedDoc = (doc: SavedVisitDocument) => {
+    activeTab.current=doc.id;setBundleTab(!!doc.fromBundle);setReview(null);setChecked(false);
     setActiveDocId(doc.id);
     setActiveVersion(doc.version);
     setKind(doc.kind);
@@ -175,6 +185,7 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
   };
 
   const startNewTab = () => {
+    activeTab.current=null;setBundleTab(false);setReview(null);setChecked(false);
     setActiveDocId(null);
     setActiveVersion(0);
     setKind('custom');
@@ -184,8 +195,25 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
     setFailure(null);
   };
 
+  const reviewSource=async()=>{
+    const id=activeDocId;
+    const r=await apiPost<PaperworkPreview>('/clinical/connected/paperwork/preview',{noteId,patientId});
+    if(id!==activeTab.current)return;
+    if(r.error||!r.data||r.data.patientId!==patientId||r.data.noteId!==noteId){setReview(null);setFailure(r.error?.message??ui('Could not load paperwork.'));return;}
+    setReview(r.data);setChecked(false);setFailure(null);
+  };
+  const canExport=async()=>{
+    if(!bundleTab)return true;
+    const id=activeDocId;
+    if(blanks){setFailure(ui('Complete the blanks before using this bundle draft.'));return false;}
+    const r=await apiPost<{verified:boolean}>('/clinical/connected/paperwork/verify',{noteId,patientId,documentId:id,version:activeVersion});
+    if(!id||id!==activeTab.current)return false;
+    if(r.error||!r.data?.verified){setFailure(r.error?.message??ui('Could not verify the source.'));return false;}
+    return true;
+  };
   const copy = async () => {
     try {
+      if(!await canExport())return;
       await navigator.clipboard.writeText(draft);
       toast({ title: ui('Copied'), description: ui('The draft is on the clipboard. It is not saved in the chart.') });
     } catch {
@@ -193,7 +221,8 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
     }
   };
 
-  const download = () => {
+  const download = async () => {
+    if(bundleTab&&!await canExport())return;
     const url = URL.createObjectURL(new Blob([draft], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -202,7 +231,8 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
     URL.revokeObjectURL(url);
   };
 
-  const printDraft = () => {
+  const printDraft = async () => {
+    if(bundleTab&&!await canExport())return;
     const safeTitle = escapeHtml(title.trim() || VISIT_DOCUMENT_KIND_LABELS[kind]);
     const safeBody = escapeHtml(draft).replace(/\n/g, '<br/>');
     printContent(
@@ -212,7 +242,7 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
   };
 
   return (
-    <Card>
+    <Card id="visit-document-tabs">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <PenLine className="h-4 w-4" />
@@ -314,6 +344,12 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
             {docClient.error && <p role="alert" className="text-sm text-destructive">{docClient.error}</p>}
             {draft && (
               <div className="space-y-2">
+                {bundleTab&&<div className="space-y-1 rounded border p-2">
+                  <Button type="button" variant="outline" onClick={()=>void reviewSource()}>{ui('Review current signed source')}</Button>
+                  {review&&<><pre className="whitespace-pre-wrap" translate="no">{review.signedText}</pre>
+                    {review.addenda.map((body,i)=><p className="whitespace-pre-wrap" key={i} translate="no">{ui('Addendum')}: {body}</p>)}
+                    <label><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/> {ui('I reconciled this draft with the signed note and all addenda. Save the tab to record this review.')}</label></>}
+                </div>}
                 <Label htmlFor="write-from-visit-draft">{ui('Draft')}</Label>
                 <Textarea
                   id="write-from-visit-draft"
