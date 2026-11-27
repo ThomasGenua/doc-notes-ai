@@ -28,7 +28,6 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  EncryptedPDFError,
   PDFCheckBox,
   PDFDocument,
   PDFDropdown,
@@ -204,12 +203,30 @@ export async function decryptBlank(
   }
 }
 
+/**
+ * Whether the bytes themselves declare encryption.
+ *
+ * A PDF marks encryption with an /Encrypt entry in its trailer, which is not
+ * compressed, so the marker is visible in the file as it arrived. This is the
+ * check that does not depend on the library's type identity: pdf-lib ships both
+ * a CommonJS and an ESM build, an error thrown by one is not an 'instanceof'
+ * the class exported by the other, and while the code only matched the class an
+ * encrypted blank was refused as "not a readable PDF" and never reached qpdf.
+ * A false positive costs one unnecessary qpdf pass, which succeeds and returns
+ * an unchanged copy; a false negative refuses a blank the clinic can use.
+ */
+function hasEncryptDictionary(bytes: Uint8Array): boolean {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    .toString('latin1')
+    .includes('/Encrypt');
+}
+
 async function loadDocument(bytes: Buffer): Promise<PDFDocument> {
   try {
     return await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (error) {
-    if (error instanceof EncryptedPDFError) {
-      // Caller handles this one; it is not a malformed file.
+    if (hasEncryptDictionary(bytes)) {
+      // Caller decides; an encrypted blank is not a malformed file.
       throw error;
     }
     throw new PdfFillError(422, 'This file is not a readable PDF. Nothing was written.', 'invalid-pdf');
@@ -241,7 +258,11 @@ export async function fillPdfForm(input: PdfFillInput): Promise<PdfFillResult> {
   try {
     doc = await loadDocument(working);
   } catch (error) {
-    if (!(error instanceof EncryptedPDFError)) throw error;
+    // Structure, not class identity: pdf-lib ships a CJS and an ESM build, so an
+    // error crossing that boundary fails instanceof against the other build's
+    // class. The trailer carries the answer and does not depend on which build
+    // threw it.
+    if (!hasEncryptDictionary(blank)) throw error;
     if (input.password) {
       working = await decryptBlank(blank, input.password, input.decrypt ?? runQpdf);
     } else {

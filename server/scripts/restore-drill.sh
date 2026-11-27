@@ -81,6 +81,34 @@ ADMIN_URL="$ADMIN_URL" "$(dirname "$0")/restore.sh" "$DUMP" "$TARGET"
 # Comparing an older backup to the live source would be a false failure as soon
 # as the clinic wrote another row. The restore's own counts are printed as the
 # evidence; restore.sh already verifies every table, RLS and the audit chain.
+# A restore must not introduce an audit-chain break. restore.sh prints the
+# counts and says both must be 0, but the source can already carry a break (a
+# migration, an administrative repair) and a faithful restore reproduces it.
+# What a drill can prove is the difference, so a break that exists in the
+# archive and not in the source fails here. Without this the drill reported
+# success beside "broken links: 3", which trains an operator to ignore the one
+# number that says rows were lost or reordered.
+chain_breaks() {
+  psql "$1" -v ON_ERROR_STOP=1 -tAqc \
+    "SELECT COALESCE(sum(broken_links),0) || '|' || COALESCE(sum(forked_rows),0) FROM public.verify_audit_chain();"
+}
+
+source_breaks="$(chain_breaks "$SOURCE_URL")"
+restored_breaks="$(chain_breaks "$TARGET_URL")"
+if [[ -z "$source_breaks" || -z "$restored_breaks" ]]; then
+  echo "restore-drill: FAILED — could not read the audit chain from one side" >&2
+  exit 1
+fi
+IFS='|' read -r src_broken src_forked <<< "$source_breaks"
+IFS='|' read -r res_broken res_forked <<< "$restored_breaks"
+if (( res_broken > src_broken || res_forked > src_forked )); then
+  echo "restore-drill: FAILED — the restore broke the audit chain" >&2
+  echo "  source broken/forked:   $src_broken/$src_forked" >&2
+  echo "  restored broken/forked: $res_broken/$res_forked" >&2
+  exit 1
+fi
+echo "restore-drill: audit chain no worse than the source ($restored_breaks broken|forked, source $source_breaks)"
+
 counts="$(critical_rows "$TARGET_URL")"
 if [[ "$(printf '%s\n' "$counts" | grep -c '|')" -ne 6 ]]; then
   echo "restore-drill: FAILED — one or more critical tables are missing" >&2

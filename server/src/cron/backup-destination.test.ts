@@ -34,6 +34,55 @@ const SCRIPT = path.resolve(
   '../../scripts/backup.sh',
 );
 
+const IS_WINDOWS = process.platform === 'win32';
+
+/**
+ * A shell that can actually run the script.
+ *
+ * Naming `bash` is not enough on Windows: with no Linux distribution installed,
+ * `bash.exe` in System32 is the WSL launcher and fails on every invocation, and
+ * Git for Windows bash cannot be handed `C:\...` paths. Resolution is probed
+ * rather than assumed, and where no usable shell exists these cases skip with
+ * that reason instead of reporting a pass nothing checked.
+ */
+function resolveBash(): string | null {
+  const candidates = [
+    process.env.GPTDOC_BASH,
+    IS_WINDOWS ? 'C:\\Program Files\\Git\\bin\\bash.exe' : undefined,
+    IS_WINDOWS ? 'C:\\Program Files\\Git\\usr\\bin\\bash.exe' : undefined,
+    'bash',
+  ].filter((candidate): candidate is string => Boolean(candidate));
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ['-c', 'exit 0'], { stdio: 'ignore', timeout: 10_000 });
+      return candidate;
+    } catch {
+      // Not usable here; try the next candidate.
+    }
+  }
+  return null;
+}
+
+const BASH = resolveBash();
+
+const noBash = BASH === null
+  ? {
+      skip:
+        'no POSIX bash can run scripts/backup.sh here (WSL has no distribution ' +
+        'and Git for Windows bash was not found); set GPTDOC_BASH to a working one',
+    }
+  : {};
+
+/** Git for Windows' bash wants /c/Users/... where Windows says C:\Users\... */
+function shellPath(target: string, bash: string): string {
+  if (!IS_WINDOWS || !/git/i.test(bash)) return target;
+  const drive = /^([A-Za-z]):\\(.*)$/.exec(target);
+  const letter = drive?.[1];
+  const rest = drive?.[2];
+  if (letter && rest !== undefined) return `/${letter.toLowerCase()}/${rest.replace(/\\/g, '/')}`;
+  return target.replace(/\\/g, '/');
+}
+
 /**
  * Runs the script far enough to reach the destination check.
  *
@@ -43,8 +92,9 @@ const SCRIPT = path.resolve(
  * rather than on the exit code alone.
  */
 function runAgainst(outDir: string): string {
+  if (BASH === null) throw new Error('runAgainst needs a POSIX bash');
   try {
-    execFileSync('bash', [SCRIPT, outDir], {
+    execFileSync(BASH, [shellPath(SCRIPT, BASH), shellPath(outDir, BASH)], {
       env: {
         ...process.env,
         DATABASE_ADMIN_URL: 'postgres://nobody@127.0.0.1:1/does-not-exist',
@@ -70,7 +120,7 @@ function makeRepo(withIgnore: string | null): string {
 }
 
 describe('backup destination', () => {
-  it('refuses a destination inside a repository that would commit the dump', () => {
+  it('refuses a destination inside a repository that would commit the dump', noBash, () => {
     const dest = makeRepo(null);
     try {
       assert.match(runAgainst(dest), /refusing to write into/);
@@ -79,7 +129,7 @@ describe('backup destination', () => {
     }
   });
 
-  it('allows a destination inside a repository that ignores dumps', () => {
+  it('allows a destination inside a repository that ignores dumps', noBash, () => {
     // The shape this repository is in after its own .gitignore entry. The run
     // still fails — there is no database at that URL — but it must fail on the
     // database rather than on the destination, or the check would block the
@@ -92,7 +142,7 @@ describe('backup destination', () => {
     }
   });
 
-  it('allows a destination outside any repository', () => {
+  it('allows a destination outside any repository', noBash, () => {
     const dest = mkdtempSync(path.join(tmpdir(), 'backup-plain-'));
     try {
       assert.doesNotMatch(runAgainst(dest), /refusing to write into/);
