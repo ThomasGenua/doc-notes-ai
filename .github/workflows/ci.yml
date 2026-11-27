@@ -302,6 +302,18 @@ jobs:
       CI: 'true'
     steps:
       - uses: actions/checkout@v7
+
+      # The shipped suite buffers a trace per test, and the runner image ships
+      # toolchains this project never touches. Two runs stopped at test 173 with
+      # 94 MB free and no failed assertion before it: the ceiling is the runner's
+      # disk, not the suite. Reclaiming the preinstalled stacks buys tens of
+      # gigabytes and changes nothing a spec observes.
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
