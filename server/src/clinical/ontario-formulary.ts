@@ -21,11 +21,20 @@ export async function loadOntarioIndex() {
     }).catch(err => { pending = undefined; throw err; });
 }
 
-export function ontarioListing(din: string, index: OntarioIndex, now = new Date()) {
+/**
+ * Whole Ontario calendar days from a release's `effective` date to the Ontario
+ * day containing `now`. NaN when `effective` is not a usable date, so callers
+ * fail closed rather than treating a malformed release as fresh.
+ */
+export function snapshotAgeDays(effective: string, now = new Date()) {
   // Compare Ontario calendar days, never a display string or the server's local midnight.
   const parts = Object.fromEntries(ontarioCalendar.formatToParts(now).map(p => [p.type,p.value]));
   const dayStart = Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day));
-  const age = (dayStart - Date.parse(index.effective+'T00:00:00Z')) / 86_400_000;
+  return (dayStart - Date.parse(effective+'T00:00:00Z')) / 86_400_000;
+}
+
+export function ontarioListing(din: string, index: OntarioIndex, now = new Date()) {
+  const age = snapshotAgeDays(index.effective, now);
   const base = { din, effective: index.effective };
   if (!Number.isFinite(age) || age < 0 || age > 45) return { ...base, status: 'outdated' };
   const product = index.products[din];

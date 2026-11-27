@@ -29,3 +29,35 @@ The exclusion is pinned by a database test in `server/src/clinical/patient-expor
 - **Cited Literature Search, PMC Open Access, Deep Evidence Brief & Ontario ODB Badges (`server/src/clinical/connected/research-deep.ts`, `ResearchDeepWorkbench.tsx`)**: Plain-question PubMed search (up to 8 records) + PMC Open Access full-text excerpts, verbatim-quote-verified Deep Evidence Brief with structured trial comparison table, cross-checked Ontario ODB/Limited Use/EAP formulary badges, persistent private multi-turn threads (`private.research_threads`), and a browser-only PHI redaction helper (`src/lib/deidentifyCase.ts`).
 - **Open-Licence Canadian Guidelines & Health Canada Monographs Directory (`canadian-guidelines-index.ts`, `CanadianGuidelinesDirectory.tsx`)**: Version-hashed local index of CTFPHC, PHAC/NACI, Ontario Health/CCO screening programs, and direct Health Canada DPD Product Monograph links by DIN.
 - **Canadian CPD Export (`research-notebook.ts`, `src/lib/researchNotebook.ts`, `ResearchLearningJournal.tsx`)**: Optional CFPC Mainpro+ Self-Learning and Royal College MOC Section 2 Personal Learning Project (2 credits/hr) reflection fields, cycle totals, and formula-safe CSV export (honestly labelled as clinician self-documented CPD, not third-party accreditation).
+
+## Formulary badges
+
+The only drug-benefit snapshot bundled with GPTDoc is the Ontario Drug Benefit (ODB) release at `server/assets/ontario-formulary.json.gz` (`schema: 1`, `effective: YYYY-MM-DD`). Ontario badges are matched against that local release and are withheld as `outdated` when the release is older than **45 Ontario calendar days** or is dated in the future (`server/src/clinical/ontario-formulary.ts`). The 45-day rule is a safety limit, not a licence to serve a stale list.
+
+Outside Ontario there is no bundled provincial snapshot, so the workbench does not show an Ontario status, colour or DIN. It shows the province's real plan name (for example `BC PharmaCare`, `Alberta Drug Benefit List`, `RAMQ Liste des médicaments`), a one-line "Ontario ODB snapshot only" notice, and — only when a human has verified them — links to that province's own public formulary and official monograph. The single map is `server/src/clinical/provincial-formulary.ts`; every entry starts `verified: false` with `publicLookupUrl`/`monographUrl` set to `null`, and the UI says the link is not configured. A URL must never be guessed: a wrong provincial link reads as local coverage.
+
+### Refreshing the Ontario snapshot
+
+Who: the release owner — the clinician/operator accountable for the deployment — not the CI runner and not an automated job. From where: the Ministry's Edition 43 XML data-extract link on [the ODB Formulary/CDI download page](https://www.ontario.ca/document/ontario-drug-benefit-odb-formulary-comparative-drug-index-cdi-and-monthly-formulary-0), used from the repository root with `node scripts/import-ontario-formulary.mjs <official-XML-URL>`. That command verifies the extract, writes the compressed asset and leaves the prior asset in place on failure.
+
+Verify the new file's `schema` is `1` and that `effective` is a real `YYYY-MM-DD` release date (the import also records `edition`, the source URL and a SHA-256), then run:
+
+```bash
+cd server
+npm run check:formulary
+```
+
+`check:formulary` loads the bundled index and prints the effective date, edition, product count and Toronto-calendar age. It exits `0` only for an age of 0–45 days, and exits `1` with an actionable refresh line when the snapshot is stale, dated in the future or malformed. It performs no network request.
+
+CI should run the same script so a stale snapshot becomes a visible failed job instead of quietly turning every ODB badge into `outdated`. Add it to the `server` job in `.github/workflows/ci.yml`, after the existing `Test` step:
+
+```yaml
+      - name: Formulary snapshot freshness
+        run: npm run check:formulary
+```
+
+That workflow edit is deliberately left to the repository owner.
+
+### Legal and regulatory reading
+
+A formulary badge describes a public listing in one province's published extract. It is not a determination that a drug is covered for a particular patient, and it is not a statement of regulatory compliance. Whether presenting a public formulary listing as a badge is permissible in each province's professional and legal context needs human legal/regulatory review; this document records the implemented behaviour only and asserts no compliance conclusion.

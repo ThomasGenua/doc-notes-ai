@@ -5,6 +5,7 @@ import { dataBoundaryRefusal, gatewayUrl } from '../../ai/boundary.js';
 import { AiProviderNotConfiguredError, chatCompletionWithFailover } from '../../ai/providers.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { loadOntarioIndex, ontarioListing } from '../ontario-formulary.js';
+import { provinceSchema, provincialFormularyBadges, type ProvinceCode } from '../provincial-formulary.js';
 import { digest, id, parse, WorkflowError } from './shared.js';
 import { boundedText, parseMedline, retrieve, withProvider } from './research.js';
 import { searchCanadianGuidelines, type CanadianGuidelineCategory } from './canadian-guidelines-index.js';
@@ -21,6 +22,7 @@ import {
   type DeepEvidenceBriefResult,
   type DeepResearchSource,
   type EvidenceTier,
+  type FormularyBadgeMatch,
   type OdbBadgeMatch,
 } from './research-deep-helpers.js';
 
@@ -35,10 +37,34 @@ export {
   type DeepEvidenceBriefResult,
   type DeepResearchSource,
   type EvidenceTier,
+  type FormularyBadgeMatch,
   type OdbBadgeMatch,
 };
 
 const fold = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+export const odbBadgesRequest = z
+  .object({
+    terms: z.array(z.string().trim().min(2).max(60)).min(1).max(15),
+    province: provinceSchema.default('ON'),
+  })
+  .strict();
+
+/**
+ * Ontario reads the bundled ODB snapshot exactly as before. Any other
+ * province gets an explicit non-answer naming its own plan, because no
+ * provincial snapshot is bundled and an Ontario badge would be misread as
+ * local coverage.
+ */
+export async function odbBadgeResults(
+  terms: readonly string[],
+  province: ProvinceCode,
+  now = new Date(),
+): Promise<FormularyBadgeMatch[]> {
+  return province === 'ON'
+    ? lookupOntarioOdbBadges(terms, now)
+    : provincialFormularyBadges(terms, province);
+}
 
 /** Cross-references drug/ingredient terms against the local Ontario ODB snapshot. */
 export async function lookupOntarioOdbBadges(terms: readonly string[], now = new Date()): Promise<OdbBadgeMatch[]> {
@@ -171,8 +197,8 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
   }
 
   if (action === 'odb-badges') {
-    const body = parse(z.object({ terms: z.array(z.string().trim().min(2).max(60)).min(1).max(15) }).strict(), raw);
-    return { badges: await lookupOntarioOdbBadges(body.terms) };
+    const body = parse(odbBadgesRequest, raw);
+    return { badges: await odbBadgeResults(body.terms, body.province) };
   }
 
   if (action === 'deep-search') {
@@ -281,6 +307,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
             .max(10),
           confirmed: z.literal(true),
           noPatientData: z.literal(true),
+          province: provinceSchema.default('ON'),
         })
         .strict()
         .refine((v) => new Set(v.sources.map((s) => s.pmid)).size === v.sources.length),
@@ -397,7 +424,7 @@ Rules:
     }
 
     const verified = verifyDeepEvidenceBrief(rawBrief, sources);
-    const odbBadges = verified.mentionedDrugs.length ? await lookupOntarioOdbBadges(verified.mentionedDrugs) : [];
+    const odbBadges = verified.mentionedDrugs.length ? await odbBadgeResults(verified.mentionedDrugs, body.province) : [];
     const output: DeepEvidenceBriefResult = {
       summary: verified.summary,
       claims: verified.claims,

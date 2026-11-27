@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageRequest, loadOntarioIndex, ontarioListing, type OntarioIndex } from './ontario-formulary.js';
+import { coverageRequest, loadOntarioIndex, ontarioListing, snapshotAgeDays, type OntarioIndex } from './ontario-formulary.js';
 
 const index:OntarioIndex={schema:1,effective:'2026-10-30',edition:'fixture',products:{
   '00123456':['Synthetic LU','5 mg','tablet','limited-use','000000001'],
@@ -24,6 +24,14 @@ test('does not disclose old or future classifications, including Toronto midnigh
   assert.equal(ontarioListing('00123456',index,new Date('2026-12-15T04:59Z')).status,'limited-use');
   assert.equal(ontarioListing('00123456',index,new Date('2026-10-30T03:59:59Z')).status,'outdated');
   assert.equal(ontarioListing('00123456',index,new Date('2026-10-30T04:00:00Z')).status,'limited-use');
+});
+test('reports the snapshot age in Ontario calendar days and fails closed at 45, 46 and a future date',()=>{
+  // 2026-10-30 is day 0; 2026-12-15T04:59Z is still Dec 14 in Toronto (day 45).
+  assert.equal(snapshotAgeDays('2026-10-30',new Date('2026-10-30T12:00Z')),0);
+  assert.equal(snapshotAgeDays('2026-10-30',new Date('2026-12-15T04:59Z')),45);
+  assert.equal(snapshotAgeDays('2026-10-30',new Date('2026-12-15T05:00Z')),46);
+  assert.equal(snapshotAgeDays('2026-12-01',new Date('2026-11-27T12:00Z')),-4);
+  for(const malformed of ['not-a-date','2026-13-99','']) assert.ok(Number.isNaN(snapshotAgeDays(malformed,new Date('2026-11-20T12:00Z'))));
 });
 test('packaged release opens from the same relative path in source and compiled service', async()=>{
   const current=await loadOntarioIndex(); assert.ok(Object.keys(current.products).length>5000);
