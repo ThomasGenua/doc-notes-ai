@@ -34,3 +34,14 @@ clinical sections stay blank until reconciled. Work notes never inherit the diag
 The result opens the existing visit document editor. A retry keeps all existing tabs
 of the selected kinds, including manual drafts. Nothing is signed, sent, prescribed
 or filed. Apply standalone migration **0114** before using this feature.
+
+## Morning change list
+
+Open **Today → Morning list: what changed?** to see the signed-in physician’s appointments
+in clinic-day order. Each line offers the latest reviewed upload since the last completed
+visit, the earliest outstanding expected test and an unfilled follow-up request ahead of
+an already linked booking. Click a fact for its current chart source. Document text is read
+only if its original still matches the review. Restricted, unlinked and first visits
+are distinct; no matching records is not a normal result. The list does not read an
+external EMR, generate AI briefs or change the chart. Refresh after a minute, returning
+from another tab, or a schedule change. Pages show up to 40 appointments.
