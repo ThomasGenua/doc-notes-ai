@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ProvincialFormularyBadge } from '../provincial-formulary.js';
 import { parse, WorkflowError } from './shared.js';
 import type { ResearchSource } from './research.js';
 
@@ -18,6 +19,7 @@ export interface DeepResearchSource extends ResearchSource {
   evidenceTier: EvidenceTier;
 }
 
+/** An Ontario ODB match from the bundled snapshot. Field names are unchanged. */
 export interface OdbBadgeMatch {
   term: string;
   status: 'listed' | 'limited-use' | 'non-benefit' | 'not-found' | 'outdated';
@@ -26,6 +28,16 @@ export interface OdbBadgeMatch {
   criteriaGroup: string | null;
   effective: string | null;
 }
+
+/**
+ * A province outside Ontario has no bundled snapshot, so the only honest
+ * answer is a labelled link-out. It deliberately carries no Ontario status,
+ * sample DIN, criteria group or effective date.
+ */
+export type { ProvincialFormularyBadge };
+
+/** What a formulary badge result may be: an Ontario match or a non-answer. */
+export type FormularyBadgeMatch = OdbBadgeMatch | ProvincialFormularyBadge;
 
 export interface DeepBriefClaim {
   index: number;
@@ -51,7 +63,7 @@ export interface DeepEvidenceBriefResult {
   claims: DeepBriefClaim[];
   comparisonTable: DeepBriefTableRow[];
   followUpQuestions: string[];
-  odbBadges: OdbBadgeMatch[];
+  odbBadges: FormularyBadgeMatch[];
   generatedAt: string;
 }
 

@@ -22,6 +22,7 @@
     "check:language-release": "tsx scripts/check-language-release.ts",
     "check:pilot-release": "tsx scripts/check-pilot-release.ts",
     "check:ontario-readiness": "tsx scripts/check-ontario-readiness.ts",
+    "check:formulary": "tsx scripts/check-formulary-snapshot.ts",
     "qualify:recordings": "tsx scripts/qualify-recordings.ts",
     "_comment_eval_style": "Separate from `test` on purpose. It calls a real model, costs money, and measures the model rather than the code — a green test suite is not evidence that a style keeps the doses.",
     "eval:style": "tsx --env-file-if-exists=.env scripts/eval-note-style.ts",

@@ -4,9 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useAuth } from '@/hooks/useAuth';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { findResearchPassages, type FollowupClaim } from '@/lib/researchPassages';
 import { deidentifyCaseText, type DeidentifyResult } from '@/lib/deidentifyCase';
+import { DEFAULT_PROVINCE, findProvince, type ProvinceCode } from '@/lib/provinces';
 
 type EvidenceTier = 'guideline' | 'systematic_review' | 'randomized_trial' | 'observational_or_other';
 
@@ -26,7 +28,7 @@ interface DeepSource {
   evidenceTier: EvidenceTier;
 }
 
-interface OdbBadge {
+interface OntarioOdbBadge {
   term: string;
   status: 'listed' | 'limited-use' | 'non-benefit' | 'not-found' | 'outdated';
   sampleDin: string | null;
@@ -34,6 +36,18 @@ interface OdbBadge {
   criteriaGroup: string | null;
   effective: string | null;
 }
+
+interface ProvincialFormularyBadge {
+  term: string;
+  status: 'not-available-in-province';
+  province: ProvinceCode;
+  formularyName: string;
+  publicLookupUrl: string | null;
+  monographUrl: string | null;
+  note: string;
+}
+
+type OdbBadge = OntarioOdbBadge | ProvincialFormularyBadge;
 
 interface DeepBrief {
   summary: string;
@@ -76,6 +90,13 @@ const TIER_LABELS: Record<EvidenceTier, string> = {
 
 export function ResearchDeepWorkbench({ scope }: { scope: string }) {
   const ui = useUiTranslation();
+  const { user } = useAuth();
+  // The app records the clinician's province in account metadata; normalise it
+  // through the shared province list so an unknown or lowercase value does not
+  // become a server-side 400.
+  const profileProvince = typeof user?.user_metadata?.province === 'string' ? user.user_metadata.province : null;
+  const province = findProvince(profileProvince)?.code ?? DEFAULT_PROVINCE;
+  const ontario = province === 'ON';
   const client = useWorkflowClient(`research-deep:${scope}`);
   const [question, setQuestion] = useState('');
   const [design, setDesign] = useState<'any' | 'trial' | 'review' | 'guideline'>('any');
@@ -148,6 +169,7 @@ export function ResearchDeepWorkbench({ scope }: { scope: string }) {
       })),
       confirmed: true,
       noPatientData: true,
+      province,
     });
     if (!res?.brief) return;
     setBrief(res.brief);
@@ -183,7 +205,7 @@ export function ResearchDeepWorkbench({ scope }: { scope: string }) {
       .filter((t) => t.length >= 2)
       .slice(0, 15);
     if (!terms.length || client.busy) return;
-    const res = await client.run<{ badges: OdbBadge[] }>('research-deep/odb-badges', { terms });
+    const res = await client.run<{ badges: OdbBadge[] }>('research-deep/odb-badges', { terms, province });
     if (res?.badges) setOdbBadges(res.badges);
   };
 
@@ -253,7 +275,9 @@ export function ResearchDeepWorkbench({ scope }: { scope: string }) {
           {ui('Cited clinical literature search & Deep Evidence Brief')}
         </h3>
         <p className="text-xs text-muted-foreground">
-          {ui('Ask a general patient-free clinical question to retrieve up to 8 PubMed records plus PubMed Central Open Access excerpts, inspect verbatim citations, compare trials, and cross-check Ontario ODB formulary badges.')}
+          {ontario
+            ? ui('Ask a general patient-free clinical question to retrieve up to 8 PubMed records plus PubMed Central Open Access excerpts, inspect verbatim citations, compare trials, and cross-check Ontario ODB formulary badges.')
+            : ui('Ask a general patient-free clinical question to retrieve up to 8 PubMed records plus PubMed Central Open Access excerpts, inspect verbatim citations, compare trials, and link out to your province’s own drug formulary (Ontario ODB snapshot only).')}
         </p>
       </div>
 
@@ -455,9 +479,13 @@ export function ResearchDeepWorkbench({ scope }: { scope: string }) {
         </div>
       )}
 
-      {/* Ontario ODB Coverage badge cross-check alongside evidence */}
+      {/* Ontario ODB coverage, or an honest provincial link-out outside Ontario */}
       <div className="rounded border bg-muted/20 p-3 space-y-2">
-        <p className="text-xs font-medium">{ui('Cross-check Ontario ODB coverage badges for drugs discussed in this literature')}</p>
+        <p className="text-xs font-medium">
+          {ontario
+            ? ui('Cross-check Ontario ODB coverage badges for drugs discussed in this literature')
+            : ui('Provincial drug-plan links for drugs discussed in this literature (Ontario ODB snapshot only)')}
+        </p>
         <div className="flex flex-wrap gap-2">
           <input
             type="text"
@@ -465,37 +493,76 @@ export function ResearchDeepWorkbench({ scope }: { scope: string }) {
             value={odbDrugInput}
             onChange={(e) => setOdbDrugInput(e.target.value)}
             placeholder={ui('Comma-separated drug names (e.g. empagliflozin, semaglutide, apixaban)')}
-            aria-label={ui('Drugs for Ontario ODB badge check')}
+            aria-label={ontario ? ui('Drugs for Ontario ODB badge check') : ui('Drugs to look up in this province’s formulary')}
           />
           <Button type="button" size="sm" variant="outline" disabled={client.busy || !odbDrugInput.trim()} onClick={() => void checkOdbCoverage()}>
-            {ui('Check Ontario ODB badges')}
+            {ontario ? ui('Check Ontario ODB badges') : ui('Show provincial formulary links')}
           </Button>
         </div>
         {odbBadges.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-1">
-            {odbBadges.map((b) => (
-              <Badge
-                key={b.term}
-                variant={b.status === 'listed' ? 'default' : b.status === 'limited-use' ? 'secondary' : 'outline'}
-                translate="no"
-              >
-                <span translate="no">{b.term}</span>:{' '}
-                {b.status === 'listed'
-                  ? ui('ODB Listed')
-                  : b.status === 'limited-use'
-                    ? (
-                      <>
-                        {ui('ODB Limited Use')}
-                        {b.criteriaGroup ? <span translate="no"> ({b.criteriaGroup})</span> : null}
-                      </>
-                    )
-                    : b.status === 'non-benefit'
-                      ? ui('Non-benefit (check EAP)')
-                      : b.status === 'outdated'
-                        ? ui('Snapshot outdated')
-                        : ui('Not found in ODB')}
-              </Badge>
-            ))}
+            {odbBadges.map((b) =>
+              b.status === 'not-available-in-province' ? (
+                <div key={b.term} className="w-full rounded border bg-background p-2 text-xs space-y-1">
+                  <p className="font-medium">
+                    <span translate="no">{b.term}</span> · <span translate="no">{b.formularyName}</span>
+                  </p>
+                  <p className="text-muted-foreground">
+                    {ui('Ontario ODB snapshot only — not a coverage status in your province.')}
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    {b.publicLookupUrl ? (
+                      <a
+                        href={b.publicLookupUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        referrerPolicy="no-referrer"
+                        className="underline inline-flex items-center gap-1"
+                      >
+                        {ui('Open public formulary')}
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    ) : (
+                      <span className="text-muted-foreground">{ui('Public formulary link not configured.')}</span>
+                    )}
+                    {b.monographUrl && (
+                      <a
+                        href={b.monographUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        referrerPolicy="no-referrer"
+                        className="underline inline-flex items-center gap-1"
+                      >
+                        {ui('Open official monograph')}
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <Badge
+                  key={b.term}
+                  variant={b.status === 'listed' ? 'default' : b.status === 'limited-use' ? 'secondary' : 'outline'}
+                  translate="no"
+                >
+                  <span translate="no">{b.term}</span>:{' '}
+                  {b.status === 'listed'
+                    ? ui('ODB Listed')
+                    : b.status === 'limited-use'
+                      ? (
+                        <>
+                          {ui('ODB Limited Use')}
+                          {b.criteriaGroup ? <span translate="no"> ({b.criteriaGroup})</span> : null}
+                        </>
+                      )
+                      : b.status === 'non-benefit'
+                        ? ui('Non-benefit (check EAP)')
+                        : b.status === 'outdated'
+                          ? ui('Snapshot outdated')
+                          : ui('Not found in ODB')}
+                </Badge>
+              ),
+            )}
           </div>
         )}
       </div>
