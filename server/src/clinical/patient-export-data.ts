@@ -6,6 +6,19 @@ export class PatientExportError extends Error {
 
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
+//
+// DELIBERATELY EXCLUDED, not merely forgotten:
+//   private.visit_document_drafts — unsaved/working multi-document visit drafts
+//     (`WriteFromVisitCard`). A draft is not part of the signed chart, and an
+//     export that carried working drafts would hand a patient a document their
+//     clinician never issued. Only the issued artefact (a saved letter or a
+//     signed note) belongs here.
+//   private.research_threads — clinician-owned literature search threads. They
+//     are patient-free working material that belongs to the physician, so they
+//     are outside a patient access bundle even when a thread was saved while a
+//     visit note was open.
+// Both are also absent from VISIT_EXPORT_QUERIES below. Adding either back is a
+// change of export policy; patient-export.test.ts pins the exclusion.
 export const EXPORT_TABLES = [
   ['encounter_workspaces','encounter_workspaces'], ['encounter_work_events','encounter_work_events'], ['encounter_draft_reviews','encounter_draft_reviews'],
   ['clinical_workbenches','clinical_workbenches'], ['workbench_versions','workbench_versions'],

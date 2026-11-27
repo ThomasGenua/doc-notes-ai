@@ -2,6 +2,17 @@
 
 Added across the standalone API (`server/migrations/0112_heidi_openevidence.sql`) and React workbench while preserving GPTDoc's clinical safety, PHIPA disclosure-before-transfer, RLS isolation, and zero-fabrication invariants.
 
+## What a patient export contains
+
+`server/src/clinical/patient-export-data.ts` assembles the PHIPA access bundle from `EXPORT_TABLES` and `VISIT_EXPORT_QUERIES`. It includes what the clinic actually issued or filed for the patient: signed notes and their revisions, addenda and cosignatures, prescriptions, lab orders and results, patient instructions and their versions and reviews, visit intake and its amendments and reviews, and filed documents with their review and filing records.
+
+Two working stores are deliberately **not** in the bundle:
+
+- `private.visit_document_drafts` — multi-document visit drafts that have not been issued. A draft is working material, not part of the signed chart; carrying it would give a patient a document their clinician never signed or sent.
+- `private.research_threads` — the physician's own literature search threads. They are patient-free working material and belong to the clinician, not to the patient record.
+
+The exclusion is pinned by a database test in `server/src/clinical/patient-export.test.ts`, so it cannot drift back in silently.
+
 ## Scribe & Visit Productivity (Heidi-inspired)
 
 - **Capture style (`ambient` vs. `dictate`)**: Clinicians can switch between multi-speaker ambient capture and single-speaker direct clinician dictation (`server/src/ai/visitContext.ts`, persisted in `scribe_workspaces`).
