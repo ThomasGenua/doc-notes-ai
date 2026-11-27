@@ -1,5 +1,13 @@
 import {expect,it} from 'vitest';
-import {calculateConsultation,egfr2021,emptyConsultInputs} from './consultationCalculators';
+import {
+  calculateConsultation,
+  cockcroftGault,
+  consultationEquations,
+  egfr2021,
+  emptyConsultInputs,
+  extractCalculatorSuggestions,
+  framingham10YearPercent,
+} from './consultationCalculators';
 const today='2026-11-20',base={...emptyConsultInputs(),date:today};
 it('returns adult BMI and Mosteller BSA with units, measurement date and no implicit chart facts',()=>{
   const v={...base,height:'180',weight:'80'};
@@ -24,4 +32,43 @@ it('matches sex-specific CKD-EPI 2021 branches and SI conversion without default
 it('refuses malformed, out-of-range, missing or future-dated inputs',()=>{
   for(const patch of [{weight:''},{weight:'-7'},{weight:'Infinity'},{height:'1.8'},{height:'170cm'},{date:''},{date:'2026-02-30'},{date:'2026-11-21'}])
     expect(calculateConsultation('bmi',{...base,height:'170',weight:'65',...patch},today)).toBeNull();
+});
+it('computes all 22 validated clinical calculators accurately with safety alerts',()=>{
+  expect(Object.keys(consultationEquations)).toHaveLength(22);
+  expect(cockcroftGault(1,60,72,'male')).toBeCloseTo(80,5);
+  expect(calculateConsultation('crcl',{...base,age:'60',sex:'male',weight:'72',creatinine:'88.4'},today)?.value).toBe('80 mL/min');
+  expect(calculateConsultation('map',{...base,sbp:'120',dbp:'80'},today)?.value).toBe('93 mmHg');
+  // CHA2DS2-VASc: age75 supersedes age65
+  expect(calculateConsultation('chads2vasc',{...base,checks:{htn:true,age75:true,age65:true}},today)?.value).toContain('3');
+  expect(calculateConsultation('hasbled',{...base,checks:{htn:true,renal:true,drugs:true}},today)?.value).toContain('3');
+  expect(calculateConsultation('wells_dvt',{...base,checks:{cancer:true,entire_leg:true,alt_dx:true}},today)?.value).toContain('0');
+  expect(calculateConsultation('wells_pe',{...base,checks:{dvt_signs:true,hr100:true}},today)?.value).toContain('4.5');
+  expect(calculateConsultation('perc',{...base,checks:{}},today)?.value).toContain('PERC negative');
+  expect(calculateConsultation('centor',{...base,age:'10',checks:{exudate:true,fever:true,no_cough:true}},today)?.value).toContain('4');
+  expect(calculateConsultation('curb65',{...base,checks:{confusion:true,rr30:true}},today)?.value).toContain('2');
+  expect(calculateConsultation('heart',{...base,scores:{history:1,ecg:1,age:1,risk:1,troponin:0}},today)?.value).toContain('4');
+  expect(calculateConsultation('child_pugh',{...base,scores:{bili:1,alb:2,inr:1,ascites:2,enceph:1}},today)?.value).toContain('Class B');
+  const phq=calculateConsultation('phq9',{...base,scores:{q1:2,q2:2,q3:1,q4:1,q5:1,q6:1,q7:1,q8:0,q9:1}},today);
+  expect(phq?.value).toContain('10');
+  expect(phq?.alert).toContain('item 9');
+  expect(calculateConsultation('gad7',{...base,scores:{g1:2,g2:2,g3:2,g4:1,g5:1,g6:1,g7:1}},today)?.value).toContain('10');
+  expect(calculateConsultation('auditc',{...base,scores:{a1:2,a2:1,a3:1}},today)?.value).toContain('4');
+  expect(framingham10YearPercent({age:55,sex:'male',totalCholMmol:5.5,hdlMmol:1.1,sbp:140,bpTreated:true,smoker:true,diabetes:false})).toBeGreaterThan(15);
+  expect(calculateConsultation('framingham',{...base,age:'55',sex:'male',totalChol:'5.5',hdlChol:'1.1',sbp:'140',bpTreated:true,smoker:true},today)?.value).toContain('%');
+  expect(calculateConsultation('meld_na',{...base,bilirubin:'34.2',inr:'1.5',creatinine:'132.6',sodium:'130'},today)?.value).toContain('MELD-Na');
+  expect(calculateConsultation('corrected_ca',{...base,calcium:'2.00',albumin:'30'},today)?.value).toBe('2.20 mmol/L');
+  expect(calculateConsultation('anion_gap',{...base,sodium:'140',chloride:'102',bicarbonate:'22',albumin:'28'},today)?.value).toBe('16.0 mmol/L (albumin-corrected 19.0 mmol/L)');
+  expect(calculateConsultation('steroid_equiv',{...base,fromSteroid:'prednisone',toSteroid:'dexamethasone',steroidDoseMg:'40'},today)?.value).toBe('6.00 mg dexamethasone');
+});
+it('extracts deterministic unconfirmed measurement suggestions from draft text',()=>{
+  const hits=extractCalculatorSuggestions('62-year-old male. Weight: 82 kg, Height: 178 cm, BP 138/84. Labs: Cr 96 µmol/L, Na 139, Cl 101, HCO3 24, Ca 2.15, albumin 32 g/L.');
+  const map=Object.fromEntries(hits.map(h=>[h.field,h.value]));
+  expect(map.age).toBe('62');
+  expect(map.weight).toBe('82');
+  expect(map.height).toBe('178');
+  expect(map.sbp).toBe('138');
+  expect(map.dbp).toBe('84');
+  expect(map.creatinine).toBe('96');
+  expect(map.sodium).toBe('139');
+  expect(map.albumin).toBe('32');
 });

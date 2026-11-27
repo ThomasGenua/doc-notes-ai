@@ -3,10 +3,23 @@ import type { TemplateSection, TranscriptTurn } from '@/types/medical';
 import type { GroundingCheckpoint } from './groundingCheckpoint';
 import type {SpeakerFork,PreviousSpeakerDraft} from './speakerCorrection';
 
+export type ScribeCaptureMode = 'ambient' | 'dictate';
+export interface VisitContextSource {
+  label: string;
+  kind: 'lab' | 'document' | 'note' | 'other';
+  excerpt: string;
+}
+export interface VisitContextData {
+  scratchpad: string;
+  sources: VisitContextSource[];
+}
+
 export interface ScribeWorkspacePayload {
   speakerFork?: SpeakerFork|null;
   previousSpeakerDrafts?: PreviousSpeakerDraft[];
   intakeSelection?: { id: string; appointmentId: string; hash: string; fields: Array<'concerns'|'timeline'|'medications'|'allergies'|'changes'|'questions'> } | null;
+  captureMode?: ScribeCaptureMode;
+  visitContext?: VisitContextData | null;
   transcript: string;
   note: string;
   aiDraft: string;

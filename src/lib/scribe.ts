@@ -1,4 +1,5 @@
 import type { Json } from '@/lib/api/database.types';
+import type { VisitContextData } from '@/lib/scribeWorkspace';
 import type { TranscriptTurn, TranscriptSpeaker } from '@/types/medical';
 
 /**
@@ -113,6 +114,45 @@ export function formatDuration(seconds: number): string {
  * messages, which are written to be read by a clinician ("no section titled
  * ...", "noteLength must be one of ...").
  */
+/**
+ * Converts audio-level diarized segments into editable transcript turns using
+ * opaque speaker labels (`Speaker 1`, `Speaker 2`) without guessing clinical
+ * roles, merging adjacent utterances from the same acoustic speaker.
+ */
+export function segmentsToAcousticTurns(
+  segments: ReadonlyArray<{ text: string; speakerId?: string }>,
+): TranscriptTurn[] {
+  const turns: TranscriptTurn[] = [];
+  for (const segment of segments) {
+    const text = segment.text.trim();
+    if (!text) continue;
+    const participant = segment.speakerId?.replace(/[\r\n\t]/g, ' ').trim().slice(0, 80) || undefined;
+    const previous = turns[turns.length - 1];
+    if (previous && previous.speaker === 'other' && previous.participant === participant) {
+      previous.text = `${previous.text} ${text}`;
+    } else {
+      turns.push({ speaker: 'other', text, ...(participant ? { participant } : {}) });
+    }
+  }
+  return turns;
+}
+
+/**
+ * Formats clinician-supplied pre-visit context so note grounding recognizes
+ * facts sourced from the scratchpad or attached labs/documents as `chart`.
+ */
+export function formatVisitContextForGrounding(context: VisitContextData | null | undefined): string {
+  if (!context) return '';
+  const parts: string[] = [];
+  if (context.scratchpad.trim()) {
+    parts.push(`Clinician scratchpad:\n${context.scratchpad.trim()}`);
+  }
+  for (const source of context.sources) {
+    parts.push(`[${source.kind.toUpperCase()}] ${source.label}:\n${source.excerpt}`);
+  }
+  return parts.join('\n\n');
+}
+
 export function gatewayErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) return error.message;
   if (error && typeof error === 'object') {

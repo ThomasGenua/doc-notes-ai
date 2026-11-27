@@ -850,6 +850,12 @@ export function recordPatientAiConsent(
   });
 }
 
+export interface TranscribeAudioResponse {
+  text: string;
+  segments?: Array<{ start: number; end: number; text: string; speakerId?: string }>;
+  diarized?: boolean;
+}
+
 export async function transcribeAudio(
   file: Blob,
   filename: string,
@@ -857,7 +863,7 @@ export async function transcribeAudio(
   language?: string | null,
   aiConsent = false,
   retryOn401 = true,
-): Promise<Result<{ text: string }>> {
+): Promise<Result<TranscribeAudioResponse>> {
   const observedEpoch = diagnosticsEpoch;
   try {
     const form = new FormData();
@@ -899,7 +905,7 @@ export async function transcribeAudio(
       };
     }
 
-    return { data: body as { text: string }, error: null };
+    return { data: body as TranscribeAudioResponse, error: null };
   } catch (err) {
     if (observedEpoch === diagnosticsEpoch) recordRequestFailure('/transcribe-audio');
     return {

@@ -7,7 +7,7 @@ import { SOAP_SECTIONS, readSections } from '../ai/sections.js';
 import { readLanguage } from '../ai/language.js';
 import { documentationRulesToPrompt } from '../ai/style.js';
 
-export const DOCUMENTATION_RULES = ['bullets', 'prose', 'expand-vitals'] as const;
+export const DOCUMENTATION_RULES = ['bullets', 'prose', 'expand-vitals', 'numbered-plan', 'concise-vitals-line'] as const;
 export type DocumentationRule = (typeof DOCUMENTATION_RULES)[number];
 export interface DocumentationPreference {
   id: string; rule_id: DocumentationRule; enabled: boolean; previous_enabled: boolean | null; version: number;
@@ -63,7 +63,7 @@ export async function documentationAction(actor: Actor, action: string, body: Re
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['documentation:' + actor.userId]);
     if (action === 'list') return state(tx, actor, scope);
     if (action === 'observe') {
-      if (!Array.isArray(body.ruleIds) || body.ruleIds.length > 3) throw new InstructionError(400, 'Invalid presentation observations');
+      if (!Array.isArray(body.ruleIds) || body.ruleIds.length > DOCUMENTATION_RULES.length) throw new InstructionError(400, 'Invalid presentation observations');
       const rules = [...new Set(body.ruleIds.map(rule))];
       if (rules.includes('bullets') && rules.includes('prose')) throw new InstructionError(400, 'Choose one presentation format');
       if (rules.includes('expand-vitals') && scope.language !== 'en') throw new InstructionError(400, 'Vital abbreviation preference requires an English note');

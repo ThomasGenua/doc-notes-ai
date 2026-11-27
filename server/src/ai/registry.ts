@@ -16,7 +16,15 @@ import { readSupplement, supplementToPrompt, validateSupplementBody } from './su
 import { STYLE_PREVIEW_TRANSCRIPT } from './noteStylePreview.js';
 import { validateInstructionTranslation, instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM } from './instructionTranslation.js';
 import { validateWriteFromVisit, writeFromVisitPrompt, WRITE_FROM_VISIT_SYSTEM } from './visitDocument.js';
+import {
+  postProcessVisitCopilot,
+  validateVisitCopilot,
+  visitCopilotSystemPrompt,
+  visitCopilotUserMessage,
+  type VisitCopilotMode,
+} from './visitCopilot.js';
 import { previousVisitsToPrompt } from './previousVisits.js';
+import { captureModeToPrompt, validateVisitContextBody, visitContextToPrompt } from './visitContext.js';
 import { CODE_SETS, DEFAULT_CODING_JURISDICTION, type CodingJurisdiction } from './codingJurisdiction.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
@@ -151,7 +159,7 @@ function sectionSpec(body: Record<string, any>): string {
 
 /** Shared by every spec that accepts a template, an output language and a style. */
 function validateNoteBody(body: Record<string, any>): string | null {
-  return readSections(body.sections).error ?? validateLanguageBody(body) ?? validateStyleBody(body);
+  return readSections(body.sections).error ?? validateLanguageBody(body) ?? validateStyleBody(body) ?? validateVisitContextBody(body);
 }
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
@@ -214,8 +222,10 @@ Your responses are clinical decision support only. The treating physician is res
         ? `Patient Context:\n- Name: ${ctx.name ?? 'Unknown'}\n- Age: ${ctx.age ?? 'Unknown'}\n- Known Allergies: ${ctx.allergies?.join(', ') || 'None documented'}\n- Current Medications: ${ctx.medications?.join(', ') || 'None documented'}\n- Active Problems: ${ctx.problems?.join(', ') || 'None documented'}\n\n`
         : '';
       // Earlier signed visits, when the caller sends them: background for
-      // today's note, labelled as that (ai/previousVisits.ts).
-      return `${header}${previousVisitsToPrompt(b.previousVisits)}${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
+      // today's note, labelled as that (ai/previousVisits.ts). Clinician-supplied
+      // visit context (scratchpad / attached labs or documents) and capture mode
+      // (ambient vs. direct clinician dictation) travel alongside them.
+      return `${header}${previousVisitsToPrompt(b.previousVisits)}${visitContextToPrompt(b)}${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}${captureModeToPrompt(b)}\n\nTranscript:\n\n${b.transcript}`;
     },
     // From the context when one is sent, since the prompt is written from it.
     // Otherwise from patientId: a patient picked on the scribe screen has no
@@ -958,6 +968,20 @@ export function resolveSpec(
   if (name === 'ai-coding-suggestions') return codingSuggestionsSpec(jurisdiction);
   if (name === 'clinical-documentation') return documentationImprovementSpec(jurisdiction);
   if (name === 'icd-lookup') return codeLookupSpec(jurisdiction);
+  if (name === 'visit-copilot') {
+    const mode: VisitCopilotMode = body.mode === 'icd10-suggestions' ? 'icd10-suggestions' : 'ask';
+    return {
+      requiresEncounterConsent: true,
+      model: FLASH,
+      json: true,
+      systemPrompt: visitCopilotSystemPrompt(mode, jurisdiction),
+      validate: validateVisitCopilot,
+      buildUserMessage: visitCopilotUserMessage,
+      patientIdFrom: (b) => b.patientId ?? null,
+      postProcess: (parsed) =>
+        postProcessVisitCopilot(parsed, mode, String(body.note ?? ''), String(body.transcript ?? '')),
+    };
+  }
   // The preview shares the note prompt so it previews the note the clinician
   // will get, in their jurisdiction too.
   if (name === 'voice-to-note' || name === 'note-style-preview') {
@@ -987,7 +1011,7 @@ Return JSON: { "rootCause": string, "correctiveAction": string, "appealLetter": 
 }
 
 /** Names resolved dynamically (per-request) rather than as a fixed literal. */
-const DYNAMIC_FUNCTIONS = new Set(['analyze-denial']);
+const DYNAMIC_FUNCTIONS = new Set(['analyze-denial', 'visit-copilot']);
 
 export function isAiFunction(name: string): boolean {
   return Object.hasOwn(AI_FUNCTIONS, name) || DYNAMIC_FUNCTIONS.has(name);

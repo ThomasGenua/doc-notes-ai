@@ -2,7 +2,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { unsavedWork } from '@/lib/unsavedWork';
-import { Copy, Loader2, Plus, Archive, Star, Eye, LayoutTemplate } from "lucide-react";
+import { Copy, Download, FileText, Loader2, Plus, Archive, Star, Eye, LayoutTemplate, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +16,8 @@ import { useToast } from "@/hooks/use-toast";
 import { parseSections, type TemplateSection } from "@/lib/noteTemplate";
 import { parseSectionsText, sectionsToText } from "@/lib/templateSections";
 import { VISIT_PRESETS, presetSections } from '@/lib/visitPresets';
+import { SPECIALTY_VISIT_PRESETS } from '@/lib/specialtyPresets';
+import { exportTemplateJson, importTemplateJson, parseTemplateFromExample } from '@/lib/templateFromExample';
 
 /**
  * Where a clinician actually shapes their own notes.
@@ -73,10 +75,15 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
   const [text, setText] = useState("");
   const [presetId, setPresetId] = useState(VISIT_PRESETS[0].id);
   const [optionalHeadings, setOptionalHeadings] = useState<string[]>([]);
+  const [exampleText, setExampleText] = useState("");
+  const [exampleStatus, setExampleStatus] = useState<string | null>(null);
+  const [importText, setImportText] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
   const abandoned = useRef(false), settled = useRef<string | null>(null);
   const write = useRef<Promise<boolean> | null>(null);
   const editorKey = JSON.stringify([editing,name,text]);
-  const preset = VISIT_PRESETS.find(p => p.id === presetId) ?? VISIT_PRESETS[0];
+  const allPresets = [...VISIT_PRESETS, ...SPECIALTY_VISIT_PRESETS];
+  const preset = allPresets.find(p => p.id === presetId) ?? VISIT_PRESETS[0];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -286,7 +293,12 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
               <label className="block text-sm" htmlFor="visit-preset">{ui('Visit type')}</label>
               <select id="visit-preset" className="w-full rounded border bg-background p-2" value={presetId}
                 onChange={event => { setPresetId(event.target.value); setOptionalHeadings([]); }}>
-                {VISIT_PRESETS.map(p => <option key={p.id} value={p.id}>{ui(p.name)}</option>)}
+                <optgroup label={ui('Core visit presets')}>
+                  {VISIT_PRESETS.map(p => <option key={p.id} value={p.id}>{ui(p.name)}</option>)}
+                </optgroup>
+                <optgroup label={ui('Specialty presets')}>
+                  {SPECIALTY_VISIT_PRESETS.map(p => <option key={p.id} value={p.id}>{ui(p.name)}</option>)}
+                </optgroup>
               </select>
               <p className="text-xs text-muted-foreground">{ui(preset.description)}</p>
               <p className="text-xs">{preset.sections.map(s => ui(s.heading)).join(' · ')}</p>
@@ -305,6 +317,81 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
                 setName(preset.name); setText(sectionsToText(sections));
               }}>{ui('Customize this preset')}</Button>
             </fieldset>
+
+            <details className="rounded-md border p-3 space-y-2">
+              <summary className="cursor-pointer flex items-center gap-1.5 text-sm font-medium">
+                <FileText className="w-4 h-4 text-primary" />{ui('Build from an example note')}
+              </summary>
+              <p className="text-xs text-muted-foreground pt-1">
+                {ui('Paste a de-identified example note or letter. Only its section headings are kept; all clinical body text is discarded so no patient findings enter the template.')}
+              </p>
+              <Textarea
+                rows={4}
+                value={exampleText}
+                onChange={(e) => { setExampleText(e.target.value); setExampleStatus(null); }}
+                placeholder={ui('Paste headings and sample structure (never real patient identifiers)…')}
+                aria-label={ui('Example note text')}
+              />
+              {exampleStatus && <p role="status" className="text-xs text-muted-foreground">{exampleStatus}</p>}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!exampleText.trim()}
+                onClick={() => {
+                  const extracted = parseTemplateFromExample(exampleText);
+                  if (extracted.sections.length === 0) {
+                    setExampleStatus(extracted.warnings[0] ?? ui('No section headings were detected.'));
+                    return;
+                  }
+                  setEditing({ id: '', name: '', isDefault: false, sections: extracted.sections });
+                  setName('');
+                  setText(sectionsToText(extracted.sections));
+                  setExampleText('');
+                  setExampleStatus(null);
+                  toast({
+                    title: ui('Template structure extracted'),
+                    description: ui('Extracted {count} headings and discarded all body text. Review and name your template before saving.', { count: extracted.sections.length }),
+                  });
+                }}
+              >
+                {ui('Extract headings into template')}
+              </Button>
+            </details>
+
+            <details className="rounded-md border p-3 space-y-2">
+              <summary className="cursor-pointer flex items-center gap-1.5 text-sm font-medium">
+                <Upload className="w-4 h-4 text-primary" />{ui('Import shared template JSON')}
+              </summary>
+              <Textarea
+                rows={3}
+                value={importText}
+                onChange={(e) => { setImportText(e.target.value); setImportError(null); }}
+                placeholder={ui('Paste exported GPTDoc template JSON…')}
+                aria-label={ui('Template JSON')}
+              />
+              {importError && <p role="alert" className="text-xs text-destructive">{importError}</p>}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!importText.trim()}
+                onClick={() => {
+                  const imported = importTemplateJson(importText);
+                  if ('error' in imported) {
+                    setImportError(imported.error);
+                    return;
+                  }
+                  setEditing({ id: '', name: imported.name, isDefault: false, sections: imported.sections });
+                  setName(imported.name);
+                  setText(sectionsToText(imported.sections));
+                  setImportText('');
+                  setImportError(null);
+                }}
+              >
+                {ui('Load template JSON for review')}
+              </Button>
+            </details>
 
             {loading ? (
               <p className="text-sm text-muted-foreground">{ui("Loading…")}</p>
@@ -325,6 +412,17 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
                       <Button type="button" size="sm" variant="outline" onClick={() => startEdit(row)}>{ui("Edit")}</Button>
                       <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => duplicate(row)}>
                         <Copy className="w-3.5 h-3.5" />{ui("Duplicate")}</Button>
+                      <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => {
+                        const json = exportTemplateJson(row.name, row.sections);
+                        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = `${row.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'template'}.gptdoc-template.json`;
+                        link.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                      }}>
+                        <Download className="w-3.5 h-3.5" />{ui("Export JSON")}</Button>
                       {!row.isDefault && (
                         <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => makeDefault(row)}>
                           <Star className="w-3.5 h-3.5" />{ui("Make default")}</Button>

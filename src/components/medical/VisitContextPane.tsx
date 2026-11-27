@@ -1,0 +1,234 @@
+import { useState } from 'react';
+import { FilePlus2, Mic, NotebookPen, Trash2, Users } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { supabase } from '@/integrations/supabase/client';
+import type { ScribeCaptureMode, VisitContextData, VisitContextSource } from '@/lib/scribeWorkspace';
+
+const MAX_SCRATCHPAD_CHARS = 12_000;
+const MAX_SOURCES = 10;
+
+interface VisitContextPaneProps {
+  patientId: string | null;
+  captureMode: ScribeCaptureMode;
+  onCaptureModeChange: (mode: ScribeCaptureMode) => void;
+  context: VisitContextData;
+  onContextChange: (next: VisitContextData) => void;
+  disabled?: boolean;
+}
+
+export function VisitContextPane({
+  patientId,
+  captureMode,
+  onCaptureModeChange,
+  context,
+  onContextChange,
+  disabled = false,
+}: VisitContextPaneProps) {
+  const ui = useUiTranslation();
+  const [loadingLabs, setLoadingLabs] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [manualLabel, setManualLabel] = useState('');
+  const [manualExcerpt, setManualExcerpt] = useState('');
+
+  const addSource = (source: VisitContextSource) => {
+    if (context.sources.length >= MAX_SOURCES) return;
+    if (context.sources.some((s) => s.label === source.label && s.excerpt === source.excerpt)) return;
+    onContextChange({ ...context, sources: [...context.sources, source] });
+  };
+
+  const removeSource = (index: number) => {
+    onContextChange({
+      ...context,
+      sources: context.sources.filter((_, i) => i !== index),
+    });
+  };
+
+  const importRecentLabs = async () => {
+    if (!patientId || loadingLabs || disabled) return;
+    setLoadingLabs(true);
+    setLoadError(null);
+    const { data, error } = await supabase
+      .from('lab_results')
+      .select('test_name, result_value, unit, reference_range, is_abnormal, test_date')
+      .eq('patient_id', patientId)
+      .order('test_date', { ascending: false })
+      .limit(8);
+    setLoadingLabs(false);
+    if (error) {
+      setLoadError(ui('Recent labs could not be loaded for visit context.'));
+      return;
+    }
+    if (!data?.length) {
+      setLoadError(ui('No recent lab results are recorded on this chart.'));
+      return;
+    }
+    const lines = data.map((row) => {
+      const value = `${row.result_value}${row.unit ? ` ${row.unit}` : ''}`;
+      const range = row.reference_range ? ` (ref ${row.reference_range})` : '';
+      const flag = row.is_abnormal ? ' [ABNORMAL]' : '';
+      const date = row.test_date ? ` · ${row.test_date}` : '';
+      return `${row.test_name}: ${value}${range}${flag}${date}`;
+    });
+    addSource({
+      label: `Recent chart labs (${data.length})`,
+      kind: 'lab',
+      excerpt: lines.join('\n').slice(0, 4000),
+    });
+  };
+
+  const attachManualExcerpt = () => {
+    const label = manualLabel.trim();
+    const excerpt = manualExcerpt.trim();
+    if (!label || !excerpt || context.sources.length >= MAX_SOURCES) return;
+    addSource({ label: label.slice(0, 160), kind: 'document', excerpt: excerpt.slice(0, 4000) });
+    setManualLabel('');
+    setManualExcerpt('');
+  };
+
+  const hasContext = Boolean(context.scratchpad.trim()) || context.sources.length > 0;
+
+  return (
+    <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">{ui('Capture style')}</span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={ui('Capture style')}>
+          <Button
+            type="button"
+            size="sm"
+            variant={captureMode === 'ambient' ? 'default' : 'outline'}
+            aria-pressed={captureMode === 'ambient'}
+            disabled={disabled}
+            className="gap-1.5"
+            onClick={() => onCaptureModeChange('ambient')}
+          >
+            <Users className="h-3.5 w-3.5" />
+            {ui('Ambient conversation')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={captureMode === 'dictate' ? 'default' : 'outline'}
+            aria-pressed={captureMode === 'dictate'}
+            disabled={disabled}
+            className="gap-1.5"
+            onClick={() => onCaptureModeChange('dictate')}
+          >
+            <Mic className="h-3.5 w-3.5" />
+            {ui('Clinician dictation')}
+          </Button>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {ui(
+          captureMode === 'dictate'
+            ? 'Direct single-speaker clinician dictation: spoken findings and impressions stay attributed to the clinician.'
+            : 'Ambient visit: listens to a multi-speaker consultation and separates reported history from clinician findings.',
+        )}
+      </p>
+
+      <details className="rounded-md border border-border bg-background p-3 space-y-3">
+        <summary className="cursor-pointer flex items-center justify-between gap-2 text-sm font-medium">
+          <span className="inline-flex items-center gap-1.5">
+            <NotebookPen className="h-4 w-4 text-primary" />
+            {ui('Visit context (scratchpad and prior excerpts)')}
+          </span>
+          {hasContext && (
+            <Badge variant="secondary">
+              {ui('Context attached')}
+            </Badge>
+          )}
+        </summary>
+        <p className="text-xs text-muted-foreground pt-2">
+          {ui('Add triage notes, pasted labs, or typed exam notes as background for this visit. Context is sent with the transcript and checked as chart background; nothing here is claimed as examined today unless stated.')}
+        </p>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="visit-context-scratchpad">{ui('Pre-visit / in-visit scratchpad')}</Label>
+          <Textarea
+            id="visit-context-scratchpad"
+            rows={3}
+            maxLength={MAX_SCRATCHPAD_CHARS}
+            disabled={disabled}
+            value={context.scratchpad}
+            onChange={(e) => onContextChange({ ...context, scratchpad: e.target.value })}
+            placeholder={ui('Triage notes, home blood pressures, physical exam bullet points, or referral context…')}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled || !patientId || loadingLabs || context.sources.length >= MAX_SOURCES}
+            onClick={() => void importRecentLabs()}
+            className="gap-1.5"
+          >
+            <FilePlus2 className="h-3.5 w-3.5" />
+            {ui(loadingLabs ? 'Loading recent labs…' : 'Attach recent chart labs')}
+          </Button>
+          {loadError && <span role="alert" className="text-xs text-destructive">{loadError}</span>}
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input
+            type="text"
+            className="rounded border bg-background px-2.5 py-1.5 text-sm"
+            maxLength={160}
+            disabled={disabled || context.sources.length >= MAX_SOURCES}
+            value={manualLabel}
+            onChange={(e) => setManualLabel(e.target.value)}
+            placeholder={ui('Excerpt label (e.g. Cardiology consult PDF)')}
+            aria-label={ui('Excerpt label')}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled || !manualLabel.trim() || !manualExcerpt.trim() || context.sources.length >= MAX_SOURCES}
+            onClick={attachManualExcerpt}
+          >
+            {ui('Attach excerpt to context')}
+          </Button>
+          <Textarea
+            className="sm:col-span-2"
+            rows={2}
+            maxLength={4000}
+            disabled={disabled || context.sources.length >= MAX_SOURCES}
+            value={manualExcerpt}
+            onChange={(e) => setManualExcerpt(e.target.value)}
+            placeholder={ui('Paste relevant prior consult, imaging or lab excerpt for this visit…')}
+            aria-label={ui('Context excerpt')}
+          />
+        </div>
+
+        {context.sources.length > 0 && (
+          <ul className="space-y-1.5">
+            {context.sources.map((src, index) => (
+              <li key={`${src.label}-${index}`} className="flex items-start justify-between gap-2 rounded border bg-muted/40 p-2 text-xs">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-medium" translate="no">[{src.kind.toUpperCase()}] {src.label}</p>
+                  <p className="whitespace-pre-wrap text-muted-foreground line-clamp-3" translate="no">{src.excerpt}</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => removeSource(index)}
+                  aria-label={ui('Remove context source')}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+    </div>
+  );
+}

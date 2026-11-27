@@ -26,7 +26,8 @@ import { DesktopRecoveryPanel } from './DesktopRecoveryPanel';
 import { desktopBridge, DesktopRecoveryWriter } from '@/lib/desktop';
 import { useDesktop } from '@/hooks/useDesktop';
 import { useScribeWorkspace } from '@/hooks/useScribeWorkspace';
-import type { ScribeWorkspacePayload } from '@/lib/scribeWorkspace';
+import type { ScribeCaptureMode, ScribeWorkspacePayload, VisitContextData } from '@/lib/scribeWorkspace';
+import { VisitContextPane } from './VisitContextPane';
 import {correctedTurns,MAX_SPEAKER_VERSIONS,sameSpeakerFork,type PreviousSpeakerDraft,type SpeakerFork} from '@/lib/speakerCorrection';
 import {SpeakerCorrectionReview} from './SpeakerCorrectionReview';
 import { VisitIntakeReview } from './VisitIntakeReview';
@@ -90,7 +91,7 @@ import {
   isIdentityRefusal,
   type EncounterConsent,
 } from "@/lib/encounterIdentity";
-import { extractSoapNote, formatDuration, gatewayErrorMessage, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
+import { extractSoapNote, formatDuration, formatVisitContextForGrounding, gatewayErrorMessage, normalizeTurns, segmentsToAcousticTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import {
   BUILT_IN_SECTIONS, SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings,
   textForRole,
@@ -193,6 +194,8 @@ export function VoiceNoteGenerator({
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
   const [intakeSelection, setIntakeSelection] = useState<IntakeSelection | null>(null);
+  const [scribeStyleMode, setScribeStyleMode] = useState<ScribeCaptureMode>('ambient');
+  const [visitContext, setVisitContext] = useState<VisitContextData>({ scratchpad: '', sources: [] });
   const [generatedNote, setGeneratedNote] = useState("");
   const [originalAiDraft, setOriginalAiDraft] = useState('');
   const [speakerFork,setSpeakerFork]=useState<SpeakerFork|null>(null);
@@ -459,11 +462,15 @@ export function VoiceNoteGenerator({
   const workspacePayload = useMemo<ScribeWorkspacePayload>(() => ({ transcript, note: generatedNote, aiDraft: originalAiDraft, turns,
     preferences, sections: activeSections, problemVisit: visitProblems, templateName: visitProblems !== null ? 'Per-problem visit' : restoredTemplate?.name ?? activeTemplate?.name ?? null,
     isDraft, lockedSections, includedRecordingIds, includedSegments, review: reviewCheckpoint, intakeSelection,
+    ...(scribeStyleMode !== 'ambient' ? { captureMode: scribeStyleMode } : {}),
+    ...(visitContext.scratchpad.trim() || visitContext.sources.length ? { visitContext } : {}),
     ...(speakerManaged?{speakerFork}:{}),...(previousSpeakerDrafts.length?{previousSpeakerDrafts}:{}) }),
-  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems, intakeSelection,speakerFork,speakerManaged,previousSpeakerDrafts]);
+  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems, intakeSelection, scribeStyleMode, visitContext, speakerFork, speakerManaged, previousSpeakerDrafts]);
   const workspace = useScribeWorkspace(encounterPatientId, appointmentId, user?.id ?? null, workspacePayload, value => {
     setTranscript(value.transcript); setGeneratedNote(value.note); setOriginalAiDraft(value.aiDraft); setTurns(value.turns);
     setIntakeSelection(value.intakeSelection ?? null);
+    setScribeStyleMode(value.captureMode ?? 'ambient');
+    setVisitContext(value.visitContext ?? { scratchpad: '', sources: [] });
     setSpeakerFork(value.speakerFork??null);setSpeakerManaged(value.speakerFork!==undefined||!!value.previousSpeakerDrafts?.length);setPreviousSpeakerDrafts(value.previousSpeakerDrafts??[]);
     updatePreferences(value.preferences); setRestoredTemplate({ sections: value.sections, name: value.templateName });
     setVisitProblems(value.problemVisit ?? null);
@@ -644,6 +651,10 @@ export function VoiceNoteGenerator({
     language: preferences.encounterLanguage,
     aiConsent: aiConsented,
     deviceId: microphoneId,
+    onAcousticSegments: useCallback((segments: Array<{ start: number; end: number; text: string; speakerId?: string }>) => {
+      const nextTurns = segmentsToAcousticTurns(segments);
+      if (nextTurns.length > 0) setTurns((prev) => [...prev, ...nextTurns]);
+    }, []),
     browserPreview: livePreview&&!phone.selected,
     onLifecycle: (event, reason) => {
       emitPilotMetric(user?.id, event, {
@@ -1247,6 +1258,8 @@ export function VoiceNoteGenerator({
           // Background from the patient's last signed visits, when the
           // clinician has left that on. The server labels it as background.
           ...(previousVisits.length ? { previousVisits } : {}),
+          ...(scribeStyleMode !== 'ambient' ? { captureMode: scribeStyleMode } : {}),
+          ...(visitContext.scratchpad.trim() || visitContext.sources.length ? { visitContext } : {}),
           aiConsent: true,
           // Sent as data, not as prompt text: the server renders the wording
           // and rejects a malformed template rather than quietly falling back
@@ -1325,7 +1338,7 @@ export function VoiceNoteGenerator({
     // was selected when the screen opened, including the SOAP default that is
     // in place before the templates have loaded.
   }, [
-    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, previousVisits, toast, transcript, turns, intakeSelection, appointmentId,
+    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, previousVisits, scribeStyleMode, visitContext, toast, transcript, turns, intakeSelection, appointmentId,
     activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat, mixedNeedsNoteLanguage, ui,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
@@ -1464,6 +1477,8 @@ export function VoiceNoteGenerator({
     setLivePreview(false);
     setTranscript("");
     setIntakeSelection(null);
+    setScribeStyleMode('ambient');
+    setVisitContext({ scratchpad: '', sources: [] });
     setGeneratedNote("");
     setSpeakerFork(null);setSpeakerManaged(false);setPreviousSpeakerDrafts([]);
     setOriginalAiDraft('');
@@ -1778,6 +1793,14 @@ export function VoiceNoteGenerator({
           />
           <ProblemVisitSetup problems={visitProblems} patientId={encounterPatientId} onChange={names => { setVisitProblems(names); setRestoredTemplate(null); }}
             disabled={encounterActive || busy || !!generatedNote || !!attachedId} />
+          <VisitContextPane
+            patientId={encounterPatientId}
+            captureMode={scribeStyleMode}
+            onCaptureModeChange={setScribeStyleMode}
+            context={visitContext}
+            onContextChange={setVisitContext}
+            disabled={encounterActive || busy || !!attachedId}
+          />
 
           {/* Authorship beside selection. A clinician could already pick a
               template but had nowhere in the pilot to write one, so the choice
@@ -2278,7 +2301,7 @@ export function VoiceNoteGenerator({
           // The earlier visits were in front of the generator, so they are in
           // front of the check: a line that came from one is shown as chart
           // material, not as something nobody said.
-          chartContext={[formatChartContext(patientContext), formatPreviousVisits(previousVisits)].filter(Boolean).join('\n')}
+          chartContext={[formatChartContext(patientContext), formatPreviousVisits(previousVisits), formatVisitContextForGrounding(visitContext)].filter(Boolean).join('\n')}
           patientId={encounterPatientId}
           intakeSelection={intakeSelection}
           appointmentId={appointmentId}

@@ -46,6 +46,8 @@ import {visitBookingAction} from './visit-booking.js';
 import {promiseSweep} from './promise-sweep.js';
 import {bookingRoutineAction} from './booking-routines.js';
 import {researchFollowup} from './research-followup.js';
+import { researchDeepAction } from './research-deep.js';
+import { visitDocumentAction } from './visit-documents.js';
 import {AiAccessError} from '../../billing/access.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
@@ -61,6 +63,8 @@ export function connectedWorkflowRoutes(app: Express) {
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
       if(group==='research'&&action==='follow-up')return res.json(await researchFollowup(req.actor,body));
+      if(group==='research-deep')return res.json(await researchDeepAction(req.actor,action,body));
+      if(group==='visit-documents')return res.json(await visitDocumentAction(req.actor,action,body));
       if(group==='research')return res.json(await researchAction(req.actor,action,body));
       if(group==='research-notebook')return res.json(await researchNotebookAction(req.actor,action,body));
       if(group==='research-watch')return res.json(await researchWatchAction(req.actor,action,body));

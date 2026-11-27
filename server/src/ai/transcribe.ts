@@ -8,8 +8,16 @@ import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { config } from '../config.js';
 import { aiAccessRefusal } from '../billing/access.js';
-import { timingForModel, transcriptionFields, validatedProviderSegments, type ProviderTiming, type ProviderSegment } from './transcribe-capabilities.js';
-export { providerDiarization } from './transcribe-capabilities.js';
+import { deepgramApiKey, deepgramApiUrl } from './providers.js';
+import {
+  parseDeepgramResponse,
+  timingForModel,
+  transcriptionFields,
+  validatedProviderSegments,
+  type ProviderTiming,
+  type ProviderSegment,
+} from './transcribe-capabilities.js';
+export { parseDeepgramResponse, providerDiarization } from './transcribe-capabilities.js';
 export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.js';
 
 /**
@@ -74,6 +82,8 @@ export interface UpstreamTranscription {
   /** Present only when providerTiming(model) is not 'none' AND the response carried them. */
   segments: ProviderSegment[] | null;
   timing: ProviderTiming;
+  /** True when segments came from audio-level speaker diarization rather than text inference. */
+  diarized?: boolean;
 }
 
 export interface UpstreamRefusal {
@@ -113,8 +123,12 @@ export async function transcribeUpstream(options: {
   const { actor, file, filename, patientId, language, mixed, bias, purpose, signal, log } = options;
   const MODEL = options.model ?? transcribeModel();
   const fields = transcriptionFields(MODEL, bias, language);
-  const apiKey = process.env.AI_GATEWAY_API_KEY;
-  if (!apiKey) {
+  const explicitGatewayUrl = process.env.AI_GATEWAY_URL?.trim() || '';
+  const apiKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';
+  const dgKey = deepgramApiKey();
+  const useDeepgram = Boolean(dgKey) && !explicitGatewayUrl && !options.model;
+  const deepgramBase = deepgramApiUrl() || 'https://api.deepgram.com/v1/listen';
+  if (!useDeepgram && !apiKey) {
     log.error('AI_GATEWAY_API_KEY is not configured');
     return { status: 503, error: 'Transcription is not configured' };
   }
@@ -124,6 +138,10 @@ export async function transcribeUpstream(options: {
   const unpaid = await aiAccessRefusal(actor.userId);
   if (unpaid) return { status: unpaid.status, ...unpaid.body };
 
+  const providerLabel = useDeepgram
+    ? `nova-2 via ${new URL(deepgramBase).host}`
+    : `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`;
+
   try {
     await withActor(actor, async (tx) => {
       await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
@@ -131,21 +149,60 @@ export async function transcribeUpstream(options: {
         patientId,
         purpose,
         JSON.stringify({
-          provider: `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`,
+          provider: providerLabel,
           audio_bytes: file.size,
           content_type: file.type || 'audio/wav',
           // The biasing prompt is itself PHI leaving the platform — the
           // patient's medication and problem list, sent as text alongside
           // their voice. It is a smaller disclosure than the audio it rides
           // with, but it is a separate one and the record says so.
-          vocabulary_chars: fields.prompt?.length ?? 0,
+          vocabulary_chars: useDeepgram ? 0 : (fields.prompt?.length ?? 0),
           language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
+          acoustic_diarization: useDeepgram,
         }),
       ]);
     });
   } catch (err) {
     log.error({ err }, `${purpose}: disclosure audit failed, refusing to send`);
     return { status: 500, error: 'Unable to record disclosure; request refused' };
+  }
+
+  const timeout = AbortSignal.timeout(300_000);
+  if (useDeepgram) {
+    const dgUrl = new URL(deepgramBase);
+    dgUrl.searchParams.set('model', 'nova-2');
+    dgUrl.searchParams.set('smart_format', 'true');
+    dgUrl.searchParams.set('punctuate', 'true');
+    dgUrl.searchParams.set('diarize', 'true');
+    dgUrl.searchParams.set('utterances', 'true');
+    if (language && !mixed) {
+      dgUrl.searchParams.set('language', language);
+    } else {
+      dgUrl.searchParams.set('detect_language', 'true');
+    }
+    const audioBytes = Buffer.from(await file.arrayBuffer());
+    const dgRes = await fetch(dgUrl.toString(), {
+      method: 'POST',
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      headers: {
+        Authorization: `Token ${dgKey}`,
+        'Content-Type': file.type || 'audio/wav',
+      },
+      body: audioBytes,
+    });
+    if (!dgRes.ok) {
+      if (dgRes.status === 429) return { status: 429, error: 'Rate limited. Please try again shortly.' };
+      if (dgRes.status === 402) return { status: 402, error: 'AI credits exhausted. Add credits to continue.' };
+      log.error(await describeUpstreamFailure(dgRes), 'deepgram transcription error');
+      return { status: 502, error: 'Transcription failed' };
+    }
+    const parsed = parseDeepgramResponse(await dgRes.json(), options.durationSeconds ?? null);
+    return {
+      text: parsed.text,
+      segments: parsed.segments,
+      timing: parsed.segments ? 'segment' : 'none',
+      diarized: parsed.diarized,
+    };
   }
 
   const timing = providerTiming(MODEL);
@@ -156,7 +213,6 @@ export async function transcribeUpstream(options: {
 
   // Uploads up to 24 MB of audio and waits for the transcript; long, but not
   // unbounded — and cancellable by the caller.
-  const timeout = AbortSignal.timeout(300_000);
   const res = await fetch(TRANSCRIBE_URL, {
     method: 'POST',
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
@@ -181,6 +237,7 @@ export async function transcribeUpstream(options: {
     // A model that should supply timing and did not is reported as none: the
     // claim follows what arrived, never what was requested.
     timing: segments && segments.length > 0 ? timing : 'none',
+    diarized: Boolean(segments && segments.length > 0 && segments.every((s) => Boolean(s.speakerId))),
   };
 }
 
@@ -365,7 +422,11 @@ export function transcribeRoutes(app: Express): void {
           .status(result.status)
           .json(result.code ? { error: result.error, code: result.code } : { error: result.error });
       }
-      return void response.json({ text: result.text });
+      return void response.json({
+        text: result.text,
+        ...(result.segments?.length ? { segments: result.segments } : {}),
+        ...(result.diarized ? { diarized: true } : {}),
+      });
     },
   );
 

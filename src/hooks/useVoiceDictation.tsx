@@ -219,6 +219,8 @@ export interface VoiceDictationOptions {
    * under a running recording.
    */
   deviceId?: string | null;
+  /** Called when server transcription returns audio-level diarized speaker segments. */
+  onAcousticSegments?: (segments: Array<{ start: number; end: number; text: string; speakerId?: string }>) => void;
 
   /**
    * Recording lifecycle, reported as it happens.
@@ -260,6 +262,7 @@ export function useVoiceDictation({
   language = null,
   aiConsent = false,
   deviceId = null,
+  onAcousticSegments,
   onLifecycle,
 }: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
@@ -793,6 +796,7 @@ export function useVoiceDictation({
     setIsTranscribing(true);
     try {
       const pieces: string[] = [];
+      const acousticSegments: Array<{ start: number; end: number; text: string; speakerId?: string }> = [];
 
       for (let i = 0; i < segments.length; i++) {
         const { data, error } = await transcribeAudio(
@@ -824,6 +828,9 @@ export function useVoiceDictation({
           );
         }
         if (data?.text) pieces.push(data.text);
+        if (data?.diarized && data.segments?.length) {
+          acousticSegments.push(...data.segments);
+        }
       }
 
       const text = pieces.join(' ').trim();
@@ -832,6 +839,9 @@ export function useVoiceDictation({
         // The preview described the same speech, less accurately. Keeping it
         // would duplicate the whole segment.
         setPreview('');
+      }
+      if (acousticSegments.length > 0) {
+        onAcousticSegments?.(acousticSegments);
       }
       // Transcribed, so there is nothing left to recover. Dropping the samples
       // here also keeps a long encounter from sitting in memory after it has
@@ -854,7 +864,7 @@ export function useVoiceDictation({
     // loads — so every transcription would be logged against no patient. The
     // same applies to language: frozen at first render it would keep sending
     // whatever was selected when the screen opened.
-  }, [patientId, language, aiConsent, onLifecycle, keepForRetry, discardRetry]);
+  }, [patientId, language, aiConsent, onLifecycle, onAcousticSegments, keepForRetry, discardRetry]);
 
   /**
    * Sends a failed recording again, without re-recording the encounter.
