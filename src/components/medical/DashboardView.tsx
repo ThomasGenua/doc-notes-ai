@@ -20,6 +20,7 @@ import {
   Video,
 } from "lucide-react";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
+import { MorningChangeList } from './MorningChangeList';
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
@@ -429,6 +430,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       </div>
 
       {/* Onboarding checklist (first-run) */}
+      {!isDemoMode && user?.id && <MorningChangeList key={user.id} onOpenPatient={onOpenPatient}/>}
       {!isDemoMode && <TeamHandoffPanel />}
       {!isDemoMode && <PracticeWorkPanel />}
       {!isDemoMode && <WorkbenchConsultInbox />}

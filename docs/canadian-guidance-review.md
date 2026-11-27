@@ -1,8 +1,15 @@
 # Ask Canadian Guidance: source register and Ontario reviewer packet
 
-**Shipped status: two candidate questions; neither is clinically approved by this repository.**
+**Shipped status: two sleep candidates, five additional bedside evidence candidates, and five official Ontario pathway shortcuts. None is clinically approved by this repository.**
 The normal app offers original publication links for these questions. It never
 substitutes a PubMed result, AI response or near-match for a missing answer.
+
+In a visit, selecting a bedside question runs an exact local lookup. Ontario surveillance
+and shared follow-up are separate from population screening. National society statements
+are labelled Canada, not Ontario policy. The five shortcuts open the provincial program's
+own criteria (family history, abnormal FIT, cervical recall, and two breast screening
+questions); they do not reproduce a decision tree or compute eligibility. The source
+links work before a clinic approves anything. See [the bedside release and pilot checklist](bedside-and-visit-wrap.md).
 
 ## Try it without a chart
 
@@ -110,14 +117,15 @@ reference tool, must not be copied into this collection.
    back to publication links; returning to a suspended tab rechecks. Configure
    all API instances to use the same database and bypass proxy caching for
    `/public/guidance-register`. Older clients predating this feature must be
-   upgraded before enabling approvals. Two original-source links remain useful
-   without a register. No tests or licences grant clinical approval.
+   upgraded before enabling approvals. Original publications and the five Ontario
+   program links remain available without a register. No tests or licences grant clinical approval.
 
 ### Reviewer acceptance cases (no real patient data)
 
 | Try | Expected |
 |---|---|
-| Each listed question in normal Note Review, before sign-off | Title, original link and publication date; no summary or passage. |
+| Each candidate answer in normal Note Review, before sign-off | Original publication details only; no summary or passage. |
+| Each official Ontario pathway, with or without sign-off | Direct link to the program; no copied algorithm or eligibility decision. |
 | Each question in the opted-in local standalone preview | Editorial warning; scope, date, attributed summary, exact passage, locator, licence, and the single-source limitation. |
 | Change “18–64” to “65+”, add “during pregnancy”, or ask about blood pressure | No answer. No transfer to PubMed, another service or the note. |
 | Edit the question after viewing a result; change to a different note | The result clears. The next note starts with no question. |

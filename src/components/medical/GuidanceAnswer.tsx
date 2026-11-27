@@ -14,6 +14,11 @@ function Reference({ source }: { source: GuidanceReference }) {
 export function GuidanceAnswer({ result }: { result: GuidanceResult }) {
   const ui = useUiTranslation();
   if (result.kind === 'unavailable') return <p role="status">{ui('The source check failed. No answer is shown.')}</p>;
+  if (result.kind === 'program') return <div className="rounded border p-3 space-y-1">
+    <p role="status">{ui('Official Ontario pathway · source link only')}</p>
+    <a {...external} className="underline" lang="en" href={result.pathway.url}>{result.pathway.label}</a>
+    <p className="text-sm">{ui('Read the current criteria and exceptions at the source. No eligibility decision has been made.')}</p>
+  </div>;
   if (result.kind === 'unanswered') return <p role="status">{ui('No approved source answers this exact question. Try a listed question or review other sources.')}</p>;
   if (result.kind === 'withheld') return <div className="space-y-2">
     <p role="status">{ui('No current clinical sign-off for this answer. You can read the original publication.')}</p>
@@ -26,6 +31,7 @@ export function GuidanceAnswer({ result }: { result: GuidanceResult }) {
       : ui('Ontario clinical review: {reviewed}. Review expires: {expires}.', {reviewed: result.release.reviewedOn, expires: result.release.expiresOn})}</p>
     <p lang="en" className="font-semibold">{topic.question}</p>
     {topic.editorialScope&&<div><p>{ui('Population')}: <span lang="en">{topic.editorialScope.population}</span></p><p>{ui('Exclusions')}: <span lang="en">{topic.editorialScope.excludes}</span></p></div>}
+    {topic.uncertainty && <p><strong>{ui('What this answer does not settle')}: </strong><span lang="en">{topic.uncertainty}</span></p>}
     {topic.findings.map(source => <article key={source.url} className="space-y-2 rounded border p-3">
       <h4 className="text-sm font-medium">{ui('Summary of this source')}</h4><p lang="en">{source.summary}</p>
       <h4 className="text-sm font-medium">{ui('Exact supporting passage')}</h4>

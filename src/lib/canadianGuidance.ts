@@ -1,5 +1,6 @@
 import { parseCalendarDate } from './calendarDate';
 import { guidanceTopics, type GuidanceFinding, type GuidanceRelease, type GuidanceTopic } from './canadianGuidanceCatalog';
+import { ontarioPathways } from './ontarioBedside';
 
 export const MAX_GUIDANCE_QUESTION = 200;
 export const GUIDANCE_LICENCE_URL = 'https://creativecommons.org/licenses/by/4.0/';
@@ -22,6 +23,7 @@ function day(value: string): boolean {
 
 export type GuidanceReference = Pick<GuidanceFinding, 'title' | 'authors' | 'jurisdiction' | 'url' | 'published' | 'updated'>;
 export type GuidanceResult =
+  | { kind: 'program'; pathway: (typeof ontarioPathways)[number] }
   | { kind: 'unanswered' }
   | { kind: 'unavailable' }
   | { kind: 'withheld'; references: GuidanceReference[] }
@@ -41,7 +43,9 @@ export async function lookupGuidance(question: string, today: string, options: {
   const matches = (options.topics ?? guidanceTopics).filter(topic =>
     [topic.question, ...topic.aliases].some(q => questionKey(q) === key));
   // A collision, even with a withdrawn item, must not select another population.
-  if (matches.length !== 1) return {kind: 'unanswered'};
+  const pathway = ontarioPathways.find(p => questionKey(p.question) === key);
+  if (pathway && matches.length === 0) return {kind: 'program', pathway};
+  if (matches.length !== 1 || pathway) return {kind: 'unanswered'};
   const [topic] = matches;
   if (topic.withdrawn || !topic.findings.length || topic.findings.some(f =>
     !f.summary.trim() || !f.passage.trim() || !f.locator.trim() || !f.authors.trim() || !f.title.trim() ||
@@ -50,6 +54,9 @@ export async function lookupGuidance(question: string, today: string, options: {
     (f.updated !== null && (!day(f.updated) || f.updated < f.published || f.updated > today))
   )) return {kind: 'unanswered'};
   const sourceUrls = new Set(topic.findings.map(f => f.url));
+  const card=topic.patientCard;
+  if(card&&(!sourceUrls.has(card.sourceUrl)||!topic.editorialScope||!topic.uncertainty?.trim()||card.options.length!==2||
+    [card.title,...card.options,card.upside,card.downside,card.unknown,card.ask].some(s=>!s.trim())))return {kind:'unanswered'};
   const comparison = topic.differences;
   if (sourceUrls.size !== topic.findings.length || (comparison && (
     !comparison.note.trim() || new Set(comparison.sourceUrls).size < 2 ||

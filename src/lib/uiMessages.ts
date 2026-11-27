@@ -1,5 +1,6 @@
 import type { Language } from './uiLanguage';
 import {EVERYDAY_WORKFLOW_MESSAGES} from './everydayWorkflowMessages';
+import {BEDSIDE_VISIT_MESSAGES} from './bedsideVisitMessages';
 import { CLINICAL_WORKFLOW_SAFETY_MESSAGES } from './clinicalWorkflowSafetyMessages';
 import { APPOINTMENT_IMPORT_MESSAGES } from './appointmentImportMessages';
 import { CONNECTED_WORKFLOW_MESSAGES } from './connectedWorkflowMessages';
@@ -90,6 +91,7 @@ import { HEIDI_OPENEVIDENCE_MESSAGES } from './heidiOpenevidenceMessages';
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
   ...EVERYDAY_WORKFLOW_MESSAGES,
+  ...BEDSIDE_VISIT_MESSAGES,
   ...CLINICAL_WORKFLOW_SAFETY_MESSAGES,
   ...APPOINTMENT_IMPORT_MESSAGES,
   ...CLINIC_READINESS_MESSAGES,

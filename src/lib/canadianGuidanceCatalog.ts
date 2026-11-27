@@ -2,6 +2,7 @@
 // commercial reuse is excerpted. See docs/canadian-guidance-review.md.
 import additions from './guidanceEditorialCandidates.json';
 import {editorialCandidates} from './guidanceEditorialIntake';
+import { bedsideCandidates } from './ontarioBedside';
 export interface GuidanceFinding {
   title: string;
   authors: string;
@@ -17,6 +18,9 @@ export interface GuidanceFinding {
 
 export interface GuidanceTopic {
   editorialScope?:{population:string;excludes:string};
+  uncertainty?: string;
+  // This wording and the cited source are part of the SAME clinical release digest.
+  patientCard?: { title: string; options: readonly [string, string]; upside: string; downside: string; unknown: string; ask: string; sourceUrl: string };
   id: string;
   question: string;
   aliases: readonly string[];
@@ -59,6 +63,7 @@ export const guidanceTopics: readonly GuidanceTopic[] = [
     differences: null, withdrawn: false,
   },
   ...editorialCandidates(additions),
+  ...bedsideCandidates,
 ];
 
 export interface GuidanceRelease {

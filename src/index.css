@@ -214,3 +214,7 @@
     animation-delay: 1.2s;
   }
 }
+@media print {
+  /* In discussion mode even the browser print command must not expose the chart underneath. */
+  body:has([data-patient-evidence-view]) > * { display: none !important; }
+}

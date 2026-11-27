@@ -147,7 +147,7 @@ export function printPrescription(rx: Prescription, options?: PrintOptions): voi
 }
 
 // Generic print function for any content
-export function printContent(title: string, bodyHTML: string): void {
+export function printContent(title: string, bodyHTML: string, reservedWindow?: Window): void {
   const html = `
     <!DOCTYPE html>
     <html>
@@ -172,8 +172,8 @@ export function printContent(title: string, bodyHTML: string): void {
     </body>
     </html>
   `;
-  const printWindow = window.open('', '_blank');
-  if (printWindow) {
+  const printWindow = reservedWindow ?? window.open('', '_blank');
+  if (printWindow && !printWindow.closed) {
     printWindow.document.write(html);
     printWindow.document.close();
   }
