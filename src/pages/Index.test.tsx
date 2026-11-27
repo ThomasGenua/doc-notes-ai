@@ -134,7 +134,14 @@ beforeEach(() => {
   toastMock.mockReset();
   roles = { permissions: ['view_dashboard', 'view_notes', 'view_patients', 'view_vitals', 'view_appointments', 'create_notes', 'edit_notes'], loading: false, error: null, revalidationError: null, retry: vi.fn() };
 });
-afterEach(() => cleanup());
+afterEach(async () => {
+  cleanup();
+  // Let any request a test started settle while the environment still exists.
+  // currentPracticeId logs a failed lookup, and a console call that arrives
+  // after the worker tears down is an EnvironmentTeardownError that fails the
+  // whole file even though every case passed.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+});
 
 describe('the way to the Subscription screen', () => {
   it('opens on the dashboard, and on Subscription when Stripe or setup sends the clinician back', async () => {
