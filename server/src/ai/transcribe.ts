@@ -1,5 +1,5 @@
 import express, { Router, type Express } from 'express';
-import { dataBoundaryRefusal } from './boundary.js';
+import { dataBoundaryRefusal, deepgramBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
@@ -128,6 +128,17 @@ export async function transcribeUpstream(options: {
   const dgKey = deepgramApiKey();
   const useDeepgram = Boolean(dgKey) && !explicitGatewayUrl && !options.model;
   const deepgramBase = deepgramApiUrl() || 'https://api.deepgram.com/v1/listen';
+  if (useDeepgram) {
+    // Refused before the disclosure is written and before a byte of audio is
+    // read: Deepgram is a different processor from the text gateway, and the
+    // production boundary has to name it explicitly. Only this branch is
+    // gated; gateway transcription is unchanged.
+    const deepgramRefusal = deepgramBoundaryRefusal();
+    if (deepgramRefusal) {
+      log.error('Deepgram transcription refused by the AI data boundary');
+      return { status: 503, error: deepgramRefusal };
+    }
+  }
   if (!useDeepgram && !apiKey) {
     log.error('AI_GATEWAY_API_KEY is not configured');
     return { status: 503, error: 'Transcription is not configured' };

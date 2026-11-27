@@ -50,6 +50,34 @@ export function dataBoundaryRefusal(): string | null {
   return null;
 }
 
+/**
+ * Production gate for ambient transcription.
+ *
+ * Deepgram receives the consultation audio itself, so the assessment that
+ * covers text inference has to cover this host too. Outside production
+ * nothing changes; in production the operator must both acknowledge the
+ * boundary and name an explicit, credential-free HTTPS endpoint. Error
+ * strings say what is missing and never echo the configured URL: its query
+ * string or embedded credential may be the secret being protected.
+ */
+export function deepgramBoundaryRefusal(): string | null {
+  if (config.NODE_ENV !== 'production') return null;
+  if (!config.AI_DATA_BOUNDARY_ACKNOWLEDGED) {
+    return 'AI data-boundary assessment has not been acknowledged for ambient transcription.';
+  }
+  const raw = process.env.DEEPGRAM_API_URL?.trim() ?? '';
+  if (!raw) {
+    return 'Ambient transcription requires an explicitly configured DEEPGRAM_API_URL in production.';
+  }
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
+  } catch {
+    return 'Ambient transcription requires a credential-free HTTPS DEEPGRAM_API_URL without query parameters or fragments.';
+  }
+  return null;
+}
+
 /** What the scribe UI needs to name the transfer honestly. */
 export function boundaryPublicState(): {
   gatewayHost: string;
