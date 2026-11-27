@@ -13,7 +13,7 @@ import {
 } from './evidence-files.js';
 
 export const LOCAL_CHECK_IDS = [
-  'checkout', 'install-web', 'install-api', 'lint', 'lint-debt', 'typecheck', 'test', 'build', 'bundle-scope',
+  'checkout', 'install-web', 'install-api', 'lint', 'lint-debt', 'typecheck', 'test', 'build', 'bundle-scope', 'extension-package',
   'api-typecheck', 'api-test', 'database-setup', 'migrate', 'grant-roles',
   'check-schema', 'check-types', 'check-queries', 'db-test',
   'storage-create', 'e2e-environment', 'e2e-migrate', 'e2e-seed', 'e2e-build', 'e2e-shipped',

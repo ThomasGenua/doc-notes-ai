@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 export const LOCAL_CHECKS = [
   'checkout', 'install-web', 'install-api',
-  'lint', 'lint-debt', 'typecheck', 'test', 'build', 'bundle-scope',
+  'lint', 'lint-debt', 'typecheck', 'test', 'build', 'bundle-scope', 'extension-package',
   'api-typecheck', 'api-test', 'database-setup', 'migrate', 'grant-roles',
   'check-schema', 'check-types', 'check-queries', 'db-test',
   'storage-create', 'e2e-environment', 'e2e-migrate', 'e2e-seed',
