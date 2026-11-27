@@ -72,7 +72,8 @@ export async function morningChangesAction(actor:Actor,action:string,raw:unknown
       await tx.query("INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id) VALUES($1,$1,'view','morning_source',$2,$3)",[actor.userId,f.id,chartId]);
       return {appointmentId:row.id,patientId:chartId,id:f.id,hash:selection.hash,text:detail};
     }
-    const items=rows.slice(0,pageSize).map(r=>({appointmentId:r.id,patientId:r.allowed?r.chart_id:null,name:r.patient_name,scheduledAt:r.scheduled_at,
+    const items=rows.slice(0,pageSize).map(r=>({appointmentId:r.id,patientId:r.allowed?r.chart_id:null,
+      name:r.patient_id&&(!r.allowed||!r.chart_id)?'':r.patient_name,scheduledAt:r.scheduled_at,
       comparison:r.prior,status:!r.patient_id?'unlinked':!r.chart_id||!r.allowed?'withheld':!r.prior?'no-prior':'available',
       facts:kinds.flatMap(kind=>{const f=r[kind];return f?[{kind,id:f.id,label:f.label,state:f.state,date:f.date,bookedFor:f.bookedFor??null,hash:digest(f)}]:[];})}));
     if(items.length)await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id)

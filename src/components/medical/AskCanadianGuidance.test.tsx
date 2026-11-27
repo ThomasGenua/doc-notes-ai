@@ -6,6 +6,7 @@ import { AskCanadianGuidance } from './AskCanadianGuidance';
 import { ResearchWorkbench } from './ResearchWorkbench';
 import * as guidance from '@/lib/canadianGuidance';
 import { guidanceTopics, type GuidanceTopic } from '@/lib/canadianGuidanceCatalog';
+import { ontarioPathways } from '@/lib/ontarioBedside';
 import { clinicTodayDate } from '@/lib/followUpDates';
 vi.mock('@/hooks/useUnsavedWork', () => ({useUnsavedWork: vi.fn()}));
 beforeEach(()=>{vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new Error('offline fixture')));});
@@ -21,6 +22,25 @@ function openPanel(standalone = false) {
   fireEvent.click(screen.getByText('Ask Canadian Guidance'));
   return view;
 }
+
+it('filters the in-visit shelf locally and opens the exact Ontario source in one selection',async()=>{
+  const network=vi.fn().mockRejectedValue(new Error('offline fixture'));vi.stubGlobal('fetch',network);
+  const path=ontarioPathways.find(p=>p.question.includes('family history'))!;
+  render(<AskCanadianGuidance standalone={false} visit/>);fireEvent.click(screen.getByText('Ask this visit: Ontario guidance'));
+  const shelf=await screen.findByRole('searchbox',{name:'Find a bedside question'});
+  fireEvent.change(shelf,{target:{value:'Synthetic private wording'}});
+  expect(screen.getByText(/No matching listed question/)).toBeTruthy();
+  fireEvent.change(shelf,{target:{value:'Ontario colorectal family'}});
+  fireEvent.click(screen.getByRole('button',{name:path.question}));
+  expect((await screen.findByRole('link',{name:path.label})).getAttribute('href')).toBe(path.url);
+  expect(screen.getByText('Official Ontario pathway · source link only')).toBeTruthy();
+  expect(screen.queryByText('Show this to my patient')).toBeNull();
+  expect(JSON.stringify(network.mock.calls)).not.toMatch(/Synthetic private wording|Ontario colorectal family/);
+  for(const [url,options] of network.mock.calls){
+    if(String(url).endsWith('/guidance-demand/practices'))expect(JSON.parse(options.body)).toEqual({});
+    else {expect(String(url)).toMatch(/\/public\/guidance-register$/);expect(options.body).toBeUndefined();}
+  }
+});
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 // A lookup return value alone must never unlock a clinical answer. Exercise

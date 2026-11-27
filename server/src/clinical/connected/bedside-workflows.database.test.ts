@@ -4,7 +4,7 @@ import {randomUUID as uuid} from 'node:crypto';
 
 describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!process.env.DATABASE_ADMIN_URL},()=>{
   const owner={userId:uuid(),email:uuid()+'@test.invalid'},peer={userId:uuid(),email:uuid()+'@test.invalid'};
-  const patientId=uuid(),noteId=uuid(),unsigned=uuid(),visit=uuid(),unlinked=uuid(),prior=uuid(),expected=uuid(),doc=uuid(),practice=uuid(),booking=uuid();
+  const patientId=uuid(),noteId=uuid(),unsigned=uuid(),visit=uuid(),unlinked=uuid(),prior=uuid(),expected=uuid(),doc=uuid(),practice=uuid(),booking=uuid(),followUp=uuid();
   const scope={patientId,noteId}, user=owner.userId;
   let db:typeof import('../../db.js'),paper:typeof import('./paperwork-bundles.js').paperworkAction,
     documents:typeof import('./visit-documents.js').visitDocumentAction,morning:typeof import('./morning-changes.js').morningChangesAction;
@@ -36,7 +36,7 @@ describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!
   after(async()=>{try{if(db)await db.withoutActor(async tx=>{
     await tx.query("SET LOCAL app.allow_destructive_purge='on'");
     await tx.query('DELETE FROM public.patient_notes WHERE id=ANY($1::uuid[])',[[noteId,unsigned]]);
-    await tx.query('DELETE FROM public.appointments WHERE id=ANY($1::uuid[])',[[prior,visit,unlinked]]);
+    await tx.query('DELETE FROM public.appointments WHERE id=ANY($1::uuid[])',[[prior,visit,unlinked,followUp]]);
     await tx.query('DELETE FROM public.patients WHERE id=$1',[patientId]);await tx.query('DELETE FROM public.practices WHERE id=$1',[practice]);
     await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])',[[user,peer.userId]]);
   });}finally{await db?.pool.end();if(db?.adminPool!==db?.pool)await db?.adminPool.end();}});
@@ -65,8 +65,8 @@ describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!
     await assert.rejects(documents(owner,'save',edit),{status:409});
     await documents(owner,'save',{...edit,reviewedSourceHash:updated.sourceHash});assert.deepEqual(await paper(owner,'verify',{...verify,version:2}),{verified:true});
   });
-  type Fact={kind:string;id:string;state:string;hash:string};
-  const roster=async()=>await morning(owner,'list',{}) as {items:{appointmentId:string;patientId:string|null;status:string;facts:Fact[]}[]};
+  type Fact={kind:string;id:string;state:string;hash:string;date:string;bookedFor:string|null};
+  const roster=async()=>await morning(owner,'list',{}) as {items:{appointmentId:string;patientId:string|null;name:string;status:string;facts:Fact[]}[]};
   it('orders same-day appointments, binds original sources, and distinguishes booking, expected tests, and no chart',async()=>{
     const {items}=await roster();assert.deepEqual(items.map(i=>i.appointmentId),[visit,unlinked]);assert.equal(items[1]!.status,'unlinked');
     const facts=items[0]!.facts;assert.deepEqual(facts.map(f=>[f.kind,f.state]),[['document','reviewed'],['booking','requested'],['expected','overdue']]);
@@ -78,9 +78,24 @@ describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!
     await assert.rejects(morning(owner,'source',b),{status:409});
     const peerList=await morning(peer,'list',{}) as {items:unknown[]};assert.deepEqual(peerList.items,[]);
   });
+  it('distinguishes an actual appointment from its requested window and invalidates a cancelled booking',async()=>{
+    const starts=(await db.withoutActor(async tx=>{
+      const row=await tx.query("INSERT INTO public.appointments(id,patient_id,physician_id,patient_name,scheduled_at,status) VALUES($1,$2,$3,'Synthetic',(public.clinic_today()+1+time '11:15') AT TIME ZONE 'America/Toronto','scheduled') RETURNING scheduled_at",[followUp,patientId,user]);
+      await tx.query("INSERT INTO private.visit_booking_links(request_id,revision,appointment_id,mutation_id,fingerprint) VALUES($1,1,$2,$3,'synthetic')",[booking,followUp,uuid()]);
+      return row.rows[0]!.scheduled_at as Date;
+    })).getTime();
+    const booked=(await roster()).items[0]!.facts.find(f=>f.kind==='booking')!;
+    assert.equal(booked.state,'booked');assert.equal(new Date(booked.bookedFor!).getTime(),starts);
+    const lookup={appointmentId:visit,patientId,kind:'booking',id:booked.id,hash:booked.hash};
+    assert.match((await morning(owner,'source',lookup) as {text:string}).text,/Booked: .*11:15/);
+    await db.withoutActor(tx=>tx.query("UPDATE public.appointments SET status='cancelled' WHERE id=$1",[followUp]));
+    const cancelled=(await roster()).items[0]!.facts.find(f=>f.kind==='booking')!;
+    assert.equal(cancelled.state,'rebook');assert.equal(cancelled.bookedFor,null);
+    await assert.rejects(morning(owner,'source',lookup),{status:409});
+  });
   it('redacts a restricted chart from the roster and refuses new/replayed paperwork',async()=>{
     const p=await preview();await db.withoutActor(tx=>tx.query("INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",[user,patientId]));
-    const {items}=await roster();assert.deepEqual(items[0]?.facts,[]);assert.equal(items[0]?.status,'withheld');assert.equal(items[0]?.patientId,null);
+    const {items}=await roster();assert.deepEqual(items[0]?.facts,[]);assert.equal(items[0]?.status,'withheld');assert.equal(items[0]?.patientId,null);assert.equal(items[0]?.name,'');
     await assert.rejects(paper(owner,'preview',scope),{status:409});await assert.rejects(paper(owner,'prepare',{...scope,sourceHash:p.sourceHash,defaultsVersion:p.defaultsVersion,kinds:['work_note'],remember:false,confirmed:true}),{status:409});
   });
 });

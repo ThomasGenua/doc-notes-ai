@@ -57,7 +57,7 @@ function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
     {page&&<><p className="text-xs">{ui('Checked at')} {formatClinicTime(new Date(page.checkedAt),'yyyy-MM-dd HH:mm zzz')}</p>
       {!page.items.length&&<p>{ui('No appointments on this page.')}</p>}
       <ol className="divide-y">{page.items.map(v=><li key={v.appointmentId} className="py-2">
-        <div className="flex flex-wrap gap-2 items-baseline"><strong>{formatClinicTime(new Date(v.scheduledAt),'HH:mm')} · <span translate="no">{v.name}</span></strong>
+        <div className="flex flex-wrap gap-2 items-baseline"><strong>{formatClinicTime(new Date(v.scheduledAt),'HH:mm')}{v.name&&<> · <span translate="no">{v.name}</span></>}</strong>
           {v.status==='unlinked'?ui('No linked chart'):v.status==='withheld'?ui('Chart details unavailable'):v.status==='no-prior'?ui('No prior completed visit for comparison'):
             v.comparison&&<small>{ui('Since')} {formatClinicTime(new Date(v.comparison),'yyyy-MM-dd')}</small>}
           {v.facts.map(f=><Button type="button" key={f.kind} variant="link" size="sm" className="h-auto whitespace-normal text-left" onClick={()=>void read(v,f)}>
