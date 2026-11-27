@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { FilePlus2, Mic, NotebookPen, Trash2, Users } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { FilePlus2, FileUp, Mic, NotebookPen, Trash2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -7,9 +7,21 @@ import { Badge } from '@/components/ui/badge';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { supabase } from '@/integrations/supabase/client';
 import type { ScribeCaptureMode, VisitContextData, VisitContextSource } from '@/lib/scribeWorkspace';
+import { extractPdfExcerpt, MAX_EXCERPT_CHARS } from '@/lib/visitContextPdf';
 
 const MAX_SCRATCHPAD_CHARS = 12_000;
 const MAX_SOURCES = 10;
+const MAX_LABEL_CHARS = 160;
+const MAX_PDF_BYTES = 25 * 1024 * 1024;
+
+/** One line, no control characters, bounded — the file name becomes a source label. */
+function pdfSourceLabel(name: string): string {
+  return name
+    .replace(/\p{Cc}/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_LABEL_CHARS);
+}
 
 interface VisitContextPaneProps {
   patientId: string | null;
@@ -33,6 +45,10 @@ export function VisitContextPane({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [manualLabel, setManualLabel] = useState('');
   const [manualExcerpt, setManualExcerpt] = useState('');
+  const [extractingPdf, setExtractingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
+  const pdfInput = useRef<HTMLInputElement>(null);
 
   const addSource = (source: VisitContextSource) => {
     if (context.sources.length >= MAX_SOURCES) return;
@@ -76,7 +92,7 @@ export function VisitContextPane({
     addSource({
       label: `Recent chart labs (${data.length})`,
       kind: 'lab',
-      excerpt: lines.join('\n').slice(0, 4000),
+      excerpt: lines.join('\n').slice(0, MAX_EXCERPT_CHARS),
     });
   };
 
@@ -84,9 +100,63 @@ export function VisitContextPane({
     const label = manualLabel.trim();
     const excerpt = manualExcerpt.trim();
     if (!label || !excerpt || context.sources.length >= MAX_SOURCES) return;
-    addSource({ label: label.slice(0, 160), kind: 'document', excerpt: excerpt.slice(0, 4000) });
+    addSource({ label: label.slice(0, MAX_LABEL_CHARS), kind: 'document', excerpt: excerpt.slice(0, MAX_EXCERPT_CHARS) });
     setManualLabel('');
     setManualExcerpt('');
+  };
+
+  const contextFullMessage = () =>
+    ui('Visit context is full ({count} sources). Remove one before adding a PDF.', { count: MAX_SOURCES });
+
+  const openPdfPicker = () => {
+    setPdfError(null);
+    setPdfNotice(null);
+    if (context.sources.length >= MAX_SOURCES) {
+      setPdfError(contextFullMessage());
+      return;
+    }
+    pdfInput.current?.click();
+  };
+
+  /** Reads the PDF in this browser; nothing is uploaded and no text leaves the machine. */
+  const importPdfFile = async (file: File) => {
+    setPdfError(null);
+    setPdfNotice(null);
+    if (disabled || extractingPdf) return;
+    if (context.sources.length >= MAX_SOURCES) {
+      setPdfError(contextFullMessage());
+      return;
+    }
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
+      setPdfError(ui('Only PDF files can be added to visit context.'));
+      return;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      setPdfError(ui('That PDF is larger than 25 MB. Choose a smaller file.'));
+      return;
+    }
+    setExtractingPdf(true);
+    try {
+      const excerpt = await extractPdfExcerpt(new Uint8Array(await file.arrayBuffer()));
+      if (excerpt.scanned) {
+        setPdfNotice(ui('This PDF has no selectable text, so nothing was attached. It may be a scan.'));
+        return;
+      }
+      addSource({ label: pdfSourceLabel(file.name) || 'PDF', kind: 'document', excerpt: excerpt.text });
+      if (excerpt.truncated) {
+        setPdfNotice(
+          ui('The PDF was longer than the visit context limit; the first {count} characters were attached.', {
+            count: excerpt.text.length,
+          }),
+        );
+      }
+    } catch {
+      // Corrupt, encrypted or otherwise unreadable: one plain sentence, never
+      // the parser's message or a stack trace.
+      setPdfError(ui('That PDF could not be read. It may be damaged or password-protected.'));
+    } finally {
+      setExtractingPdf(false);
+    }
   };
 
   const hasContext = Boolean(context.scratchpad.trim()) || context.sources.length > 0;
@@ -174,6 +244,56 @@ export function VisitContextPane({
           {loadError && <span role="alert" className="text-xs text-destructive">{loadError}</span>}
         </div>
 
+        <div
+          data-testid="visit-context-pdf-drop"
+          className="space-y-2 rounded-md border border-dashed border-border bg-background p-3"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const file = e.dataTransfer.files?.[0];
+            if (file) void importPdfFile(file);
+          }}
+        >
+          <p className="text-xs text-muted-foreground">
+            {ui('Drop a prior consult, imaging or lab PDF here, or use Choose PDF. The file is read in this browser and is not uploaded.')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled || extractingPdf}
+              onClick={openPdfPicker}
+              className="gap-1.5"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              {ui('Choose PDF')}
+            </Button>
+            <input
+              ref={pdfInput}
+              id="visit-context-pdf-input"
+              type="file"
+              accept="application/pdf,.pdf"
+              className="sr-only"
+              disabled={disabled || extractingPdf}
+              aria-label={ui('Choose PDF')}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                // Reset so picking the same file again fires another change.
+                e.target.value = '';
+                if (file) void importPdfFile(file);
+              }}
+            />
+            {extractingPdf && (
+              <span role="status" className="text-xs text-muted-foreground">
+                {ui('Reading PDF in this browser…')}
+              </span>
+            )}
+          </div>
+          {pdfError && <p role="alert" className="text-xs text-destructive">{pdfError}</p>}
+          {pdfNotice && <p role="status" className="text-xs text-muted-foreground">{pdfNotice}</p>}
+        </div>
+
         <div className="grid gap-2 sm:grid-cols-2">
           <input
             type="text"
@@ -197,7 +317,7 @@ export function VisitContextPane({
           <Textarea
             className="sm:col-span-2"
             rows={2}
-            maxLength={4000}
+            maxLength={MAX_EXCERPT_CHARS}
             disabled={disabled || context.sources.length >= MAX_SOURCES}
             value={manualExcerpt}
             onChange={(e) => setManualExcerpt(e.target.value)}
