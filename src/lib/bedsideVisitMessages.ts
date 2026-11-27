@@ -1,6 +1,7 @@
 // UI only. Do not translate signed clinical content, patient cards, or chart text at runtime.
 type Row=readonly [string,string,string,string,string,string];
 export const BEDSIDE_VISIT_MESSAGES={
+  'Could not print the draft.':['Impossible d’imprimer le brouillon.','No se pudo imprimir el borrador.','Não foi possível imprimir o rascunho.','无法打印草稿。','下書きを印刷できませんでした。','Impossibile stampare la bozza.'],
   'Find a bedside question':['Rechercher une question de consultation','Buscar una pregunta para la consulta','Buscar uma pergunta para a consulta','查找诊室问题','診察中の質問を検索','Cerca un quesito per la visita'],
   'No matching listed question. You can still enter a general question below.':['Aucune question correspondante. Vous pouvez saisir une question générale ci-dessous.','No hay coincidencias en la lista. Puede escribir una pregunta general más abajo.','Nenhuma pergunta correspondente. Você ainda pode digitar uma pergunta geral abaixo.','列表中没有匹配的问题，仍可在下方输入一般性问题。','一覧に一致する質問がありません。下に一般的な質問を入力できます。','Nessun quesito corrispondente. Può inserire una domanda generale sotto.'],
   'Ontario program pathways · links only':['Parcours ontariens · liens seulement','Programas de Ontario · solo enlaces','Programas de Ontário · apenas links','安省项目路径 · 仅链接','オンタリオ州の制度・リンクのみ','Percorsi dell’Ontario · solo link'],

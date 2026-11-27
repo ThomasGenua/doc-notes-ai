@@ -233,13 +233,19 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
   };
 
   const printDraft = async () => {
-    if(bundleTab&&!await canExport())return;
-    const safeTitle = escapeHtml(title.trim() || VISIT_DOCUMENT_KIND_LABELS[kind]);
-    const safeBody = escapeHtml(draft).replace(/\n/g, '<br/>');
-    printContent(
-      `<article style="font-family:system-ui,sans-serif;max-width:720px;margin:0 auto;line-height:1.55;"><h1>${safeTitle}</h1><p style="font-size:12px;color:#555;">Clinician-reviewed visit document draft</p><div>${safeBody}</div></article>`,
-      title.trim() || VISIT_DOCUMENT_KIND_LABELS[kind],
-    );
+    if(bundleTab&&blanks){setFailure(ui('Complete the blanks before using this bundle draft.'));return;}
+    // Reserve a blank window while the click still has user activation. It must
+    // contain no patient text until verification finishes, even on slow networks.
+    const target=window.open('','_blank');
+    if(!target){setFailure(ui('Your browser blocked the new tab. Allow pop-ups for this site, then try again.'));return;}
+    try{
+      target.opener=null;
+      if(bundleTab&&!await canExport()){target.close();return;}
+      if(target.closed)return;
+      const label=title.trim()||VISIT_DOCUMENT_KIND_LABELS[kind],safeBody=escapeHtml(draft).replace(/\n/g,'<br/>');
+      printContent(label,
+        `<article style="font-family:system-ui,sans-serif;max-width:720px;margin:0 auto;line-height:1.55;"><h1>${escapeHtml(label)}</h1><p>Unsigned visit document draft</p><div>${safeBody}</div></article>`,target);
+    }catch{target.close();setFailure(ui('Could not print the draft.'));}
   };
 
   return (
