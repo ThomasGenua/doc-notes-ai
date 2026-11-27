@@ -5,6 +5,7 @@ import { clinicDayRange, clinicToday } from '@/lib/clinicTime';
 import { clinicTodayDate } from '@/lib/followUpDates';
 import {lookupGuidance,MAX_GUIDANCE_QUESTION,referencesOnly,type GuidanceResult} from '@/lib/canadianGuidance';
 import {GuidanceAnswer} from './GuidanceAnswer';
+import {PatientEvidenceCard} from './PatientEvidenceCard';
 import { guidanceTopics } from '@/lib/canadianGuidanceCatalog';
 import { ontarioPathways } from '@/lib/ontarioBedside';
 import { useGuidanceRegister } from '@/hooks/useGuidanceRegister';
@@ -22,9 +23,12 @@ export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalon
   const register=useGuidanceRegister(open);
   const [question, setQuestion] = useState(seed??'');
   const [researchSource,setResearchSource]=useState<string|null>(null);
+  const [patientView,setPatientView]=useState<{id:string;sha:string;record:string}|null>(null);
   const [request, setRequest] = useState<{text: string; preview: boolean} | null>(null);
   const [response, setResponse] = useState<{request: typeof request; result: GuidanceResult; day: string; register: typeof register} | null>(null);
   const result = request && response?.request === request && response.register === register ? response.result : null;
+  const bedsideAnswer=open&&result?.kind==='reviewed'&&result.topic.patientCard&&register&&Date.now()<register.deadline&&
+    response?.day===clinicTodayDate()?result:null;
   function edit(value: string) { setRequest(null); setResponse(null); setQuestion(value); }
   function pick(value: string) {
     edit(value);
@@ -83,6 +87,10 @@ export function AskCanadianGuidance({ standalone,visit=false,seed }: { standalon
       (result.kind !== 'reviewed' || response.day === clinicTodayDate()&&!!register&&Date.now()<register.deadline) && <GuidanceAnswer result={result}/>}
     {visit&&result?.kind==='reviewed'&&register&&Date.now()<register.deadline&&response?.day===clinicTodayDate()&&
       <p>{ui('This answers the displayed source question only. It does not establish eligibility or a plan for this patient.')}</p>}
+    {bedsideAnswer&&<Button type="button" variant="outline" onClick={()=>setPatientView({id:bedsideAnswer.topic.id,
+      sha:bedsideAnswer.release.sha256,record:bedsideAnswer.release.reviewRecord})}>{ui('Show this to my patient')}</Button>}
+    {patientView&&<PatientEvidenceCard answer={bedsideAnswer?.topic.id===patientView.id&&bedsideAnswer.release.sha256===patientView.sha&&
+      bedsideAnswer.release.reviewRecord===patientView.record?bedsideAnswer:null} onClose={()=>setPatientView(null)}/>}
     {request&&researchSource!==request.text&&(result?.kind==='unanswered'||result?.kind==='withheld'||result?.kind==='unavailable')&&
       <Button type="button" variant="outline" onClick={()=>{
         if(researchSource!==null&&researchSource!==request.text&&!window.confirm(ui('Replace the current PubMed draft and its unsaved research?')))return;

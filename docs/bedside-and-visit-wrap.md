@@ -16,7 +16,8 @@ Program webpages are link-only. No permission to copy a screening algorithm is a
 Summaries and patient discussion wording are GPTDoc adaptations, not publisher endorsements.
 Only short excerpts of the cited articles’ own text are reproduced, not their tables or graphics.
 Check for corrections and newer evidence before each approval. Use `npm run guidance:review`
-and the [operator procedure](canadian-guidance-review.md); reviewing includes the **patient wording**, where supplied.
+to list digests, or `npm run guidance:review -- --packet` to print the exact source and
+clinician/patient wording together. Then use the [operator procedure](canadian-guidance-review.md).
 No release credentials or approvals ship with the product.
 
 For five clinic days ask clinicians to tally only categories: what did they leave the
@@ -45,3 +46,14 @@ only if its original still matches the review. Restricted, unlinked and first vi
 are distinct; no matching records is not a normal result. The list does not read an
 external EMR, generate AI briefs or change the chart. Refresh after a minute, returning
 from another tab, or a schedule change. Pages show up to 40 appointments.
+
+## Turn the screen toward the patient
+
+Only a live, independently released question that has its own reviewed patient wording
+offers **Show this to my patient**. The first two such candidates cover mammography
+trade-offs and food allergy panel testing. The opaque view has no patient identifiers,
+no model-generated advice, no recording of a preference and no portal delivery. Both
+views are bound to the same source and digest. Editing even one word of the card
+invalidates the old release. Offline, expired or withdrawn content disappears behind
+a neutral screen until the clinician explicitly returns. The clinical wording stays
+in its reviewed English; changing interface language does not translate medical advice.

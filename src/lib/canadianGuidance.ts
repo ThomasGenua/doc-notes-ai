@@ -54,6 +54,9 @@ export async function lookupGuidance(question: string, today: string, options: {
     (f.updated !== null && (!day(f.updated) || f.updated < f.published || f.updated > today))
   )) return {kind: 'unanswered'};
   const sourceUrls = new Set(topic.findings.map(f => f.url));
+  const card=topic.patientCard;
+  if(card&&(!sourceUrls.has(card.sourceUrl)||!topic.editorialScope||!topic.uncertainty?.trim()||card.options.length!==2||
+    [card.title,...card.options,card.upside,card.downside,card.unknown,card.ask].some(s=>!s.trim())))return {kind:'unanswered'};
   const comparison = topic.differences;
   if (sourceUrls.size !== topic.findings.length || (comparison && (
     !comparison.note.trim() || new Set(comparison.sourceUrls).size < 2 ||
