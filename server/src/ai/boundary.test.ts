@@ -1,5 +1,14 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import { randomUUID } from 'node:crypto';
+
+/**
+ * Whether the database-backed route suite can run. Captured before the
+ * placeholders below are filled in, so a machine with no database skips it
+ * rather than failing on a URL that points nowhere.
+ */
+const HAS_LIVE_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
 
 process.env.DATABASE_URL ??= 'postgres://gptdoc_api@localhost:5432/gptdoc';
 process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
@@ -156,5 +165,64 @@ describe('clinical functions flag in the public boundary state', () => {
     } finally {
       config.AI_CLINICAL_FUNCTIONS_ENABLED = prior;
     }
+  });
+});
+
+/**
+ * The boundary read must not refuse the consent gate.
+ *
+ * This is the route-level half of the fix. A local Playwright trace of one
+ * visit entry on 2026-11-28 saw 34 calls against the old 30/minute limit; the
+ * last four were refused and the consent checkbox stayed disabled. Forty
+ * sequential reads from one signed-in clinician is a small multiple of what
+ * one visit entry needed before the client cached the answer, and it fails
+ * against `limiter(30, 60_000)` while passing against `limiter(120, 60_000)`.
+ *
+ * Requires the same database the other /ai route suites use.
+ */
+describe('the boundary read and the consent gate', { skip: !HAS_LIVE_DB }, () => {
+  let api: Server;
+  let baseUrl = '';
+  let token = '';
+  let db: typeof import('../db.js');
+
+  before(async () => {
+    process.env.CORS_ORIGINS ??= 'http://localhost:5173';
+    const { buildApp } = await import('../app.js');
+    const { issueAccessToken } = await import('../auth/tokens.js');
+    db = await import('../db.js');
+
+    const physicianId = randomUUID();
+    const email = `boundary-limit-${physicianId}@test.local`;
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`,
+        [physicianId, email],
+      );
+    });
+    token = await issueAccessToken({ userId: physicianId, email });
+
+    api = createServer(buildApp());
+    await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+  });
+
+  after(async () => {
+    if (api) await new Promise<void>((resolve) => api.close(() => resolve()));
+    // The user row is per-run and harmless to leave; the pools are not, since
+    // an open handle keeps the test process alive.
+    await db?.pool.end();
+    if (db?.adminPool !== db?.pool) await db?.adminPool.end();
+  });
+
+  it('allows forty sequential reads from one clinician without a 429', async () => {
+    const statuses: number[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      const response = await fetch(`${baseUrl}/ai/boundary`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      statuses.push(response.status);
+    }
+    assert.deepEqual(statuses, Array.from({ length: 40 }, () => 200));
   });
 });

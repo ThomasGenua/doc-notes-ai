@@ -7,7 +7,7 @@ vi.mock('@/lib/api/client',()=>({fetchAiBoundary:api.boundary,recordPatientAiCon
 import { ScribeConsent } from './ScribeConsent';
 const boundary={consentKind:'cross-border',consentNoticeVersion:'v1',consentNotice:'Synthetic current notice',residesInCanada:false};
 beforeEach(()=>{api.boundary.mockReset().mockResolvedValue({data:boundary,error:null});api.record.mockReset().mockResolvedValue({data:{id:'event'},error:null});});
-afterEach(cleanup);
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
 function Harness(){
   const [consented,setConsented]=useState(false);
   return <><ScribeConsent patientId="patient-a" consented={consented} onConsented={setConsented}/><button disabled={!consented}>Generate test note</button></>;
@@ -76,4 +76,59 @@ it('handles an unexpected rejected save without logging payloads or leaving a pe
   render(<Harness/>);fireEvent.click(await checkbox());await screen.findByRole('alert');
   expect(screen.queryByText('Saving consent…')).toBeNull();
   expect(screen.queryByText(/sensitive provider details/)).toBeNull();
+});
+
+// The boundary cache is the client's, not the component's. These tests use the
+// real fetchAiBoundary (via importActual) and stub the network, because the
+// defect being pinned is the read itself: several mounts, one request, and a
+// 429 that recovers instead of leaving the consent gate closed.
+const boundaryResponse=()=>new Response(JSON.stringify({...boundary,gatewayHost:'ai.example.invalid',acknowledged:true,defaultGateway:false,clinicalFunctionsEnabled:false}),{status:200,headers:{'Content-Type':'application/json'}});
+const rateLimitedBoundary=(seconds:number)=>new Response(JSON.stringify({error:'Too many requests.',code:'rate_limited',retryAfterSeconds:seconds}),{status:429,headers:{'Content-Type':'application/json','Retry-After':String(seconds)}});
+function stubBoundaryFetch(responses:Array<()=>Response>){
+  const calls:string[]=[];let next=0;
+  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
+    calls.push(String(input).replace(/^https?:\/\/[^/]+/,''));
+    const response=responses[Math.min(next,responses.length-1)]!;next+=1;
+    return response();
+  }));
+  return calls;
+}
+async function useRealBoundaryClient(){
+  const actual=await vi.importActual<typeof import('@/lib/api/client')>('@/lib/api/client');
+  actual.resetAiBoundaryCache();
+  api.boundary.mockImplementation(actual.fetchAiBoundary);
+}
+
+it('issues one boundary request for two mounts in the same session',async()=>{
+  const calls=stubBoundaryFetch([boundaryResponse]);
+  await useRealBoundaryClient();
+  const first=render(<Harness/>);await checkbox();first.unmount();
+  render(<Harness/>);await checkbox();
+  // Each mount asks, as it must; the client collapses the two asks into one
+  // request, which is the property that exhausted the old 30/minute budget.
+  expect(api.boundary).toHaveBeenCalledTimes(2);
+  expect(calls).toEqual(['/ai/boundary']);
+});
+
+it('enables the checkbox when a rate-limited boundary read succeeds on its retry',async()=>{
+  vi.useFakeTimers();
+  const calls=stubBoundaryFetch([()=>rateLimitedBoundary(1),boundaryResponse]);
+  await useRealBoundaryClient();
+  render(<Harness/>);
+  await act(async()=>{await vi.runAllTimersAsync();});
+  expect(calls).toHaveLength(2);
+  expect((screen.getByRole('checkbox') as HTMLInputElement).disabled).toBe(false);
+  expect(screen.queryByText(/could not be verified/)).toBeNull();
+});
+
+it('keeps the checkbox disabled and says so when the boundary is refused twice',async()=>{
+  vi.useFakeTimers();
+  const calls=stubBoundaryFetch([()=>rateLimitedBoundary(1)]);
+  await useRealBoundaryClient();
+  render(<Harness/>);
+  await act(async()=>{await vi.runAllTimersAsync();});
+  expect(calls).toHaveLength(2);
+  expect((screen.getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole('alert').textContent).toContain('could not be verified');
+  expect(api.record).not.toHaveBeenCalled();
 });
