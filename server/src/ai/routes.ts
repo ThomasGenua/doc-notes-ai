@@ -34,7 +34,27 @@ const GATEWAY = gatewayUrl();
 export function aiRoutes(app: Express): void {
   const router = Router();
 
-  router.get('/ai/boundary', authenticate, limiter(30, 60_000), (_request, response) => {
+  /**
+   * The AI boundary and consent notice the scribe reads before it may record.
+   *
+   * What this returns is `boundaryPublicState()`: the consent notice text, the
+   * consent kind, the gateway host and the operator acknowledgement flag. No
+   * patient data, no identifiers, no model call and no upstream cost — it is a
+   * configuration read.
+   *
+   * The scribe cannot record AI-processing consent without it, so a 429 here
+   * blocks a clinical consent gate instead of shedding expensive work. The old
+   * 30/minute was chosen with the same intent as the AI functions' 60/minute
+   * and turned out to be lower than the app's own call pattern: a local
+   * Playwright trace of one visit entry on 2026-11-28 saw 34 requests, of which
+   * the last 4 were refused and left the consent checkbox disabled.
+   *
+   * 120/minute is above what the UI needs now that the client deduplicates and
+   * caches the read, and abuse is still bounded by `authenticate` and the
+   * global authenticated limiter that stacks with this one (see
+   * `globalLimiters` in ../middleware.ts). See docs/ai-boundary-and-consent.md.
+   */
+  router.get('/ai/boundary', authenticate, limiter(120, 60_000), (_request, response) => {
     response.json(boundaryPublicState());
   });
 

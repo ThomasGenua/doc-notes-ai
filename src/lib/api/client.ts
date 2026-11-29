@@ -803,9 +803,93 @@ export type AiBoundary = {
   workbenchDraftsEnabled?: boolean;
 };
 
-/** Where inference actually goes — the scribe uses this to name the transfer. */
-export function fetchAiBoundary(): Promise<Result<AiBoundary>> {
+/**
+ * Where inference actually goes — the scribe uses this to name the transfer.
+ *
+ * The read is cached and deduplicated here rather than at each call site for a
+ * reason the route's own limit made visible. Every visit screen entry mounts
+ * several components that ask this question (the consent gate, the draft
+ * suggestions, the workbench), and each mount used to issue its own request.
+ * A Playwright trace of one visit entry showed 34 calls against a 30/minute
+ * budget: the last four were refused, the consent gate could not verify the
+ * boundary, and the checkbox that records the patient's AI-processing consent
+ * stayed disabled for the rest of the visit.
+ *
+ * A boundary read is a configuration read with no patient data and no model
+ * call, so repeating it buys nothing. One shared answer serves every caller;
+ * a 429 is retried once after the server's own hint, because the first refusal
+ * is exactly what a burst of mounts produces. Only a successful answer is
+ * cached — a failure has to be able to recover on the next mount.
+ */
+const AI_BOUNDARY_TTL_MS = 60_000;
+/** The server's Retry-After is in seconds; never hold a clinician longer than this. */
+const AI_BOUNDARY_MAX_RETRY_SECONDS = 10;
+
+let aiBoundaryCache: { at: number; result: Result<AiBoundary> } | null = null;
+let aiBoundaryInFlight: Promise<Result<AiBoundary>> | null = null;
+/**
+ * Bumped whenever a newer read supersedes an older one, so a slow answer from
+ * before a forced retry cannot overwrite the fresh one or clear its in-flight
+ * entry. `resetAiBoundaryCache` bumps it too, for tests that reset the module.
+ */
+let aiBoundaryAttempt = 0;
+
+/** Test-only: forget the cached and in-flight boundary so a suite starts clean. */
+export function resetAiBoundaryCache(): void {
+  aiBoundaryCache = null;
+  aiBoundaryInFlight = null;
+  aiBoundaryAttempt += 1;
+}
+
+function readAiBoundaryOnce(): Promise<Result<AiBoundary>> {
   return request<AiBoundary>('/ai/boundary');
+}
+
+/**
+ * One boundary read, with the single 429 retry.
+ *
+ * Keyed to 429 only: a 401 already refreshed and replayed inside `request`, and
+ * every other status is an answer that another attempt would not change.
+ */
+async function readAiBoundary(): Promise<Result<AiBoundary>> {
+  const first = await readAiBoundaryOnce();
+  if (first.error?.status !== 429) return first;
+
+  const seconds = Math.min(Math.max(0, first.error.retryAfterSeconds ?? 0), AI_BOUNDARY_MAX_RETRY_SECONDS);
+  if (seconds > 0) await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
+  return readAiBoundaryOnce();
+}
+
+/**
+ * `force: true` bypasses both the cache and the in-flight promise for one call,
+ * so the consent gate's "Retry processing notice" really asks the server again.
+ * A forced read becomes the shared in-flight read: concurrent callers during
+ * the retry join it rather than issuing more requests.
+ */
+export function fetchAiBoundary(options: { force?: boolean } = {}): Promise<Result<AiBoundary>> {
+  if (!options.force) {
+    if (aiBoundaryCache && Date.now() - aiBoundaryCache.at < AI_BOUNDARY_TTL_MS) {
+      return Promise.resolve(aiBoundaryCache.result);
+    }
+    if (aiBoundaryInFlight) return aiBoundaryInFlight;
+  }
+
+  const attempt = ++aiBoundaryAttempt;
+  const pending = readAiBoundary().then((result) => {
+    if (attempt === aiBoundaryAttempt && !result.error && result.data) {
+      aiBoundaryCache = { at: Date.now(), result };
+    }
+    return result;
+  });
+
+  aiBoundaryInFlight = pending;
+  const clear = () => {
+    if (attempt === aiBoundaryAttempt && aiBoundaryInFlight === pending) aiBoundaryInFlight = null;
+  };
+  // `readAiBoundary` returns rather than rejects, but a forgotten in-flight
+  // entry is cheap insurance against a caller that later changes that.
+  void pending.then(clear, clear);
+  return pending;
 }
 
 export type PatientAiConsentEvent = {

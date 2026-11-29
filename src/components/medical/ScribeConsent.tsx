@@ -57,7 +57,12 @@ function PatientConsent({ id = 'scribe-ai-consent', patientId, consented, onCons
     setLoading(true); setBoundary(null); setBoundaryFailed(false);
     void (async () => {
       try {
-        const { data, error } = await fetchAiBoundary();
+        // A manual retry must reach the server even though the client keeps a
+        // short-lived boundary cache: a cached failure would leave the gate
+        // closed with the same stale answer. The first read of a mount still
+        // shares the cache, so several consent gates in one visit entry make
+        // one request rather than one each.
+        const { data, error } = await fetchAiBoundary({ force: attempt > 0 });
         if (cancelled) return;
         if (error || !data) throw new Error('Notice unavailable');
         setBoundary(data);
