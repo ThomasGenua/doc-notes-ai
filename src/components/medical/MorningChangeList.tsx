@@ -31,7 +31,8 @@ function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
       setPage(r.data);setStatus('ready');
     }catch{if(epoch.current===token)setStatus('failed');}
   },[invalidate]);
-  useEffect(()=>{void load();return()=>{epoch.current++;detailEpoch.current++;};},[load]);
+  // The same counters as everywhere else in this file, held for the cleanup: leaving bumps both, so a late answer is dropped.
+  useEffect(()=>{const requests=epoch,details=detailEpoch;void load();return()=>{requests.current++;details.current++;};},[load]);
   useEffect(()=>{
     const check=()=>{if(document.hidden||Date.now()>=deadline.current)invalidate();};
     const visibility=()=>{if(document.hidden)invalidate();else if(page)check();};

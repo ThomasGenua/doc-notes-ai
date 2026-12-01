@@ -21,7 +21,8 @@ test('verified colleague accepts an invitation and coverage before an explicit h
   await invitations.getByRole('button',{name:'Load invitations',exact:true}).click();
   await invitations.getByRole('combobox',{name:'Practice',exact:true}).selectOption(practice);
   await invitations.getByRole('textbox',{name:'Email Address',exact:true}).fill(PHYSICIANS.bob.email);
-  await invitations.getByRole('combobox',{name:'Role',exact:true}).selectOption('staff');
+  // A clinician colleague is a provider. Staff is office staff: its link opens the front desk (front-desk-arrival.spec.ts).
+  await invitations.getByRole('combobox',{name:'Role',exact:true}).selectOption('provider');
   await invitations.getByRole('checkbox').check();
   await invitations.getByRole('button',{name:'Create invitation',exact:true}).click();
   const link=await invitations.getByRole('textbox',{name:'Invitation link',exact:true}).inputValue();

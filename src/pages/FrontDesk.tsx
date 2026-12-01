@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ConciergeBell, Loader2, LogOut, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -11,10 +11,12 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import {DeskFollowupQueue} from '@/components/medical/DeskFollowupQueue';
+import { FrontDeskInvitations } from '@/components/medical/FrontDeskInvitations';
 import { useAuth } from '@/hooks/useAuth';
 import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 import {
   api,
+  type FrontDeskAccount,
   type FrontDeskContact,
   type FrontDeskOverview,
   type FrontDeskPatient,
@@ -36,6 +38,7 @@ import {
   type DeskAction,
 } from '@/lib/officeStaff';
 import { PROVINCES } from '@/lib/provinces';
+import { rememberInvitationLink } from '@/lib/pendingInvitation';
 
 /**
  * The front desk: a clinic's office staff, with a paid seat, running the
@@ -57,8 +60,11 @@ const dayDate = (day: string) => new Date(`${day}T12:00:00`);
 export default function FrontDesk() {
   const ui = useUiTranslation();
   const { user, loading: authLoading, signOut } = useAuth();
+  const location = useLocation();
   const [practiceId, setPracticeId] = useState<string | undefined>();
   const [overview, setOverview] = useState<Loaded<FrontDeskOverview>>({ state: 'loading' });
+  // Where this account starts, and the office staff invitations waiting for it.
+  const [account, setAccount] = useState<Loaded<FrontDeskAccount>>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
   const userId = user?.id ?? null;
@@ -77,7 +83,26 @@ export default function FrontDesk() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, practiceId, attempt]);
 
-  if (!authLoading && !user) return <Navigate to="/auth?next=front-desk" replace />;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void api.frontDesk.account().then((result) => {
+      if (!active) return;
+      setAccount(result.error || !result.data
+        ? { state: 'failed', message: result.error?.message ?? '', code: result.error?.code }
+        : { state: 'ready', value: result.data });
+    });
+    return () => { active = false; };
+  }, [userId, attempt]);
+
+  if (!authLoading && !user) {
+    // An office staff invitation link outlasts sign-up and verification.
+    rememberInvitationLink(location.hash);
+    return <Navigate to="/auth?next=front-desk" replace />;
+  }
+  const invitations = account.state === 'ready' ? account.value.invitations : [];
+  // Office staff have no workspace of their own to go back to: /app sends them here.
+  const hasWorkspace = account.state === 'failed' || (account.state === 'ready' && account.value.arrival === 'workspace');
 
   return (
     <div className="min-h-dvh bg-muted/20">
@@ -98,17 +123,24 @@ export default function FrontDesk() {
               </Select>
             )}
             <LanguageToggle />
-            <Button asChild variant="ghost" size="sm"><Link to="/app"><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to GPTDoc')}</Link></Button>
+            {hasWorkspace && <Button asChild variant="ghost" size="sm"><Link to="/app"><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to GPTDoc')}</Link></Button>}
             <Button variant="outline" size="sm" onClick={() => void signOut()}><LogOut className="mr-2 h-4 w-4" aria-hidden />{ui('Sign out')}</Button>
           </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
         {(authLoading || overview.state === 'loading') && <Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}
-        {overview.state === 'failed' && (
+        {invitations.length > 0 && <FrontDeskInvitations invitations={invitations} onAnswered={() => setAttempt((n) => n + 1)} />}
+        {overview.state === 'failed' && overview.code === 'not_practice_staff' && invitations.length === 0 && account.state !== 'loading' && (
           <Notice>
-            <p role="alert">{overview.code === 'not_practice_staff' ? ui('The front desk is for a clinic’s office staff. This account is not office staff in a practice.') : overview.message}</p>
-            {overview.code !== 'not_practice_staff' && <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>{ui('Try again')}</Button>}
+            <p role="alert">{ui('The front desk is for a clinic’s office staff. This account is not office staff in a practice.')}</p>
+            <p className="text-sm text-muted-foreground">{ui('If a clinic invited you, sign in with the email address the invitation was sent to.')}</p>
+          </Notice>
+        )}
+        {overview.state === 'failed' && overview.code !== 'not_practice_staff' && (
+          <Notice>
+            <p role="alert">{overview.message}</p>
+            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>{ui('Try again')}</Button>
           </Notice>
         )}
         {overview.state === 'ready' && !overview.value.practice.covered && (

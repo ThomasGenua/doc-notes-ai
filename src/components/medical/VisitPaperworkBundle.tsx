@@ -2,6 +2,9 @@ import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {apiPost} from '@/lib/api/client';
 import type {PaperworkKind,PaperworkPreview,PreparedPaperwork} from '@/lib/api/database.types';
+import {DESK_VISIT_TYPE_LABELS} from '@/lib/officeStaff';
+/** The paperwork kinds the server prepares (paperwork-bundles.ts), named as the catalog has them. */
+const PAPERWORK_TITLES:Record<PaperworkKind,string>={gp_letter:'Letter to the referring clinician',patient_take_home:'Patient instructions',work_note:'Work or school note'};
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 
 type Props={noteId:string;patientId:string;onPrepared:()=>void;onOpen:()=>void};
@@ -34,12 +37,12 @@ export function VisitPaperworkBundle({noteId,patientId,onPrepared,onOpen}:Props)
     <h4 className="font-semibold">{ui('End-of-visit paperwork')}</h4>
     <Button type="button" variant="outline" disabled={busy} onClick={()=>void load()}>{ui('Preview paperwork bundle')}</Button>
     {busy&&<p role="status">{ui('Loading…')}</p>}{error&&<p role="alert">{error}</p>}
-    {preview&&<><p><strong translate="no">{preview.patientName}</strong> · {ui('Visit type')}: {ui(preview.visitType)}</p>
+    {preview&&<><p><strong translate="no">{preview.patientName}</strong> · {ui('Visit type')}: {DESK_VISIT_TYPE_LABELS[preview.visitType]?ui(DESK_VISIT_TYPE_LABELS[preview.visitType]):preview.visitType==='unlinked'?ui('Not linked to a visit'):preview.visitType}</p>
       <p>{ui('Choose unsigned drafts. Existing tabs are kept, including your edits. Nothing is sent or filed.')}</p>
       {preview.hasAddenda&&<p role="status">{ui('This note has addenda. Clinical sections are left blank; review the signed note and addenda in the editor.')}</p>}
       {preview.items.map(item=><div key={item.kind} className="rounded border p-2">
         <label><input type="checkbox" checked={choices.includes(item.kind)} disabled={busy} onChange={e=>{setConfirmed(false);
-          setChoices(prev=>e.target.checked?[...prev,item.kind]:prev.filter(v=>v!==item.kind));}}/> {ui(item.title)}</label>
+          setChoices(prev=>e.target.checked?[...prev,item.kind]:prev.filter(v=>v!==item.kind));}}/> {ui(PAPERWORK_TITLES[item.kind])}</label>
         {item.existing?<p>{ui(item.stale?'Source changed · existing draft kept for review':'Existing draft · will not overwrite')}</p>
           :choices.includes(item.kind)&&<pre translate="no" className="whitespace-pre-wrap text-sm">{item.content}</pre>}
       </div>)}

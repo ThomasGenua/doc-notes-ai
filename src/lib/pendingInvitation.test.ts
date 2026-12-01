@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { forgetPendingInvitation, invitationIdFromHash, pendingInvitationId, rememberInvitationLink } from './pendingInvitation';
+import { forgetPendingInvitation, invitationIdFromHash, invitationLink, pendingInvitationId, rememberInvitationLink } from './pendingInvitation';
 
 const ID = '0b5c6a3e-8f43-4c1e-9d7a-2a6b1f0c9e11';
 const DAY = 86_400_000;
@@ -33,5 +33,19 @@ describe('a clinic invitation link opened before signing in', () => {
     expect(pendingInvitationId(1)).toBeNull();
     window.localStorage.setItem('gptdoc.pendingPracticeInvitation', '{not json');
     expect(pendingInvitationId(1)).toBeNull();
+  });
+});
+
+describe('the link an invitation is shared as', () => {
+  it('sends office staff to the front desk and everybody else to the dashboard', () => {
+    expect(invitationLink('https://app.example', 'staff', ID)).toBe(`https://app.example/front-desk#practice-invitation=${ID}`);
+    expect(invitationLink('https://app.example', 'provider', ID)).toBe(`https://app.example/app#practice-invitation=${ID}`);
+    expect(invitationLink('https://app.example', 'admin', ID)).toBe(`https://app.example/app#practice-invitation=${ID}`);
+  });
+
+  it('is read back by either page', () => {
+    for (const role of ['staff', 'provider']) {
+      expect(invitationIdFromHash(new URL(invitationLink('https://app.example', role, ID)).hash)).toBe(ID);
+    }
   });
 });

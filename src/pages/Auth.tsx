@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { Stethoscope, Loader2, ArrowLeft, Play, Check } from 'lucide-react';
+import { Stethoscope, Loader2, ArrowLeft, Play, Check, ConciergeBell } from 'lucide-react';
 import { supabase, usingApiServer } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
@@ -78,6 +78,9 @@ function AuthForm() {
   // them back.
   const next = searchParams.get('next');
   const afterSignIn = next === 'admin' ? '/admin' : next === 'front-desk' ? '/front-desk' : '/app';
+  // Office staff arrive from the front desk, usually from their clinic's
+  // invitation link: not a clinician's sign-up, and no clinician's plan.
+  const forStaff = next === 'front-desk';
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Set once signIn() reports the password was correct but a second factor is
@@ -635,11 +638,15 @@ function AuthForm() {
         {/* Logo */}
         <div className="text-center">
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Stethoscope className="w-8 h-8 text-primary-foreground" />
+            {forStaff ? <ConciergeBell className="w-8 h-8 text-primary-foreground" /> : <Stethoscope className="w-8 h-8 text-primary-foreground" />}
           </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui(mode === 'signup' ? 'Clinician Sign-Up' : 'Clinician Login')}</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {forStaff
+            ? ui(mode === 'signup' ? 'Office staff sign-up' : 'Office staff sign-in')
+            : ui(mode === 'signup' ? 'Clinician Sign-Up' : 'Clinician Login')}</h1>
           <p className="text-muted-foreground mt-2">
-            {ui(mode === 'signup' ? 'Create your clinician account' : 'Sign in to your account')}
+            {forStaff
+              ? ui(mode === 'signup' ? 'Use the email address your clinic’s invitation was sent to.' : 'Sign in to run your clinic’s front desk.')
+              : ui(mode === 'signup' ? 'Create your clinician account' : 'Sign in to your account')}
           </p>
         </div>
 
@@ -756,7 +763,7 @@ function AuthForm() {
           </div>
 
           {/* Terms for Sign Up */}
-          {mode === 'signup' && <AccountAccessSummary />}
+          {mode === 'signup' && !forStaff && <AccountAccessSummary />}
           {mode === 'signup' && (
             <TermsCheckbox
               checked={formData.acceptedTerms}

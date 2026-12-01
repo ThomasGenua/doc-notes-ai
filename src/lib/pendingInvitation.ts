@@ -1,6 +1,7 @@
 /**
- * A clinic invitation link (`/app#practice-invitation=<id>`) opened by
- * somebody who is not signed in yet.
+ * A clinic invitation link (`/app#practice-invitation=<id>`, or
+ * `/front-desk#practice-invitation=<id>` for office staff) opened by somebody
+ * who is not signed in yet.
  *
  * The link is the way a colleague joins a clinic, and most colleagues open it
  * before they have an account: sign-up, the verification email (often in a
@@ -16,6 +17,15 @@ const KEY = 'gptdoc.pendingPracticeInvitation';
 /** Invitations expire after seven days; nothing older is worth keeping. */
 const KEEP_MS = 7 * 86_400_000;
 const LINK = /^#practice-invitation=([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i;
+
+/**
+ * The link an invitation is shared as. Office staff are sent to the front
+ * desk, where their invitation is answered and their work is; everybody else
+ * to the dashboard.
+ */
+export function invitationLink(origin: string, role: string, id: string): string {
+  return `${origin}${role === 'staff' ? '/front-desk' : '/app'}#practice-invitation=${id}`;
+}
 
 export function invitationIdFromHash(hash: string): string | null {
   return LINK.exec(hash)?.[1]?.toLowerCase() ?? null;
