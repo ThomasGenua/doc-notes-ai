@@ -57,4 +57,8 @@ export const BEDSIDE_VISIT_MESSAGES={
   'Expected result overdue':['Résultat attendu en retard','Resultado esperado atrasado','Resultado esperado em atraso','预期结果已过期未回','予定の結果が遅延','Risultato atteso in ritardo'],
   'Awaiting expected result':['En attente du résultat','A la espera del resultado','Aguardando resultado','等待预期结果','結果待ち','In attesa del risultato'],
   'window ends':['fin de période','fin del plazo','fim do prazo','窗口截止','期間終了','fine del periodo'],
+  'Checked at':['Vérifié à','Comprobado a las','Verificado às','检查时间','確認時刻','Verificato alle'],
+  'Since':['Depuis le','Desde el','Desde','自','前回：','Dal'],
+  'Reviewed document':['Document vérifié','Documento revisado','Documento revisado','已审核文档','確認済み書類','Documento verificato'],
+  'Open chart':['Ouvrir le dossier','Abrir historia','Abrir prontuário','打开病历','カルテを開く','Apri cartella'],
 } satisfies Record<string,Row>;

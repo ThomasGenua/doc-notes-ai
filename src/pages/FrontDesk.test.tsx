@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '@/hooks/useLanguage';
-import type { FrontDeskOverview, FrontDeskPatient, FrontDeskVisit } from '@/lib/api/client';
+import type { FrontDeskInvitation, FrontDeskOverview, FrontDeskPatient, FrontDeskVisit } from '@/lib/api/client';
+import { forgetPendingInvitation, pendingInvitationId } from '@/lib/pendingInvitation';
 
 const { desk, auth } = vi.hoisted(() => ({
   desk: {
@@ -14,6 +15,8 @@ const { desk, auth } = vi.hoisted(() => ({
     updateContact: vi.fn(),
     bookVisit: vi.fn(),
     changeVisit: vi.fn(),
+    account: vi.fn(),
+    answerInvitation: vi.fn(),
   },
   auth: { user: { id: 'staff-1', email: 'desk@example.test' } as { id: string; email: string } | null, loading: false, signOut: vi.fn() },
 }));
@@ -45,9 +48,12 @@ function Where() {
   const location = useLocation();
   return <p>at {location.pathname}{location.search}</p>;
 }
-const open = () => render(
+const INVITATION: FrontDeskInvitation = {
+  id: '0b5c6a3e-8f43-4c1e-9d7a-2a6b1f0c9e11', practiceName: 'Maple Clinic', senderEmail: 'owner@maple.test', expiresAt: '2026-12-03T15:00:00.000Z',
+};
+const open = (entry = '/front-desk') => render(
   <LanguageProvider>
-    <MemoryRouter initialEntries={['/front-desk']}>
+    <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/front-desk" element={<FrontDesk />} />
         <Route path="/auth" element={<Where />} />
@@ -62,8 +68,9 @@ beforeEach(() => {
   desk.overview.mockResolvedValue(ok(OVERVIEW));
   desk.schedule.mockResolvedValue(ok({ date: '2026-11-25', timeZone: 'America/Toronto', visits: [visit()] }));
   desk.changeVisit.mockResolvedValue(ok({ visit: visit({ status: 'confirmed' }) }));
+  desk.account.mockResolvedValue(ok({ arrival: 'front-desk', invitations: [] }));
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); forgetPendingInvitation(); });
 
 describe('who the front desk opens for', () => {
   it('sends a signed-out visitor to sign in, with the way back', async () => {
@@ -73,11 +80,48 @@ describe('who the front desk opens for', () => {
     expect(desk.overview).not.toHaveBeenCalled();
   });
 
-  it('says so to an account that is not office staff', async () => {
+  it('says so to an account that is not office staff, and which address an invitation needs', async () => {
     desk.overview.mockResolvedValue(refused('server words', 'not_practice_staff'));
     open();
     expect((await screen.findByRole('alert')).textContent).toBe('The front desk is for a clinic’s office staff. This account is not office staff in a practice.');
+    expect(screen.getByText('If a clinic invited you, sign in with the email address the invitation was sent to.')).toBeTruthy();
     expect(desk.schedule).not.toHaveBeenCalled();
+  });
+
+  it('keeps the invitation link of a signed-out visitor through sign-in', async () => {
+    auth.user = null;
+    open(`/front-desk#practice-invitation=${INVITATION.id}`);
+    expect(await screen.findByText('at /auth?next=front-desk')).toBeTruthy();
+    expect(pendingInvitationId()).toBe(INVITATION.id);
+  });
+
+  it('shows an office staff invitation instead of a refusal, and opens the desk once it is accepted', async () => {
+    desk.overview.mockResolvedValueOnce(refused('server words', 'not_practice_staff'));
+    desk.account.mockResolvedValueOnce(ok({ arrival: 'front-desk', invitations: [INVITATION] }));
+    desk.answerInvitation.mockResolvedValue(ok({ id: INVITATION.id, state: 'accepted' }));
+    open();
+    const card = await screen.findByLabelText('Invitation to Maple Clinic');
+    expect(within(card).getByText('Join Maple Clinic as office staff')).toBeTruthy();
+    expect(within(card).getByText(/owner@maple\.test invited you to the clinic’s front desk/)).toBeTruthy();
+    expect(within(card).getByText(/You never see notes or anything clinical/)).toBeTruthy();
+    expect(screen.queryByText('The front desk is for a clinic’s office staff. This account is not office staff in a practice.')).toBeNull();
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Accept invitation' }));
+    await waitFor(() => expect(desk.answerInvitation).toHaveBeenCalledWith(INVITATION.id, 'accept'));
+    // Asked again: the account is office staff now, and the schedule opens.
+    expect(await screen.findByText('Cora Booked')).toBeTruthy();
+    expect(screen.queryByText('Join Maple Clinic as office staff')).toBeNull();
+    expect(desk.overview).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers the way back to the workspace only to an account that has one', async () => {
+    open();
+    await screen.findByText('Cora Booked');
+    expect(screen.queryByRole('link', { name: 'Back to GPTDoc' })).toBeNull();
+    cleanup();
+    desk.account.mockResolvedValue(ok({ arrival: 'workspace', invitations: [] }));
+    open();
+    expect(await screen.findByRole('link', { name: 'Back to GPTDoc' })).toBeTruthy();
   });
 
   it('tells staff without a covered seat what to ask for, and shows no schedule', async () => {

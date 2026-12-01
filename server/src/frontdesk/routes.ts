@@ -8,6 +8,7 @@ import { bookingJoin, bookingState, noDirective } from '../clinical/connected/vi
 import {latestCallbackJoin} from '../clinical/connected/booking-callback-data.js';
 import {deskCallbacks} from './callbacks.js';
 import {clinicDial,clinicDialRoutes} from './clinic-dial.js';
+import { arrivalRoutes } from './arrival.js';
 import { digest } from '../clinical/connected/shared.js';
 import { calendarDay } from '../clinical/connected/daily-shared.js';
 import {
@@ -218,6 +219,7 @@ export function frontDeskRoutes(app: Express): void {
   const reads = limiter(120, 60_000);
   const writes = limiter(60, 60_000);
   clinicDialRoutes(app);
+  arrivalRoutes(app);
   app.post('/front-desk/followups/dial-preview',reads,async(req,res)=>{res.set('Cache-Control','no-store').json(await clinicDial(req.actor.userId,req.body,'preview'));});
   app.post('/front-desk/followups/dial-start',limiter(8,60000),async(req,res)=>{res.set('Cache-Control','no-store').json(await clinicDial(req.actor.userId,req.body,'start'));});
 

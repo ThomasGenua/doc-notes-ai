@@ -6,7 +6,7 @@ import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { invitationRole,invitationState } from '@/lib/continuityLabels';
 import { api,type ClinicPracticeBilling } from '@/lib/api/client';
 import { invitationNeedsSeat } from '@/lib/clinicPlan';
-import { forgetPendingInvitation,invitationIdFromHash,pendingInvitationId } from '@/lib/pendingInvitation';
+import { forgetPendingInvitation,invitationIdFromHash,invitationLink,pendingInvitationId } from '@/lib/pendingInvitation';
 interface Invitation {id:string;practice_id:string;practice_name:string;sender_email:string;recipient_email:string;role:string;state:string;expires_at:string;expired:boolean;is_recipient:boolean}
 interface Options {practices:Array<{id:string;name:string;role:string}>;items:Invitation[];limited:boolean}
 export function PracticeInvitations(){const {user}=useAuth();return user?<Invitations key={user.id} owner={user.id}/>:null;}
@@ -43,7 +43,7 @@ function Invitations({owner}:{owner:string}) {
           const body={practiceId:practice,email:email.trim(),role,confirmed:true},signature=JSON.stringify(body);
           if(retry.current?.signature!==signature)retry.current={signature,id:crypto.randomUUID()};
           const result=await client.run<{id:string}>('invitations/create',{...body,id:retry.current.id});
-          if(result){setLink(`${window.location.origin}/app#practice-invitation=${result.id}`);await load();}
+          if(result){setLink(invitationLink(window.location.origin,role,result.id));await load();}
         }}>{ui('Create invitation')}</Button>
       </fieldset>}
       {link&&<div role="status"><p>{ui('Invitation created, not emailed. Share this link with the recipient. It expires after seven days.')}</p><label>{ui('Invitation link')}<input className="block w-full border p-2 bg-background" readOnly value={link} onFocus={e=>e.target.select()}/></label></div>}

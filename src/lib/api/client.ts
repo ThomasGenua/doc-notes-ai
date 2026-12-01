@@ -138,6 +138,20 @@ export interface StaffSeat {
   covered: boolean;
 }
 
+/** An office staff invitation waiting for this account, answered at the front desk. */
+export interface FrontDeskInvitation {
+  id: string;
+  practiceName: string;
+  senderEmail: string;
+  expiresAt: string;
+}
+
+/** Where this account starts (the front desk for office staff), and the staff invitations waiting for it. */
+export interface FrontDeskAccount {
+  arrival: 'front-desk' | 'workspace';
+  invitations: FrontDeskInvitation[];
+}
+
 export interface FrontDeskOverview {
   practices: Array<{ id: string; name: string; state: StaffSeatState; covered: boolean }>;
   practice: { id: string; name: string; state: StaffSeatState; covered: boolean };
@@ -1602,6 +1616,13 @@ export const api = {
     },
     setClinicianAccess(practiceId: string, allowed: boolean): Promise<Result<{ practiceId: string; allowed: boolean }>> {
       return request('/front-desk/clinician', { method: 'PUT', body: JSON.stringify({ practiceId, allowed }) });
+    },
+    /** Where this account starts, and the office staff invitations waiting for it. */
+    account(): Promise<Result<FrontDeskAccount>> {
+      return request('/front-desk/account');
+    },
+    answerInvitation(invitationId: string, answer: 'accept' | 'decline'): Promise<Result<{ id: string; state: string }>> {
+      return request(`/front-desk/invitations/${encodeURIComponent(invitationId)}/${answer}`, { method: 'POST', body: '{}' });
     },
   },
 

@@ -27,6 +27,24 @@ This is the one deliberate exception to solo-clinician charts (`docs/deployment.
 
 Staff join a practice through **Clinic invitations** on the dashboard, with the role Staff.
 
+## How office staff get in
+
+1. The owner or an admin creates an invitation with the role **Staff**. Its link opens the front desk (`/front-desk#practice-invitation=…`), not the dashboard.
+2. Opened signed out, the link is kept in the browser and the sign-in page says **Office staff sign-in / sign-up**: use the address the invitation was sent to. It does not show the clinician's free notes or plans.
+3. Signed in (after verifying the address), the account starts at the front desk: **Join … as office staff**, with who sent it, when it expires, and what office staff can and cannot see. **Accept invitation** opens the desk; **Decline** asks first, because the clinic would have to send a new one.
+4. From then on, opening GPTDoc (`/app`) goes to the front desk. Office staff are never walked through the clinician's setup, offered a clinician's plan, or shown a dashboard that asks for their first patient.
+
+Where an account starts is decided by the server (`server/src/frontdesk/arrival-rule.ts`), and only for an account whose clinician setup is not finished:
+
+| The account | Starts at |
+|---|---|
+| Finished the clinician setup, is an owner, admin or provider anywhere, or keeps patients or notes of its own | The workspace, even if it is also office staff somewhere (the sidebar has **Front desk**) |
+| Office staff in a practice | The front desk |
+| Invited as office staff, and as nothing else | The front desk, with the invitation |
+| Invited as a clinician too, or neither | The workspace (the dashboard answers clinician invitations) |
+
+If the answer cannot be read, the account starts in the workspace. `/setup` always opens the clinician setup, for somebody who is office staff and a clinician too.
+
 ## Rules
 
 | Rule | Why | Kept by |
@@ -54,8 +72,10 @@ Staff join a practice through **Clinic invitations** on the dashboard, with the 
 | `PATCH /front-desk/patients/:id` | office staff with a covered seat | Corrects contact details and the health card. |
 | `POST /front-desk/visits` | office staff with a covered seat | Books a visit. |
 | `PATCH /front-desk/visits/:id` | office staff with a covered seat | Moves, confirms, checks in, marks a no-show or cancels. |
+| `GET /front-desk/account` | any signed-in account | Where it starts (`arrival`: `front-desk` or `workspace`) and the office staff invitations it could accept now: to its verified address, pending, not expired, from somebody still allowed to invite, to a clinic it is not already in. |
+| `POST /front-desk/invitations/:id/accept` or `/decline` | the invited account | Answers an office staff invitation, through the same database function as the dashboard (`practice_invitation_change`), which records it in the audit log. A retry after a dropped connection gets the same answer. |
 
-Refusals: `403 not_practice_staff`, `402 staff_seat_required`, `404 clinician_not_shared`, `404 patient_not_found`, `409 visit_overlaps`, `409 visit_started`, `409 visit_change_refused`.
+Refusals: `403 not_practice_staff`, `402 staff_seat_required`, `404 clinician_not_shared`, `404 patient_not_found`, `409 visit_overlaps`, `409 visit_started`, `409 visit_change_refused`; for invitations `404 invitation_not_found` (not this account's verified address), `409 not_staff_invitation` (a clinician's invitation: answered on the dashboard), `409 invitation_closed` (expired, withdrawn, already answered, or the inviter can no longer invite), `409 already_member`.
 
 ## Follow-ups from a signed note (migration 0094)
 

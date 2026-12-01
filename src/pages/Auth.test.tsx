@@ -141,6 +141,32 @@ describe('the sign-in page', () => {
   });
 });
 
+describe('signing up from an office staff invitation', () => {
+  // The front desk sends its signed-out visitors here with next=front-desk,
+  // usually straight from the clinic's invitation link.
+  it('is office staff sign-up, asks for the invited address and offers no clinician plan', async () => {
+    show('/auth?mode=signup&next=front-desk');
+    expect(await screen.findByRole('heading', { name: 'GPTDoc — Office staff sign-up' })).toBeTruthy();
+    expect(screen.getByText('Use the email address your clinic’s invitation was sent to.')).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Access and verification' })).toBeNull();
+    expect(screen.queryByText(/Clinician/)).toBeNull();
+  });
+
+  it('is office staff sign-in when signing in, in French too', async () => {
+    show('/auth?next=front-desk');
+    expect(await screen.findByRole('heading', { name: 'GPTDoc — Office staff sign-in' })).toBeTruthy();
+    expect(screen.getByText('Sign in to run your clinic’s front desk.')).toBeTruthy();
+    cleanup();
+    showIn('fr', '/auth?next=front-desk');
+    expect(await screen.findByRole('heading', { name: 'GPTDoc — Connexion du personnel de bureau' })).toBeTruthy();
+  });
+
+  it('leaves the clinician’s sign-up as it was', async () => {
+    show('/auth?mode=signup');
+    expect(await screen.findByRole('heading', { name: 'GPTDoc — Clinician Sign-Up' })).toBeTruthy();
+  });
+});
+
 describe('sign-up, for a clinician who reads French', () => {
   // The form was French and everything it said back was English: "Terms
   // Required", "Account Created", the verification screen, the terms sentence.
