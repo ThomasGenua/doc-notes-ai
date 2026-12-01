@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ConciergeBell, Loader2, LogOut, Plus, Search } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ConciergeBell, Loader2, LogOut, Plus, Search, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LanguageToggle } from '@/components/LanguageToggle';
+import { IdleSignOut } from '@/components/auth/IdleSignOut';
 import {DeskFollowupQueue} from '@/components/medical/DeskFollowupQueue';
 import { FrontDeskInvitations } from '@/components/medical/FrontDeskInvitations';
 import { useAuth } from '@/hooks/useAuth';
@@ -53,6 +54,10 @@ import { rememberInvitationLink } from '@/lib/pendingInvitation';
 
 type Loaded<T> = { state: 'loading' } | { state: 'failed'; message: string; code?: string } | { state: 'ready'; value: T };
 
+// The account's own security, for office staff who have no clinician's app to
+// find it in: password, two-factor, sessions. Loaded only when opened.
+const SecuritySettingsView = lazy(() => import('@/components/medical/SecuritySettingsView').then((m) => ({ default: m.SecuritySettingsView })));
+
 const today = () => formatClinicTime(new Date(), 'yyyy-MM-dd');
 /** A yyyy-MM-dd day as the Date the clinic time helpers read (its local calendar fields). */
 const dayDate = (day: string) => new Date(`${day}T12:00:00`);
@@ -61,6 +66,8 @@ export default function FrontDesk() {
   const ui = useUiTranslation();
   const { user, loading: authLoading, signOut } = useAuth();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showingSecurity = searchParams.get('view') === 'security';
   const [practiceId, setPracticeId] = useState<string | undefined>();
   const [overview, setOverview] = useState<Loaded<FrontDeskOverview>>({ state: 'loading' });
   // Where this account starts, and the office staff invitations waiting for it.
@@ -124,10 +131,20 @@ export default function FrontDesk() {
             )}
             <LanguageToggle />
             {hasWorkspace && <Button asChild variant="ghost" size="sm"><Link to="/app"><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to GPTDoc')}</Link></Button>}
+            {!showingSecurity && <Button variant="ghost" size="sm" onClick={() => setSearchParams({ view: 'security' })}><Shield className="mr-2 h-4 w-4" aria-hidden />{ui('Account security')}</Button>}
             <Button variant="outline" size="sm" onClick={() => void signOut()}><LogOut className="mr-2 h-4 w-4" aria-hidden />{ui('Sign out')}</Button>
           </div>
         </div>
       </header>
+      {user && <IdleSignOut />}
+      {showingSecurity ? (
+        <main className="mx-auto max-w-6xl space-y-2 px-4 py-6">
+          <Button variant="outline" size="sm" onClick={() => setSearchParams({})}><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to the front desk')}</Button>
+          <Suspense fallback={<Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}>
+            <SecuritySettingsView clinicalSettings={false} />
+          </Suspense>
+        </main>
+      ) : (
       <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
         {(authLoading || overview.state === 'loading') && <Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}
         {invitations.length > 0 && <FrontDeskInvitations invitations={invitations} onAnswered={() => setAttempt((n) => n + 1)} />}
@@ -148,6 +165,7 @@ export default function FrontDesk() {
         )}
         {overview.state === 'ready' && overview.value.practice.covered && <Desk overview={overview.value} />}
       </main>
+      )}
     </div>
   );
 }

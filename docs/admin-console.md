@@ -49,6 +49,7 @@ An opened account shows the licence number with the college that would have issu
 | **Every change is written to `platform_audit_events`**, with the account it was made to. | Who suspended whom, and why, has to be answerable later. | `console.test.ts` |
 | **The mail about a new licence carries no licence number.** It points to the console. | A licence is read behind a sign-in, not in a forwarded mailbox. | `console.test.ts` |
 | **An account's detail is named columns**, never the account's whole metadata. | Whatever a sign-in provider put in that column is not the operator's to read by accident. | `console.test.ts` |
+| **A console left alone signs itself out**, after a two-minute warning, at the account's own timeout (Security settings), and its sign-in comes back to the console. | Accounts, licence numbers and the audit record stay on screen otherwise, signed in, on whatever computer it was opened on. | `IdleSignOut.test.tsx`, `AdminPortal.test.tsx`, `signOutDestination.test.ts` |
 
 ## Not switched on
 

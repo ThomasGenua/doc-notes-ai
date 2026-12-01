@@ -113,7 +113,16 @@ function passwordChangeError(code: string | undefined, fallback: string, ui: Tra
   }
 }
 
-export function SecuritySettingsView() {
+interface SecuritySettingsViewProps {
+  /**
+   * The clinician's own settings, recording retention among them. Off for
+   * office staff, who record nothing: on the front desk they get the account's
+   * password, two-factor, sessions and sign-in history.
+   */
+  clinicalSettings?: boolean;
+}
+
+export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettingsViewProps = {}) {
   const ui = useUiTranslation();
   const { signOut } = useAuth();
   const {
@@ -351,21 +360,23 @@ export function SecuritySettingsView() {
             {/* These two tiles used to read "Password: Strong" — a fixed
                 string, never assessed — and a count of the hardcoded session
                 list. Both now report something the app actually knows. */}
-            <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
-              {audioRetentionDays === null ? (
-                <AlertTriangle className="w-8 h-8 text-warning" />
-              ) : (
-                <CheckCircle2 className="w-8 h-8 text-success" />
-              )}
-              <div>
-                <p className="font-medium">{ui("Recording Retention")}</p>
-                <Badge variant={audioRetentionDays === null ? 'secondary' : 'default'}>
-                  {audioRetentionDays === null
-                    ? ui('Kept indefinitely')
-                    : ui('{count} days', { count: audioRetentionDays })}
-                </Badge>
+            {clinicalSettings && (
+              <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
+                {audioRetentionDays === null ? (
+                  <AlertTriangle className="w-8 h-8 text-warning" />
+                ) : (
+                  <CheckCircle2 className="w-8 h-8 text-success" />
+                )}
+                <div>
+                  <p className="font-medium">{ui("Recording Retention")}</p>
+                  <Badge variant={audioRetentionDays === null ? 'secondary' : 'default'}>
+                    {audioRetentionDays === null
+                      ? ui('Kept indefinitely')
+                      : ui('{count} days', { count: audioRetentionDays })}
+                  </Badge>
+                </div>
               </div>
-            </div>
+            )}
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
               <Monitor className="w-8 h-8 text-info" />
               <div>
@@ -609,68 +620,72 @@ export function SecuritySettingsView() {
         </CardContent>
       </Card>
 
-      {/* Encounter audio retention */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <AudioLines className="w-5 h-5" />
-            {ui("Encounter Recording Retention")}
-          </CardTitle>
-          <CardDescription>
-            {ui("How long the ambient scribe keeps the audio a note was generated from")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Stated plainly because the default is to keep them. A clinician
-              should not have to infer that recordings accumulate forever. */}
-          <div
-            className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
-              audioRetentionDays === null
-                ? "border-warning/30 bg-warning/5"
-                : "border-border bg-muted/40"
-            }`}
-          >
-            <AlertTriangle
-              className={`w-4 h-4 mt-0.5 flex-shrink-0 ${
-                audioRetentionDays === null ? "text-warning" : "text-muted-foreground"
+      {clinicalSettings && (
+        <>
+        {/* Encounter audio retention */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <AudioLines className="w-5 h-5" />
+              {ui("Encounter Recording Retention")}
+            </CardTitle>
+            <CardDescription>
+              {ui("How long the ambient scribe keeps the audio a note was generated from")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* Stated plainly because the default is to keep them. A clinician
+                should not have to infer that recordings accumulate forever. */}
+            <div
+              className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
+                audioRetentionDays === null
+                  ? "border-warning/30 bg-warning/5"
+                  : "border-border bg-muted/40"
               }`}
-            />
-            <span>
-              {audioRetentionDays === null ? (
-                <>
-                  <strong>{ui("Recordings are currently kept indefinitely.")}</strong>{" "}
-                  {ui("A recording is the most identifying part of an encounter — set a period unless your retention obligations require keeping them.")}
-                </>
-              ) : (
-                <>
-                  {ui("Recordings are deleted {days} days after the encounter. The transcript and the note are part of the clinical record and are never removed by this setting.", { days: audioRetentionDays })}
-                </>
-              )}
-            </span>
-          </div>
+            >
+              <AlertTriangle
+                className={`w-4 h-4 mt-0.5 flex-shrink-0 ${
+                  audioRetentionDays === null ? "text-warning" : "text-muted-foreground"
+                }`}
+              />
+              <span>
+                {audioRetentionDays === null ? (
+                  <>
+                    <strong>{ui("Recordings are currently kept indefinitely.")}</strong>{" "}
+                    {ui("A recording is the most identifying part of an encounter — set a period unless your retention obligations require keeping them.")}
+                  </>
+                ) : (
+                  <>
+                    {ui("Recordings are deleted {days} days after the encounter. The transcript and the note are part of the clinical record and are never removed by this setting.", { days: audioRetentionDays })}
+                  </>
+                )}
+              </span>
+            </div>
 
-          <div className="flex items-center gap-4 flex-wrap">
-            <Label htmlFor="audio-retention-days" className="flex-shrink-0">{ui("Delete recordings after")}</Label>
-            <Input
-              id="audio-retention-days"
-              type="number"
-              value={audioRetentionDays ?? ""}
-              placeholder={ui("Never")}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                setAudioRetentionDays(raw === "" ? null : parseInt(raw, 10));
-              }}
-              className="w-28"
-              min={AUDIO_RETENTION_BOUNDS.min}
-              max={AUDIO_RETENTION_BOUNDS.max}
-            />
-            <span className="text-muted-foreground">{ui("days (blank to keep indefinitely)")}</span>
-            <Button variant="outline" onClick={saveAudioRetention} disabled={savingRetention}>
-              {savingRetention ? <Loader2 className="w-4 h-4 animate-spin" /> : ui("Save")}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+            <div className="flex items-center gap-4 flex-wrap">
+              <Label htmlFor="audio-retention-days" className="flex-shrink-0">{ui("Delete recordings after")}</Label>
+              <Input
+                id="audio-retention-days"
+                type="number"
+                value={audioRetentionDays ?? ""}
+                placeholder={ui("Never")}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  setAudioRetentionDays(raw === "" ? null : parseInt(raw, 10));
+                }}
+                className="w-28"
+                min={AUDIO_RETENTION_BOUNDS.min}
+                max={AUDIO_RETENTION_BOUNDS.max}
+              />
+              <span className="text-muted-foreground">{ui("days (blank to keep indefinitely)")}</span>
+              <Button variant="outline" onClick={saveAudioRetention} disabled={savingRetention}>
+                {savingRetention ? <Loader2 className="w-4 h-4 animate-spin" /> : ui("Save")}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        </>
+      )}
 
       {/* Sessions
           The card here used to list two hardcoded devices ("Chrome on Windows,

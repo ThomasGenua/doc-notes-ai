@@ -22,6 +22,7 @@ const { admin, auth } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api/client', () => ({ api: { admin } }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => auth }));
+vi.mock('@/components/auth/IdleSignOut', () => ({ IdleSignOut: () => <p>idle sign-out armed</p> }));
 import AdminConsole from './AdminPortal';
 
 const ok = <T,>(data: T) => ({ data, error: null });
@@ -114,6 +115,13 @@ describe('who the console opens for', () => {
     expect(admin.dashboard).not.toHaveBeenCalled();
     expect(admin.users).not.toHaveBeenCalled();
     expect(screen.queryByText('dr.asante@example.test')).toBeNull();
+    expect(screen.queryByText('idle sign-out armed')).toBeNull();
+  });
+
+  it('signs an idle administrator out, as the clinician’s app does', async () => {
+    open();
+    await screen.findAllByRole('navigation', { name: 'Console sections' });
+    expect(screen.getByText('idle sign-out armed')).toBeTruthy();
   });
 });
 

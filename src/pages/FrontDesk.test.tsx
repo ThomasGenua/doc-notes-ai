@@ -24,6 +24,10 @@ vi.mock('@/lib/api/client', () => ({ api: { frontDesk: desk } }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => auth }));
 vi.mock('@/components/LanguageToggle', () => ({ LanguageToggle: () => null }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/components/auth/IdleSignOut', () => ({ IdleSignOut: () => <p>idle sign-out armed</p> }));
+vi.mock('@/components/medical/SecuritySettingsView', () => ({
+  SecuritySettingsView: ({ clinicalSettings }: { clinicalSettings?: boolean }) => <p>account security, clinician settings {String(clinicalSettings)}</p>,
+}));
 import FrontDesk from './FrontDesk';
 
 const ok = <T,>(data: T) => ({ data, error: null });
@@ -112,6 +116,17 @@ describe('who the front desk opens for', () => {
     expect(await screen.findByText('Cora Booked')).toBeTruthy();
     expect(screen.queryByText('Join Maple Clinic as office staff')).toBeNull();
     expect(desk.overview).toHaveBeenCalledTimes(2);
+  });
+
+  it('signs an idle account out, and opens the account’s own security without the clinician’s settings', async () => {
+    open();
+    await screen.findByText('Cora Booked');
+    expect(screen.getByText('idle sign-out armed')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Account security' }));
+    expect(await screen.findByText('account security, clinician settings false')).toBeTruthy();
+    expect(screen.queryByText('Cora Booked')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the front desk' }));
+    expect(await screen.findByText('Cora Booked')).toBeTruthy();
   });
 
   it('offers the way back to the workspace only to an account that has one', async () => {
