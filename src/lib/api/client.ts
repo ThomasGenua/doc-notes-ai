@@ -138,6 +138,18 @@ export interface StaffSeat {
   covered: boolean;
 }
 
+/** A practice's office staff member, as its owner and admins see them. */
+export interface FrontDeskStaffMember {
+  userId: string;
+  name: string;
+  email: string;
+  /** False once they have left the clinic's front desk. */
+  active: boolean;
+  joinedAt: string;
+  /** Whether the seats cover them, in the order they joined. Null for former staff. */
+  seat: { state: StaffSeatState; covered: boolean } | null;
+}
+
 /** An office staff invitation waiting for this account, answered at the front desk. */
 export interface FrontDeskInvitation {
   id: string;
@@ -1623,6 +1635,14 @@ export const api = {
     },
     answerInvitation(invitationId: string, answer: 'accept' | 'decline'): Promise<Result<{ id: string; state: string }>> {
       return request(`/front-desk/invitations/${encodeURIComponent(invitationId)}/${answer}`, { method: 'POST', body: '{}' });
+    },
+    /** A practice's office staff, current and former, for its owner and admins. */
+    staffRoster(practiceId: string): Promise<Result<{ staff: FrontDeskStaffMember[] }>> {
+      return request(`/front-desk/staff?practiceId=${encodeURIComponent(practiceId)}`);
+    },
+    /** Takes a staff member off the front desk, or restores them. Answers with the roster as it now is. */
+    setStaffActive(practiceId: string, userId: string, active: boolean): Promise<Result<{ staff: FrontDeskStaffMember[] }>> {
+      return request(`/front-desk/staff/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ practiceId, active }) });
     },
   },
 

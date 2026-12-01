@@ -24,8 +24,18 @@ This is the one deliberate exception to solo-clinician charts (`docs/deployment.
 | Practice owner | How many staff seats to pay for, at CAD 49 per staff member per month | Subscription screen, **Office staff** card; seats change in Stripe's portal |
 | Each clinician | Whether the practice's office staff may run their schedule. Off until they turn it on, and they can turn it off at any time | Subscription screen, **Office staff** card: "Let the office staff of … run my schedule" |
 | The order staff joined | Which staff members a given number of seats covers | — |
+| Practice owner and admins | Who is office staff: remove somebody who leaves, restore somebody who comes back | Subscription screen, **Office staff** card, under the clinic's seats |
 
 Staff join a practice through **Clinic invitations** on the dashboard, with the role Staff.
+
+## When somebody leaves
+
+The owner or an admin opens the **Office staff** card: the clinic's staff in the order the seats cover them, each marked **Seat covered** or **No seat**, then former staff.
+
+- **Remove** asks first, then takes the front desk away on the person's next request (every front desk route reads the membership; a write takes it again under a lock). Their seat goes to the next staff member in line. What they booked and changed stays attributed to them in each clinician's audit log. The departure is recorded as for any membership (`is_active = false`), and in the owner's audit log.
+- **Restore** asks first, and puts them at the **back** of the line for a seat, so restoring never takes the seat of whoever holds it now. An invitation cannot do this: it never reactivates a membership.
+- Seats are not changed by either: the card says to lower them in **Manage clinic billing** when one is no longer needed.
+- Only office staff are listed and changed here. A clinician's membership carries their charts and plan seat, and is not this card's to change.
 
 ## How office staff get in
 
@@ -39,7 +49,7 @@ Where an account starts is decided by the server (`server/src/frontdesk/arrival-
 | The account | Starts at |
 |---|---|
 | Finished the clinician setup, is an owner, admin or provider anywhere, or keeps patients or notes of its own | The workspace, even if it is also office staff somewhere (the sidebar has **Front desk**) |
-| Office staff in a practice | The front desk |
+| Office staff in a practice, or removed from one by its owner | The front desk (which tells a removed account it is no longer office staff) |
 | Invited as office staff, and as nothing else | The front desk, with the invitation |
 | Invited as a clinician too, or neither | The workspace (the dashboard answers clinician invitations) |
 
@@ -73,9 +83,11 @@ If the answer cannot be read, the account starts in the workspace. `/setup` alwa
 | `POST /front-desk/visits` | office staff with a covered seat | Books a visit. |
 | `PATCH /front-desk/visits/:id` | office staff with a covered seat | Moves, confirms, checks in, marks a no-show or cancels. |
 | `GET /front-desk/account` | any signed-in account | Where it starts (`arrival`: `front-desk` or `workspace`) and the office staff invitations it could accept now: to its verified address, pending, not expired, from somebody still allowed to invite, to a clinic it is not already in. |
+| `GET /front-desk/staff` | the practice's owner or an admin | Its office staff (`practiceId`), current in seat order with whether a seat covers them, then former. |
+| `PATCH /front-desk/staff/:userId` | the practice's owner or an admin | Removes (`active: false`) or restores (`active: true`) an office staff member; answers with the list as it now is. |
 | `POST /front-desk/invitations/:id/accept` or `/decline` | the invited account | Answers an office staff invitation, through the same database function as the dashboard (`practice_invitation_change`), which records it in the audit log. A retry after a dropped connection gets the same answer. |
 
-Refusals: `403 not_practice_staff`, `402 staff_seat_required`, `404 clinician_not_shared`, `404 patient_not_found`, `409 visit_overlaps`, `409 visit_started`, `409 visit_change_refused`; for invitations `404 invitation_not_found` (not this account's verified address), `409 not_staff_invitation` (a clinician's invitation: answered on the dashboard), `409 invitation_closed` (expired, withdrawn, already answered, or the inviter can no longer invite), `409 already_member`.
+Refusals: `403 not_practice_staff`, `402 staff_seat_required`, `404 clinician_not_shared`, `404 patient_not_found`, `409 visit_overlaps`, `409 visit_started`, `409 visit_change_refused`; for invitations `404 invitation_not_found` (not this account's verified address), `409 not_staff_invitation` (a clinician's invitation: answered on the dashboard), `409 invitation_closed` (expired, withdrawn, already answered, or the inviter can no longer invite), `409 already_member`; for the staff list `404 practice_not_managed` (not an active owner or admin of that clinic), `404 staff_member_not_found` (not office staff there: clinicians and owners are never changed by it).
 
 ## Follow-ups from a signed note (migration 0094)
 

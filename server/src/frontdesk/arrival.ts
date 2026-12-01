@@ -49,6 +49,7 @@ interface FactsRow {
   setup_completed: boolean;
   clinician_roles: number;
   staff_roles: number;
+  former_staff_roles: number;
   owns_records: boolean;
 }
 
@@ -60,11 +61,13 @@ async function accountFacts(userId: string): Promise<FactsRow> {
               WHERE m.user_id = $1 AND m.is_active AND m.role IN ('owner', 'admin', 'provider'))::int AS clinician_roles,
             (SELECT count(*) FROM public.practice_members m
               WHERE m.user_id = $1 AND m.is_active AND m.role = 'staff')::int AS staff_roles,
+            (SELECT count(*) FROM public.practice_members m
+              WHERE m.user_id = $1 AND NOT m.is_active AND m.role = 'staff')::int AS former_staff_roles,
             (EXISTS (SELECT 1 FROM public.patients WHERE physician_id = $1)
               OR EXISTS (SELECT 1 FROM public.patient_notes WHERE physician_id = $1)) AS owns_records`,
     [userId],
   );
-  return rows[0] ?? { setup_completed: false, clinician_roles: 0, staff_roles: 0, owns_records: false };
+  return rows[0] ?? { setup_completed: false, clinician_roles: 0, staff_roles: 0, former_staff_roles: 0, owns_records: false };
 }
 
 const INVITATION_NOT_FOUND = new FrontDeskRefusal(404, 'invitation_not_found', 'This invitation is not for this account. Sign in with the email address it was sent to.');
@@ -100,6 +103,7 @@ export function arrivalRoutes(app: Express): void {
         clinicianRoles: facts.clinician_roles,
         ownsRecords: facts.owns_records,
         staffRoles: facts.staff_roles,
+        formerStaffRoles: facts.former_staff_roles,
         staffInvitations: staff.length,
         otherInvitations: invitations.length - staff.length,
       }),

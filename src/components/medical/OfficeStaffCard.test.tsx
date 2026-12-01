@@ -5,14 +5,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '@/hooks/useLanguage';
 import type { ClinicBilling, ClinicPracticeBilling, FrontDeskClinicianPractice } from '@/lib/api/client';
 
-const { staffCheckout, clinicPortal, clinicianAccess, setClinicianAccess } = vi.hoisted(() => ({
+const { staffCheckout, clinicPortal, clinicianAccess, setClinicianAccess, staffRoster, setStaffActive } = vi.hoisted(() => ({
   staffCheckout: vi.fn(),
   clinicPortal: vi.fn(),
   clinicianAccess: vi.fn(),
   setClinicianAccess: vi.fn(),
+  staffRoster: vi.fn(),
+  setStaffActive: vi.fn(),
 }));
 vi.mock('@/lib/api/client', () => ({
-  api: { billing: { staffCheckout, clinicPortal }, frontDesk: { clinicianAccess, setClinicianAccess } },
+  api: { billing: { staffCheckout, clinicPortal }, frontDesk: { clinicianAccess, setClinicianAccess, staffRoster, setStaffActive } },
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { OfficeStaffCard } from './OfficeStaffCard';
@@ -30,9 +32,15 @@ const clinic = (over: Partial<ClinicBilling> = {}): ClinicBilling => ({
 const clinicianOf = (practices: FrontDeskClinicianPractice[]) =>
   clinicianAccess.mockResolvedValue({ data: { practices, staffSeatsOnSale: true }, error: null });
 
+const staffMember = (userId: string, name: string, covered: boolean, active = true) => ({
+  userId, name, email: `${userId}@maple.test`, active, joinedAt: '2026-11-21T15:00:00.000Z',
+  seat: active ? { state: covered ? 'covered' : 'over_seats', covered } : null,
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   clinicianOf([]);
+  staffRoster.mockResolvedValue({ data: { staff: [] }, error: null });
 });
 afterEach(cleanup);
 
@@ -107,4 +115,20 @@ it('says nothing where staff seats are not sold and nobody has any', async () =>
   const { container } = render(<OfficeStaffCard clinic={clinic({ staffPlan: null, practices: [practice()] })} staffOf={[]} />);
   await waitFor(() => expect(clinicianAccess).toHaveBeenCalled());
   expect(container.textContent).toBe('');
+});
+
+it('lists the office staff for the owner, and the seat counts follow a removal', async () => {
+  const bought = practice({ portalAvailable: true, staff: { seatsUsed: 3, subscription: { status: 'active', seats: 2, current_period_end: null, cancel_at_period_end: false } } });
+  staffRoster.mockResolvedValue({ data: { staff: [staffMember('rosa', 'Rosa Delgado', true), staffMember('sam', 'Sam Nguyen', true), staffMember('lee', 'Lee Park', false)] }, error: null });
+  setStaffActive.mockResolvedValue({ data: { staff: [staffMember('sam', 'Sam Nguyen', true), staffMember('lee', 'Lee Park', true), staffMember('rosa', 'Rosa Delgado', false, false)] }, error: null });
+  render(<OfficeStaffCard clinic={clinic({ practices: [bought] })} staffOf={[]} />);
+  expect(await screen.findByText('Lee Park')).toBeTruthy();
+  expect(screen.getByText('1 staff members are not covered and cannot use the front desk until seats are added.')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Rosa Delgado' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' }));
+  await waitFor(() => expect(setStaffActive).toHaveBeenCalledWith('p1', 'rosa', false));
+  expect(await screen.findByText('Former office staff')).toBeTruthy();
+  expect(screen.getByText('Office staff seats: 2 of 2 in use')).toBeTruthy();
+  expect(screen.queryByText(/staff members are not covered/)).toBeNull();
 });

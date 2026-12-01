@@ -206,6 +206,11 @@ describe('arriving at the front desk', { skip: !HAS_DB }, () => {
       assert.equal((await arrival(who)).arrival, 'workspace', who.email);
     }
 
+    // Removed by the owner: the front desk says they are no longer staff, not the clinician setup.
+    const former = await account('Former Receptionist');
+    await db.adminPool.query(`INSERT INTO public.practice_members (practice_id, user_id, role, is_active) VALUES ($1, $2, 'staff', false)`, [otherPracticeId, former.id]);
+    assert.equal((await arrival(former)).arrival, 'front-desk');
+
     // A setup that was skipped is not a clinician's workspace.
     const skipped = await account('Skipped Setup');
     await db.adminPool.query(
