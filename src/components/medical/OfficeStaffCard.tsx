@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/client';
 import { formatUiInstantDate, formatUiPrice } from '@/lib/clinicTime';
 import { STAFF_SEAT_MESSAGES, staffSeatsState, suggestedStaffSeats } from '@/lib/officeStaff';
+import { OfficeStaffRoster } from './OfficeStaffRoster';
 
 const STATUS_LABELS: Record<string, string> = {
   active: 'Active',
@@ -37,7 +38,8 @@ interface Props {
  * concern:
  *
  *   * the practice owner, who buys them, one per staff member, and sees who
- *     they cover;
+ *     they cover; the owner and admins take a staff member off the front desk
+ *     when they leave (OfficeStaffRoster);
  *   * each clinician, who decides whether the practice's front desk may run
  *     their schedule (no clinician's book is open until they say so);
  *   * a staff member, who sees whether their seat is covered and opens the
@@ -123,7 +125,9 @@ function PracticeSeats({ practice, onSale, checkoutAvailable }: { practice: Clin
   const language = useUiLanguage();
   const [seats, setSeats] = useState(() => suggestedStaffSeats(practice.staff));
   const [busy, setBusy] = useState(false);
-  const state = staffSeatsState(practice.staff);
+  // Staff in the practice now: from the plan status, then from the roster below as it changes.
+  const [inUse, setInUse] = useState(practice.staff?.seatsUsed ?? 0);
+  const state = staffSeatsState(practice.staff ? { ...practice.staff, seatsUsed: inUse } : practice.staff);
   const isOwner = practice.role === 'owner';
   const subscription = practice.staff?.subscription ?? null;
   const seatsId = `staff-seats-${practice.id}`;
@@ -176,7 +180,7 @@ function PracticeSeats({ practice, onSale, checkoutAvailable }: { practice: Clin
         isOwner ? (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              {ui('{count} office staff in this practice now.', { count: practice.staff?.seatsUsed ?? 0 })}
+              {ui('{count} office staff in this practice now.', { count: inUse })}
             </p>
             <div className="max-w-[10rem] space-y-1">
               <Label htmlFor={seatsId}>{ui('Seats')}</Label>
@@ -192,6 +196,8 @@ function PracticeSeats({ practice, onSale, checkoutAvailable }: { practice: Clin
           <p className="text-sm text-muted-foreground">{ui('Only the practice owner can buy office staff seats.')}</p>
         )
       )}
+
+      <OfficeStaffRoster practiceId={practice.id} practiceName={practice.name} onRoster={(staff) => setInUse(staff.filter((m) => m.active).length)} />
     </section>
   );
 }

@@ -24,6 +24,12 @@ export interface ArrivalFacts {
   ownsRecords: boolean;
   /** Active memberships as a practice's office staff. */
   staffRoles: number;
+  /**
+   * Office staff memberships that have ended (the owner removed them). The
+   * account was made for the front desk, which says it is no longer staff,
+   * rather than the clinician's setup.
+   */
+  formerStaffRoles: number;
   /** Open invitations to this account's verified address, as office staff. */
   staffInvitations: number;
   /** Open invitations to this account's verified address, in any other role. */
@@ -34,7 +40,7 @@ export type Arrival = 'front-desk' | 'workspace';
 
 export function arrivalFor(facts: ArrivalFacts): Arrival {
   if (facts.setupCompleted || facts.clinicianRoles > 0 || facts.ownsRecords) return 'workspace';
-  if (facts.staffRoles > 0) return 'front-desk';
+  if (facts.staffRoles > 0 || facts.formerStaffRoles > 0) return 'front-desk';
   // Invited as staff and as nothing else: the front desk shows the invitation.
   // Invited as a clinician too, the dashboard is where both are answered.
   if (facts.staffInvitations > 0 && facts.otherInvitations === 0) return 'front-desk';

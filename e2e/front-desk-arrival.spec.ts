@@ -92,6 +92,26 @@ test('office staff arrive at the front desk from their clinic’s invitation', a
     await desk.goto('/app');
     await expect(desk).toHaveURL(/\/front-desk$/, { timeout: 15_000 });
     await expect(desk.getByText('Your clinic has more office staff than seats. Ask the practice owner to add one.')).toBeVisible({ timeout: 15_000 });
+
+    // When they leave, the owner takes them off the front desk from the Office
+    // staff card; their next request is refused. Restored, they are back, at
+    // the end of the line for a seat.
+    await owner.goto('/app?billing=plans');
+    const staffList = owner.getByRole('region', { name: `Office staff of ${practice}` });
+    await expect(staffList.getByText('Arrival Receptionist', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await staffList.getByRole('button', { name: 'Remove Arrival Receptionist' }).click();
+    await owner.getByRole('button', { name: 'Yes, remove' }).click();
+    const former = owner.getByRole('region', { name: `Former office staff of ${practice}` });
+    await expect(former.getByText('Arrival Receptionist', { exact: true })).toBeVisible();
+    await desk.goto('/app');
+    await expect(desk).toHaveURL(/\/front-desk$/, { timeout: 15_000 });
+    await expect(desk.getByText('The front desk is for a clinic’s office staff. This account is not office staff in a practice.')).toBeVisible({ timeout: 15_000 });
+
+    await former.getByRole('button', { name: 'Restore Arrival Receptionist' }).click();
+    await owner.getByRole('button', { name: 'Yes, restore' }).click();
+    await expect(staffList.getByText('Arrival Receptionist', { exact: true })).toBeVisible();
+    await desk.reload();
+    await expect(desk.getByText('Your clinic has more office staff than seats. Ask the practice owner to add one.')).toBeVisible({ timeout: 15_000 });
   } finally {
     await ownerContext.close();
     await staffContext.close();
