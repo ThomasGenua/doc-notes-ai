@@ -44,7 +44,7 @@ describe('public claims match the shipped product', () => {
   });
   it('explains the price, free-note allowance, documentation scope and support limits together', () => {
     show(<Pricing />);
-    expect(screen.getByText('CAD $50/month or $500/year')).toBeTruthy();
+    expect(screen.getByText('CAD $79/month')).toBeTruthy();
     expect(screen.getByText(/Your first 10 saved notes are free, with no card/)).toBeTruthy();
     expect(screen.getByText(/AI usage has a separate trial limit/)).toBeTruthy();
     expect(screen.getByText(/Pending verification does not automatically pause access/)).toBeTruthy();

@@ -206,10 +206,18 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       });
       assert.equal(state.checkoutAvailable, true);
       assert.equal(state.portalAvailable, false);
+      // Migration 0115 sets pro_monthly to 7900 cents and deactivates pro_yearly.
+      const catalogue = await db.adminPool.query<{ key: string; amount_cents: number; is_active: boolean }>(
+        `SELECT key, amount_cents, is_active FROM public.gptdoc_plans
+          WHERE key IN ('pro_monthly', 'pro_yearly') ORDER BY key`,
+      );
+      assert.deepEqual(catalogue.rows, [
+        { key: 'pro_monthly', amount_cents: 7900, is_active: true },
+        { key: 'pro_yearly', amount_cents: 50000, is_active: false },
+      ]);
       // The plans on sale, in dollars: the screen never does the arithmetic.
       assert.deepEqual(state.plans.map((p) => [p.key, p.amount, p.currency, p.interval]), [
-        ['pro_monthly', 50, 'cad', 'month'],
-        ['pro_yearly', 500, 'cad', 'year'],
+        ['pro_monthly', 79, 'cad', 'month'],
       ]);
       assert.equal((await call(doctor.token, '/data/patients?select=id')).status, 200);
     });
@@ -371,6 +379,27 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       assert.equal(requests.find((r) => r.path === '/v1/checkout/sessions')!.form.get('line_items[0][price]'), MONTHLY);
       assert.equal((await post(doctor.token, '/billing/checkout', { plan: 'free' })).status, 400);
       assert.equal((await fetch(`${base}/billing/checkout`, { method: 'POST' })).status, 401);
+    });
+
+    it('refuses the annual plan when its price is not configured, and still sells monthly', async () => {
+      // config is parsed at boot, so clearing the parsed value is the same as
+      // this deployment not setting STRIPE_PRO_YEARLY_PRICE_ID at all.
+      const { config } = await import('../config.js');
+      const yearly = config.STRIPE_PRO_YEARLY_PRICE_ID;
+      config.STRIPE_PRO_YEARLY_PRICE_ID = undefined;
+      try {
+        const doctor = await account();
+        const refused = await post(doctor.token, '/billing/checkout', { plan: 'pro_yearly' });
+        assert.equal(refused.status, 400);
+        assert.match(((await refused.json()) as Json).error as string, /annual plan is not offered/i);
+        assert.equal(requests.some((r) => r.path === '/v1/checkout/sessions'), false);
+
+        const monthly = await post(doctor.token, '/billing/checkout', { plan: 'pro_monthly' });
+        assert.equal(monthly.status, 200, await monthly.clone().text());
+        assert.equal(requests.find((r) => r.path === '/v1/checkout/sessions')!.form.get('line_items[0][price]'), MONTHLY);
+      } finally {
+        config.STRIPE_PRO_YEARLY_PRICE_ID = yearly;
+      }
     });
 
     it('does not sell a second subscription to an account that has one', async () => {
@@ -615,7 +644,8 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       const c = await clinic();
       const owned = await clinicOf(c.owner.token);
       assert.equal(owned.checkoutAvailable, true);
-      assert.deepEqual(owned.plan && [owned.plan.amount, owned.plan.currency, owned.plan.interval], [45, 'cad', 'month']);
+      // Migration 0115 sets clinic_monthly to 7900 cents.
+      assert.deepEqual(owned.plan && [owned.plan.amount, owned.plan.currency, owned.plan.interval], [79, 'cad', 'month']);
       assert.deepEqual(owned.practices.map((p) => [p.id, p.role, p.seatsUsed, p.subscription]), [[c.practiceId, 'owner', 3, null]]);
       // A provider runs no practice, and may not buy for this one.
       assert.deepEqual((await clinicOf(c.provider.token)).practices, []);

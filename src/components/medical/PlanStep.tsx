@@ -69,9 +69,11 @@ export function PlanStep({ onContinue, onSeePlans }: Props) {
           {trial ? (
             <>
               <p>{ui('Record real visits and read the notes before you decide. No card is needed to start. When the free notes are used, you can still read, edit and sign what you wrote.')}</p>
-              {monthly && yearly && (
+              {monthly && (yearly ? (
                 <p className="text-sm text-muted-foreground">{ui('After that, GPTDoc is {monthly} a month or {yearly} a year.', { monthly, yearly })}</p>
-              )}
+              ) : (
+                <p className="text-sm text-muted-foreground">{ui('After that, GPTDoc is {monthly} a month.', { monthly })}</p>
+              ))}
               <div className="flex flex-wrap gap-3">
                 <Button variant="medical" onClick={onContinue}>{ui('Start with my free notes')}</Button>
                 <Button variant="outline" onClick={onSeePlans}>{ui('See plans')}</Button>
@@ -80,8 +82,10 @@ export function PlanStep({ onContinue, onSeePlans }: Props) {
           ) : (
             <>
               <p>
-                {monthly && yearly
-                  ? ui('GPTDoc is {monthly} a month or {yearly} a year. You can look around first, but notes and the scribe need a plan.', { monthly, yearly })
+                {monthly
+                  ? (yearly
+                    ? ui('GPTDoc is {monthly} a month or {yearly} a year. You can look around first, but notes and the scribe need a plan.', { monthly, yearly })
+                    : ui('GPTDoc is {monthly} a month. You can look around first, but notes and the scribe need a plan.', { monthly }))
                   : ui('Notes and the scribe need a plan. You can look around first.')}
               </p>
               <div className="flex flex-wrap gap-3">

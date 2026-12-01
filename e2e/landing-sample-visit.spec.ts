@@ -75,7 +75,7 @@ test('pricing is directly reachable and marketing content is present without Jav
   await expect(page.locator('a[href="/practice"]').first()).toHaveText('Try a sample visit');
   await page.goto('/pricing');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pricing');
-  await expect(page.getByText('CAD $50/month or $500/year', { exact: true })).toBeVisible();
+  await expect(page.getByText('CAD $79/month', { exact: true })).toBeVisible();
   await context.close();
 });
 

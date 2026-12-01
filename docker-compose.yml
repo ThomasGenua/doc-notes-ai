@@ -99,8 +99,11 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       APP_URL: ${APP_URL:-}
-      # GPTDoc's own subscription (docs/subscription-and-trial.md). Checkout
-      # stays off until all four Stripe values are set.
+      # GPTDoc's own subscription (docs/subscription-and-trial.md). Doctor is
+      # CAD 79/month and an admin/assistant seat is CAD 49/month; a clinic
+      # doctor seat is CAD 79/month per unit. The annual price is optional and
+      # no longer sold. Checkout for a plan stays off until the key, the
+      # webhook secret and that plan's price id are all set.
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRO_MONTHLY_PRICE_ID: ${STRIPE_PRO_MONTHLY_PRICE_ID:-}

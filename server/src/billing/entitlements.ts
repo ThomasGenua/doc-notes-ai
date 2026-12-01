@@ -67,7 +67,9 @@ export async function reserveUsage(
     const decided = decideAccess(facts).reason;
     if (decided === 'subscription' || decided === 'clinic') {
       // A clinic seat reserves against the clinic plan's limits; the usage is
-      // still the clinician's own.
+      // still the clinician's own. The plan row must exist, but `is_active`
+      // only decides what is for sale: a retained plan (pro_yearly after
+      // migration 0115) still serves the subscribers already on it.
       const planKey = decided === 'clinic' ? CLINIC_PLAN : account.plan_key;
       const { rows } = await client.query<{ plan_key: string; usage_limit: number | null; used: number }>(
         `SELECT p.key AS plan_key,
@@ -83,7 +85,7 @@ export async function reserveUsage(
                      AND ${COUNTED_USAGE}
                 ),0)::int AS used
            FROM public.gptdoc_plans p
-          WHERE p.key=$3 AND p.is_active=true`,
+          WHERE p.key=$3`,
         [userId, usageType, planKey],
       );
       const plan = rows[0];

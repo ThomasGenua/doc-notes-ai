@@ -77,7 +77,7 @@ describe('landing page claims', () => {
     const hero = screen.getByRole('region', { name: /Less documentation/ });
     expect(within(hero).getByText(/processed outside Canada by default/)).toBeTruthy();
     expect(within(hero).getByText(/No signup or microphone needed/).textContent).toContain('no live AI');
-    expect(within(hero).getByRole('link', { name: 'CAD $50/month or $500/year' }).getAttribute('href')).toBe('/pricing');
+    expect(within(hero).getByRole('link', { name: 'CAD $79/month' }).getAttribute('href')).toBe('/pricing');
   });
 
   it.each([null, 0, 10])('keeps the real-account offer separate from the sample visit when the allowance is %s', limit => {

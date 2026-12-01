@@ -10,9 +10,9 @@ vi.mock('@/lib/api/client', () => ({ api: { billing: { status } } }));
 import { PlanStep } from './PlanStep';
 
 const render = (element: ReactElement) => rtlRender(element, { wrapper: LanguageProvider });
+// Migration 0115 sets pro_monthly to 7900 cents and deactivates pro_yearly.
 const PLANS = [
-  { key: 'pro_monthly', name: 'Professional', amount: 50, currency: 'cad', interval: 'month', monthlyNoteLimit: null, monthlyAudioMinutes: null, features: [] },
-  { key: 'pro_yearly', name: 'Professional', amount: 500, currency: 'cad', interval: 'year', monthlyNoteLimit: null, monthlyAudioMinutes: null, features: [] },
+  { key: 'pro_monthly', name: 'Professional', amount: 79, currency: 'cad', interval: 'month', monthlyNoteLimit: null, monthlyAudioMinutes: null, features: [] },
 ];
 const answer = (access: { level: string; reason: string }, trial: unknown = null, plans: unknown[] = PLANS) =>
   status.mockResolvedValue({ data: { plans, access: { ...access, paymentDueBy: null }, trial }, error: null });
@@ -27,7 +27,7 @@ it('tells a new account how many notes are free and what it costs afterwards, an
   render(<PlanStep onContinue={start} onSeePlans={plans} />);
   expect(await screen.findByRole('heading', { name: 'Your first 10 notes are free' })).toBeTruthy();
   expect(screen.getByText(/No card is needed to start\./)).toBeTruthy();
-  expect(screen.getByText('After that, GPTDoc is CAD 50 a month or CAD 500 a year.')).toBeTruthy();
+  expect(screen.getByText('After that, GPTDoc is CAD 79 a month.')).toBeTruthy();
   expect(start).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Start with my free notes' }));
   expect(start).toHaveBeenCalledOnce();
@@ -40,7 +40,7 @@ it('says a plan is needed when no free notes are on offer, and still lets the cl
   const start = vi.fn(); const plans = vi.fn();
   render(<PlanStep onContinue={start} onSeePlans={plans} />);
   expect(await screen.findByRole('heading', { name: 'Choose a plan to start documenting' })).toBeTruthy();
-  expect(screen.getByText(/GPTDoc is CAD 50 a month or CAD 500 a year\./)).toBeTruthy();
+  expect(screen.getByText(/GPTDoc is CAD 79 a month\./)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'See plans' }));
   expect(plans).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: 'Look around first' }));
@@ -74,7 +74,7 @@ it('is written in the interface language, with the price placed as that language
   answer({ level: 'full', reason: 'trial' }, TRIAL);
   render(<PlanStep onContinue={vi.fn()} onSeePlans={vi.fn()} />);
   expect(await screen.findByRole('heading', { name: uiMessage('fr', 'Your first {count} notes are free', { count: 10 }) })).toBeTruthy();
-  expect(screen.getByText(/50\s*CAD par mois ou 500\s*CAD par an/)).toBeTruthy();
+  expect(screen.getByText(/79\s*CAD par mois/)).toBeTruthy();
 });
 
 it('tells a clinician whose clinic invited them to review the invitation before subscribing', async () => {
@@ -86,9 +86,9 @@ it('tells a clinician whose clinic invited them to review the invitation before 
 
 it('says what a clinic plan costs, and goes straight through for a clinician on a clinic seat', async () => {
   status.mockResolvedValue({ data: { plans: PLANS, access: { level: 'full', reason: 'trial', paymentDueBy: null }, trial: TRIAL,
-    clinic: { plan: { amount: 45, currency: 'cad', interval: 'month', features: [] }, checkoutAvailable: true, coveredBy: null, practices: [] } }, error: null });
+    clinic: { plan: { amount: 79, currency: 'cad', interval: 'month', features: [] }, checkoutAvailable: true, coveredBy: null, practices: [] } }, error: null });
   render(<PlanStep onContinue={vi.fn()} onSeePlans={vi.fn()} />);
-  expect(await screen.findByText(/A clinic plan is CAD 45 per clinician a month/)).toBeTruthy();
+  expect(await screen.findByText(/A clinic plan is CAD 79 per clinician a month/)).toBeTruthy();
   cleanup();
 
   answer({ level: 'full', reason: 'clinic' });
