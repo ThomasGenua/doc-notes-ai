@@ -215,7 +215,10 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment,
                     <span className="sr-only">{formatUiCalendarMonth(day, language)}</span>{' '}
                     <span className={cn(
                       "text-sm font-medium block mb-1",
-                      !isCurrentMonth && "text-muted-foreground/50",
+                      // A day number is real text a clinician reads, so no alpha on it: /50
+                      // measured 2.04:1 against the bg-muted/30 cell, where AA needs 4.5:1.
+                      // Full strength is 5.3:1. e2e/accessibility.spec.ts holds this.
+                      !isCurrentMonth && "text-muted-foreground",
                       today && "text-primary"
                     )}>
                       {format(day, 'd')}
