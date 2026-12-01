@@ -15,7 +15,10 @@ assert.match(landing, /When AI is used for real visits, audio and relevant encou
 assert.match(landing, /Any free-note offer has not yet been confirmed/);
 assert.match(faq, /review your licence within five days/);
 assert.match(faq, /does not automatically pause access/);
-assert.match(await readFile('dist/pricing/index.html', 'utf8'), /CAD \$50\/month or \$500\/year/);
+const pricing = await readFile('dist/pricing/index.html', 'utf8');
+assert.match(pricing, /CAD \$79\/month/);
+// Annual is no longer sold (migration 0115): the page must not advertise one.
+assert.doesNotMatch(pricing, /\$500\/year|CAD \$45/);
 assert.match(await readFile('dist/features/index.html', 'utf8'), /does not provide a direct vendor connection/);
 assert.match(await readFile('dist/contact/index.html', 'utf8'), /mailto:privacy@gptdoc.ai/);
 assert.match(await readFile('dist/404.html', 'utf8'), /name="robots"[^>]*content="noindex, follow"/);
