@@ -72,7 +72,10 @@ else {
 }
 
 if (!monthlyPriceId) fail('STRIPE_PRO_MONTHLY_PRICE_ID (or legacy STRIPE_PRO_PRICE_ID) is missing.');
-if (!yearlyPriceId) fail('STRIPE_PRO_YEARLY_PRICE_ID is missing.');
+// Annual is legacy and optional. Leaving this unset is the expected
+// production value; monthly checkout still works.
+if (yearlyPriceId) pass('STRIPE_PRO_YEARLY_PRICE_ID is set; annual checkout remains available as a legacy option.');
+else pass('STRIPE_PRO_YEARLY_PRICE_ID is not set; annual billing is not offered.');
 
 const stripe = secretKey && (liveMode || testMode) ? new Stripe(secretKey) : null;
 
@@ -85,10 +88,10 @@ if (stripe) {
   }
 
   const expectedPrices = [
-    { label: 'monthly', id: monthlyPriceId, amount: 5_000, interval: 'month' as const },
-    { label: 'yearly', id: yearlyPriceId, amount: 50_000, interval: 'year' as const },
-    ...(clinicPriceId ? [{ label: 'clinic (per seat)', id: clinicPriceId, amount: 4_500, interval: 'month' as const }] : []),
-    ...(staffPriceId ? [{ label: 'office staff (per seat)', id: staffPriceId, amount: 4_900, interval: 'month' as const }] : []),
+    { label: 'monthly', id: monthlyPriceId, amount: 7_900, interval: 'month' as const },
+    ...(yearlyPriceId ? [{ label: 'yearly (legacy)', id: yearlyPriceId, amount: 50_000, interval: 'year' as const }] : []),
+    ...(clinicPriceId ? [{ label: 'clinic doctor seat', id: clinicPriceId, amount: 7_900, interval: 'month' as const }] : []),
+    ...(staffPriceId ? [{ label: 'office staff (admin/assistant) seat', id: staffPriceId, amount: 4_900, interval: 'month' as const }] : []),
   ];
   if (!clinicPriceId) pass('STRIPE_CLINIC_MONTHLY_PRICE_ID is not set; the clinic plan is not offered.');
   if (!staffPriceId) pass('STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID is not set; office staff seats are not offered.');
@@ -168,17 +171,18 @@ if (!databaseUrl) {
         FROM public.gptdoc_plans
        WHERE key IN ('pro_monthly', 'pro_yearly', 'clinic_monthly', 'clinic_staff_monthly')
        ORDER BY key`);
-    const expected = new Map<string, { amount: number; interval: string }>([
-      ['pro_monthly', { amount: 5_000, interval: 'month' }],
-      ['pro_yearly', { amount: 50_000, interval: 'year' }],
+    const expected = new Map<string, { amount: number; interval: string; active: boolean }>([
+      ['pro_monthly', { amount: 7_900, interval: 'month', active: true }],
+      // Retained for existing annual subscribers, no longer sold (migration 0115).
+      ['pro_yearly', { amount: 50_000, interval: 'year', active: false }],
     ]);
-    if (clinicPriceId) expected.set('clinic_monthly', { amount: 4_500, interval: 'month' });
-    if (staffPriceId) expected.set('clinic_staff_monthly', { amount: 4_900, interval: 'month' });
+    if (clinicPriceId) expected.set('clinic_monthly', { amount: 7_900, interval: 'month', active: true });
+    if (staffPriceId) expected.set('clinic_staff_monthly', { amount: 4_900, interval: 'month', active: true });
     for (const [key, plan] of expected) {
       const row = result.rows.find((candidate) => candidate.key === key);
       if (!row) fail(`PostgreSQL plan ${key} is missing.`);
-      else if (!row.is_active || row.amount_cents !== plan.amount || row.currency.toLowerCase() !== expectedCurrency || row.billing_interval !== plan.interval) {
-        fail(`PostgreSQL plan ${key} does not match the approved active ${expectedCurrency.toUpperCase()} price and interval.`);
+      else if (row.is_active !== plan.active || row.amount_cents !== plan.amount || row.currency.toLowerCase() !== expectedCurrency || row.billing_interval !== plan.interval) {
+        fail(`PostgreSQL plan ${key} does not match the approved ${plan.active ? 'active' : 'inactive'} ${expectedCurrency.toUpperCase()} price and interval.`);
       } else {
         pass(`PostgreSQL plan ${key} matches the approved catalogue.`);
       }

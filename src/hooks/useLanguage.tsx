@@ -51,10 +51,10 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "GPTDoc does not train models on your health information. External processing depends on the provider terms described in our privacy policy. AI features do send the relevant chart content to our inference subprocessor to produce a result, which for Canadian customers involves processing outside Canada unless a Canadian-resident or self-hosted gateway is configured — every such disclosure is recorded in the audit trail before the data is sent. See our privacy policy for the details.",
 
     "pricing.title": "Pricing",
-    "pricing.subtitle": "One documentation plan, with monthly or annual billing.",
+    "pricing.subtitle": "One documentation plan, billed monthly.",
     "pricing.pilot.name": "Professional",
     "pricing.pilot.desc": "Independent clinicians only. Ambient documentation companion.",
-    "pricing.pilot.price": "CAD $50/month or $500/year",
+    "pricing.pilot.price": "CAD $79/month",
     "pricing.pilot.cta": "Create your account",
 
     "faq.title": "Common questions",
@@ -167,10 +167,10 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "GPTDoc n’entraîne pas de modèles sur vos données de santé. Le traitement externe dépend des conditions du fournisseur décrites dans notre politique de confidentialité. Les fonctions d'IA transmettent le contenu du dossier concerné à notre sous-traitant d'inférence, ce qui implique un traitement hors du Canada sauf passerelle canadienne ou auto-hébergée — chaque divulgation est consignée avant l'envoi. Voir notre politique de confidentialité.",
 
     "pricing.title": "Tarifs",
-    "pricing.subtitle": "Un forfait de documentation, avec facturation mensuelle ou annuelle.",
+    "pricing.subtitle": "Un forfait de documentation, facturé mensuellement.",
     "pricing.pilot.name": "Professionnel",
     "pricing.pilot.desc": "Cliniciennes et cliniciens indépendants. Compagnon de documentation ambiante.",
-    "pricing.pilot.price": "50 $ CAD/mois ou 500 $ CAD/an",
+    "pricing.pilot.price": "79 $ CAD/mois",
     "pricing.pilot.cta": "Créer votre compte",
 
     "faq.title": "Questions fréquentes",

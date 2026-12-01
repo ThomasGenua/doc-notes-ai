@@ -116,7 +116,7 @@ export function SubscriptionView() {
     window.location.assign(result.data.url);
   };
 
-  const [interval, setInterval] = useState<"month" | "year">("year");
+  const [interval, setInterval] = useState<"month" | "year">("month");
   const subscriptionStatus = billing?.subscription.status ?? "inactive";
   const hasEstablishedSubscription = ["active", "past_due", "unpaid", "paused"].includes(subscriptionStatus);
   const currentKey = hasEstablishedSubscription ? billing?.subscription.plan_key ?? null : null;
@@ -130,13 +130,14 @@ export function SubscriptionView() {
   const trial = !currentPlan ? billing?.trial ?? null : null;
   const clinicCovered = !currentPlan && billing?.access.reason === "clinic";
 
-  useEffect(() => {
-    if (currentKey === "pro_monthly") setInterval("month");
-    if (currentKey === "pro_yearly") setInterval("year");
-  }, [currentKey]);
-
   const proMonthly = billing?.plans.find((plan) => plan.key === "pro_monthly");
   const proYearly = billing?.plans.find((plan) => plan.key === "pro_yearly");
+
+  useEffect(() => {
+    // Annual is optional: without a listed annual price the screen offers the
+    // monthly plan only, including for an existing annual subscriber.
+    setInterval(currentKey === "pro_yearly" && proYearly ? "year" : "month");
+  }, [currentKey, proYearly]);
   const selectedPlan = interval === "year" ? proYearly : proMonthly;
   const selectedKey: "pro_monthly" | "pro_yearly" = interval === "year" ? "pro_yearly" : "pro_monthly";
   const selectedIsCurrent = currentKey === selectedKey;
@@ -165,7 +166,7 @@ export function SubscriptionView() {
             <div>
               <CardTitle className="text-lg">{ui("Current plan")}</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                {loading ? ui("Loading…") : ui(currentPlan ? "GPTDoc Professional" : clinicCovered ? "Clinic plan" : trial ? "Free trial" : "No active plan")}
+                {loading ? ui("Loading…") : ui(currentPlan || hasEstablishedSubscription ? "GPTDoc Professional" : clinicCovered ? "Clinic plan" : trial ? "Free trial" : "No active plan")}
               </p>
             </div>
             {loading ? (
@@ -232,9 +233,11 @@ export function SubscriptionView() {
                 <Button type="button" size="sm" variant={interval === "month" ? "medical" : "outline"} aria-pressed={interval === "month"} onClick={() => setInterval("month")}>
                   {ui("Monthly")}{proMonthly ? ` · ${price(proMonthly)}` : ""}
                 </Button>
-                <Button type="button" size="sm" variant={interval === "year" ? "medical" : "outline"} aria-pressed={interval === "year"} onClick={() => setInterval("year")}>
-                  {ui("Yearly")}{proYearly ? ` · ${price(proYearly)}` : ""}
-                </Button>
+                {proYearly && (
+                  <Button type="button" size="sm" variant={interval === "year" ? "medical" : "outline"} aria-pressed={interval === "year"} onClick={() => setInterval("year")}>
+                    {ui("Yearly")} · {price(proYearly)}
+                  </Button>
+                )}
               </div>
               <div className="pt-2">
                 <span className="text-3xl font-semibold">{price(selectedPlan)}</span>
@@ -260,7 +263,7 @@ export function SubscriptionView() {
                   {!billing?.checkoutAvailable && <p className="text-sm text-muted-foreground">{ui("Online payment is not set up on this site yet. Contact support to subscribe.")}</p>}
                 </>
               )}
-              <p className="text-xs text-muted-foreground">{ui("One Professional plan. Monthly and yearly include the same features.")}</p>
+              <p className="text-xs text-muted-foreground">{ui(proYearly ? "One Professional plan. Monthly and yearly include the same features." : "One Professional plan, billed monthly.")}</p>
             </CardContent>
           </Card>
         ) : null}

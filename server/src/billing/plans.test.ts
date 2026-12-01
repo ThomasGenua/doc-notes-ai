@@ -8,11 +8,12 @@ import {
 } from './plans.js';
 
 describe('GPTDoc subscription configuration', () => {
-  it('requires the API key, webhook secret, and both paid price IDs before enabling checkout', () => {
+  it('requires the API key, webhook secret and monthly price, but not the annual price', () => {
     assert.equal(checkoutIsConfigured('sk_test', 'whsec_test', 'price_m', 'price_y'), true);
-    assert.equal(checkoutIsConfigured(undefined, 'whsec_test', 'price_m', 'price_y'), false);
-    assert.equal(checkoutIsConfigured('sk_test', undefined, 'price_m', 'price_y'), false);
-    assert.equal(checkoutIsConfigured('sk_test', 'whsec_test', 'price_m', undefined), false);
+    assert.equal(checkoutIsConfigured('sk_test', 'whsec_test', 'price_m', undefined), true);
+    assert.equal(checkoutIsConfigured(undefined, 'whsec_test', 'price_m', undefined), false);
+    assert.equal(checkoutIsConfigured('sk_test', undefined, 'price_m', undefined), false);
+    assert.equal(checkoutIsConfigured('sk_test', 'whsec_test', undefined, undefined), false);
   });
 
   it('maps configured Stripe prices to monthly and yearly plans', () => {

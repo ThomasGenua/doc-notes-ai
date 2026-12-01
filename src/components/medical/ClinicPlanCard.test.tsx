@@ -10,7 +10,8 @@ vi.mock('@/lib/api/client', () => ({ api: { billing: { clinicCheckout, clinicPor
 import { ClinicPlanCard } from './ClinicPlanCard';
 
 const render = (element: ReactElement) => rtlRender(element, { wrapper: LanguageProvider });
-const PLAN = { amount: 45, currency: 'cad', interval: 'month' as const, features: [] };
+// Migration 0115 sets clinic_monthly to 7900 cents.
+const PLAN = { amount: 79, currency: 'cad', interval: 'month' as const, features: [] };
 const practice = (over: Partial<ClinicPracticeBilling> = {}): ClinicPracticeBilling =>
   ({ id: 'p1', name: 'Maple Clinic', role: 'owner', seatsUsed: 3, subscription: null, portalAvailable: false, ...over });
 const billing = (over: Partial<ClinicBilling> = {}): ClinicBilling =>
@@ -22,7 +23,7 @@ afterEach(cleanup);
 it('lets the owner buy a seat for each clinician the practice has', async () => {
   clinicCheckout.mockResolvedValue({ data: null, error: { message: 'stand-in' } });
   render(<ClinicPlanCard clinic={billing()} />);
-  expect(screen.getByText('CAD 45')).toBeTruthy();
+  expect(screen.getByText('CAD 79')).toBeTruthy();
   const seats = screen.getByLabelText('Seats') as HTMLInputElement;
   expect(seats.value).toBe('3');
   fireEvent.change(seats, { target: { value: '5' } });

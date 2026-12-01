@@ -4,9 +4,11 @@ export function checkoutIsConfigured(
   secretKey: string | undefined,
   webhookSecret: string | undefined,
   monthlyPriceId: string | undefined,
-  yearlyPriceId: string | undefined,
+  _yearlyPriceId: string | undefined,
 ): boolean {
-  return Boolean(secretKey && webhookSecret && monthlyPriceId && yearlyPriceId);
+  // Annual is optional: a deployment that no longer sells it leaves
+  // STRIPE_PRO_YEARLY_PRICE_ID unset, and monthly checkout must still work.
+  return Boolean(secretKey && webhookSecret && monthlyPriceId);
 }
 
 export function planKeyForStripePrice(

@@ -22,9 +22,9 @@ import { SubscriptionView } from './SubscriptionView';
 const FEATURES = ['Unlimited AI clinical notes', 'Priority support', 'A feature added on the server later'];
 function billing(over: Partial<BillingStatus> = {}): BillingStatus {
   return {
+    // Migration 0115 sets pro_monthly to 7900 cents and deactivates pro_yearly.
     plans: [
-      { key: 'pro_monthly', name: 'Professional', amount: 50, currency: 'cad', interval: 'month', monthlyNoteLimit: null, monthlyAudioMinutes: null, features: FEATURES },
-      { key: 'pro_yearly', name: 'Professional', amount: 500, currency: 'cad', interval: 'year', monthlyNoteLimit: null, monthlyAudioMinutes: null, features: FEATURES },
+      { key: 'pro_monthly', name: 'Professional', amount: 79, currency: 'cad', interval: 'month', monthlyNoteLimit: null, monthlyAudioMinutes: null, features: FEATURES },
     ],
     subscription: { plan_key: null, status: 'inactive', current_period_start: null, current_period_end: null, cancel_at_period_end: false },
     usage: { notesUsed: 0, audioSecondsUsed: 0 },
@@ -59,10 +59,10 @@ describe('the Subscription screen', () => {
     expect(await screen.findByText('Free notes used: 4 of 10')).toBeTruthy();
     expect(screen.getAllByText('Free trial').length).toBe(2);
     expect(screen.getByText('No card is needed. Subscribe at any time to keep documenting after your free notes.')).toBeTruthy();
-    expect(screen.getByText('CAD 500')).toBeTruthy();
-    expect(screen.getByText('per year')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Monthly/ }));
+    expect(screen.getByText('CAD 79')).toBeTruthy();
     expect(screen.getByText('per month')).toBeTruthy();
+    // Annual is no longer offered, so there is no year toggle to switch to.
+    expect(screen.queryByRole('button', { name: /Yearly/ })).toBeNull();
     // What the server lists is shown, including a line this screen has no translation for.
     expect(screen.getByText('A feature added on the server later')).toBeTruthy();
     // The same answer is what the shell's notice and the scribe read.
@@ -75,7 +75,7 @@ describe('the Subscription screen', () => {
     show();
     fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.test/pay/cs_1'));
-    expect(checkout).toHaveBeenCalledWith('pro_yearly');
+    expect(checkout).toHaveBeenCalledWith('pro_monthly');
   });
 
   it('says so, without a dead button, when payment is not set up on the site', async () => {
@@ -168,7 +168,7 @@ describe('the Subscription screen', () => {
     expect(await screen.findByText(uiMessage('fr', 'Free notes used: {used} of {limit}', { used: 4, limit: 10 }))).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Abonnement' })).toBeTruthy();
     expect(screen.getByText('Notes cliniques IA illimitées')).toBeTruthy();
-    expect(screen.getByText(/^500\s*CAD$/)).toBeTruthy();
+    expect(screen.getByText(/^79\s*CAD$/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'S’abonner' })).toBeTruthy();
   });
 });

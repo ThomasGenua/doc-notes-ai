@@ -149,6 +149,14 @@ export const PLAN_MESSAGES = {
     'その後、GPTDoc は月額 {monthly} または年額 {yearly} です。',
     'In seguito, GPTDoc costa {monthly} al mese o {yearly} all’anno.',
   ],
+  'After that, GPTDoc is {monthly} a month.': [
+    'Ensuite, GPTDoc coûte {monthly} par mois.',
+    'Después, GPTDoc cuesta {monthly} al mes.',
+    'Depois, o GPTDoc custa {monthly} por mês.',
+    '之后，GPTDoc 的价格为每月 {monthly}。',
+    'その後、GPTDoc は月額 {monthly} です。',
+    'In seguito, GPTDoc costa {monthly} al mese.',
+  ],
   'Start with my free notes': ['Commencer avec mes notes gratuites', 'Empezar con mis notas gratuitas', 'Começar com minhas notas gratuitas', '用免费病历开始', '無料ノートで始める', 'Inizia con le mie note gratuite'],
   'Choose a plan to start documenting': [
     'Choisissez un forfait pour commencer à documenter',
@@ -165,6 +173,14 @@ export const PLAN_MESSAGES = {
     'GPTDoc 的价格为每月 {monthly} 或每年 {yearly}。您可以先随意浏览，但病历和病历助手需要订阅方案。',
     'GPTDoc は月額 {monthly} または年額 {yearly} です。先に画面を見て回ることはできますが、ノートと記録アシスタントにはプランが必要です。',
     'GPTDoc costa {monthly} al mese o {yearly} all’anno. Puoi prima dare un’occhiata, ma le note e l’assistente di note richiedono un piano.',
+  ],
+  'GPTDoc is {monthly} a month. You can look around first, but notes and the scribe need a plan.': [
+    'GPTDoc coûte {monthly} par mois. Vous pouvez d’abord explorer, mais les notes et le scribe nécessitent un forfait.',
+    'GPTDoc cuesta {monthly} al mes. Puede explorar primero, pero las notas y el asistente de notas requieren un plan.',
+    'O GPTDoc custa {monthly} por mês. Você pode explorar primeiro, mas as notas e o assistente de notas exigem um plano.',
+    'GPTDoc 的价格为每月 {monthly}。您可以先随意浏览，但病历和病历助手需要订阅方案。',
+    'GPTDoc は月額 {monthly} です。先に画面を見て回ることはできますが、ノートと記録アシスタントにはプランが必要です。',
+    'GPTDoc costa {monthly} al mese. Puoi prima dare un’occhiata, ma le note e l’assistente di note richiedono un piano.',
   ],
   'Notes and the scribe need a plan. You can look around first.': [
     'Les notes et le scribe nécessitent un forfait. Vous pouvez d’abord explorer.',
@@ -251,6 +267,14 @@ export const PLAN_MESSAGES = {
     '仅有一个专业版方案。按月与按年包含相同的功能。',
     'プロフェッショナルプランは 1 種類です。月払いと年払いで機能は同じです。',
     'Un solo piano Professionale. Mensile e annuale includono le stesse funzioni.',
+  ],
+  'One Professional plan, billed monthly.': [
+    'Un seul forfait Professionnel, facturé mensuellement.',
+    'Un único plan Profesional, facturado mensualmente.',
+    'Um único plano Profissional, cobrado mensalmente.',
+    '仅有一个专业版方案，按月计费。',
+    'プロフェッショナルプランは 1 種類で、月払いです。',
+    'Un solo piano Professionale, fatturato mensilmente.',
   ],
   'Secure subscription billing': ['Facturation d’abonnement sécurisée', 'Facturación de suscripción segura', 'Cobrança de assinatura segura', '安全的订阅计费', '安全なサブスクリプション決済', 'Fatturazione sicura dell’abbonamento'],
   'Checkout and payment management are handled by Stripe. GPTDoc never receives your complete card details. No medical billing, claims, or reimbursement features are included here.': [

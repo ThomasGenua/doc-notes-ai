@@ -402,6 +402,11 @@ export function subscriptionRoutes(app: Express): void {
 
     const parsed = z.object({ plan: z.enum(['pro_monthly', 'pro_yearly']).default('pro_monthly') }).safeParse(req.body ?? {});
     if (!parsed.success) return void res.status(400).json({ error: 'Choose the monthly or the yearly plan.' });
+    // Annual is optional and no longer sold by default. Never fall back to the
+    // monthly price: that would charge a different amount than asked for.
+    if (parsed.data.plan === 'pro_yearly' && !yearlyPriceId()) {
+      return void res.status(400).json({ error: 'The annual plan is not offered on this deployment.' });
+    }
     const price = parsed.data.plan === 'pro_yearly' ? yearlyPriceId() : monthlyPriceId();
 
     const userId = req.actor.userId;

@@ -40,7 +40,7 @@ A platform administrator has full access without a plan.
 
 ## Clinic plan
 
-One subscription for a practice, charged per seat (CAD 45.00 per clinician per month). The practice and its colleagues already exist: a practice is created in setup, and colleagues join through **Clinic invitations** on the dashboard (`practice_invitations`, migration 0049). The clinic plan is what the practice pays for (`practice_subscriptions`, migration 0085).
+One subscription for a practice, charged per seat (CAD 79.00 per doctor seat per month). The practice and its colleagues already exist: a practice is created in setup, and colleagues join through **Clinic invitations** on the dashboard (`practice_invitations`, migration 0049). The clinic plan is what the practice pays for (`practice_subscriptions`, migration 0085).
 
 | Rule | Why | Kept by |
 |---|---|---|
@@ -55,7 +55,7 @@ One subscription for a practice, charged per seat (CAD 45.00 per clinician per m
 
 ## Office staff seats
 
-A seat for each member of a practice's office staff, CAD 49.00 per staff member per month, as a subscription of its own beside the clinic plan (`practice_staff_subscriptions`, migration 0093). A covered seat opens the front desk (`docs/front-desk.md`): the day schedule of each clinician who allows it, booking and changing visits, registering patients. It does not cover notes or the scribe: a staff member's own account keeps whatever plan or free notes it has.
+A seat for each member of a practice's office staff (an admin/assistant seat), CAD 49.00 per seat per month, as a subscription of its own beside the clinic plan (`practice_staff_subscriptions`, migration 0093). A covered seat opens the front desk (`docs/front-desk.md`): the day schedule of each clinician who allows it, booking and changing visits, registering patients. It does not cover notes or the scribe: a staff member's own account keeps whatever plan or free notes it has.
 
 | Rule | Why | Kept by |
 |---|---|---|
@@ -72,26 +72,28 @@ A seat for each member of a practice's office staff, CAD 49.00 per staff member 
 |---|---|---|
 | `GET /billing/offer` | anyone | The number of free notes on offer. |
 | `GET /billing/status` | signed in | Plans and prices, the subscription, this month's usage, what the account may do and why, the trial, whether checkout and the portal are available. |
-| `POST /billing/checkout` | signed in | A Stripe Checkout address for the monthly or yearly plan. |
+| `POST /billing/checkout` | signed in | A Stripe Checkout address for the monthly plan (the yearly plan only on a deployment that still sells it). |
 | `POST /billing/checkout/confirm` | signed in | Applies a completed checkout on return. |
 | `POST /billing/portal` | signed in | A Stripe customer portal address. |
-| `POST /billing/clinic/checkout` | practice owner | A Stripe Checkout address for the practice's clinic plan (`practiceId`, `seats`; seats can be changed on Stripe's page). |
+| `POST /billing/clinic/checkout` | practice owner | A Stripe Checkout address for the practice's clinic plan (`practiceId`, `seats` — doctor seats; seats can be changed on Stripe's page). |
 | `POST /billing/clinic/portal` | practice owner | Stripe's portal for the clinic plan and the office staff seats: seats, card, cancellation. |
-| `POST /billing/clinic/staff/checkout` | practice owner | A Stripe Checkout address for the practice's office staff seats (`practiceId`, `seats`). |
+| `POST /billing/clinic/staff/checkout` | practice owner | A Stripe Checkout address for the practice's office staff seats (`practiceId`, `seats` — assistant seats). |
 | `POST /billing/webhook` | Stripe | Signed events. |
 
 ## Setting up payment
 
 Nothing below is needed for the free notes. Until it is done, checkout is off and the Subscription screen says payment is not set up yet.
 
-1. In Stripe, create one product with two recurring prices in CAD: 50.00 every month and 500.00 every year.
+1. In Stripe, create one product with a recurring price in CAD: **79.00 every month**. The annual price is no longer sold; leaving `STRIPE_PRO_YEARLY_PRICE_ID` unset is correct. A deployment that still sells annual, or still has annual subscribers whose renewals must keep syncing, keeps that variable set.
 2. Add a webhook endpoint at `https://<api host>/billing/webhook` for these events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`. Adding `invoice.paid`, `customer.subscription.paused` and `customer.subscription.resumed` is harmless and handled.
-3. Turn on the customer portal with its default configuration. Allow customers to update payment methods and cancel; allow switching between the two prices if you want plan changes to be self-service.
-4. Set on the API server: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret), `STRIPE_PRO_MONTHLY_PRICE_ID`, `STRIPE_PRO_YEARLY_PRICE_ID`, and `APP_URL` (where Stripe sends the clinician back to). Do this with test-mode values first.
+3. Turn on the customer portal with its default configuration. Allow customers to update payment methods and cancel; allow switching between prices only if this deployment still sells the annual one.
+4. Set on the API server: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret), `STRIPE_PRO_MONTHLY_PRICE_ID`, and `APP_URL` (where Stripe sends the clinician back to). `STRIPE_PRO_YEARLY_PRICE_ID` is optional and legacy: leave it unset unless this deployment still sells annual or still has annual subscribers whose renewals must keep syncing. Do this with test-mode values first.
 5. From `server/`, run `npm run billing:check` with `STRIPE_WEBHOOK_URL` set to the endpoint's address. It reads the key, prices, endpoint, portal and database back and creates nothing. `-- --require-live` fails unless the key is a live one.
-   For the clinic plan (optional; without it the plan is not offered): add a third recurring price to the product, **CAD 45.00 every month, per unit** (the quantity is the number of seats), and set `STRIPE_CLINIC_MONTHLY_PRICE_ID`. In the customer portal, allow customers to **update quantities** on that price so owners can add and remove seats. If you charge a different amount, change `gptdoc_plans.amount_cents` for `clinic_monthly` to match, because that is what the screens show.
-   For office staff seats (optional; without them no staff account reaches the front desk): add a recurring price, **CAD 49.00 every month, per unit**, set `STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID`, and allow quantity updates on it in the portal. If you charge a different amount, change `gptdoc_plans.amount_cents` for `clinic_staff_monthly` to match.
+   For the clinic plan (optional; without it the plan is not offered): add a recurring price to the product, **CAD 79.00 every month, per unit** (the quantity is the number of doctor seats), and set `STRIPE_CLINIC_MONTHLY_PRICE_ID`. In the customer portal, allow customers to **update quantities** on that price so owners can add and remove seats. If you charge a different amount, change `gptdoc_plans.amount_cents` for `clinic_monthly` to match (migration 0115 sets it to 7900), because that is what the screens show.
+   For office staff seats (optional; without them no staff account reaches the front desk): add a recurring price, **CAD 49.00 every month, per unit**, set `STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID`, and allow quantity updates on it in the portal. If you charge a different amount, change `gptdoc_plans.amount_cents` for `clinic_staff_monthly` to match (it stays 4900).
 6. Subscribe with a Stripe test card from a test account and confirm that the Subscription screen shows the plan as active.
+
+Changing a price in Stripe does not retype an existing subscription: existing subscribers keep the price they signed up at until the subscription itself is changed. Migration 0115 changes what the app *shows* and what new checkout will charge, so create or match the Stripe price and `gptdoc_plans.amount_cents` in the same step.
 
 A restricted key works in place of the secret key if it can write Checkout Sessions and customer portal sessions and read subscriptions, checkout sessions and prices.
 
@@ -106,6 +108,6 @@ A restricted key works in place of the secret key if it can write Checkout Sessi
 
 ## Not done
 
-- Transcription minutes are not counted against a plan. Both plans are unlimited, so nothing is owed here until a limited plan exists.
+- Transcription minutes are not counted against a plan. Every plan is unlimited, so nothing is owed here until a limited plan exists.
 - Taxes are whatever the Stripe account is set to collect. Nothing here turns Stripe Tax on.
 - The record-and-sign functions under `/rpc` do not ask about the plan, as before. An account that can only read can still add an addendum to a note it wrote.

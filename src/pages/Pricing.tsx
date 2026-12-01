@@ -14,7 +14,7 @@ export default function Pricing() {
       <h1 className="text-4xl font-bold">{fr ? 'Tarifs' : 'Pricing'}</h1>
       <h2 className="mt-8 text-2xl">{fr ? 'Professionnel' : 'Professional'}</h2>
       <p className="mt-4 text-xl">{copy.plans}</p>
-      <p className="mt-3">{fr ? 'Les mêmes fonctions de documentation, avec une facturation mensuelle ou annuelle. Le forfait annuel coûte 100 $ CAD de moins que douze paiements mensuels.' : 'The same documentation features, billed monthly or annually. Annual costs CAD $100 less than twelve monthly payments.'}</p>
+      <p className="mt-3">{fr ? 'Les mêmes fonctions de documentation, facturées mensuellement.' : 'The same documentation features, billed monthly.'}</p>
       <AccountAccessSummary pricingLink={false} />
       <h2 className="mt-8 text-2xl">{fr ? 'Clinique' : 'Clinic'}</h2>
       <p className="mt-4 text-xl">{copy.clinicPlan}</p>

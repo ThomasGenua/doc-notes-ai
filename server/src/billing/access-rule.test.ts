@@ -26,6 +26,11 @@ describe('what an account may do', () => {
     assert.deepEqual(access, { level: 'full', reason: 'subscription', trial: null, paymentDueBy: null });
   });
 
+  it('keeps an existing annual subscriber on full access after annual stops being sold', () => {
+    const access = decideAccess(facts({ subscription: subscription('active', 'pro_yearly'), notesUsed: 500 }));
+    assert.deepEqual(access, { level: 'full', reason: 'subscription', trial: null, paymentDueBy: null });
+  });
+
   it('gives a seat on a paid clinic plan full access, even after the trial and a lapsed plan of its own', () => {
     const seat = subscription('active', 'clinic_monthly');
     assert.deepEqual(
