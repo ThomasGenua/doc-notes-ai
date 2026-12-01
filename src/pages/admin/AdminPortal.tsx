@@ -36,6 +36,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import logoUrl from '@/assets/gptdoc-logo.png';
+import { IdleSignOut } from '@/components/auth/IdleSignOut';
 
 /**
  * The administrator's console: who has signed up, the licence each gave and
@@ -118,6 +119,8 @@ export function AdminPortal({ section }: { section: AdminSection }) {
 
   return (
     <div className="flex min-h-dvh bg-muted/20">
+      {/* Accounts, licences and audit on screen: signed out when left, like the clinician's app. */}
+      <IdleSignOut />
       <aside className="hidden w-64 shrink-0 border-r bg-card lg:flex lg:flex-col">
         <Link to="/admin" className="flex items-center gap-3 border-b px-5 py-5">
           <div>

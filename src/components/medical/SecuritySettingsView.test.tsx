@@ -218,3 +218,17 @@ describe('deleting the account', () => {
     expect(h.toast.warning).not.toHaveBeenCalled();
   });
 });
+
+describe('for office staff, on the front desk', () => {
+  it('leaves out the clinician’s recording settings, and keeps the account’s own security', () => {
+    render(<MemoryRouter><SecuritySettingsView clinicalSettings={false} /></MemoryRouter>);
+    expect(screen.queryByText('Encounter Recording Retention')).toBeNull();
+    expect(screen.queryByText('Recording Retention')).toBeNull();
+    expect(screen.getByText('Change Password')).toBeTruthy();
+    expect(screen.getAllByText('Two-Factor Authentication').length).toBeGreaterThan(0);
+    expect(screen.getByText('Session Timeout')).toBeTruthy();
+    cleanup();
+    show();
+    expect(screen.getByText('Encounter Recording Retention')).toBeTruthy();
+  });
+});

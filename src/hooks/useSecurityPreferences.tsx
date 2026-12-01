@@ -62,11 +62,15 @@ function load(userId: string): void {
   publish({ ...UNLOADED, userId });
 
   void (async () => {
-    const { data } = await supabase
-      .from('profiles')
-      .select('session_timeout_minutes, encounter_audio_retention_days')
-      .eq('user_id', userId)
-      .maybeSingle();
+    // A read that fails outright keeps the defaults rather than rejecting with
+    // nobody to catch it: the idle sign-out still runs, at the default timeout.
+    const { data } = await Promise.resolve()
+      .then(() => supabase
+        .from('profiles')
+        .select('session_timeout_minutes, encounter_audio_retention_days')
+        .eq('user_id', userId)
+        .maybeSingle())
+      .catch(() => ({ data: null }));
 
     // Somebody else signed in while this was in flight.
     if (snapshot.userId !== userId) return;

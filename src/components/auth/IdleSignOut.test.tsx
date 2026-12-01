@@ -1,0 +1,44 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { signOut, preferences } = vi.hoisted(() => ({
+  signOut: vi.fn(async () => undefined),
+  preferences: { sessionTimeoutMinutes: 5, encounterAudioRetentionDays: null, loading: false },
+}));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'staff-1', email: 'desk@example.test' }, signOut }) }));
+vi.mock('@/hooks/useSecurityPreferences', () => ({ useSecurityPreferences: () => preferences }));
+import { IdleSignOut } from './IdleSignOut';
+
+const MINUTE = 60_000;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  signOut.mockClear();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('signing an idle account out of the front desk and the console', () => {
+  it('warns two minutes before the account’s own timeout, then signs out', async () => {
+    render(<IdleSignOut />);
+    await act(async () => { vi.advanceTimersByTime(3 * MINUTE - 1000); });
+    expect(screen.queryByText('Session Timeout Warning')).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(screen.getByText('Session Timeout Warning')).toBeTruthy();
+    expect(signOut).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(2 * MINUTE); });
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the account signed in when they choose to continue', async () => {
+    render(<IdleSignOut />);
+    await act(async () => { vi.advanceTimersByTime(3 * MINUTE + 1000); });
+    await act(async () => { screen.getByRole('button', { name: 'Continue Session' }).click(); });
+    await act(async () => { vi.advanceTimersByTime(2 * MINUTE + 1000); });
+    expect(signOut).not.toHaveBeenCalled();
+    expect(screen.queryByText('Session Timeout Warning')).toBeNull();
+  });
+});

@@ -11,6 +11,7 @@ import { clearServiceWorkerCaches } from '@/lib/serviceWorker';
 import { clearEmrHelper } from '@/lib/emrHelper';
 import { unsavedWork } from '@/lib/unsavedWork';
 import { DEMO_USER } from '@/hooks/useDemoMode';
+import { signInPageAfterSignOut } from '@/lib/signOutDestination';
 
 const isDemoModeActive = () => {
   if (typeof window === 'undefined') return false;
@@ -162,8 +163,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setSession(null);
     setUser(null);
-    // Hard navigation guarantees every cached view/provider resets.
-    window.location.href = '/auth';
+    // Hard navigation guarantees every cached view/provider resets. The front
+    // desk and the console come back to their own sign-in.
+    window.location.href = signInPageAfterSignOut(window.location.pathname);
   };
 
 
