@@ -83,7 +83,7 @@ export function V1Sidebar({
           aria-label="Go to Today"
         >
           <div>
-            <Brand className="text-white" />
+            <Brand onDark />
             <div className="mt-2 text-xs text-sidebar-foreground md:short:hidden">Clinical documentation</div>
           </div>
         </button>

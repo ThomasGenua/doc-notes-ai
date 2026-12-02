@@ -50,7 +50,7 @@ const Privacy = () => {
           <Button variant="ghost" size="sm" asChild>
             <Link to="/"><ArrowLeft className="w-4 h-4 mr-2" />{isFr ? "Retour" : "Back"}</Link>
           </Button>
-          <Brand className="text-xl" />
+          <Brand className="text-2xl" />
           <LanguageToggle />
         </div>
       </nav>

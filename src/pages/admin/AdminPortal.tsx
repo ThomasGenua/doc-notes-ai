@@ -120,7 +120,7 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
       <aside className="brand-rail sticky top-0 hidden h-dvh w-56 shrink-0 overflow-y-auto border-r border-sidebar-border lg:flex lg:flex-col xl:w-64">
         <Link to="/admin/dashboard" className="flex min-h-20 items-center gap-3 border-b border-sidebar-border px-5 py-5">
           <div>
-            <Brand className="text-white" />
+            <Brand onDark />
             <div className="mt-2 text-xs text-sidebar-foreground">Superadmin Portal</div>
           </div>
         </Link>

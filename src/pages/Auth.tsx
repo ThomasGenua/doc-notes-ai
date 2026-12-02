@@ -198,7 +198,7 @@ export default function Auth() {
         <div className="grid items-start gap-4 md:grid-cols-[.82fr_1.18fr] md:gap-6">
           <header className="auth-banner">
             <SignalArt className="auth-art" />
-            <Brand className="relative" />
+            <Brand onDark className="relative" />
             <h1 className="relative mt-5 max-w-sm text-3xl font-bold leading-tight sm:text-4xl">
               {mode === 'signup' ? 'Create your doctor account' : mode === 'forgot' ? 'Reset your password' : simpleMessage ? 'Check your email' : mode === 'update-password' ? 'Choose a new password' : 'Sign in to GPTDoc'}
             </h1>
