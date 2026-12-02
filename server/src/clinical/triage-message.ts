@@ -4,6 +4,7 @@ import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { patientConsentRefusal } from '../ai/consent.js';
 import { accountAccess, aiEntryRefusal, aiSpendRefusal } from '../billing/access.js';
+import { flashModel } from '../ai/models.js';
 
 const GATEWAY = gatewayUrl();
 
@@ -122,7 +123,7 @@ export function triageMessageRoutes(app: Express): void {
               req.actor.userId,
               m.patient_id,
               'ai:triage-message',
-              JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+              JSON.stringify({ provider: `${flashModel()} via ${new URL(GATEWAY).host}` }),
             ]),
           );
         } catch (err) {
@@ -135,7 +136,7 @@ export function triageMessageRoutes(app: Express): void {
           signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: flashModel(),
             messages: [
               { role: 'system', content: SYSTEM },
               { role: 'user', content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },

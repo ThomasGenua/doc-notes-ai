@@ -5,6 +5,7 @@ import {dataBoundaryRefusal,gatewayUrl} from '../../ai/boundary.js';
 import {assertAiAccess} from '../../billing/access.js';
 import {parse,WorkflowError} from './shared.js';
 import {boundedText,parseMedline,retrieve,withProvider,type ResearchSource} from './research.js';
+import { flashModel } from '../../ai/models.js';
 
 const pmid=z.string().regex(/^[1-9]\d{0,8}$/);
 const question=z.string().trim().min(5).max(600).refine(s=>Array.from(s).every(c=>c.charCodeAt(0)>=32&&c.charCodeAt(0)!==127));
@@ -42,7 +43,7 @@ export async function researchFollowup(actor:Actor,raw:unknown){
   let rawAnswer:unknown;
   try{
     const res=await fetch(gatewayUrl(),{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
-      body:JSON.stringify({model:'google/gemini-2.5-flash',max_tokens:2400,messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({
+      body:JSON.stringify({model:flashModel(),max_tokens:2400,messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({
         previousQuestions:body.previousQuestions,question:body.question,sources:sources.map(({pmid,title,abstract})=>({pmid,title,abstract})),
       })}]})});
     const wire=JSON.parse(await boundedText(res,45000));

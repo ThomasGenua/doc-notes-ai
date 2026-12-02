@@ -9,6 +9,7 @@ import { provinceSchema, provincialFormularyBadges, type ProvinceCode } from '..
 import { digest, id, parse, WorkflowError } from './shared.js';
 import { boundedText, parseMedline, retrieve, withProvider } from './research.js';
 import { searchCanadianGuidelines, type CanadianGuidelineCategory } from './canadian-guidelines-index.js';
+import { flashModel } from '../../ai/models.js';
 import {
   buildNaturalPubmedQuery,
   classifyEvidenceTier,
@@ -394,7 +395,7 @@ Rules:
           signal: AbortSignal.timeout(75_000),
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: flashModel(),
             max_tokens: 4500,
             messages: [
               { role: 'system', content: systemPrompt },

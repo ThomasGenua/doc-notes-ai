@@ -26,6 +26,7 @@ import {
 import { previousVisitsToPrompt } from './previousVisits.js';
 import { captureModeToPrompt, validateVisitContextBody, visitContextToPrompt } from './visitContext.js';
 import { CODE_SETS, DEFAULT_CODING_JURISDICTION, type CodingJurisdiction } from './codingJurisdiction.js';
+import { flashModel, proModel } from './models.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -108,8 +109,8 @@ export interface AiFunctionSpec {
   postProcess?: (parsed: any) => any;
 }
 
-const FLASH = 'google/gemini-2.5-flash';
-const PRO = 'google/gemini-2.5-pro';
+const FLASH = flashModel();
+const PRO = proModel();
 
 /**
  * Shared by `voice-to-note` and `note-style-preview`, which must produce the

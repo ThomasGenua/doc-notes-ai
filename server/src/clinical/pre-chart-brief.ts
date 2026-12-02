@@ -10,6 +10,7 @@ import {digest,id} from './connected/shared.js';
 import {resolveSources} from '../forms/sources.js';
 import {currentIntake} from './connected/intake.js';
 import { aiAccessRefusal } from '../billing/access.js';
+import { flashModel } from '../ai/models.js';
 
 const GATEWAY = gatewayUrl();
 
@@ -211,7 +212,7 @@ export function preChartBriefRoutes(app: Express): void {
           patientId,
           'ai:pre-chart-brief',
           JSON.stringify({
-            provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}`,
+            provider: `${flashModel()} via ${new URL(GATEWAY).host}`,
             appointment_id: appointmentId,
             comparison_from: built.window.from,
             change_count: built.changes.length,
@@ -300,7 +301,7 @@ export function preChartBriefRoutes(app: Express): void {
       signal: AbortSignal.timeout(60_000),
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: flashModel(),
         messages: [
           { role: 'system', content: SYSTEM },
           {
