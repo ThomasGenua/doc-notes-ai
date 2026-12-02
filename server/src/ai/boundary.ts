@@ -9,6 +9,8 @@ export function gatewayUrl(): string {
   return process.env.AI_GATEWAY_URL?.trim() || 'https://ai.gateway.lovable.dev/v1/chat/completions';
 }
 
+export { chatModel } from './chat-model.js';
+
 export function gatewayHost(): string {
   try {
     return new URL(gatewayUrl()).host;

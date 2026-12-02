@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import type {Actor} from '../../db.js';
 import {config} from '../../config.js';
-import {dataBoundaryRefusal,gatewayUrl} from '../../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl, chatModel } from '../../ai/boundary.js';
 import {assertAiAccess} from '../../billing/access.js';
 import {parse,WorkflowError} from './shared.js';
 import {boundedText,parseMedline,retrieve,withProvider,type ResearchSource} from './research.js';
@@ -42,7 +42,7 @@ export async function researchFollowup(actor:Actor,raw:unknown){
   let rawAnswer:unknown;
   try{
     const res=await fetch(gatewayUrl(),{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
-      body:JSON.stringify({model:'google/gemini-2.5-flash',max_tokens:2400,messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({
+      body:JSON.stringify({model:chatModel('google/gemini-2.5-flash'),max_tokens:2400,messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({
         previousQuestions:body.previousQuestions,question:body.question,sources:sources.map(({pmid,title,abstract})=>({pmid,title,abstract})),
       })}]})});
     const wire=JSON.parse(await boundedText(res,45000));

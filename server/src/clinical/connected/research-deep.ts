@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { config } from '../../config.js';
-import { dataBoundaryRefusal, gatewayUrl } from '../../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl, chatModel } from '../../ai/boundary.js';
 import { AiProviderNotConfiguredError, chatCompletionWithFailover } from '../../ai/providers.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { loadOntarioIndex, ontarioListing } from '../ontario-formulary.js';
@@ -394,7 +394,7 @@ Rules:
           signal: AbortSignal.timeout(75_000),
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: chatModel('google/gemini-2.5-flash'),
             max_tokens: 4500,
             messages: [
               { role: 'system', content: systemPrompt },

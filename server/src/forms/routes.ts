@@ -1,7 +1,7 @@
 import express, { type Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
-import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl, chatModel } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
@@ -143,7 +143,7 @@ export function formDraftingRoutes(app: Express): void {
           patientId,
           'ai:form-draft-answers',
           JSON.stringify({
-            provider: `${MODEL} via ${new URL(GATEWAY).host}`,
+            provider: `${chatModel(MODEL)} via ${new URL(GATEWAY).host}`,
             draft_id: draft.id,
             field_ids: fields.map((f) => f.id),
             source_ids: sources.map((s) => s.id),
@@ -216,7 +216,7 @@ export function formDraftingRoutes(app: Express): void {
         signal: AbortSignal.timeout(60_000),
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: MODEL,
+          model: chatModel(MODEL),
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: FORM_DRAFTING_SYSTEM_PROMPT },

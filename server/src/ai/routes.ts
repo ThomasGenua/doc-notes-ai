@@ -1,6 +1,7 @@
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
-import { boundaryPublicState, dataBoundaryRefusal, gatewayUrl } from './boundary.js';
+import { boundaryPublicState, dataBoundaryRefusal, gatewayUrl, chatModel } from './boundary.js';
+import { stripReasoning } from './reasoning.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -203,7 +204,7 @@ export function aiRoutes(app: Express): void {
               spec.patientIdFrom(body),
               `ai:${name}`,
               JSON.stringify({
-                provider: `${spec.model} via ${new URL(GATEWAY).host}`,
+                provider: `${chatModel(spec.model)} via ${new URL(GATEWAY).host}`,
                 // Every character that leaves, not just the ones this
                 // function composed. History used to be spread into the
                 // request without ever being counted, so the audit understated
@@ -232,7 +233,7 @@ export function aiRoutes(app: Express): void {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: spec.model,
+          model: chatModel(spec.model),
           messages: [
             { role: 'system', content: spec.systemPrompt },
             ...history,
@@ -299,7 +300,7 @@ export function aiRoutes(app: Express): void {
         }
       }
 
-      const content = data.choices?.[0]?.message?.content ?? '';
+      const content = stripReasoning(data.choices?.[0]?.message?.content ?? '');
 
       if (!spec.json) return void response.json({ content });
 

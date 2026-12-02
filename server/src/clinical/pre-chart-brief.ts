@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
-import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl, chatModel } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { cacheIsForPatient, compareFingerprints, describeStaleness, type SourceFingerprintEntry } from './brief-freshness.js';
 import { buildVisitBrief, isPatientsOwnVisit } from './visit-brief.js';
@@ -211,7 +211,7 @@ export function preChartBriefRoutes(app: Express): void {
           patientId,
           'ai:pre-chart-brief',
           JSON.stringify({
-            provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}`,
+            provider: `${chatModel('google/gemini-2.5-flash')} via ${new URL(GATEWAY).host}`,
             appointment_id: appointmentId,
             comparison_from: built.window.from,
             change_count: built.changes.length,
@@ -300,7 +300,7 @@ export function preChartBriefRoutes(app: Express): void {
       signal: AbortSignal.timeout(60_000),
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: chatModel('google/gemini-2.5-flash'),
         messages: [
           { role: 'system', content: SYSTEM },
           {

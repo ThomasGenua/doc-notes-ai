@@ -1,7 +1,7 @@
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { limiter } from '../middleware.js';
-import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl, chatModel } from '../ai/boundary.js';
 import { describeUpstreamFailure } from '../ai/upstreamFailure.js';
 
 const GATEWAY = gatewayUrl();
@@ -90,7 +90,7 @@ export function publicSymptomCheckerRoutes(app: Express): void {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: MODEL,
+            model: chatModel(MODEL),
             messages: [
               { role: 'system', content: systemPrompt(parsed.language) },
               { role: 'user', content: userMessage(parsed) },
