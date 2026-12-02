@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Save, User } from "lucide-react";
+import { WorkspaceTitle } from "./WorkspaceTitle";
+import { Save, User, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,18 +60,15 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Settings</h1>
-          <p className="mt-1 text-muted-foreground">Manage your professional profile and account details.</p>
-        </div>
+        <WorkspaceTitle icon={Settings} tone="tone-violet" title="Settings" description="Manage your professional profile and account details." />
         <AccountSettingsTabs active="profile" onNavigate={onNavigate} />
       </div>
 
-      <div className="w-full space-y-6">
+      <div className="grid w-full max-w-6xl content-start items-start gap-5 xl:grid-cols-[1.25fr_1fr]">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <User className="h-5 w-5 text-primary" />
+              <span className="icon-chip tone-mint size-10"><User className="size-5" /></span>
               Profile Information
             </CardTitle>
             <CardDescription>Update the professional details shown in GPTDoc.</CardDescription>

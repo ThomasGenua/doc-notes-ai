@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { useState } from "react";
 import { ExternalLink, Loader2, Pill, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -54,10 +55,7 @@ export function DrugInteractionView() {
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">Drug Checker</h1>
-        <p className="text-muted-foreground">
-          Look up drug products approved or marketed in Canada using Health Canada&apos;s official database.
-        </p>
+        <WorkspaceTitle icon={Pill} tone="tone-coral" title="Drug Checker" description="Look up drug products approved or marketed in Canada using Health Canada's official database." />
       </div>
 
       <div className="mx-auto w-full max-w-5xl space-y-6">

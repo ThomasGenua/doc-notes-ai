@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, FileText, MessageSquare, Plus, Sparkles, Stethoscope } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SignalArt } from "@/components/SignalArt";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { api } from "@/lib/api/client";
@@ -115,10 +117,11 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-8">
       <div className="mx-auto max-w-5xl space-y-8">
-        <div>
-          <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">Today</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground md:text-3xl">Hello, Dr. {doctorName}</h1>
-          <p className="mt-2 max-w-2xl text-muted-foreground">
+        <div className="today-banner">
+          <SignalArt className="today-art" />
+          <p className="eyebrow relative text-mint-ink">Today</p>
+          <h1 className="relative mt-2 break-words font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">Hello, Dr. {doctorName}</h1>
+          <p className="relative mt-2 max-w-xl leading-relaxed text-mint-ink">
             Start a consultation, capture the encounter, and let GPTDoc structure your documentation.
           </p>
         </div>
@@ -132,13 +135,13 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
 
         <section aria-labelledby="primary-actions-heading" className="grid gap-4 md:grid-cols-2">
           <h2 id="primary-actions-heading" className="sr-only">Primary actions</h2>
-          <Card className="border-primary/30 bg-primary/5 shadow-sm">
+          <Card className="tone-mint border-mint-ink/20 bg-card">
             <CardContent className="flex h-full flex-col gap-4 p-6">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+              <div className="icon-chip icon-chip-solid size-12">
                 <Plus className="h-6 w-6" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-xl font-semibold">Start Consultation</h3>
+                <h3 className="text-2xl font-bold">Start Consultation</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
                   Enter a patient reference and begin. No schedule or pre-created patient required.
                 </p>
@@ -150,13 +153,13 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
             </CardContent>
           </Card>
 
-          <Card className="border-border shadow-sm">
+          <Card className="tone-violet border-violet-ink/20 bg-violet-wash/55">
             <CardContent className="flex h-full flex-col gap-4 p-6">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-                <Sparkles className="h-6 w-6 text-primary" aria-hidden="true" />
+              <div className="icon-chip icon-chip-solid size-12">
+                <Sparkles className="size-6" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-xl font-semibold">Ask the AI Assistant</h3>
+                <h3 className="text-2xl font-bold">Ask the AI Assistant</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
                   Get help with clinical questions, documentation, and the current consultation.
                 </p>
@@ -170,7 +173,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
         </section>
 
         <section aria-labelledby="attention-heading">
-          <h2 id="attention-heading" className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Needs attention</h2>
+          <h2 id="attention-heading" className="mb-3 text-xl font-bold text-foreground">Needs attention</h2>
           <div className="grid gap-3 md:grid-cols-3">
             <AttentionItem
               icon={FileText}
@@ -195,7 +198,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
 
         <section aria-labelledby="recent-heading">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 id="recent-heading" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+            <h2 id="recent-heading" className="text-xl font-bold text-foreground">
               Recent consultations
             </h2>
             <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("notes")}>
@@ -203,9 +206,10 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
             </Button>
           </div>
           {loading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
+            <div role="status" className="space-y-2 rounded-2xl border bg-card p-4"><p className="text-sm text-muted-foreground">Loading…</p><Skeleton className="h-3 w-3/5" /><Skeleton className="h-3 w-2/5" /></div>
           ) : state.recent.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-2xl border border-dashed border-input bg-card p-7 text-center text-sm text-muted-foreground">
+              <div className="empty-illustration"><Stethoscope className="size-6" aria-hidden="true" /></div>
               No consultations yet. Start one above to capture your first encounter.
             </div>
           ) : (
@@ -260,13 +264,13 @@ function AttentionItem({
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-20 items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+      className="lift-control flex min-h-20 items-center gap-3 rounded-2xl border bg-card p-4 text-left shadow-card hover:border-primary/50"
     >
-      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+      <span className="icon-chip tone-sun size-10">
         {count ? <Icon className="h-5 w-5 text-primary" /> : <CheckCircle2 className="h-5 w-5 text-success" />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-xl font-semibold">{count}</span>
+        <span className="block font-display text-2xl font-bold tabular-nums">{count}</span>
         <span className="block text-sm text-muted-foreground">{label}</span>
       </span>
     </button>

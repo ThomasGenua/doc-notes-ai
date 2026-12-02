@@ -21,7 +21,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
         <Input
           ref={ref}
           type={visible ? "text" : "password"}
-          className={cn("pr-10", className)}
+          className={cn("pr-12", className)}
           autoComplete={props.autoComplete ?? "current-password"}
           {...props}
         />
@@ -29,7 +29,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
           type="button"
           variant="ghost"
           size="icon"
-          className="absolute right-1 top-1/2 h-8 w-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          className="absolute right-1 top-1/2 size-10 -translate-y-1/2 text-muted-foreground hover:text-foreground"
           onClick={() => setVisible((v) => !v)}
           aria-label={toggleLabel}
           aria-pressed={visible}

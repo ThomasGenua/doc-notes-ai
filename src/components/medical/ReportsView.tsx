@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, CheckCircle2, Clock3, FileText, Stethoscope } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -63,19 +64,18 @@ export function ReportsView() {
     <div className="flex-1 overflow-y-auto p-4 md:p-8">
       <div className="mx-auto max-w-6xl space-y-6">
         <div>
-          <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">Insights</p>
-          <h1 className="mt-1 text-2xl font-semibold">Reports</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Consultation and clinical-note activity in GPTDoc.</p>
+          <p className="eyebrow mb-2 text-primary">Insights</p>
+          <WorkspaceTitle icon={BarChart3} tone="tone-mint" title="Reports" description="Consultation and clinical-note activity in GPTDoc." />
         </div>
 
         {error ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div> : null}
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <Metric icon={Stethoscope} label="Total consultations" value={metrics.total} loading={loading} />
-          <Metric icon={Clock3} label="Consultations today" value={metrics.today} loading={loading} />
-          <Metric icon={FileText} label="Open notes" value={metrics.open} loading={loading} />
-          <Metric icon={CheckCircle2} label="Finalized notes" value={metrics.finalized} loading={loading} />
-          <Metric icon={BarChart3} label="Last 7 days" value={metrics.thisWeek} loading={loading} />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
+          <Metric tone="tone-mint" icon={Stethoscope} label="Total consultations" value={metrics.total} loading={loading} />
+          <Metric tone="tone-sun" icon={Clock3} label="Consultations today" value={metrics.today} loading={loading} />
+          <Metric tone="tone-coral" icon={FileText} label="Open notes" value={metrics.open} loading={loading} />
+          <Metric tone="tone-mint" icon={CheckCircle2} label="Finalized notes" value={metrics.finalized} loading={loading} />
+          <Metric tone="tone-violet" icon={BarChart3} label="Last 7 days" value={metrics.thisWeek} loading={loading} />
         </div>
 
         <Card>
@@ -110,13 +110,13 @@ export function ReportsView() {
   );
 }
 
-function Metric({ icon: Icon, label, value, loading }: { icon: typeof Stethoscope; label: string; value: number; loading: boolean }) {
+function Metric({ icon: Icon, tone, label, value, loading }: { tone: string; icon: typeof Stethoscope; label: string; value: number; loading: boolean }) {
   return (
-    <Card>
-      <CardContent className="p-5">
-        <Icon className="h-5 w-5 text-primary" />
-        <p className="mt-4 text-2xl font-semibold tabular-nums">{loading ? "—" : value}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{label}</p>
+    <Card className={`bg-tone text-tone-foreground ${tone}`}>
+      <CardContent className="p-4">
+        <span className="icon-chip icon-chip-solid size-9"><Icon className="size-4" aria-hidden="true" /></span>
+        <p className="mt-3 font-display text-3xl font-bold tabular-nums">{loading ? "—" : value}</p>
+        <p className="mt-1 text-sm font-medium">{label}</p>
       </CardContent>
     </Card>
   );

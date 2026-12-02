@@ -124,7 +124,7 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewCons
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Stethoscope className="h-5 w-5 text-primary" />
+            <span className="icon-chip tone-mint size-10"><Stethoscope className="size-5" aria-hidden="true" /></span>
             New Consultation
           </DialogTitle>
           <DialogDescription>

@@ -28,6 +28,7 @@ import { useLoginHistory } from "@/hooks/useLoginHistory";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
 import { api } from "@/lib/api/client";
 import type { ViewType } from "@/types/medical";
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { AccountSettingsTabs } from "./AccountSettingsTabs";
 
 export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewType) => void }) {
@@ -117,13 +118,7 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
   return (
     <div className="flex-1 space-y-6 overflow-auto p-4 md:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
-            <Shield className="h-6 w-6 text-primary" />
-            Security Settings
-          </h1>
-          <p className="mt-1 text-muted-foreground">Manage password security and two-factor authentication.</p>
-        </div>
+        <WorkspaceTitle icon={Shield} tone="tone-violet" title="Security Settings" description="Manage password security and two-factor authentication." />
         <AccountSettingsTabs active="security" onNavigate={onNavigate} />
       </div>
 

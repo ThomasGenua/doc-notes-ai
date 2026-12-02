@@ -1,4 +1,5 @@
 import { Clock, FileText, History, Mic, Stethoscope } from "lucide-react";
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -65,17 +66,17 @@ export function V1ConsultationsView({
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
   return (
-    <div className="flex h-full min-h-0 flex-col animate-fade-in">
+    <div className="flex h-full min-h-0 flex-col">
       <Tabs defaultValue="consultation" className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 md:px-6">
-          <h1 className="text-lg font-semibold">Consultations</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-card/80 px-4 py-3 md:px-6">
+          <WorkspaceTitle icon={Stethoscope} tone="tone-mint" title="Consultations" />
           <div className="flex flex-wrap items-center gap-2">
             {onOpenAssistant && (
               <Button type="button" variant="outline" size="sm" className="gap-2" onClick={onOpenAssistant}>
                 AI Assistant
               </Button>
             )}
-            <TabsList className="h-9">
+            <TabsList>
               <TabsTrigger value="consultation" className="gap-2">
                 <Mic className="h-4 w-4" />
                 Consultation
@@ -112,8 +113,8 @@ export function V1ConsultationsView({
         >
           <div className="mx-auto max-w-4xl space-y-3 pb-8">
             {history.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border p-10 text-center">
-                <Stethoscope className="mx-auto h-8 w-8 text-muted-foreground" />
+              <div className="rounded-2xl border border-dashed border-input bg-card p-8 text-center">
+                <span className="empty-illustration"><Stethoscope className="size-7" /></span>
                 <h2 className="mt-3 font-medium">No consultation history yet</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Saved consultations with a transcript or clinical note will appear here.
@@ -128,9 +129,9 @@ export function V1ConsultationsView({
                     key={note.id}
                     type="button"
                     onClick={() => onOpenNote(note)}
-                    className="flex w-full items-start gap-4 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+                    className="flex w-full items-start gap-4 rounded-2xl border bg-card p-4 text-left shadow-card transition-colors hover:border-primary/30 hover:bg-muted/30"
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <span className="icon-chip tone-mint size-10">
                       <FileText className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1">

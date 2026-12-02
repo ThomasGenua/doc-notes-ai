@@ -10,5 +10,36 @@ export function DailyNotesPreview() {
     ['11:15', 'S. Williams', fr ? 'Consultation respiratoire' : 'Respiratory consult', fr ? 'Transcription en cours' : 'Transcribing now'],
     ['13:30', 'R. Singh', fr ? 'Examen annuel' : 'Annual physical', fr ? 'À venir' : 'Upcoming'],
   ];
-  return <div className="overflow-hidden rounded-3xl border border-border bg-card p-5 shadow-2xl"><div className="mb-5 flex items-center justify-between"><div><p className="text-xs uppercase tracking-[.18em] text-muted-foreground">{fr ? 'Aujourd’hui' : 'Today'}</p><h2 className="text-xl font-semibold">{fr ? 'Visites et notes' : 'Visits & notes'}</h2></div><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">4 {fr ? 'visites' : 'visits'}</span></div><div className="space-y-3">{visits.map((visit, index) => <div key={visit[0]} className="animate-fade-in flex items-center gap-3 rounded-2xl border border-border/70 bg-background p-3" style={{ animationDelay: `${index * 160}ms` }}><span className="w-12 text-xs text-muted-foreground">{visit[0]}</span><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10">{index < 2 ? <FileText className="h-4 w-4 text-primary" /> : index === 2 ? <Mic className="h-4 w-4 animate-pulse text-primary" /> : <Clock3 className="h-4 w-4" />}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{visit[1]}</span><span className="block truncate text-xs text-muted-foreground">{visit[2]}</span></span><span className="flex items-center gap-1 text-xs text-muted-foreground">{index < 2 && <Check className="h-3.5 w-3.5 text-primary" />}{visit[3]}</span></div>)}</div><div className="mt-4 flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm text-primary-foreground"><Mic className="h-4 w-4 animate-pulse" />{fr ? 'GPTDoc structure la visite en note clinique…' : 'GPTDoc is structuring the visit into a clinical note…'}</div></div>;
+
+  return (
+    <div className="rounded-3xl border bg-card p-4 shadow-elevated sm:p-6">
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <div>
+          <p className="eyebrow text-muted-foreground">{fr ? 'Aujourd’hui' : 'Today'}</p>
+          <h2 className="text-2xl font-bold">{fr ? 'Visites et notes' : 'Visits & notes'}</h2>
+        </div>
+        <span className="rounded-full bg-sun-wash px-3 py-1 text-xs font-semibold text-sun-ink">4 {fr ? 'visites' : 'visits'}</span>
+      </div>
+      <ul className="space-y-2">
+        {visits.map(([time, name, reason, status], index) => {
+          const Icon = [FileText, FileText, Mic, Clock3][index];
+          const tone = ['tone-mint', 'tone-violet', 'tone-coral', 'tone-sun'][index];
+          return (
+            <li key={time} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-2xl border bg-background p-3 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
+              <span className="text-xs tabular-nums text-muted-foreground">{time}</span>
+              <span className={`icon-chip hidden size-9 sm:inline-flex ${tone}`}><Icon className="size-4" aria-hidden="true" /></span>
+              <span className="min-w-0"><span className="block text-sm font-semibold">{name}</span><span className="block text-xs text-muted-foreground">{reason}</span></span>
+              <span className={`col-start-2 inline-flex w-fit items-center gap-1 rounded-full bg-tone px-2 py-1 text-xs text-tone-foreground sm:col-start-auto ${tone}`}>
+                {index < 2 && <Check className="size-3.5" aria-hidden="true" />}{status}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-4 flex items-center gap-2 rounded-xl bg-mint-wash px-4 py-3 text-sm font-medium text-mint-ink">
+        <Mic className="size-4 shrink-0" aria-hidden="true" />
+        {fr ? 'GPTDoc structure la visite en note clinique…' : 'GPTDoc is structuring the visit into a clinical note…'}
+      </div>
+    </div>
+  );
 }

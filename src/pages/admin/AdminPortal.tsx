@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate } from 'react-router-dom';
 import {
   Activity, ArrowDown, ArrowUp, ArrowUpDown, Building2, CreditCard, Gauge, Link2, Loader2, LogOut,
-  Settings, ShieldCheck, UserCog, Users,
+  Settings, ShieldCheck, UserCog, Users, BadgeCheck, CircleCheck, Layers3, Unplug,
 } from 'lucide-react';
 import {
   api,
@@ -23,7 +23,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-import logoUrl from '@/assets/gptdoc-logo.png';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { Brand } from '@/components/Brand';
+import { SignalArt } from '@/components/SignalArt';
 
 export type AdminSection =
   | 'dashboard' | 'users' | 'verifications' | 'organizations' | 'integrations'
@@ -52,10 +54,10 @@ function SortableTh({
 }) {
   const active = sortBy === column;
   return (
-    <th className={className}>
+    <th scope="col" className={className} aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
       <button
         type="button"
-        className={`inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-foreground ${active ? 'text-foreground' : ''}`}
+        className={`inline-flex min-h-10 items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-foreground ${active ? 'text-foreground' : ''}`}
         onClick={() => onSort(column)}
         aria-label={`Sort by ${label}`}
       >
@@ -114,12 +116,12 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
   }
 
   return (
-    <div className="flex min-h-dvh bg-muted/20">
-      <aside className="hidden w-64 shrink-0 border-r bg-card lg:flex lg:flex-col">
-        <Link to="/admin/dashboard" className="flex items-center gap-3 border-b px-5 py-5">
+    <div className="workspace-canvas flex min-h-dvh">
+      <aside className="brand-rail sticky top-0 hidden h-dvh w-56 shrink-0 overflow-y-auto border-r border-sidebar-border lg:flex lg:flex-col xl:w-64">
+        <Link to="/admin/dashboard" className="flex min-h-20 items-center gap-3 border-b border-sidebar-border px-5 py-5">
           <div>
-            <img src={logoUrl} alt="GPTDoc" className="h-8 w-auto max-w-[145px] object-contain" />
-            <div className="mt-1 text-xs text-muted-foreground">Superadmin Portal</div>
+            <Brand className="text-white" />
+            <div className="mt-2 text-xs text-sidebar-foreground">Superadmin Portal</div>
           </div>
         </Link>
         <nav className="flex-1 space-y-1 p-3" aria-label="Superadmin">
@@ -131,9 +133,10 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
             <Link
               key={id}
               to={`/admin/${id}`}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${section === id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+              aria-current={section === id ? 'page' : undefined}
+              className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold ${section === id ? 'bg-sidebar-primary text-sidebar-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'}`}
             >
-              <Icon className="h-4 w-4" />{text}
+              <span className={`rail-icon ${section === id ? 'rail-icon-active' : ''}`}><Icon className="size-4" aria-hidden="true" /></span>{text}
             </Link>
             );
           })}
@@ -145,24 +148,25 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
             <p className="text-xs font-medium uppercase tracking-wide text-primary">Platform administration</p>
             <h1 className="text-lg font-semibold capitalize">{section.replace('-', ' ')}</h1>
           </div>
-          <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-sm text-muted-foreground sm:inline">{user?.email}</span>
+          <div className="ml-auto flex items-center gap-1 sm:gap-3">
+            <ThemeToggle />
+            <span className="hidden max-w-52 truncate text-sm text-muted-foreground sm:inline">{user?.email}</span>
             <Button variant="outline" size="sm" onClick={() => void signOut()}><LogOut className="mr-2 h-4 w-4" />Sign out</Button>
           </div>
         </header>
-        <nav className="flex gap-1 overflow-x-auto border-b bg-card p-2 lg:hidden" aria-label="Superadmin sections">
+        <nav className="flex flex-wrap gap-1 border-b bg-card p-2 lg:hidden" aria-label="Superadmin sections">
           {navigation.map(([id, label]) => {
             const text = id === 'verifications' && pendingVerificationCount != null
               ? `Verifications (${pendingVerificationCount})`
               : label;
             return (
             <Button asChild key={id} variant={section === id ? 'secondary' : 'ghost'} size="sm">
-              <Link to={`/admin/${id}`}>{text}</Link>
+              <Link to={`/admin/${id}`} aria-current={section === id ? 'page' : undefined}>{text}</Link>
             </Button>
             );
           })}
         </nav>
-        <main className="p-4 md:p-6">
+        <main className="mx-auto w-full max-w-[100rem] p-4 md:p-7">
           {section === 'dashboard' && <Dashboard />}
           {section === 'users' && <UserManagement />}
           {section === 'verifications' && <VerificationQueue />}
@@ -183,25 +187,26 @@ function Dashboard() {
   if (loading) return <PageLoading />;
   if (error) return <PageError message={error} />;
   const metrics: Partial<AdminDashboardData['metrics']> & Record<string, number | undefined> = data?.metrics ?? {};
-  const cards: Array<[string, number | undefined]> = [
-    ['Total users', metrics.total_users],
-    ['Active users', metrics.active_users],
-    ['Active subscriptions', metrics.active_subscriptions],
-    ['Pending verifications', metrics.pending_verifications],
-    ['Verified doctors', metrics.verified_doctors],
-    ['Pro users', metrics.pro_users ?? metrics.monthly_subscriptions],
-    ['Connected OSCAR installations', metrics.connected_oscar_installations],
-    ['Connection issues', metrics.failed_oscar_connections],
+  const cards: Array<[string, number | undefined, typeof Users, string]> = [
+    ['Total users', metrics.total_users, Users, 'tone-mint'],
+    ['Active users', metrics.active_users, Activity, 'tone-mint'],
+    ['Active subscriptions', metrics.active_subscriptions, CreditCard, 'tone-violet'],
+    ['Pending verifications', metrics.pending_verifications, UserCog, 'tone-sun'],
+    ['Verified doctors', metrics.verified_doctors, BadgeCheck, 'tone-mint'],
+    ['Pro users', metrics.pro_users ?? metrics.monthly_subscriptions, Layers3, 'tone-violet'],
+    ['Connected OSCAR installations', metrics.connected_oscar_installations, Link2, 'tone-sun'],
+    ['Connection issues', metrics.failed_oscar_connections, Unplug, 'tone-coral'],
   ];
   return (
     <div className="space-y-6">
       <SectionHeading title="Platform dashboard" description="Live operational metadata from the database. No clinical records are exposed here." />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([label, value]) => (
-          <Card key={label}>
-            <CardContent className="p-5">
-              <p className="text-sm text-muted-foreground">{label}</p>
-              <p className="mt-2 text-3xl font-semibold">{value ?? '—'}</p>
+      <div className="grid grid-cols-2 gap-3 lg:gap-4 xl:grid-cols-4">
+        {cards.map(([label, value, Icon, tone]) => (
+          <Card key={label} className={`admin-metric bg-tone text-tone-foreground ${tone}`}>
+            <CardContent className="flex h-full flex-col items-start p-4 sm:p-5">
+              <span className="icon-chip icon-chip-solid mb-4 size-9"><Icon className="size-[18px]" aria-hidden="true" /></span>
+              <p className="flex-1 text-sm font-semibold">{label}</p>
+              <p className="mt-1 font-display text-4xl font-bold tabular-nums tracking-tight">{value ?? '—'}</p>
             </CardContent>
           </Card>
         ))}
@@ -320,7 +325,7 @@ function UserManagement() {
         title="User management"
         description="Name and email in the table. Open View for full details, suspend, or reactivate. Verification is handled on the Verifications page."
       />
-      <div className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-3">
+      <div className="admin-filters grid gap-3 md:grid-cols-3">
         <Input
           aria-label="Search users"
           placeholder="Search name or email"
@@ -332,8 +337,8 @@ function UserManagement() {
       </div>
       {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
         <>
-          <div className="overflow-x-auto rounded-xl border bg-card">
-            <table className="w-full text-sm">
+          <div className="min-w-0 overflow-x-auto rounded-2xl border bg-card shadow-card">
+            <table className="admin-table" role="table">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
                   <SortableTh label="User" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
@@ -341,18 +346,18 @@ function UserManagement() {
                   <SortableTh label="Role" column="role" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
                   <SortableTh label="Plan" column="plan" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
                   <SortableTh label="Registered" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
-                  <th className="p-3 font-medium">Actions</th>
+                  <th scope="col" className="p-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {(data?.users ?? []).map((row) => (
                   <tr key={row.id} className="border-b last:border-0">
-                    <td className="p-3">
+                    <td data-label="User" className="p-3">
                       <div className="font-medium">{row.name || 'Unnamed'}</div>
                       <div className="text-xs text-muted-foreground">{row.email}</div>
                     </td>
-                    <td className="p-3"><Status value={row.is_active ? 'active' : 'suspended'} /></td>
-                    <td className="p-3">
+                    <td data-label="Status" className="p-3"><Status value={row.is_active ? 'active' : 'suspended'} /></td>
+                    <td data-label="Role" className="p-3">
                       <Select value={row.platform_role} onValueChange={(value) => void setUserRole(row, value as 'doctor' | 'superadmin')}>
                         <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -361,9 +366,9 @@ function UserManagement() {
                         </SelectContent>
                       </Select>
                     </td>
-                    <td className="p-3">{row.plan_key}</td>
-                    <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
-                    <td className="p-3">
+                    <td data-label="Plan" className="p-3">{row.plan_key}</td>
+                    <td data-label="Registered" className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
+                    <td data-label="Actions" className="p-3">
                       <Button variant="outline" size="sm" onClick={() => void openDetail(row)}>View</Button>
                     </td>
                   </tr>
@@ -377,7 +382,7 @@ function UserManagement() {
 
       <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) { setShowSuspendForm(false); setDetail(null); } }}>
         <DialogContent className="flex max-h-[90vh] w-[min(96vw,52rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-2xl">
-          <DialogHeader className="border-b px-6 py-5 text-left">
+          <DialogHeader className="border-b bg-mint-wash/55 py-5 pl-5 pr-12 text-left">
             <DialogTitle className="text-xl">User profile</DialogTitle>
             <DialogDescription>Full account details for platform administration.</DialogDescription>
           </DialogHeader>
@@ -390,10 +395,10 @@ function UserManagement() {
             )}
             {!detailLoading && detail && (
               <div className="space-y-6">
-                <div className="rounded-2xl border bg-muted/20 p-5">
+                <div className="rounded-2xl border border-violet-ink/20 bg-violet-wash/45 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="text-lg font-semibold">{detail.user.name || 'Unnamed'}</h3>
+                      <h3 className="break-words text-xl font-bold">{detail.user.name || 'Unnamed'}</h3>
                       <p className="text-sm text-muted-foreground">{detail.user.email}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -531,7 +536,7 @@ function VerificationQueue() {
   return (
     <div className="space-y-4">
       <SectionHeading title="Verifications" description="Review doctor registration details. Rejected doctors can sign in again and resubmit updated information." />
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="admin-filters flex flex-wrap items-end gap-3">
         <div>
           <Label>Status filter</Label>
           <Select value={status} onValueChange={(value) => { setPage(1); setStatus(value); }}>
@@ -546,15 +551,15 @@ function VerificationQueue() {
             </SelectContent>
           </Select>
         </div>
-        <div className="min-w-[240px] flex-1">
+        <div className="min-w-[min(100%,15rem)] flex-1">
           <Label>Default review note</Label>
           <Input value={reason} onChange={(e) => setReason(e.target.value)} />
         </div>
       </div>
       {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
         <>
-          <div className="overflow-x-auto rounded-xl border bg-card">
-            <table className="w-full text-sm">
+          <div className="min-w-0 overflow-x-auto rounded-2xl border bg-card shadow-card">
+            <table className="admin-table" role="table">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
                   <SortableTh label="Doctor" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
@@ -562,21 +567,21 @@ function VerificationQueue() {
                   <SortableTh label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
                   <SortableTh label="Subscription" column="subscription" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
                   <SortableTh label="Registered" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
-                  <th className="p-3 font-medium">Actions</th>
+                  <th scope="col" className="p-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {(data?.verifications ?? []).map((row) => (
                   <tr key={row.id} className="border-b last:border-0">
-                    <td className="p-3">
+                    <td data-label="Doctor" className="p-3">
                       <div className="font-medium">{row.name || 'Unnamed'}</div>
                       <div className="text-xs text-muted-foreground">{row.email}</div>
                     </td>
-                    <td className="p-3">{row.license_number || '—'}</td>
-                    <td className="p-3"><Status value={row.verification_status} /></td>
-                    <td className="p-3">{row.subscription_status} ({row.plan_key || 'none'})</td>
-                    <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
-                    <td className="p-3"><Button size="sm" variant="outline" onClick={() => void openDetail(row.id)}>View</Button></td>
+                    <td data-label="Licence" className="p-3">{row.license_number || '—'}</td>
+                    <td data-label="Status" className="p-3"><Status value={row.verification_status} /></td>
+                    <td data-label="Subscription" className="p-3">{row.subscription_status} ({row.plan_key || 'none'})</td>
+                    <td data-label="Registered" className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
+                    <td data-label="Actions" className="p-3"><Button size="sm" variant="outline" onClick={() => void openDetail(row.id)}>View</Button></td>
                   </tr>
                 ))}
               </tbody>
@@ -588,7 +593,7 @@ function VerificationQueue() {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="flex max-h-[90vh] w-[min(96vw,52rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-2xl">
-          <DialogHeader className="border-b px-6 py-5 text-left">
+          <DialogHeader className="border-b bg-mint-wash/55 py-5 pl-5 pr-12 text-left">
             <DialogTitle className="text-xl">Verification application</DialogTitle>
             <DialogDescription>All information the doctor submitted for review.</DialogDescription>
           </DialogHeader>
@@ -601,8 +606,8 @@ function VerificationQueue() {
             )}
             {!detailLoading && detail && (
               <div className="space-y-6 text-sm">
-                <div className="rounded-2xl border bg-muted/20 p-5">
-                  <h3 className="text-lg font-semibold">{detail.user.name || 'Unnamed'}</h3>
+                <div className="rounded-2xl border border-violet-ink/20 bg-violet-wash/45 p-4">
+                  <h3 className="break-words text-xl font-bold">{detail.user.name || 'Unnamed'}</h3>
                   <p className="text-muted-foreground">{detail.user.email}</p>
                 </div>
                 <DetailGrid
@@ -887,7 +892,13 @@ function Centered({ children }: { children: ReactNode }) {
   return <div className="flex min-h-dvh items-center justify-center bg-background p-6">{children}</div>;
 }
 function SectionHeading({ title, description }: { title: string; description: string }) {
-  return <div><h2 className="text-2xl font-semibold tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>;
+  return (
+    <div className="today-banner">
+      <SignalArt className="today-art" />
+      <h2 className="relative text-2xl font-bold leading-tight sm:text-3xl">{title}</h2>
+      <p className="relative mt-2 max-w-prose text-sm leading-relaxed text-mint-ink">{description}</p>
+    </div>
+  );
 }
 function PageLoading() {
   return <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
@@ -897,7 +908,7 @@ function PageError({ message }: { message: string }) {
 }
 function Status({ value }: { value: string }) {
   const good = ['active', 'connected', 'success', 'processed', 'verified'].includes(value);
-  return <Badge variant={good ? 'default' : 'secondary'} className="capitalize">{String(value || '').replace(/_/g, ' ')}</Badge>;
+  return <Badge variant={good ? 'default' : 'secondary'} className="gap-1 capitalize">{good && <CircleCheck className="size-3.5" aria-hidden="true" />}{String(value || '').replace(/_/g, ' ')}</Badge>;
 }
 function dateTime(value: unknown) {
   return typeof value === 'string' && value ? new Date(value).toLocaleString() : '—';
@@ -912,12 +923,12 @@ function display(value: unknown) {
 function SimpleTable({ title, rows, columns }: { title?: string; rows: object[]; columns: string[] }) {
   return (
     <Card className="min-w-0 overflow-hidden">
-      {title && <CardHeader className="pb-3"><CardTitle className="text-base">{title}</CardTitle></CardHeader>}
+      {title && <CardHeader className="py-4"><CardTitle className="text-base">{title}</CardTitle></CardHeader>}
       <CardContent className="overflow-x-auto p-0">
-        <table className="w-full text-sm">
+        <table className="admin-table" role="table">
           <thead>
             <tr className="border-y bg-muted/30 text-left text-xs text-muted-foreground">
-              {columns.map((column) => <th key={column} className="p-3 font-medium">{column.replace(/_/g, ' ')}</th>)}
+              {columns.map((column) => <th key={column} scope="col" className="p-3 font-medium">{column.replace(/_/g, ' ')}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -926,7 +937,7 @@ function SimpleTable({ title, rows, columns }: { title?: string; rows: object[];
             ) : rows.map((row, index) => (
               <tr key={tableKey(row, index)} className="border-b last:border-0">
                 {columns.map((column) => (
-                  <td key={column} className="max-w-64 truncate p-3" title={display(tableValue(row, column))}>
+                  <td key={column} data-label={column.replace(/_/g, ' ')} className="max-w-64 truncate p-3" title={display(tableValue(row, column))}>
                     {column === 'status' || column === 'outcome' ? <Status value={display(tableValue(row, column))} /> : display(tableValue(row, column))}
                   </td>
                 ))}
@@ -978,9 +989,9 @@ function DetailGrid({ pairs }: { pairs: Array<[string, unknown]> }) {
   return (
     <dl className="grid gap-2 sm:grid-cols-2">
       {pairs.map(([label, value]) => (
-        <div key={label}>
+        <div key={label} className="min-w-0 rounded-xl border bg-muted/25 px-3 py-2.5">
           <dt className="text-xs text-muted-foreground">{label}</dt>
-          <dd className="font-medium break-words">{display(value)}</dd>
+          <dd className="mt-0.5 break-words font-medium">{display(value)}</dd>
         </div>
       ))}
     </dl>

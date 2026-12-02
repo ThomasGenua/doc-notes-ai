@@ -1,6 +1,7 @@
 import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Brand } from "@/components/Brand";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
@@ -19,17 +20,18 @@ const Terms = () => {
         <meta property="og:title" content="Terms of Service — GPTDoc" />
         <meta property="og:url" content={publicSiteUrl('/terms')} />
       </Helmet>
-      <div className="min-h-screen bg-background">
+      <div className="auth-canvas min-h-dvh pb-10">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-3">
           <Button variant="ghost" size="sm" asChild>
             <Link to="/"><ArrowLeft className="w-4 h-4 mr-2" />{isFr ? "Retour" : "Back"}</Link>
           </Button>
+          <Brand className="text-xl" />
           <LanguageToggle />
         </div>
       </nav>
 
-      <article className="max-w-3xl mx-auto px-4 py-12 prose dark:prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
+      <article className="legal-article prose mx-auto mt-5 w-[calc(100%-2rem)] max-w-3xl px-5 py-8 sm:mt-8 sm:px-12 sm:py-10 dark:prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
         <h1>{isFr ? "Conditions d'utilisation" : "Terms of Service"}</h1>
         <p className="text-sm text-muted-foreground">
           {isFr ? "Dernière mise à jour :" : "Last updated:"} {new Date().toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric" })}

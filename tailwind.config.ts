@@ -25,9 +25,15 @@ export default {
         short: { raw: "(max-height: 760px)" },
       },
       fontFamily: {
-        sans: ["DM Sans", "system-ui", "sans-serif"],
+        sans: ["DM Sans Variable", "system-ui", "sans-serif"],
+        display: ["Bricolage Grotesque Variable", "DM Sans Variable", "system-ui", "sans-serif"],
       },
       colors: {
+        tone: { DEFAULT: "hsl(var(--wash))", foreground: "hsl(var(--tone-ink))" },
+        mint: { DEFAULT: "hsl(var(--mint))", wash: "hsl(var(--mint-wash))", ink: "hsl(var(--mint-ink))" },
+        coral: { DEFAULT: "hsl(var(--coral))", wash: "hsl(var(--coral-wash))", ink: "hsl(var(--coral-ink))" },
+        sun: { DEFAULT: "hsl(var(--sun))", wash: "hsl(var(--sun-wash))", ink: "hsl(var(--sun-ink))" },
+        violet: { DEFAULT: "hsl(var(--violet))", wash: "hsl(var(--violet-wash))", ink: "hsl(var(--violet-ink))" },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -85,6 +91,8 @@ export default {
         },
       },
       borderRadius: {
+        "3xl": "1.75rem",
+        "2xl": "1.25rem",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
@@ -95,6 +103,10 @@ export default {
         glow: "var(--shadow-glow)",
       },
       keyframes: {
+        "mesh-drift": {
+          from: { transform: "translate3d(-1.5%, 0, 0) scale(1.04)" },
+          to: { transform: "translate3d(1.5%, -1%, 0) scale(1.10)" },
+        },
         "accordion-down": {
           from: { height: "0" },
           to: { height: "var(--radix-accordion-content-height)" },
@@ -119,7 +131,8 @@ export default {
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        "fade-in": "fade-in 0.3s ease-out",
+        "mesh-drift": "mesh-drift 12s ease-in-out infinite alternate",
+        "fade-in": "fade-in 0.32s ease-out both",
         "slide-in": "slide-in 0.3s ease-out",
         "pulse-soft": "pulse-soft 2s ease-in-out infinite",
       },

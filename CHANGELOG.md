@@ -87,6 +87,16 @@ Ontario requires every practice to use an EMR-only model.
    app, sign-in, the portal or admin. Google signals and ad personalisation
    are off. Replaces the snippet hand-added to `index.html` on the
    `ga4-live-20261124` deploy, which loaded Google on every page.
+8. **Visual overhaul (`design-overhaul`).** New vibrant identity across the
+   public site, doctor app and superadmin portal: deep teal actions with mint,
+   apricot, sunflower and violet accents, Bricolage Grotesque headlines and
+   DM Sans text (self-hosted via `@fontsource-variable`, no font CDN), rounded
+   cards and pill buttons, gradient heroes and coloured icon chips, in light
+   and dark mode. Motion respects reduced-motion, and the recording, consent,
+   editing and attestation surfaces stay calm. Presentation only: no route,
+   API, server or compliance-wording changes; the compliance e2e spec passes
+   unchanged. Also fixes the two-factor banner overflowing on phones. See
+   `docs/design-system.md`.
 
 ### Files, configuration and migrations
 

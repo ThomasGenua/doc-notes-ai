@@ -161,7 +161,7 @@ const EvidenceView = lazy(() => import("@/components/medical/EvidenceView").then
 function ViewLoader() {
   return (
     <div className="flex-1 flex items-center justify-center">
-      <Loader2 className="w-6 h-6 animate-spin text-primary" />
+      <span className="icon-chip tone-mint" role="status" aria-label="Loading"><Loader2 className="size-6 animate-spin" aria-hidden="true" /></span>
     </div>
   );
 }
@@ -780,7 +780,7 @@ export default function Index() {
   if (authLoading) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        <span className="icon-chip tone-mint" role="status" aria-label="Loading"><Loader2 className="size-6 animate-spin" aria-hidden="true" /></span>
       </div>
     );
   }
@@ -796,12 +796,12 @@ export default function Index() {
         <meta name="description" content="Your GPTDoc dashboard: consultations, notes, schedule, and clinical tools." />
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
-      <div className="clinic-shell flex flex-col bg-background">
+      <div className="clinic-shell workspace-canvas flex flex-col">
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} open={searchOpen} onOpenChange={setSearchOpen} />
       </Suspense>
-      <Suspense fallback={<div className="hidden md:block w-64 bg-card border-r border-border" />}>
+      <Suspense fallback={<div className="hidden w-56 shrink-0 border-r border-sidebar-border bg-sidebar md:block xl:w-64" />}>
         <Sidebar
           currentView={currentView}
           onViewChange={setCurrentView}
@@ -826,7 +826,7 @@ export default function Index() {
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
         {!rolesLoading && !rolesError && platformRole === 'doctor' && (verificationStatus === 'pending' || verificationStatus === 'needs_more_information') && (
-          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100 md:px-6">
+          <div className="border-b border-sun-ink/20 bg-sun-wash px-4 py-2 text-sm text-sun-ink md:px-6">
             <span className="font-medium">{verificationStatus === 'needs_more_information' ? 'More information needed for verification.' : 'Profile verification pending.'}</span>{' '}
             {verificationStatus === 'needs_more_information'
               ? 'Please provide the additional professional information requested. You can continue using GPTDoc while verification is in progress.'

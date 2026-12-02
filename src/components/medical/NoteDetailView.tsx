@@ -894,15 +894,15 @@ export function NoteDetailView({
   };
 
   return (
-    <div className="flex flex-col h-full animate-fade-in">
+    <div className="flex h-full min-h-0 flex-col">
       {/* Header */}
-      <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex max-h-[42dvh] shrink-0 flex-col gap-3 overflow-y-auto border-b bg-card p-3 sm:flex-row sm:items-start sm:justify-between md:px-6 md:py-4">
         <div className="flex items-center gap-3 min-w-0">
           <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div className="flex flex-col">
-            <h1 className="text-xl font-semibold text-foreground">
+            <h1 className="text-xl font-bold text-foreground">
               {isNew ? "New Clinical Note" : isLocked ? "Finalized Note" : "Clinical Note"}
             </h1>
             <div className="flex items-center gap-2 mt-1">
@@ -937,7 +937,7 @@ export function NoteDetailView({
               variant="outline"
               onClick={() => {
                 setShowTreatmentSuggestions(true);
-                document.getElementById("treatment-suggestions")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                document.getElementById("treatment-suggestions")?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
               }}
             >
               AI Treatment Suggestions
@@ -1078,7 +1078,7 @@ export function NoteDetailView({
             </DialogDescription>
           </DialogHeader>
 
-          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm rounded-md border border-border bg-muted/40 p-3">
+          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 rounded-xl border bg-muted/35 p-4 text-sm">
             <dt className="text-muted-foreground">Created</dt>
             <dd className="font-medium">
               {note?.createdAt ? formatDocumentDate(note.createdAt) : "Now"}
@@ -1087,8 +1087,8 @@ export function NoteDetailView({
             <dd className="font-medium">Clinical note</dd>
           </dl>
 
-          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
-            <p className="font-medium text-amber-800 dark:text-amber-300">
+          <div className="rounded-xl border border-sun-ink/30 bg-sun-wash p-4 text-sm leading-relaxed">
+            <p className="font-semibold text-sun-ink">
               Approving finalizes this note.
             </p>
             <p className="text-muted-foreground mt-1">
@@ -1096,7 +1096,7 @@ export function NoteDetailView({
             </p>
           </div>
 
-          <label className="flex items-start gap-2 text-sm cursor-pointer">
+          <label className="flex min-h-10 cursor-pointer items-start gap-3 py-1 text-sm leading-relaxed">
             <Checkbox
               id="sign-attestation"
               checked={attested}
@@ -1256,7 +1256,7 @@ export function NoteDetailView({
 
           {note?.aiDraft && <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>}
           {/* Transcript & Approval Card */}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+          <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
@@ -1377,7 +1377,7 @@ export function NoteDetailView({
                 if (turns.length) { setTurns([]); setShowTurns(false); }
               }}
               placeholder={isLocked ? "Transcript deleted after signing, per retention policy." : "Transcript unavailable or deleted per retention policy. Add source notes only while within retention."}
-              className="min-h-[180px] resize-y font-mono text-sm"
+              className="min-h-[180px] resize-y font-sans text-base leading-7 md:text-base md:leading-7"
               disabled={isLocked}
             />
             {formData.status === "rejected" && formData.rejectionReason && (
@@ -1471,7 +1471,7 @@ export function NoteDetailView({
 
 
           {/* Clinical Notes Card */}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+          <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
@@ -1503,7 +1503,7 @@ export function NoteDetailView({
 
             {isListening && (
               <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-center gap-3">
-                <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
+                <div className="size-3 rounded-full bg-destructive" />
                 <span className="text-sm text-destructive">
                   Listening... {interimTranscript && <span className="text-muted-foreground">"{interimTranscript}"</span>}
                 </span>
@@ -1519,7 +1519,7 @@ export function NoteDetailView({
                   setFormData({ ...formData, notes: e.target.value })
                 }
                 placeholder="Enter clinical notes, observations, assessment, and plan..."
-                className="min-h-[300px] resize-y"
+                className="min-h-[300px] resize-y font-sans leading-7 md:text-base md:leading-7"
                 disabled={isLocked}
               />
             </div>
@@ -1527,7 +1527,7 @@ export function NoteDetailView({
 
           {/* Opened from the header "AI Treatment Suggestions" button */}
           {!isNew && note && formData.notes && showTreatmentSuggestions && (
-            <div id="treatment-suggestions" className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <div id="treatment-suggestions" className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-medium text-foreground flex items-center gap-2">
                   <Lightbulb className="w-4 h-4 text-warning" />

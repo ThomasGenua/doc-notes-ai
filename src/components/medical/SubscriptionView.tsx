@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CreditCard, Loader2, RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -85,12 +86,11 @@ export function SubscriptionView() {
     <div className="flex-1 overflow-y-auto p-4 md:p-8">
       <div className="mx-auto max-w-5xl space-y-6">
         <div>
-          <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">Account</p>
-          <h1 className="mt-1 text-2xl font-semibold text-foreground">Subscription</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Manage GPTDoc software access. All subscription prices are billed in Canadian dollars (CAD). This is separate from patient or medical billing.</p>
+          <p className="eyebrow mb-2 text-primary">Account</p>
+          <WorkspaceTitle icon={CreditCard} tone="tone-sun" title="Subscription" description="Manage GPTDoc software access. All subscription prices are billed in Canadian dollars (CAD). This is separate from patient or medical billing." />
         </div>
 
-        <Card className="border-primary/20">
+        <Card className="border-mint-ink/20 bg-mint-wash/50">
           <CardHeader className="flex flex-row items-start justify-between gap-4">
             <div>
               <CardTitle className="text-lg">Current plan</CardTitle>
@@ -137,13 +137,13 @@ export function SubscriptionView() {
 function PlanCard({ plan, current, checkoutAvailable, busy, onCheckout, onManage }: { plan: BillingPlan; current: boolean; checkoutAvailable: boolean; busy: string | null; onCheckout: () => void; onManage: () => void }) {
   const interval = plan.interval;
   return (
-    <Card className={current ? "border-primary/40" : undefined}>
+    <Card className={current ? "border-primary/60 bg-mint-wash/30" : "border-violet-ink/20"}>
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
           <CardTitle>{plan.name}</CardTitle>
           {current && <Badge>Current</Badge>}
         </div>
-        <div className="pt-2"><span className="mr-1 text-sm font-semibold uppercase text-muted-foreground">{plan.currency}</span><span className="text-3xl font-semibold">${plan.amount}</span>{interval && <span className="text-sm text-muted-foreground"> / {interval}</span>}</div>
+        <div className="pt-2"><span className="mr-1 text-sm font-semibold uppercase text-muted-foreground">{plan.currency}</span><span className="font-display text-4xl font-bold tabular-nums tracking-tight">${plan.amount}</span>{interval && <span className="text-sm text-muted-foreground"> / {interval}</span>}</div>
       </CardHeader>
       <CardContent className="space-y-4">
         <ul className="space-y-2 text-sm">

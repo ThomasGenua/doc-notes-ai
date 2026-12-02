@@ -8,7 +8,7 @@ import { hasViewPermission } from "@/hooks/useRoleAccess";
 import { viewAvailable, type JurisdictionCode } from "@/lib/jurisdiction";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import type { ViewType } from "@/types/medical";
-import logoUrl from "@/assets/gptdoc-logo.png";
+import { Brand } from "@/components/Brand";
 import {
   isV1NavigationItemActive,
   V1_ACCOUNT_NAVIGATION,
@@ -63,11 +63,11 @@ export function V1Sidebar({
         onClick={() => navigate(item.id)}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors md:short:min-h-9 md:short:py-1.5",
-          active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold transition-colors md:short:min-h-10 md:short:py-1",
+          active ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         )}
       >
-        <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+        <span className={cn("rail-icon", active && "rail-icon-active")} data-view={item.id}><item.icon className="size-[17px]" aria-hidden="true" /></span>
         <span>{item.label}</span>
       </button>
     );
@@ -75,7 +75,7 @@ export function V1Sidebar({
 
   const SidebarContent = () => (
     <>
-      <div className="border-b border-border px-5 py-5 md:short:py-3">
+      <div className="shrink-0 border-b border-sidebar-border px-5 py-5 md:short:py-3">
         <button
           type="button"
           onClick={() => navigate("dashboard")}
@@ -83,17 +83,17 @@ export function V1Sidebar({
           aria-label="Go to Today"
         >
           <div>
-            <img src={logoUrl} alt="GPTDoc" className="h-9 w-auto max-w-[150px] object-contain" />
-            <div className="mt-1 text-xs text-muted-foreground md:short:hidden">Clinical documentation</div>
+            <Brand className="text-white" />
+            <div className="mt-2 text-xs text-sidebar-foreground md:short:hidden">Clinical documentation</div>
           </div>
         </button>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
-        <nav aria-label="Primary" className="space-y-5 p-4 md:short:space-y-3 md:short:p-3">
+        <nav aria-label="Primary" className="space-y-5 p-3 md:short:space-y-3 md:short:p-2.5">
           {permissionsLoading ? (
             <div className="space-y-2" aria-label="Loading navigation">
-              {[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="h-11 animate-pulse rounded-lg bg-muted" />)}
+              {[0, 1, 2, 3, 4, 5].map((item) => <div key={item} className="h-11 animate-pulse-soft rounded-xl bg-sidebar-accent" />)}
             </div>
           ) : (
             <>
@@ -102,15 +102,15 @@ export function V1Sidebar({
               </ul>
 
               {moreItems.length > 0 && (
-                <div className="border-t border-border pt-4 md:short:pt-3">
+                <div className="border-t border-sidebar-border pt-4 md:short:pt-3">
                   <Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
-                    <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground md:short:min-h-9 md:short:py-1.5">
-                      <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
+                    <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent md:short:min-h-10 md:short:py-1">
+                      <span className="rail-icon"><MoreHorizontal className="size-[17px]" aria-hidden="true" /></span>
                       <span>More</span>
                       {moreOpen ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />}
                     </CollapsibleTrigger>
                     <CollapsibleContent>
-                      <ul className="mt-1 space-y-1 border-l border-border pl-2">
+                      <ul className="mt-1 space-y-1 border-l border-sidebar-border pl-2">
                         {moreItems.map((item) => <li key={item.id}><NavigationItem item={item} /></li>)}
                       </ul>
                     </CollapsibleContent>
@@ -126,7 +126,7 @@ export function V1Sidebar({
       {/* Outside the scroll area, so Subscription and Settings stay on screen
           on a short laptop window instead of scrolling out of the bottom. */}
       {!permissionsLoading && accountItems.length > 0 && (
-        <nav aria-label="Account" className="border-t border-border p-4 md:short:p-3">
+        <nav aria-label="Account" className="shrink-0 border-t border-sidebar-border p-3 md:short:p-2.5">
           <ul className="space-y-1">
             {accountItems.map((item) => <li key={item.id}><NavigationItem item={item} /></li>)}
           </ul>
@@ -138,13 +138,13 @@ export function V1Sidebar({
   return (
     <>
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
-        <SheetContent side="left" className="w-[280px] p-0">
+        <SheetContent side="left" className="brand-rail w-[280px] border-sidebar-border bg-sidebar text-sidebar-foreground p-0">
           <SheetTitle className="sr-only">GPTDoc navigation</SheetTitle>
           <SheetDescription className="sr-only">Today, schedule, consultations, notes, and account settings.</SheetDescription>
           <div className="flex h-full flex-col"><SidebarContent /></div>
         </SheetContent>
       </Sheet>
-      <aside className="hidden w-64 flex-col border-r border-border bg-card md:flex"><SidebarContent /></aside>
+      <aside className="brand-rail hidden min-h-0 w-56 shrink-0 flex-col border-r border-sidebar-border md:flex xl:w-64"><SidebarContent /></aside>
     </>
   );
 }

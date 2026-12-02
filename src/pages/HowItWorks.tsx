@@ -1,7 +1,8 @@
 import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Route } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PublicIntro } from '@/components/public/PublicIntro';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
@@ -21,5 +22,25 @@ export default function HowItWorks() {
     ['Review and approve', 'You remain in clinical control: verify the text, edit it, then approve the final version.'],
     ['Hand off to your EMR', 'Copy or export the note and documents into your organization’s official system of record.'],
   ];
-  return <PublicShell><Helmet><title>How it works — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/how-it-works')} /></Helmet><main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-5xl"><div className="max-w-2xl"><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr?'Fonctionnement':'How it works'}</p><h1 className="mt-3 text-4xl font-bold sm:text-5xl">{fr?'Un flux clinique simple, du rendez-vous au DME':'A clear clinical workflow, from appointment to EMR'}</h1></div><div className="mt-14 space-y-4">{steps.map(([title,text],i)=><article key={title} className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-[64px_1fr]"><div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{i+1}</div><div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-2 leading-7 text-muted-foreground">{text}</p></div></article>)}</div><div className="mt-10 rounded-2xl bg-primary/10 p-6"><p className="flex gap-2 font-medium"><CheckCircle2 className="h-5 w-5 text-primary" />{fr?'Votre jugement clinique reste toujours l’étape finale.':'Your clinical judgment always remains the final step.'}</p></div><Button className="mt-10" size="lg" asChild><Link to="/auth?mode=signup">{fr?'Créer un compte':'Create account'}<ArrowRight className="ml-2 h-5 w-5" /></Link></Button></div></main></PublicShell>;
+  return (
+    <PublicShell>
+      <Helmet><title>How it works — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/how-it-works')} /></Helmet>
+      <main className="site-width pb-16 pt-5">
+        <PublicIntro tone="tone-sun" icon={Route} section={fr ? 'Fonctionnement' : 'How it works'}
+          title={fr ? 'Un flux clinique simple, du rendez-vous au DME' : 'A clear clinical workflow, from appointment to EMR'} />
+        <ol className="relative mx-auto mt-8 max-w-4xl space-y-4">
+          {steps.map(([title, text], i) => (
+            <li key={title} className={`flex items-start gap-4 rounded-2xl border bg-card p-5 shadow-card sm:gap-6 sm:p-7 ${['tone-mint','tone-sun','tone-coral','tone-violet','tone-mint'][i]}`}>
+              <span className="icon-chip icon-chip-solid font-display text-xl font-bold">{i + 1}</span>
+              <div><h2 className="text-xl font-bold">{title}</h2><p className="mt-1 leading-7 text-muted-foreground">{text}</p></div>
+            </li>
+          ))}
+        </ol>
+        <div className="mx-auto mt-6 flex max-w-4xl flex-wrap items-center justify-between gap-4 rounded-2xl bg-mint-wash p-5 text-mint-ink">
+          <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="size-5 shrink-0" />{fr ? 'Votre jugement clinique reste toujours l’étape finale.' : 'Your clinical judgment always remains the final step.'}</p>
+          <Button size="lg" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create account'}<ArrowRight /></Link></Button>
+        </div>
+      </main>
+    </PublicShell>
+  );
 }

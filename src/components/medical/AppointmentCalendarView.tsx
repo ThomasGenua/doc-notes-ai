@@ -5,9 +5,10 @@ import {
   startOfMonth, startOfWeek, subMonths, subWeeks,
 } from "date-fns";
 import {
-  Activity, AlertCircle, ChevronLeft, ChevronRight, Clock3, Plus,
+  Activity, AlertCircle, CalendarDays, ChevronLeft, ChevronRight, Clock3, Plus,
   Stethoscope, UserRound, Video,
 } from "lucide-react";
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
@@ -219,24 +220,24 @@ export function AppointmentCalendarView() {
         openExisting(appointment);
       }}
       className={cn(
-        "w-full rounded-md px-2 py-1 text-left text-white shadow-sm transition-opacity hover:opacity-90",
-        appointment.status === "cancelled" && "opacity-50 line-through",
+        "min-h-10 w-full min-w-0 rounded-md border border-l-4 bg-card px-0.5 py-1 text-left text-foreground shadow-sm hover:bg-muted sm:px-2",
+        appointment.status === "cancelled" && "text-muted-foreground line-through",
       )}
-      style={{ backgroundColor: appointmentColour(appointment) }}
+      style={{ borderLeftColor: appointmentColour(appointment) }}
       title={`${appointment.patientName} · ${formatClinicTime(appointment.scheduledAt, "h:mm a")}`}
     >
       <span className="block truncate text-[11px] font-semibold">
         {formatClinicTime(appointment.scheduledAt, "h:mm a")} {compact ? "" : `· ${appointment.patientName}`}
       </span>
-      {!compact && <span className="block truncate text-[10px] text-white/85">{appointment.durationMinutes} min</span>}
+      {!compact && <span className="block truncate text-xs text-muted-foreground">{appointment.durationMinutes} min</span>}
     </button>
   );
 
   const renderMonth = () => (
-    <div className="min-w-[760px]">
+    <div className="min-w-0">
       <div className="grid grid-cols-7 border-b border-l border-border">
         {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
-          <div key={day} className="border-r border-border bg-muted/40 px-2 py-2 text-center text-xs font-semibold text-muted-foreground">
+          <div key={day} className="border-r bg-sun-wash/65 px-0.5 py-2 sm:px-2 text-center text-xs font-semibold text-muted-foreground">
             {day}
           </div>
         ))}
@@ -257,7 +258,7 @@ export function AppointmentCalendarView() {
                 if (event.key === "Enter" || event.key === " ") openNew(slotOn(day));
               }}
               className={cn(
-                "min-h-28 cursor-pointer border-b border-r border-border p-2 transition-colors hover:bg-primary/5",
+                "min-h-16 min-w-0 cursor-pointer border-b border-r p-0 sm:min-h-24 sm:p-1.5 transition-colors hover:bg-primary/5",
                 !isSameMonth(day, focusDate) && "bg-muted/25 text-muted-foreground",
                 isToday(day) && "bg-primary/5",
               )}
@@ -286,8 +287,8 @@ export function AppointmentCalendarView() {
   );
 
   const renderWeek = () => (
-    <div className="min-w-[900px]">
-      <div className="grid grid-cols-[5rem_repeat(7,minmax(115px,1fr))] border-b border-l border-border">
+    <div className="min-w-0">
+      <div className="calendar-week-row border-b border-l border-border">
         <div className="border-r border-border bg-muted/40" />
         {weekDays.map((day) => (
           <button
@@ -298,7 +299,7 @@ export function AppointmentCalendarView() {
               setSelectedSlot(slotOn(day));
               setMode("day");
             }}
-            className={cn("border-r border-border bg-muted/40 px-2 py-3 text-center hover:bg-primary/10", isToday(day) && "text-primary")}
+            className={cn("min-w-0 border-r bg-sun-wash/65 px-0 py-3 sm:px-2 text-center hover:bg-primary/10", isToday(day) && "text-primary")}
           >
             <span className="block text-xs font-medium uppercase">{format(day, "EEE")}</span>
             <span className="mt-1 block text-lg font-semibold">{format(day, "d")}</span>
@@ -306,7 +307,7 @@ export function AppointmentCalendarView() {
         ))}
       </div>
       {TIME_SLOTS.map((slot) => (
-        <div key={`${slot.hour}:${slot.minute}`} className="grid grid-cols-[5rem_repeat(7,minmax(115px,1fr))] border-l border-border">
+        <div key={`${slot.hour}:${slot.minute}`} className="calendar-week-row border-l border-border">
           <div className="border-b border-r border-border px-2 py-3 text-right text-xs text-muted-foreground">{slot.label}</div>
           {weekDays.map((day) => {
             const slotAppointments = appointmentsAt(day, slot.hour, slot.minute);
@@ -322,7 +323,7 @@ export function AppointmentCalendarView() {
                   if (event.target !== event.currentTarget) return;
                   if (event.key === "Enter" || event.key === " ") openNew(slotOn(day, slot.hour, slot.minute));
                 }}
-                className="min-h-14 cursor-pointer space-y-1 border-b border-r border-border p-1 hover:bg-primary/5"
+                className="min-h-14 cursor-pointer space-y-1 border-b border-r p-px hover:bg-primary/5 sm:p-1"
                 aria-label={`Add appointment ${format(day, "EEEE MMMM d")} at ${slot.label}`}
               >
                 {slotAppointments.map((appointment) => renderAppointment(appointment))}
@@ -335,7 +336,7 @@ export function AppointmentCalendarView() {
   );
 
   const renderDay = () => (
-    <div className="min-w-[620px]">
+    <div className="min-w-0">
       <div className="grid grid-cols-[6rem_minmax(0,1fr)] border-b border-l border-border">
         <div className="border-r border-border bg-muted/40" />
         <div className="border-r border-border bg-muted/40 px-4 py-3 text-center font-semibold">
@@ -371,14 +372,13 @@ export function AppointmentCalendarView() {
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6">
       <div className="mb-5">
-        <h1 className="text-2xl font-semibold text-foreground">Calendar</h1>
-        <p className="text-muted-foreground">Click any date or time to schedule an appointment.</p>
+        <WorkspaceTitle icon={CalendarDays} tone="tone-sun" title="Calendar" description="Click any date or time to schedule an appointment." />
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1fr)_19rem]">
         <Card className="min-w-0 overflow-hidden">
           <CardHeader className="space-y-4 pb-4">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="icon" onClick={movePrevious} aria-label="Previous period"><ChevronLeft className="h-4 w-4" /></Button>
                 <Button variant="outline" size="icon" onClick={moveNext} aria-label="Next period"><ChevronRight className="h-4 w-4" /></Button>
@@ -394,14 +394,14 @@ export function AppointmentCalendarView() {
                 </Button>
               </div>
               <CardTitle className="text-center text-xl">{title}</CardTitle>
-              <div className="flex rounded-lg border border-border bg-muted/30 p-1">
+              <div className="flex rounded-full border bg-muted/50 p-1">
                 {(["month", "week", "day"] as CalendarMode[]).map((view) => (
                   <Button
                     key={view}
                     type="button"
                     size="sm"
                     variant={mode === view ? "secondary" : "ghost"}
-                    className="capitalize"
+                    className="capitalize" aria-pressed={mode === view}
                     onClick={() => setMode(view)}
                   >
                     {view}
@@ -448,7 +448,7 @@ export function AppointmentCalendarView() {
                     onClick={() => openNew(selectedSlot, item.type, item.color)}
                     className="flex w-full items-center gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:border-primary/30 hover:bg-muted/40"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white" style={{ backgroundColor: item.color }}>
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border-l-4 bg-muted text-foreground" style={{ borderLeftColor: item.color }}>
                       <Icon className="h-4 w-4" />
                     </span>
                     <span className="min-w-0">

@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { useEffect, useState } from "react";
 import { Bell, CheckCircle2, Info, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -77,11 +78,8 @@ export function NotificationCenter() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border p-4 md:p-6">
-        <h1 className="text-2xl font-semibold">Notifications</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          GPTDoc updates such as note review reminders, verification status, and system messages.
-        </p>
+      <div className="border-b bg-card/80 p-4 md:px-8 md:py-5">
+        <WorkspaceTitle icon={Bell} tone="tone-sun" title="Notifications" description="GPTDoc updates such as note review reminders, verification status, and system messages." />
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
@@ -93,8 +91,8 @@ export function NotificationCenter() {
         ) : loadError ? (
           <div role="alert"><p className="text-sm text-destructive">{loadError}</p><Button onClick={() => void fetchNotifications()}>Retry</Button></div>
         ) : notifications.length === 0 ? (
-          <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-dashed border-border p-10 text-center">
-            <CheckCircle2 className="h-8 w-8 text-success" />
+          <div className="mx-auto flex max-w-md flex-col items-center rounded-2xl border border-dashed border-input bg-card p-8 text-center">
+            <span className="empty-illustration"><CheckCircle2 className="size-7" /></span>
             <h2 className="mt-3 font-medium">You&apos;re all caught up</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               There are no GPTDoc notifications right now. Clinical documentation events will appear here when available.

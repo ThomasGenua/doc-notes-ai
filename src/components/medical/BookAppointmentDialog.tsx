@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Calendar as CalendarIcon } from "lucide-react";
+import { Calendar as CalendarIcon, Check } from "lucide-react";
 import { format, setHours, setMinutes } from "date-fns";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -213,7 +213,7 @@ export function BookAppointmentDialog({
       <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-lg flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)]">
         <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12 sm:px-6">
           <DialogTitle className="flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-primary" />
+            <span className="icon-chip tone-sun size-10"><CalendarIcon className="size-5" /></span>
             {appointment ? "Manage Appointment" : "New Appointment"}
           </DialogTitle>
           <DialogDescription>
@@ -305,13 +305,15 @@ export function BookAppointmentDialog({
                   aria-label={colour.label}
                   title={colour.label}
                   onClick={() => setCalendarColor(colour.value)}
-                  className={`h-8 w-8 rounded-full border-2 transition-transform hover:scale-105 ${
+                  className={`grid size-10 place-items-center rounded-full border-2 motion-safe:transition-transform motion-safe:hover:scale-105 ${
                     calendarColor === colour.value
                       ? "border-foreground ring-2 ring-ring ring-offset-2"
                       : "border-transparent"
                   }`}
                   style={{ backgroundColor: colour.value }}
-                />
+                >
+                  {calendarColor === colour.value && <span className="grid size-5 place-items-center rounded-full bg-card text-foreground"><Check className="size-3.5" aria-hidden="true" /></span>}
+                </button>
               ))}
             </div>
           </div>

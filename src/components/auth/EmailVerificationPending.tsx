@@ -3,7 +3,6 @@ import { Button } from '@/components/ui/button';
 import { Loader2, Mail, ArrowLeft, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useToast } from '@/hooks/use-toast';
-import { AuthLogo } from './AuthLogo';
 
 interface EmailVerificationPendingProps {
   email: string;
@@ -40,7 +39,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="auth-canvas flex min-h-dvh items-center justify-center p-4">
       <div className="w-full max-w-md space-y-8 animate-fade-in">
         <div className="text-center">
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
@@ -53,7 +52,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
           <p className="font-medium text-foreground mt-1">{email}</p>
         </div>
 
-        <div className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
+        <div className="auth-panel space-y-4">
           <p className="text-sm text-muted-foreground text-center">
             Click the link in the email to verify your account. If you don't see it, check your spam folder.
           </p>

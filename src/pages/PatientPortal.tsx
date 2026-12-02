@@ -23,7 +23,7 @@ import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
 import PatientPayments from '@/components/portal/PatientPayments';
 import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfactionSurvey';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import logoUrl from '@/assets/gptdoc-logo.png';
+import { Brand } from '@/components/Brand';
 
 export default function PatientPortal() {
   const { user, loading, signIn, signOut } = useAuth();
@@ -92,7 +92,7 @@ export default function PatientPortal() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="workspace-canvas min-h-dvh flex items-center justify-center">
         <div className="animate-pulse text-muted-foreground">Loading...</div>
       </div>
     );
@@ -101,10 +101,10 @@ export default function PatientPortal() {
   // Not logged in - show login form
   if (!user) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-primary/5 via-background to-secondary/5 flex items-center justify-center p-4">
+      <div className="auth-canvas min-h-dvh flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <img src={logoUrl} alt="GPTDoc" className="mx-auto mb-5 h-12 w-auto max-w-[200px] object-contain" />
+            <Brand className="mx-auto mb-4" />
             <CardTitle className="text-2xl">Patient Portal</CardTitle>
             <CardDescription>
               Sign in to view your health records and communicate with your care team
@@ -154,7 +154,7 @@ export default function PatientPortal() {
   // Logged in but checking access
   if (isPatient === null) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="workspace-canvas min-h-dvh flex items-center justify-center">
         <div className="animate-pulse text-muted-foreground">Checking access...</div>
       </div>
     );
@@ -163,7 +163,7 @@ export default function PatientPortal() {
   // Logged in but not a patient
   if (!isPatient) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className="workspace-canvas min-h-dvh flex items-center justify-center p-4">
         <Card className="w-full max-w-md text-center">
           <CardHeader>
             <CardTitle>Access Denied</CardTitle>
@@ -200,14 +200,14 @@ export default function PatientPortal() {
         <meta property="og:title" content="Patient Portal — GPTDoc" />
         <meta property="og:type" content="website" />
       </Helmet>
-      <div className="min-h-screen bg-background">
+      <div className="workspace-canvas min-h-dvh">
       {/* Header */}
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div>
-              <img src={logoUrl} alt="GPTDoc" className="h-7 w-auto max-w-[120px] object-contain" />
-              <h1 className="font-semibold">Patient Portal</h1>
+              <Brand className="mb-2 text-xl" />
+              <h1 className="text-xl font-bold">Patient Portal</h1>
               <p className="text-sm text-muted-foreground">
                 Welcome, {patientData?.first_name} {patientData?.last_name}
               </p>
@@ -226,50 +226,50 @@ export default function PatientPortal() {
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6">
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-11 lg:w-auto lg:inline-grid">
+          <TabsList className="flex h-auto w-full flex-wrap gap-1 bg-card shadow-card">
             <TabsTrigger value="dashboard" className="gap-2">
               <FileText className="w-4 h-4" />
-              <span className="hidden sm:inline">Dashboard</span>
+              <span className="sr-only sm:not-sr-only">Dashboard</span>
             </TabsTrigger>
             <TabsTrigger value="appointments" className="gap-2">
               <Calendar className="w-4 h-4" />
-              <span className="hidden sm:inline">Appointments</span>
+              <span className="sr-only sm:not-sr-only">Appointments</span>
             </TabsTrigger>
             <TabsTrigger value="schedule" className="gap-2">
               <CalendarPlus className="w-4 h-4" />
-              <span className="hidden sm:inline">Schedule</span>
+              <span className="sr-only sm:not-sr-only">Schedule</span>
             </TabsTrigger>
             <TabsTrigger value="medications" className="gap-2">
               <Pill className="w-4 h-4" />
-              <span className="hidden sm:inline">Medications</span>
+              <span className="sr-only sm:not-sr-only">Medications</span>
             </TabsTrigger>
             <TabsTrigger value="labs" className="gap-2">
               <TestTube className="w-4 h-4" />
-              <span className="hidden sm:inline">Lab Results</span>
+              <span className="sr-only sm:not-sr-only">Lab Results</span>
             </TabsTrigger>
             <TabsTrigger value="health" className="gap-2">
               <User className="w-4 h-4" />
-              <span className="hidden sm:inline">Health Summary</span>
+              <span className="sr-only sm:not-sr-only">Health Summary</span>
             </TabsTrigger>
             <TabsTrigger value="forms" className="gap-2">
               <ClipboardList className="w-4 h-4" />
-              <span className="hidden sm:inline">Forms</span>
+              <span className="sr-only sm:not-sr-only">Forms</span>
             </TabsTrigger>
             <TabsTrigger value="payments" className="gap-2">
               <DollarSign className="w-4 h-4" />
-              <span className="hidden sm:inline">Payments</span>
+              <span className="sr-only sm:not-sr-only">Payments</span>
             </TabsTrigger>
             <TabsTrigger value="messages" className="gap-2">
               <MessageSquare className="w-4 h-4" />
-              <span className="hidden sm:inline">Messages</span>
+              <span className="sr-only sm:not-sr-only">Messages</span>
             </TabsTrigger>
             <TabsTrigger value="screenings" className="gap-2">
               <Brain className="w-4 h-4" />
-              <span className="hidden sm:inline">Screenings</span>
+              <span className="sr-only sm:not-sr-only">Screenings</span>
             </TabsTrigger>
             <TabsTrigger value="feedback" className="gap-2">
               <Star className="w-4 h-4" />
-              <span className="hidden sm:inline">Feedback</span>
+              <span className="sr-only sm:not-sr-only">Feedback</span>
             </TabsTrigger>
           </TabsList>
 

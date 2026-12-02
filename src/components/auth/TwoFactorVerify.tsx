@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2, ArrowLeft } from 'lucide-react';
-import logoUrl from '@/assets/gptdoc-logo.png';
+import { Brand } from '@/components/Brand';
 
 interface TwoFactorVerifyProps {
   onVerify: (code: string) => Promise<{ success: boolean; error?: string }>;
@@ -42,10 +42,10 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="auth-canvas flex min-h-dvh items-center justify-center p-4">
       <div className="w-full max-w-md space-y-8 animate-fade-in">
         <div className="text-center">
-          <img src={logoUrl} alt="GPTDoc" className="mx-auto mb-5 h-14 w-auto max-w-[220px] object-contain" />
+          <Brand className="mb-5" />
           <h1 className="text-2xl font-bold text-foreground">Two-Factor Verification</h1>
           <p className="text-muted-foreground mt-2">
             {useBackupCode 
@@ -55,7 +55,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
+        <form onSubmit={handleSubmit} className="auth-panel space-y-4">
           <div className="space-y-2">
             <Label htmlFor="2fa-code">
               {useBackupCode ? 'Backup Code' : 'Authentication Code'}
@@ -79,7 +79,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
               autoComplete="one-time-code"
             />
             {error && (
-              <p className="text-sm text-destructive">{error}</p>
+              <p className="min-h-10 text-sm text-destructive">{error}</p>
             )}
           </div>
 
@@ -104,7 +104,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
                 setCode('');
                 setError('');
               }}
-              className="text-sm text-primary hover:underline"
+              className="min-h-10 text-sm text-primary hover:underline"
             >
               {useBackupCode 
                 ? 'Use authenticator app instead'
@@ -119,7 +119,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
             <button
               type="button"
               onClick={onBack}
-              className="text-sm text-muted-foreground hover:text-foreground flex items-center justify-center gap-1 mx-auto"
+              className="min-h-10 text-sm text-muted-foreground hover:text-foreground flex items-center justify-center gap-1 mx-auto"
             >
               <ArrowLeft className="w-3 h-3" />
               Back to Sign In

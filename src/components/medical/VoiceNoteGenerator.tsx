@@ -811,9 +811,9 @@ export function VoiceNoteGenerator({
 
   if (!isSupported) {
     return (
-      <Card className="border-warning bg-warning dark:bg-warning/10">
+      <Card className="border-warning/40 bg-sun-wash">
         <CardContent className="p-6">
-          <div className="flex items-center gap-3 text-warning">
+          <div className="flex items-center gap-3 text-sun-ink">
             <AlertCircle className="w-5 h-5" />
             <p>Voice dictation is not supported in this browser. Please use Chrome or Edge.</p>
           </div>
@@ -913,7 +913,7 @@ export function VoiceNoteGenerator({
               note would be filed there while the model kept drafting from the
               first patient's. */}
           {patientIsFixed ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-mint-wash/60 px-3 py-3">
               <p className="min-w-0 text-sm">
                 <span className="text-muted-foreground">Patient</span>{" "}
                 <span className="font-medium text-foreground">{encounterPatientName}</span>
@@ -931,7 +931,7 @@ export function VoiceNoteGenerator({
               )}
             </div>
           ) : (
-            <div className="space-y-3 rounded-lg border border-dashed border-border p-4">
+            <div className="space-y-3 rounded-2xl border border-mint-ink/25 bg-mint-wash/30 p-4">
               <div>
                 <Label>Patient / reference</Label>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -1031,7 +1031,7 @@ export function VoiceNoteGenerator({
 
             {isListening && (
               <div className="flex items-center gap-2 text-destructive">
-                <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
+                <div className="size-3 rounded-full bg-destructive" />
                 <span className="text-sm font-medium">Recording</span>
               </div>
             )}
@@ -1163,7 +1163,7 @@ export function VoiceNoteGenerator({
                 if (turns.length) setTurns([]);
               }}
               placeholder="Record the consultation or type your notes here. GPTDoc can turn your transcript or notes into structured clinical documentation."
-              className="min-h-[160px]"
+              className="min-h-[160px] font-sans leading-7 md:text-base md:leading-7"
             />
             {showSpeakerEditor && turns.length > 0 && (
               <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
@@ -1301,7 +1301,7 @@ export function VoiceNoteGenerator({
           </CardHeader>
           <CardContent className="space-y-3">
             {attachmentLinkPending && attachedId && (
-              <div role="alert" className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 sm:flex-row sm:items-center">
+              <div role="alert" className="flex flex-col gap-3 rounded-lg border border-sun-ink/30 bg-sun-wash p-3 text-sm text-sun-ink sm:flex-row sm:items-center">
                 <p className="min-w-0 flex-1">The note is saved in GPTDoc. Optional EMR linking is not configured for this consultation.</p>
                 <Button type="button" size="sm" variant="outline" disabled={isAttaching} onClick={() => void retryAttachmentLink()}>
                   {isAttaching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
@@ -1325,7 +1325,7 @@ export function VoiceNoteGenerator({
             )}
             <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>
             <Textarea aria-label="Generated clinical note" value={generatedNote}
-              className="min-h-[240px] font-mono text-sm"
+              className="min-h-[240px] font-sans leading-7 md:text-base md:leading-7"
               onChange={(event) => {
                 const text = event.target.value;
                 setGeneratedNote(text);

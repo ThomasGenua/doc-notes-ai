@@ -85,7 +85,7 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
   };
 
   return (
-    <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+    <div className="rounded-2xl border border-sun-ink/35 bg-sun-wash/55 p-4 text-foreground">
       <div className="flex items-start gap-3">
         <Checkbox
           id="scribe-ai-consent"
@@ -93,7 +93,7 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
           disabled={disabled || saving || (!boundary || boundaryFailed)}
           onCheckedChange={(v) => void persist(v === true)}
         />
-        <Label htmlFor="scribe-ai-consent" className="text-sm font-normal leading-snug cursor-pointer">
+        <Label htmlFor="scribe-ai-consent" className="cursor-pointer text-sm font-normal leading-relaxed">
           {notice}
         </Label>
       </div>

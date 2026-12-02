@@ -58,7 +58,7 @@ export function ChatView({
   const liveAvailable = Boolean(consultationContext);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [messages]);
 
   useEffect(() => {
@@ -153,8 +153,8 @@ export function ChatView({
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 scrollbar-thin md:p-6">
         {effectiveContext && (
           <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
             <p className="font-medium text-foreground">Asking about this consultation</p>
@@ -170,29 +170,29 @@ export function ChatView({
           </div>
         )}
         {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center animate-fade-in">
-            <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-6">
-              <Sparkles className="w-8 h-8 text-primary" />
+          <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center py-6 text-center motion-safe:animate-fade-in">
+            <div className="empty-illustration">
+              <Sparkles className="size-8" />
             </div>
-            <h2 className="text-2xl font-semibold text-foreground mb-2">GPTDoc clinical AI Assistant</h2>
+            <h2 className="mb-2 text-3xl font-bold text-foreground">GPTDoc clinical AI Assistant</h2>
             <p className="text-muted-foreground max-w-md mb-8">
               Ask medical and clinical questions. Non-clinical requests are declined. Inside a consultation, the assistant can use that encounter’s transcript and note.
             </p>
             <div className="flex flex-wrap gap-2 justify-center max-w-lg">
               {activePrompts.map((prompt) => (
-                <button key={prompt} onClick={() => onSendMessage(prompt, null, effectiveContext)} className="px-4 py-2 text-sm bg-card border border-border rounded-full hover:bg-accent hover:border-primary/30 transition-all duration-200">
+                <button key={prompt} onClick={() => onSendMessage(prompt, null, effectiveContext)} className="lift-control min-h-10 rounded-full border border-violet-ink/30 bg-card px-4 py-2 text-sm font-medium hover:bg-violet-wash">
                   {prompt}
                 </button>
               ))}
             </div>
           </div>
         ) : (
-          messages.map((message, index) => (
-            <div key={message.id} className={cn("flex gap-4 animate-fade-in", message.role === "user" ? "flex-row-reverse" : "")} style={{ animationDelay: `${index * 50}ms` }}>
-              <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0", message.role === "user" ? "bg-primary text-primary-foreground" : "bg-accent text-accent-foreground")}>
+          messages.map((message) => (
+            <div key={message.id} className={cn("flex gap-2 sm:gap-4", message.role === "user" ? "flex-row-reverse" : "")}>
+              <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0", message.role === "user" ? "bg-primary text-primary-foreground" : "bg-violet-wash text-violet-ink")}>
                 {message.role === "user" ? <User className="w-5 h-5" /> : <Bot className="w-5 h-5" />}
               </div>
-              <div className={cn("flex-1 max-w-2xl px-5 py-4 rounded-2xl", message.role === "user" ? "bg-primary text-primary-foreground ml-auto" : "bg-card border border-border shadow-card")}>
+              <div className={cn("min-w-0 max-w-2xl flex-1 break-words rounded-2xl px-4 py-3 sm:px-5", message.role === "user" ? "bg-primary text-primary-foreground ml-auto" : "bg-card border border-border shadow-card")}>
                 {message.role === "assistant" ? (
                   <div className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed prose-p:my-2 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-headings:my-3 prose-headings:text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground prose-strong:font-semibold">
                     <ReactMarkdown
@@ -210,7 +210,7 @@ export function ChatView({
                 ) : (
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
                 )}
-                <p className={cn("text-xs mt-3", message.role === "user" ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                <p className={cn("text-xs mt-3", message.role === "user" ? "text-primary-foreground" : "text-muted-foreground")}>
                   {message.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </p>
               </div>
@@ -218,7 +218,7 @@ export function ChatView({
           ))
         )}
         {isLoading && (
-          <div className="flex gap-4 animate-fade-in">
+          <div className="flex gap-2 sm:gap-4">
             <div className="w-10 h-10 rounded-xl bg-accent flex items-center justify-center">
               <Loader2 className="w-5 h-5 text-primary animate-spin" />
             </div>
@@ -240,14 +240,14 @@ export function ChatView({
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="border-t border-border bg-card p-4">
+      <div className="shrink-0 border-t bg-card p-3 sm:p-4">
         <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
           <label className="text-xs text-muted-foreground">Ask about</label>
           <Select
             value={selectedNoteId}
             onValueChange={(value) => setSelectedNoteId(value)}
           >
-            <SelectTrigger className="w-80 h-8 text-xs">
+            <SelectTrigger className="min-w-0 max-w-full sm:w-80">
               <SelectValue placeholder="Choose a consultation" />
             </SelectTrigger>
             <SelectContent>
@@ -274,7 +274,7 @@ export function ChatView({
             {pendingFiles.map((file, index) => (
               <span key={`${file.name}-${index}`} className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs">
                 {file.name || file.mediaType}
-                <button type="button" aria-label="Remove attachment" onClick={() => setPendingFiles((list) => list.filter((_, i) => i !== index))}>
+                <button type="button" className="grid size-10 place-items-center rounded-full" aria-label="Remove attachment" onClick={() => setPendingFiles((list) => list.filter((_, i) => i !== index))}>
                   <X className="h-3 w-3" />
                 </button>
               </span>
@@ -282,20 +282,20 @@ export function ChatView({
           </div>
         )}
         {(fileError) && <p className="max-w-4xl mx-auto mb-2 text-xs text-destructive">{fileError}</p>}
-        <form onSubmit={handleSubmit} className="flex gap-3 items-end max-w-4xl mx-auto">
-          <div className="flex-1 relative">
+        <form onSubmit={handleSubmit} className="mx-auto flex max-w-4xl items-end gap-1.5 sm:gap-3">
+          <div className="relative min-w-0 flex-1">
             <Textarea value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder="Ask a clinical question..." className="min-h-[52px] max-h-32 resize-none pr-4 bg-background border-border focus:border-primary" rows={1} />
           </div>
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" className="hidden" multiple onChange={(e) => void handleFiles(e.target.files)} />
-          <Button type="button" variant="outline" size="icon" className="h-[52px] w-[52px] flex-shrink-0" onClick={() => fileInputRef.current?.click()} aria-label="Attach clinical image or PDF">
+          <Button type="button" variant="outline" size="icon" className="size-11 shrink-0 sm:size-[52px]" onClick={() => fileInputRef.current?.click()} aria-label="Attach clinical image or PDF">
             <Paperclip className="w-5 h-5" />
           </Button>
           {isSupported && (
-            <Button type="button" variant={isListening ? "destructive" : "outline"} size="icon" className="h-[52px] w-[52px] flex-shrink-0" onClick={toggleListening}>
+            <Button type="button" variant={isListening ? "destructive" : "outline"} size="icon" className="size-11 shrink-0 sm:size-[52px]" onClick={toggleListening}>
               {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
             </Button>
           )}
-          <Button type="submit" variant="medical" size="icon" className="h-[52px] w-[52px] flex-shrink-0" disabled={(!input.trim() && pendingFiles.length === 0) || isLoading}>
+          <Button type="submit" variant="medical" size="icon" className="size-11 shrink-0 sm:size-[52px]" disabled={(!input.trim() && pendingFiles.length === 0) || isLoading}>
             <Send className="w-5 h-5" />
           </Button>
         </form>

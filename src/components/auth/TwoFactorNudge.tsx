@@ -44,7 +44,7 @@ export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps)
   };
 
   return (
-    <Alert className="m-3 mb-0 flex items-start gap-3 border-warning/50 bg-warning/10">
+    <Alert className="m-3 mb-0 flex w-auto items-start gap-3 border-warning/50 bg-warning/10">
       <ShieldAlert className="!static w-5 h-5 text-warning shrink-0 mt-0.5" />
       <AlertDescription className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
         <span>

@@ -11,13 +11,13 @@ export function PracticeSettingQuestion({ value, approved, onChange, onApprovalC
 }) {
   return <div className="space-y-3">
     <Label htmlFor="practice-setting">Practice setting</Label>
-    <select id="practice-setting" className="w-full rounded-md border bg-background p-2" required
+    <select id="practice-setting" className="min-h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 py-2 text-sm" required
       value={value} onChange={event => { onChange(event.target.value as PracticeSetting); onApprovalChange(false); }}>
       <option value="" disabled>Select your practice setting</option>
       <option value="independent_custodian">Independent health information custodian</option>
       <option value="institution_agent">Agent of a hospital, Family Health Team or clinic</option>
     </select>
-    {value === 'institution_agent' && <div className="space-y-3 rounded-md border p-3 text-sm">
+    {value === 'institution_agent' && <div className="space-y-3 rounded-2xl border border-sun-ink/30 bg-sun-wash/50 p-4 text-sm leading-relaxed">
       <p>Your institution's Privacy Officer must approve AI scribe use before you record an encounter.</p>
       <div className="flex items-start gap-2">
         <Checkbox id="privacy-officer-approval" checked={approved} onCheckedChange={value => onApprovalChange(value === true)} />

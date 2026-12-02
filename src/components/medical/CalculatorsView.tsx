@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -372,8 +373,7 @@ export function CalculatorsView() {
   return (
     <div className="flex-1 overflow-auto p-6">
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-foreground">Clinical Calculators</h1>
-        <p className="text-muted-foreground">Evidence-based clinical decision tools</p>
+        <WorkspaceTitle icon={Calculator} tone="tone-violet" title="Clinical Calculators" description="Evidence-based clinical decision tools" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -383,16 +383,17 @@ export function CalculatorsView() {
             <button
               key={calc.id}
               onClick={() => setActiveCalculator(calc.id)}
-              className={`w-full flex items-center gap-3 p-4 rounded-lg text-left transition-all ${
+              aria-pressed={activeCalculator === calc.id}
+              className={`flex w-full items-center gap-3 rounded-2xl p-3.5 text-left transition-colors ${
                 activeCalculator === calc.id
                   ? 'bg-primary text-primary-foreground'
                   : 'bg-card border border-border hover:bg-muted'
               }`}
             >
-              <calc.icon className="w-5 h-5" />
+              <span className={activeCalculator === calc.id ? 'grid size-10 shrink-0 place-items-center rounded-xl bg-primary-foreground/10' : 'icon-chip tone-violet size-10'}><calc.icon className="size-5" aria-hidden="true" /></span>
               <div>
                 <p className="font-medium">{calc.name}</p>
-                <p className={`text-xs ${activeCalculator === calc.id ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
+                <p className={`text-xs ${activeCalculator === calc.id ? 'text-primary-foreground' : 'text-muted-foreground'}`}>
                   {calc.description}
                 </p>
               </div>

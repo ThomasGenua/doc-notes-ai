@@ -10,7 +10,7 @@ export function AccountSettingsTabs({
 }) {
   return (
     <div
-      className="flex rounded-lg border border-border bg-muted/40 p-1"
+      className="inline-flex w-fit gap-1 rounded-full border bg-card p-1 shadow-card"
       aria-label="Account settings sections"
     >
       <Button

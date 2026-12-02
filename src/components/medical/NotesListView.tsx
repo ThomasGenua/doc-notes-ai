@@ -1,5 +1,6 @@
 import { Clock, FileText, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,14 +65,9 @@ export function NotesListView({ notes, onSelectNote, patientRefs = {} }: NotesLi
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="space-y-4 border-b border-border p-4 md:p-6">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">Clinical Notes</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Saved documentation from your consultations. Open a note to review or edit.
-          </p>
-        </div>
-        <div className="relative">
+      <div className="space-y-4 border-b bg-card/80 p-4 md:px-8 md:py-5">
+        <WorkspaceTitle icon={FileText} tone="tone-coral" title="Clinical Notes" description="Saved documentation from your consultations. Open a note to review or edit." />
+        <div className="relative max-w-2xl">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={searchQuery}
@@ -85,8 +81,8 @@ export function NotesListView({ notes, onSelectNote, patientRefs = {} }: NotesLi
       <div className="flex-1 overflow-y-auto p-4 scrollbar-thin md:p-6">
         {filtered.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center animate-fade-in">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-accent">
-              <FileText className="h-8 w-8 text-primary" />
+            <div className="empty-illustration">
+              <FileText className="size-7" />
             </div>
             <p className="text-muted-foreground">
               {notes.length === 0
@@ -115,17 +111,17 @@ export function NotesListView({ notes, onSelectNote, patientRefs = {} }: NotesLi
                             type="button"
                             onClick={() => onSelectNote(note)}
                             className={cn(
-                              "flex w-full items-center gap-4 rounded-xl border border-border bg-card p-4 text-left",
+                              "flex w-full items-center gap-3 rounded-2xl border bg-card p-4 text-left shadow-card",
                               "transition-colors hover:border-primary/30 hover:bg-muted/30",
                             )}
                           >
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                            <span className="icon-chip tone-coral size-10">
                               <FileText className="h-4 w-4" />
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="flex flex-wrap items-center gap-2">
                                 <span className="font-medium text-foreground">SOAP Note</span>
-                                <Badge variant="outline" className={cn("border-0 text-[10px] font-medium", meta.className)}>
+                                <Badge variant="outline" className={cn("border-0 text-xs font-medium", meta.className)}>
                                   {meta.label}
                                 </Badge>
                               </span>

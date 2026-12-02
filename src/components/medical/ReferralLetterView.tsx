@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { Download, FileSignature, Loader2, Mail, Sparkles } from "lucide-react";
@@ -176,8 +177,7 @@ ${profile.specialty || ""}`.trim();
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">Referral Letter</h1>
-        <p className="text-muted-foreground">Complete the referral details, then review and edit the letter before sending.</p>
+        <WorkspaceTitle icon={FileSignature} tone="tone-mint" title="Referral Letter" description="Complete the referral details, then review and edit the letter before sending." />
       </div>
 
       <div className="mx-auto w-full max-w-5xl space-y-4">

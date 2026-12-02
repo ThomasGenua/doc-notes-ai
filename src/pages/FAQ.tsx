@@ -1,5 +1,7 @@
+import { MessagesSquare } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { PublicIntro } from '@/components/public/PublicIntro';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
@@ -22,5 +24,21 @@ export default function FAQ() {
     ['What plans are available?', 'GPTDoc offers Professional Monthly at CAD $50/month and Professional Annual at CAD $500/year. All prices are in Canadian dollars. There is no free plan or free trial.'],
     ['Is my professional information confidential?', 'Yes. It is used only to establish eligibility and protect service access; it is never sold or used for unrelated purposes.'],
   ];
-  return <PublicShell><Helmet><title>FAQ — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/faq')} /></Helmet><main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-3xl"><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">FAQ</p><h1 className="mt-3 text-4xl font-bold">{fr ? 'Questions fréquentes' : 'Frequently asked questions'}</h1><p className="mt-4 text-muted-foreground">{fr ? 'Réponses claires sur le produit, la vérification et les tarifs.' : 'Straight answers about the product, verification, and pricing.'}</p><Accordion type="single" collapsible className="mt-10 space-y-3">{items.map(([q,a],i)=><AccordionItem key={q} value={`q-${i}`} className="rounded-xl border border-border bg-card px-5"><AccordionTrigger className="text-left">{q}</AccordionTrigger><AccordionContent className="leading-6 text-muted-foreground">{a}</AccordionContent></AccordionItem>)}</Accordion></div></main></PublicShell>;
+  return (
+    <PublicShell>
+      <Helmet><title>FAQ — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/faq')} /></Helmet>
+      <main className="site-width pb-16 pt-5">
+        <PublicIntro tone="tone-violet" icon={MessagesSquare} section="FAQ"
+          title={fr ? 'Questions fréquentes' : 'Frequently asked questions'}
+          description={fr ? 'Réponses claires sur le produit, la vérification et les tarifs.' : 'Straight answers about the product, verification, and pricing.'} />
+        <Accordion type="single" collapsible className="mx-auto mt-8 max-w-3xl space-y-3">
+          {items.map(([q, a], i) => (
+            <AccordionItem key={q} value={`q-${i}`} className="rounded-2xl border bg-card px-5 shadow-card data-[state=open]:border-violet-ink/40 data-[state=open]:bg-violet-wash/40">
+              <AccordionTrigger>{q}</AccordionTrigger><AccordionContent className="max-w-prose leading-7 text-muted-foreground">{a}</AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </main>
+    </PublicShell>
+  );
 }

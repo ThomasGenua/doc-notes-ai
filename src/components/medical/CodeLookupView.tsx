@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "./WorkspaceTitle";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,15 +78,14 @@ export function CodeLookupView() {
   const displayResults = results.length > 0 ? results : (activeTab === 'icd10' ? COMMON_ICD10 : COMMON_CPT);
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
       {/* Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">ICD-10 / CPT Code Lookup</h1>
-        <p className="text-muted-foreground">Suggested codes - verify before billing</p>
+        <WorkspaceTitle icon={FileCode} tone="tone-sun" title="ICD-10 / CPT Code Lookup" description="Suggested codes - verify before billing" />
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
-        <TabsList className="mb-4 w-fit">
+        <TabsList className="mb-4 h-auto w-fit flex-wrap">
           <TabsTrigger value="icd10">ICD-10 Diagnosis Codes</TabsTrigger>
           <TabsTrigger value="cpt">CPT Procedure Codes</TabsTrigger>
         </TabsList>
@@ -137,7 +137,8 @@ export function CodeLookupView() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="shrink-0 text-muted-foreground hover:text-primary"
+                      aria-label={`Copy ${code.code}`}
                       onClick={() => copyToClipboard(code.code, code.description)}
                     >
                       <Copy className="w-4 h-4" />
@@ -178,7 +179,8 @@ export function CodeLookupView() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="shrink-0 text-muted-foreground hover:text-primary"
+                      aria-label={`Copy ${code.code}`}
                       onClick={() => copyToClipboard(code.code, code.description)}
                     >
                       <Copy className="w-4 h-4" />
