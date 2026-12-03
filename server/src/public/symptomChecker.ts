@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { limiter } from '../middleware.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { describeUpstreamFailure } from '../ai/upstreamFailure.js';
+import { flashModel } from '../ai/models.js';
 
 const GATEWAY = gatewayUrl();
 // The same model registry.ts's FLASH names for the analogous authenticated
@@ -11,7 +12,7 @@ const GATEWAY = gatewayUrl();
 // none of that route's assumptions — there is no actor, no patient, no
 // consent record, and the request body is a stranger's own words about
 // themselves rather than chart content.
-const MODEL = 'google/gemini-2.5-flash';
+const MODEL = flashModel();
 
 /** How long one gateway call may run before the caller gets a timeout. */
 const REQUEST_TIMEOUT_MS = 20_000;

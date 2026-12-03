@@ -8,6 +8,7 @@ import {requireConsent} from './sources.js';
 import {confirmedPatientIdentity,id,parse,WorkflowError,type Tx} from './shared.js';
 import {verifyWorkbenchSuggestions,WORKBENCH_DRAFT_PROMPT} from './workbench-model.js';
 import {assertAiAccess} from '../../billing/access.js';
+import { flashModel } from '../../ai/models.js';
 
 const reference=z.object({id,kind:z.enum(['note','document']),hash:z.string().length(64)}).strict();
 const input=z.object({patientId:id,patientIdentityHash:z.string().length(64),sources:z.array(reference).min(1).max(5).refine(s=>new Set(s.map(r=>r.id)).size===s.length),confirmed:z.literal(true)}).strict();
@@ -27,10 +28,10 @@ export async function workbenchDraftAction(actor:Actor,action:string,raw:unknown
   // Before the disclosure below: an account that may not spend sends nothing.
   await assertAiAccess(actor.userId);
   const sources=await practiceTransaction(actor,async tx=>{const selected=await current(tx,actor,body);
-    await tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)',[actor.userId,body.patientId,'ai:workbench-draft',JSON.stringify({provider:`google/gemini-2.5-flash via ${new URL(gatewayUrl()).host}`,source_ids:selected.map(s=>s.id)})]);return selected;});
+    await tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)',[actor.userId,body.patientId,'ai:workbench-draft',JSON.stringify({provider:`${flashModel()} via ${new URL(gatewayUrl()).host}`,source_ids:selected.map(s=>s.id)})]);return selected;});
   let output:unknown;
   try {
-    const response=await fetch(gatewayUrl(),{method:'POST',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:'google/gemini-2.5-flash',max_tokens:7000,messages:[{role:'system',content:WORKBENCH_DRAFT_PROMPT},{role:'user',content:JSON.stringify({sources:sources.map(s=>({id:s.id,kind:s.kind,content:s.content}))})}]})});
+    const response=await fetch(gatewayUrl(),{method:'POST',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:flashModel(),max_tokens:7000,messages:[{role:'system',content:WORKBENCH_DRAFT_PROMPT},{role:'user',content:JSON.stringify({sources:sources.map(s=>({id:s.id,kind:s.kind,content:s.content}))})}]})});
     if(!response.ok)throw new Error('provider');
     const wire=await response.text();if(wire.length>120000)throw new Error('size');
     const data=JSON.parse(wire) as {choices?:Array<{message?:{content?:string}}>};output=JSON.parse((data.choices?.[0]?.message?.content??'').replace(/^```(?:json)?\s*|\s*```$/g,''));

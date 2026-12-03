@@ -10,9 +10,10 @@ import { renderApprovedForm } from './render-document.js';
 import { answersForBlank, blankSha256, officialForm } from './official-forms.js';
 import { approvedAnswers, fillPdfForm, MAX_FORM_BYTES, PdfFillError } from './pdf-fill.js';
 import { aiAccessRefusal } from '../billing/access.js';
+import { flashModel } from '../ai/models.js';
 
 const GATEWAY = gatewayUrl();
-const MODEL = 'google/gemini-2.5-flash';
+const MODEL = flashModel();
 
 /**
  * Drafting form answers from a chart.

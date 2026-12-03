@@ -10,6 +10,7 @@ import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { reviewedAssessmentAndPlan } from '../clinical/note-body.js';
 import { accountAccess, aiAllowanceRemains, aiEntryRefusal, aiSpendRefusal, type AccountAccess } from '../billing/access.js';
+import { flashModel } from '../ai/models.js';
 
 const GATEWAY = gatewayUrl();
 
@@ -166,7 +167,7 @@ export function cronRoutes(app: Express): void {
               appt.patient_id,
               'ai:cron-briefs',
               JSON.stringify({
-                provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}`,
+                provider: `${flashModel()} via ${new URL(GATEWAY).host}`,
                 appointment_id: appt.id,
                 sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
               }),
@@ -183,7 +184,7 @@ export function cronRoutes(app: Express): void {
             signal: AbortSignal.timeout(60_000),
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: 'google/gemini-2.5-flash',
+              model: flashModel(),
               messages: [
                 {
                   role: 'system',
@@ -267,7 +268,7 @@ export function cronRoutes(app: Express): void {
             m.physician_id,
             m.patient_id,
             'ai:cron-triage',
-            JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+            JSON.stringify({ provider: `${flashModel()} via ${new URL(GATEWAY).host}` }),
           ]);
         } catch {
           errors.push(`msg ${m.id}: disclosure audit failed, skipped`);
@@ -279,7 +280,7 @@ export function cronRoutes(app: Express): void {
           signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: flashModel(),
             messages: [
               {
                 role: 'system',
