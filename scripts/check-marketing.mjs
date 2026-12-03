@@ -5,9 +5,14 @@ for (const route of ['', 'features', 'how-it-works', 'faq', 'pricing', 'contact'
   assert.match(html, /<h1\b/, route + ' has prerendered content');
   assert.equal((html.match(/<title\b/g) ?? []).length, 1, route + ' has one initial title');
   assert.ok(!html.includes('/src/'), route + ' uses built assets');
+  assert.doesNotMatch(html, /Loading GPTDoc/, route + ' is prerendered, not the SPA shell');
 }
 const faq = await readFile('dist/faq/index.html', 'utf8');
 const landing = await readFile('dist/index.html', 'utf8');
+const appShell = await readFile('dist/app.html', 'utf8');
+assert.notEqual(landing, appShell, 'root index.html is the prerendered landing, not the SPA fallback shell');
+assert.equal((landing.match(/rel="canonical"/g) ?? []).length, 1, 'landing has exactly one canonical');
+assert.equal((landing.match(/property="og:image"/g) ?? []).length, 1, 'landing has exactly one og:image');
 assert.match(landing, /Less documentation\./);
 assert.match(landing, /More time with your patients\./);
 assert.match(landing, /href="\/practice"[^>]*>[\s\S]*?Try a sample visit/);
