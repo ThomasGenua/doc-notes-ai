@@ -1,3 +1,5 @@
+import { sampleDurationQuote } from '../sampleDuration';
+
 // Demo-mode fixtures.
 //
 // Demo mode used to inject a synthetic physician with the nil UUID and then let
@@ -404,7 +406,7 @@ export const DEMO_TRANSCRIPT_TURNS = [
   { speaker: 'clinician', text: 'Good morning. What brings you in today?' },
   { speaker: 'patient', text: "I've been having some tightness in my chest when I walk uphill. It settles after a few minutes." },
   { speaker: 'clinician', text: 'How long has that been going on, and does it happen at rest?' },
-  { speaker: 'patient', text: 'About three weeks. Never at rest, only when I push myself.' },
+  { speaker: 'patient', text: sampleDurationQuote },
   { speaker: 'clinician', text: "Let's check your blood pressure and listen to your heart. I'd also like to order an ECG today." },
   { speaker: 'other', text: 'He also mentioned being more short of breath climbing the stairs at home.' },
   { speaker: 'clinician', text: '(Demo mode: these speaker turns are a sample and were not derived from your recording.)' },

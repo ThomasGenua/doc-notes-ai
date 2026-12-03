@@ -1,5 +1,6 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { LanguageToggle } from '@/components/LanguageToggle';
+import { SampleCorrection } from '@/components/public/SampleCorrection';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,15 +16,15 @@ const TITLES = { identify: 'Confirm the fictional patient', review: 'Compare the
   sign: 'Review before signing', handoff: 'Export is not EMR filing', done: 'Finish the practice day' };
 
 /** No auth/data/telemetry imports. Only fixed fixtures and pure presentation. */
-export default function PracticeEncounter() {
+export default function PracticeEncounter({ staticPreview = false }: { staticPreview?: boolean } = {}) {
   const ui = useUiTranslation();
   const [state, dispatch] = useReducer(practiceReducer, undefined, () => {
+    if (typeof window === 'undefined') return { ...INITIAL_PRACTICE };
     try { return restorePractice(sessionStorage.getItem(PRACTICE_KEY)); }
     catch { return { ...INITIAL_PRACTICE }; }
   });
   const [storageError, setStorageError] = useState(false);
-  const [identity, setIdentity] = useState(false);
-  const [consent, setConsent] = useState(false);
+  const [contextChecked, setContextChecked] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const [verified, setVerified] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
@@ -40,7 +41,7 @@ export default function PracticeEncounter() {
     chiefComplaint: 'Fictional source-review exercise', noteText: PRACTICE_CORRECTED,
     encounterDate: '2026-08-20' });
   const restart = () => {
-    dispatch('restart'); setIdentity(false); setConsent(false); setReviewed(false); setVerified(false); setDiffOpen(false);
+    dispatch('restart'); setContextChecked(false); setReviewed(false); setVerified(false); setDiffOpen(false);
   };
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -55,22 +56,20 @@ export default function PracticeEncounter() {
         </div>
       </header>
       <main className="max-w-5xl mx-auto p-4 sm:p-8 space-y-6">
-        <LanguageToggle showNotice />
-        <p className="text-sm text-muted-foreground">{ui('The fictional transcript and note stay in English so you can compare the original source.')}</p>
         <div className="flex flex-wrap justify-between items-center gap-2">
           <p className="text-sm text-muted-foreground">{ui('Guided encounter · Step {step} of 5', { step: PRACTICE_PHASES.indexOf(state.phase) + 1 })}</p>
           <Button variant="ghost" onClick={restart}>{ui("Restart practice")}</Button>
         </div>
         <h1 ref={heading} tabIndex={-1} className="text-2xl sm:text-3xl font-semibold outline-none">{ui(TITLES[state.phase])}</h1>
-        <p className="text-sm text-muted-foreground">{ui("Only tutorial progress is kept in this tab until you close it. It is not a clinician competency check or permission to sign real notes.")}</p>
+        {state.phase === 'identify' && <SampleCorrection />}
+        <LanguageToggle showNotice />
         {storageError && <p role="alert">{ui("This browser cannot remember practice progress. You can continue, but reloading will restart the exercise.")}</p>}
         {state.phase === 'identify' && <Card><CardHeader><CardTitle>{PRACTICE_NAME} · {ui('Fictional')}</CardTitle></CardHeader>
           <CardContent className="space-y-5">
             <p>{ui('Date of birth: {dob}. This is a fixed sample, not a patient search.', { dob: PRACTICE_PATIENT.date_of_birth })}</p>
-            <label className="flex gap-3"><input type="checkbox" checked={identity} onChange={e => setIdentity(e.target.checked)} />{ui("I checked the sample name and date of birth.")}</label>
-            <label className="flex items-start gap-3"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="mt-1" />
-              <span>{ui("I understand that a real encounter requires the applicable consent workflow before recording. This exercise uses prewritten text and records no consent for a real patient.")}</span></label>
-            <Button disabled={!identity || !consent} onClick={() => dispatch('identify')}>{ui("Load sample transcript and draft")}</Button>
+            <label className="flex items-start gap-3"><input type="checkbox" disabled={staticPreview} checked={contextChecked} onChange={e => setContextChecked(e.target.checked)} className="mt-1" />
+              <span>{ui("I checked the fictional name and date of birth. A real visit needs consent before recording.")}</span></label>
+            <Button disabled={!contextChecked} onClick={() => dispatch('identify')}>{ui("Load sample transcript and draft")}</Button>
           </CardContent></Card>}
         {(state.phase === 'review' || state.phase === 'sign') && <>
           <div className="grid md:grid-cols-2 gap-5">
@@ -119,6 +118,10 @@ export default function PracticeEncounter() {
           <p>{outstanding.length ? outstanding.map(row => ui(STAGE_LABELS[row.stage])).join(', ') : ui('No outstanding work in this fictional encounter.')}</p>
           <p className="text-xs text-muted-foreground">{ui("Uses the same status rules as the real worklist, with fictional data only.")}</p>
         </aside>}
+        <footer className="space-y-2 border-t pt-4 text-sm text-muted-foreground">
+          <p>{ui('The fictional transcript and note stay in English so you can compare the original source.')}</p>
+          <p>{ui("Only tutorial progress is kept in this tab until you close it. It is not a clinician competency check or permission to sign real notes.")}</p>
+        </footer>
       </main>
       <SoapDiffDialog open={diffOpen} onOpenChange={setDiffOpen} previous={PRACTICE_DRAFT} next={PRACTICE_CORRECTED}
         title={ui("Practice correction diff · Fictional")} keepLabel={ui("Accept practice correction")}

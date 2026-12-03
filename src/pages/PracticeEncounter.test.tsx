@@ -21,6 +21,10 @@ it('completes a simulated encounter without fetch, sockets, clipboard, or clinic
   expect(document.title).toBe('Sample visit — GPTDoc');
   expect(screen.getByRole('link', { name: 'Back to homepage' }).getAttribute('href')).toBe('/');
   const button = (name: string | RegExp) => screen.getByRole('button', { name });
+  expect(screen.getByText('three months').closest('figure')).toBe(screen.getByText('three weeks').closest('figure'));
+  expect(screen.getByText(/About three weeks/).getAttribute('lang')).toBe('en');
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Accept practice correction' })).toBeNull();
   expect((button('Load sample transcript and draft') as HTMLButtonElement).disabled).toBe(true);
   screen.getAllByRole('checkbox').forEach(box => fireEvent.click(box));
   fireEvent.click(button('Load sample transcript and draft'));

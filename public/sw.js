@@ -27,7 +27,7 @@
  * the network. The browser's own HTTP cache keeps hashed files anyway.
  */
 
-const VERSION = 'gptdoc-v4';
+const VERSION = 'gptdoc-v5';
 const SHELL = '/index.html';
 
 /** The app shell: identical for every user. */
@@ -77,13 +77,22 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          // A pricing/practice document (or any other successful navigation) is not the
+          // home shell. Do not serve it later at the wrong address, including offline.
+          if (mayCache(request) && response.ok && !response.redirected && response.type === 'basic') {
             const copy = response.clone();
             caches.open(VERSION).then((cache) => cache.put(SHELL, copy)).catch(() => undefined);
           }
           return response;
         })
-        .catch(() => caches.match(SHELL).then((cached) => cached ?? Response.error())),
+        .catch(() => {
+          if (/^\/(pricing|practice)\/?$/.test(new URL(request.url).pathname)) {
+            return new Response('This page needs a connection. Reconnect and reload.', {
+              status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+            });
+          }
+          return caches.match(SHELL).then((cached) => cached ?? Response.error());
+        }),
     );
     return;
   }

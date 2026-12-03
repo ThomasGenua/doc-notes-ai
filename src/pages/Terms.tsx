@@ -56,7 +56,7 @@ const Terms = () => {
             <p>GPTDoc rédige la documentation à partir de la visite. Les fonctions d'IA clinique qui diagnostiquent ou proposent un traitement sont éteintes par défaut. Rien ici ne remplace le jugement professionnel du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
-            <p>GPTDoc propose un forfait Professionnel mensuel à 50 $ et un forfait annuel à 500 $. Un nouveau compte peut se voir offrir un nombre limité de notes gratuites avant l'abonnement; le cas échéant, ce nombre est indiqué dans l'application avant de commencer et aucun moyen de paiement n'est demandé. Il n'y a pas de forfait gratuit permanent. Les conditions affichées au moment de l'abonnement, y compris toute période d'essai ou politique de remboursement, s'appliquent.</p>
+            <p>Consultez les <Link to="/pricing">tarifs en vigueur</Link>. Le prix, la fréquence de facturation, les taxes applicables et les conditions de remboursement sont indiqués avant de confirmer l’abonnement. Un nouveau compte peut se voir offrir un nombre limité de notes gratuites sans carte; le cas échéant, ce nombre est indiqué dans l’application. Il n’y a pas de forfait gratuit permanent.</p>
 
             <h2>6. Utilisation acceptable</h2>
             <ul>
@@ -100,7 +100,7 @@ const Terms = () => {
             <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>GPTDoc offers Professional at CAD $79 per month. Annual billing is no longer offered. All subscription prices are billed in Canadian dollars. A new account may be offered a limited number of free notes before subscribing; where offered, the number is shown in the app before you begin and no payment method is taken. There is no ongoing free plan. The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
+            <p>See <Link to="/pricing">current pricing</Link>. Review the price, billing interval, applicable taxes and refund terms before confirming your subscription. A new account may be offered a limited number of free notes without a card; where offered, the number is shown in the app before you begin. There is no ongoing free plan.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>

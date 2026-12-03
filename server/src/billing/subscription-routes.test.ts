@@ -70,6 +70,15 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
         };
         const missing = () => send(404, { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such object' } });
 
+        if (req.method === 'GET' && path.startsWith('/v1/prices/')) {
+          const id = path.split('/').pop()!;
+          // Deliberately disagree with migrations: only these prices can be charged.
+          const cents = { [MONTHLY]: 6250, [YEARLY]: 62000, [CLINIC]: 9900, [STAFF]: 4600 }[id];
+          return cents == null ? missing() : send(200, { id, object: 'price', active: true,
+            type: 'recurring', billing_scheme: 'per_unit', currency: 'cad', unit_amount: cents,
+            recurring: { interval: id === YEARLY ? 'year' : 'month', interval_count: 1, usage_type: 'licensed' } });
+        }
+
         if (req.method === 'POST' && path === '/v1/checkout/sessions') {
           const customer = form.get('customer');
           if (customer === 'cus_deleted') return missing();
@@ -190,10 +199,13 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
     )).rows[0];
 
   describe('a new account on its free notes', () => {
-    it('tells the public pages how many free notes are on offer, to anyone', async () => {
+    it('publishes only checkout amounts for plans on sale, without identifiers or account data', async () => {
       const response = await fetch(`${base}/billing/offer`);
       assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), { trialNoteLimit: TRIAL_NOTES });
+      const quote = (amount: number) => ({ amount, interval: 'month', currency: 'cad' });
+      assert.deepEqual(await response.json(), { trialNoteLimit: TRIAL_NOTES, prices: {
+        pro_monthly: quote(62.5), clinic_monthly: quote(99), clinic_staff_monthly: quote(46),
+      } });
     });
 
     it('is told what it has and can use the chart', async () => {
@@ -217,7 +229,7 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       ]);
       // The plans on sale, in dollars: the screen never does the arithmetic.
       assert.deepEqual(state.plans.map((p) => [p.key, p.amount, p.currency, p.interval]), [
-        ['pro_monthly', 79, 'cad', 'month'],
+        ['pro_monthly', 62.5, 'cad', 'month'],
       ]);
       assert.equal((await call(doctor.token, '/data/patients?select=id')).status, 200);
     });
@@ -644,8 +656,7 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       const c = await clinic();
       const owned = await clinicOf(c.owner.token);
       assert.equal(owned.checkoutAvailable, true);
-      // Migration 0115 sets clinic_monthly to 7900 cents.
-      assert.deepEqual(owned.plan && [owned.plan.amount, owned.plan.currency, owned.plan.interval], [79, 'cad', 'month']);
+      assert.deepEqual(owned.plan && [owned.plan.amount, owned.plan.currency, owned.plan.interval], [99, 'cad', 'month']);
       assert.deepEqual(owned.practices.map((p) => [p.id, p.role, p.seatsUsed, p.subscription]), [[c.practiceId, 'owner', 3, null]]);
       // A provider runs no practice, and may not buy for this one.
       assert.deepEqual((await clinicOf(c.provider.token)).practices, []);
@@ -699,13 +710,13 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       assert.equal((await status(c.provider.token)).access.reason, 'trial_ended');
     });
 
-    it('sells office staff seats to the owner, at CAD 49 a staff member, and covers staff once Stripe reports them paid', async () => {
+    it('sells office staff seats to the owner at the configured staff price, and covers staff once Stripe reports them paid', async () => {
       const c = await clinic();
       const owned = (await (await call(c.owner.token, '/billing/status')).json()) as { clinic: {
         staffPlan: Json | null; staffCheckoutAvailable: boolean;
         practices: Array<{ id: string; staff: { seatsUsed: number; subscription: Json | null } }>;
       } };
-      assert.deepEqual(owned.clinic.staffPlan && [owned.clinic.staffPlan.amount, owned.clinic.staffPlan.currency, owned.clinic.staffPlan.interval], [49, 'cad', 'month']);
+      assert.deepEqual(owned.clinic.staffPlan && [owned.clinic.staffPlan.amount, owned.clinic.staffPlan.currency, owned.clinic.staffPlan.interval], [46, 'cad', 'month']);
       assert.equal(owned.clinic.staffCheckoutAvailable, true);
       assert.deepEqual(owned.clinic.practices.map((p) => [p.id, p.staff.seatsUsed, p.staff.subscription]), [[c.practiceId, 1, null]]);
 
