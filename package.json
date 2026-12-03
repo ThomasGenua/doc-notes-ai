@@ -21,7 +21,8 @@
     "test": "vitest run && npm run test:diagnostics",
     "test:diagnostics": "node --test deploy/check-realtime.test.mjs deploy/monitor.test.mjs scripts/test-timezone.test.mjs scripts/clinic-timezones.test.mjs extension/build.test.mjs",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:public": "playwright test --config playwright.public.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",

@@ -35,7 +35,9 @@ import {
   Send,
 } from "lucide-react";
 import { publicSiteUrl } from "@/lib/publicSite";
-import { useTrialOffer } from "@/hooks/useTrialOffer";
+import { usePublicOffer } from "@/hooks/useTrialOffer";
+import { priceLabel, unconfirmedPrice } from "@/lib/publicPrices";
+import { SampleCorrection } from "@/components/public/SampleCorrection";
 import { AccountAccessSummary } from '@/components/public/AccountAccessSummary';
 import { publicProductCopy, publicOfferCopy } from '@/lib/publicProductCopy';
 
@@ -58,7 +60,9 @@ const Landing = () => {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   // A server setting, zero where no free notes are offered; said only once known.
-  const freeNotes = useTrialOffer();
+  const { trialNoteLimit: freeNotes, prices } = usePublicOffer();
+  const monthly = priceLabel(language, prices, 'pro_monthly');
+  const priceSentence = monthly ? monthly + '.' : unconfirmedPrice(language);
   const copy = publicProductCopy(language);
 
   // The full navigation bar needs more room in French, whose labels run about a
@@ -106,7 +110,7 @@ const Landing = () => {
     { question: "Does it diagnose or suggest treatment?", answer: copy.ai },
     { question: "Where does the recording go, and does the patient have to consent?", answer: "To transcribe and draft, the visit audio is sent to an AI service. The app will not transcribe or draft until you confirm that the patient consented, and the wording you confirm says whether that service is hosted in Canada or processes data outside Canada. By default it processes outside Canada; a Canadian-resident or self-hosted service can be configured instead. Every such disclosure is written to the audit log before the data is sent. The privacy policy has the detail." },
     { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Clinical history is not migrated, and there is no live interface to Epic, TELUS, Oscar or any other vendor." },
-    { question: "What does it cost? Is there 24/7 support?", answer: `${copy.plans}. ${publicOfferCopy(language, freeNotes)} ${copy.verification} There is no 24/7 support line. See Pricing for the scope and Contact for help.` },
+    { question: "What does it cost? Is there 24/7 support?", answer: `${priceSentence} ${publicOfferCopy(language, freeNotes)} ${copy.verification} There is no 24/7 support line. See Pricing for the scope and Contact for help.` },
     { question: "Can I use it with several providers in one clinic?", answer: "Not as shared charts. Each chart belongs to one clinician, and colleagues cannot open it. If we set your clinic up as a practice, which we do on request, you can hand a task's written instructions to a colleague or staff member, name a backup for your away dates, and share blank forms." },
     { question: "Can I use GPTDoc on mobile devices?", answer: "The scribe is meant to run on a phone in the room. The clinic day — dashboard, today's book, recording, patients, notes, and vitals — works in the mobile browser. This is not a native app, and some denser screens are still easier on a tablet or desktop." },
   ];
@@ -117,7 +121,7 @@ const Landing = () => {
     { question: "Est-ce qu'il diagnostique ou propose un traitement ?", answer: copy.ai },
     { question: "Où va l'enregistrement, et le patient doit-il y consentir ?", answer: "Pour transcrire et rédiger, l'audio de la visite est envoyé à un service d'IA. L'application ne transcrit ni ne rédige tant que vous n'avez pas confirmé le consentement du patient, et le texte que vous confirmez indique si ce service est hébergé au Canada ou traite les données hors du Canada. Par défaut, le traitement se fait hors du Canada; un service résidant au Canada ou auto-hébergé peut être configuré à la place. Chaque divulgation de ce type est consignée dans le journal d'audit avant l'envoi des données. La politique de confidentialité donne le détail." },
     { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. L'historique clinique n'est pas migré, et il n'y a pas d'interface vers Epic, TELUS, Oscar ou un autre fournisseur." },
-    { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: `${copy.plans}. ${publicOfferCopy(language, freeNotes)} ${copy.verification} Il n’y a pas de ligne 24/7. Consultez Tarifs et Contact pour en savoir plus.` },
+    { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: `${priceSentence} ${publicOfferCopy(language, freeNotes)} ${copy.verification} Il n’y a pas de ligne 24/7. Consultez Tarifs et Contact pour en savoir plus.` },
     { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas sous forme de dossiers partagés. Chaque dossier appartient à un seul clinicien, et ses collègues ne peuvent pas l'ouvrir. Si nous configurons votre clinique comme cabinet, ce que nous faisons sur demande, vous pouvez confier les consignes écrites d'une tâche à un collègue ou à un membre du personnel, désigner un remplaçant pour vos absences et partager des formulaires vierges." },
     { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Le scribe est conçu pour tourner sur un téléphone dans la salle. La journée de clinique — tableau de bord, agenda du jour, enregistrement, patients, notes et signes vitaux — fonctionne dans le navigateur mobile. Ce n'est pas une application native, et certains écrans plus denses restent plus faciles sur tablette ou ordinateur." },
   ];
@@ -261,7 +265,7 @@ const Landing = () => {
               {t("hero.badge")}
             </div>
             <h1 id="hero-title" className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground leading-tight mb-6">
-              {t("hero.title.1")}
+              {t("hero.title.1")}{' '}
               <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary to-primary/60">
                 {t("hero.title.2")}
               </span>
@@ -277,7 +281,7 @@ const Landing = () => {
                   {t("hero.cta.practice")}
                 </a>
               </Button>
-              <Button size="lg" variant="outline" className="text-lg px-8 py-6 w-full sm:w-auto" asChild>
+              <Button size="lg" variant="ghost" className="text-base px-4 py-6 w-full sm:w-auto" asChild>
                 <Link to="/auth?mode=signup">
                   {t("hero.cta.trial")}
                   <ArrowRight className="w-5 h-5 ml-2" />
@@ -286,7 +290,7 @@ const Landing = () => {
             </div>
             <p id="sample-visit-limits" className="mt-3 text-sm text-muted-foreground max-w-xl mx-auto lg:mx-0">{t("hero.demo.note")}</p>
             <p className="mt-4 text-sm text-muted-foreground">
-              <Link to="/pricing" className="text-primary underline underline-offset-4">{copy.plans}</Link>
+              <a href="/pricing" className="text-primary underline underline-offset-4">{monthly ?? t("nav.pricing")}</a>
             </p>
             <p className="mt-4 text-sm text-muted-foreground max-w-xl mx-auto lg:mx-0">
               {t("hero.privacy")}{' '}
@@ -294,13 +298,10 @@ const Landing = () => {
             </p>
           </div>
 
-          {/* Right — illustrative tour, not a recording of the working product. */}
+          {/* The exact example visitors can try, before any signup or microphone prompt. */}
           <div className="relative">
             <div className="absolute -inset-6 bg-gradient-to-tr from-primary/20 via-transparent to-primary/20 blur-3xl -z-10" />
-            <DemoTour />
-            <p className="mt-3 text-center text-xs text-muted-foreground">
-              {t("hero.preview.note")}
-            </p>
+            <SampleCorrection />
           </div>
         </div>
       </section>
@@ -394,7 +395,9 @@ const Landing = () => {
               </div>
             ))}
           </div>
-          <div className="mt-12 mx-auto max-w-2xl rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <div className="mt-12 mx-auto grid max-w-5xl items-center gap-8 lg:grid-cols-2">
+          <div><DemoTour /><p className="mt-3 text-center text-xs text-muted-foreground">{t("hero.preview.note")}</p></div>
+          <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
             <h3 className="text-xl font-semibold">{t("how.practice")}</h3>
             <p className="text-sm text-muted-foreground">{t("how.practice.note")}</p>
             <Button size="lg" asChild><a href="/practice">{t("hero.cta.practice")}<ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" /></a></Button>
@@ -402,6 +405,7 @@ const Landing = () => {
               <p className="text-sm text-muted-foreground">{t("how.demo.note")}</p>
               <Button variant="link" onClick={handleTryDemo}>{t("hero.cta.demo")}</Button>
             </div>
+          </div>
           </div>
         </div>
       </section>
@@ -437,7 +441,7 @@ const Landing = () => {
                 <h3 className="text-xl font-semibold text-foreground mb-2">{t("pricing.pilot.name")}</h3>
                 <p className="text-muted-foreground mb-4">{t("pricing.pilot.desc")}</p>
                 <div className="mb-6">
-                  <span className="text-2xl font-bold text-foreground">{t("pricing.pilot.price")}</span>
+                  <span className="text-xl font-semibold text-foreground">{monthly ?? unconfirmedPrice(language)}</span>
                 </div>
                 <ul className="space-y-3 mb-6">
                   {offerPoints.map((item) => (

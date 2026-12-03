@@ -1,6 +1,7 @@
 import { DEMO_PRACTICE_PATIENT, DEMO_TRANSCRIPT_TURNS } from './demo/fixtures';
 import { normalizeTurns } from './scribe';
 import { buildFinishDay } from './finishDay';
+import { sampleDuration } from './sampleDuration';
 
 export const PRACTICE_KEY = 'gptdoc.practice-encounter.v1';
 export const PRACTICE_PATIENT = DEMO_PRACTICE_PATIENT;
@@ -9,7 +10,7 @@ export const PRACTICE_TURNS = normalizeTurns(DEMO_TRANSCRIPT_TURNS.slice(0, -1))
 export const PRACTICE_DRAFT = `FICTIONAL PRACTICE — NOT A CLINICAL RECORD
 
 SUBJECTIVE:
-Chest tightness on walking uphill for three months, settling after a few minutes. Never at rest. Companion reports shortness of breath on stairs.
+Chest tightness on walking uphill for ${sampleDuration.draft}, settling after a few minutes. Never at rest. Companion reports shortness of breath on stairs.
 
 OBJECTIVE:
 Blood pressure and heart examination proposed; no findings documented in the sample transcript.
@@ -19,7 +20,7 @@ No diagnosis stated in the sample transcript.
 
 PLAN:
 Clinician states they would like to order an ECG today. No order has been placed in this practice exercise.`;
-export const PRACTICE_CORRECTED = PRACTICE_DRAFT.replace('three months', 'three weeks');
+export const PRACTICE_CORRECTED = PRACTICE_DRAFT.replace(sampleDuration.draft, sampleDuration.corrected);
 
 export const PRACTICE_PHASES = ['identify', 'review', 'sign', 'handoff', 'done'] as const;
 export type PracticePhase = typeof PRACTICE_PHASES[number];

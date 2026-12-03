@@ -47,6 +47,29 @@ function loadMayCache(): (request: { method: string; url: string }) => boolean {
 const mayCache = loadMayCache();
 const get = (url: string) => ({ method: 'GET', url });
 
+it('never substitutes a cached homepage for a deep link or caches a deep link as the homepage', async () => {
+  let handler!: (event: { request: unknown; respondWith: (result: Promise<Response>) => void }) => void;
+  const writes: unknown[][] = [];
+  const cache = { open: async () => ({ put: async (...args: unknown[]) => writes.push(args) }),
+    match: async () => new Response('old homepage') };
+  const worker = { location: { origin: ORIGIN }, addEventListener: (name: string, fn: typeof handler) => { if (name === 'fetch') handler = fn; } };
+  let offline = false;
+  const fetch = async () => {
+    if (offline) throw Error('offline');
+    return { ok: true, redirected: false, type: 'basic', clone: () => new Response('public page') };
+  };
+  new Function('self', 'caches', 'fetch', readFileSync('public/sw.js', 'utf8'))(worker, cache, fetch);
+  const navigate = (path: string) => new Promise<Response>(resolve => handler({
+    request: { ...get(ORIGIN + path), mode: 'navigate' }, respondWith: resolve,
+  }));
+  for (const path of ['/pricing?from=home', '/practice/']) await navigate(path);
+  expect(writes).toEqual([]);
+  await navigate('/');
+  expect(writes).toHaveLength(1);
+  offline = true;
+  for (const path of ['/pricing/', '/practice']) expect((await navigate(path)).status).toBe(503);
+});
+
 describe('the service worker cache allowlist', () => {
   it('leaves the build output to the network', () => {
     // Served from CacheStorage, Chrome aborted a lazily loaded chunk now and

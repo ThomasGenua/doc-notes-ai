@@ -55,9 +55,14 @@ test('Nginx serves the isolated practice entry and known app routes, not unknown
   const pattern = new RegExp(route[1]!);
   // /admin is the operator's console. Its sections are a query string on that
   // one address, so it needs this entry and no other.
-  for (const path of ['/app', '/setup', '/auth', '/portal', '/companion', '/find-care', '/practice', '/admin', '/front-desk']) {
+  for (const path of ['/app', '/setup', '/auth', '/portal', '/companion', '/find-care', '/admin', '/front-desk']) {
     assert.ok(pattern.test(path), `Missing app entry: ${path}`);
     assert.ok(pattern.test(path + '/'), `Missing trailing-slash entry: ${path}`);
   }
-  for (const path of ['/not-a-page', '/practice/unknown', '/app/unknown', '/admin/unknown', '/administrator', '/front-desk/unknown']) assert.ok(!pattern.test(path));
+  for (const path of ['/pricing', '/practice', '/not-a-page', '/practice/unknown', '/app/unknown', '/admin/unknown', '/administrator', '/front-desk/unknown']) assert.ok(!pattern.test(path));
+  const publicRoute = read('deploy/nginx-frontend.conf').match(/location ~ (\S+) \{ try_files \/\$1\/index\.html =404; \}/);
+  assert.ok(publicRoute, 'Public deep links must use their own generated documents');
+  const entries = new RegExp(publicRoute[1]!);
+  for (const path of ['/practice', '/practice/', '/pricing', '/pricing/']) assert.ok(entries.test(path));
+  for (const path of ['/practice/nope', '/pricing/nope', '/app']) assert.ok(!entries.test(path));
 });

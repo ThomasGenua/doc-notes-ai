@@ -127,7 +127,7 @@ export function SubscriptionView() {
   const audioMinutesUsed = Math.ceil((billing?.usage.audioSecondsUsed ?? 0) / 60);
   const audioUsagePercent = audioLimit ? Math.min(100, audioMinutesUsed / audioLimit * 100) : 0;
   const notice = planNotice(billing);
-  const trial = !currentPlan ? billing?.trial ?? null : null;
+  const trial = !hasEstablishedSubscription ? billing?.trial ?? null : null;
   const clinicCovered = !currentPlan && billing?.access.reason === "clinic";
 
   const proMonthly = billing?.plans.find((plan) => plan.key === "pro_monthly");
@@ -264,9 +264,13 @@ export function SubscriptionView() {
                 </>
               )}
               <p className="text-xs text-muted-foreground">{ui(proYearly ? "One Professional plan. Monthly and yearly include the same features." : "One Professional plan, billed monthly.")}</p>
+              {hasEstablishedSubscription && <p className="text-xs text-muted-foreground">{ui('These are prices for new subscriptions. Check your renewal amount in Manage billing.')}</p>}
             </CardContent>
           </Card>
-        ) : null}
+        ) : billing && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4" role="status">
+          <p>{ui('Current subscription prices are unavailable. Retry or contact support before subscribing.')}</p>
+          <Button size="sm" variant="outline" onClick={load}>{ui('Retry')}</Button>
+        </div>}
 
         {!failed && !loading && billing?.clinic && <ClinicPlanCard clinic={billing.clinic} />}
         {!failed && !loading && billing && <OfficeStaffCard clinic={billing.clinic} staffOf={billing.frontDesk?.staffOf ?? []} />}

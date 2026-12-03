@@ -55,16 +55,18 @@ of identifiable audio before clinical use. See the privacy policy and
 
 1. Open `/`, `/features`, `/how-it-works`, `/faq`, `/pricing`, `/contact` and
    `/privacy` directly. Expect the matching page, not the home page or a 404.
-2. On the home page, see “Less documentation.” and “More time with your patients.”
+2. On the home page, see “Finish the note while the visit is still fresh.”
    Check that Pricing and Contact links work. Repeat at a mobile width.
    Choose “Try a sample visit”; expect `/practice`, explicitly fictional data,
    no signup/microphone request, and a working “Back to homepage” link. Complete
    the correction and simulated filing sequence. Copy/export alone must not
    show confirmed EMR filing. The separate “Try the demo” action should still
    open the sample workspace with its demo banner.
-3. Compare signup, Pricing and FAQ. They must show the same free-note allowance
+3. Check `node scripts/check-public-entrypoints.mjs https://gptdoc.ai`. It reads the actual HTML, so a 200 response containing the old home or a 404 screen does not pass. Publish both `dist/pricing/index.html` and `dist/practice/index.html`, and the matching assets.
+   Compare signup, Pricing and FAQ. They must show the same free-note allowance
    returned by `/billing/offer`, or qualified wording if it is unavailable.
-   None should promise five days of unrestricted free access.
+   None should promise five days of unrestricted free access. The public API must allow an anonymous GET to `/billing/offer`; do not make any other billing route public. For example, `curl --fail https://api.gptdoc.ai/billing/offer` should return the offer, not a login page or a 401. Redeploy the API as well as the frontend. Check optional clinic, staff and annual amounts only when the plan is on sale and has a configured checkout price.
+   Prices in this response come from the exact Stripe IDs used for checkout. Product names, catalogue defaults and database list amounts cannot identify the deployed price. Unavailable quotes show no amount; the final total and applicable taxes remain at checkout. The operator's separate `billing:check -- --require-live` readiness check can flag differences from the intended commercial policy: investigate those differences, don't change customers' rates just to fix public copy.
 4. Check English and French. French should not promise a fully translated app.
 5. On Privacy, check the published contact and processor description. No
    placeholder contact, developer environment-variable names or unsupported
@@ -72,6 +74,13 @@ of identifiable audio before clinical use. See the privacy policy and
 6. With a synthetic patient only, save a working visit, attach a note, review
    and sign it, then open filing. Each action must retain its existing gate;
    neither autosave nor signing should mark the note filed in the EMR.
+
+For the clinic pilot, have each reviewer compare equivalent synthetic visits
+using their usual process and GPTDoc. Start timing at the end of the visit;
+stop when the reviewer verifies the saved note in the correct EMR chart, not
+when they sign or copy it. Record material corrections (duration, dose,
+negation, speaker) separately from style edits. Use aggregate counts and
+elapsed time, not patient text. The public sample contributes no pilot data.
 
 Local automated coverage includes public allowance edge cases, signup/public
 copy, signing and handoff boundaries, translations and prerendered HTML.

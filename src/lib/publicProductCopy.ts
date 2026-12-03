@@ -6,18 +6,12 @@ export function publicProductCopy(language: string) {
     ai: 'L’IA aide à transcrire et à rédiger, lorsque le service est configuré et le consentement confirmé. Les recommandations de diagnostic et de traitement ne sont pas incluses.',
     emr: 'Copiez ou téléchargez la note signée, puis classez-la dans votre DME. GPTDoc ne fournit pas de connexion directe au fournisseur du DME ni de confirmation automatique du classement.',
     verification: 'Nous visons une vérification du permis sous cinq jours. Ce délai est distinct des notes gratuites et de la facturation. Une vérification en attente ne suspend pas automatiquement l’accès après cinq jours.',
-    plans: '79 $ CAD/mois',
-    clinicPlan: '79 $ CAD par clinicien par mois',
-    staffSeat: '49 $ CAD par membre du personnel par mois',
     outsideScope: 'Les interactions entre médicaments, la soumission de demandes de paiement OHIP, les appels vidéo intégrés et les dossiers partagés entre cliniciens ne sont pas inclus.',
   } : {
     audience: 'Designed first for independent clinicians in Ontario.',
     ai: 'AI helps transcribe and draft when the service is configured and consent is confirmed. Diagnosis and treatment recommendations are not included.',
     emr: 'Copy or download the signed note, then file it in your EMR. GPTDoc does not provide a direct vendor connection or automatically confirm filing.',
     verification: 'We aim to review your licence within five days. This is separate from free notes and billing. Pending verification does not automatically pause access after five days.',
-    plans: 'CAD $79/month',
-    clinicPlan: 'CAD $79 per clinician per month',
-    staffSeat: 'CAD $49 per staff member per month',
     outsideScope: 'Drug-interaction checking, OHIP claim submission, built-in video calls and shared charts between clinicians are not included.',
   };
 }

@@ -1,52 +1,46 @@
 import { useEffect, useState } from 'react';
+import { parsePublicPrices, type PublicPrices } from '@/lib/publicPrices';
 
-/**
- * How many free notes a new account gets on this deployment, for the public
- * pages. Null until the server has answered, and if it does not.
- *
- * The number is a server setting and can be zero. A page must therefore be
- * true without it: say what is always the case, and add the free notes only
- * once this returns a number above zero.
- *
- * A plain fetch, and deliberately not the API client. The public pages are
- * rendered to HTML when the site is built (src/prerender.tsx), and the client
- * opens a channel between browser tabs as it loads: imported here, it kept
- * the build from ever finishing. src/prerender.scope.test.ts holds that line.
- */
-const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+// This is a public, credential-free read. Never load the clinical API during prerender.
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+type Offer = { trialNoteLimit: number | null; prices: PublicPrices };
+const unknown: Offer = { trialNoteLimit: null, prices: {} };
+let cached = unknown;
+let until = 0;
+let pending: Promise<Offer> | null = null;
 
-let known: number | null = null;
-let asked: Promise<number | null> | null = null;
-
-function ask(): Promise<number | null> {
-  asked ??= fetch(`${API_URL}/billing/offer`)
-    .then((response) => (response.ok ? response.json() : null))
-    .then((body: { trialNoteLimit?: unknown } | null) => {
+function ask(): Promise<Offer> {
+  if (Date.now() < until) return Promise.resolve(cached);
+  if (pending) return pending;
+  pending = fetch(`${API_URL}/billing/offer`, { credentials: 'omit', signal: AbortSignal.timeout(5000) })
+    .then(async response => {
+      if (!response.ok) return unknown;
+      const body = await response.json();
       const limit = body?.trialNoteLimit;
-      known = typeof limit === 'number' && Number.isInteger(limit) && limit >= 0 ? limit : null;
-      // No answer may be a server that is starting; the next page asks again.
-      if (known === null) asked = null;
-      return known;
+      return { trialNoteLimit: Number.isSafeInteger(limit) && limit >= 0 ? limit as number : null, prices: parsePublicPrices(body?.prices) };
     })
-    .catch(() => {
-      asked = null;
-      return null;
+    .catch(() => unknown)
+    .then(offer => {
+      cached = offer;
+      until = Date.now() + (offer.prices.pro_monthly ? 60_000 : 10_000);
+      pending = null;
+      return offer;
     });
-  return asked;
+  return pending;
 }
 
-export function useTrialOffer(): number | null {
-  const [limit, setLimit] = useState<number | null>(known);
+export function usePublicOffer(): Offer {
+  const [offer, setOffer] = useState(() => Date.now() < until ? cached : unknown);
   useEffect(() => {
-    let active = true;
-    void ask().then((value) => { if (active) setLimit(value); });
-    return () => { active = false; };
+    let mounted = true;
+    const refresh = () => { void ask().then(value => { if (mounted) setOffer(value); }); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { mounted = false; window.removeEventListener('focus', refresh); };
   }, []);
-  return limit;
+  return offer;
 }
 
-/** For tests: forget what an earlier test was told. */
-export function resetTrialOfferForTests(): void {
-  known = null;
-  asked = null;
-}
+export function useTrialOffer(): number | null { return usePublicOffer().trialNoteLimit; }
+
+export function resetTrialOfferForTests(): void { cached = unknown; until = 0; pending = null; }

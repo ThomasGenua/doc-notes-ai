@@ -5,23 +5,32 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
 import { AccountAccessSummary } from '@/components/public/AccountAccessSummary';
 import { publicProductCopy } from '@/lib/publicProductCopy';
+import { usePublicOffer } from '@/hooks/useTrialOffer';
+import { priceLabel, unconfirmedPrice } from '@/lib/publicPrices';
 
 export default function Pricing() {
   const { language } = useLanguage(); const fr = language === 'fr';
   const copy = publicProductCopy(language);
+  const { prices } = usePublicOffer();
+  const monthly = priceLabel(language, prices, 'pro_monthly');
+  const yearly = priceLabel(language, prices, 'pro_yearly');
+  const clinic = priceLabel(language, prices, 'clinic_monthly');
+  const staff = priceLabel(language, prices, 'clinic_staff_monthly');
   return <PublicShell><Helmet><title>Pricing — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/pricing')} /></Helmet>
     <main className="mx-auto max-w-3xl px-6 py-20">
       <h1 className="text-4xl font-bold">{fr ? 'Tarifs' : 'Pricing'}</h1>
       <h2 className="mt-8 text-2xl">{fr ? 'Professionnel' : 'Professional'}</h2>
-      <p className="mt-4 text-xl">{copy.plans}</p>
-      <p className="mt-3">{fr ? 'Les mêmes fonctions de documentation, facturées mensuellement.' : 'The same documentation features, billed monthly.'}</p>
+      <p className="mt-4 text-xl">{monthly ?? unconfirmedPrice(language)}</p>
+      {yearly && <p className="mt-2 text-xl">{yearly}</p>}
       <AccountAccessSummary pricingLink={false} />
-      <h2 className="mt-8 text-2xl">{fr ? 'Clinique' : 'Clinic'}</h2>
-      <p className="mt-4 text-xl">{copy.clinicPlan}</p>
+      {clinic && <section><h2 className="mt-8 text-2xl">{fr ? 'Clinique' : 'Clinic'}</h2>
+      <p className="mt-4 text-xl">{clinic}</p>
       <p className="mt-3">{fr ? 'Une seule facture mensuelle pour la clinique, une place par clinicien. Le propriétaire du cabinet achète le forfait et choisit le nombre de places; les collègues se joignent par invitation et sont couverts dès qu’ils acceptent. Le personnel n’occupe pas de place. Chaque clinicien garde ses propres dossiers : le forfait ne partage pas les dossiers des patients.' : 'One monthly bill for the clinic, a seat for each clinician. The practice owner buys the plan and chooses the number of seats; colleagues join by invitation and are covered as soon as they accept. Staff do not take a seat. Each clinician keeps their own records: the plan does not share patient charts.'}</p>
-      <h2 className="mt-8 text-2xl">{fr ? 'Personnel de bureau' : 'Office staff'}</h2>
-      <p className="mt-4 text-xl">{copy.staffSeat}</p>
+      </section>}
+      {staff && <section><h2 className="mt-8 text-2xl">{fr ? 'Personnel de bureau' : 'Office staff'}</h2>
+      <p className="mt-4 text-xl">{staff}</p>
       <p className="mt-3">{fr ? 'Une place pour chaque membre du personnel de bureau de la clinique : réception, adjointe administrative, gestionnaire. La place donne accès à l’accueil : l’horaire du jour de chaque clinicien qui l’autorise, la prise et la modification des rendez-vous et l’inscription des patients. Le personnel ne voit jamais les notes, les enregistrements, les ordonnances ni les résultats. Chaque clinicien décide s’il ouvre son horaire, et chaque consultation et modification est consignée dans son journal d’audit. Le propriétaire du cabinet achète les places.' : 'A seat for each member of the clinic’s office staff: front desk, office assistant, manager. The seat opens the front desk: the day schedule of each clinician who allows it, booking and changing visits, and registering patients. Staff never see notes, recordings, prescriptions or results. Each clinician decides whether to open their schedule, and every look and change is recorded in their audit log. The practice owner buys the seats.'}</p>
+      </section>}
       <h2 className="mt-8 text-xl font-semibold">{fr ? 'Ce qui est inclus' : 'What is included'}</h2>
       <p className="mt-3">{fr ? 'Préparation et révision des notes, signature, historique des consultations et export manuel.' : 'Note preparation and review, signing, consultation history and manual export.'}</p>
       <p className="mt-3">{copy.ai}</p>

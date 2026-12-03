@@ -1,6 +1,7 @@
 import Stripe from 'stripe';
 import { config } from '../config.js';
 import { checkoutIsConfigured } from './plans.js';
+import { makePriceReader, type CheckoutPlan } from './checkout-prices.js';
 
 /**
  * The one Stripe client, for GPTDoc's own subscription.
@@ -65,6 +66,20 @@ export function staffPriceId(): string | undefined {
 /** Office staff seats need the same key and webhook as every other plan, and their own price. */
 export function staffCheckoutAvailable(): boolean {
   return Boolean(config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET && staffPriceId());
+}
+
+const readPrices = makePriceReader(id => stripe()!.prices.retrieve(id, {}, { timeout: 2500, maxNetworkRetries: 0 }));
+
+/** Read the very same IDs as the checkout handlers, never product defaults or historical DB amounts. */
+export function checkoutPrices(activePlans: readonly string[]) {
+  const ids: Partial<Record<CheckoutPlan, string | undefined>> = {
+    pro_monthly: checkoutAvailable() ? monthlyPriceId() : undefined,
+    pro_yearly: checkoutAvailable() ? yearlyPriceId() : undefined,
+    clinic_monthly: clinicCheckoutAvailable() ? clinicPriceId() : undefined,
+    clinic_staff_monthly: staffCheckoutAvailable() ? staffPriceId() : undefined,
+  };
+  for (const key of Object.keys(ids) as CheckoutPlan[]) if (!activePlans.includes(key)) delete ids[key];
+  return readPrices(ids);
 }
 
 /** Where the browser app lives, for the pages Stripe sends the clinician back to. */

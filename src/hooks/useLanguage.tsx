@@ -19,10 +19,10 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "nav.getstarted": "Create your account",
 
     "hero.badge": "Ontario-first · independent clinicians",
-    "hero.title.1": "Less documentation.",
-    "hero.title.2": "More time with your patients.",
+    "hero.title.1": "Finish the note",
+    "hero.title.2": "while the visit is still fresh.",
     "hero.subtitle":
-      "An AI scribe for independent Ontario clinicians. Record with consent, review and edit the draft, then manually copy the signed note into your existing EMR. A documentation companion, not a replacement EMR.",
+      "An AI scribe for independent Ontario clinicians. Record with consent, review the draft against the transcript, sign it, then copy it into your EMR.",
     "hero.cta.trial": "Create your account",
     "hero.cta.demo": "Try the demo",
     "hero.cta.practice": "Try a sample visit",
@@ -51,10 +51,9 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "GPTDoc does not train models on your health information. External processing depends on the provider terms described in our privacy policy. AI features do send the relevant chart content to our inference subprocessor to produce a result, which for Canadian customers involves processing outside Canada unless a Canadian-resident or self-hosted gateway is configured — every such disclosure is recorded in the audit trail before the data is sent. See our privacy policy for the details.",
 
     "pricing.title": "Pricing",
-    "pricing.subtitle": "One documentation plan, billed monthly.",
+    "pricing.subtitle": "Check the current price before you subscribe.",
     "pricing.pilot.name": "Professional",
     "pricing.pilot.desc": "Independent clinicians only. Ambient documentation companion.",
-    "pricing.pilot.price": "CAD $79/month",
     "pricing.pilot.cta": "Create your account",
 
     "faq.title": "Common questions",
@@ -135,10 +134,10 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "nav.getstarted": "Créer votre compte",
 
     "hero.badge": "Ontario d'abord · cliniciennes et cliniciens indépendants",
-    "hero.title.1": "Moins de documentation.",
-    "hero.title.2": "Plus de temps avec vos patients.",
+    "hero.title.1": "Terminez votre note",
+    "hero.title.2": "pendant que la visite est encore fraîche à l’esprit.",
     "hero.subtitle":
-      "Un scripteur IA pour les cliniciennes et cliniciens indépendants en Ontario. Enregistrez avec consentement, révisez et modifiez le brouillon, puis copiez manuellement la note signée dans votre DME existant. Un compagnon de documentation, pas un DME de remplacement.",
+      "Un scribe IA pour les cliniciennes et cliniciens indépendants en Ontario. Enregistrez avec consentement, comparez le brouillon à la transcription, signez la note, puis copiez-la dans votre DME.",
     "hero.cta.trial": "Créer votre compte",
     "hero.cta.demo": "Essayer la démo",
     "hero.cta.practice": "Essayer une visite fictive",
@@ -167,10 +166,9 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
       "GPTDoc n’entraîne pas de modèles sur vos données de santé. Le traitement externe dépend des conditions du fournisseur décrites dans notre politique de confidentialité. Les fonctions d'IA transmettent le contenu du dossier concerné à notre sous-traitant d'inférence, ce qui implique un traitement hors du Canada sauf passerelle canadienne ou auto-hébergée — chaque divulgation est consignée avant l'envoi. Voir notre politique de confidentialité.",
 
     "pricing.title": "Tarifs",
-    "pricing.subtitle": "Un forfait de documentation, facturé mensuellement.",
+    "pricing.subtitle": "Vérifiez le tarif en vigueur avant de vous abonner.",
     "pricing.pilot.name": "Professionnel",
     "pricing.pilot.desc": "Cliniciennes et cliniciens indépendants. Compagnon de documentation ambiante.",
-    "pricing.pilot.price": "79 $ CAD/mois",
     "pricing.pilot.cta": "Créer votre compte",
 
     "faq.title": "Questions fréquentes",

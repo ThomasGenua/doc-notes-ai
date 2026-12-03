@@ -244,6 +244,8 @@ export const PLAN_MESSAGES = {
     'サブスクリプションを読み込めませんでした。しばらくしてからもう一度お試しください。',
     'Impossibile caricare l’abbonamento. Riprova tra un momento.',
   ],
+  'These are prices for new subscriptions. Check your renewal amount in Manage billing.': ['Ces tarifs s’appliquent aux nouveaux abonnements. Vérifiez le montant de votre renouvellement dans Gérer la facturation.', 'Estos precios son para nuevas suscripciones. Consulta el importe de renovación en Gestionar facturación.', 'Estes preços são para novas assinaturas. Confira o valor da renovação em Gerenciar cobrança.', '这些价格适用于新订阅。请在“管理账单”中查看续订金额。', '新規契約向けの料金です。更新料金は請求管理で確認してください。', 'Questi prezzi si applicano ai nuovi abbonamenti. Verifica il costo del rinnovo in Gestisci fatturazione.'],
+  'Current subscription prices are unavailable. Retry or contact support before subscribing.': ['Les tarifs actuels ne sont pas disponibles. Réessayez ou contactez l’assistance avant de vous abonner.', 'Los precios actuales no están disponibles. Vuelve a intentarlo o contacta con soporte antes de suscribirte.', 'Os preços atuais não estão disponíveis. Tente novamente ou fale com o suporte antes de assinar.', '当前订阅价格不可用。订阅前请重试或联系支持。', '現在の契約料金を表示できません。契約前に再試行するか、サポートにお問い合わせください。', 'I prezzi attuali non sono disponibili. Riprova o contatta l’assistenza prima di abbonarti.'],
   'Professional': ['Professionnel', 'Profesional', 'Profissional', '专业版', 'プロフェッショナル', 'Professionale'],
   'Current': ['Actuel', 'Actual', 'Atual', '当前', '現在', 'Attuale'],
   'Monthly': ['Mensuel', 'Mensual', 'Mensal', '按月', '月払い', 'Mensile'],
