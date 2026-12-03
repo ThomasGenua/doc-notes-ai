@@ -27,7 +27,6 @@ export const SHORT_NOTICE_MESSAGES = {
   "Call manually. Only promise the visit after booking is confirmed.": ["Appelez vous-même. Ne promettez le rendez-vous qu’après confirmation de la réservation.","Llame manualmente. Ofrezca la cita como definitiva solo tras confirmar la reserva.","Ligue manualmente. Só garanta a vaga após confirmar o agendamento.","请人工致电。仅在预约确认后向患者承诺该时段。","手動で電話し、予約が確定してから患者に確約してください。","Chiama manualmente. Garantisci il posto solo dopo la conferma della prenotazione."],
   "Held until": ["Réservé provisoirement jusqu’à","Apartado hasta","Reservado temporariamente até","暂留至","仮確保の期限","Bloccato fino alle"],
   "Patient accepts — book this slot": ["Le patient accepte — réserver le créneau","El paciente acepta: reservar cita","O paciente aceitou — agendar a vaga","患者已接受，确认预约","患者が同意：この枠を予約","Il paziente accetta: prenota il posto"],
-  "minutes": ["minutes","minutos","minutos","分钟","分","minuti"],
   "Patient declined": ["Le patient a refusé","El paciente rechazó la cita","O paciente recusou","患者已拒绝","患者が辞退","Il paziente ha rifiutato"],
   "Release without calling": ["Libérer sans appeler","Liberar sin llamar","Liberar sem ligar","未经致电，释放时段","電話せずに解放","Libera senza chiamare"],
   "This opening is unavailable or held by another caller.": ["Ce créneau est indisponible ou réservé par un collègue.","Esta cita no está disponible o la ha apartado otra persona.","Esta vaga está indisponível ou reservada por outro atendente.","此时段不可用或已由其他接待人员暂留。","この枠は利用できないか、別の担当者が仮確保しています。","Il posto non è disponibile o è bloccato da un altro operatore."],

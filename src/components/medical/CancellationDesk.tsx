@@ -28,7 +28,7 @@ export function ShortNoticePreference({practiceId,clinicianId,patientId}:{patien
     if(key.current.sig!==sig)key.current={sig,id:crypto.randomUUID()};
     if(await run('enrol',{...options,mutationId:key.current.id})){key.current={sig:'',id:''};await refresh();}}
   return <fieldset disabled={busy} className="grid gap-2"><Button type="button" variant="outline" onClick={()=>void refresh()}>{ui('Short-notice list')}</Button>
-    {opened&&state&&(state.entry?<><p>{ui('Opted in until')} {state.entry.until} · {ui(DESK_VISIT_TYPES.find(t=>t.value===state.entry?.type)?.label??'Visit type')} · {state.entry.minutes} {ui('minutes')}</p>
+    {opened&&state&&(state.entry?<><p>{ui('Opted in until')} {state.entry.until} · {ui(DESK_VISIT_TYPES.find(t=>t.value===state.entry?.type)?.label??'Visit type')} · {ui('{count} minutes',{count:state.entry.minutes})}</p>
       <Button type="button" onClick={async()=>{if(window.confirm(ui('Withdraw short-notice consent?'))&&await run('withdraw',{...scope,entryId:state.entry!.id,confirmed:true}))await refresh();}}>{ui('Withdraw short-notice consent')}</Button></>:
       <><label>{ui('Visit type')}<select className="block border" value={type} onChange={e=>kind(e.target.value)}>{DESK_VISIT_TYPES.map(t=><option key={t.value} value={t.value}>{ui(t.label)}</option>)}</select></label>
         <label>{ui('Duration')}<select className="block border" value={minutes} onChange={e=>length(Number(e.target.value))}>{DESK_VISIT_DURATIONS.map(m=><option key={m} value={m}>{m}</option>)}</select></label>
