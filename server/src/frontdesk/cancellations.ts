@@ -5,7 +5,7 @@ import {config} from '../config.js';
 import {calendarDay} from '../clinical/connected/daily-shared.js';
 import {confirmFrontDesk,frontDeskTransaction,FrontDeskRefusal} from './access.js';
 
-const id=z.string().uuid(), scope=z.object({practiceId:id,clinicianId:id});
+const id=z.string().uuid().transform(value=>value.toLowerCase()), scope=z.object({practiceId:id,clinicianId:id});
 const patient=scope.extend({patientId:id}).strict(),slot=scope.extend({slotId:id}).strict();
 const enrol=patient.extend({mutationId:id,confirmed:z.literal(true),first:calendarDay,last:calendarDay,
   type:z.enum(['new-patient','follow-up','urgent','telehealth','phone','annual-physical']),minutes:z.number().int().min(5).max(240),part:z.enum(['any','morning','afternoon'])}).strict();
@@ -30,7 +30,7 @@ export async function cancellationAction(staff:string,action:string,raw:unknown)
   return frontDeskTransaction(staff,async tx=>{
     await confirmFrontDesk(tx,staff,b.practiceId,b.clinicianId);
     // Same lock used by every appointment write; re-read state after any wait.
-    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[b.clinicianId]);
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,0))',[b.clinicianId]);
     await tx.query(`UPDATE ${offers} SET outcome='expired',recorded_at=clock_timestamp() WHERE clinician_id=$1 AND outcome='calling' AND expires_at<=clock_timestamp()`,[b.clinicianId]);
     if(['preference','enrol','withdraw'].includes(action)){
       const who=patient.parse({practiceId:b.practiceId,clinicianId:b.clinicianId,patientId:(raw as {patientId?:unknown}).patientId});

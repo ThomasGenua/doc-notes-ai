@@ -142,7 +142,7 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     for(const v of [one,one,two])assert.equal((await act(staff,'enrol',v)).status,200);
     const board=await (await act(staff,'board',slot)).json() as {candidates:Array<{entryId:string;name:string}>};
     assert.equal(board.candidates.length,2);assert.deepEqual(Object.keys(board.candidates[0]!).sort(),['entryId','name']);
-    const claims=await Promise.all([act(staff,'claim',{...slot,entryId:one.mutationId}),act(lateStaff,'claim',{...slot,entryId:two.mutationId})]);
+    const claims=await Promise.all([act(staff,'claim',{...slot,entryId:one.mutationId}),act(lateStaff,'claim',{...slot,clinicianId:provider.id.toUpperCase(),slotId:slotId.toUpperCase(),entryId:two.mutationId})]);
     assert.deepEqual(claims.map(r=>r.status).sort(),[200,409]);
     const [caller,other,selected]=claims[0]!.ok?[staff,lateStaff,one]:[lateStaff,staff,two];
     const theirs=await (await act(other,'board',slot)).json() as Json;assert.deepEqual([theirs.mine,theirs.available],[null,false]);
