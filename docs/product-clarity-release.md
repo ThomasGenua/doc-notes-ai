@@ -62,7 +62,7 @@ of identifiable audio before clinical use. See the privacy policy and
    the correction and simulated filing sequence. Copy/export alone must not
    show confirmed EMR filing. The separate “Try the demo” action should still
    open the sample workspace with its demo banner.
-3. Check `node scripts/check-public-entrypoints.mjs https://gptdoc.ai`. It reads the actual HTML, so a 200 response containing the old home or a 404 screen does not pass. Publish both `dist/pricing/index.html` and `dist/practice/index.html`, and the matching assets.
+3. Check `node scripts/check-public-entrypoints.mjs https://gptdoc.ai https://api.gptdoc.ai`. It checks the actual page HTML and the anonymous monthly checkout quote; a 200 response containing an old home, a 404 screen or no price does not pass. Publish both `dist/pricing/index.html` and `dist/practice/index.html`, and the matching assets.
    Compare signup, Pricing and FAQ. They must show the same free-note allowance
    returned by `/billing/offer`, or qualified wording if it is unavailable.
    None should promise five days of unrestricted free access. The public API must allow an anonymous GET to `/billing/offer`; do not make any other billing route public. For example, `curl --fail https://api.gptdoc.ai/billing/offer` should return the offer, not a login page or a 401. Redeploy the API as well as the frontend. Check optional clinic, staff and annual amounts only when the plan is on sale and has a configured checkout price.

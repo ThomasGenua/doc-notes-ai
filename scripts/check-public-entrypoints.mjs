@@ -16,3 +16,13 @@ for (const [path, content] of routes) {
   if (path === '/practice') assert.ok(html.includes('three months') && html.includes('three weeks'), 'Missing fictional correction');
   console.log('OK ' + path);
 }
+// A static page deliberately renders without an amount. Supply the deployed API
+// origin too when checking a release that is supposed to sell subscriptions.
+if (process.argv[3]) {
+  const response = await fetch(new URL('/billing/offer', process.argv[3]), { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+  assert.equal(response.status, 200, 'The public billing offer is not reachable anonymously');
+  const quote = (await response.json()).prices?.pro_monthly;
+  assert.ok(quote?.currency === 'cad' && quote.interval === 'month' && Number.isFinite(quote.amount) && quote.amount >= 0,
+    'The API did not confirm a Professional monthly checkout price');
+  console.log('OK /billing/offer — Professional CAD ' + quote.amount + '/month');
+}

@@ -12,7 +12,10 @@ let pending: Promise<Offer> | null = null;
 function ask(): Promise<Offer> {
   if (Date.now() < until) return Promise.resolve(cached);
   if (pending) return pending;
-  pending = fetch(`${API_URL}/billing/offer`, { credentials: 'omit', signal: AbortSignal.timeout(5000) })
+  // An older WebView or a disabled fetch must not take down the public pages.
+  pending = Promise.resolve().then(() => fetch(`${API_URL}/billing/offer`, {
+    credentials: 'omit', signal: globalThis.AbortSignal?.timeout?.(5000),
+  }))
     .then(async response => {
       if (!response.ok) return unknown;
       const body = await response.json();
