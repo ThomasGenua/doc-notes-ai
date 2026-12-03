@@ -17,6 +17,7 @@ export interface HL7Message {
   };
   pid: {
     patientId: string;
+    authority: string;
     /** PID-3 component 1, usually a health number or MRN. */
     healthNumber: string;
     /** PID-5 components 1 and 2, kept separately so a name match is never guessed. */
@@ -55,7 +56,7 @@ export function parseHL7(raw: string): HL7Message | null {
     const msg: HL7Message = {
       msh: { sendingApp: '', sendingFacility: '', messageType: '', dateTime: '', messageId: '' },
       pid: {
-        patientId: '', healthNumber: '', familyName: '', givenName: '',
+        patientId: '', authority:'', healthNumber: '', familyName: '', givenName: '',
         patientName: '', dateOfBirth: '', gender: '',
       },
       obr: {
@@ -79,6 +80,7 @@ export function parseHL7(raw: string): HL7Message | null {
         // PID-3 may repeat with '~'; the first repetition is the primary id.
         const idParts = ((fields[3] || '').split('~')[0] || '').split('^');
         msg.pid.healthNumber = idParts[0] || '';
+        msg.pid.authority = idParts[3] || '';
         msg.pid.patientId = msg.pid.healthNumber;
         const nameParts = ((fields[5] || '').split('~')[0] || '').split('^');
         msg.pid.familyName = nameParts[0] || '';

@@ -108,7 +108,11 @@ export interface Hl7IngestResult {
   ack: string;
 }
 
-export async function ingestHl7Inbound(actor: Actor, rawValue: unknown): Promise<Hl7IngestResult> {
+export function lockHl7Delivery(tx:Tx, owner:string, control:string) {
+  return tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['hl7-delivery:'+owner+':'+control]);
+}
+
+export async function ingestHl7Inbound(actor: Actor, rawValue: unknown, existingTx?:Tx): Promise<Hl7IngestResult> {
   const raw = typeof rawValue === 'string'
     ? rawValue
     : typeof (rawValue as { payload?: unknown } | null)?.payload === 'string'
@@ -131,22 +135,18 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown): Promise
   const rawHash = createHash('sha256').update(raw, 'utf8').digest('hex');
   const ack = buildMsaAck(controlId, 'AA', 'Accepted and held for review');
 
-  try {
-    return await withActor(actor, async (tx) => {
+  const hold = async (tx:Tx):Promise<Hl7IngestResult> => {
+      await lockHl7Delivery(tx,actor.userId,controlId);
       await writing(tx);
-      // No FOR SHARE here: a row lock requires UPDATE privilege, and the
-      // clinician role deliberately holds only SELECT/INSERT on this queue.
-      // Two concurrent deliveries of one control id are settled by the
-      // unique index and the conflict path below, not by locking the read.
-      // Found by running this suite against a real RLS-enforcing database.
-      const prior = await tx.query<{ intake_id: string | null; matched_patient_id: string | null; unmatched_reason: string | null }>(
-        `SELECT intake_id, matched_patient_id, unmatched_reason
+      const prior = await tx.query<{ intake_id: string | null; matched_patient_id: string | null; unmatched_reason: string | null;raw_hash:string }>(
+        `SELECT intake_id, matched_patient_id, unmatched_reason,raw_hash
            FROM public.inbound_hl7_messages
           WHERE physician_id = $1 AND control_id = $2
 `,
         [actor.userId, controlId],
       );
       if (prior.rows[0]?.intake_id) {
+        if(prior.rows[0].raw_hash!==rawHash)throw new Hl7InboundError(409,'Control ID already used for different content; contact the sender.');
         return {
           intakeId: prior.rows[0].intake_id,
           idempotent: true,
@@ -157,6 +157,8 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown): Promise
           ack,
         };
       }
+      if((await tx.query("SELECT 1 FROM public.interop_messages WHERE physician_id=$1 AND kind='hl7_oru' AND control_id=$2",[actor.userId,controlId])).rowCount)
+        throw new Hl7InboundError(409,'This delivery was already processed by the original lab interface.');
 
       const intakeId = randomUUID();
       await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`intake-inbound:${actor.userId}:${clinicalHash}`]);
@@ -249,29 +251,6 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown): Promise
         unmatchedReason: match.reason,
         ack,
       };
-    });
-  } catch (error) {
-    if ((error as { code?: string }).code === '23505') {
-      const prior = await withActor(actor, (tx) =>
-        tx.query<{ intake_id: string | null; matched_patient_id: string | null; unmatched_reason: string | null }>(
-          `SELECT intake_id, matched_patient_id, unmatched_reason
-             FROM public.inbound_hl7_messages
-            WHERE physician_id = $1 AND control_id = $2`,
-          [actor.userId, controlId],
-        ),
-      );
-      if (prior.rows[0]?.intake_id) {
-        return {
-          intakeId: prior.rows[0].intake_id,
-          idempotent: true,
-          duplicate: false,
-          duplicateOf: null,
-          matchedPatientId: prior.rows[0].matched_patient_id,
-          unmatchedReason: prior.rows[0].unmatched_reason,
-          ack,
-        };
-      }
-    }
-    throw error;
-  }
+  };
+  return existingTx ? hold(existingTx) : withActor(actor,hold);
 }

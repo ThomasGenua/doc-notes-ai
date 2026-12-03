@@ -53,6 +53,7 @@ import { researchDeepAction } from './research-deep.js';
 import { visitDocumentAction } from './visit-documents.js';
 import {paperworkAction} from './paperwork-bundles.js';
 import {morningChangesAction} from './morning-changes.js';
+import {heldLabAction} from './held-lab.js';
 import {AiAccessError} from '../../billing/access.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
@@ -67,6 +68,7 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if(group==='held-lab')return res.json(await heldLabAction(req.actor,action,body));
       if(group==='research'&&action==='follow-up')return res.json(await researchFollowup(req.actor,body));
       if(group==='research-deep')return res.json(await researchDeepAction(req.actor,action,body));
       if(group==='visit-documents')return res.json(await visitDocumentAction(req.actor,action,body));

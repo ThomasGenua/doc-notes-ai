@@ -10,10 +10,11 @@ import {PdfPagePreview} from './PdfPagePreview';
 import {PdfThumbnailStrip} from './PdfThumbnailStrip';
 import {FilingCorrection} from './FilingCorrection';
 import {parseIntakeRange} from '@/lib/intakeSelection';
+import {HeldLabReview} from './HeldLabReview';
 const categories={general:'General document',lab:'Lab document',imaging:'Imaging document',referral:'Referral document',discharge:'Discharge document'};
 type Category=keyof typeof categories;
 interface Draft {pages:number[];patientId:string|null;title:string;category:Category}
-interface Intake {id:string;file_name:string;page_count:number;version:number;state:string;pages:Array<{page:number;text:string}>;draft?:Partial<Draft>}
+interface Intake {id:string;file_name:string;source?:string;page_count:number;version:number;state:string;pages:Array<{page:number;text:string}>;draft?:Partial<Draft>}
 interface Patient {id:string;first_name:string;last_name:string;date_of_birth:string|null;date_found?:boolean;identityHash:string}
 interface Detail {item:Intake;filings:Array<{id:string;intake_id:string;document_id:string;page_numbers:number[];first_name:string;last_name:string;file_name:string;withdrawn_at:string|null}>;duplicates:Array<{id:string;file_name:string;state:string}>;duplicatesLimited:boolean}
 interface Queue {items:Intake[];nextCursor:string|null}
@@ -49,7 +50,7 @@ function IntakeQueue({owner}:{owner:string}){
     <label className="block">{ui('Sorting queue')}<select value={state} disabled={uploading||client.busy} onChange={e=>{setState(e.target.value);setQueue(null);}} className="border rounded p-2 bg-background"><option value="held">{ui('Identity holding queue')}</option><option value="filed">{ui('Fully filed')}</option><option value="dismissed">{ui('Dismissed intake')}</option></select></label>
     <Button variant="outline" disabled={client.busy||uploading} onClick={()=>void load()}>{ui('Refresh sorting queue')}</Button>
     <Button variant="outline" disabled={client.busy||uploading} onClick={()=>void unsavedWork.request(()=>void resume())}>{ui('Resume saved sorting position')}</Button>
-    {queue&&<><ul>{queue.items.map(item=><li key={item.id} className="border rounded p-2 flex gap-2 items-center"><span translate="no">{item.file_name}</span><span>{item.page_count} {ui('pages')}</span><Button variant="outline" disabled={client.busy||uploading} onClick={()=>void unsavedWork.request(()=>void open(item.id))}>{ui('Sort document')}</Button></li>)}</ul>{!queue.items.length&&<p>{ui('No documents on this page.')}</p>}{queue.nextCursor&&<Button variant="outline" onClick={()=>void unsavedWork.request(()=>void load(queue.nextCursor!))}>{ui('Next page')}</Button>}</>}
+    {queue&&<><ul>{queue.items.map(item=><li key={item.id} className="border rounded p-2 flex gap-2 items-center"><span translate="no">{item.file_name}</span>{item.source!=='hl7'&&<span>{item.page_count} {ui('pages')}</span>}<Button variant="outline" disabled={client.busy||uploading} onClick={()=>void unsavedWork.request(()=>void open(item.id))}>{ui(item.source==='hl7'?'Review incoming lab':'Sort document')}</Button></li>)}</ul>{!queue.items.length&&<p>{ui('No documents on this page.')}</p>}{queue.nextCursor&&<Button variant="outline" onClick={()=>void unsavedWork.request(()=>void load(queue.nextCursor!))}>{ui('Next page')}</Button>}</>}
     {notice&&<p role="status">{notice}</p>}{client.error&&<p role="alert">{ui('The operation could not be confirmed. Your input has been kept for retry.')} <span lang="en">{client.error}</span></p>}
     {selected&&<><Button variant="outline" onClick={()=>void unsavedWork.request(()=>setSelected(null))}>{ui('Close sorting workspace')}</Button><IntakeEditor key={selected} intakeId={selected} onFiled={()=>void load(cursorRef.current??undefined)} onNext={next}/></>}
   </details>;
@@ -74,6 +75,7 @@ function IntakeEditor({intakeId,onFiled,onNext}:{intakeId:string;onFiled:()=>voi
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[intakeId]);
   if(!detail)return <div>{client.error&&<p role="alert" lang="en">{client.error}</p>}<Button onClick={()=>void load()} disabled={client.busy}>{ui('Reload')}</Button></div>;
+  if(detail.item.source==='hl7')return <HeldLabReview key={intakeId} id={intakeId} onFiled={onFiled}/>;
   const used=new Set(detail.filings.filter(row=>!row.withdrawn_at).flatMap(row=>row.page_numbers)),held=detail.item.state==='held';
   const patient=patients.find(item=>item.id===draft.patientId);
   async function candidates(){const result=await client.run<{items:Patient[];limited:boolean;suggestedCategory:Category}>('document-intake/candidates',{id:intakeId,version:detail!.item.version,pages:draft.pages,query});if(result){if(draft.patientId)change({patientId:null});setIdentity(false);setPagesConfirmed(false);setStaticCopy(false);setPatients(result.items);setLimited(result.limited);setCategorySuggestion(result.suggestedCategory);}}

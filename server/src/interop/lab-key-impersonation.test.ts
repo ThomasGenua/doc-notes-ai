@@ -106,7 +106,7 @@ describe('lab integration key identity', { skip: !HAS_DB }, () => {
     // keep it explicit so this fixture stays readable.
     return [
       `MSH|^~\\&|LAB|LAB|GPTDOC|CLINIC|20260101000000||ORU^R01|${messageId}|P|2.5`,
-      `PID|||${patientId}^^^GPTDOC||Patient^Test||20000101|M`,
+      `PID|||${patientId}^^^GPTDOC||Patient^Alpha||20000101|M`,
       `OBR|1||1|TESTCODE^Test Panel|||20260101`,
       `OBX|1|NM|TESTCODE^Test Panel|1|120|mg/dL|70-110|H|||F`,
     ].join('\r\n');
@@ -187,5 +187,29 @@ describe('lab integration key identity', { skip: !HAS_DB }, () => {
     const controlId = `MSG-${randomUUID()}`;
     const res = await submit(oru(patientB, controlId), { 'X-Lab-Interface-Key': keyA });
     assert.equal(res.status, 409, 'physician A\'s key must not resolve physician B\'s patient');
+  });
+  it('holds a name/DOB collision, requires an independently confirmed chart and files only once',async()=>{
+    const twin=randomUUID(),control='AMB-'+randomUUID(),headers={'X-Lab-Interface-Key':keyA};
+    await db.withoutActor(tx=>tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name,date_of_birth) VALUES ($1,$2,'Alpha','Patient','2000-01-01')",[twin,physicianA]));
+    const label='Ambiguous '+control;
+    const payload=oru('external-mrn',control).replace('^^^GPTDOC','^^^LAB').replaceAll('Test Panel',label);
+    const results=await Promise.all([submit(payload,headers),submit(payload,headers)]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,202]);
+    const item=await results[0]!.json() as {intakeId:string;held:boolean;matchedPatientId:string|null};
+    assert.ok(item.held);assert.equal(item.matchedPatientId,null);
+    const count=async()=>Number((await db.withoutActor(tx=>tx.query("SELECT count(*) AS n FROM public.lab_results WHERE physician_id=$1 AND test_name=$2",[physicianA,label]))).rows[0].n);
+    assert.equal(await count(),0);
+    const {heldLabAction}=await import('../clinical/connected/held-lab.js');
+    const actor={userId:physicianA,email:'synthetic@example.test'},id=item.intakeId;
+    await assert.rejects(heldLabAction({userId:physicianB,email:'other@example.test'},'read',{id}),{status:404});
+    const picked=await heldLabAction(actor,'identify',{id,identifier:twin}) as {confirmation:string};
+    const body={id,identifier:twin,patientId:twin,confirmation:picked.confirmation,confirmed:true};
+    await assert.rejects(heldLabAction(actor,'file',{...body,patientId:patientA}),{status:409});
+    await assert.rejects(heldLabAction(actor,'file',{...body,confirmed:false}),{status:400});assert.equal(await count(),0);
+    await Promise.all([heldLabAction(actor,'file',body),heldLabAction(actor,'file',body)]);
+    assert.equal(await count(),1);
+    const stored=(await db.withoutActor(tx=>tx.query('SELECT patient_id,released_to_patient FROM public.lab_results WHERE notes LIKE $1',['HL7 '+control+';%']))).rows;
+    assert.deepEqual(stored,[{patient_id:twin,released_to_patient:false}]);
+    assert.equal((await submit(payload.replace('|120|','|121|'),headers)).status,409);
   });
 });
