@@ -44,7 +44,8 @@ it('never queues a built-in example or an HRM preview; a real submission cannot 
   fireEvent.click(screen.getByRole('button',{name:'Clear input'}));
   fireEvent.change(original(),{target:{value:SAMPLE_HL7}});preview();
   expect(screen.queryByRole('button',{name:'Send to identity holding queue'})).toBeNull();expect(post).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'Clear input'}));fireEvent.change(original(),{target:{value:source}});preview();
+  fireEvent.click(screen.getByRole('button',{name:'Clear input'}));fireEvent.change(original(),{target:{value:source}});
+  fireEvent.click(screen.getByRole('button',{name:'Sample lab'}));expect(original().value).toBe(source);preview();
   let done!:()=>void;
   post.mockImplementationOnce(()=>new Promise(resolve=>{done=()=>resolve({data:response,error:null});}));
   const button=submit();fireEvent.click(button);fireEvent.click(button);expect(post).toHaveBeenCalledTimes(1);

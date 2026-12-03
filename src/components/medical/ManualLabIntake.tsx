@@ -61,7 +61,7 @@ export function ManualLabIntake({owner, examplesEnabled = false, onQueued}: {own
     <legend>{ui('Manual lab intake')}</legend>
     <p>{ui('Preview stays in this browser. Sending places the original in the identity holding queue, not in a chart.')}</p>
     {examplesEnabled && <div className="flex flex-wrap gap-2">{(['Sample lab','OLIS batch example','HRM report example'] as const).map((label,i) =>
-      <Button type="button" variant="outline" key={label} onClick={() => edit(examples[i], true)}>{ui(label)}</Button>)}</div>}
+      <Button type="button" variant="outline" key={label} disabled={!!raw && !sample} onClick={() => edit(examples[i], true)}>{ui(label)}</Button>)}</div>}
     <label>{ui('HL7 message text')}<textarea className="block w-full rounded border p-2 font-mono text-xs" rows={5} autoComplete="off" spellCheck={false} value={raw} onChange={e => edit(e.target.value, sample)}/></label>
     <div className="flex flex-wrap gap-2"><Button type="button" disabled={!raw.trim()} onClick={review}>{ui('Preview lab message')}</Button>
       {raw && <Button type="button" variant="outline" onClick={() => edit('', false)}>{ui('Clear input')}</Button>}</div>
