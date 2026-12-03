@@ -122,6 +122,69 @@ describe('the front desk', { skip: !HAS_DB }, () => {
   const schedule = (who: Account, practice = practiceId) => call(who, `/front-desk/schedule?practiceId=${practice}&date=${day}`);
   const refusal = async (response: Response) => [response.status, ((await response.json()) as Json).code];
 
+  it('requires short-notice opt-in and makes concurrent phone holds and bookings exclusive',async()=>{
+    const [provider,staff,lateStaff]=await Promise.all([account('Short-notice Clinician'),account('Short-notice Desk One'),account('Short-notice Desk Two')]);
+    const practiceId=await practice([[provider,'owner'],[staff,'staff'],[lateStaff,'staff']]);
+    await staffSeats(practiceId,2);await allow(provider,true,practiceId);
+    const a=await patient(provider,'Waiting','One'),b=await patient(provider,'Waiting','Two'),original=await patient(provider,'Original','Cancelled');
+    await db.adminPool.query("UPDATE public.patients SET phone='416-555-0100' WHERE id=ANY($1::uuid[])",[[a,b]]);
+    const openingDay=new Date(Date.now()+18*86_400_000).toISOString().slice(0,10);
+    const slotId=randomUUID(),when=openingDay+'T22:45:00.000Z',base={practiceId,clinicianId:provider.id},slot={...base,slotId};
+    await db.adminPool.query("INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,appointment_type,scheduled_at,duration_minutes,status) VALUES($1,$2,$3,'Original','follow-up',$4,30,'scheduled')",[slotId,provider.id,original,when]);
+    assert.equal((await send(staff,'PATCH','/front-desk/visits/'+slotId,{practiceId,status:'cancelled'})).status,200);
+    const act=(who:Account,op:string,body:unknown)=>send(who,'POST','/front-desk/short-notice/'+op,body);
+    const entry=(patientId:string)=>({...base,patientId,mutationId:randomUUID(),confirmed:true,first:openingDay,last:openingDay,type:'follow-up',minutes:30,part:'afternoon'});
+    const one=entry(a),two=entry(b);
+    // A pre-existing general waitlist row is never an opt-in.
+    await db.adminPool.query("INSERT INTO public.appointment_waitlist(physician_id,patient_id,patient_name,notes) VALUES($1,$2,'Waiting','private chart detail')",[provider.id,a]);
+    assert.deepEqual((await (await act(staff,'board',slot)).json() as Json).candidates,[]);
+    assert.equal((await act(staff,'enrol',{...one,confirmed:false})).status,400);
+    for(const v of [one,one,two])assert.equal((await act(staff,'enrol',v)).status,200);
+    const board=await (await act(staff,'board',slot)).json() as {candidates:Array<{entryId:string;name:string}>};
+    assert.equal(board.candidates.length,2);assert.deepEqual(Object.keys(board.candidates[0]!).sort(),['entryId','name']);
+    const claims=await Promise.all([act(staff,'claim',{...slot,entryId:one.mutationId}),act(lateStaff,'claim',{...slot,entryId:two.mutationId})]);
+    assert.deepEqual(claims.map(r=>r.status).sort(),[200,409]);
+    const [caller,other,selected]=claims[0]!.ok?[staff,lateStaff,one]:[lateStaff,staff,two];
+    const theirs=await (await act(other,'board',slot)).json() as Json;assert.deepEqual([theirs.mine,theirs.available],[null,false]);
+    const mine=(await (await act(caller,'board',slot)).json() as {mine:{id:string;phone:string}}).mine;
+    assert.equal(mine.phone,'416-555-0100');
+    const ordinary=await send(other,'POST','/front-desk/visits',{...base,patientId:a,scheduledAt:when,appointmentType:'follow-up',durationMinutes:30});
+    assert.equal(ordinary.status,409);
+    const outcome={...slot,offerId:mine.id,outcome:'booked'};
+    assert.equal((await act(other,'outcome',outcome)).status,409);
+    await allow(provider,false,practiceId);assert.notEqual((await act(caller,'outcome',outcome)).status,200);await allow(provider,true,practiceId);
+    const responses=await Promise.all([act(caller,'outcome',outcome),act(caller,'outcome',outcome)]);
+    for(const r of responses)assert.equal(r.status,200);
+    const receipts=await Promise.all(responses.map(r=>r.json() as Promise<Json>));assert.equal(receipts[0]!.bookingId,receipts[1]!.bookingId);
+    const booked=await db.adminPool.query("SELECT patient_id FROM public.appointments WHERE physician_id=$1 AND scheduled_at=$2 AND status='scheduled'",[provider.id,when]);
+    assert.deepEqual(booked.rows,[{patient_id:selected.patientId}]);
+    const remaining=selected===one?two:one;
+    const {cancellationAction}=await import('./cancellations.js');
+    const opening=async(time:string)=>{
+      const id=await visit(provider,original,openingDay+'T'+time+':00Z');
+      await db.adminPool.query("UPDATE public.appointments SET status='cancelled',appointment_type='follow-up' WHERE id=$1",[id]);
+      return {...base,slotId:id};
+    };
+    const morning=await opening('15:30'),later=await opening('20:30'),another=await opening('21:30');
+    const boardFor=async(s:typeof slot)=>await cancellationAction(staff.id,'board',s) as {candidates:{entryId:string}[];mine:{id:string}|null};
+    const claimFor=async(s:typeof slot)=>{await cancellationAction(staff.id,'claim',{...s,entryId:remaining.mutationId});return (await boardFor(s)).mine!.id;};
+    assert.deepEqual((await boardFor(morning)).candidates,[],'a clinic-local morning does not match an afternoon opt-in');
+    await db.adminPool.query('UPDATE public.appointments SET duration_minutes=15 WHERE id=$1',[later.slotId]);
+    assert.deepEqual((await boardFor(later)).candidates,[],'wrong duration is not an offer');
+    await db.adminPool.query('UPDATE public.appointments SET duration_minutes=30 WHERE id=$1',[later.slotId]);
+    const expired=await claimFor(later);
+    await db.adminPool.query("UPDATE private.short_notice_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expired]);
+    await assert.rejects(cancellationAction(staff.id,'outcome',{...later,offerId:expired,outcome:'booked'}),{status:409});
+    const again=await claimFor(later);assert.notEqual(again,expired);
+    await cancellationAction(staff.id,'outcome',{...later,offerId:again,outcome:'no-answer'});
+    assert.deepEqual((await boardFor(later)).candidates,[],'no repeat calls for that slot');
+    const stillEligible=await claimFor(another);
+    assert.equal((await act(staff,'withdraw',{...base,patientId:remaining.patientId,entryId:remaining.mutationId,confirmed:true})).status,200);
+    await assert.rejects(cancellationAction(staff.id,'outcome',{...another,offerId:stillEligible,outcome:'booked'}),{status:409});
+    assert.deepEqual((await boardFor(another)).candidates,[]);
+    await allow(provider,false,practiceId);
+  });
+
 
   it('is for office staff with a covered seat, and says which it is not', async () => {
     assert.deepEqual(await refusal(await call(notStaff, '/front-desk')), [403, 'not_practice_staff']);

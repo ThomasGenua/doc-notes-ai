@@ -81,6 +81,8 @@ clinician, who has the chart.
 
 ## Ten-encounter dry run
 
+Three additional synthetic checks: (1) verify the Ministry release date and check a changed Ontario listing; (2) send a report for two fictitious charts with identical names and dates of birth and verify neither receives a result until an independent identifier and the original are confirmed; (3) have two covered receptionists try to fill one cancellation, including an unsuccessful call and a lost booking response. Measure time to confirmed rebooking, and verify one appointment, not two. Do not use real patient records or notify a patient for these exercises.
+
 For ten separate synthetic visits:
 
 1. Sign in with two-factor authentication.

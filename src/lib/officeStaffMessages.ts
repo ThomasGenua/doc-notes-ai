@@ -145,13 +145,13 @@ export const OFFICE_STAFF_MESSAGES = {
   'Visit moved.': ['Rendez-vous déplacé.', 'Cita cambiada de hora.', 'Consulta remarcada.', '就诊时间已更改。', '予約を変更しました。', 'Visita spostata.'],
   'Cancel visit': ['Annuler le rendez-vous', 'Cancelar cita', 'Cancelar consulta', '取消就诊', '予約をキャンセル', 'Annulla visita'],
   'Confirm the change': ['Confirmer la modification', 'Confirmar el cambio', 'Confirmar a alteração', '确认更改', '変更の確認', 'Conferma la modifica'],
-  'Cancel this visit? It cannot be booked again from here.': [
-    'Annuler ce rendez-vous? Il ne pourra pas être réservé de nouveau d’ici.',
-    '¿Cancelar esta cita? No se podrá volver a reservar desde aquí.',
-    'Cancelar esta consulta? Ela não poderá ser agendada novamente daqui.',
-    '取消此次就诊？取消后无法在此处重新预约。',
-    'この予約をキャンセルしますか？ここから再予約することはできません。',
-    'Annullare questa visita? Non potrà essere prenotata di nuovo da qui.',
+  'Cancel this visit? This will not book a replacement.': [
+    'Annuler ce rendez-vous? Aucun rendez-vous de remplacement ne sera réservé.',
+    '¿Cancelar esta cita? No se reservará otra en su lugar.',
+    'Cancelar esta consulta? Nenhuma outra consulta será agendada no lugar.',
+    '取消此次就诊？系统不会自动安排替代预约。',
+    'この予約をキャンセルしますか？代わりの予約は入りません。',
+    'Annullare questa visita? Non verrà prenotata una visita sostitutiva.',
   ],
   'Mark as a no-show? It cannot be undone from here.': [
     'Marquer comme absence? Cela ne peut pas être annulé d’ici.',

@@ -1,5 +1,13 @@
 # Front desk
 
+### Fill a cancellation
+
+In **Book visit**, find and select the patient, then open **Short-notice list**. Record permission to call, the visit type and length, clinic-local date range and morning/afternoon preference. You can close the booking dialog without booking. Reopen the same patient's preferences to withdraw consent. Existing waitlist entries are **not** permission to call. Staff cannot see waitlist notes.
+
+On a future cancelled visit, **Fill this cancellation** lists matching patients in enrollment order. **Hold for my call** reserves the opening for that receptionist for up to ten minutes (never beyond the visit start), then reveals the callback number. Call manually. Record no answer, decline or release without calling. A no-answer or decline does not remove the patient from other openings. No message is sent automatically. Only **Patient accepts — book this slot** creates a replacement appointment; wait for confirmation before promising the slot. The cancelled original remains unchanged.
+
+The seat and clinician's permission are rechecked on every action. The schedule write lock covers ordinary booking and rescheduling too. Acceptance, the actual appointment and the waitlist update commit together, and a lost reply can be retried without a second appointment. Apply standalone migration `0116_short_notice_cancellations.sql` before deploying the API/UI together.
+
 See [callback history and saved follow-up routines](./clinic-callbacks-and-shortcuts.md) for booking-request calls, responsibilities and dates.
 
 What a clinic's office staff can do with a paid seat: run the schedules of the clinicians who allow it. One page, `/front-desk`, for an account that is staff in a practice whose office staff seat covers it.

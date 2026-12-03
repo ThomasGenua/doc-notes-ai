@@ -6863,3 +6863,7 @@ export const Constants = {
     Enums: {},
   },
 } as const
+
+// API projection only. Reception never receives waitlist notes or any clinical fields.
+export type CancellationOffer = {id:string;entryId:string;name:string;phone:string;expiresAt:string};
+export type CancellationBoard = {available:boolean; candidates:{entryId:string;name:string}[]; mine:CancellationOffer|null; booked:boolean};

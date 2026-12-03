@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LanguageToggle } from '@/components/LanguageToggle';
+import {FillCancellation,ShortNoticePreference} from '@/components/medical/CancellationDesk';
 import { IdleSignOut } from '@/components/auth/IdleSignOut';
 import {DeskFollowupQueue} from '@/components/medical/DeskFollowupQueue';
 import { FrontDeskInvitations } from '@/components/medical/FrontDeskInvitations';
@@ -308,10 +309,11 @@ function VisitRow({ visit, practiceId, onChanged, onMove }: { visit: FrontDeskVi
           {ui(DESK_VISIT_STATUS_LABELS[visit.status] ?? 'Scheduled')}
         </Badge>
       </div>
+      {visit.status==='cancelled'&&Date.parse(visit.scheduledAt)>Date.now()&&<FillCancellation key={practiceId+visit.id} practiceId={practiceId} clinicianId={visit.clinicianId} slotId={visit.id} onBooked={onChanged}/>}
       {actions.length > 0 && (
         confirming ? (
           <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={ui('Confirm the change')}>
-            <span className="text-sm">{ui(confirming === 'cancel' ? 'Cancel this visit? It cannot be booked again from here.' : 'Mark as a no-show? It cannot be undone from here.')}</span>
+            <span className="text-sm">{ui(confirming === 'cancel' ? 'Cancel this visit? This will not book a replacement.' : 'Mark as a no-show? It cannot be undone from here.')}</span>
             <Button size="sm" variant="destructive" disabled={busy} onClick={() => void act(confirming)}>{ui(confirming === 'cancel' ? 'Yes, cancel it' : 'Yes, mark it')}</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>{ui('Keep the visit')}</Button>
           </div>
@@ -473,6 +475,7 @@ function BookVisitDialog({ practiceId, clinicians, clinicianId: initialClinician
               <p className="text-muted-foreground">
                 {[patient.dateOfBirth, patient.phone, patient.email, patient.healthCardNumber && `${patient.healthCardNumber} ${patient.healthCardProvince ?? ''}`.trim()].filter(Boolean).join(' · ') || ui('No contact details on file')}
               </p>
+              <ShortNoticePreference key={practiceId+clinicianId+patient.id} practiceId={practiceId} clinicianId={clinicianId} patientId={patient.id}/>
               {editingContact && (
                 <ContactForm
                   patient={patient}

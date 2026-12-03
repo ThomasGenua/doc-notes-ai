@@ -111,7 +111,7 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
     }
 
     try {
-      await api.from('appointment_waitlist').insert({
+      const {error} = await api.from('appointment_waitlist').insert({
         physician_id: user.id,
         patient_id: formData.patientId || null,
         patient_name: formData.patientName.trim(),
@@ -122,6 +122,7 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
         notes: formData.notes || null,
       });
 
+      if (error) throw new Error(error.message);
       toast.success("Added to waitlist");
       setModalOpen(false);
       setFormData({
