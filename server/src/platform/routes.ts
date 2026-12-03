@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { adminPool } from '../db.js';
+import { loadOntarioIndex, snapshotNotice } from '../clinical/ontario-formulary.js';
 import { authenticate, limiter } from '../middleware.js';
 import { revokeAllSessions } from '../auth/service.js';
 import { changePassword, validatePassword } from '../auth/registration.js';
@@ -204,7 +205,9 @@ export function platformAdminRoutes(app: Express): void {
         ) issue ORDER BY occurred_at DESC LIMIT 12
       `),
     ]);
-    res.json({ metrics: metricRows[0], recentSystemIssues: issues });
+    const formulary = await loadOntarioIndex().then(i => snapshotNotice(i.effective))
+      .catch(() => ({state:'unavailable', effective:null, lastUsable:null}));
+    res.json({ metrics: metricRows[0], recentSystemIssues: issues, formulary });
   });
 
   

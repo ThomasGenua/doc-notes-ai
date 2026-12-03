@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageRequest, loadOntarioIndex, ontarioListing, snapshotAgeDays, type OntarioIndex } from './ontario-formulary.js';
+import { coverageRequest, loadOntarioIndex, ontarioListing, snapshotAgeDays, snapshotNotice, type OntarioIndex } from './ontario-formulary.js';
 
 const index:OntarioIndex={schema:1,effective:'2026-10-30',edition:'fixture',products:{
   '00123456':['Synthetic LU','5 mg','tablet','limited-use','000000001'],
   '00123457':['Synthetic CDI','10 mg','tablet','non-benefit',null],
   '00123458':['Synthetic listed','1 mg','tablet','listed',null],
 }};
+test('release owners get advance notice without extending coverage freshness',()=>{
+  const at=(date:string)=>snapshotNotice('2026-11-30',new Date(date+'T12:00Z'));
+  assert.equal(at('2027-01-03').state,'current');
+  assert.deepEqual(at('2027-01-04'),{state:'refresh',effective:'2026-11-30',lastUsable:'2027-01-14'});
+  assert.equal(at('2027-01-14').state,'refresh');assert.equal(at('2027-01-15').state,'unavailable');
+  assert.equal(snapshotNotice('2026-02-30').state,'unavailable');
+});
 test('only an exact DIN is allowed, including leading zeroes and no patient context',()=>{
   assert.ok(coverageRequest.safeParse({din:'00123456'}).success);
   for(const payload of [{din:123456},{din:'123456'},{din:'00123456',patientId:'private'}]) assert.ok(!coverageRequest.safeParse(payload).success);
