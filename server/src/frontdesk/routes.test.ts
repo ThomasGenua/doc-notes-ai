@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type Server } from 'node:http';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
@@ -166,8 +166,9 @@ describe('the front desk', { skip: !HAS_DB }, () => {
       return {...base,slotId:id};
     };
     const morning=await opening('15:30'),later=await opening('20:30'),another=await opening('21:30');
-    const boardFor=async(s:typeof slot)=>await cancellationAction(staff.id,'board',s) as {candidates:{entryId:string}[];mine:{id:string}|null};
-    const claimFor=async(s:typeof slot)=>{await cancellationAction(staff.id,'claim',{...s,entryId:remaining.mutationId});return (await boardFor(s)).mine!.id;};
+    type Opening=typeof base&{slotId:string};
+    const boardFor=async(s:Opening)=>await cancellationAction(staff.id,'board',s) as {candidates:{entryId:string}[];mine:{id:string}|null};
+    const claimFor=async(s:Opening)=>{await cancellationAction(staff.id,'claim',{...s,entryId:remaining.mutationId});return (await boardFor(s)).mine!.id;};
     assert.deepEqual((await boardFor(morning)).candidates,[],'a clinic-local morning does not match an afternoon opt-in');
     await db.adminPool.query('UPDATE public.appointments SET duration_minutes=15 WHERE id=$1',[later.slotId]);
     assert.deepEqual((await boardFor(later)).candidates,[],'wrong duration is not an offer');
@@ -412,7 +413,16 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     const previous=Object.keys(syntheticEnv).map(k=>[k,process.env[k]] as const);
     try{Object.assign(process.env,syntheticEnv);
       const path=connectPath(dial.id),form={AccountSid:settings.account,CallSid:sid,Digits:'1'};
-      const webhook=(signature:string)=>fetch(base+path,{method:'POST',headers:{'x-twilio-signature':signature},body:new URLSearchParams(form)});
+      // A callback comes from the carrier, not the desk browser. Use a fresh
+      // socket after the large optional SDK import, not an idle pooled desk socket.
+      const webhook=(signature:string)=>new Promise<Response>((resolve,reject)=>{
+        const request=httpRequest(base+path,{method:'POST',agent:false,headers:{'x-twilio-signature':signature,'content-type':'application/x-www-form-urlencoded'}},res=>{
+          const status=res.statusCode;if(!status){res.resume();reject(new Error('Missing carrier response status'));return;}
+          const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(Buffer.from(chunk)));
+          res.on('end',()=>resolve(new Response(Buffer.concat(chunks).toString('utf8'),{status,headers:{'content-type':String(res.headers['content-type']??'')}})));
+          res.on('error',reject);
+        });request.on('error',reject);request.end(new URLSearchParams(form).toString());
+      });
       assert.equal((await webhook('invalid')).status,403);
       const signed=twilio.getExpectedTwilioSignature(settings.token,settings.origin+path,form);
       const bridged=await webhook(signed);assert.equal(bridged.status,200);assert.match(bridged.headers.get('content-type')??'',/xml/);

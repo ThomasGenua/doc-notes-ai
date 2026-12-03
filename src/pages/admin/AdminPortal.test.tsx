@@ -126,6 +126,14 @@ describe('who the console opens for', () => {
 });
 
 describe('what the console offers', () => {
+  it.each([
+    ['refresh','Listings from 2026-11-30 are usable only through 2027-01-14 (Ontario time).'],
+    ['unavailable','The current index cannot be used for listing checks.'],
+  ])('warns the release owner when the Ontario index is %s',async(state,notice)=>{
+    admin.dashboard.mockResolvedValue(ok({metrics:METRICS,recentSystemIssues:[],formulary:{state,effective:'2026-11-30',lastUsable:'2027-01-14'}}));
+    open();const warning=await screen.findByText('Ontario drug formulary: release owner action required.');
+    expect(warning.closest('[role=alert]')?.textContent).toContain(notice);
+  });
   it('lists the sections that are switched on, and no others', async () => {
     open();
     const nav = (await screen.findAllByRole('navigation', { name: 'Console sections' }))[0];

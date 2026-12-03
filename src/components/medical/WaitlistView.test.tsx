@@ -2,8 +2,8 @@
 import {cleanup,fireEvent,render,screen,within,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {WaitlistView} from './WaitlistView';
-const mocks=vi.hoisted(()=>({insert:vi.fn(),ok:vi.fn(),fail:vi.fn()}));
-vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'synthetic'}})}));
+const mocks=vi.hoisted(()=>({auth:{user:{id:'synthetic'}},insert:vi.fn(),ok:vi.fn(),fail:vi.fn()}));
+vi.mock('@/hooks/useAuth',()=>({useAuth:()=>mocks.auth}));
 vi.mock('sonner',()=>({toast:{success:mocks.ok,error:mocks.fail}}));
 vi.mock('@/lib/api/client',()=>({api:{from:()=>({insert:mocks.insert,select:()=>({eq:()=>({order:async()=>({data:[],error:null})})})})}}));
 afterEach(cleanup);
