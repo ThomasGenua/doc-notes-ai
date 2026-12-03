@@ -4,6 +4,7 @@ import { authenticate, requirePaidSubscription, limiter } from '../middleware.js
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
+import {fileablePanel} from './fileable-panel.js';
 import { Hl7InboundError, ingestHl7Inbound, lockHl7Delivery } from './hl7-inbound.js';
 import { emrReadiness, requireEmrAdapter } from './emr-adapter.js';
 
@@ -89,7 +90,7 @@ export function interopRoutes(app: Express): void {
     }
   });
   app.post('/interop/hl7/oru', authenticateOrLabKey, limiter(30, 60_000), express.text({type:['application/hl7-v2','text/plain'],limit:'1mb'}), async (req, res) => {
-    const raw = typeof req.body?.payload === 'string'
+    const raw:string = typeof req.body?.payload === 'string'
       ? req.body.payload
       : typeof req.body === 'string'
         ? req.body
@@ -130,7 +131,7 @@ export function interopRoutes(app: Express): void {
       }
 
       const hold = async () => {const held=await ingestHl7Inbound(req.actor,raw,tx);return {status:held.idempotent?200:202,body:{...held,held:true}};};
-      if(parsed.pid.authority!=='GPTDOC'||!isUuid(parsed.pid.patientId)||(await tx.query('SELECT 1 FROM public.inbound_hl7_messages WHERE physician_id=$1 AND control_id=$2',[req.actor.userId,controlId])).rowCount) return hold();
+      if(!fileablePanel(raw)||parsed.pid.authority!=='GPTDOC'||!isUuid(parsed.pid.patientId)||(await tx.query('SELECT 1 FROM public.inbound_hl7_messages WHERE physician_id=$1 AND control_id=$2',[req.actor.userId,controlId])).rowCount) return hold();
       type PatientRow = { id: string; first_name: string; last_name: string;date_of_birth:string|null };
       let patient: PatientRow | null = null;
       if (isUuid(parsed.pid.patientId)) {
@@ -163,9 +164,8 @@ export function interopRoutes(app: Express): void {
       // The name on the chart, not the one in the feed: the row was matched to
       // this patient, and the feed's spelling of the name is not the record's.
       const patientName = patient ? `${patient.first_name} ${patient.last_name}`.trim() : 'Unknown';
-      const resultDate = parsed.obr.resultDate || parsed.obx[0]?.resultDate || new Date().toISOString().slice(0, 10);
+      if((await tx.query('SELECT 1 FROM public.consent_directives WHERE physician_id=$1 AND patient_id=$2 AND effective_on<=public.clinic_today() AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today())',[req.actor.userId,patientId])).rowCount)return hold();
       for (const obx of parsed.obx) {
-        const numeric = Number(obx.value);
         await tx.query(
           `INSERT INTO public.lab_results (
              physician_id, patient_id, patient_name, test_name, value, unit,
@@ -176,11 +176,11 @@ export function interopRoutes(app: Express): void {
             patientId,
             patientName,
             obx.testName || parsed.obr.testName || 'Lab result',
-            Number.isFinite(numeric) ? numeric : null,
+            obx.value,
             obx.unit || null,
             obx.referenceRange || null,
             ['H', 'L', 'HH', 'LL', 'A', 'AA'].includes((obx.abnormalFlag || '').toUpperCase()),
-            resultDate,
+            obx.resultDate||parsed.obr.resultDate,
           ],
         );
       }

@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
-type Report={state:string;canFile:boolean;name:string;dob:string;reference:string;observations:{name:string;value:string;unit:string;range:string}[]};
+type Report={state:string;canFile:boolean;original:string;name:string;dob:string;reference:string;status:string;observations:{name:string;value:string;unit:string;range:string;flag:string;date:string}[]};
 type Chart={id:string;name:string;dob:string;confirmation:string};
 export function HeldLabReview({id,onFiled}:{id:string;onFiled:()=>void}) {
   const ui=useUiTranslation(),client=useWorkflowClient(id);
@@ -13,7 +13,8 @@ export function HeldLabReview({id,onFiled}:{id:string;onFiled:()=>void}) {
     setConfirmed(false);setChart(null);if(ok?.filed){setReport(old=>old&&({...old,state:'filed'}));setIdentifier('');onFiled();}}
   return <fieldset className="grid gap-2 rounded border p-3" disabled={client.busy}><legend>{ui('Review incoming lab')}</legend>
     <Button onClick={()=>void read()}>{ui('Show source report')}</Button>
-    {report&&<><p>{report.name} · {report.dob} · {report.reference}</p><ul>{report.observations.map((o,i)=><li key={i}>{o.name}: {o.value} {o.unit} ({o.range})</li>)}</ul>
+    {report&&<><p translate="no">{report.name} · {report.dob} · {report.reference} · {report.status}</p><ul translate="no">{report.observations.map((o,i)=><li key={i}><time>{o.date}</time> · {o.name}: {o.value} {o.unit} ({o.range}) {o.flag}</li>)}</ul>
+      <details><summary>{ui('Original HL7 message')}</summary><pre translate="no" className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{report.original.replace(/\r\n?/g,'\n')}</pre></details>
       {report.state==='filed'?<p role="status">{ui('Filed to chart. Patient contact is not recorded.')}</p>:
         report.state!=='held'||!report.canFile?<p>{ui('Keep held, duplicate or unsupported report. Reconcile with the sender.')}</p>:
           <><label>{ui('Independently verified full health card or chart ID')}<input className="block border" autoComplete="off" maxLength={48} value={identifier} onChange={e=>{setIdentifier(e.target.value);setChart(null);setConfirmed(false);}}/></label>

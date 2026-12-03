@@ -211,5 +211,14 @@ describe('lab integration key identity', { skip: !HAS_DB }, () => {
     const stored=(await db.withoutActor(tx=>tx.query('SELECT patient_id,released_to_patient FROM public.lab_results WHERE notes LIKE $1',['HL7 '+control+';%']))).rows;
     assert.deepEqual(stored,[{patient_id:twin,released_to_patient:false}]);
     assert.equal((await submit(payload.replace('|120|','|121|'),headers)).status,409);
+    // An independently supplied local chart ID may not override a conflicting card in the source.
+    await db.withoutActor(tx=>tx.query("UPDATE public.patients SET health_card_number='1112223334' WHERE id=$1 AND physician_id=$2",[patientA,physicianA]));
+    const cardControl='HC-'+randomUUID();
+    const card=oru('1112223334',cardControl).replace('^^^GPTDOC','^^^ON^HC').replaceAll('Test Panel','Card '+cardControl);
+    const heldCard=await submit(card,headers);assert.equal(heldCard.status,202);
+    const cardId=(await heldCard.json() as {intakeId:string}).intakeId;
+    await assert.rejects(heldLabAction(actor,'identify',{id:cardId,identifier:twin}),{status:409});
+    const corrected=await heldLabAction(actor,'identify',{id:cardId,identifier:'111-222-3334'}) as {id:string};
+    assert.equal(corrected.id,patientA);
   });
 });
