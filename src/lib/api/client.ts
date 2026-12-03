@@ -322,6 +322,7 @@ export interface AdminDashboardData {
     annual_subscriptions?: number;
   };
   recentSystemIssues: Array<{ source: string; category: string; occurred_at: string }>;
+  formulary?: {state:'current'|'refresh'|'unavailable'; effective:string|null; lastUsable:string|null};
 }
 
 export interface AdminUserDetailResponse {

@@ -4,7 +4,8 @@ import { authenticate, requirePaidSubscription, limiter } from '../middleware.js
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
-import { Hl7InboundError, ingestHl7Inbound } from './hl7-inbound.js';
+import {fileablePanel} from './fileable-panel.js';
+import { Hl7InboundError, ingestHl7Inbound, lockHl7Delivery } from './hl7-inbound.js';
 import { emrReadiness, requireEmrAdapter } from './emr-adapter.js';
 
 /** Result segments accepted in one ORU message; each becomes one insert. */
@@ -88,8 +89,8 @@ export function interopRoutes(app: Express): void {
       return res.status(500).json({ error: 'The laboratory message could not be held for review.' });
     }
   });
-  app.post('/interop/hl7/oru', authenticateOrLabKey, limiter(30, 60_000), async (req, res) => {
-    const raw = typeof req.body?.payload === 'string'
+  app.post('/interop/hl7/oru', authenticateOrLabKey, limiter(30, 60_000), express.text({type:['application/hl7-v2','text/plain'],limit:'1mb'}), async (req, res) => {
+    const raw:string = typeof req.body?.payload === 'string'
       ? req.body.payload
       : typeof req.body === 'string'
         ? req.body
@@ -99,18 +100,22 @@ export function interopRoutes(app: Express): void {
       return res.status(400).json({ error: 'Unparseable HL7 payload' });
     }
 
-    const controlId = parsed.msh.messageId;
+    const controlId = parsed.msh.messageId.trim();
+    if(!controlId||controlId.length>128||raw.length>1_000_000||!/^ORU\^R01(?:$|\^)/.test(parsed.msh.messageType)) return res.status(400).json({error:'Invalid ORU envelope.'});
     const ackAe = buildMsaAck(controlId, 'AE', 'Unable to file result');
 
+    try {
     const result = await withActor(req.actor, async (tx) => {
-      const existing = await tx.query<{ id: string; ack: string | null }>(
-        `SELECT id, ack FROM public.interop_messages
+      await lockHl7Delivery(tx,req.actor.userId,controlId);
+      const existing = await tx.query<{ id: string; ack: string | null; payload:string;status:string }>(
+        `SELECT id, ack,payload,status FROM public.interop_messages
           WHERE physician_id = $1 AND kind = 'hl7_oru' AND control_id = $2`,
         [req.actor.userId, controlId],
       );
       if (existing.rows[0]) {
+        if(existing.rows[0].payload!==raw)throw new Hl7InboundError(409,'Control ID already used for different content.');
         return {
-          status: 200 as const,
+          status: existing.rows[0].status==='failed'?409:200,
           body: { ack: existing.rows[0].ack, idempotent: true },
         };
       }
@@ -125,30 +130,24 @@ export function interopRoutes(app: Express): void {
         };
       }
 
-      type PatientRow = { id: string; first_name: string; last_name: string };
+      const hold = async () => {const held=await ingestHl7Inbound(req.actor,raw,tx);return {status:held.idempotent?200:202,body:{...held,held:true}};};
+      if(!fileablePanel(raw)||parsed.pid.authority!=='GPTDOC'||!isUuid(parsed.pid.patientId)||(await tx.query('SELECT 1 FROM public.inbound_hl7_messages WHERE physician_id=$1 AND control_id=$2',[req.actor.userId,controlId])).rowCount) return hold();
+      type PatientRow = { id: string; first_name: string; last_name: string;date_of_birth:string|null };
       let patient: PatientRow | null = null;
       if (isUuid(parsed.pid.patientId)) {
         const { rows } = await tx.query<PatientRow>(
-          `SELECT id, first_name, last_name FROM public.patients
-            WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL`,
+          `SELECT id, first_name, last_name,date_of_birth::text FROM public.patients
+            WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL FOR SHARE`,
           [parsed.pid.patientId, req.actor.userId],
         );
         patient = rows[0] ?? null;
       }
-      if (!patient && parsed.pid.patientName && parsed.pid.dateOfBirth) {
-        const parts = parsed.pid.patientName.trim().split(/\s+/);
-        const first = parts[0] ?? '';
-        const last = parts.slice(1).join(' ') || parts[0] || '';
-        const { rows } = await tx.query<PatientRow>(
-          `SELECT id, first_name, last_name FROM public.patients
-            WHERE physician_id = $1 AND archived_at IS NULL
-              AND lower(first_name) = lower($2) AND lower(last_name) = lower($3)
-              AND date_of_birth = $4::date
-            LIMIT 1`,
-          [req.actor.userId, first, last, parsed.pid.dateOfBirth],
-        );
-        patient = rows[0] ?? null;
-      }
+      // Only a local chart ID with corroborating demographics can use the legacy direct path.
+      // Never choose a chart by names/DOB, even when today's search returns only one.
+      const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
+      if(patient && (!parsed.pid.givenName||!parsed.pid.familyName||!parsed.pid.dateOfBirth||
+        !same(parsed.pid.givenName,patient.first_name)||!same(parsed.pid.familyName,patient.last_name)||
+        parsed.pid.dateOfBirth!==patient.date_of_birth)) return hold();
       const patientId = patient?.id ?? null;
 
       if (!patientId) {
@@ -165,9 +164,8 @@ export function interopRoutes(app: Express): void {
       // The name on the chart, not the one in the feed: the row was matched to
       // this patient, and the feed's spelling of the name is not the record's.
       const patientName = patient ? `${patient.first_name} ${patient.last_name}`.trim() : 'Unknown';
-      const resultDate = parsed.obr.resultDate || parsed.obx[0]?.resultDate || new Date().toISOString().slice(0, 10);
+      if((await tx.query('SELECT 1 FROM public.consent_directives WHERE physician_id=$1 AND patient_id=$2 AND effective_on<=public.clinic_today() AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today())',[req.actor.userId,patientId])).rowCount)return hold();
       for (const obx of parsed.obx) {
-        const numeric = Number(obx.value);
         await tx.query(
           `INSERT INTO public.lab_results (
              physician_id, patient_id, patient_name, test_name, value, unit,
@@ -178,11 +176,11 @@ export function interopRoutes(app: Express): void {
             patientId,
             patientName,
             obx.testName || parsed.obr.testName || 'Lab result',
-            Number.isFinite(numeric) ? numeric : null,
+            obx.value,
             obx.unit || null,
             obx.referenceRange || null,
             ['H', 'L', 'HH', 'LL', 'A', 'AA'].includes((obx.abnormalFlag || '').toUpperCase()),
-            resultDate,
+            obx.resultDate||parsed.obr.resultDate,
           ],
         );
       }
@@ -198,6 +196,10 @@ export function interopRoutes(app: Express): void {
     });
 
     return res.status(result.status).json(result.body ?? { ack: ackAe });
+    } catch(error) {
+      if(error instanceof Hl7InboundError)return res.status(error.status).json({error:error.message});
+      throw error;
+    }
   });
 
   app.post('/interop/lab-orders/:id/send', authenticate, requirePaidSubscription, limiter(30, 60_000), async (req, res) => {

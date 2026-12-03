@@ -1,5 +1,9 @@
 # Ontario drug listings
 
+The bundled [November 30, 2026 Ministry XML](https://www.ontario.ca/files/2026-11/moh-ontario-drug-benefit-odb-formulary-edition-43-data-extract-en-2026-11-26.xml) has 8,768 product identifiers (source edition field `4341`, SHA-256 `8271924d2e7309b20d2e5e139b58603f23beb4637bbfa30e53b0be6b667c13eb`). Compared by identifier and all five indexed fields with the October 30 asset: 30 additions, six removals and seven existing products changed from listed to non-benefit; no existing Limited Use group changed. These are reference-data changes, not patient eligibility decisions.
+
+The administrator dashboard and `npm --prefix server run check:formulary` warn the release owner from day 35. This snapshot's last usable Ontario day is January 14, 2027. Neither warning downloads a new release; operators still review and publish each update.
+
 ### Find the exact presentation during a consultation
 
 Under **Consultation tools → Ontario drug coverage**, search the packaged Ontario product names without contacting a publisher. **Send drug name to Health Canada** is an explicit alternative for brands/ingredients: enter only a drug name. It uses the [Health Canada DPD](https://health-products.canada.ca/api/documentation/dpd-documentation-en.html). No chart is passed as search input. A limited list is not exhaustive. Select the precise strength, form and eight-digit identifier, then confirm to check the Ontario listing. Products without snapshot details can explicitly request a DPD presentation for their exact DIN: the ingredient count, identifiers, strength units, denominators and dosage form must be unambiguous. Otherwise use the exact identifier and verify the product manually. Neither a search result nor a DPD identity establishes coverage.

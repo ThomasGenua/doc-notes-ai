@@ -1,4 +1,4 @@
-import { loadOntarioIndex, snapshotAgeDays } from '../src/clinical/ontario-formulary.js';
+import { loadOntarioIndex, snapshotAgeDays, snapshotNotice, MAX_SNAPSHOT_AGE as MAX_AGE_DAYS } from '../src/clinical/ontario-formulary.js';
 
 /**
  * Reports the age of the bundled Ontario formulary snapshot so a stale release
@@ -8,7 +8,6 @@ import { loadOntarioIndex, snapshotAgeDays } from '../src/clinical/ontario-formu
  * reviewed step documented in docs/heidi-openevidence-capabilities.md and
  * docs/ontario-formulary.md.
  */
-const MAX_AGE_DAYS = 45;
 const REFRESH =
   'refresh server/assets/ontario-formulary.json.gz from the ministry release; see docs/heidi-openevidence-capabilities.md';
 
@@ -31,6 +30,8 @@ try {
     console.error(`The snapshot is ${age} Ontario calendar days old (limit ${MAX_AGE_DAYS}). ${REFRESH}`);
     process.exitCode = 1;
   } else {
+    const notice = snapshotNotice(index.effective);
+    if (notice.state === 'refresh') console.warn('Renew before end of ' + notice.lastUsable + ' (Ontario). ' + REFRESH);
     process.exitCode = 0;
   }
 } catch {

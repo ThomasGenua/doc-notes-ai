@@ -205,6 +205,11 @@ function Dashboard() {
   return (
     <div className="space-y-6">
       <SectionHeading title="Dashboard" description="Accounts and billing as the database has them now. No patient, note or transcript is read here." />
+      {data.formulary && data.formulary.state !== 'current' && <p role="alert" className="rounded border p-3">
+        <strong>Ontario drug formulary: release owner action required.</strong>{' '}
+        {data.formulary.state === 'refresh' ? <>Listings from {data.formulary.effective} are usable only through {data.formulary.lastUsable} (Ontario time).</> : 'The current index cannot be used for listing checks.'}
+        {' '}Review and import the latest Ministry XML extract, then restart the API.
+      </p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => {
           const body = (

@@ -64,6 +64,7 @@ import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 import {CONSULTATION_TOOL_MESSAGES} from './consultationToolMessages';
 import {CLINIC_FOLLOWTHROUGH_MESSAGES} from './clinicFollowthroughMessages';
 import {VISIT_FOLLOWUP_MESSAGES} from './visitFollowupMessages';
+import {SHORT_NOTICE_MESSAGES} from './shortNoticeMessages';
 import {VISIT_CONTINUITY_MESSAGES} from './visitContinuityMessages';
 import {CLINIC_WORKFLOW_MESSAGES} from './clinicWorkflowMessages';
 import {CLINIC_TOOLS_MESSAGES} from './clinicToolsMessages';
@@ -160,6 +161,7 @@ export const UI_MESSAGES = {
   ...CONSULTATION_TOOL_MESSAGES,
   ...CLINIC_FOLLOWTHROUGH_MESSAGES,
   ...VISIT_FOLLOWUP_MESSAGES,
+  ...SHORT_NOTICE_MESSAGES,
   ...VISIT_CONTINUITY_MESSAGES,
   ...CLINIC_WORKFLOW_MESSAGES,
   ...CLINIC_TOOLS_MESSAGES,

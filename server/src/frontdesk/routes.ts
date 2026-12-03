@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { adminPool, type Executor } from '../db.js';
 import { config } from '../config.js';
 import { authenticate, limiter } from '../middleware.js';
+import {cancellationAction} from './cancellations.js';
 import { staffCheckoutAvailable } from '../billing/stripe.js';
 import { bookingJoin, bookingState, noDirective } from '../clinical/connected/visit-booking.js';
 import {latestCallbackJoin} from '../clinical/connected/booking-callback-data.js';
@@ -219,6 +220,11 @@ export function frontDeskRoutes(app: Express): void {
   app.use('/front-desk', authenticate);
   const reads = limiter(120, 60_000);
   const writes = limiter(60, 60_000);
+  app.post('/front-desk/short-notice/:action',writes,async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const data=await cancellationAction(req.actor.userId,String(req.params.action),req.body).catch((e:unknown)=>{throw databaseRefusal(e)??e;});
+    res.json(data);
+  });
   clinicDialRoutes(app);
   arrivalRoutes(app);
   staffRosterRoutes(app);

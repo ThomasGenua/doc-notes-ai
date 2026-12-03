@@ -119,6 +119,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
       redact: {
         paths: [
           'req.headers.authorization',
+          'req.headers["x-lab-interface-key"]',
           'req.headers.cookie',
           'req.body',
           'req.url',

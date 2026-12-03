@@ -184,7 +184,7 @@ describe('the day', () => {
   it('asks once more before cancelling, and cancels only when told to', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel visit' }));
-    expect(screen.getByText('Cancel this visit? It cannot be booked again from here.')).toBeTruthy();
+    expect(screen.getByText('Cancel this visit? This will not book a replacement.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Keep the visit' }));
     expect(desk.changeVisit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel visit' }));
