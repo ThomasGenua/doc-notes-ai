@@ -13,7 +13,7 @@ Generated: 2026-09-18 16:17 UTC
 |------|--------|----------|
 | Live connection | PASS | current_database=gptdoc |
 | V1 migration applied | PASS | applied on /gptdoc |
-| Pricing rows | SUPERSEDED | Current catalogue is defined by `20260929100000_subscription_currency_cad.sql`: pro_monthly=5000 CAD active; pro_yearly=50000 CAD active; free inactive |
+| Pricing rows | SUPERSEDED | The current catalogue migration is `20261205000000_professional_cad_pricing.sql` (CAD $79 monthly and CAD $790 yearly). |
 | Verification statuses | PASS | pending, verified, rejected, needs_more_information, suspended |
 | Admin notification ledger | PASS | gptdoc_admin_notification_ledger exists |
 
@@ -85,7 +85,7 @@ Intended rule: **email verified + active paid subscription = application access*
 
 | Check | Status |
 |------|--------|
-| DB pricing $50 / $550 | PASS after the 2026-09-22 correction migration |
+| Historical DB pricing | PASS after the 2026-09-22 correction migration |
 | Billing status endpoint | PASS |
 | Checkout live | BLOCKED — Stripe secret/price IDs absent; API returns 503 not configured |
 | Webhooks / portal / cancel live | BLOCKED — credentials unavailable |
@@ -101,7 +101,7 @@ Intended rule: **email verified + active paid subscription = application access*
 
 | Check | Status |
 |------|--------|
-| Public pricing copy | PASS — $50/$550; “No free trial” wording only |
+| Public pricing copy | PASS for the then-current rates and “No free trial” wording |
 | Frontend typecheck | PASS |
 | Frontend production build | PASS |
 | Server typecheck | PASS |

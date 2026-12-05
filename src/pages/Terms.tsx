@@ -58,7 +58,7 @@ const Terms = () => {
             <p>GPTDoc rédige la documentation à partir de la visite. Les fonctions d'IA clinique qui diagnostiquent ou proposent un traitement sont éteintes par défaut. Rien ici ne remplace le jugement professionnel du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
-            <p>GPTDoc propose un forfait Professionnel mensuel à 50 $ et un forfait annuel à 500 $. Il n'y a ni forfait gratuit ni essai. Les conditions affichées au moment de l'abonnement, y compris toute période d'essai ou politique de remboursement, s'appliquent.</p>
+            <p>GPTDoc propose un forfait Professionnel mensuel à 79 $ CAD et un forfait annuel à 790 $ CAD. Tous les abonnements sont facturés en dollars canadiens. Il n'y a ni forfait gratuit ni essai. Les conditions affichées au moment de l'abonnement, y compris les taxes applicables et les modalités de remboursement, s'appliquent.</p>
 
             <h2>6. Utilisation acceptable</h2>
             <ul>
@@ -102,7 +102,7 @@ const Terms = () => {
             <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>GPTDoc offers Professional Monthly at CAD $50 per month and Professional Annual at CAD $500 per year. All subscription prices are billed in Canadian dollars. There is no free plan or free trial. The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
+            <p>GPTDoc offers Professional Monthly at CAD $79 per month and Professional Annual at CAD $790 per year. All subscription prices are billed in Canadian dollars. There is no free plan or free trial. The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>

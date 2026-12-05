@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import { WebSocket } from 'ws';
 
 it('attaches the upgrade handler even when the initial database listener fails', async () => {
+  process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
+  process.env.JWT_SIGNING_KEY ??= 'synthetic-unit-signing-key-at-least-32-bytes';
   const { changeListener } = await import('./listener.js');
   const { attachRealtime, closeRealtime } = await import('./routes.js');
   const start = mock.method(changeListener, 'start', async () => { throw new Error('Synthetic LISTEN outage'); });

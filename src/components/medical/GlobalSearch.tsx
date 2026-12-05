@@ -44,7 +44,7 @@ interface SearchResult {
  * path. Sending a hit at the form dropped it from search entirely.
  */
 const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
-  patient: 'patient-detail',
+  patient: 'notes',
   note: 'note-detail',
   appointment: 'daily-schedule',
   prescription: 'prescriptions',
@@ -124,8 +124,9 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     
     const { data } = await api
       .from('patients')
-      .select('id, first_name, last_name, phone')
+      .select('id, first_name, last_name, external_reference')
       .eq('physician_id', user.id)
+      .is('archived_at', null)
       .order('updated_at', { ascending: false })
       .limit(5);
 
@@ -133,8 +134,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
       setRecentPatients(data.map(p => ({
         id: p.id,
         type: 'patient' as const,
-        title: `${p.first_name} ${p.last_name}`,
-        subtitle: p.phone || 'Patient',
+        title: p.external_reference || `${p.first_name} ${p.last_name}`,
+        subtitle: 'View patient notes',
       })));
     }
   };
@@ -205,9 +206,10 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     if (typeFilter === 'all' || typeFilter === 'patient') {
       const { data: patients } = await api
         .from('patients')
-        .select('id, first_name, last_name, phone, created_at')
+        .select('id, first_name, last_name, external_reference, created_at')
         .eq('physician_id', user.id)
-        .or(`first_name.ilike.${searchTerm},last_name.ilike.${searchTerm}`)
+        .is('archived_at', null)
+        .or(`first_name.ilike.${searchTerm},last_name.ilike.${searchTerm},external_reference.ilike.${searchTerm}`)
         .limit(5);
 
       if (patients) {
@@ -216,8 +218,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           .map(p => ({
             id: p.id,
             type: 'patient' as const,
-            title: `${p.first_name} ${p.last_name}`,
-            subtitle: p.phone || 'Patient',
+            title: p.external_reference || `${p.first_name} ${p.last_name}`,
+            subtitle: 'View patient notes',
             date: new Date(p.created_at),
           })));
       }
@@ -426,8 +428,10 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
 
   const activeFiltersCount = (dateFilter !== 'all' ? 1 : 0) + (typeFilter !== 'all' ? 1 : 0);
 
+  // Results are already filtered by the server query; cmdk's own fuzzy filter
+  // would hide them again (e.g. patient references like CASE-1234).
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
+    <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false}>
       <div className="flex items-center border-b border-border px-3">
         <CommandInput 
           placeholder="Search patients, notes, appointments... (⌘K)" 

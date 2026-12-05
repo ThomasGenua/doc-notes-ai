@@ -9,6 +9,10 @@ Production runs the `gptdoc-v1-launch` line. `main` split from it on
 branch cut from the exact commit production runs.
 
 
+## [Unreleased] — Professional pricing
+
+Professional costs CAD $79 per month or CAD $790 per year. Annual billing saves CAD $158 compared with twelve monthly payments. There is no free plan or free trial.
+
 ## [Unreleased] — compliance-fixes
 
 Focused changes on the live V1 line. Paid-only access and the consultation-first

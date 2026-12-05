@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { type Page } from '@playwright/test';
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, caseMarker, nav, noteRow, startConsultation } from './fixtures';
 
 /**
  * The Ontario AI-scribe compliance controls, end to end, on the V1 build.
@@ -37,29 +37,7 @@ function sqlFails(query: string): string {
   }
 }
 
-function caseMarker() {
-  return `CASE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-}
-
 const consentBox = (page: Page) => page.getByRole('checkbox', { name: /express verbal consent/i });
-const nav = (page: Page, name: string) =>
-  page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name, exact: true });
-
-async function home(page: Page) {
-  await openApp(page);
-  const skip = page.getByRole('button', { name: 'Skip' });
-  if (await skip.isVisible().catch(() => false)) await skip.click();
-}
-
-/** V1: a consultation is opened against a clinic identifier, not a chart. */
-async function startConsultation(page: Page, reference: string) {
-  await nav(page, 'Consultations').click();
-  await page.getByRole('tabpanel').getByRole('button', { name: 'Start Consultation' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox').first().fill(reference);
-  await dialog.getByRole('button', { name: 'Start Consultation' }).click();
-  await expect(dialog).toBeHidden();
-}
 
 async function generate(page: Page, id: string, transcript?: string) {
   await page
@@ -86,15 +64,15 @@ async function draftAndSave(page: Page, id: string) {
 
 async function openNote(page: Page, id: string) {
   await nav(page, 'Notes').click();
-  await page.getByText(id).first().click();
+  await noteRow(page, `MRN-${id}`).click();
   await expect(page.getByRole('button', { name: 'Download' })).toBeVisible({ timeout: 20_000 });
 }
 
 test.describe('Ontario AI-scribe compliance (V1)', () => {
-  test.beforeEach(({}, testInfo) => testInfo.setTimeout(120_000));
+  test.describe.configure({ timeout: 120_000 });
 
   test('step 5: no consultation, no consent box; no consent, no microphone', async ({ alicePage: page }) => {
-    await home(page);
+    await openApp(page);
     await nav(page, 'Consultations').click();
     // Before a patient reference exists the consent tick cannot be given.
     await expect(consentBox(page)).toBeDisabled();
@@ -114,7 +92,7 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
   });
 
   test('step 5: consent disclosure names what is sent and that it leaves Canada', async ({ alicePage: page }) => {
-    await home(page);
+    await openApp(page);
     await nav(page, 'Consultations').click();
     await expect(consentBox(page)).toHaveAccessibleName(/patient's voice/i);
     await expect(consentBox(page)).toHaveAccessibleName(/outside Canada/i);
@@ -124,7 +102,7 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
     alicePage: page,
   }) => {
     const id = caseMarker();
-    await home(page);
+    await openApp(page);
     await startConsultation(page, `MRN-${id}`);
 
     const prompts: string[] = [];
@@ -149,7 +127,7 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
     alicePage: page,
   }) => {
     const id = caseMarker();
-    await home(page);
+    await openApp(page);
     const noteId = await draftAndSave(page, id);
 
     expect(
@@ -181,7 +159,7 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
   test('step 6: copying an unsigned AI draft requires the review attestation', async ({ alicePage: page }) => {
     const id = caseMarker();
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write', 'microphone']);
-    await home(page);
+    await openApp(page);
     await startConsultation(page, `MRN-${id}`);
     await consentBox(page).check();
     await generate(page, id);
@@ -210,12 +188,12 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
   }) => {
     test.setTimeout(150_000);
     const id = caseMarker();
-    await home(page);
+    await openApp(page);
     const noteId = await draftAndSave(page, id);
     expect(sql(`SELECT transcript IS NOT NULL FROM public.patient_notes WHERE id = '${noteId}'`)).toBe('t');
 
     await page.reload();
-    await home(page);
+    await openApp(page);
     await openNote(page, id);
     await expect(page.getByText(/verify before billing/i).first()).toBeVisible();
 
@@ -239,7 +217,7 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
     await expect(dialog.getByText(/Approving finalizes this note/i)).toBeVisible();
     // The attestation is the clinician's to give: it starts unticked.
     const attest = dialog.getByRole('checkbox', { name: /reviewed this clinical note/i });
-    if (await attest.isChecked()) await attest.uncheck();
+    await expect(attest).not.toBeChecked();
     await expect(dialog.getByRole('button', { name: 'Approve and save' })).toBeDisabled();
     await attest.check();
     await dialog.getByRole('button', { name: 'Approve and save' }).click();
@@ -265,14 +243,14 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
     expect(sql(`SELECT notes LIKE '%Working impression for ${id}%' FROM public.patient_notes WHERE id = '${noteId}'`)).toBe('t');
 
     await page.reload();
-    await home(page);
+    await openApp(page);
     await openNote(page, id);
     await expect(page.getByText(/any chest pain/)).toHaveCount(0);
   });
 
   test('step 3: an unsigned transcript is purged after the 48-hour window', async ({ alicePage: page, request }) => {
     const id = caseMarker();
-    await home(page);
+    await openApp(page);
     const noteId = await draftAndSave(page, id);
 
     const secret = process.env.CRON_SECRET ?? '';
@@ -306,7 +284,7 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
 
   test('step 3: a recorded encounter is transcribed and no audio is kept', async ({ alicePage: page }) => {
     const id = caseMarker();
-    await home(page);
+    await openApp(page);
     await startConsultation(page, `MRN-${id}`);
     await consentBox(page).check();
     await page.getByRole('button', { name: 'Start Recording' }).click();

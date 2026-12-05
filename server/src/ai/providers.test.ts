@@ -1,7 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { openAiApiKey, openAiChatUrl, openAiFastModel, openAiProModel, anthropicModel, isProviderAvailabilityFailure } from './providers.js';
-import { DEEPGRAM_LISTEN_URL } from './transcribe.js';
+process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
+process.env.JWT_SIGNING_KEY ??= 'synthetic-unit-signing-key-at-least-32-bytes';
+const { DEEPGRAM_LISTEN_URL } = await import('./transcribe.js');
 
 describe('approved AI providers', () => {
   it('ignores a retired DeepSeek key and retains explicit gateway/model precedence', () => {

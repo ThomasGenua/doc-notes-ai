@@ -182,15 +182,12 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
 
     if (error) {
       toast.error("Failed to save vitals");
-      console.error(error);
     } else {
       await logAction({
         action: 'create',
         tableName: 'vitals',
         recordId: data?.id,
         patientId: formData.patientId || undefined,
-        patientName: formData.patientName,
-        newValues: vitalsData,
       });
       toast.success("Vitals recorded successfully");
       onBack();

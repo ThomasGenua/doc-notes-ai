@@ -39,12 +39,16 @@ describe('the view readiness inventory', () => {
     ).toEqual([]);
   });
 
-  it('describes no view the application cannot render', () => {
+  it('accounts for every registry entry, including the two retired chart redirects', () => {
     const stale = Object.keys(VIEW_READINESS).filter((key) => !dispatched.includes(key));
     expect(
       stale,
-      'VIEW_READINESS entries for views Index.tsx no longer dispatches. Remove them.',
-    ).toEqual([]);
+      'Only retired V1 patient URLs may lack a component in the dispatcher.',
+    ).toEqual(['patient-detail', 'patients']);
+    for (const key of stale) {
+      expect(isViewEnabled(key)).toBe(false);
+      expect(index).toContain(`currentView === '${key}'`);
+    }
   });
 
   it('ships a pilot surface that is the scribe workflow', () => {
@@ -57,8 +61,7 @@ describe('the view readiness inventory', () => {
       'day-closeout',
       'note-detail',
       'notes',
-      'patient-detail',
-      'patients',
+      'reports',
       // Not part of the documentation workflow, but a build that ships no way
       // to enable two-factor authentication or change a password is not a
       // product for health records. The nudge that prompts for 2FA pointed at
@@ -105,6 +108,7 @@ describe('the feature availability gate', () => {
     expect(reachable).toContain('voice-notes');
     expect(reachable).toContain('note-detail');
     expect(reachable).toContain('chat');
+    expect(reachable).toContain('reports');
     expect(reachable).not.toContain('billing-dashboard');
     expect(reachable).not.toContain('client-observability');
   });

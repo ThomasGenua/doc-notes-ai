@@ -31,10 +31,18 @@ export function stripeCheckoutConfigured(): boolean {
   );
 }
 
-export function planKeyForPrice(priceId: string | null | undefined) {
+async function planKeyForPrice(priceId: string | null, subscriptionId: string, customerId: string, userId: string) {
   const mapped = planKeyForStripePrice(priceId, monthlyPriceId(), yearlyPriceId());
-  if (!mapped) throw new Error('Stripe price is not a configured GPTDoc plan');
-  return mapped;
+  if (mapped) return mapped;
+  // Renewals and cancellations of existing subscriptions retain their original Price.
+  const existing = await adminPool.query<{ plan_key: string }>(
+    `SELECT plan_key FROM public.gptdoc_subscriptions
+      WHERE stripe_subscription_id = $1 AND stripe_customer_id = $2 AND user_id = $3
+        AND stripe_price_id = $4 AND plan_key IN ('pro_monthly','pro_yearly')`,
+    [subscriptionId, customerId, userId, priceId],
+  );
+  if (existing.rows[0]) return existing.rows[0].plan_key;
+  throw new Error('Stripe price is not a configured GPTDoc plan');
 }
 
 function timestamp(value: number | null | undefined): Date | null {
@@ -75,7 +83,7 @@ async function syncSubscription(subscription: Stripe.Subscription): Promise<void
        status = EXCLUDED.status, current_period_start = EXCLUDED.current_period_start,
        current_period_end = EXCLUDED.current_period_end, cancel_at_period_end = EXCLUDED.cancel_at_period_end,
        canceled_at = EXCLUDED.canceled_at, updated_at = now()`,
-    [userId, planKeyForPrice(priceId), customerId, subscription.id, priceId, subscription.status,
+    [userId, await planKeyForPrice(priceId, subscription.id, customerId, userId), customerId, subscription.id, priceId, subscription.status,
       timestamp(item?.current_period_start), timestamp(item?.current_period_end),
       subscription.cancel_at_period_end, timestamp(subscription.canceled_at)],
   );

@@ -4,6 +4,9 @@ import { ArrowLeft, Save, Trash2, User, FileText, Mic, MicOff, Printer, CheckSqu
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { TranscriptTurns } from "./TranscriptTurns";
+import { ScribeConsent } from "./ScribeConsent";
+import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { NewConsultationDialog, type NewConsultationPatient } from "./NewConsultationDialog";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
 import { Button } from "@/components/ui/button";
@@ -62,6 +65,7 @@ interface NoteDetailViewProps {
    * "Unnamed Patient".
    */
   patients?: Patient[];
+  onPatientLinked?: (patient: NewConsultationPatient) => void;
   onBack: () => void;
   onSave: (note: PatientNote) => void | Promise<boolean | void>;
   onDelete?: (noteId: string) => void | Promise<boolean | void>;
@@ -108,6 +112,7 @@ export function NoteDetailView({
   onNavigate,
   onAskAi,
   patients = [],
+  onPatientLinked,
 }: NoteDetailViewProps) {
 
   const { user } = useAuth();
@@ -147,6 +152,8 @@ export function NoteDetailView({
    * patient binding closes on the other side of the workflow.
    */
   const [chartPatientId, setChartPatientId] = useState(note?.patientId ?? "");
+  const [linkPatientOpen, setLinkPatientOpen] = useState(false);
+  const [linkedReference, setLinkedReference] = useState("");
 
   /**
    * Unsaved edits, kept out of the note itself.
@@ -179,6 +186,7 @@ export function NoteDetailView({
   const [showTurns, setShowTurns] = useState(false);
   // Signed rather than stored: the bucket is private, and the URL is minted per
   // view so a copied link expires instead of becoming a durable handle on PHI.
+  const [audioUnavailable, setAudioUnavailable] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [retranscribing, setRetranscribing] = useState(false);
   const [addenda, setAddenda] = useState<NoteAddendumRow[]>([]);
@@ -354,8 +362,7 @@ export function NoteDetailView({
         : '';
 
       setAvsContent(content || "After-Visit Summary could not be generated. Please try again.");
-    } catch (error) {
-      console.error('AVS generation error:', error);
+    } catch {
       setAvsContent("Error generating summary. Please try again.");
     } finally {
       setAvsLoading(false);
@@ -374,14 +381,21 @@ export function NoteDetailView({
     printContent('After-Visit Summary', content);
   };
 
+  const [dictationConsentOpen, setDictationConsentOpen] = useState(false);
+  const [dictationPatient, setDictationPatient] = useState<string | null>(null);
+  const hasDictationConsent = Boolean(notePatientId && dictationPatient === notePatientId);
   const {
     isListening,
+    isTranscribing,
+    error: dictationError,
+    canRetryTranscription,
+    retryTranscription,
     transcript,
     interimTranscript,
     isSupported,
     toggleListening,
     clearTranscript,
-  } = useVoiceDictation({ patientId: notePatientId });
+  } = useVoiceDictation({ patientId: notePatientId, authoritative: "server", aiConsent: hasDictationConsent });
 
   // Append transcript to notes when it changes
   useEffect(() => {
@@ -470,6 +484,7 @@ export function NoteDetailView({
   useEffect(() => {
     let cancelled = false;
     setAudioUrl(null);
+    setAudioUnavailable(false);
     if (!note?.audioPath) return;
 
     void (async () => {
@@ -478,7 +493,7 @@ export function NoteDetailView({
         .createSignedUrl(note.audioPath!, 3600);
       if (cancelled) return;
       if (error) {
-        console.error('could not sign encounter audio url', error);
+        setAudioUnavailable(true);
         return;
       }
       setAudioUrl(data?.signedUrl ?? null);
@@ -537,8 +552,7 @@ export function NoteDetailView({
       setTurns(parsed);
       if (parsed.length) setShowTurns(true);
       return parsed;
-    } catch (e) {
-      console.warn('diarization failed', e);
+    } catch {
       return [];
     } finally {
       setDiarizing(false);
@@ -654,6 +668,10 @@ export function NoteDetailView({
    * them whether they are sure.
    */
   const openSignDialog = () => {
+    if (!notePatientId || !formData.notes.trim() || formData.notes.trim() === EMPTY_SOAP_NOTE.trim()) {
+      toast({ title: "Link a patient and enter the note before finalizing", variant: "destructive" });
+      return;
+    }
     setAttested(false);
     setShowSignDialog(true);
   };
@@ -818,7 +836,7 @@ export function NoteDetailView({
     // happened.
     if (note?.id) {
       const { error } = await deleteDraft(note.id);
-      if (error) console.error('could not clear the note draft', error.message);
+      if (error) toast({ title: 'The saved note’s recovery draft could not be cleared.' });
     }
     savedTextRef.current = {
       chiefComplaint: savedNote.chiefComplaint,
@@ -976,7 +994,7 @@ export function NoteDetailView({
             Download
           </Button>
           {!isLocked && !isNew && (
-            <Button variant="outline" onClick={() => setShowSignDialog(true)}>
+            <Button variant="outline" onClick={openSignDialog}>
               Finalize Note
             </Button>
           )}
@@ -1079,6 +1097,8 @@ export function NoteDetailView({
           </DialogHeader>
 
           <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 rounded-xl border bg-muted/35 p-4 text-sm">
+            <dt className="text-muted-foreground">Patient reference</dt>
+            <dd className="min-w-0 break-words font-medium">{chartPatient?.externalReference || linkedReference || chartPatientName} · {notePatientId?.slice(-8)}</dd>
             <dt className="text-muted-foreground">Created</dt>
             <dd className="font-medium">
               {note?.createdAt ? formatDocumentDate(note.createdAt) : "Now"}
@@ -1211,6 +1231,21 @@ export function NoteDetailView({
       {/* Form */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className="mx-auto w-full max-w-6xl space-y-6 px-1">
+          {!isLocked && <div className="space-y-3 rounded-2xl border bg-card p-4 sm:p-6">
+            {needsChart && !chartPatientId ? (
+              <Button variant="outline" onClick={() => setLinkPatientOpen(true)}>Link patient reference</Button>
+            ) : (
+              <p className="break-words text-sm font-medium">Patient reference · {chartPatient?.externalReference || linkedReference || chartPatientName}</p>
+            )}
+            <Label className="block" htmlFor="note-complaint">Chief complaint</Label>
+            <Input id="note-complaint" value={formData.chiefComplaint} onChange={event => setFormData(prev => ({ ...prev, chiefComplaint: event.target.value }))} />
+            {linkPatientOpen && <NewConsultationDialog open forNote onOpenChange={setLinkPatientOpen} onStarted={patient => {
+              setChartPatientId(patient.id);
+              setLinkedReference(patient.externalReference || "");
+              setFormData(prev => ({ ...prev, patientName: `${patient.firstName} ${patient.lastName}` }));
+              onPatientLinked?.(patient);
+            }} />}
+          </div>}
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
               <p className="font-medium text-foreground">This note is finalized and cannot be edited.</p>
@@ -1345,7 +1380,7 @@ export function NoteDetailView({
                 {audioUrl ? (
                   <audio controls src={audioUrl} className="w-full" />
                 ) : (
-                  <p className="text-xs text-muted-foreground">Preparing playback…</p>
+                  <p className="text-xs text-muted-foreground">{audioUnavailable ? "Recording playback is unavailable." : "Preparing playback…"}</p>
                 )}
               </div>
             )}
@@ -1370,6 +1405,7 @@ export function NoteDetailView({
             )}
 
             <Textarea
+              aria-label="Source transcript"
               value={formData.transcript}
               onChange={(e) => {
                 setFormData({ ...formData, transcript: e.target.value });
@@ -1380,6 +1416,9 @@ export function NoteDetailView({
               className="min-h-[180px] resize-y font-sans text-base leading-7 md:text-base md:leading-7"
               disabled={isLocked}
             />
+            {!isLocked && note?.aiDraft && notePatientId && formData.transcript.trim() && (
+              <NoteGroundingPanel transcript={formData.transcript} note={formData.notes} patientId={notePatientId} />
+            )}
             {formData.status === "rejected" && formData.rejectionReason && (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                 <div className="font-medium mb-1">Rejected</div>
@@ -1483,7 +1522,8 @@ export function NoteDetailView({
                 <Button
                   variant={isListening ? "destructive" : "outline"}
                   size="sm"
-                  onClick={toggleListening}
+                  disabled={!notePatientId || isTranscribing}
+                  onClick={() => isListening || hasDictationConsent ? toggleListening() : setDictationConsentOpen(true)}
                   className="gap-2"
                 >
                   {isListening ? (
@@ -1494,13 +1534,29 @@ export function NoteDetailView({
                   ) : (
                     <>
                       <Mic className="w-4 h-4" />
-                      Dictate
+                      {isTranscribing ? "Transcribing…" : "Dictate"}
                     </>
                   )}
                 </Button>
               )}
             </div>
 
+            {dictationConsentOpen && (
+              <Dialog open onOpenChange={setDictationConsentOpen}>
+                <DialogContent>
+                  <DialogHeader><DialogTitle>Consent for note dictation</DialogTitle></DialogHeader>
+                  <ScribeConsent patientId={notePatientId} consented={hasDictationConsent}
+                    onConsented={granted => setDictationPatient(granted ? notePatientId : null)} />
+                  <Button disabled={!hasDictationConsent} onClick={() => { setDictationConsentOpen(false); toggleListening(); }}>Start dictation</Button>
+                </DialogContent>
+              </Dialog>
+            )}
+            {dictationError && !isLocked && (
+              <div role="alert" className="text-sm text-destructive">
+                {dictationError}
+                {canRetryTranscription && <Button variant="outline" size="sm" className="ml-2" onClick={retryTranscription}>Retry transcription</Button>}
+              </div>
+            )}
             {isListening && (
               <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-center gap-3">
                 <div className="size-3 rounded-full bg-destructive" />

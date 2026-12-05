@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerSchema } from './routes.js';
+process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
+process.env.JWT_SIGNING_KEY ??= 'synthetic-unit-signing-key-at-least-32-bytes';
+const { registerSchema } = await import('./routes.js');
 const metadata = { full_name: 'Synthetic Clinician', country: 'CA', province: 'ON', licensing_college: 'CPSO', license_number: 'SYN123', specialty: 'Family medicine' };
 const parse = (values: Record<string, unknown>) => registerSchema.safeParse({ email: 'synthetic@example.test', password: 'Synthetic123!', userMetadata: { ...metadata, ...values } });
 describe('registration practice setting', () => {

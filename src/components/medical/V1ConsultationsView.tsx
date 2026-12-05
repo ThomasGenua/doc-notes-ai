@@ -61,6 +61,7 @@ export function V1ConsultationsView({
   onStartNewConsultation,
 }: V1ConsultationsViewProps) {
   const [newOpen, setNewOpen] = useState(false);
+  const [recordingBusy, setRecordingBusy] = useState(false);
   const history = notes
     .filter((note) => Boolean(note.appointmentId || note.transcript || note.audioPath || note.notes))
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
@@ -81,7 +82,7 @@ export function V1ConsultationsView({
                 <Mic className="h-4 w-4" />
                 Consultation
               </TabsTrigger>
-              <TabsTrigger value="history" className="gap-2">
+              <TabsTrigger value="history" disabled={recordingBusy} className="gap-2">
                 <History className="h-4 w-4" />
                 History
               </TabsTrigger>
@@ -91,15 +92,18 @@ export function V1ConsultationsView({
 
         <TabsContent
           value="consultation"
+          forceMount
           className="mt-0 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-24 pt-3 data-[state=inactive]:hidden md:px-6 md:pb-28"
         >
           <div className="mx-auto max-w-4xl pb-8">
             <VoiceNoteGenerator
+              key={encounterId ?? patientContext?.id ?? 'unbound'}
               patients={patients}
               appointmentId={appointmentId}
               encounterId={encounterId}
               patientContext={patientContext}
               onReleaseEncounter={onReleaseEncounter}
+              onRecordingBusy={setRecordingBusy}
               onAttached={onHistoryChanged}
               onWorkspaceContext={onWorkspaceContext}
               onRequestNewConsultation={onStartNewConsultation ? (() => setNewOpen(true)) : undefined}

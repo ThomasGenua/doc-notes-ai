@@ -1,85 +1,49 @@
-import { type Page } from '@playwright/test';
-import { test, expect, PATIENTS, listName, openApp } from './fixtures';
+import { execFileSync } from 'node:child_process';
+import { test, expect, caseMarker, finalizeNote, nav, noteRow, openApp, writeNote } from './fixtures';
 
-/**
- * Signed notes stay signed, and patients are archived rather than erased.
- *
- * The clinic-day and scribe specs already click Approve and look for the
- * Approved badge. This spec is the other half: after that save, the editor
- * must not still offer Save Note / Delete, and the patient list must not
- * claim it will permanently delete charts.
- */
+test('finalizing locks the saved clinical text and removes edit and delete actions', async ({ alicePage: page }) => {
+  const ref = caseMarker();
+  const body = 'Synthetic entry for the sign-off test.';
+  await openApp(page);
+  await writeNote(page, ref, body);
+  await noteRow(page, ref).click();
+  await finalizeNote(page, ref);
+  await openApp(page);
+  await nav(page, 'Notes').click();
+  await noteRow(page, ref).click();
+  const field = page.getByRole('textbox', { name: 'Notes', exact: true });
+  await expect(field).toHaveValue(body);
+  await expect(field).toBeDisabled();
+  await expect(page.getByText(/further edits|addendum if the chart needs a correction/i).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /Save Changes|Finalize Note|Delete note/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+});
 
-function uniqueComplaint() {
-  return `Integrity ${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function uniquePatient(label: string) {
-  return { first: 'Archive', last: `${label}-${Math.random().toString(36).slice(2, 9)}` };
-}
-
-async function writeNote(page: Page, complaint: string, body: string) {
-  await page.getByRole('button', { name: 'New Note' }).first().click();
-  // A chart, not a typed name. The note form used to take the patient as free
-  // text and store no patient_id at all, so the note landed on nobody's record.
-  await page.locator('#note-patient').click();
-  await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
-  await page.locator('#chiefComplaint').fill(complaint);
-  await page.locator('#notes').fill(body);
-  await page.getByRole('button', { name: 'Save Note' }).click();
-  await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
-}
-
-test.describe('record integrity', () => {
-  test('an approved note cannot be edited or deleted', async ({ alicePage: page }) => {
-    test.setTimeout(60_000);
-    const complaint = uniqueComplaint();
-
-    await openApp(page);
-    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
-    await writeNote(page, complaint, 'Signed-lock follow-up. Continue current management.');
-
-    await page.getByText(complaint).first().click();
-    await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();
-    // Signing is a confirmed act now: the dialog reads back who is being signed
-    // for, and its button stays disabled until the clinician attests. Scoped to
-    // the dialog because the trigger behind it carries the same name.
-    const signDialog = page.getByRole('dialog');
-    await expect(signDialog.getByText(/locks this note permanently/i)).toBeVisible();
-    await signDialog.getByRole('checkbox').check();
-    await signDialog.getByRole('button', { name: 'Sign and lock', exact: true }).click();
-    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
-
-    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
-    await page.getByText(complaint).first().click();
-    await expect(page.getByText(/signed and cannot be edited/i)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: 'Save Note' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Sign and lock', exact: true })).toHaveCount(0);
-    await expect(page.getByTitle('Download Note PDF')).toBeVisible();
-  });
-
-  test('patient archive does not claim the chart is permanently deleted', async ({ alicePage: page }) => {
-    test.setTimeout(60_000);
-    const patient = uniquePatient('Hold');
-
-    await openApp(page);
-    await page.getByRole('button', { name: 'Patients' }).first().click();
-    await page.getByRole('button', { name: 'Add Patient' }).first().click();
-    await page.locator('#firstName').fill(patient.first);
-    await page.locator('#lastName').fill(patient.last);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });
-
-    await page
-      .locator('div')
-      .filter({ hasText: listName(patient) })
-      .getByRole('checkbox')
-      .first()
-      .click();
-    await page.getByRole('button', { name: /Archive \(/ }).click();
-    await expect(page.getByText(/permanently delete/i)).toHaveCount(0);
-    await expect(page.getByText(/not a deletion/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(page.getByText(listName(patient))).toHaveCount(0);
-  });
+test('archiving a synthetic reference retains its note and identifies the chart as archived', async ({ alicePage: page }) => {
+  const ref = caseMarker();
+  const body = 'Synthetic entry retained after archive.';
+  await openApp(page);
+  await writeNote(page, ref, body);
+  // V1 has no directory archive button. Arrange an archived owned chart, then
+  // exercise the same reference through both active V1 entry points.
+  const db = process.env.DATABASE_ADMIN_URL;
+  if (!db) throw new Error('The archive fixture requires the e2e DATABASE_ADMIN_URL');
+  const rows = execFileSync('psql', [db, '-XAtq', '-v', 'ON_ERROR_STOP=1', '-c',
+    `UPDATE public.patients SET archived_at=now(), archive_reason='Synthetic archive test'
+     WHERE external_reference='${ref}' AND physician_id=(SELECT id FROM public.users WHERE email='e2e.alice@example.test')
+       AND archived_at IS NULL RETURNING id`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  expect(rows).toMatch(/^[a-f0-9-]{36}$/);
+  await openApp(page);
+  await nav(page, 'Consultations').click();
+  await page.getByRole('tabpanel').getByRole('button', { name: 'Start Consultation' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New Consultation' });
+  await dialog.getByLabel('Patient ID / MRN').fill(ref);
+  await dialog.getByRole('button', { name: 'Start Consultation' }).click();
+  await expect(page.getByText('This patient reference is archived', { exact: true })).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await nav(page, 'Notes').click();
+  await page.getByRole('button').filter({ hasText: `Follow-up ${ref}` }).click();
+  await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(body);
 });

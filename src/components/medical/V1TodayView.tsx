@@ -11,6 +11,7 @@ import { NewConsultationDialog } from "./NewConsultationDialog";
 
 interface V1TodayViewProps {
   onNavigate: (view: ViewType) => void;
+  onOpenNote: (id: string) => void;
   onStartNewConsultation: (patient: {
     id: string;
     firstName: string;
@@ -37,7 +38,7 @@ interface TodayState {
 
 const EMPTY_STATE: TodayState = { notesNeedingReview: 0, consultationsToday: 0, recent: [] };
 
-export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistant }: V1TodayViewProps) {
+export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, onOpenAssistant }: V1TodayViewProps) {
   const { user } = useAuth();
   const [state, setState] = useState<TodayState>(EMPTY_STATE);
   const [loading, setLoading] = useState(true);
@@ -55,7 +56,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
       const startToday = new Date();
       startToday.setHours(0, 0, 0, 0);
       const [notesResult, recentResult, todayResult] = await Promise.all([
-        api.from("patient_notes").select("id, status").eq("physician_id", user.id).in("status", ["draft", "pending_review"]),
+        api.from("patient_notes").select("id", { count: "exact", head: true }).eq("physician_id", user.id).in("status", ["draft", "soap_pending", "transcript_pending"]),
         api
           .from("patient_notes")
           .select("id, patient_name, status, updated_at, patient_id")
@@ -77,7 +78,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
       const patientIds = Array.from(
         new Set((recentResult.data ?? []).map((n: { patient_id?: string }) => n.patient_id).filter(Boolean)),
       ) as string[];
-      let refByPatient: Record<string, string | null> = {};
+      const refByPatient: Record<string, string | null> = {};
       if (patientIds.length) {
         const { data: patients } = await api
           .from("patients")
@@ -88,8 +89,9 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
           refByPatient[p.id] = p.external_reference ?? null;
         }
       }
+      if (cancelled) return;
       setState({
-        notesNeedingReview: notesResult.data?.length ?? 0,
+        notesNeedingReview: notesResult.count ?? 0,
         consultationsToday: todayResult.data?.length ?? 0,
         recent: (recentResult.data ?? []).map((n: {
           id: string;
@@ -218,7 +220,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
                 <li key={item.id}>
                   <button
                     type="button"
-                    onClick={() => onNavigate("notes")}
+                    onClick={() => onOpenNote(item.id)}
                     className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
                   >
                     <span className="min-w-0">

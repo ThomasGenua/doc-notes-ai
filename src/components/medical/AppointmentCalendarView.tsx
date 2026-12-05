@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   addDays, addMonths, addWeeks, endOfDay, endOfMonth, endOfWeek, format,
-  isSameMonth, isToday, setHours, setMinutes, startOfDay,
+  isSameDay, isSameMonth, setHours, setMinutes, startOfDay,
   startOfMonth, startOfWeek, subMonths, subWeeks,
 } from "date-fns";
 import {
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api/client";
-import { clinicDateTime, formatClinicTime } from "@/lib/clinicTime";
+import { clinicDateTime, clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { cn } from "@/lib/utils";
 import type { Appointment } from "@/types/medical";
 import { BookAppointmentDialog } from "./BookAppointmentDialog";
@@ -81,13 +81,15 @@ function appointmentColour(appointment: Appointment): string {
   return appointment.calendarColor || TYPE_COLOURS[appointment.appointmentType] || "#0f9f95";
 }
 
-export function AppointmentCalendarView() {
+export function AppointmentCalendarView({ onOpenQueue }: { onOpenQueue?: () => void }) {
   const { user } = useAuth();
   const [mode, setMode] = useState<CalendarMode>("month");
-  const [focusDate, setFocusDate] = useState(new Date());
-  const [selectedSlot, setSelectedSlot] = useState(slotOn(new Date()));
+  const [focusDate, setFocusDate] = useState(clinicToday);
+  const [selectedSlot, setSelectedSlot] = useState(() => slotOn(clinicToday()));
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const requestId = useRef(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
   const [defaultType, setDefaultType] = useState<Appointment["appointmentType"]>("follow-up");
@@ -111,22 +113,26 @@ export function AppointmentCalendarView() {
 
   const fetchAppointments = useCallback(async () => {
     if (!user) return;
+    const id = ++requestId.current;
     setLoading(true);
     const rangeStart = clinicDateTime(visibleRange.start, "00:00");
     const rangeEnd = clinicDateTime(addDays(visibleRange.end, 1), "00:00");
-    const { data } = await api
+    const { data, error } = await api
       .from("appointments")
       .select("*")
       .eq("physician_id", user.id)
       .gte("scheduled_at", rangeStart.toISOString())
       .lt("scheduled_at", rangeEnd.toISOString())
       .order("scheduled_at", { ascending: true });
+    if (id !== requestId.current) return;
+    setLoadError(Boolean(error));
     setAppointments(data ? data.map(mapAppointment) : []);
     setLoading(false);
   }, [user, visibleRange]);
 
   useEffect(() => {
     void fetchAppointments();
+    return () => { requestId.current += 1; };
   }, [fetchAppointments]);
 
   const monthDays = useMemo(() => {
@@ -260,14 +266,14 @@ export function AppointmentCalendarView() {
               className={cn(
                 "min-h-16 min-w-0 cursor-pointer border-b border-r p-0 sm:min-h-24 sm:p-1.5 transition-colors hover:bg-primary/5",
                 !isSameMonth(day, focusDate) && "bg-muted/25 text-muted-foreground",
-                isToday(day) && "bg-primary/5",
+                isSameDay(day, clinicToday()) && "bg-primary/5",
               )}
               aria-label={`Add appointment on ${format(day, "MMMM d, yyyy")}`}
             >
               <div className="mb-1 flex items-center justify-between">
                 <span className={cn(
                   "flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium",
-                  isToday(day) && "bg-primary text-primary-foreground",
+                  isSameDay(day, clinicToday()) && "bg-primary text-primary-foreground",
                 )}>
                   {format(day, "d")}
                 </span>
@@ -299,7 +305,7 @@ export function AppointmentCalendarView() {
               setSelectedSlot(slotOn(day));
               setMode("day");
             }}
-            className={cn("min-w-0 border-r bg-sun-wash/65 px-0 py-3 sm:px-2 text-center hover:bg-primary/10", isToday(day) && "text-primary")}
+            className={cn("min-w-0 border-r bg-sun-wash/65 px-0 py-3 sm:px-2 text-center hover:bg-primary/10", isSameDay(day, clinicToday()) && "text-primary")}
           >
             <span className="block text-xs font-medium uppercase">{format(day, "EEE")}</span>
             <span className="mt-1 block text-lg font-semibold">{format(day, "d")}</span>
@@ -385,7 +391,7 @@ export function AppointmentCalendarView() {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    const today = new Date();
+                    const today = clinicToday();
                     setFocusDate(today);
                     setSelectedSlot(slotOn(today));
                   }}
@@ -414,6 +420,8 @@ export function AppointmentCalendarView() {
             <div className="max-h-[68vh] overflow-auto">
               {loading ? (
                 <div className="flex h-80 items-center justify-center text-sm text-muted-foreground">Loading appointments…</div>
+              ) : loadError ? (
+                <div role="alert" className="space-y-3 p-6 text-center"><p>Could not load appointments.</p><Button variant="outline" onClick={() => void fetchAppointments()}>Try again</Button></div>
               ) : mode === "month" ? renderMonth() : mode === "week" ? renderWeek() : renderDay()}
             </div>
           </CardContent>
@@ -424,6 +432,7 @@ export function AppointmentCalendarView() {
             <Plus className="mr-2 h-4 w-4" />
             New Appointment
           </Button>
+          {onOpenQueue && <Button variant="outline" className="w-full" onClick={onOpenQueue}>Today’s visit queue</Button>}
 
           <Card>
             <CardHeader>

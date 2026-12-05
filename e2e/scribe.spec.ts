@@ -1,347 +1,159 @@
-import { type Page } from '@playwright/test';
-import { test, expect, openApp, listName } from './fixtures';
+import type { Page } from '@playwright/test';
+import { encodeWav } from '../src/lib/audio';
+import { test, expect, caseMarker, finalizeNote, nav, noteRow, openApp, startConsultation, writeNote } from './fixtures';
 
-/**
- * The workflow this product sells: record an encounter, have a note drafted
- * from it, review and approve it, export it.
- *
- * It had no end-to-end coverage at all. The existing notes spec proves a
- * hand-TYPED note reaches Postgres, which is a different claim — it exercises
- * none of the drafting, none of the review state machine, and none of the
- * export. Having gated the product down to this one workflow, three of its four
- * steps were unverified.
- *
- * WHAT IS REAL HERE AND WHAT IS NOT. Everything except the model. A stub
- * gateway (e2e/stub-gateway.mjs) answers in the model's place, so the API's own
- * /ai route runs, the PHI disclosure is written before anything is transmitted,
- * and the note is inserted by the real code into real Postgres under RLS as a
- * non-BYPASSRLS role. The stub echoes a marker out of the transcript into the
- * note it returns, which is the point: a canned reply would only prove that a
- * note appeared, while the marker proves THIS transcript travelled from the
- * browser, through the API, into the generated note, and into the row that
- * survives a reload.
- *
- * No assertion here depends on note quality. Whether the drafted note is
- * clinically good is what server/src/ai/evals measures; this asks only whether
- * the pipe carries what was put in it.
- *
- * MICROPHONE CAPTURE is exercised by the recording test, through Chromium's
- * synthetic audio device: getUserMedia is answered with a generated tone, so
- * MediaRecorder produces real frames that are encoded, uploaded and sent for
- * transcription by the real code. What the audio CONTAINS is not the point and
- * nothing asserts on it — the stub returns fixed text, and the claim under test
- * is that a recording made in the browser reaches the transcript box at all.
- *
- * The drafting tests type into the transcript box instead, deliberately: they
- * are about what happens to a transcript, and routing them through the
- * recorder would make them slower and would fail for two unrelated reasons.
- */
-
-function caseMarker() {
-  return `CASE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+async function consentToConsultation(page: Page, ref: string) {
+  await openApp(page);
+  await startConsultation(page, ref);
+  await page.getByRole('checkbox', { name: /express verbal consent/i }).check();
 }
 
-const SOAP_HEADINGS = ['Subjective', 'Objective', 'Assessment', 'Plan'];
-
-/** Each row in the note list is a button; click the row, not the text inside it. */
-async function openNote(page: import('@playwright/test').Page, id: string) {
-  await page.getByRole('button').filter({ hasText: id }).first().click();
+async function generate(page: Page, text: string) {
+  await page.getByRole('textbox', { name: 'Transcript', exact: true }).fill(text);
+  await page.getByRole('button', { name: 'Approve speaker draft' }).click();
+  await expect(page.getByRole('textbox', { name: 'Generated clinical note' })).toBeVisible({ timeout: 30_000 });
 }
 
-/**
- * Opens the scribe — now a main-nav entry, as the pilot's central screen should be.
- *
- * The patient is chosen first when one is given. The session binds to whoever
- * is named before the first word is captured, and the picker is fixed from
- * then on, so choosing at attach time is no longer possible: the transcript
- * and the retained audio already belong to somebody.
- */
-async function openScribe(page: Page, patient?: { first: string; last: string }) {
-  await page.getByRole('button', { name: 'Consultations' }).first().click();
-  await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
-  if (patient) {
-    await page.locator('#scribe-patient').click();
-    await page.getByRole('option', { name: listName(patient) }).click();
-  }
-  // The server refuses transcribe / voice-to-note without this.
-  await page.getByRole('checkbox', { name: /I have obtained/i }).check();
+async function saveConsultation(page: Page) {
+  await page.getByRole('button', { name: 'Save consultation', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({ timeout: 20_000 });
 }
 
-async function createPatient(page: Page, p: { first: string; last: string }) {
-  await page.getByRole('button', { name: 'Patients' }).first().click();
-  await page.getByRole('button', { name: 'Add Patient' }).first().click();
-  await page.locator('#firstName').fill(p.first);
-  await page.locator('#lastName').fill(p.last);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText(listName(p)).first()).toBeVisible({ timeout: 15_000 });
+async function record(page: Page) {
+  await page.getByRole('button', { name: 'Start Recording' }).click();
+  const stop = page.getByRole('button', { name: 'Stop Recording' });
+  await expect(stop).toBeVisible({ timeout: 20_000 });
+  // Allow the fake microphone to produce actual PCM frames.
+  await page.waitForTimeout(1_500);
+  await stop.click();
+  await expect(page.getByRole('textbox', { name: 'Transcript', exact: true })).toHaveValue(/stub transcription/i, { timeout: 45_000 });
 }
 
-async function draftFrom(page: Page, transcript: string) {
-  await page.locator('#transcript').fill(transcript);
-  await page.getByRole('button', { name: /Generate .* Note/ }).click();
-}
+test.describe('V1 scribe and review', () => {
+  test.describe.configure({ timeout: 120_000 });
 
-test.describe('the scribe workflow', () => {
-  /**
-   * One journey rather than four tests.
-   *
-   * Each scribe test costs a sign-in, a generation and several authenticated
-   * reads, and splitting the assertions across separate tests re-pays that cost
-   * to assert one more thing about the same note. It is also how a clinician
-   * actually uses this: they do not draft a note, leave, and come back to
-   * approve a different one. Splitting it was making the suite slower and less
-   * like the thing it models, for no extra coverage.
-   */
-  test('a transcript becomes a note that is stored, reviewable and approvable', async ({
-    alicePage: page,
-  }) => {
-    // The whole workflow in one test: generate, attach, two reloads, approve,
-    // export. It runs well past the 45s the rest of the suite is held to, and
-    // that ceiling is right for the others — a single-screen assertion taking
-    // 45 seconds is a hang, not a slow test. Raised here rather than globally
-    // so the loose bound applies only to the test that has earned it.
-    //
-    // It was previously finishing in ~43s, which is a fragile place to sit: the
-    // export step pushed it over and the whole suite went red, including two
-    // tests with nothing wrong with them.
-    test.setTimeout(150_000);
-
-    const id = caseMarker();
-    const spoken = `Doctor: any chest pain. Patient: none at all. Ongoing cough, ${id}.`;
-
-    await openApp(page);
-    const patient = { first: 'Scribe', last: `Visit-${id}` };
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-    await draftFrom(page, spoken);
-
-    // The marker came out of the transcript, so its presence here means the
-    // text reached the model path rather than a default note being rendered.
-    await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
-
-    // Every heading the default template asked for. A note missing these is
-    // the failure the next test covers, and it must not pass silently here.
-    for (const heading of SOAP_HEADINGS) {
-      await expect(page.getByText(heading, { exact: false }).first()).toBeVisible();
+  test('a draft survives History, can be reviewed, finalized, and exported', async ({ alicePage: page }) => {
+    const ref = caseMarker();
+    const transcript = `Synthetic follow-up conversation for ${ref}.`;
+    await consentToConsultation(page, ref);
+    await generate(page, transcript);
+    const draft = page.getByRole('textbox', { name: 'Generated clinical note' });
+    await expect(draft).toHaveValue(new RegExp(`Working impression for ${ref}`));
+    for (const heading of ['Subjective', 'Objective', 'Assessment', 'Plan']) {
+      await expect(draft).toHaveValue(new RegExp(`^${heading}$`, 'm'));
     }
-
-    await page.getByRole('button', { name: 'Attach to encounter' }).click();
-    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
-
-    // The reload is the assertion, as it is in the notes spec: rendering after
-    // a save proves component state, surviving a reload proves Postgres.
+    await page.getByRole('tab', { name: 'History' }).click();
+    await page.getByRole('tab', { name: 'Consultation', exact: true }).click();
+    await expect(draft).toHaveValue(new RegExp(ref));
+    await saveConsultation(page);
     await page.reload();
-    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
-    await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
-
-    await openNote(page, id);
-
-    // A drafted note that cannot be checked against what was said is not
-    // reviewable — the clinician would be attesting to a summary with no
-    // source. The transcript is stored with the note for exactly that reason.
-    // It renders in a textarea, so it is a VALUE, not text content.
-    await expect(page.getByPlaceholder(/visit transcript/i)).toHaveValue(/any chest pain/, {
-      timeout: 20_000,
-    });
-
-    // Exact, because the Approve BUTTON satisfies a substring match for
-    // "Approve" and the assertion would pass without the status ever changing.
-    await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();
-    // Signing is a confirmed act now: the dialog reads back who is being signed
-    // for, and its button stays disabled until the clinician attests. Scoped to
-    // the dialog because the trigger behind it carries the same name.
-    const signDialog = page.getByRole('dialog');
-    await expect(signDialog.getByText(/locks this note permanently/i)).toBeVisible();
-    await signDialog.getByRole('checkbox').check();
-    await signDialog.getByRole('button', { name: 'Sign and lock', exact: true }).click();
-    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
-
-    // Approval is a clinical attestation. Held only in React state it would
-    // read as approved to whoever clicked and as a draft to everyone else.
-    await page.reload();
-    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
-    await openNote(page, id);
-    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
-
-    // Export, the last step of the workflow and the one that puts a chart on
-    // somebody's disk. The download event is the assertion: the dialog closing
-    // and a history row appearing would both happen if the file were never
-    // produced.
-    //
-    // It also exercises the ordering the export now depends on — the
-    // disclosure is recorded first and the file is only generated if that
-    // succeeded, so a download arriving at all means the audit row was written.
-    await page.getByRole('button', { name: 'Download Note PDF' }).click();
-    await expect(page.getByText('Choose PDF format')).toBeVisible({ timeout: 10_000 });
-
-    const download = await Promise.all([
-      page.waitForEvent('download', { timeout: 30_000 }),
-      page.getByRole('button').filter({ hasText: /Clinical Note Summary/ }).first().click(),
-    ]).then(([d]) => d);
-
-    expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+    await page.getByRole('tab', { name: 'History' }).click();
+    await page.getByRole('tabpanel', { name: 'History' }).getByRole('button').filter({ hasText: ref }).click();
+    await expect(page.getByRole('textbox', { name: 'Source transcript', exact: true })).toHaveValue(transcript);
+    await finalizeNote(page, ref);
+    await openApp(page);
+    await nav(page, 'Notes').click();
+    await noteRow(page, ref).click();
+    await expect(page.getByRole('heading', { name: 'Finalized Note' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Source transcript', exact: true })).toHaveValue('');
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('dialog').getByRole('button').filter({ hasText: /Clinical Note Summary/ }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.pdf$/i);
   });
 
-  test('a grounding result does not outlive the note it described', async ({ alicePage: page }) => {
-    // The panel's most dangerous state is a reassuring result left on screen
-    // after the clinician edited the note — they edit BECAUSE of the result,
-    // so the stale version of it is exactly the one that says "no issues".
-    test.setTimeout(120_000);
-
-    const id = caseMarker();
-    await openApp(page);
-    const patient = { first: 'Ground', last: `Check-${id}` };
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-    await draftFrom(page, `Doctor: ongoing cough, ${id}.`);
-    await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
-
-    await page.getByRole('button', { name: 'Attach to encounter' }).click();
-    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
-
-    await page.reload();
-    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
-    await openNote(page, id);
-
-    await page.getByRole('button', { name: /Check note/i }).click();
-    // The stub answers the audit shape, so a real result renders rather than
-    // the inconclusive state.
-    await expect(page.getByText(/No issues were flagged by this check/i)).toBeVisible({
-      timeout: 30_000,
-    });
-
-    // Edit the note. The result described the previous text and must go.
-    const noteBox = page.getByPlaceholder(/clinical note/i).first();
-    await noteBox.click();
-    await noteBox.press('End');
-    await noteBox.pressSequentially(' Added after the check.');
-
-    await expect(page.getByText(/No issues were flagged by this check/i)).toBeHidden({
-      timeout: 10_000,
-    });
-    // And it offers the check again rather than a re-check of nothing.
-    await expect(page.getByRole('button', { name: /Check note/i })).toBeVisible();
+  test('editing a checked draft clears the old grounding result', async ({ alicePage: page }) => {
+    const ref = caseMarker();
+    await consentToConsultation(page, ref);
+    await generate(page, `Synthetic conversation for grounding review, ${ref}.`);
+    await saveConsultation(page);
+    await nav(page, 'Notes').click();
+    await noteRow(page, ref).click();
+    await page.getByRole('button', { name: 'Check note', exact: true }).click();
+    const result = page.getByText(/No issues were flagged by this check/i);
+    await expect(result).toBeVisible({ timeout: 30_000 });
+    const note = page.getByRole('textbox', { name: 'Notes', exact: true });
+    await note.fill((await note.inputValue()) + '\nSynthetic revision.');
+    await expect(result).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Check note', exact: true })).toBeVisible();
   });
 
-  test('warns when the model ignores the template it was given', async ({ alicePage: page }) => {
-    const id = caseMarker();
-    const patient = { first: 'Scribe', last: `Template-${id}` };
-
-    await openApp(page);
-    // Consent is cross-border processing consent for a named patient, so a
-    // session with nobody in it cannot reach the model at all.
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-    // The stub answers this marker with prose carrying none of the headings.
-    await draftFrom(page, `NO-HEADINGS. Doctor: routine review. Patient: no change, ${id}.`);
-
-    // Presenting unstructured prose as though it were the clinician's chosen
-    // template is the quiet failure worth guarding: they would file it
-    // believing it has the sections they asked for. The toast puts the phrase
-    // in both its title and its body, hence first().
-    await expect(page.getByText(/without its sections/i).first()).toBeVisible({ timeout: 30_000 });
+  test('keeps unstructured output and warns about the missing SOAP headings', async ({ alicePage: page }) => {
+    const ref = caseMarker();
+    await consentToConsultation(page, ref);
+    await generate(page, `NO-HEADINGS. Synthetic example for ${ref}.`);
+    await expect(page.getByRole('textbox', { name: 'Generated clinical note' })).toHaveValue(new RegExp(ref));
+    await expect(page.getByText(/The model did not use the/i).last()).toBeVisible();
   });
 
-  test('a recorded encounter is stored with its audio and plays back', async ({
-    alicePage: page,
-  }) => {
-    test.setTimeout(120_000);
-    const patient = { first: 'Scribe', last: `Audio-${caseMarker()}` };
-
+  test('recorded visits retain the working transcript and discard audio after transcription', async ({ alicePage: page }) => {
+    const ref = caseMarker();
+    await consentToConsultation(page, ref);
+    await record(page);
+    await page.getByRole('button', { name: 'Approve speaker draft' }).click();
+    await saveConsultation(page);
     await openApp(page);
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
-      timeout: 20_000,
-    });
-    await expect(page.getByText('Recording...')).toBeVisible();
-    await page.waitForTimeout(3_000);
-    await page.getByRole('button', { name: 'Stop Recording' }).click();
-
-    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
-      timeout: 45_000,
-    });
-
-    await page.getByRole('button', { name: /Generate .* Note/ }).click();
-    await expect(page.getByRole('button', { name: 'Attach to encounter' })).toBeEnabled({
-      timeout: 45_000,
-    });
-    await page.getByRole('button', { name: 'Attach to encounter' }).click();
-    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 30_000 });
-
-    // The note carries the recording, and the recording comes back. Until the
-    // end-to-end job had a bucket, uploadAudio() signed a PUT at AWS, got a
-    // 301, and returned null — so the note was stored without its audio and
-    // nothing said so. No spec had ever recorded *and* attached, which is why
-    // that went unseen.
-    // Reload before looking for it. The scribe inserts the note itself rather
-    // than through Index's save path, so the note list it holds is stale until
-    // the page is loaded again — the same reason the spec above reloads.
-    await page.reload();
-    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
-
-    // The note list shows the chart's display name, which is "First Last" —
-    // not `listName`, which is the "Last, First" the patient picker uses.
-    const displayName = `${patient.first} ${patient.last}`;
-    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
-    await page.getByRole('button').filter({ hasText: displayName }).first().click();
-    await expect(page.getByText('Encounter recording')).toBeVisible({ timeout: 20_000 });
-
-    const player = page.locator('audio');
-    await expect(player).toHaveCount(1, { timeout: 20_000 });
-    // readyState >= 1 is HAVE_METADATA: the browser fetched the object from
-    // storage and parsed it. Not 4, which would additionally require the whole
-    // clip to buffer — a stricter claim than "the audio came back", and one
-    // that would make this test depend on how eagerly Chromium buffers.
-    await expect
-      .poll(async () => player.evaluate((el: HTMLAudioElement) => el.readyState), {
-        timeout: 30_000,
-      })
-      .toBeGreaterThanOrEqual(1);
+    await nav(page, 'Notes').click();
+    await noteRow(page, ref).click();
+    await expect(page.getByRole('textbox', { name: 'Source transcript', exact: true })).toHaveValue(/stub transcription/i);
+    await expect(page.locator('audio')).toHaveCount(0);
   });
 
-  test('a recording is captured and transcribed into the transcript box', async ({
-    alicePage: page,
-  }) => {
-    const patient = { first: 'Scribe', last: `Mic-${caseMarker()}` };
-
+  test('plays the stored recording on a legacy note after reloading it', async ({ alicePage: page }) => {
+    const ref = caseMarker();
+    // Use an authenticated request from this fixture to address its own API.
+    const request = page.waitForRequest(req => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/data/patient_notes'));
     await openApp(page);
-    // A patient before a microphone: recording is refused until the encounter
-    // is bound, so that captured audio belongs to a named chart from the first
-    // frame rather than being assigned to one afterwards.
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-
-    // Nothing typed: whatever ends up in the box has to have come from the
-    // recorder, or this test proves nothing.
-    await expect(page.locator('#transcript')).toHaveValue('');
-
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    // The button flipping is the app's own confirmation that getUserMedia was
-    // answered — without the fake device it would still be asking, or refused.
-    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
-      timeout: 20_000,
+    const source = await request;
+    const apiBase = source.url().split('/data/patient_notes')[0];
+    const authorization = await source.headerValue('authorization');
+    if (!authorization) throw new Error('Expected the signed-in clinician’s API session');
+    const headers = { Authorization: authorization };
+    await writeNote(page, ref, 'Synthetic legacy playback fixture.');
+    const saved = await page.request.get(apiBase + '/data/patient_notes', {
+      headers, params: { select: 'id', chief_complaint: 'eq.Follow-up ' + ref },
     });
-
-    // Long enough for MediaRecorder to emit frames worth encoding. An empty
-    // recording would upload and transcribe just as happily and assert nothing.
-    await expect(page.getByText('Recording...')).toBeVisible();
-    await page.waitForTimeout(3_000);
-
-    await page.getByRole('button', { name: 'Stop Recording' }).click();
-
-    // Server-side transcription is the authoritative path — see
-    // useVoiceDictation, where browser recognition is a preview that is
-    // discarded when the server transcript arrives. The stub gateway answers
-    // /audio/transcriptions with fixed text, so this asserts the round trip:
-    // captured in the browser, uploaded, transcribed, rendered.
-    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
-      timeout: 45_000,
+    expect(saved.ok()).toBe(true);
+    const rows = await saved.json() as Array<{ id: string }>;
+    expect(rows).toHaveLength(1);
+    const params = { id: 'eq.' + rows[0].id };
+    const signed = await page.request.post(apiBase + '/storage/upload-url', {
+      headers, data: { fileName: ref + '.wav', contentType: 'audio/wav' },
     });
+    expect(signed.status()).toBe(200);
+    const object = await signed.json() as { key: string; url: string; headers: Record<string, string> };
+    try {
+      const audio = encodeWav([new Int16Array(16_000)], 16_000);
+      const upload = await page.request.put(object.url, { headers: object.headers, data: Buffer.from(await audio.arrayBuffer()) });
+      expect(upload.ok()).toBe(true);
+      const link = await page.request.patch(apiBase + '/data/patient_notes', {
+        headers: { ...headers, Prefer: 'return=representation' }, params,
+        data: { audio_path: object.key, audio_duration_seconds: 1 },
+      });
+      expect(link.ok()).toBe(true);
+      expect((await link.json()).length).toBe(1);
+      await openApp(page);
+      await nav(page, 'Notes').click();
+      await noteRow(page, ref).click();
+      const player = page.locator('audio[controls]');
+      await expect(player).toBeVisible();
+      await player.evaluate(async (el: HTMLAudioElement) => { el.muted = true; await el.play(); });
+      await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0);
+    } finally {
+      const unlink = await page.request.patch(apiBase + '/data/patient_notes', {
+        headers, params, data: { audio_path: null, audio_duration_seconds: null },
+      });
+      const removed = await page.request.delete(apiBase + '/storage/object', { headers, params: { key: object.key } });
+      expect(unlink.ok()).toBe(true);
+      expect(removed.ok()).toBe(true);
+    }
+  });
+
+  test('transcribes microphone input and waits for speaker approval', async ({ alicePage: page }) => {
+    await consentToConsultation(page, caseMarker());
+    await expect(page.getByRole('textbox', { name: 'Transcript', exact: true })).toHaveValue('');
+    await record(page);
+    await expect(page.getByRole('button', { name: 'Approve speaker draft' })).toBeEnabled();
+    await expect(page.getByRole('textbox', { name: 'Generated clinical note' })).toHaveCount(0);
   });
 });

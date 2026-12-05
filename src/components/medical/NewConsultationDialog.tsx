@@ -23,6 +23,7 @@ export interface NewConsultationPatient {
 }
 
 interface NewConsultationDialogProps {
+  forNote?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onStarted: (patient: NewConsultationPatient) => void;
@@ -33,7 +34,7 @@ interface NewConsultationDialogProps {
  * schema still requires name columns, so consultation-only rows receive neutral
  * internal placeholders rather than collecting identifying names.
  */
-export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewConsultationDialogProps) {
+export function NewConsultationDialog({ open, onOpenChange, onStarted, forNote = false }: NewConsultationDialogProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const [reference, setReference] = useState("");
@@ -45,7 +46,7 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewCons
   };
 
   const start = async () => {
-    if (!user) return;
+    if (!user || busy) return;
     const externalReference = reference.trim();
     if (!externalReference) {
       toast({
@@ -59,12 +60,27 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewCons
     setBusy(true);
     const existing = await api
       .from("patients")
-      .select("id, first_name, last_name, external_reference")
+      .select("id, first_name, last_name, external_reference, archived_at")
       .eq("physician_id", user.id)
       .eq("external_reference", externalReference)
-      .limit(1);
+      .limit(2);
+
+    if (existing.error || (existing.data?.length ?? 0) > 1) {
+      setBusy(false);
+      toast({
+        title: existing.error ? "Could not check the patient reference" : "More than one chart has this reference",
+        description: existing.error ? "Try the lookup again." : "Confirm the correct chart before continuing.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     const existingPatient = existing.data?.[0];
+    if (existingPatient?.archived_at) {
+      setBusy(false);
+      toast({ title: "This patient reference is archived", description: "Existing notes remain available in Notes.", variant: "destructive" });
+      return;
+    }
     if (existingPatient) {
       onStarted({
         id: existingPatient.id,
@@ -125,7 +141,7 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewCons
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <span className="icon-chip tone-mint size-10"><Stethoscope className="size-5" aria-hidden="true" /></span>
-            New Consultation
+            {forNote ? "Link patient reference" : "New Consultation"}
           </DialogTitle>
           <DialogDescription>
             Enter the patient ID or MRN used by your clinic. GPTDoc does not ask for or save the patient&apos;s name here.
@@ -147,11 +163,11 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted }: NewCons
           <p className="text-xs text-muted-foreground">Only this identifier and GPTDoc&apos;s internal record ID are saved.</p>
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => { reset(); onOpenChange(false); }}>
             Cancel
           </Button>
           <Button type="button" variant="medical" disabled={busy || !reference.trim()} onClick={() => void start()}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Start Consultation"}
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : forNote ? "Link to note" : "Start Consultation"}
           </Button>
         </DialogFooter>
       </DialogContent>

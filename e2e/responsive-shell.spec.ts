@@ -1,32 +1,26 @@
-import { expect, openApp, PHYSICIANS, test } from './fixtures';
+import { expect, nav, openApp, PHYSICIANS, test } from './fixtures';
 
-test.describe('responsive V1 clinic shell', () => {
-  test('tablet keeps the focused sidebar and header actions usable', async ({ bobPage: page }) => {
-    await page.setViewportSize({ width: 820, height: 1180 });
-    await openApp(page);
+test('tablet keeps primary navigation and header actions usable', async ({ bobPage: page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await openApp(page);
+  for (const label of ['Today', 'Schedule', 'Consultations', 'Notes', 'AI Assistant']) {
+    await expect(nav(page, label)).toBeVisible();
+  }
+  const header = page.locator('header');
+  await expect(header.getByRole('button', { name: 'Start Consultation' })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'New Note' })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Open menu' })).toBeHidden();
+});
 
-    const primary = page.getByRole('navigation', { name: 'Primary' });
-    await expect(primary).toBeVisible();
-    for (const label of ['Today', 'Schedule', 'Patients', 'Consultations', 'Notes']) {
-      await expect(primary.getByRole('button', { name: label, exact: true })).toBeVisible();
-    }
-    await expect(page.getByRole('button', { name: 'Start Consultation' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New Note' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open menu' })).toBeHidden();
-    await expect(page.getByRole('navigation', { name: 'Clinic' })).toBeHidden();
-  });
-
-  test('desktop exposes account navigation and the doctor profile in the header', async ({ bobPage: page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openApp(page);
-
-    const primary = page.getByRole('navigation', { name: 'Primary' });
-    await expect(primary.getByRole('button', { name: 'Subscription', exact: true })).toBeVisible();
-    await expect(primary.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: `Open profile menu for ${PHYSICIANS.bob.fullName}` })).toContainText(PHYSICIANS.bob.fullName);
-
-    await primary.getByRole('button', { name: 'Subscription', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible();
-    await expect(page.getByText('GPTDoc Free')).toBeVisible();
-  });
+test('desktop exposes the profile menu and paid subscription', async ({ bobPage: page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page);
+  await expect(nav(page, 'Settings', 'Account')).toBeVisible();
+  await page.getByRole('button', { name: `Open profile menu for ${PHYSICIANS.bob.fullName}` }).click();
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await nav(page, 'Subscription', 'Account').click();
+  await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible();
+  await expect(page.getByText('$79', { exact: true })).toBeVisible();
+  await expect(page.getByText('$790', { exact: true })).toBeVisible();
 });

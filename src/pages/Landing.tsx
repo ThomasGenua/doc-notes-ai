@@ -5,11 +5,21 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { DailyNotesPreview } from '@/components/landing/DailyNotesPreview';
 import { HeroProductTour } from '@/components/landing/HeroProductTour';
+import { WorkflowMarquee } from '@/components/landing/WorkflowMarquee';
+import { useLandingMotion } from '@/components/landing/useLandingMotion';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
 
 import { SignalArt } from '@/components/SignalArt';
+
+// Start decoding the two bundled faces as soon as the lazy route loads.
+if (typeof document !== 'undefined' && document.fonts) {
+  void Promise.allSettled([
+    document.fonts.load('500 1em "Landing DM Sans"'),
+    document.fonts.load('800 1em "Landing Bricolage Grotesque"'),
+  ]);
+}
 
 const tones = ['tone-mint', 'tone-sun', 'tone-coral', 'tone-violet'];
 const motifs = [
@@ -22,6 +32,7 @@ const motifs = [
 export default function Landing() {
   const { language } = useLanguage();
   const fr = language === 'fr';
+  const { main, heroVisible } = useLandingMotion(language);
   const workflowCards: Array<{ icon: typeof Link2; title: string }> = [
     { icon: Link2, title: fr ? 'Compatible avec vos flux' : 'Fits existing workflows' },
     { icon: ClipboardCheck, title: fr ? 'Notes prêtes à réviser' : 'Review-ready notes' },
@@ -38,11 +49,11 @@ export default function Landing() {
     ? ['Documentation clinique IA', 'Enregistrement et transcription', 'Notes structurées à réviser', 'Historique des consultations', 'Vérification professionnelle']
     : ['AI clinical documentation', 'Consultation recording and transcription', 'Structured notes to review and finalize', 'Consultation history', 'Professional verification'];
   const yearly = fr
-    ? ['Tout le forfait mensuel', 'Économisez 100 $ CAD vs mensuel', 'Accès prioritaire au soutien']
-    : ['Everything in monthly', 'Save CAD $100 vs monthly', 'Priority support'];
+    ? ['Tout le forfait mensuel', 'Accès prioritaire au soutien']
+    : ['Everything in monthly', 'Priority support'];
   const pricingPlans = [
-    { name: fr ? 'Mensuel' : 'Monthly', price: 'CAD $50', interval: fr ? '/ mois' : '/ month', items: monthly },
-    { name: fr ? 'Annuel' : 'Annual', price: 'CAD $500', interval: fr ? '/ an' : '/ year', items: yearly },
+    { name: fr ? 'Mensuel' : 'Monthly', price: fr ? '79 $ CAD' : 'CAD $79', interval: fr ? '/ mois' : '/ month', items: monthly },
+    { name: fr ? 'Annuel' : 'Annual', price: fr ? '790 $ CAD' : 'CAD $790', interval: fr ? '/ an' : '/ year', items: yearly },
   ];
   return <PublicShell>
     <Helmet>
@@ -50,8 +61,8 @@ export default function Landing() {
       <meta name="description" content="Record, transcribe, generate, review and finalize clinical notes with an AI documentation copilot built for doctors." />
       <link rel="canonical" href={publicSiteUrl('/')} />
     </Helmet>
-    <main>
-      <section className="landing-hero">
+    <main ref={main} className="landing-page">
+      <section className="landing-hero" data-motion-region>
         <div className="hero-mesh" aria-hidden="true" />
         <div className="hero-layout">
           <div className="hero-copy">
@@ -69,16 +80,18 @@ export default function Landing() {
             </div>
             <p className="mt-4 max-w-md text-xs leading-5 text-[#d5e7da]">{fr ? 'Abonnement requis. Nous visons à examiner la vérification professionnelle sous cinq jours ouvrables.' : 'Paid subscription required. We aim to review professional verification within 5 business days.'}</p>
           </div>
-          <HeroProductTour />
+          <HeroProductTour inView={heroVisible} />
         </div>
       </section>
+
+      <WorkflowMarquee fr={fr} />
 
       <section className="site-width section-space">
         <p className="eyebrow text-primary">{fr ? 'Votre travail clinique, réuni' : 'Your clinical work, brought together'}</p>
         <h2 className="display-title mt-3 max-w-3xl">{fr ? 'De la conversation à la note finalisée' : 'From patient conversation to finished note'}</h2>
-        <div className="mt-9 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="landing-stagger mt-9 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {capabilities.map(([Icon, title, text], i) => (
-            <Card key={title} className={`capability bg-tone text-tone-foreground ${tones[i]}`}>
+            <Card key={title} data-reveal="card" data-tilt className={`floating-card capability bg-tone text-tone-foreground ${tones[i]}`}>
               <CardContent className="p-6">
                 <div className="capability-art" aria-hidden="true">
                   <span className="icon-chip icon-chip-solid"><Icon className="size-6" /></span>
@@ -100,9 +113,9 @@ export default function Landing() {
             <p className="mt-5 max-w-lg leading-7 text-muted-foreground">{fr ? 'Utilisez GPTDoc dans un cabinet privé, entre les services d’un hôpital ou en déplacement. Préparez le travail clinique, puis transférez le résultat vers le système officiel de votre organisation.' : 'Use GPTDoc in private practice, between hospital services, or on the move. Prepare the clinical work, then hand the result to your organization’s official system of record.'}</p>
             <Button className="mt-6" variant="outline" asChild><Link to="/features">{fr ? 'Explorer toutes les fonctions' : 'Explore every feature'}<ArrowRight /></Link></Button>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="landing-stagger grid gap-3 sm:grid-cols-2">
             {workflowCards.map(({ icon: Icon, title }, i) => (
-              <div key={title} className={`flex items-center gap-3 rounded-2xl border bg-background p-4 sm:flex-col sm:items-start sm:p-5 ${tones[i]}`}>
+              <div key={title} data-reveal="card" data-tilt className={`floating-card flex items-center gap-3 rounded-2xl border bg-background p-4 sm:flex-col sm:items-start sm:p-5 ${tones[i]}`}>
                 <span className="icon-chip"><Icon className="size-5" /></span><p className="font-semibold">{title}</p>
               </div>
             ))}
@@ -111,7 +124,7 @@ export default function Landing() {
       </section>
 
       <section className="site-width section-space grid items-center gap-10 lg:grid-cols-[.85fr_1.15fr] lg:gap-16">
-        <div>
+        <div data-reveal="intro">
           <p className="eyebrow text-primary">{fr ? 'Une journée clinique claire' : 'A clear clinical day'}</p>
           <h2 className="display-title mt-3">{fr ? 'Voyez les visites et les notes qui nécessitent votre attention' : 'See every visit and note that needs your attention'}</h2>
           <p className="mt-5 leading-7 text-muted-foreground">{fr ? 'Suivez les notes transcrites, celles qui sont prêtes à être révisées et le travail encore en cours depuis une seule vue.' : 'Track transcribed notes, review-ready drafts, and work still in progress from one focused view.'}</p>
@@ -121,12 +134,15 @@ export default function Landing() {
 
       <section className="border-y bg-violet-wash/50">
         <div className="site-width section-space">
-          <div className="text-center"><h2 className="display-title">{fr ? 'Des tarifs simples' : 'Simple pricing'}</h2><p className="mt-3 text-muted-foreground">{fr ? 'Choisissez mensuel ou annuel.' : 'Choose monthly or annual.'}</p></div>
-          <div className="mx-auto mt-8 grid max-w-4xl gap-5 md:grid-cols-2">
+          <div className="text-center"><h2 className="display-title">{fr ? 'Des tarifs simples' : 'Simple pricing'}</h2><p className="mt-3 text-muted-foreground">{fr ? 'Facturation en dollars canadiens. Il n’y a ni forfait gratuit ni essai.' : 'Billed in Canadian dollars. There is no free plan or free trial.'}</p></div>
+          <div className="landing-stagger mx-auto mt-8 grid max-w-4xl gap-5 md:grid-cols-2">
             {pricingPlans.map(({ name, price, interval, items }, i) => (
-              <Card key={name} className={i ? 'border-primary/50 bg-mint-wash/70' : ''}>
+              <Card key={name} data-reveal="card" data-tilt className={i ? 'annual-plan floating-card border-primary/50 bg-mint-wash/70' : ''}>
                 <CardContent className="flex h-full flex-col p-6 sm:p-8">
-                  <h3 className="text-xl font-bold">{name}</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xl font-bold">{name}</h3>
+                    {i === 1 && <span className="annual-saving rounded-full bg-mint px-3 py-1 text-xs font-bold text-[#15362d]">{fr ? 'Économisez 158 $ CAD par an' : 'Save CAD $158 per year'}</span>}
+                  </div>
                   <p className="mt-4"><span className="font-display text-4xl font-bold tracking-tight">{price}</span><span className="ml-1 text-sm text-muted-foreground">{interval}</span></p>
                   <ul className="my-6 flex-1 space-y-3 border-t pt-5">{items.map(item => <li key={item} className="flex gap-2 text-sm"><Check className="size-5 shrink-0 text-primary" />{item}</li>)}</ul>
                   <Button variant={i ? 'default' : 'outline'} asChild><Link to="/auth?mode=signup">{fr ? 'Commencer' : 'Get started'}<ArrowRight /></Link></Button>
@@ -138,11 +154,11 @@ export default function Landing() {
       </section>
 
       <section className="site-width section-space">
-        <div className="cta-band">
+        <div data-reveal="intro" className="cta-band">
           <SignalArt className="cta-art" />
-          <div className="relative max-w-2xl">
+          <div className="relative max-w-2xl md:w-[62%]">
             <h2 className="display-title">{fr ? 'Prêt à alléger votre prochaine journée clinique?' : 'Ready for a lighter clinical day?'}</h2>
-            <p className="mt-4 max-w-lg leading-relaxed text-[#d5e7da]">{fr ? 'Créez votre compte de médecin et commencez pendant que nous vérifions vos renseignements professionnels.' : 'Create your account, subscribe, then use GPTDoc while we review your professional credentials.'}</p>
+            <p className="mt-4 max-w-lg leading-relaxed text-[#d5e7da]">{fr ? 'Créez votre compte de médecin, abonnez-vous, puis utilisez GPTDoc pendant que nous vérifions vos renseignements professionnels.' : 'Create your account, subscribe, then use GPTDoc while we review your professional credentials.'}</p>
             <Button variant="bright" className="mt-6" size="lg" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create your account'}<ArrowRight /></Link></Button>
           </div>
         </div>

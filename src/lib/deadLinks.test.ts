@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, globSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
-import { VIEW_READINESS, PILOT_VIEWS } from './viewReadiness';
+import { VIEW_READINESS, isViewEnabled } from './viewReadiness';
 
 /**
  * Navigation that leads somewhere the build will refuse.
@@ -119,10 +119,10 @@ function pilotReachableFiles(): string[] {
     if (tag && !dispatch.has(m[1])) dispatch.set(m[1], tag[1]);
   }
 
-  const CHROME = ['Sidebar', 'MobileClinicNav', 'TwoFactorNudge', 'KeyboardShortcutsDialog', 'SessionTimeoutWarning', 'OnboardingWizard'];
+  const CHROME = ['Sidebar', 'AppHeader', 'GlobalSearch', 'TwoFactorNudge', 'KeyboardShortcutsDialog', 'SessionTimeoutWarning', 'WorkflowOnboarding'];
   const seeds = [
     ...CHROME.map((name) => importOf.get(name)),
-    ...PILOT_VIEWS.map((key) => importOf.get(dispatch.get(key) ?? '')),
+    ...[...dispatch].filter(([key]) => isViewEnabled(key)).map(([, component]) => importOf.get(component)),
   ];
 
   const files = new Set<string>();
@@ -145,7 +145,7 @@ describe('in-app navigation under the pilot gate', () => {
     expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/V1TodayView.tsx'))).toBe(true);
     // Rendered by Today rather than dispatched, which is the case a
     // hand-written file list would miss.
-    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/OnboardingChecklist.tsx'))).toBe(true);
+    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/NewConsultationDialog.tsx'))).toBe(true);
   });
 
   it('offers no route the gate would refuse', () => {
@@ -157,7 +157,7 @@ describe('in-app navigation under the pilot gate', () => {
       for (const target of navigationTargets(source)) {
         if (!VIEW_READINESS[target]) {
           offenders.push(`${file}: navigates to "${target}", which no view provides`);
-        } else if (!PILOT_VIEWS.includes(target) && !guards) {
+        } else if (!isViewEnabled(target) && !guards) {
           offenders.push(`${file}: navigates to gated "${target}" with no isViewEnabled guard`);
         }
       }

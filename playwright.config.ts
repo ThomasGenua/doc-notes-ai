@@ -165,7 +165,9 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: 'npx vite preview --port 4173 --strictPort --host localhost',
+      command: process.env.E2E_REQUIRE_PRESCRIBING === 'true'
+        ? 'npx vite preview --outDir dist-e2e-prescribing --port 4173 --strictPort --host localhost'
+        : 'npx vite preview --port 4173 --strictPort --host localhost',
       url: 'http://localhost:4173',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

@@ -1,77 +1,61 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { test, expect } from './fixtures';
+import { test, expect, caseMarker } from './fixtures';
 
-/**
- * A clinician who has forgotten their password can set a new one from mail.
- *
- * The API writes capture JSON when MAIL_CAPTURE_DIR is set (Playwright does
- * that for the preview origin). Production sends the same body through Resend.
- * This is a new account, not Alice: resetting the seeded clinician would
- * poison every later spec that still needs the original password.
- */
+const captureDir = path.resolve(process.env.MAIL_CAPTURE_DIR || 'e2e/.mail-capture');
 
-const CAPTURE_DIR = path.resolve('e2e/.mail-capture');
-
-async function waitForCapturedMail(to: string): Promise<{ to: string; text: string }> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const files = await readdir(CAPTURE_DIR).catch(() => [] as string[]);
-    for (const file of files) {
-      if (!file.endsWith('.json')) continue;
-      const payload = JSON.parse(await readFile(path.join(CAPTURE_DIR, file), 'utf8')) as {
-        to: string;
-        text: string;
-      };
-      // Signup also captures a verification message to the same address.
-      if (payload.to === to && payload.text.includes('/auth?mode=reset&token=')) {
-        return payload;
-      }
+async function capturedLink(to: string, action: 'verify' | 'reset'): Promise<string> {
+  const link = new RegExp('/auth\\?mode=' + action + '&token=[\\w.-]+');
+  let found = '';
+  await expect.poll(async () => {
+    const files = await readdir(captureDir).catch(() => [] as string[]);
+    for (const file of files.filter(name => name.endsWith('.json'))) {
+      const raw = await readFile(path.join(captureDir, file), 'utf8');
+      let mail: { to: string; text: string };
+      try { mail = JSON.parse(raw); } catch { continue; } // The mailer may still be writing.
+      if (mail.to !== to) continue;
+      found = mail.text.match(link)?.[0] ?? '';
+      if (found) return true;
     }
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  throw new Error(`No captured mail for ${to}`);
+    return false;
+  }, { timeout: 20_000, message: 'Expected the synthetic account email' }).toBe(true);
+  return found;
 }
 
-test.describe('password reset', () => {
-  test('a new clinician can reset from captured mail and sign in', async ({ page }) => {
-    test.setTimeout(90_000);
-    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const email = `reset.${stamp}@example.test`;
-    const fullName = `Reset Clinician ${stamp.slice(-6)}`;
-    const firstPassword = 'ResetPass1x';
-    const nextPassword = 'ResetPass2y';
+test('a registered clinician verifies email, resets their password, and signs in', async ({ page }) => {
+  test.setTimeout(90_000);
+  const ref = caseMarker();
+  const email = `reset.${ref.toLowerCase()}@example.test`;
+  const name = `Synthetic Clinician ${ref}`;
+  const firstPassword = 'Reset-Synthetic-Password-1';
+  const nextPassword = 'Reset-Synthetic-Password-2';
 
-    await page.goto('/auth');
-    await page.getByRole('button', { name: 'Sign Up' }).click();
-    await page.locator('#fullName').fill(fullName);
-    await page.getByLabel('Email', { exact: true }).fill(email);
-    await page.getByLabel('Password', { exact: true }).fill(firstPassword);
-    await page.locator('#terms').click();
-    await page.getByRole('button', { name: 'Create Account' }).click();
-    await expect(page.getByRole('button', { name: 'Back to Sign In' })).toBeVisible({
-      timeout: 20_000,
-    });
-    await page.getByRole('button', { name: 'Back to Sign In' }).click();
-
-    await page.getByRole('button', { name: 'Forgot password?' }).click();
-    await page.getByLabel('Email', { exact: true }).fill(email);
-    await page.getByRole('button', { name: 'Send Reset Link' }).click();
-    await expect(page.getByText(/sent a password reset link/i)).toBeVisible({ timeout: 15_000 });
-
-    const mail = await waitForCapturedMail(email);
-    const match = mail.text.match(/\/auth\?mode=reset&token=([^\s]+)/);
-    expect(match, 'reset mail must contain a token link').toBeTruthy();
-    await page.goto(`/auth?mode=reset&token=${match![1]}`);
-
-    await page.locator('#new-password').fill(nextPassword);
-    await page.locator('#confirm-password').fill(nextPassword);
-    await page.getByRole('button', { name: 'Update Password' }).click();
-    await page.getByRole('button', { name: 'Continue to Sign In' }).click();
-
-    await page.getByLabel('Email', { exact: true }).fill(email);
-    await page.getByLabel('Password', { exact: true }).fill(nextPassword);
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await expect(page.getByText(`Hello, Dr. ${fullName}`)).toBeVisible({ timeout: 20_000 });
-  });
+  await page.goto('/auth?mode=signup');
+  await page.getByLabel('Full legal name').fill(name);
+  await page.getByLabel('Specialty').fill('Family medicine');
+  await page.getByLabel('Medical licence or registration number').fill(ref);
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(firstPassword);
+  await page.getByLabel('Confirm password', { exact: true }).fill(firstPassword);
+  await page.getByLabel('Practice setting').selectOption('independent_custodian');
+  await page.getByRole('checkbox', { name: /I agree to/i }).check();
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Verify Your Email' })).toBeVisible();
+  await page.goto(await capturedLink(email, 'verify'));
+  await expect(page.getByText('Email verified', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Forgot password?' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(page.getByText('If that account exists, a password reset link is on its way.')).toBeVisible();
+  await page.goto(await capturedLink(email, 'reset'));
+  await page.getByLabel('New password', { exact: true }).fill(nextPassword);
+  await page.getByLabel('Confirm password', { exact: true }).fill(nextPassword);
+  await page.getByRole('button', { name: 'Update password' }).click();
+  await page.getByRole('button', { name: 'Continue to sign in' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(nextPassword);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Welcome to GPTDoc' }).getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByRole('button', { name: new RegExp('Open profile menu for ' + name) })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible();
 });

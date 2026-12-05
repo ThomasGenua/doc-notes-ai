@@ -38,7 +38,8 @@ const SCRIPT = path.resolve(
  */
 function runAgainst(outDir: string): string {
   try {
-    execFileSync('bash', [SCRIPT, outDir], {
+    execFileSync('bash', [SCRIPT.split(path.sep).join('/'), '.'], {
+      cwd: outDir,
       env: {
         ...process.env,
         DATABASE_ADMIN_URL: 'postgres://nobody@127.0.0.1:1/does-not-exist',

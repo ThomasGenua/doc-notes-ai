@@ -58,7 +58,7 @@ Automated retest counts: {'PASS': 20}
 - Configured: **no**
 - Tested live: **no**
 - Missing env: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_MONTHLY_PRICE_ID`, `STRIPE_PRO_YEARLY_PRICE_ID`
-- Code expects monthly/yearly price IDs; pricing remains $50 / $550; no free trial
+- Code expects monthly and yearly price IDs. The offer tested had no free trial.
 - Status: **BLOCKED — Stripe credentials required**
 
 ## EMAIL
@@ -78,7 +78,7 @@ Automated retest counts: {'PASS': 20}
 
 ## WEBSITE
 
-- Good signals: $50: src\pages\FAQ.tsx, src\pages\Landing.tsx, src\pages\Terms.tsx; $550: src\pages\FAQ.tsx, src\pages\Landing.tsx, src\pages\Terms.tsx; No free trial: src\pages\Landing.tsx; EMR Integration: src\pages\Landing.tsx; OSCAR Pro: src\pages\Landing.tsx, src\pages\OscarCallback.tsx; TELUS: src\pages\Landing.tsx
+- The FAQ, landing page and terms displayed the paid offers tested at the time. The landing page also covered the trial policy and the status of OSCAR Pro and TELUS integrations.
 - Stale pricing strings ($12/$40/$440/Start free/Free plan): none remaining in FAQ/Landing/Terms public offer copy
 - “No free trial” wording may appear as negation (acceptable)
 

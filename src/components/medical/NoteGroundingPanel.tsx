@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldCheck, ShieldAlert, Loader2, AlertTriangle, FileQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -75,6 +75,8 @@ export function NoteGroundingPanel({
   const [claims, setClaims] = useState<GroundedClaim[] | null>(null);
   const [omissions, setOmissions] = useState<NoteOmission[]>([]);
   const [inconclusive, setInconclusive] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const requestId = useRef(0);
 
   /**
    * A result describes the text it was run against, and nothing else.
@@ -88,8 +90,9 @@ export function NoteGroundingPanel({
     setClaims(null);
     setOmissions([]);
     setInconclusive(false);
-  }, [transcript, note, chartContext]);
-  const [loading, setLoading] = useState(false);
+    setLoading(false);
+    return () => { requestId.current += 1; };
+  }, [transcript, note, chartContext, patientId]);
 
   const runCheck = async () => {
     if (!transcript.trim() || !note.trim()) {
@@ -101,6 +104,7 @@ export function NoteGroundingPanel({
       return;
     }
 
+    const id = ++requestId.current;
     setLoading(true);
     try {
       const { data, error } = await api.functions.invoke("verify-note-grounding", {
@@ -109,8 +113,10 @@ export function NoteGroundingPanel({
           note,
           chartContext: chartContext ?? "",
           patientId: patientId ?? null,
+          aiConsent: true,
         },
       });
+      if (id !== requestId.current) return;
       if (error) throw error;
 
       // checkEvidence re-reads the model's own quotes against the sources. A
@@ -127,10 +133,11 @@ export function NoteGroundingPanel({
       // not an omission — and quoting it here would flag every chart-derived
       // fact the clinician correctly left out of a visit note.
       setOmissions(checkOmissions(normalizeOmissions(data), transcript));
-    } catch (e) {
+    } catch {
+      if (id !== requestId.current) return;
       toast({
         title: "Check failed",
-        description: e?.message || "Could not check the note against the transcript.",
+        description: "Could not check the note against the transcript.",
         variant: "destructive",
       });
     }
@@ -156,9 +163,8 @@ export function NoteGroundingPanel({
       <CardContent className="space-y-3">
         {!claims && (
           <p className="text-sm text-muted-foreground">
-            Compares every assertion in the note with what was actually said, and with the chart
-            material the note was generated from. Advisory — it can miss things, and it does not
-            replace reading the note.
+            Checks the note against the transcript{chartContext?.trim() ? " and the supplied chart information" : ""}.
+            Review the findings alongside the source before finalizing the note.
           </p>
         )}
 

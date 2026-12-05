@@ -69,6 +69,7 @@ interface VoiceNoteGeneratorProps {
    * belongs to someone.
    */
   onReleaseEncounter?: () => void;
+  onRecordingBusy?: (busy: boolean) => void;
   /** Publishes live transcript/note context for the contextual AI Assistant. */
   onWorkspaceContext?: (ctx: {
     transcript: string;
@@ -88,6 +89,7 @@ export function VoiceNoteGenerator({
   onNoteGenerated,
   onAttached,
   onReleaseEncounter,
+  onRecordingBusy,
   onWorkspaceContext,
   onRequestNewConsultation,
 }: VoiceNoteGeneratorProps) {
@@ -310,12 +312,12 @@ export function VoiceNoteGenerator({
       segmentKeys: open.segmentKeys,
     });
     if (closed.error) {
-      console.error('could not discard encounter audio', closed.error.message);
+      toast({ title: 'Encounter audio could not be removed', variant: 'destructive' });
       return;
     }
     recordingRef.current = null;
     setRecording(null);
-  }, [clearAudio]);
+  }, [clearAudio, toast]);
 
 
   /**
@@ -342,7 +344,12 @@ export function VoiceNoteGenerator({
    * belong to whoever was in the room, and repointing the session would file
    * their words to someone else's chart.
    */
-  const sessionStarted = Boolean(isListening || transcript.trim() || audio);
+  const recordingBusy = isListening || isTranscribing || recordingCountdown !== null;
+  const sessionStarted = Boolean(recordingBusy || recovering || canRetryTranscription || transcript.trim() || audio);
+  useEffect(() => {
+    onRecordingBusy?.(recordingBusy);
+    return () => onRecordingBusy?.(false);
+  }, [onRecordingBusy, recordingBusy]);
   useEffect(() => {
     if (!audioUrl) return;
     return () => URL.revokeObjectURL(audioUrl);
@@ -511,7 +518,6 @@ export function VoiceNoteGenerator({
         variant: !linked ? "destructive" : undefined,
       });
     } catch (e) {
-      console.error("attach error", e);
       toast({ title: "Could not attach", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" });
     } finally {
       setIsAttaching(false);
@@ -568,10 +574,9 @@ export function VoiceNoteGenerator({
       const parsed = normalizeTurns(data);
       setTurns(parsed);
       return parsed;
-    } catch (e) {
+    } catch {
       // Diarization is an aid, not a prerequisite — the note is still generated
       // from the flat transcript if speaker splitting fails.
-      console.warn('diarization failed', e);
       return [];
     } finally {
       setIsDiarizing(false);
@@ -666,6 +671,7 @@ export function VoiceNoteGenerator({
 
       if (generationScope !== consentScopeRef.current) return;
       const extractedNote = extractSoapNote(data);
+      if (!extractedNote) throw new Error('Empty note response');
       const soapNote = extractedNote ? withScribeConsentLine(extractedNote, generatedNote) : "";
       if (soapNote) {
         const parsed = splitByHeadings(soapNote, activeSections.map((s) => s.heading));
@@ -688,8 +694,7 @@ export function VoiceNoteGenerator({
           variant: ignored ? "destructive" : undefined,
         });
       }
-    } catch (error) {
-      console.error('Error generating note:', error);
+    } catch {
       toast({
         title: "Generation Failed",
         description: "Could not generate the clinical note. Please try again.",
@@ -768,7 +773,12 @@ export function VoiceNoteGenerator({
 
   const handleCopy = async () => {
     if (!confirmAiDraftReview(true, false)) return;
-    await navigator.clipboard.writeText(generatedNote);
+    try {
+      await navigator.clipboard.writeText(generatedNote);
+    } catch {
+      toast({ title: "Could not copy the note", description: "Try again or copy from the note preview.", variant: "destructive" });
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
     toast({ title: "Copied to clipboard" });
@@ -785,8 +795,8 @@ export function VoiceNoteGenerator({
     }
     setSpeakerDraftApproved(true);
     setAwaitingSpeakerApproval(false);
-    setGenerationStatus('Approved ? generating SOAP + ICD-10?');
-    toast({ title: "Speaker draft approved", description: "Generating structured SOAP note?" });
+    setGenerationStatus(null);
+    toast({ title: "Speaker draft approved" });
     await handleGenerateNote(undefined, undefined, { approved: true });
   };
 
@@ -808,20 +818,6 @@ export function VoiceNoteGenerator({
     void discardEncounterAudio('discarded');
     resetDraft();
   };
-
-  if (!isSupported) {
-    return (
-      <Card className="border-warning/40 bg-sun-wash">
-        <CardContent className="p-6">
-          <div className="flex items-center gap-3 text-sun-ink">
-            <AlertCircle className="w-5 h-5" />
-            <p>Voice dictation is not supported in this browser. Please use Chrome or Edge.</p>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
 
   const clearCountdown = useCallback(() => {
     if (countdownTimerRef.current) {
@@ -1004,7 +1000,7 @@ export function VoiceNoteGenerator({
                 }
                 startRecordingWithCountdown();
               }}
-              disabled={!isListening && recordingCountdown === null && (!aiConsented || !encounterPatientId)}
+              disabled={!isListening && recordingCountdown === null && (!aiConsented || !encounterPatientId || !isSupported || busy || recovering)}
               className="gap-2 w-full min-h-11 sm:w-auto"
             >
               {isListening ? (
@@ -1022,6 +1018,7 @@ export function VoiceNoteGenerator({
               )}
             </Button>
 
+            {!isSupported && <p className="text-sm text-muted-foreground">Microphone capture is unavailable. You can type the transcript below.</p>}
             {recordingCountdown !== null && (
               <div className="flex items-center gap-2 text-primary">
                 <span className="text-2xl font-semibold tabular-nums">{recordingCountdown}</span>
@@ -1157,10 +1154,13 @@ export function VoiceNoteGenerator({
             </div>
             <Textarea
               id="transcript"
+              disabled={!encounterPatientId || busy || isListening}
               value={transcript}
               onChange={(e) => {
                 setTranscript(e.target.value);
                 if (turns.length) setTurns([]);
+                setSpeakerDraftApproved(false);
+                if (generatedNote) setIsDraft(true);
               }}
               placeholder="Record the consultation or type your notes here. GPTDoc can turn your transcript or notes into structured clinical documentation."
               className="min-h-[160px] font-sans leading-7 md:text-base md:leading-7"
@@ -1171,6 +1171,8 @@ export function VoiceNoteGenerator({
                   turns={turns}
                   onSpeakerChange={(index, speaker) => {
                     setTurns((prev) => prev.map((turn, i) => (i === index ? { ...turn, speaker } : turn)));
+                    setSpeakerDraftApproved(false);
+                    if (generatedNote) setIsDraft(true);
                   }}
                 />
               </div>
@@ -1215,14 +1217,14 @@ export function VoiceNoteGenerator({
               )}
               Generate SOAP + ICD-10
             </Button>
-            <Button variant="outline" onClick={handleClear}>
+            <Button variant="outline" onClick={handleClear} disabled={recordingBusy || isDiarizing || isAttaching || recovering}>
               Clear
             </Button>
           </div>
           {speakerDraftApproved && (
             <p className="text-xs text-muted-foreground flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 text-success" />
-              Speaker draft approved ? SOAP generation unlocked.
+              Speaker draft approved. SOAP generation is available.
             </p>
           )}
         </CardContent>
@@ -1239,7 +1241,7 @@ export function VoiceNoteGenerator({
                 {isDraft && (
                   <Badge variant="secondary" className="gap-1 font-normal">
                     <Radio className="w-3 h-3" />
-                    Live draft
+                    Draft · regenerate before saving
                   </Badge>
                 )}
               </CardTitle>

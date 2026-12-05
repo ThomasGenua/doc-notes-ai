@@ -19,7 +19,7 @@ interface CheckInDialogProps {
   onOpenChange: (open: boolean) => void;
   patientName: string;
   appointmentTime: Date;
-  onConfirm: (notes?: string) => void;
+  onConfirm: (notes?: string) => Promise<boolean>;
 }
 
 export function CheckInDialog({
@@ -32,14 +32,19 @@ export function CheckInDialog({
   const [notes, setNotes] = useState("");
   const [arrivalTime] = useState(new Date());
 
-  const handleConfirm = () => {
-    onConfirm(notes || undefined);
-    setNotes("");
-    onOpenChange(false);
+  const [saving, setSaving] = useState(false);
+  const handleConfirm = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (await onConfirm(notes || undefined)) onOpenChange(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!saving) onOpenChange(next); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -79,10 +84,10 @@ export function CheckInDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleConfirm}>
+          <Button disabled={saving} onClick={handleConfirm}>
             <UserCheck className="w-4 h-4 mr-2" />
             Confirm Check-In
           </Button>

@@ -1,107 +1,62 @@
-import { type Page } from '@playwright/test';
-import { test, expect, PATIENTS, listName, openApp } from './fixtures';
+import type { Page } from '@playwright/test';
+import { test, expect, caseMarker, openApp, PATIENTS, listName } from './fixtures';
 
-/**
- * The drug-allergy prescribing gate, driven through the browser rather than
- * exercised as a function call.
- *
- * PrescriptionFormView.checkDrugAllergyInteraction and prescribingBlocker()
- * have their own unit coverage; what neither of those can show is whether the
- * gate a clinician actually meets is the one the code implements — that the
- * warning renders, that Create Prescription is genuinely inert until the
- * checkbox is ticked, and that the prescription which finally saves survives a
- * reload. A unit test on the blocker function proves the logic; this proves
- * the logic is wired to the screen.
- *
- * Margaret Adeyemi carries a documented Penicillin allergy in the E2E seed
- * (server/scripts/seed-e2e.ts); Desmond Fairweather carries none. Amoxicillin
- * is in PrescriptionFormView's own Penicillin drug-class mapping, so it is a
- * real trigger for Margaret and — the control this spec also needs — a
- * no-op for Desmond.
- */
+test('the V1 Drug Checker submits only the lookup term and renders its result', async ({ alicePage: page }) => {
+  const query = caseMarker();
+  const product = 'Synthetic test product';
+  await page.route('**/clinical/health-canada-drugs/search', route => route.fulfill({ json: {
+    query, source: 'Synthetic fixture', sourceUrl: 'https://example.test/drugs',
+    products: [{ drugCode: 1, brandName: product, ingredients: [], statuses: [], routes: [] }],
+  } }));
+  await openApp(page);
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'Drug Checker', exact: true }).click();
+  await page.getByLabel('Drug information').fill(query);
+  const request = page.waitForRequest(req => req.url().endsWith('/clinical/health-canada-drugs/search') && req.method() === 'POST');
+  await page.getByRole('button', { name: 'Search Canada' }).click();
+  expect((await request).postDataJSON()).toEqual({ query });
+  await expect(page.getByRole('heading', { name: product })).toBeVisible();
+});
 
-async function openNewPrescription(page: Page) {
-  await page.getByRole('button', { name: 'Prescriptions' }).first().click();
-  await page.getByRole('button', { name: 'New Prescription' }).first().waitFor({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'New Prescription' }).first().click();
-  await expect(page.getByRole('heading', { name: 'New Prescription' })).toBeVisible({ timeout: 10_000 });
+async function prescriptionForm(page: Page, patient: { first: string; last: string }) {
+  await page.goto('/app?view=prescriptions');
+  const gate = page.getByText('Feature unavailable', { exact: true });
+  const create = page.getByRole('button', { name: 'New Prescription', exact: true }).first();
+  await expect(gate.or(create)).toBeVisible();
+  if (await gate.isVisible()) {
+    await expect(page.getByText('PrescriptionsListView', { exact: true })).toBeVisible();
+    test.skip(process.env.E2E_REQUIRE_PRESCRIBING !== 'true', 'The prescription editor requires VITE_ENABLE_LEGACY_VIEWS=true.');
+  }
+  await create.click();
+  await page.getByText('Choose a patient...', { exact: true }).click();
+  await page.getByRole('option', { name: listName(patient), exact: true }).click();
+  await page.locator('#medication').fill('Amoxicillin');
+  const dosage = `Synthetic-${caseMarker()}`;
+  await page.locator('#dosage').fill(dosage);
+  await page.locator('#frequency').fill('Synthetic frequency');
+  return dosage;
 }
 
-async function selectPatient(page: Page, patient: { first: string; last: string }) {
-  await page.getByText('Choose a patient...').click();
-  await page.getByRole('option', { name: new RegExp(`${patient.last}, ${patient.first}`) }).click();
-}
-
-/** Unique per test, so the row a later assertion finds is unambiguously this run's. */
-function uniqueDosage() {
-  return `500mg-e2e-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-/**
- * Tagged @full-surface because prescribing is not part of the pilot.
- *
- * The suite runs twice: once against the build a clinic receives, where the
- * view gate is on and most screens are absent, and once against a build with
- * VITE_ENABLE_ALL_VIEWS set. This spec reaches the prescription form through
- * the sidebar, so it belongs to the second run. Gating it out of the E2E
- * entirely would have deleted a drug-allergy interaction test, which is not a
- * trade worth making; running the whole suite against the full surface, which
- * is what happened before, meant nothing ever exercised what ships.
- */
-test.describe('drug-allergy prescribing gate @full-surface', () => {
-  test('warns, blocks the save, then records the override once acknowledged', async ({ alicePage: page }) => {
-    await openApp(page);
-    await openNewPrescription(page);
-    await selectPatient(page, PATIENTS.alice[0]); // Margaret Adeyemi — Penicillin allergy
-
-    await page.locator('#medication').fill('Amoxicillin');
-    await expect(page.getByText('CRITICAL: Drug-Allergy Interaction')).toBeVisible({ timeout: 10_000 });
+test.describe('prescribing safety @full-surface', () => {
+  test('requires acknowledgment of the seeded allergy before saving, and persists the order', async ({ alicePage: page }) => {
+    const dosage = await prescriptionForm(page, PATIENTS.alice[0]);
+    await expect(page.getByRole('heading', { name: 'CRITICAL: Drug-Allergy Interaction' })).toBeVisible();
     await expect(page.getByText(/allergic to "Penicillin"/i)).toBeVisible();
-
-    const dosage = uniqueDosage();
-    await page.locator('#dosage').fill(dosage);
-    await page.locator('#frequency').fill('Three times daily');
-
-    // The blocked attempt. Asserted by staying on the form rather than by
-    // catching the toast — a toast that has already faded by the time the
-    // assertion runs would let a real regression (the gate silently not
-    // gating) read as a pass.
-    await page.getByRole('button', { name: 'Create Prescription' }).click();
-    await page.waitForTimeout(500);
-    await expect(page.getByRole('heading', { name: 'New Prescription' })).toBeVisible();
-    await expect(page.getByText(dosage)).toHaveCount(0);
-
-    // Acknowledge and save.
-    await page.locator('#allergy-ack').click();
-    await page.getByRole('button', { name: 'Create Prescription' }).click();
-    await expect(page.getByText(dosage).first()).toBeVisible({ timeout: 15_000 });
-
-    // Reload — the assertion that this reached Postgres, not only local state.
+    const save = page.getByRole('button', { name: 'Create Prescription' });
+    await save.click();
+    await expect(page.getByText('Allergy Acknowledgment Required', { exact: true })).toBeVisible();
+    await page.getByRole('checkbox', { name: /I acknowledge this potential drug-allergy interaction/ }).check();
+    await save.click();
+    await expect(page.getByText(dosage, { exact: false }).first()).toBeVisible();
     await page.reload();
-    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Prescriptions' }).first().click();
-    await expect(page.getByText(dosage).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(dosage, { exact: false }).first()).toBeVisible();
   });
 
-  test('stays quiet for a patient with no documented allergy', async ({ alicePage: page }) => {
-    // The false-positive check. A gate that fires for everyone gets clicked
-    // through without being read, which is a worse safety property than no
-    // gate at all — so this is not a redundant mirror of the first test.
-    await openApp(page);
-    await openNewPrescription(page);
-    await selectPatient(page, PATIENTS.alice[1]); // Desmond Fairweather — no allergies
-
-    await page.locator('#medication').fill('Amoxicillin');
-    await page.waitForTimeout(500);
-    await expect(page.getByText('CRITICAL: Drug-Allergy Interaction')).toHaveCount(0);
-
-    // And the save proceeds without needing to touch an acknowledgment box —
-    // there is no allergy-ack checkbox on screen to click.
-    await expect(page.locator('#allergy-ack')).toHaveCount(0);
-    const dosage = uniqueDosage();
-    await page.locator('#dosage').fill(dosage);
-    await page.locator('#frequency').fill('Once daily');
+  test('saves without an allergy override for the seeded control patient', async ({ alicePage: page }) => {
+    const dosage = await prescriptionForm(page, PATIENTS.alice[1]);
+    await expect(page.getByRole('heading', { name: 'CRITICAL: Drug-Allergy Interaction' })).toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: /potential drug-allergy interaction/ })).toHaveCount(0);
     await page.getByRole('button', { name: 'Create Prescription' }).click();
-    await expect(page.getByText(dosage).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(dosage, { exact: false }).first()).toBeVisible();
   });
 });

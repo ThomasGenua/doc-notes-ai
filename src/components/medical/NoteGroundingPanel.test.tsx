@@ -89,6 +89,17 @@ describe('NoteGroundingPanel', () => {
     expect(screen.getByRole('button', { name: /check note/i })).toBeTruthy();
   });
 
+  it('ignores a check that finishes after the source note changes', async () => {
+    let finish: (value: unknown) => void;
+    invoke.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { rerender } = render(<NoteGroundingPanel patientId="synthetic" transcript={TRANSCRIPT} note="First synthetic entry." />);
+    await check();
+    rerender(<NoteGroundingPanel patientId="synthetic" transcript={TRANSCRIPT} note="Updated synthetic entry." />);
+    await act(async () => { finish({ data: { claims: [] }, error: null }); });
+    expect(screen.queryByText(/check inconclusive/i)).toBeNull();
+    expect(screen.getByRole('button', { name: /^check note$/i })).toBeTruthy();
+  });
+
   it('clears a stale result when the transcript changes', async () => {
     invoke.mockResolvedValue({
       data: { claims: [{ text: 'Right knee pain.', section: 'subjective', status: 'supported', evidence: 'my right knee hurts' }] },

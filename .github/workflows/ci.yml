@@ -373,7 +373,16 @@ jobs:
       - name: Run end-to-end tests
         env:
           AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
-        run: npx playwright test
+        run: npx playwright test --grep-invert @full-surface
+
+      - name: Check the opt-in prescription editor
+        env:
+          VITE_ENABLE_LEGACY_VIEWS: 'true'
+          E2E_REQUIRE_PRESCRIBING: 'true'
+          AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
+        run: |
+          npx vite build --outDir dist-e2e-prescribing
+          npx playwright test --grep @full-surface
 
       - uses: actions/upload-artifact@v7
         if: failure()

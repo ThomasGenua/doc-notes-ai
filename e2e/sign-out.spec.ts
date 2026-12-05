@@ -1,4 +1,5 @@
 import { test, expect, signIn } from './fixtures';
+import type { Page } from '@playwright/test';
 import {
   PURGED_BROWSER_STORES,
   MIGRATED_BROWSER_STORES,
@@ -25,6 +26,12 @@ import {
  * here would destroy it for whichever specs happen to run afterwards — an
  * order-dependent failure in tests that have nothing to do with sign-out.
  */
+async function signOutFromProfile(page: Page) {
+  const profile = page.getByRole('button', { name: /^Open profile menu for / });
+  await profile.click();
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+}
+
 test.describe('sign out', () => {
   test('clears the purged stores and keeps the rest', async ({ page }) => {
     await signIn(page, 'alice');
@@ -45,8 +52,8 @@ test.describe('sign out', () => {
       },
     );
 
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible({
+    await signOutFromProfile(page);
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({
       timeout: 20_000,
     });
 
@@ -76,8 +83,8 @@ test.describe('sign out', () => {
 
   test('does not leave the session usable after signing out', async ({ page }) => {
     await signIn(page, 'alice');
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible({
+    await signOutFromProfile(page);
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({
       timeout: 20_000,
     });
 
@@ -92,7 +99,7 @@ test.describe('sign out', () => {
     // assertion is on where the browser ends up rather than on the navigation
     // completing.
     await page.goto('/app', { waitUntil: 'commit' });
-    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible({
       timeout: 20_000,
     });
     await expect(page.getByText('Hello, Dr.')).toHaveCount(0);

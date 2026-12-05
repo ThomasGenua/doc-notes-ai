@@ -15,7 +15,8 @@ const invoke = vi.fn();
 const createSignedUrl = vi.fn();
 const exportPdf = vi.fn((..._args: unknown[]) => ({ templateLabel: 'Clinical note' }));
 const logAction = vi.fn().mockResolvedValue(true);
-vi.mock('@/utils/pdfGenerator', () => ({
+vi.mock('@/utils/pdfGenerator', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/utils/pdfGenerator')>(),
   CLINICAL_PDF_TEMPLATES: [{ id: 'clinical-note', label: 'Clinical note PDF', description: 'Export', audience: 'Clinician' }],
   generateClinicalNotePdf: (...args: unknown[]) => exportPdf(...args),
 }));

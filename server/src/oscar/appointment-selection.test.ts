@@ -1,11 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createAppointmentSelection, readAppointmentSelection } from './appointment-selection.js';
+process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
+process.env.JWT_SIGNING_KEY ??= 'synthetic-unit-signing-key-at-least-32-bytes';
+process.env.OSCAR_CREDENTIAL_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+const { createAppointmentSelection, readAppointmentSelection } = await import('./appointment-selection.js');
 
-const HAS_KEY = Boolean(process.env.OSCAR_CREDENTIAL_ENCRYPTION_KEY);
-
-describe('OSCAR appointment selections', { skip: !HAS_KEY }, () => {
+describe('OSCAR appointment selections', () => {
   const integrationId = randomUUID();
   const providerConnectionId = randomUUID();
   const userId = randomUUID();
@@ -32,7 +33,7 @@ describe('OSCAR appointment selections', { skip: !HAS_KEY }, () => {
   it('rejects tampering, another provider connection, and expiry', () => {
     const token = create();
     assert.throws(() => readAppointmentSelection({
-      token: `${token.slice(0, -1)}x`, integrationId, providerConnectionId, userId, now,
+      token: `${token.slice(0, -1)}${token.endsWith('x') ? 'y' : 'x'}`, integrationId, providerConnectionId, userId, now,
     }), /invalid or has expired/i);
     assert.throws(() => readAppointmentSelection({
       token, integrationId, providerConnectionId: randomUUID(), userId, now,

@@ -24,6 +24,7 @@ import { api } from "@/lib/api/client";
 import { format, addDays, subDays, isSameDay, setHours, setMinutes } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Appointment, Patient } from "@/types/medical";
+import { NewConsultationDialog, type NewConsultationPatient } from "./NewConsultationDialog";
 import { CheckInDialog } from "./CheckInDialog";
 import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
@@ -33,7 +34,7 @@ import { parseAppointmentsFromICS } from "@/utils/exportUtils";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
-  onStartEncounter?: (appointment: Appointment) => void;
+  onStartEncounter?: (appointment: Appointment, linked?: NewConsultationPatient) => void;
 }
 
 export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
@@ -42,6 +43,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [visitToLink, setVisitToLink] = useState<Appointment | null>(null);
   const [checkInDialogOpen, setCheckInDialogOpen] = useState(false);
   const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
@@ -76,7 +78,6 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         .order('scheduled_at');
 
       if (error) {
-        console.error('Error fetching appointments:', error);
         toast({
           title: "Error",
           description: "Failed to load today's appointments.",
@@ -103,8 +104,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
           updatedAt: new Date(a.updated_at),
         })));
       }
-    } catch (error) {
-      console.error('Error fetching appointments:', error);
+    } catch {
+      toast({ title: "Could not load today's appointments", variant: "destructive" });
     } finally {
       setLoading(false);
     }
@@ -141,64 +142,63 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   };
 
   const confirmCheckIn = async (notes?: string) => {
-    if (!selectedAppointmentForCheckIn) return;
+    if (!selectedAppointmentForCheckIn) return false;
 
     try {
-      const { error } = await api
+      const { data, error } = await api
         .from('appointments')
         .update({ 
           check_in_status: 'checked-in',
           status: 'checked-in',
-          last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
+          last_event_reason: 'Checked in',
           notes: notes ? `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() : selectedAppointmentForCheckIn.notes
         })
-        .eq('id', selectedAppointmentForCheckIn.id);
+        .eq('id', selectedAppointmentForCheckIn.id)
+        .eq('status', selectedAppointmentForCheckIn.status)
+        .select('id').maybeSingle();
 
-      if (error) throw error;
+      if (error || !data) throw new Error('Visit check-in failed');
 
       toast({
         title: "Patient Checked In",
         description: `${selectedAppointmentForCheckIn.patientName} has been checked in.`,
       });
       await fetchAppointments();
-    } catch (error) {
-      console.error('Check-in error:', error);
+      return true;
+    } catch {
       toast({
         title: "Error",
         description: "Failed to check in patient.",
         variant: "destructive",
       });
+      return false;
     }
   };
 
-  const startEncounter = async (appointment: Appointment) => {
-    if (!appointment.patientId) {
-      toast({
-        title: "Patient record required",
-        description: "This visit is not linked to a patient chart.",
-        variant: "destructive",
-      });
+  const startEncounter = async (appointment: Appointment, linked?: NewConsultationPatient) => {
+    const patientId = linked?.id ?? appointment.patientId;
+    if (!patientId) {
+      setVisitToLink(appointment);
       return;
     }
-    if (appointment.status === 'checked-in' || appointment.status === 'in-room') {
-      const { error } = await api
-        .from('appointments')
-        .update({
-          status: 'with-provider',
-          check_in_status: 'with-provider',
-          last_event_reason: 'Encounter started',
-        })
-        .eq('id', appointment.id);
-      if (error) {
-        toast({
-          title: "Error",
-          description: "Could not start the encounter.",
-          variant: "destructive",
-        });
+    if (!linked && !patients.some(patient => patient.id === patientId)) {
+      toast({ title: "The patient reference for this visit is unavailable", variant: "destructive" });
+      return;
+    }
+    if (linked || appointment.status !== 'with-provider') {
+      const update = api.from('appointments')
+        .update({ patient_id: patientId, status: 'with-provider', check_in_status: 'with-provider', last_event_reason: 'Encounter started' })
+        .eq('id', appointment.id)
+        .eq('status', appointment.status);
+      const scoped = linked ? update.is('patient_id', null) : update.eq('patient_id', patientId);
+      const { data, error } = await scoped.select('id').maybeSingle();
+      if (error || !data) {
+        toast({ title: "Could not start this visit", description: "Review the current queue entry and try again.", variant: "destructive" });
+        void fetchAppointments();
         return;
       }
     }
-    onStartEncounter?.(appointment);
+    onStartEncounter?.({ ...appointment, patientId }, linked);
   };
 
   const handleIcsUpload = async (file: File) => {
@@ -241,11 +241,10 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         variant: failed && !created ? "destructive" : undefined,
       });
       await fetchAppointments();
-    } catch (error) {
-      console.error('ICS import failed', error);
+    } catch {
       toast({
         title: "ICS import failed",
-        description: error instanceof Error ? error.message : "Could not read that calendar file.",
+        description: "Could not read that calendar file.",
         variant: "destructive",
       });
     } finally {
@@ -272,8 +271,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         description: `Appointment status changed to ${newStatus}.`,
       });
       await fetchAppointments();
-    } catch (error) {
-      console.error('Status update error:', error);
+    } catch {
+      toast({ title: "Could not update appointment status", variant: "destructive" });
     }
   };
 
@@ -506,7 +505,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         </Card>
       </div>
 
-﻿      {/* Day-at-a-glance time grid */}
+      {/* Day-at-a-glance time grid */}
       <Card className="overflow-hidden">
         <CardHeader className="pb-2">
           <CardTitle className="text-base font-semibold">Day at a glance</CardTitle>
@@ -645,7 +644,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       </Card>
 
       {appointments.length > 0 && (
-        <Card>
+        <Card role="region" aria-label="Visit queue">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Visit queue</CardTitle>
           </CardHeader>
@@ -712,8 +711,11 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         </Card>
       )}
 
+      {visitToLink && <NewConsultationDialog open onOpenChange={open => { if (!open) setVisitToLink(null); }}
+        onStarted={patient => void startEncounter(visitToLink, patient)} />}
+
       {/* Check-In Dialog */}
-      {selectedAppointmentForCheckIn && (
+      {checkInDialogOpen && selectedAppointmentForCheckIn && (
         <CheckInDialog
           open={checkInDialogOpen}
           onOpenChange={setCheckInDialogOpen}

@@ -1,4 +1,4 @@
-import { test, expect, PHYSICIANS, E2E_PASSWORD, signIn } from './fixtures';
+import { test, expect, PHYSICIANS, signIn } from './fixtures';
 
 /**
  * Sign in, and land on a dashboard that knows who you are.
@@ -12,10 +12,7 @@ import { test, expect, PHYSICIANS, E2E_PASSWORD, signIn } from './fixtures';
  */
 test.describe('sign in', () => {
   test('lands on the dashboard greeting the clinician by name', async ({ page }) => {
-    await page.goto('/auth');
-    await page.getByLabel('Email', { exact: true }).fill(PHYSICIANS.alice.email);
-    await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await signIn(page, 'alice');
 
     await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible({
       timeout: 20_000,
@@ -32,6 +29,7 @@ test.describe('sign in', () => {
     await page.getByLabel('Password', { exact: true }).fill('not-the-password');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
+    await expect(page.getByText('Invalid email or password', { exact: true })).toBeVisible();
     await expect(page.getByText(/Hello, Dr\./)).toHaveCount(0);
     await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
   });

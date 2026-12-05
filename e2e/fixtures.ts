@@ -60,6 +60,11 @@ export async function signIn(page: Page, who: Who): Promise<void> {
   await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
+  // Both setup and fresh interactive logins start in a clean browser context.
+  const tour = page.getByRole('dialog', { name: 'Welcome to GPTDoc' });
+  await tour.getByRole('button', { name: 'Skip', exact: true }).click({ timeout: 20_000 });
+  await expect(tour).toBeHidden();
+
   // Waiting for the greeting rather than for a URL: the route can change before
   // the session is usable, and a test that proceeds at that point races the
   // first authenticated query.
@@ -85,18 +90,26 @@ export async function signIn(page: Page, who: Who): Promise<void> {
  */
 type ContextFor = (who: Who) => Promise<BrowserContext>;
 
+async function clinicianPage(context: BrowserContext, use: (page: Page) => Promise<void>) {
+  const page = await context.newPage();
+  const tour = page.getByRole('dialog', { name: 'Welcome to GPTDoc', exact: true });
+  // A cached storage state may predate the tour or have been saved before Skip.
+  await page.addLocatorHandler(tour, () => tour.getByRole('button', { name: 'Skip', exact: true }).click());
+  try { await use(page); } finally { await page.close(); }
+}
+
 export const test = base.extend<
   { alicePage: Page; bobPage: Page },
   { signedInContext: ContextFor }
 >({
   signedInContext: [
-    async ({ browser }, use) => {
+    async ({ browser }, use, workerInfo) => {
       const contexts = new Map<Who, BrowserContext>();
 
       await use(async (who) => {
         let context = contexts.get(who);
         if (!context) {
-          context = await browser.newContext({ storageState: STATE_FILE(who) });
+          context = await browser.newContext({ storageState: STATE_FILE(who), baseURL: workerInfo.project.use.baseURL, permissions: ['microphone'] });
           contexts.set(who, context);
         }
         return context;
@@ -108,15 +121,11 @@ export const test = base.extend<
   ],
 
   alicePage: async ({ signedInContext }, use) => {
-    const page = await (await signedInContext('alice')).newPage();
-    await use(page);
-    await page.close();
+    await clinicianPage(await signedInContext('alice'), use);
   },
 
   bobPage: async ({ signedInContext }, use) => {
-    const page = await (await signedInContext('bob')).newPage();
-    await use(page);
-    await page.close();
+    await clinicianPage(await signedInContext('bob'), use);
   },
 });
 
@@ -129,6 +138,52 @@ export const test = base.extend<
 export async function openApp(page: Page): Promise<void> {
   await page.goto('/app');
   await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
+}
+
+export function nav(page: Page, name: string, area = 'Primary') {
+  return page.getByRole('navigation', { name: area, exact: true }).getByRole('button', { name, exact: true });
+}
+
+export function caseMarker() {
+  return `CASE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+}
+
+export async function startConsultation(page: Page, reference: string) {
+  await nav(page, 'Consultations').click();
+  await page.getByRole('tabpanel', { name: 'Consultation', exact: true }).getByRole('button', { name: 'Start Consultation' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New Consultation' });
+  await dialog.getByLabel('Patient ID / MRN').fill(reference);
+  await dialog.getByRole('button', { name: 'Start Consultation' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(`Ref ${reference}`, { exact: false })).toBeVisible();
+}
+
+export function noteRow(page: Page, reference: string) {
+  return page.getByRole('listitem').getByRole('button').filter({ hasText: reference });
+}
+
+export async function writeNote(page: Page, reference: string, body: string) {
+  await page.locator('header').getByRole('button', { name: 'New Note', exact: true }).click();
+  await page.getByRole('button', { name: 'Link patient reference', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Link patient reference' });
+  await dialog.getByLabel('Patient ID / MRN').fill(reference);
+  await dialog.getByRole('button', { name: 'Link to note' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByLabel('Chief complaint', { exact: true }).fill(`Follow-up ${reference}`);
+  await page.getByLabel('Notes', { exact: true }).fill(body);
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await expect(noteRow(page, reference)).toBeVisible();
+}
+
+export async function finalizeNote(page: Page, reference: string) {
+  await page.getByRole('button', { name: 'Finalize Note', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(reference, { exact: false })).toBeVisible();
+  const approve = dialog.getByRole('button', { name: 'Approve and save' });
+  await expect(approve).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: /reviewed this clinical note/i }).check();
+  await approve.click();
+  await expect(page.getByRole('heading', { name: 'Finalized Note' })).toBeVisible();
 }
 
 export { expect };

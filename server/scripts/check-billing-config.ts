@@ -81,8 +81,8 @@ if (stripe) {
   }
 
   const expectedPrices = [
-    { label: 'monthly', id: monthlyPriceId, amount: 5_000, interval: 'month' as const },
-    { label: 'yearly', id: yearlyPriceId, amount: 50_000, interval: 'year' as const },
+    { label: 'monthly', id: monthlyPriceId, amount: 7_900, interval: 'month' as const },
+    { label: 'yearly', id: yearlyPriceId, amount: 79_000, interval: 'year' as const },
   ];
 
   for (const expected of expectedPrices) {
@@ -161,8 +161,8 @@ if (!databaseUrl) {
        WHERE key IN ('pro_monthly', 'pro_yearly')
        ORDER BY key`);
     const expected = new Map([
-      ['pro_monthly', { amount: 5_000, interval: 'month' }],
-      ['pro_yearly', { amount: 50_000, interval: 'year' }],
+      ['pro_monthly', { amount: 7_900, interval: 'month' }],
+      ['pro_yearly', { amount: 79_000, interval: 'year' }],
     ]);
     for (const [key, plan] of expected) {
       const row = result.rows.find((candidate) => candidate.key === key);

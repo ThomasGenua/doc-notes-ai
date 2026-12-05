@@ -1,6 +1,8 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
+import type { Tables } from "@/lib/api/database.types";
+import type { NewConsultationPatient } from "@/components/medical/NewConsultationDialog";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn, Vitals } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
 import { isViewEnabled } from "@/lib/viewReadiness";
@@ -171,6 +173,38 @@ function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
   return parsed.length ? parsed : undefined;
 }
 
+function mapPatientNote(n: Tables<"patient_notes">): PatientNote {
+  return {
+    id: n.id,
+    patientId: n.patient_id || undefined,
+    appointmentId: n.appointment_id || undefined,
+    patientName: n.patient_name,
+    chiefComplaint: n.chief_complaint || '',
+    notes: n.notes || '',
+    diagnosis: n.diagnosis || undefined,
+    treatmentPlan: n.treatment_plan || undefined,
+    followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
+    createdAt: new Date(n.created_at),
+    updatedAt: new Date(n.updated_at),
+    // These were read through `as any` because the generated types
+    // predated the transcript/approval migration. They are declared now,
+    // so the casts are gone and a column rename would fail the build
+    // instead of silently reading undefined.
+    status: fromDbStatus(n.status),
+    transcript: n.transcript || undefined,
+    transcriptTurns: turnsOrUndefined(n.transcript_turns),
+    audioPath: n.audio_path || undefined,
+    audioDurationSeconds: n.audio_duration_seconds ?? undefined,
+    rejectionReason: n.rejection_reason || undefined,
+    regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
+    aiDraft: n.ai_draft || undefined,
+    signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
+    signedBy: n.signed_by || undefined,
+    contentHash: n.content_hash || undefined,
+    version: n.version ?? undefined,
+  };
+}
+
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const {
@@ -200,7 +234,9 @@ export default function Index() {
     return requested ? requested as ViewType : "dashboard";
   });
 
+  const [notesPatientId, setNotesPatientId] = useState<string | null>(null);
   const setCurrentView = useCallback((view: ViewType) => {
+    setNotesPatientId(null);
     setCurrentViewState((current) => {
       if (current === view) return current;
       const url = new URL(window.location.href);
@@ -282,6 +318,11 @@ export default function Index() {
   }, [rolesLoading, platformRole, hasActiveSubscription, currentView]);
 
   useEffect(() => {
+    // A reload of an editor URL without a selected note returns to the saved list.
+    if (currentView === 'note-detail' && !isNewNote && !selectedNote) setCurrentView('notes');
+  }, [currentView, isNewNote, selectedNote, setCurrentView]);
+
+  useEffect(() => {
     // patients / patient-detail removed from V1 product surface
     if (currentView === 'patients' || currentView === 'patient-detail') {
       setCurrentView('dashboard');
@@ -297,55 +338,34 @@ export default function Index() {
 
   const fetchNotes = async (): Promise<PatientNote[]> => {
     if (!user) return [];
-    const { data } = await api
+    const { data, error } = await api
       .from('patient_notes')
       .select('*')
       .eq('physician_id', user.id)
       .order('updated_at', { ascending: false });
 
-    if (!data) return [];
-    const mapped = data.map(n => ({
-      id: n.id,
-      patientId: n.patient_id || undefined,
-      appointmentId: n.appointment_id || undefined,
-      patientName: n.patient_name,
-      chiefComplaint: n.chief_complaint || '',
-      notes: n.notes || '',
-      diagnosis: n.diagnosis || undefined,
-      treatmentPlan: n.treatment_plan || undefined,
-      followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
-      createdAt: new Date(n.created_at),
-      updatedAt: new Date(n.updated_at),
-      // These were read through `as any` because the generated types
-      // predated the transcript/approval migration. They are declared now,
-      // so the casts are gone and a column rename would fail the build
-      // instead of silently reading undefined.
-      status: fromDbStatus(n.status),
-      transcript: n.transcript || undefined,
-      transcriptTurns: turnsOrUndefined(n.transcript_turns),
-      audioPath: n.audio_path || undefined,
-      audioDurationSeconds: n.audio_duration_seconds ?? undefined,
-      rejectionReason: n.rejection_reason || undefined,
-      regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
-      aiDraft: n.ai_draft || undefined,
-      signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
-      signedBy: n.signed_by || undefined,
-      contentHash: n.content_hash || undefined,
-      version: n.version ?? undefined,
-    }));
+    if (error || !data) {
+      toast({ title: 'Could not load notes', description: 'Reload to try again.', variant: 'destructive' });
+      return [];
+    }
+    const mapped = data.map(mapPatientNote);
     setNotes(mapped);
     return mapped;
   };
 
   const fetchPatients = async () => {
     if (!user) return;
-    const { data } = await api
+    const { data, error } = await api
       .from('patients')
       .select('*')
       .eq('physician_id', user.id)
       .is('archived_at', null)
       .order('last_name');
     
+    if (error) {
+      toast({ title: 'Could not load patient references', description: 'Reload to try again.', variant: 'destructive' });
+      return;
+    }
     if (data) {
       setPatients(data.map(p => ({
         id: p.id,
@@ -382,26 +402,23 @@ export default function Index() {
     setCurrentView("voice-notes");
   }, []);
 
-  const handleStartLightweightConsultation = useCallback((created: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    externalReference?: string;
-  }) => {
+  const rememberPatient = useCallback((created: NewConsultationPatient): Patient => {
+    const existing = patients.find(patient => patient.id === created.id);
+    if (existing) return existing;
     const patient: Patient = {
-      id: created.id,
-      firstName: created.firstName,
-      lastName: created.lastName,
-      allergies: [],
-      medicalHistory: [],
-      currentMedications: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      ...created,
+      allergies: [], medicalHistory: [], currentMedications: [],
+      createdAt: new Date(), updatedAt: new Date(),
     };
-    setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
+    setPatients(current => current.some(item => item.id === patient.id) ? current : [...current, patient]);
+    return patient;
+  }, [patients]);
+
+  const handleStartLightweightConsultation = useCallback((created: NewConsultationPatient) => {
+    const patient = rememberPatient(created);
     setActiveEncounter({ encounterId: crypto.randomUUID(), patient });
     setCurrentView("voice-notes");
-  }, []);
+  }, [rememberPatient]);
 
   const handleNewNote = useCallback(() => {
     setSelectedNote(null);
@@ -417,7 +434,7 @@ export default function Index() {
 
   const handleSaveNote = useCallback(async (note: PatientNote): Promise<boolean> => {
     if (!user) return false;
-    const noteData: any = {
+    const noteData = {
       physician_id: user.id,
       patient_id: note.patientId || null,
       appointment_id: note.appointmentId || null,
@@ -435,31 +452,29 @@ export default function Index() {
       regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
     };
 
-    let persistedId = isNewNote ? '' : note.id;
+    let persisted: PatientNote;
     if (isNewNote) {
-      const { data, error } = await api.from('patient_notes').insert(noteData).select('id').single();
-      if (error) {
-        toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+      const { data, error } = await api.from('patient_notes').insert(noteData).select('*');
+      if (error || !data?.[0]) {
+        toast({ title: 'Could not save note', description: error?.message ?? 'No saved note was returned.', variant: 'destructive' });
         return false;
       }
-      persistedId = data.id;
+      persisted = mapPatientNote(data[0]);
       await logAction({
         action: 'create',
         tableName: 'patient_notes',
-        recordId: data.id,
+        recordId: persisted.id,
         patientId: note.patientId,
-        patientName: note.patientName,
-        newValues: noteData,
       });
     } else {
       let q = api.from('patient_notes').update(noteData).eq('id', note.id);
       if (note.version != null) q = q.eq('version', note.version);
-      const { data, error } = await q.select('id').maybeSingle();
+      const { data, error } = await q.select('*');
       if (error) {
         toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
         return false;
       }
-      if (!data) {
+      if (!data?.[0]) {
         toast({
           title: 'This note was changed by someone else',
           description: 'Reload the note and try again.',
@@ -467,14 +482,12 @@ export default function Index() {
         });
         return false;
       }
-      persistedId = data.id;
+      persisted = mapPatientNote(data[0]);
       await logAction({
         action: 'update',
         tableName: 'patient_notes',
         recordId: note.id,
         patientId: note.patientId,
-        patientName: note.patientName,
-        newValues: noteData,
       });
     }
     if (toDbStatus(note.status) === 'approved') setConsultationWorkspace(null);
@@ -496,17 +509,11 @@ export default function Index() {
         setActiveEncounter(null);
       }
     }
-    const latest = await fetchNotes();
-    // Stay on the signed note so the EMR handoff ledger is the next step.
-    // Approval completed the visit; it did not file the document in the EMR.
-    // Re-select the persisted row so `signedAt` / `contentHash` lock the
-    // editor and the ledger can query by the real note id.
-    if (toDbStatus(note.status) === 'approved') {
-      const persisted = latest.find((row) => row.id === persistedId);
-      if (persisted) {
-        setSelectedNote(persisted);
-        setIsNewNote(false);
-      }
+    // Use the committed row, including the signature, version and purged transcript.
+    setNotes(current => [persisted, ...current.filter(row => row.id !== persisted.id)]);
+    if (persisted.status === 'approved') {
+      setSelectedNote(persisted);
+      setIsNewNote(false);
     } else {
       setCurrentView("notes");
     }
@@ -535,7 +542,7 @@ export default function Index() {
     // clinician can do about an orphaned object.
     if (note?.audioPath) {
       const { error: audioError } = await api.storage.from('patient-documents').remove([note.audioPath]);
-      if (audioError) console.error('could not delete encounter audio', audioError);
+      if (audioError) toast({ title: 'Note deleted, but recording removal failed', variant: 'destructive' });
     }
 
     if (note) {
@@ -625,12 +632,15 @@ export default function Index() {
     setCurrentView("vitals");
   }, []);
 
-  const handleStartEncounter = useCallback((appointment: Appointment) => {
-    const patient = patients.find((p) => p.id === appointment.patientId);
-    if (!patient) return;
+  const handleStartEncounter = useCallback((appointment: Appointment, linked?: NewConsultationPatient) => {
+    const patient = linked ? rememberPatient(linked) : patients.find((p) => p.id === appointment.patientId);
+    if (!patient) {
+      toast({ title: 'The patient reference for this appointment is unavailable', variant: 'destructive' });
+      return;
+    }
     setActiveEncounter({ encounterId: crypto.randomUUID(), appointmentId: appointment.id, patient });
     setCurrentView("voice-notes");
-  }, [patients]);
+  }, [patients, rememberPatient, toast]);
 
   const handleStartPatientConsultation = useCallback((patient: Patient) => {
     setActiveEncounter({ encounterId: crypto.randomUUID(), patient });
@@ -703,9 +713,9 @@ export default function Index() {
 
   const handleOpenNoteById = useCallback((noteId: string) => {
     const note = notes.find((n) => n.id === noteId);
-    if (!note) return;
-    handleSelectNote(note);
-  }, [notes, handleSelectNote]);
+    if (note) handleSelectNote(note);
+    else toast({ title: 'This note is unavailable. Reload and try again.', variant: 'destructive' });
+  }, [notes, handleSelectNote, toast]);
 
   const handleNewTask = useCallback(() => {
     setSelectedTask(null);
@@ -762,19 +772,18 @@ export default function Index() {
 
   const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
     if (id) {
-      if (view === 'patient-detail') {
-        const patient = patients.find(p => p.id === id);
-        if (patient) handleSelectPatient(patient);
+      if (view === 'notes') {
+        setCurrentView('notes');
+        setNotesPatientId(id);
       } else if (view === 'note-detail') {
-        const note = notes.find(n => n.id === id);
-        if (note) handleSelectNote(note);
+        handleOpenNoteById(id);
       } else {
         setCurrentView(view);
       }
     } else {
       setCurrentView(view);
     }
-  }, [patients, notes, handleSelectPatient, handleSelectNote]);
+  }, [handleOpenNoteById, setCurrentView]);
 
   // Require a valid server session at the application route.
   if (authLoading) {
@@ -857,6 +866,7 @@ export default function Index() {
             <DashboardView
               onNavigate={setCurrentView}
               onStartNewConsultation={handleStartLightweightConsultation}
+              onOpenNote={handleOpenNoteById}
               onOpenAssistant={handleNewChat}
             />
           )}
@@ -870,10 +880,10 @@ export default function Index() {
               notes={notes}
               consultationContext={activeEncounter || consultationWorkspace ? {
                 patientId: consultationWorkspace?.patientId || activeEncounter?.patient.id,
-                patientName: consultationWorkspace?.patientName || (activeEncounter ? `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`.trim() : undefined),
-                patientReference: activeEncounter?.patient.externalReference,
-                transcript: consultationWorkspace?.transcript || selectedNote?.transcript,
-                clinicalNote: consultationWorkspace?.clinicalNote || selectedNote?.notes,
+                patientName: consultationWorkspace ? consultationWorkspace.patientName ?? undefined : (activeEncounter ? `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`.trim() : undefined),
+                patientReference: activeEncounter?.patient.id === consultationWorkspace?.patientId ? activeEncounter?.patient.externalReference : undefined,
+                transcript: consultationWorkspace?.transcript,
+                clinicalNote: consultationWorkspace?.clinicalNote,
               } : null}
             />
           )}
@@ -887,6 +897,8 @@ export default function Index() {
             <NotesListView
               notes={notes}
               onSelectNote={handleSelectNote}
+              patientFilter={notesPatientId}
+              onClearFilter={() => setNotesPatientId(null)}
               patientRefs={Object.fromEntries(
                 patients
                   .filter((p) => p.externalReference)
@@ -899,6 +911,8 @@ export default function Index() {
           )}
           {currentView === "note-detail" && (
             <NoteDetailView
+              key={selectedNote?.id ?? "new"}
+              onPatientLinked={rememberPatient}
               note={selectedNote}
               onBack={handleBackFromNote}
               onSave={handleSaveNote}
@@ -957,7 +971,7 @@ export default function Index() {
           {currentView === "waitlist" && <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />}
           {currentView === "portal-messages" && <PortalMessagesView />}
           {currentView === "practice" && <PracticeManagementView />}
-          {currentView === "appointment-calendar" && <AppointmentCalendarView />}
+          {currentView === "appointment-calendar" && <AppointmentCalendarView onOpenQueue={() => setCurrentView("daily-schedule")} />}
           {currentView === "medication-favorites" && <MedicationFavoritesView />}
           {currentView === "worklist" && (
             <WorklistView onNavigate={(view, id) => {

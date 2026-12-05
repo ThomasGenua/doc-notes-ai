@@ -27,6 +27,7 @@ import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, isSameDay, parseISO
 import { Appointment } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { exportAppointmentsToICS } from "@/utils/exportUtils";
+import { canTransitionAppointment } from "@/lib/appointmentStatus";
 import { CheckInDialog } from "./CheckInDialog";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
 import { toast } from "sonner";
@@ -88,54 +89,53 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
 
   const handleStatusChange = async (appointmentId: string, newStatus: Appointment['status']) => {
     const appt = appointments.find(a => a.id === appointmentId);
-    await api
-      .from('appointments')
-      .update({ status: newStatus })
-      .eq('id', appointmentId);
-    
-    if (appt) {
-      await logAction({
-        action: 'update',
-        tableName: 'appointments',
-        recordId: appointmentId,
-        patientId: appt.patientId,
-        patientName: appt.patientName,
-        oldValues: { status: appt.status },
-        newValues: { status: newStatus },
-      });
+    if (!appt) return;
+    const { data, error } = await api.from('appointments').update({ status: newStatus })
+      .eq('id', appointmentId).eq('status', appt.status).select('id').maybeSingle();
+    if (error || !data) {
+      toast.error('Could not update this appointment. Refresh the list and try again.');
+      return;
     }
     
+    await logAction({
+      action: 'update',
+      tableName: 'appointments',
+      recordId: appointmentId,
+      patientId: appt.patientId,
+      oldValues: { status: appt.status },
+      newValues: { status: newStatus },
+    });
+
     fetchAppointments();
   };
 
   const handleCheckIn = async (notes?: string) => {
-    if (!checkInAppointment) return;
+    if (!checkInAppointment) return false;
     
     const updatedNotes = notes 
       ? `${checkInAppointment.notes || ''}\n\nCheck-in: ${notes}`.trim()
       : checkInAppointment.notes;
 
-    await api
-      .from('appointments')
-      .update({ 
-        status: 'confirmed',
-        notes: updatedNotes 
-      })
-      .eq('id', checkInAppointment.id);
+    const { data, error } = await api.from('appointments')
+      .update({ status: 'checked-in', check_in_status: 'checked-in', notes: updatedNotes })
+      .eq('id', checkInAppointment.id).eq('status', checkInAppointment.status).select('id').maybeSingle();
+    if (error || !data) {
+      toast.error('Could not check in this appointment.');
+      return false;
+    }
 
     await logAction({
       action: 'update',
       tableName: 'appointments',
       recordId: checkInAppointment.id,
       patientId: checkInAppointment.patientId,
-      patientName: checkInAppointment.patientName,
       oldValues: { status: checkInAppointment.status },
-      newValues: { status: 'confirmed', checkedIn: true },
+      newValues: { status: 'checked-in' },
     });
 
     toast.success(`${checkInAppointment.patientName} checked in`);
-    setCheckInAppointment(null);
-    fetchAppointments();
+    await fetchAppointments();
+    return true;
   };
 
   const handleExportICS = () => {
@@ -175,13 +175,15 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
 
   const handleBatchAction = async (action: 'confirm' | 'cancel') => {
     const status = action === 'confirm' ? 'confirmed' : 'cancelled';
-    await Promise.all(
-      Array.from(selectedIds).map(id =>
-        api.from('appointments').update({ status }).eq('id', id)
-      )
-    );
-    toast.success(`${selectedIds.size} appointment(s) ${action}ed`);
-    setSelectedIds(new Set());
+    const { data, error } = await api.from('appointments').update({ status }).in('id', [...selectedIds]).select('id');
+    if (error || !data) {
+      toast.error('Could not update the selected appointments.');
+      return;
+    }
+    const saved = new Set(data.map(row => row.id));
+    setSelectedIds(new Set([...selectedIds].filter(id => !saved.has(id))));
+    if (saved.size !== selectedIds.size) toast.error('Some selected appointments could not be updated.');
+    else toast.success(`${saved.size} appointment(s) ${status}`);
     fetchAppointments();
   };
 
@@ -207,11 +209,12 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
 
   const getStatusBadge = (status: Appointment['status']) => {
     const variants: Record<string, { color: string; icon: typeof CheckCircle }> = {
-      scheduled: { color: 'bg-info text-info dark:bg-info/10 dark:text-info', icon: Clock },
-      confirmed: { color: 'bg-success text-success dark:bg-success/10 dark:text-success', icon: CheckCircle },
+      scheduled: { color: 'bg-info/10 text-info', icon: Clock },
+      confirmed: { color: 'bg-success/10 text-success', icon: CheckCircle },
+      'checked-in': { color: 'bg-success/10 text-success', icon: UserCheck },
       completed: { color: 'bg-muted text-muted-foreground', icon: CheckCircle },
-      cancelled: { color: 'bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive', icon: XCircle },
-      'no-show': { color: 'bg-warning text-warning dark:bg-warning/10 dark:text-warning', icon: AlertCircle },
+      cancelled: { color: 'bg-destructive/10 text-destructive', icon: XCircle },
+      'no-show': { color: 'bg-warning/10 text-warning', icon: AlertCircle },
     };
     const { color, icon: Icon } = variants[status] || variants.scheduled;
     return (
@@ -395,7 +398,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
                           <Sparkles className="w-3 h-3 mr-1" />
                           Brief
                         </Button>
-                        {appointment.status === 'scheduled' && (
+                        {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (
                           <>
                             <Button 
                               size="sm" 
@@ -420,7 +423,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
                             </Button>
                           </>
                         )}
-                        {appointment.status === 'confirmed' && (
+                        {appointment.status !== 'completed' && canTransitionAppointment(appointment.status, 'completed') && (
                           <Button 
                             size="sm" 
                             variant="medical"

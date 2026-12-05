@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { openAiProModel } from './providers.js';
 import { AI_FUNCTIONS } from './registry.js';
 
 /**
@@ -55,6 +56,6 @@ describe('verify-note-grounding prompt', () => {
     // This one reads a transcript and a note side by side and has to notice a
     // changed dose or a flipped laterality. It is the wrong place to save on
     // the cheap tier, and it runs once per note rather than per keystroke.
-    assert.match(spec.model, /pro/);
+    assert.equal(spec.model, openAiProModel());
   });
 });
