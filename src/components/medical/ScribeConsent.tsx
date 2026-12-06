@@ -147,6 +147,7 @@ function PatientConsent({ id = 'scribe-ai-consent', patientId, recordingVisitId,
         <p role="alert">{ui(noticeChanged ? 'The processing notice changed. Reload it and confirm consent again.' : 'Consent save not confirmed. Recording and drafting remain blocked.')}</p>
         {!boundaryFailed && <Button type="button" variant="outline" disabled={disabled || loading} onClick={() => void persist(true)}>{ui('Confirm consent and retry')}</Button>}
       </div>}
+      {boundary?.routingIssues?.map(issue => <p key={issue} role="alert" className="mt-2 text-sm">{issue}</p>)}
       {boundary?.defaultGateway && (
         <p className="mt-2 text-xs text-muted-foreground pl-7">
           {gatewayBefore}

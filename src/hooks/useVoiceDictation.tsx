@@ -1,3 +1,4 @@
+import { usePracticeJurisdiction } from './usePracticeJurisdiction';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { FLUSH_SECONDS } from '@/lib/recordingRecovery';
 import { RecordingFlushQueue } from '@/lib/recordingFlushQueue';
@@ -265,6 +266,8 @@ export function useVoiceDictation({
   onAcousticSegments,
   onLifecycle,
 }: VoiceDictationOptions = {}) {
+  const practice = usePracticeJurisdiction();
+  const permitBrowserSpeech = !practice.loading && !practice.failed && practice.code !== 'US';
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -472,7 +475,7 @@ export function useVoiceDictation({
 
   // Which transcript is authoritative. Server unless a call site opted out, and
   // server regardless on browsers with no SpeechRecognition at all.
-  const mode: DictationMode = remoteMicrophone || authoritative === 'server' || !browserSupported ? 'server' : 'browser';
+  const mode: DictationMode = !permitBrowserSpeech || remoteMicrophone || authoritative === 'server' || !browserSupported ? 'server' : 'browser';
 
   /**
    * Whether the browser preview would be describing a different microphone.
@@ -490,7 +493,7 @@ export function useVoiceDictation({
   // spoken. Without it a server-transcribed consultation shows nothing at all
   // until the clinician stops talking — so it is suppressed only when it would
   // be transcribing the wrong microphone.
-  const livePreview = browserPreview && browserSupported && mode === 'server' && !previewWouldMismatch;
+  const livePreview = permitBrowserSpeech && browserPreview && browserSupported && mode === 'server' && !previewWouldMismatch;
   livePreviewRef.current = livePreview;
 
   // Switched off while the recording runs: the speech service must stop

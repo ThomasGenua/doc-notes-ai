@@ -1,3 +1,4 @@
+import { RoutingRefusal } from './us-routing.js';
 import { withActor, type Actor } from '../db.js';
 import { codingJurisdictionOf, type CodingJurisdiction } from './codingJurisdiction.js';
 
@@ -18,6 +19,6 @@ export async function practiceCodingJurisdiction(actor: Actor): Promise<CodingJu
       [actor.userId],
     );
     return rows[0]?.country ?? null;
-  });
+  }).catch(() => { const refusal = new RoutingRefusal('transfer', 'unknown practice', 'Restore access to practice jurisdiction before retrying.'); refusal.log(); throw refusal; });
   return codingJurisdictionOf(country);
 }

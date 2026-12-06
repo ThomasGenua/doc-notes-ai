@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from './legacy-egress.js';
 import { Router, type Express } from 'express';
 import { createHash } from 'node:crypto';
 import { changeSpeakerReview, SpeakerReviewError, type SpeakerState } from './speaker-review.js';
@@ -402,6 +403,7 @@ export function audioIndexRoutes(app: Express): void {
     if (!SHA256.test(String(body.transcriptHash))) {
       return void response.status(400).json({ error: 'transcriptHash must be the SHA-256 of the transcript being indexed' });
     }
+    await refuseLegacyEgress(request.actor, 'audio review model');
     const boundary = dataBoundaryRefusal();
     if (boundary) return void response.status(503).json({ error: boundary });
     // Each segment is a paid transcription and is counted where it is sent

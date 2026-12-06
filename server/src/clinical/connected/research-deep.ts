@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { config } from '../../config.js';
@@ -180,6 +181,7 @@ const threadPayloadSchema = z
   .strict();
 
 export async function researchDeepAction(actor: Actor, action: string, raw: unknown): Promise<unknown> {
+  await refuseLegacyEgress(actor, 'external research');
   if (action === 'canadian-index') {
     const body = parse(
       z

@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { withActor, adminPool, type Actor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
@@ -46,6 +47,7 @@ async function requireTranslationAccess(actor: Actor): Promise<void> {
 }
 
 async function requireConsent(actor: Actor, patientId: string): Promise<void> {
+  await refuseLegacyEgress(actor, 'legacy gateway');
   const refusal = dataBoundaryRefusal() ?? await patientConsentRefusal(actor, patientId);
   if (refusal) throw new InstructionError(403, refusal);
   if (!process.env.AI_GATEWAY_API_KEY) throw new InstructionError(503, 'Translation is not configured');

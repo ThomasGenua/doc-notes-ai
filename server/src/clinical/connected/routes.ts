@@ -1,3 +1,4 @@
+import { RoutingRefusal } from '../../ai/us-routing.js';
 import type { Express } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter } from '../../middleware.js';
@@ -130,7 +131,7 @@ export function connectedWorkflowRoutes(app: Express) {
       }
       throw new WorkflowError(400, 'Unknown clinical workflow.');
     } catch (error) {
-      if (error instanceof WorkflowError) return res.status(error.status).json({ error: error.message });
+      if (error instanceof WorkflowError || error instanceof RoutingRefusal) return res.status(error.status).json({ error: error.message });
       // The account, not the record, is why: the code lets the screen offer the plans.
       if (error instanceof AiAccessError) return res.status(error.status).json({ error: error.message, code: error.code });
       req.log.error('Connected clinical workflow could not be confirmed');

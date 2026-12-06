@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
 import {config} from '../../config.js';
@@ -64,6 +65,7 @@ export function savedResearchReferences(body:string){
   return rows;
 }
 export async function researchAction(actor:Actor,action:string,raw:unknown){
+  await refuseLegacyEgress(actor, 'external research');
   if(action==='capabilities'){parse(z.object({}).strict(),raw);return {synthesisEnabled:config.AI_RESEARCH_BRIEFS_ENABLED,followupsEnabled:config.AI_RESEARCH_FOLLOWUPS_ENABLED,gatewayHost:gatewayHost()};}
   if(action==='recheck'){
     const body=parse(z.object({libraryId:id,libraryHash:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.literal(true)}).strict(),raw);

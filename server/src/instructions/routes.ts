@@ -1,3 +1,4 @@
+import { RoutingRefusal } from '../ai/us-routing.js';
 import type { Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { enqueueInstruction, instructionAction, retryInstruction, listInstructions, editInstruction, instructionHistory, InstructionError } from './service.js';
@@ -16,7 +17,7 @@ export function instructionRoutes(app: Express): void {
       if (req.params.action === 'retry') return res.status(202).json(await retryInstruction(req.actor, body.id, body));
       return res.json(await instructionAction(req.actor, body.id, String(req.params.action), body));
     } catch (error) {
-      if (error instanceof InstructionError) return res.status(error.status).json({ error: error.message });
+      if (error instanceof InstructionError || error instanceof RoutingRefusal) return res.status(error.status).json({ error: error.message });
       if (error instanceof AiAccessError) return res.status(error.status).json({ error: error.message, code: error.code });
       req.log.error('instruction operation failed');
       return res.status(500).json({ error: 'Instruction operation could not be confirmed' });

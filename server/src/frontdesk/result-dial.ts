@@ -1,3 +1,4 @@
+import { RoutingRefusal } from '../ai/us-routing.js';
 import {z} from 'zod';
 import {adminPool,type Actor,type Executor} from '../db.js';
 import {audit,digest,id,parse,WorkflowError} from '../clinical/connected/shared.js';
@@ -10,6 +11,8 @@ const scope=z.object({id,patientId:id,sourceHash:z.string().length(64)}).strict(
 const start=scope.extend({attemptId:id,confirmed:z.literal(true),contactHash:z.string().length(64)}).strict();
 const refuse=()=>new WorkflowError(409,'Clinic callback unavailable. Verify the result, clinic, contact permission and preferred number.');
 async function contact(tx:Executor,actor:Actor,s:Settings,b:z.infer<typeof scope>){
+  const practice = (await tx.query('SELECT country FROM public.practices WHERE id=$1',[s.practice])).rows[0];
+  if (!practice || practice.country === 'US') throw new RoutingRefusal('click-to-call','Twilio','Keep CLINIC_DIAL_ENABLED=false for the US pilot.');
   const row=(await tx.query(`SELECT r.version,r.source_hash,r.source_id,r.source_kind,p.first_name,p.last_name,p.date_of_birth::text AS dob,p.phone,p.preferred_contact_method
     FROM public.result_followthrough r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL
     JOIN public.practice_members m ON m.practice_id=$4 AND m.user_id=r.physician_id AND m.is_active AND m.role IN ('owner','admin','provider')

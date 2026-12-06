@@ -2,9 +2,8 @@ import { z } from 'zod';
 import { Router, type Express } from 'express';
 import { withActor } from '../db.js';
 import { authenticate, limiter, requireRecordAccess } from '../middleware.js';
-import { boundaryPublicState } from './boundary.js';
-import { AI_CONSENT_NOTICE_VERSION, consentNotice } from './consent-copy.js';
-import { consentKindForCurrentGateway } from './consent.js';
+import { practiceBoundary } from './us-boundary.js';
+import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
 
 type ConsentAction = 'granted' | 'withdrawn';
 
@@ -61,9 +60,11 @@ export function aiConsentRoutes(app: Express): void {
 
       if (!result) return void response.status(404).json({ error: 'Patient not found' });
       const latest = result[0] ?? null;
-      const requiredKind = consentKindForCurrentGateway();
+      const country = await practiceCodingJurisdiction(request.actor);
+      const boundary = practiceBoundary(country);
+      const requiredKind = boundary.consentKind;
       return void response.json({
-        active: latest?.action === 'granted' && latest.consent_kind === requiredKind,
+        active: latest?.action === 'granted' && latest.consent_kind === requiredKind && (country !== 'US' || latest.notice_version === boundary.consentNoticeVersion),
         requiredKind,
         latest,
         history: result,
@@ -85,12 +86,12 @@ export function aiConsentRoutes(app: Express): void {
         return void response.status(400).json({ error: 'action must be granted or withdrawn' });
       }
 
-      const boundary = boundaryPublicState();
-      const kind = consentKindForCurrentGateway();
-      const notice = consentNotice(kind);
+      const boundary = practiceBoundary(await practiceCodingJurisdiction(request.actor));
+      const kind = boundary.consentKind;
+      const notice = boundary.consentNotice;
       if (
         action === 'granted'
-        && (body?.expectedKind !== kind || body.expectedNoticeVersion !== AI_CONSENT_NOTICE_VERSION)
+        && (body?.expectedKind !== kind || body.expectedNoticeVersion !== boundary.consentNoticeVersion)
       ) {
         return void response.status(409).json({
           error: 'The AI processing notice changed. Reload the current notice before recording consent.',
@@ -128,7 +129,7 @@ export function aiConsentRoutes(app: Express): void {
             patientId,
             action,
             action === 'granted' ? kind : null,
-            AI_CONSENT_NOTICE_VERSION,
+            boundary.consentNoticeVersion,
             notice,
             boundary.gatewayHost || null,
             boundary.acknowledged,

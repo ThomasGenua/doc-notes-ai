@@ -573,7 +573,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       await restoreDisclosureFunction();
     }
   });
-  it('uses the signed US chart and filters a mock response before showing suggestions', async () => {
+  it('uses the signed US chart and filters a mock response before showing suggestions', async (t) => {
     const db = await import('../db.js');
     const practice = randomUUID(), note = randomUUID();
     const excerpt = 'Reviewed right wrist pain';
@@ -592,6 +592,22 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
         method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(payload),
       });
       const body = {noteId:note,candidates:['99213'],aiConsent:true};
+      const blocked = await call(body);
+      assert.equal(blocked.status,503);
+      assert.match((await blocked.json()).error,/US_PHI_CHAT_PROVIDER/);
+      assert.equal(received.length,before);
+      process.env.US_PHI_CHAT_PROVIDER = 'self-hosted-openai';
+      process.env.US_SELF_HOSTED_BASE_URL = 'https://localhost/v1';
+      process.env.US_SELF_HOSTED_MODEL = 'local-test';
+      const boundary = await (await fetch(baseUrl+'/ai/boundary',{headers:{authorization:'Bearer '+token}})).json();
+      const consent = await fetch(baseUrl+'/patients/'+consentingPatientId+'/ai-consent',{
+        method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+        body:JSON.stringify({action:'granted',expectedKind:boundary.consentKind,expectedNoticeVersion:boundary.consentNoticeVersion}),
+      });
+      assert.equal(consent.status,201);
+      const originalFetch = globalThis.fetch;
+      t.mock.method(globalThis,'fetch',(url: RequestInfo | URL,init?:RequestInit) =>
+        String(url)==='https://localhost/v1/chat/completions' ? originalFetch(process.env.AI_GATEWAY_URL!,init) : originalFetch(url,init));
       assert.equal((await call({...body,noteText:'client supplied'})).status,400);
       assert.equal(received.length,before);
       const response = await call(body);
@@ -602,6 +618,9 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       assert.ok(received.at(-1)?.includes('supplied CPT candidates'));
     } finally {
       completion = 'ok';
+      delete process.env.US_PHI_CHAT_PROVIDER;
+      delete process.env.US_SELF_HOSTED_BASE_URL;
+      delete process.env.US_SELF_HOSTED_MODEL;
       delete process.env.ENABLE_US_BILLING;
     }
   });

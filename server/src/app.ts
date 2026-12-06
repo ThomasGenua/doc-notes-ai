@@ -1,3 +1,4 @@
+import { RoutingRefusal } from './ai/us-routing.js';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -320,6 +321,7 @@ export function handleError(error: unknown, req: Request, res: Response, _next: 
   // Both `status` and `statusCode` are read because this codebase's own error
   // classes (Forbidden and BadRequest in data/, AuthError in auth/) carry
   // `status`, while http-errors-style middleware carries `statusCode`.
+  if (error instanceof RoutingRefusal) { res.status(error.status).json({error: error.message}); return; }
   const err = error as {
     status?: number;
     statusCode?: number;

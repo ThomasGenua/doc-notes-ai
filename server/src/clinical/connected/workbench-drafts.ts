@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import {config} from '../../config.js';
 import type {Actor} from '../../db.js';
@@ -24,6 +25,7 @@ export async function workbenchDraftAction(actor:Actor,action:string,raw:unknown
   if(!config.AI_WORKBENCH_DRAFTS_ENABLED)throw new WorkflowError(503,'Assisted chart review is disabled pending clinic validation.');
   const body=parse(input,raw);
   if(action==='verify')return practiceTransaction(actor,async tx=>{await current(tx,actor,body);return {current:true};});
+  await refuseLegacyEgress(actor, 'legacy gateway');
   const key=process.env.AI_GATEWAY_API_KEY;if(!key)throw new WorkflowError(503,'AI service is not configured.');
   // Before the disclosure below: an account that may not spend sends nothing.
   await assertAiAccess(actor.userId);

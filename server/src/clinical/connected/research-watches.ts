@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import {withActor,withoutActor,type Actor} from '../../db.js';
 import {digest,id,parse,WorkflowError} from './shared.js';
@@ -91,6 +92,7 @@ export async function runResearchWatches(fetchPage=fetchWatchPage,onlyGeneration
     try{
       // Don't send a query that was unfollowed while another page was running.
       if(!(await withoutActor(tx=>tx.query(`SELECT 1 FROM private.research_watches WHERE ${guard}`,token))).rowCount)continue;
+      await refuseLegacyEgress({userId:w.physician_id,email:''}, 'PubMed watch');
       const page=await fetchPage(w);
       await withoutActor(async tx=>{
         if(!(await tx.query(`SELECT 1 FROM private.research_watches WHERE ${guard} FOR UPDATE`,token)).rowCount)return;

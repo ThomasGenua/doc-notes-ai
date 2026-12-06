@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import { Router, type Express } from 'express';
 import { authenticate } from '../middleware.js';
 import type { Citation } from './citations.js';
@@ -52,6 +53,7 @@ export function citationRoutes(app: Express): void {
     // Sequential, to stay inside NCBI's 3/second limit. A handful of citations
     // at ~350ms each is well within a request budget, and being throttled would
     // turn checkable citations into 'unchecked'.
+    await refuseLegacyEgress(request.actor, 'citation registry');
     const verified: Citation[] = [];
     for (let i = 0; i < citations.length; i++) {
       if (i > 0) await sleep(NCBI_GAP_MS);

@@ -815,6 +815,7 @@ export async function streamAi(
  * likelier places for an access token to expire mid-request.
  */
 export type AiBoundary = {
+  routingIssues?: string[];
   gatewayHost: string;
   residesInCanada: boolean;
   acknowledged: boolean;

@@ -1,3 +1,4 @@
+import { RoutingRefusal } from '../ai/us-routing.js';
 import type {Express} from 'express';
 import {z} from 'zod';
 import {adminPool,type Executor} from '../db.js';
@@ -14,6 +15,8 @@ const start=scope.extend({id:uuid,contactHash:z.string().regex(/^[a-f0-9]{64}$/)
 const stale=()=>new FrontDeskRefusal(409,'dial_changed','Refresh and verify the callback details before calling.');
 type Scope=z.infer<typeof scope>;
 async function contact(tx:Executor,actor:string,b:Scope,s:Settings){
+  const practice = (await tx.query('SELECT country FROM public.practices WHERE id=$1',[s.practice])).rows[0];
+  if (!practice || practice.country === 'US') throw new RoutingRefusal('click-to-call','Twilio','Keep CLINIC_DIAL_ENABLED=false for the US pilot.');
   if(b.practiceId!==s.practice)throw NOT_SHARED;
   await confirmFrontDesk(tx,actor,b.practiceId,b.clinicianId);
   const row=(await tx.query(`SELECT p.id,p.first_name,p.last_name,p.date_of_birth::text AS date_of_birth,p.phone,p.preferred_contact_method
