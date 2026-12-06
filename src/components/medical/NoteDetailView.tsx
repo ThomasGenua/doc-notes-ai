@@ -113,6 +113,7 @@ import { NoteSignBar } from "./NoteSignBar";
 import { useSmartPhrases } from "@/hooks/useSmartPhrases";
 import { useSmartPhraseKeys } from "@/hooks/useSmartPhraseKeys";
 import { nextBlank, unfilledBlanks } from "@/lib/smartPhrases";
+import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
 import { applyTemplateText, customTemplateBody, expandTemplatePhrases, templateNeedsConfirm, visitTemplateLabels, visitTemplatesFor, type TemplateMode } from "@/lib/visitTemplates";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { WorkbenchDraftImport } from './WorkbenchDraftImport';
@@ -1139,7 +1140,8 @@ export function NoteDetailView({
   const phraseKeys = useSmartPhraseKeys(notesRef, formData.notes, setNotesText, smartPhrases);
   const signBlanks = unfilledBlanks(formData.notes);
   const templateLabels = visitTemplateLabels(ui);
-  const templatesForInterface = visitTemplatesFor(interfaceLanguage);
+  const { code: practiceCountry } = usePracticeJurisdiction();
+  const templatesForInterface = visitTemplatesFor(interfaceLanguage, undefined, practiceCountry);
   const [pendingTemplate, setPendingTemplate] = useState<{ name: string; body: string } | null>(null);
   const putTemplate = (name: string, body: string, mode: TemplateMode) => {
     const next = applyTemplateText(formData.notes, body, mode);
