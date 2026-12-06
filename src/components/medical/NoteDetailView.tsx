@@ -62,7 +62,7 @@ import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generat
 import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { FollowUpReviewDialog } from "./FollowUpReviewDialog";
-import { fetchPatientAiConsent } from "@/lib/api/client";
+import { apiPost, fetchPatientAiConsent } from "@/lib/api/client";
 import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
@@ -210,6 +210,7 @@ export function NoteDetailView({
 
   const { user } = useAuth();
   const { logAction } = useAuditLog();
+  const { code: practiceCountry, loading: countryLoading, failed: countryFailed } = usePracticeJurisdiction();
   const { toast } = useToast();
   const { defaultTemplate } = usePdfTemplatePreferences();
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
@@ -420,7 +421,24 @@ export function NoteDetailView({
     if (data) setHandoffRefreshKey((n) => n + 1);
   };
 
-  const handlePrint = () => {
+  const recordDocumentAccess = async (method: 'print' | 'download', document: 'note' | 'visit-summary') => {
+    if (!chartPatientId) return false;
+    const result = await apiPost<{recorded:boolean}>('/patients/' + chartPatientId + '/note-document-access',
+      { noteId: note?.id ?? null, method, document });
+    return result.data?.recorded === true && !result.error;
+  };
+  const printDocument = async (title: string, html: string, document: 'note' | 'visit-summary') => {
+    if (countryLoading || countryFailed) return false;
+    if (practiceCountry !== 'US') { printContent(title,html); return true; }
+    const target = window.open('', '_blank');
+    if (!target) { toast({title:ui('Allow pop-ups to print.')}); return false; }
+    if (!await recordDocumentAccess('print',document)) {
+      target.close(); toast({title:ui('Print could not be recorded.')}); return false;
+    }
+    printContent(title,html,target);
+    return true;
+  };
+  const handlePrint = async () => {
     // Escaped inside buildNotePrintHtml: the note text can come from a
     // transcript or an import, and the print popup is same-origin with the app.
     // The corrections follow the signed text — printing is a handoff attempt for
@@ -432,7 +450,7 @@ export function NoteDetailView({
       createdAt: note?.createdAt,
       addenda: noteAddenda,
     });
-    printContent('Clinical Note', noteContent);
+    if (!await printDocument('Clinical Note', noteContent, 'note')) return;
     // Print always produces the clinical note itself, so this really is a
     // handoff attempt — unlike the PDF path, which can produce a handout.
     if (isLocked && note?.id) {
@@ -525,7 +543,7 @@ export function NoteDetailView({
     // afterwards meant a failed audit write left no record that it had gone,
     // and the write was failing silently anyway. The AI route takes the same
     // position for the same reason: no disclosure record, no disclosure.
-    const recorded = await logAction({
+    const recorded = !countryLoading && !countryFailed && (practiceCountry === "US" ? await recordDocumentAccess("download", avsOverride ? "visit-summary" : "note") : await logAction({
       action: "export",
       tableName: "patient_notes",
       recordId: currentNote.id,
@@ -536,7 +554,7 @@ export function NoteDetailView({
         exportedAt: new Date().toISOString(),
         source: avsOverride ? "note-detail-avs" : "note-detail",
       },
-    });
+    }));
 
     if (!recorded) {
       toast({
@@ -672,7 +690,7 @@ export function NoteDetailView({
       <div style="white-space: pre-wrap; line-height: 1.8;">${escapeHtml(avsContent)}</div>
       <p style="margin-top: 24px; font-size: 12px; color: #666;">Questions? Contact your healthcare provider.</p>
     `;
-    printContent('After-Visit Summary', content);
+    void printDocument('After-Visit Summary', content, 'visit-summary');
   };
 
   const {
@@ -1141,7 +1159,6 @@ export function NoteDetailView({
   const phraseKeys = useSmartPhraseKeys(notesRef, formData.notes, setNotesText, smartPhrases);
   const signBlanks = unfilledBlanks(formData.notes);
   const templateLabels = visitTemplateLabels(ui);
-  const { code: practiceCountry } = usePracticeJurisdiction();
   const templatesForInterface = visitTemplatesFor(interfaceLanguage, undefined, practiceCountry);
   const [pendingTemplate, setPendingTemplate] = useState<{ name: string; body: string } | null>(null);
   const putTemplate = (name: string, body: string, mode: TemplateMode) => {

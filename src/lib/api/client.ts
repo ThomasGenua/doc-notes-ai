@@ -950,6 +950,7 @@ export function recordPatientAiConsent(
   patientId: string,
   action: 'granted' | 'withdrawn',
   currentNotice?: Pick<AiBoundary, 'consentKind' | 'consentNoticeVersion'>,
+  recordingVisitId?: string,
 ): Promise<Result<PatientAiConsentEvent>> {
   return request<PatientAiConsentEvent>(`/patients/${encodeURIComponent(patientId)}/ai-consent`, {
     method: 'POST',
@@ -957,6 +958,7 @@ export function recordPatientAiConsent(
       action,
       expectedKind: currentNotice?.consentKind,
       expectedNoticeVersion: currentNotice?.consentNoticeVersion,
+      ...(recordingVisitId ? {recordingVisitId} : {}),
     }),
   });
 }

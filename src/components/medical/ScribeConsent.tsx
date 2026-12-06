@@ -16,6 +16,7 @@ const GATEWAY_SETTING = 'AI_GATEWAY_URL';
 interface ScribeConsentProps {
   id?: string;
   patientId?: string | null;
+  recordingVisitId?: string;
   consented: boolean;
   onConsented: (value: boolean, kind: ConsentKind) => void;
   disabled?: boolean;
@@ -31,10 +32,10 @@ interface ScribeConsentProps {
  */
 export function ScribeConsent(props: ScribeConsentProps) {
   // A response for the previous patient must never confirm the next chart.
-  return <PatientConsent key={props.patientId ?? 'unassigned'} {...props} />;
+  return <PatientConsent key={JSON.stringify([props.patientId,props.recordingVisitId])} {...props} />;
 }
 
-function PatientConsent({ id = 'scribe-ai-consent', patientId, consented, onConsented, disabled }: ScribeConsentProps) {
+function PatientConsent({ id = 'scribe-ai-consent', patientId, recordingVisitId, consented, onConsented, disabled }: ScribeConsentProps) {
   const ui = useUiTranslation();
   const [boundary, setBoundary] = useState<AiBoundary | null>(null);
   const [boundaryFailed, setBoundaryFailed] = useState(false);
@@ -98,7 +99,7 @@ function PatientConsent({ id = 'scribe-ai-consent', patientId, consented, onCons
     }
     saving.current = true; setSaveState('saving'); setNoticeChanged(false);
     try {
-      const { data, error } = await recordPatientAiConsent(patientId, 'granted', boundary);
+      const { data, error } = await (recordingVisitId ? recordPatientAiConsent(patientId, 'granted', boundary, recordingVisitId) : recordPatientAiConsent(patientId, 'granted', boundary));
       if (!live.current) return;
       if (error || !data) {
         if (error?.status === 409) { setNoticeChanged(true); setBoundary(null); setBoundaryFailed(true); }
@@ -136,7 +137,7 @@ function PatientConsent({ id = 'scribe-ai-consent', patientId, consented, onCons
           onCheckedChange={(v) => void persist(v === true)}
         />
         <Label htmlFor={id} className="text-sm font-normal leading-snug cursor-pointer">
-          {notice}
+          {recordingVisitId && <strong>{ui('I confirm the patient consented to recording this visit.')} </strong>}{notice}
         </Label>
       </div>
       {loading && <p role="status" className="mt-2 text-sm">{ui('Loading AI processing notice…')}</p>}

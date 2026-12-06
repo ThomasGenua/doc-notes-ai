@@ -20,7 +20,8 @@ export function PracticeIdentifiers({ practiceId }: { practiceId: string }) {
     const { data, error } = await api.from('practices').select('npi,tax_id,taxonomy_code').eq('id', practiceId).eq('country', 'US').single();
     setBusy(false);
     if (error || !data) { setMessage(ui('Practice settings could not be loaded.')); return; }
-    setSaved(data); setValues(data); setMessage('');
+    const identifiers = {npi: data.npi, tax_id: data.tax_id, taxonomy_code: data.taxonomy_code};
+    setSaved(identifiers); setValues(identifiers); setMessage('');
   }
   async function save() {
     if (!values || !saved || busy) return;

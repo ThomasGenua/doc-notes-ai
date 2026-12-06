@@ -225,7 +225,7 @@ export function VoiceNoteGenerator({
   const aiClinicalFunctions = useAiClinicalFunctions();
   // Coding suggestions come back in the practice's code sets; CPT exists only
   // where the practice bills it.
-  const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
+  const { code: jurisdictionCode, jurisdiction, loading: jurisdictionLoading, failed: jurisdictionFailed } = usePracticeJurisdiction();
   const billsCpt = hasModule(jurisdictionCode, "cpt_procedure_coding");
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
   const [isCoding, setIsCoding] = useState(false);
@@ -408,7 +408,6 @@ export function VoiceNoteGenerator({
    * while the clinician is still deciding what to do about it.
    */
   const [identityError, setIdentityError] = useState<string | null>(null);
-  const aiConsented = consentCovers(consent, encounterPatientId);
   const aiConsentKindRef = useRef<ConsentKind>('cross-border');
   const wasListeningRef = useRef(false);
   const pendingAmbientRef = useRef(false);
@@ -491,6 +490,10 @@ export function VoiceNoteGenerator({
   // otherwise re-run this on every render, and each run sets a new array, which
   // causes the next render. That is an infinite fetch loop against the
   // database, not merely a wasted effect.
+  const recordingVisitId = jurisdictionCode === 'US' ? workspace.captureId ?? undefined : undefined;
+  const visitReady = !jurisdictionLoading && !jurisdictionFailed && (jurisdictionCode !== 'US' || Boolean(recordingVisitId));
+  const aiConsented = visitReady && consentCovers(consent, encounterPatientId) &&
+    (jurisdictionCode !== 'US' || consent?.recordingVisitId === recordingVisitId);
   const physicianId = user?.id ?? null;
 
   /**
@@ -1475,6 +1478,7 @@ export function VoiceNoteGenerator({
     setLocalRecoveryRefresh(n => n + 1);
     setRecoveryRefresh(value => value + 1);
     metricSessionRef.current = null;
+    if (jurisdictionCode === 'US') setConsent(null);
     setLivePreview(false);
     setTranscript("");
     setIntakeSelection(null);
@@ -1760,21 +1764,22 @@ export function VoiceNoteGenerator({
             confirmed={callConsent} onConfirm={setCallConsent} visit={visitKind}
             disabled={encounterActive || busy || sessionStarted || phone.selected}
             recording={isRecording} levels={sourceLevels} />
-          {captureMode==='microphone'&&<PhoneMicrophone phone={phone} patientName={encounterPatientName??''} disabled={!canChangeDevice(recordingState)||busy||!encounterPatientId||!workspace.captureId||Boolean(desktop.available&&!desktop.ready)}/>}
+          {captureMode==='microphone'&&<PhoneMicrophone phone={phone} patientName={encounterPatientName??''} disabled={!canChangeDevice(recordingState)||busy||!visitReady||(jurisdictionCode==='US'&&!aiConsented)||!encounterPatientId||!workspace.captureId||Boolean(desktop.available&&!desktop.ready)}/>}
 
           {/* Consent is not obtainable before the patient is known. Ticked with
               no patient, ScribeConsent returns early and records nothing, so
               the session would proceed on a consent that exists only in
               component state and against no chart at all. */}
           <ScribeConsent
+            recordingVisitId={recordingVisitId}
             patientId={encounterPatientId}
             consented={aiConsented}
-            disabled={isListening || busy || !encounterPatientId}
+            disabled={isListening || busy || !encounterPatientId || !visitReady}
             onConsented={(value, kind) => {
               aiConsentKindRef.current = kind;
               // Recorded against the patient it was given for, so moving the
               // encounter to anyone else withdraws it by construction.
-              setConsent(value && encounterPatientId ? { patientId: encounterPatientId, kind } : null);
+              setConsent(value && encounterPatientId ? { patientId: encounterPatientId, kind, recordingVisitId } : null);
             }}
           />
 

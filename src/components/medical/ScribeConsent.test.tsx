@@ -132,3 +132,12 @@ it('keeps the checkbox disabled and says so when the boundary is refused twice',
   expect(screen.getByRole('alert').textContent).toContain('could not be verified');
   expect(api.record).not.toHaveBeenCalled();
 });
+
+it('binds the recording acknowledgement to the visit before enabling capture', async () => {
+  const granted = vi.fn();
+  render(<ScribeConsent patientId="p" recordingVisitId="visit-a" consented={false} onConsented={granted}/>);
+  expect(screen.getByText('I confirm the patient consented to recording this visit.')).toBeTruthy();
+  fireEvent.click(await checkbox());
+  await waitFor(()=>expect(granted).toHaveBeenCalledWith(true,'cross-border'));
+  expect(api.record).toHaveBeenCalledWith('p','granted',boundary,'visit-a');
+});

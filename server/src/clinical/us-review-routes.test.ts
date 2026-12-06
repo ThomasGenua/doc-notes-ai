@@ -70,4 +70,28 @@ describe('signed-note billing review', { skip: !process.env.DATABASE_URL || !pro
     assert.deepEqual(logs.map(v=>v.new_values.event),['review_opened','clinician_confirmed_codes','download_pdf','download_csv']);
     assert.ok(!JSON.stringify(logs).includes('wrist'));
   });
+  it('records visit-specific permission, projected reads and document releases against the owned chart', async () => {
+    const headers = {authorization:'Bearer ' + ownerToken,'content-type':'application/json'};
+    const visit = randomUUID();
+    const boundary = await (await fetch(base+'/ai/boundary',{headers})).json() as {consentKind:string;consentNoticeVersion:string};
+    const grant = (token:string) => fetch(base+'/patients/'+patient+'/ai-consent',{method:'POST',headers:{...headers,authorization:'Bearer '+token},
+      body:JSON.stringify({action:'granted',expectedKind:boundary.consentKind,expectedNoticeVersion:boundary.consentNoticeVersion,recordingVisitId:visit})});
+    assert.equal((await grant(otherToken)).status,404);
+    assert.equal((await grant(ownerToken)).status,201);
+    const read = await fetch(base+'/data/patients?id=eq.'+patient+'&select=first_name',{headers});
+    assert.deepEqual(await read.json(),[{first_name:'Fixture'}]);
+    for (const method of ['print','download']) {
+      const body=JSON.stringify({noteId:note,method,document:'note'});
+      const path=base+'/patients/'+patient+'/note-document-access';
+      assert.equal((await fetch(path,{method:'POST',headers:{...headers,authorization:'Bearer '+otherToken},body})).status,404);
+      assert.equal((await fetch(path,{method:'POST',headers,body})).status,200);
+    }
+    const rows=await db.withoutActor(async tx=>(await tx.query(
+      "SELECT table_name,record_id,action,new_values FROM public.audit_logs WHERE patient_id=$1 AND actor_id=$2 ORDER BY seq",[patient,owner])).rows);
+    assert.ok(rows.some(r=>r.table_name==='visit_recording_consent' && r.record_id===visit));
+    assert.ok(rows.some(r=>r.table_name==='patients' && r.record_id===patient && r.action==='view'));
+    assert.ok(rows.some(r=>r.new_values?.method==='print'));
+    assert.ok(rows.some(r=>r.new_values?.method==='download'));
+  });
+
 });

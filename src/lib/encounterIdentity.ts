@@ -23,6 +23,7 @@
  */
 export interface EncounterConsent {
   patientId: string;
+  recordingVisitId?: string;
   kind: string;
 }
 

@@ -1,6 +1,7 @@
+import { z } from 'zod';
 import { Router, type Express } from 'express';
 import { withActor } from '../db.js';
-import { authenticate, limiter } from '../middleware.js';
+import { authenticate, limiter, requireRecordAccess } from '../middleware.js';
 import { boundaryPublicState } from './boundary.js';
 import { AI_CONSENT_NOTICE_VERSION, consentNotice } from './consent-copy.js';
 import { consentKindForCurrentGateway } from './consent.js';
@@ -77,7 +78,7 @@ export function aiConsentRoutes(app: Express): void {
     async (request, response) => {
       const patientId = request.params.patientId as string;
       const body = request.body as
-        | { action?: unknown; expectedKind?: unknown; expectedNoticeVersion?: unknown }
+        | { action?: unknown; expectedKind?: unknown; expectedNoticeVersion?: unknown; recordingVisitId?: unknown }
         | undefined;
       const action = body?.action;
       if (action !== 'granted' && action !== 'withdrawn') {
@@ -96,6 +97,10 @@ export function aiConsentRoutes(app: Express): void {
         });
       }
 
+      const visitId = body?.recordingVisitId;
+      if (visitId !== undefined && (action !== 'granted' || !z.uuid().safeParse(visitId).success)) {
+        return void response.status(400).json({error:'Invalid recording visit.'});
+      }
       const event = await withActor(request.actor, async (tx) => {
         const patient = await tx.query(
           `SELECT id FROM public.patients WHERE id = $1 AND physician_id = $2`,
@@ -103,6 +108,13 @@ export function aiConsentRoutes(app: Express): void {
         );
         if (!patient.rows[0]) return null;
 
+        if (visitId !== undefined) {
+          const practice = await tx.query("SELECT id FROM private.preferred_practice($1) WHERE country='US' AND member_role IN ('owner','admin','provider')", [request.actor.userId]);
+          if (!practice.rowCount) return null;
+          await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,patient_id,record_id,table_name,action,new_values)
+            VALUES ($1,$1,$2,$3,'visit_recording_consent','create',$4::jsonb)`,
+            [request.actor.userId,patientId,visitId,JSON.stringify({ practice_id:practice.rows[0].id, notice_version:'us-recording-v1' })]);
+        }
         const { rows } = await tx.query<ConsentEvent>(
           `INSERT INTO public.patient_ai_consent_events (
              physician_id, patient_id, recorded_by, action, consent_kind,
@@ -139,5 +151,20 @@ export function aiConsentRoutes(app: Express): void {
     },
   );
 
+  router.post('/patients/:patientId/note-document-access', authenticate, requireRecordAccess, limiter(60, 60_000), async (req,res) => {
+    const input = z.object({ noteId:z.uuid().nullable(), method:z.enum(['print','download']), document:z.enum(['note','visit-summary']) }).strict().safeParse(req.body);
+    if (!input.success || !z.uuid().safeParse(req.params.patientId).success) return void res.sendStatus(400);
+    const {noteId,method,document} = input.data;
+    const recorded = await withActor(req.actor, async tx => {
+      const result = await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,patient_id,record_id,table_name,action,new_values)
+        SELECT $1,$1,pt.id,$3,'patient_notes','export',$4::jsonb FROM public.patients pt JOIN private.preferred_practice($1) p ON p.country='US'
+        WHERE pt.id=$2 AND pt.physician_id=$1 AND p.member_role IN ('owner','admin','provider')
+          AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM public.patient_notes n WHERE n.id=$3 AND n.patient_id=pt.id AND n.physician_id=$1))`,
+        [req.actor.userId,req.params.patientId,noteId,JSON.stringify({method,document})]);
+      return result.rowCount === 1;
+    });
+    if (!recorded) return void res.sendStatus(404);
+    res.json({recorded:true});
+  });
   app.use(router);
 }

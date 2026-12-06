@@ -10,6 +10,8 @@ import { planLimitMessage, releaseUsage, reserveUsage } from '../billing/entitle
 import { accessRefusal } from '../billing/access.js';
 
 /** Query params that configure the request rather than filtering rows. */
+// Direct chart and coverage reads used by the US documentation and biller workflows.
+const US_AUDITED_TABLES = new Set(['patients','patient_notes','patient_insurance','patient_documents','prescriptions','lab_results','vitals','appointments']);
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'count', 'head', 'on_conflict']);
 
 /**
@@ -106,7 +108,25 @@ export function dataRoutes(app: Express): void {
           )
         : null;
 
-      if (headOnly) return { rows: [] as unknown[], total: totalValue };
+      const auditRead = US_AUDITED_TABLES.has(table) && (await tx.query(
+        "SELECT country FROM private.preferred_practice($1)", [request.actor.userId])).rows[0]?.country === 'US';
+      if (headOnly) {
+        if (auditRead) await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,new_values)
+          VALUES ($1,$1,'view',$2,'{"source":"count"}'::jsonb)`,[request.actor.userId,table]);
+        return { rows: [] as unknown[], total: totalValue };
+      }
+      if (auditRead) {
+        const patientColumn = table === 'patients' ? 'id' : 'patient_id';
+        const auditSql = sql.replace('SELECT ', 'SELECT t.id AS "__record", t.' + patientColumn + ' AS "__patient", t.physician_id AS "__owner", ');
+        const read = await tx.query(auditSql,[...p.params]);
+        if (read.rowCount) {
+          await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id)
+            SELECT owner,$1,'view',$2,record,patient FROM unnest($3::uuid[],$4::uuid[],$5::uuid[]) AS x(owner,record,patient)
+            ORDER BY owner,record`,[request.actor.userId,table,read.rows.map(r=>r.__owner),read.rows.map(r=>r.__record),read.rows.map(r=>r.__patient)]);
+        }
+        for (const row of read.rows) { delete row.__record; delete row.__patient; delete row.__owner; }
+        return { rows: read.rows, total: totalValue };
+      }
 
       // Handout/task/template edits use updated_at as an exact optimistic-lock token.
       // pg's Date parser truncates microseconds on ordinary SELECTs; INSERT
