@@ -69,16 +69,17 @@ export function preferredMembership(rows: readonly MembershipRow[]): MembershipR
  * they log the failure rather than discarding it, which is the part that was
  * missing before.
  */
-export async function currentPracticeId(userId: string): Promise<string | null> {
+export async function currentMembership(userId: string): Promise<MembershipRow | null> {
   const { data, error } = await api
     .from('practice_members')
     .select('practice_id, role, is_active, joined_at')
     .eq('user_id', userId);
 
-  if (error) {
-    console.error('could not resolve the practice for this user', error);
-    return null;
-  }
+  if (error) throw new Error('Practice membership could not be loaded.');
+  return preferredMembership((data ?? []) as MembershipRow[]);
+}
 
-  return preferredMembership((data ?? []) as MembershipRow[])?.practice_id ?? null;
+export async function currentPracticeId(userId: string): Promise<string | null> {
+  try { return (await currentMembership(userId))?.practice_id ?? null; }
+  catch { console.error('Practice membership could not be loaded.'); return null; }
 }

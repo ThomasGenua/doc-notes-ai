@@ -184,6 +184,29 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
     assert.equal(rows[0]!.role, 'owner');
   });
 
+  it('changes country only for an authorized member and records the change', async () => {
+    const createdPractice = await fetch(baseUrl + '/rpc/create_practice', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + alice.token },
+      body: JSON.stringify({ p_name: 'Jurisdiction fixture', p_country: 'CA' }),
+    });
+    assert.equal(createdPractice.status, 200);
+    const practice = await createdPractice.json();
+    const id = Array.isArray(practice) ? practice[0].id : practice.id;
+    created.push(id);
+    const patch = (token: string) => fetch(baseUrl + '/data/practices?id=eq.' + id, {
+      method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+      body: JSON.stringify({ country: 'US' }),
+    });
+    await patch(bob.token);
+    const country = () => db.withoutActor(async tx => (await tx.query('SELECT country FROM public.practices WHERE id=$1', [id])).rows[0].country);
+    assert.equal(await country(), 'CA');
+    assert.ok((await patch(alice.token)).ok);
+    assert.equal(await country(), 'US');
+    const audit = await db.withoutActor(async tx => (await tx.query(
+      "SELECT actor_id,old_values,new_values FROM public.audit_logs WHERE record_id=$1 AND table_name='practices' AND action='update'", [id])).rows);
+    assert.deepEqual(audit, [{ actor_id: alice.id, old_values: { country: 'CA' }, new_values: { country: 'US' } }]);
+  });
+
   it('writes neither row when the practice is rejected', async () => {
     // Atomicity is the whole point, so it is asserted rather than assumed: a
     // blank name is refused by the function after nothing has been written,

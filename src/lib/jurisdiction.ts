@@ -1,29 +1,3 @@
-/**
- * Which country a practice bills in, and what that actually turns on.
- *
- * There was already a country setting — `useCountry`, in localStorage,
- * defaulting to 'US'. It is a **label, not a behaviour**: choosing Canada
- * changes the units and prints the words "Provincial Fee Codes", while the
- * navigation keeps offering MIPS, EDI 837 export, ERA import, CPT code lookup
- * and payer management. A Canadian clinic that sets its country correctly is
- * shown a US revenue-cycle product and told it is configured for Canada.
- *
- * That is worse than having no setting. A screen that is merely irrelevant
- * wastes time; a screen that is irrelevant *while the system claims to be
- * configured for you* invites someone to use it — and the EDI exporter at the
- * end of that path submits claims to US payers with CPT codes.
- *
- * So jurisdiction here decides what exists, not what things are called.
- *
- * CANADA IS THE DEFAULT
- *
- * Not a guess: the landing page says "Built for Canadian family practice", the
- * privacy policy is written around PIPEDA and provincial health-information
- * acts, and the signup form defaults to CA. The previous default of 'US'
- * contradicted every one of those. US remains fully supported — it is a value
- * of this setting, not a fork — so a practice that bills CMS changes one field.
- */
-
 export type JurisdictionCode = 'CA' | 'GB' | 'US';
 
 /**
@@ -143,12 +117,15 @@ const MODULE_VIEWS: Record<JurisdictionModule, readonly string[]> = {
 };
 
 /** True when a view should be shown for this jurisdiction. */
-export function viewAvailable(code: string | null | undefined, viewId: string): boolean {
+export function viewAvailable(code: string | null | undefined, viewId: string, usBilling = import.meta.env?.VITE_ENABLE_US_BILLING === "1"): boolean {
   for (const [module, views] of Object.entries(MODULE_VIEWS) as [
     JurisdictionModule,
     readonly string[],
   ][]) {
-    if (views.includes(viewId)) return hasModule(code, module);
+    if (views.includes(viewId)) {
+      if (module !== "provincial_fee_codes" && !usBilling) return false;
+      return hasModule(code, module);
+    }
   }
   // Not jurisdiction-specific — clinical screens, scheduling, the chart.
   return true;

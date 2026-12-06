@@ -18,6 +18,8 @@ import { fetchOwnListing, saveOwnListing, type DirectoryListing } from "@/lib/fi
 import { PROVINCIAL_REGISTRIES } from "@/lib/provincialRegistries";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
+import { PracticeCountrySettings } from "./PracticeCountrySettings";
+
 const SPECIALTIES = [
   "Family Medicine",
   "Internal Medicine",
@@ -225,6 +227,7 @@ export function ProfileSettingsView() {
       </div>
 
       <div className="max-w-2xl space-y-6">
+        {!isDemoMode && <PracticeCountrySettings />}
         {/* Profile Information */}
         <Card>
           <CardHeader>
