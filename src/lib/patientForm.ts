@@ -25,6 +25,8 @@ export interface PatientFormState {
   phone: string;
   email: string;
   address: string;
+  usState: string;
+  usZip: string;
   allergies: string;
   medicalHistory: string;
   currentMedications: string;
@@ -48,6 +50,8 @@ export const EMPTY_PATIENT_FORM: PatientFormState = {
   phone: '',
   email: '',
   address: '',
+  usState: '',
+  usZip: '',
   allergies: '',
   medicalHistory: '',
   currentMedications: '',
@@ -70,6 +74,8 @@ export function formFromPatient(patient: Patient | null): PatientFormState {
     phone: patient.phone || '',
     email: patient.email || '',
     address: patient.address || '',
+    usState: patient.usState ?? '',
+    usZip: patient.usZip ?? '',
     allergies: patient.allergies.join(', '),
     medicalHistory: patient.medicalHistory.join('\n'),
     currentMedications: patient.currentMedications.join('\n'),
@@ -91,6 +97,8 @@ export type PatientWrite = {
   phone: string | null;
   email: string | null;
   address: string | null;
+  us_state?: string | null;
+  us_zip?: string | null;
   allergies: string[];
   medical_history: string[];
   current_medications: string[];
@@ -123,6 +131,8 @@ export function buildPatientWrite(form: PatientFormState, original: Patient | nu
   };
 
   const before = original ? formFromPatient(original) : EMPTY_PATIENT_FORM;
+  if (form.usState !== before.usState) write.us_state = form.usState || null;
+  if (form.usZip !== before.usZip) write.us_zip = form.usZip || null;
   if (form.photoUrl !== before.photoUrl) write.photo_url = form.photoUrl || null;
   if (form.retentionUntil !== before.retentionUntil) write.retention_until = form.retentionUntil || null;
   if (form.healthCardNumber !== before.healthCardNumber || form.healthCardProvince !== before.healthCardProvince) {

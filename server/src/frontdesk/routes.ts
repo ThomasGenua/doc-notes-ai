@@ -300,7 +300,7 @@ export function frontDeskRoutes(app: Express): void {
     const chosen = chooseMembership(memberships, queryText(req, 'practiceId'));
     res.json({
       practices: memberships.map((m) => ({ id: m.practiceId, name: m.practiceName, state: m.state, covered: m.covered })),
-      practice: { id: chosen.practiceId, name: chosen.practiceName, state: chosen.state, covered: chosen.covered },
+      practice: { id: chosen.practiceId, name: chosen.practiceName, ...(chosen.country === 'US' ? {country: 'US'} : {}), state: chosen.state, covered: chosen.covered },
       clinicians: chosen.covered ? await allowedClinicians(chosen.practiceId) : [],
       timeZone: config.CLINIC_TIME_ZONE,
     });

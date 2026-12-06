@@ -18,6 +18,8 @@ import { fetchOwnListing, saveOwnListing, type DirectoryListing } from "@/lib/fi
 import { PROVINCIAL_REGISTRIES } from "@/lib/provincialRegistries";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
+import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
+import { validNpi } from '@/lib/usFormats';
 import { PracticeCountrySettings } from "./PracticeCountrySettings";
 
 const SPECIALTIES = [
@@ -43,6 +45,7 @@ type ProfileCountry = 'CA' | 'US';
 
 export function ProfileSettingsView() {
   const ui = useUiTranslation();
+  const usPractice = usePracticeJurisdiction().code === 'US';
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const { setCountry } = useCountry();
@@ -53,6 +56,7 @@ export function ProfileSettingsView() {
     fullName: "",
     specialty: "",
     licenseNumber: "",
+    individualNpi: "",
     country: "CA" as ProfileCountry,
   });
   // Password changes live on the Security screen only. This screen had a
@@ -144,6 +148,7 @@ export function ProfileSettingsView() {
       setProfile({
         fullName: data.full_name || "",
         specialty: data.specialty || "",
+        individualNpi: data.individual_npi || "",
         licenseNumber: data.license_number || "",
         country: data.country === "US" ? "US" : "CA",
       });
@@ -152,6 +157,7 @@ export function ProfileSettingsView() {
 
   const handleSaveProfile = async () => {
     if (!user) return;
+    if (usPractice && profile.individualNpi && !validNpi(profile.individualNpi)) { toast.error(ui("Check the 10-digit NPI.")); return; }
     setIsLoading(true);
 
     const { error } = await supabase
@@ -160,6 +166,7 @@ export function ProfileSettingsView() {
         full_name: profile.fullName,
         specialty: profile.specialty,
         license_number: profile.licenseNumber,
+        ...(usPractice ? { individual_npi: profile.individualNpi || null } : {}),
         country: profile.country,
         updated_at: new Date().toISOString(),
       })
@@ -340,6 +347,8 @@ export function ProfileSettingsView() {
               />
             </div>
 
+            {usPractice && <div><Label htmlFor="individual-npi">{ui("Individual NPI")}</Label>
+              <Input id="individual-npi" maxLength={10} value={profile.individualNpi} onChange={e => setProfile({...profile, individualNpi: e.target.value})} /></div>}
             <Button variant="medical" onClick={handleSaveProfile} disabled={isLoading}>
               <Save className="w-4 h-4 mr-2" />
               {ui("Save Profile")}

@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { usePracticeJurisdiction } from './usePracticeJurisdiction';
 import { REGIONAL_CONFIGS, type Country, type RegionalConfig } from '@/lib/regionalConfigs';
 
 export type { Country, RegionalConfig } from '@/lib/regionalConfigs';
@@ -57,8 +58,23 @@ export function CountryProvider({ children }: { children: ReactNode }) {
   const [country, setCountryState] = useState<Country>(storedCountry);
   const userId = useOptionalAuth()?.user?.id;
 
+  const { practice } = usePracticeJurisdiction();
+  // A clinician may override the US unit defaults on this workstation.
+  const usPreferenceKey = userId && practice?.country === 'US' ? 'us-display:' + userId + ':' + practice.id : null;
+  const [choice, setChoice] = useState<{ key: string; country: Country } | null>(null);
+  let displayCountry = country;
+  if (usPreferenceKey) {
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(usPreferenceKey); } catch { /* Storage is optional. */ }
+    displayCountry = choice?.key === usPreferenceKey ? choice.country : isCountry(stored) ? stored : 'US';
+  }
+
   const setCountry = useCallback(
     (next: Country) => {
+      if (usPreferenceKey) {
+        setChoice({ key: usPreferenceKey, country: next });
+        try { localStorage.setItem(usPreferenceKey, next); } catch { /* Keep the in-memory preference. */ }
+      }
       setCountryState(next);
       remember(next);
       if (userId && PROFILE_COUNTRIES.includes(next)) {
@@ -71,7 +87,7 @@ export function CountryProvider({ children }: { children: ReactNode }) {
           });
       }
     },
-    [userId],
+    [userId, usPreferenceKey],
   );
 
   // Adopt the profile's country once per signed-in clinician.
@@ -95,9 +111,9 @@ export function CountryProvider({ children }: { children: ReactNode }) {
   return (
     <CountryContext.Provider
       value={{
-        country,
+        country: displayCountry,
         setCountry,
-        config: REGIONAL_CONFIGS[country],
+        config: REGIONAL_CONFIGS[displayCountry],
         allConfigs: REGIONAL_CONFIGS,
       }}
     >

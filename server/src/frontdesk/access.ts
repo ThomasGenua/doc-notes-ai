@@ -22,12 +22,14 @@ import { staffSeatState, type StaffSeatState } from './seat-rule.js';
 export interface StaffMembership {
   practiceId: string;
   practiceName: string;
+  country?: string;
   state: StaffSeatState;
   covered: boolean;
 }
 
 interface MembershipRow {
   practice_id: string;
+  country: string;
   name: string;
   status: string | null;
   seats: number | null;
@@ -38,7 +40,7 @@ interface MembershipRow {
 /** The practices this account works in as office staff, each with whether its seat is covered. */
 export async function staffMemberships(userId: string, executor: Executor = adminPool, now: Date = new Date()): Promise<StaffMembership[]> {
   const { rows } = await executor.query<MembershipRow>(
-    `SELECT me.practice_id, p.name, ss.status, ss.seats, ss.current_period_start,
+    `SELECT me.practice_id, p.name, p.country, ss.status, ss.seats, ss.current_period_start,
             (SELECT r.seat FROM (
                SELECT o.user_id, row_number() OVER (ORDER BY o.joined_at, o.user_id) AS seat
                  FROM public.practice_members o
@@ -59,7 +61,7 @@ export async function staffMemberships(userId: string, executor: Executor = admi
       pastDueGraceDays: config.BILLING_PAST_DUE_GRACE_DAYS,
       now,
     });
-    return { practiceId: row.practice_id, practiceName: row.name, state: decided.state, covered: decided.covered };
+    return { practiceId: row.practice_id, practiceName: row.name, ...(row.country === 'US' ? {country: 'US'} : {}), state: decided.state, covered: decided.covered };
   });
 }
 

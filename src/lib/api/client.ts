@@ -166,7 +166,7 @@ export interface FrontDeskAccount {
 
 export interface FrontDeskOverview {
   practices: Array<{ id: string; name: string; state: StaffSeatState; covered: boolean }>;
-  practice: { id: string; name: string; state: StaffSeatState; covered: boolean };
+  practice: { id: string; name: string; country?: 'US'; state: StaffSeatState; covered: boolean };
   /** The clinicians who opened their schedule to the front desk. Empty when the seat is not covered. */
   clinicians: Array<{ id: string; name: string }>;
   timeZone: string;

@@ -1,4 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { PracticeIdentifiers } from './PracticeIdentifiers';
 import { useState } from 'react';
 import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
 import { api } from '@/lib/api/client';
@@ -27,6 +28,7 @@ export function PracticeCountrySettings() {
   return <Card><CardHeader><CardTitle>{ui('Practice country')}</CardTitle></CardHeader><CardContent className="space-y-3">
     <p>{practice.name} · {ui(jurisdictionOf(practice.country).label)}</p>
     <Button variant="outline" disabled={busy} onClick={changeCountry}>{ui('Change to {country}', { country: ui(target.label) })}</Button>
+    {practice.country === 'US' && <PracticeIdentifiers key={practice.id} practiceId={practice.id} />}
     <p role="status">{message}</p>
   </CardContent></Card>;
 }
