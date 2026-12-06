@@ -594,19 +594,19 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       const body = {noteId:note,candidates:['99213'],aiConsent:true};
       const blocked = await call(body);
       assert.equal(blocked.status,503);
-      assert.match((await blocked.json()).error,/US_PHI_CHAT_PROVIDER/);
+      assert.match(((await blocked.json()) as {error:string}).error,/US_PHI_CHAT_PROVIDER/);
       assert.equal(received.length,before);
       process.env.US_PHI_CHAT_PROVIDER = 'self-hosted-openai';
       process.env.US_SELF_HOSTED_BASE_URL = 'https://localhost/v1';
       process.env.US_SELF_HOSTED_MODEL = 'local-test';
-      const boundary = await (await fetch(baseUrl+'/ai/boundary',{headers:{authorization:'Bearer '+token}})).json();
+      const boundary = await (await fetch(baseUrl+'/ai/boundary',{headers:{authorization:'Bearer '+token}})).json() as {consentKind:string;consentNoticeVersion:string};
       const consent = await fetch(baseUrl+'/patients/'+consentingPatientId+'/ai-consent',{
         method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
         body:JSON.stringify({action:'granted',expectedKind:boundary.consentKind,expectedNoticeVersion:boundary.consentNoticeVersion}),
       });
       assert.equal(consent.status,201);
       const originalFetch = globalThis.fetch;
-      t.mock.method(globalThis,'fetch',(url: RequestInfo | URL,init?:RequestInit) =>
+      t.mock.method(globalThis,'fetch',(url: Parameters<typeof fetch>[0],init?:RequestInit) =>
         String(url)==='https://localhost/v1/chat/completions' ? originalFetch(process.env.AI_GATEWAY_URL!,init) : originalFetch(url,init));
       assert.equal((await call({...body,noteText:'client supplied'})).status,400);
       assert.equal(received.length,before);

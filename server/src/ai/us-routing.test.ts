@@ -46,7 +46,7 @@ it('adapts regional Bedrock Converse text without reaching AWS',async()=>{
     assert.deepEqual(input.system,[{text:'instruction'}]);
     return {$metadata:{},output:{message:{role:'assistant',content:[{text:'example'}]}},stopReason:'end_turn',usage:{inputTokens:1,outputTokens:1,totalTokens:2},metrics:{latencyMs:1}};
   });
-  assert.equal((await res.json()).choices[0].message.content,'example');
+  assert.deepEqual(await res.json(),{choices:[{message:{content:'example'}}]});
 });
 it('sends PCM samples only to the Transcribe adapter and retains final results only',async()=>{
   const route=resolveUsRoute('US','transcription',{US_PHI_TRANSCRIBE_PROVIDER:'aws-transcribe',US_PHI_AWS_REGION:'us-east-2'})!;
