@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -30,7 +31,7 @@ import { withActor } from '../db.js';
  * failure honestly rather than swallowing it.
  */
 export function telehealthRoutes(app: Express): void {
-  app.post('/clinical/telehealth-disclosure', authenticate, requirePaidSubscription, async (req, res) => {
+  app.post('/clinical/telehealth-disclosure', authenticate, requireAccountCapability('clinical'), requirePaidSubscription, async (req, res) => {
     const { patientId, room, bridge } = (req.body ?? {}) as {
       patientId?: string;
       room?: string;

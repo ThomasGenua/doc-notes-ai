@@ -1,3 +1,4 @@
+import { syntheticDoctorMetadata } from './synthetic-registration.js';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -79,7 +80,7 @@ describe('two-factor at login, setup and password change', { skip: !HAS_DB }, ()
   async function freshAccount(label: string): Promise<{ email: string; userId: string }> {
     const { register } = await import('./registration.js');
     const email = `2fa-${label}-${randomUUID()}@example.test`;
-    await register(email, PASSWORD, { full_name: `Two Factor ${label}` });
+    await register({ email, password: PASSWORD, accountType: 'doctor', userMetadata: syntheticDoctorMetadata(`Two Factor ${label}`) });
     const userId = await db.withoutActor(async (tx) => {
       const { rows } = await tx.query<{ id: string }>(
         `UPDATE public.users SET email_confirmed_at = now() WHERE email = $1 RETURNING id`,

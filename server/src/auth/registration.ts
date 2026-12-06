@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { withoutActor } from '../db.js';
 import { send, templates } from '../email/mailer.js';
@@ -11,6 +12,39 @@ import {
   hashRefreshToken,
   oneTimeTokenExpiry,
 } from './tokens.js';
+
+const registrationFields = {
+  email: z.string().email().max(320),
+  password: z.string().min(8).max(512),
+};
+const commonMetadata = z.object({
+  full_name: z.string().trim().min(2).max(160),
+  country: z.enum(['CA', 'GB', 'US']),
+});
+const doctorMetadata = commonMetadata.extend({
+  province: z.string().trim().min(2).max(100),
+  licensing_college: z.string().trim().min(3).max(240),
+  license_number: z.string().trim().min(3).max(100),
+  specialty: z.string().trim().min(2).max(160),
+  practice_setting: z.enum(['independent_custodian', 'institution_agent']),
+  privacy_officer_approval: z.boolean().default(false),
+}).strict().refine(m => m.practice_setting !== 'institution_agent' || m.privacy_officer_approval, {
+  message: 'Confirm Privacy Officer approval before recording.',
+  path: ['privacy_officer_approval'],
+});
+const staffMetadata = commonMetadata.extend({
+  job_title: z.string().trim().max(160).optional(),
+  organization_name: z.string().trim().max(240).optional(),
+}).strict();
+
+// Older V1 clients only registered doctors. They still owe all doctor fields.
+export const registerSchema = z.preprocess(
+  body => body && typeof body === 'object' ? { accountType: 'doctor', ...body } : body,
+  z.discriminatedUnion('accountType', [
+    z.object({ ...registrationFields, accountType: z.literal('doctor'), userMetadata: doctorMetadata }).strict(),
+    z.object({ ...registrationFields, accountType: z.literal('admin_staff'), userMetadata: staffMetadata }).strict(),
+  ]),
+);
 
 type Purpose = 'email_verification' | 'password_reset';
 
@@ -27,11 +61,13 @@ export function validatePassword(password: string): string | null {
   return null;
 }
 
-export async function register(
-  email: string,
-  password: string,
-  userMetadata: Record<string, unknown>,
-): Promise<{ id: string; email: string }> {
+export async function register(input: unknown): Promise<{ id: string; email: string }> {
+  const parsed = registerSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AuthError(parsed.error.issues[0]?.message ?? 'Invalid registration details.', 400, 'invalid_registration');
+  }
+  const { accountType, email, password, userMetadata } = parsed.data;
+  const professional = parsed.data.accountType === 'doctor' ? parsed.data.userMetadata : null;
   const problem = validatePassword(password);
   if (problem) throw new AuthError(problem, 400, 'weak_password');
 
@@ -39,11 +75,11 @@ export async function register(
 
   return withoutActor(async (tx) => {
     const { rows } = await tx.query<{ id: string; email: string }>(
-      `INSERT INTO public.users (id, email, encrypted_password, user_metadata)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO public.users (id, email, encrypted_password, user_metadata, platform_role, professional_verification_status)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (email) DO NOTHING
        RETURNING id, email`,
-      [randomUUID(), email, encrypted, JSON.stringify(userMetadata)],
+      [randomUUID(), email, encrypted, JSON.stringify(userMetadata), accountType, accountType === 'admin_staff' ? 'not_required' : 'pending'],
     );
 
     const user = rows[0];
@@ -75,11 +111,11 @@ export async function register(
       [
         user.id,
         userMetadata.full_name ?? null,
-        userMetadata.specialty ?? null,
-        userMetadata.license_number ?? null,
+        professional?.specialty ?? null,
+        professional?.license_number ?? null,
         userMetadata.country ?? null,
-        userMetadata.province ?? null,
-        userMetadata.licensing_college ?? null,
+        professional?.province ?? null,
+        professional?.licensing_college ?? null,
       ],
     );
 

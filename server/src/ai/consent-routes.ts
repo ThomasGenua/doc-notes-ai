@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import { Router, type Express } from 'express';
 import { withActor } from '../db.js';
 import { authenticate, limiter } from '../middleware.js';
@@ -35,6 +36,7 @@ export function aiConsentRoutes(app: Express): void {
   router.get(
     '/patients/:patientId/ai-consent',
     authenticate,
+    requireAccountCapability('scribe'),
     limiter(60, 60_000),
     async (request, response) => {
       const patientId = request.params.patientId as string;
@@ -73,6 +75,7 @@ export function aiConsentRoutes(app: Express): void {
   router.post(
     '/patients/:patientId/ai-consent',
     authenticate,
+    requireAccountCapability('scribe'),
     limiter(20, 60_000),
     async (request, response) => {
       const patientId = request.params.patientId as string;

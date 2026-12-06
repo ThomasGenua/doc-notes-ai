@@ -1,3 +1,5 @@
+import { hasPaidPlan } from '../billing/plans.js';
+import { STAFF_PERMISSIONS, type PlatformRole, type VerificationStatus } from '../authz/accountCapabilities.js';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter } from '../middleware.js';
@@ -95,23 +97,7 @@ function sendNewSession(res: Response, session: SessionResult, remember: boolean
   return response.json({ accessToken: session.accessToken, user: session.user });
 }
 
-export const registerSchema = z.object({
-  email: z.string().email().max(320),
-  password: z.string().min(8).max(512),
-  userMetadata: z.object({
-    full_name: z.string().trim().min(2).max(160),
-    country: z.enum(['CA', 'GB', 'US']),
-    province: z.string().trim().min(2).max(100),
-    licensing_college: z.string().trim().min(3).max(240),
-    license_number: z.string().trim().min(3).max(100),
-    specialty: z.string().trim().min(2).max(160),
-    practice_setting: z.enum(['independent_custodian', 'institution_agent']),
-    privacy_officer_approval: z.boolean().default(false),
-  }).refine(metadata => metadata.practice_setting !== 'institution_agent' || metadata.privacy_officer_approval, {
-    message: 'Confirm Privacy Officer approval before recording.',
-    path: ['privacy_officer_approval'],
-  }),
-});
+export { registerSchema } from './registration.js';
 
 export function authRoutes(app: Express): void {
   // Two controls, doing different jobs.
@@ -218,7 +204,7 @@ export function authRoutes(app: Express): void {
   });
 
   app.get('/auth/me', authenticate, (req, res) => {
-    res.json({ user: { id: req.actor.userId, email: req.actor.email } });
+    res.json({ user: { id: req.actor.userId, email: req.actor.email, platformRole: req.actor.platformRole } });
   });
 
   /**
@@ -238,8 +224,8 @@ export function authRoutes(app: Express): void {
         permissions: string[];
         practice_id: string | null;
         practice_country: string | null;
-        platform_role: 'doctor' | 'superadmin';
-        verification_status: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
+        platform_role: PlatformRole;
+        verification_status: VerificationStatus;
         verification_deadline: Date;
       }>(
         `WITH assigned_roles AS MATERIALIZED (
@@ -251,7 +237,7 @@ export function authRoutes(app: Express): void {
            SELECT role FROM assigned_roles
            UNION ALL
            SELECT 'physician'
-           WHERE NOT EXISTS (SELECT 1 FROM assigned_roles)
+           WHERE $2 <> 'admin_staff' AND NOT EXISTS (SELECT 1 FROM assigned_roles)
          ),
          effective_permissions AS (
            SELECT DISTINCT rp.permission::text AS permission
@@ -291,18 +277,19 @@ export function authRoutes(app: Express): void {
            u.professional_verification_deadline AS verification_deadline
          FROM public.users u
          WHERE u.id = $1`,
-        [req.actor.userId],
+        [req.actor.userId, req.actor.platformRole],
       );
 
       const row = result.rows[0];
-      const roles = row?.roles ?? [];
+      const platformRole = row?.platform_role ?? req.actor.platformRole;
+      const roles = platformRole === 'admin_staff' ? [] : row?.roles ?? [];
       const permissions = new Set(row?.permissions ?? []);
 
       // Preserve the established first-user behaviour: accounts created
       // before explicit role assignment act as the owning physician and can
       // configure their practice. This is resolved on the trusted server,
       // never from a role or claim supplied by the browser.
-      if (roles.length === 0) {
+      if (platformRole !== 'admin_staff' && roles.length === 0) {
         for (const permission of [
           'manage_roles',
           'admin_settings',
@@ -319,21 +306,17 @@ export function authRoutes(app: Express): void {
         [req.actor.userId],
       );
       const sub = subResult.rows[0];
-      const isSuperadmin = row?.platform_role === 'superadmin';
-      const hasActiveSubscription = isSuperadmin || Boolean(
-        sub
-        && sub.status === 'active'
-        && (sub.plan_key === 'pro_monthly' || sub.plan_key === 'pro_yearly'),
-      );
+      const isSuperadmin = platformRole === 'superadmin';
+      const hasActiveSubscription = isSuperadmin || hasPaidPlan(platformRole, sub?.status, sub?.plan_key);
 
       return {
         roles,
-        permissions: [...permissions].sort(),
+        permissions: platformRole === 'admin_staff' ? STAFF_PERMISSIONS : [...permissions].sort(),
         practiceId: row?.practice_id ?? null,
         practiceCountry: row?.practice_country ?? null,
-        platformRole: row?.platform_role ?? 'doctor',
+        platformRole,
         verificationStatus: isSuperadmin ? 'verified' : (row?.verification_status ?? 'pending'),
-        verificationDeadline: row?.verification_deadline ?? null,
+        verificationDeadline: platformRole === 'admin_staff' ? null : row?.verification_deadline ?? null,
         hasActiveSubscription,
         subscriptionStatus: sub?.status ?? 'inactive',
         subscriptionPlanKey: sub?.plan_key ?? null,
@@ -344,17 +327,8 @@ export function authRoutes(app: Express): void {
   });
 
   app.post('/auth/register', limiter(5, 60 * 60_000), async (req, res) => {
-    const parsed = registerSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
-    }
-
     try {
-      const user = await register(
-        parsed.data.email,
-        parsed.data.password,
-        parsed.data.userMetadata,
-      );
+      const user = await register(req.body);
       // No session is returned: the account is unusable until the address is
       // verified, and returning one here would skip that.
       return res.status(201).json({ user });

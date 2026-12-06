@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MobileClinicNav } from "./MobileClinicNav";
-import { CLINIC_TABS, isClinicTabActive } from "./clinicTabs";
+import { cleanup, fireEvent, render as renderUi, screen } from "@testing-library/react";
+import { MobileClinicNav } from './MobileClinicNav';
+import { CLINIC_TABS, isClinicTabActive } from './clinicTabs';
+import type { ReactElement } from 'react';
+import { AccountRoleContext, type PlatformRole } from '@/lib/accountCapabilities';
+
+const render = (ui: ReactElement, role: PlatformRole = 'doctor') =>
+  renderUi(<AccountRoleContext.Provider value={role}>{ui}</AccountRoleContext.Provider>);
 
 afterEach(cleanup);
 
@@ -36,6 +41,12 @@ describe("MobileClinicNav", () => {
     }
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Security" })).toBeNull();
+  });
+
+  it("shows staff Today, Schedule and Notes without a consultation tab", () => {
+    render(<MobileClinicNav currentView="dashboard" onViewChange={() => {}} />, 'admin_staff');
+    for (const name of ['Today', 'Schedule', 'Notes']) expect(screen.getByRole('button', { name })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Consult' })).toBeNull();
   });
 
   it("calls onViewChange with the tab that was tapped", () => {

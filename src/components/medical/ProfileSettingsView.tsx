@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useEffect, useState } from "react";
 import { WorkspaceTitle } from "./WorkspaceTitle";
 import { Save, User, Settings } from "lucide-react";
@@ -21,6 +22,7 @@ const SPECIALTIES = [
 
 export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewType) => void }) {
   const { user } = useAuth();
+  const { professionalProfile } = useAccountCapabilities();
   const [isLoading, setIsLoading] = useState(false);
   const [profile, setProfile] = useState({
     fullName: "",
@@ -48,7 +50,7 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
       .from("profiles")
       .update({
         full_name: profile.fullName,
-        specialty: profile.specialty,
+        ...(professionalProfile ? { specialty: profile.specialty } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("user_id", user.id);
@@ -78,12 +80,11 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
               <Label htmlFor="profile-name">Full name</Label>
               <Input
                 id="profile-name"
-                placeholder="Dr. John Smith"
                 value={profile.fullName}
                 onChange={(event) => setProfile((current) => ({ ...current, fullName: event.target.value }))}
               />
             </div>
-            <div className="space-y-2">
+            {professionalProfile && <><div className="space-y-2">
               <Label>Specialty</Label>
               <Select
                 value={profile.specialty}
@@ -101,7 +102,7 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
               <p className="text-xs text-muted-foreground">
                 This verified value cannot be changed here. Contact support if it needs correction.
               </p>
-            </div>
+            </div></>}
             <Button variant="medical" onClick={() => void handleSaveProfile()} disabled={isLoading}>
               <Save className="mr-2 h-4 w-4" />
               {isLoading ? "Saving…" : "Save profile"}
@@ -120,17 +121,20 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
               <p className="mt-1 break-all font-medium">{user?.email || "Not available"}</p>
             </div>
             <div>
-              <p className="text-muted-foreground">Doctor name</p>
+              <p className="text-muted-foreground">Full name</p>
               <p className="mt-1 font-medium">{profile.fullName || "Not provided"}</p>
             </div>
-            <div>
+            {professionalProfile ? <><div>
               <p className="text-muted-foreground">Specialty</p>
               <p className="mt-1 font-medium">{profile.specialty || "Not provided"}</p>
             </div>
             <div>
               <p className="text-muted-foreground">Licence or registration</p>
               <p className="mt-1 font-medium">{profile.licenseNumber || "Not provided"}</p>
-            </div>
+            </div></> : <>
+              <div><p className="text-muted-foreground">Job title</p><p className="mt-1 font-medium">{String(user?.user_metadata?.job_title || "Not provided")}</p></div>
+              <div><p className="text-muted-foreground">Clinic or organisation</p><p className="mt-1 font-medium">{String(user?.user_metadata?.organization_name || "Not provided")}</p></div>
+            </>}
             <div className="sm:col-span-2">
               <p className="text-muted-foreground">Account ID</p>
               <p className="mt-1 break-all font-mono text-xs">{user?.id || "Not available"}</p>

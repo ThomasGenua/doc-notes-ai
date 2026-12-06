@@ -1,3 +1,4 @@
+import { syntheticDoctorMetadata } from './synthetic-registration.js';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -43,7 +44,7 @@ describe('refresh token rotation', { skip: !HAS_DB }, () => {
   async function signedIn(): Promise<{ email: string; refreshToken: string }> {
     const email = `refresh-${randomUUID()}@example.test`;
     emails.push(email);
-    await register(email, PASSWORD, { full_name: 'Refresh Clinician' });
+    await register({ email, password: PASSWORD, accountType: 'doctor', userMetadata: syntheticDoctorMetadata('Refresh Clinician') });
     await db.withoutActor(async (tx) => {
       await tx.query(`UPDATE public.users SET email_confirmed_at = now() WHERE email = $1`, [
         email,

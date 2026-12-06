@@ -11,6 +11,7 @@ import { clearServiceWorkerCaches } from '@/lib/serviceWorker';
 export type CountryCode = 'CA' | 'GB' | 'US';
 
 export interface DoctorRegistration {
+  accountType?: 'doctor';
   fullName: string;
   country: CountryCode;
   region: string;
@@ -21,11 +22,19 @@ export interface DoctorRegistration {
   privacyOfficerApproval: boolean;
 }
 
+type Registration = DoctorRegistration | {
+  accountType: 'admin_staff';
+  fullName: string;
+  country: CountryCode;
+  jobTitle?: string;
+  organizationName?: string;
+};
+
 interface AuthContextType {
   user: SessionUser | null;
   session: Session | null;
   loading: boolean;
-  signUp: (email: string, password: string, doctor: DoctorRegistration) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, registration: Registration) => Promise<{ error: Error | null }>;
   /**
    * When the account has two-factor on, a correct password returns
    * `requiresTwoFactor` and a `pendingToken` instead of a session; pass it
@@ -116,21 +125,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error.status != null) (err as Error & { status?: number }).status = error.status;
     return err;
   };
-  const signUp = async (email: string, password: string, doctor: DoctorRegistration) => {
+  const signUp = async (email: string, password: string, registration: Registration) => {
+    const data = registration.accountType === 'admin_staff'
+      ? { job_title: registration.jobTitle, organization_name: registration.organizationName }
+      : {
+          province: registration.region,
+          licensing_college: registration.licensingAuthority,
+          license_number: registration.licenseNumber,
+          specialty: registration.specialty,
+          practice_setting: registration.practiceSetting,
+          privacy_officer_approval: registration.privacyOfficerApproval,
+        };
     const { error } = await api.auth.signUp({
+      accountType: registration.accountType ?? 'doctor',
       email,
       password,
       options: {
         emailRedirectTo: `${window.location.origin}/`,
         data: {
-          full_name: doctor.fullName,
-          country: doctor.country,
-          province: doctor.region,
-          licensing_college: doctor.licensingAuthority,
-          license_number: doctor.licenseNumber,
-          specialty: doctor.specialty,
-          practice_setting: doctor.practiceSetting,
-          privacy_officer_approval: doctor.privacyOfficerApproval,
+          full_name: registration.fullName,
+          country: registration.country,
+          ...data,
         },
       },
     });

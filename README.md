@@ -1,6 +1,6 @@
 # GPTDoc
 
-Clinical documentation and practice workflow for doctors in Canada, the United Kingdom, and the United States.
+Clinical documentation and practice workflow for doctors and medical office staff in Canada, the United Kingdom, and the United States.
 Designed for private practice, clinics, hospitals, and work on the move while
 the organization’s existing EMR remains the system of record.
 
@@ -14,6 +14,10 @@ line, not `main`. Changes reach it only as reviewed, hand-ported fixes; `main`
 is not merged into it. [CHANGELOG.md](CHANGELOG.md) records every change that
 reaches the live build and every change reviewed on `main` and dismissed, with
 the reason.
+
+## Individual subscriptions
+
+Doctors pay CAD $79 monthly or CAD $790 annually. Admin staff pay CAD $56 monthly or CAD $560 annually for typed notes, AI conversion, scheduling and check-in. Each account has its own Stripe subscription. [Billing configuration](server/README.md#gptdoc-subscriptions)
 
 ## Layout
 

@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, FileText, MessageSquare, Plus, Sparkles, Stethoscope } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +12,7 @@ import { NewConsultationDialog } from "./NewConsultationDialog";
 
 interface V1TodayViewProps {
   onNavigate: (view: ViewType) => void;
+  onNewNote: () => void;
   onOpenNote: (id: string) => void;
   onStartNewConsultation: (patient: {
     id: string;
@@ -38,7 +40,8 @@ interface TodayState {
 
 const EMPTY_STATE: TodayState = { notesNeedingReview: 0, consultationsToday: 0, recent: [] };
 
-export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, onOpenAssistant }: V1TodayViewProps) {
+export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsultation, onOpenAssistant }: V1TodayViewProps) {
+  const { scribe, clinicalDecision } = useAccountCapabilities();
   const { user } = useAuth();
   const [state, setState] = useState<TodayState>(EMPTY_STATE);
   const [loading, setLoading] = useState(true);
@@ -114,7 +117,8 @@ export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, on
     };
   }, [user]);
 
-  const doctorName = String(user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Doctor").replace(/^dr\.?\s+/i, "");
+  const name = String(user?.user_metadata?.full_name || user?.email?.split("@")[0] || "");
+  const greeting = scribe ? "Hello, Dr. " + name.replace(/^dr\.?\s+/i, "") : name ? "Hello, " + name : "Hello";
 
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-8">
@@ -122,9 +126,9 @@ export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, on
         <div className="today-banner">
           <SignalArt className="today-art" />
           <p className="eyebrow relative text-mint-ink">Today</p>
-          <h1 className="relative mt-2 break-words font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">Hello, Dr. {doctorName}</h1>
+          <h1 className="relative mt-2 break-words font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">{greeting}</h1>
           <p className="relative mt-2 max-w-xl leading-relaxed text-mint-ink">
-            Start a consultation, capture the encounter, and let GPTDoc structure your documentation.
+            {scribe ? "Start a consultation, capture the encounter, and let GPTDoc structure your documentation." : "Write a note, organize it with AI, or check today’s schedule."}
           </p>
         </div>
 
@@ -143,14 +147,14 @@ export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, on
                 <Plus className="h-6 w-6" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-2xl font-bold">Start Consultation</h3>
+                <h3 className="text-2xl font-bold">{scribe ? "Start Consultation" : "Write a note"}</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Enter a patient reference and begin. No schedule or pre-created patient required.
+                  {scribe ? "Enter a patient reference and begin. No schedule or pre-created patient required." : "Enter a patient reference and type the details you want to document."}
                 </p>
               </div>
-              <Button variant="medical" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={() => setNewConsultOpen(true)}>
-                <Stethoscope className="h-5 w-5" />
-                Start Consultation
+              <Button variant="medical" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={scribe ? () => setNewConsultOpen(true) : onNewNote}>
+                {scribe ? <Stethoscope className="h-5 w-5" /> : <FileText className="h-5 w-5" />}
+                {scribe ? "Start Consultation" : "New Note"}
               </Button>
             </CardContent>
           </Card>
@@ -161,14 +165,14 @@ export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, on
                 <Sparkles className="size-6" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-2xl font-bold">Ask the AI Assistant</h3>
+                <h3 className="text-2xl font-bold">{clinicalDecision ? "Ask the AI Assistant" : "Schedule"}</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Get help with clinical questions, documentation, and the current consultation.
+                  {clinicalDecision ? "Get help with clinical questions, documentation, and the current consultation." : "View appointments and check patients in for their visits."}
                 </p>
               </div>
-              <Button variant="outline" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={onOpenAssistant}>
+              <Button variant="outline" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={clinicalDecision ? onOpenAssistant : () => onNavigate("appointment-calendar")}>
                 <MessageSquare className="h-5 w-5" />
-                AI Assistant
+                {clinicalDecision ? "AI Assistant" : "Open schedule"}
               </Button>
             </CardContent>
           </Card>
@@ -185,23 +189,23 @@ export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, on
             />
             <AttentionItem
               icon={Stethoscope}
-              label="Consultations today"
+              label={scribe ? "Consultations today" : "Notes today"}
               count={loading ? 0 : state.consultationsToday}
-              onClick={() => onNavigate("voice-notes")}
+              onClick={() => onNavigate(scribe ? "voice-notes" : "notes")}
             />
-            <AttentionItem
+            {clinicalDecision && <AttentionItem
               icon={FileText}
               label="View reports"
               count={loading ? 0 : state.recent.length}
               onClick={() => onNavigate("reports")}
-            />
+            />}
           </div>
         </section>
 
         <section aria-labelledby="recent-heading">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 id="recent-heading" className="text-xl font-bold text-foreground">
-              Recent consultations
+              {scribe ? "Recent consultations" : "Recent notes"}
             </h2>
             <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("notes")}>
               View all notes
@@ -212,7 +216,7 @@ export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, on
           ) : state.recent.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-input bg-card p-7 text-center text-sm text-muted-foreground">
               <div className="empty-illustration"><Stethoscope className="size-6" aria-hidden="true" /></div>
-              No consultations yet. Start one above to capture your first encounter.
+              {scribe ? "No consultations yet. Start one above to capture your first encounter." : "Your saved notes will appear here."}
             </div>
           ) : (
             <ul className="space-y-2">
@@ -242,11 +246,11 @@ export function V1TodayView({ onNavigate, onOpenNote, onStartNewConsultation, on
         </section>
       </div>
 
-      <NewConsultationDialog
+      {scribe && <NewConsultationDialog
         open={newConsultOpen}
         onOpenChange={setNewConsultOpen}
         onStarted={onStartNewConsultation}
-      />
+      />}
     </div>
   );
 }

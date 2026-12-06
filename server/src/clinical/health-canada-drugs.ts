@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 
@@ -42,6 +43,7 @@ export function healthCanadaDrugRoutes(app: Express): void {
   router.post(
     '/clinical/health-canada-drugs/search',
     authenticate,
+    requireAccountCapability('clinical'),
     requirePaidSubscription,
     limiter(30, 60_000),
     async (request, response) => {

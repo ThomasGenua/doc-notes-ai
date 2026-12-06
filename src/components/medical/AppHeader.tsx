@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useEffect, useState } from "react";
 import { Bell, FilePlus2, LogOut, Menu, MessageSquarePlus, Search, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,15 +38,16 @@ export function AppHeader({
   onOpenSearch,
   onNavigate,
 }: AppHeaderProps) {
+  const { scribe, clinicalDecision } = useAccountCapabilities();
   const { user, signOut } = useAuth();
-  const fullName = user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Doctor";
+  const fullName = user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Account";
   const initial = fullName.charAt(0).toUpperCase();
   const [recentNotifications, setRecentNotifications] = useState<HeaderNotification[]>([]);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifError, setNotifError] = useState(false);
 
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id || !clinicalDecision) return;
     let cancelled = false;
     void (async () => {
       setNotifLoading(true);
@@ -77,7 +79,7 @@ export function AppHeader({
     return () => {
       cancelled = true;
     };
-  }, [user?.id]);
+  }, [user?.id, clinicalDecision]);
 
   return (
     <header className="clinic-header z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b bg-card px-2 sm:gap-2 md:px-5">
@@ -92,11 +94,11 @@ export function AppHeader({
       </Button>
 
       <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-        <Button variant="medical" className="min-h-11 gap-1.5 px-2 sm:gap-2 sm:px-4" onClick={onNewConsultation}>
+        {scribe && <Button variant="medical" className="min-h-11 gap-1.5 px-2 sm:gap-2 sm:px-4" onClick={onNewConsultation}>
           <MessageSquarePlus className="h-4 w-4 shrink-0" />
           <span className="hidden sm:inline">Start Consultation</span>
           <span className="sm:hidden">Consult</span>
-        </Button>
+        </Button>}
         <Button variant="outline" className="min-h-11 gap-1.5 px-2 sm:gap-2 sm:px-4" onClick={onNewNote}>
           <FilePlus2 className="h-4 w-4 shrink-0" />
           <span className="hidden sm:inline">New Note</span>
@@ -110,10 +112,10 @@ export function AppHeader({
           variant="outline"
           className="h-11 w-full max-w-md justify-start gap-2 border-border bg-muted/50 text-muted-foreground"
           onClick={() => onOpenSearch?.()}
-          aria-label="Search consultations, notes, and schedule"
+          aria-label={scribe ? "Search consultations, notes, and schedule" : "Search notes and schedule"}
         >
           <Search className="h-4 w-4 shrink-0" />
-          <span className="truncate">Search consultations, notes, schedule…</span>
+          <span className="truncate">{scribe ? "Search consultations, notes, schedule…" : "Search notes and schedule…"}</span>
           <kbd className="ml-auto hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline">
             Ctrl+K
           </kbd>
@@ -132,7 +134,7 @@ export function AppHeader({
           <Search className="h-5 w-5" />
         </Button>
 
-        <DropdownMenu>
+        {clinicalDecision && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
@@ -180,7 +182,7 @@ export function AppHeader({
               View all
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
 
         <ThemeToggle className="touch-target shrink-0" />
 

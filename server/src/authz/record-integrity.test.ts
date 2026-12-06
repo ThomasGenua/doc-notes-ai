@@ -91,6 +91,30 @@ describe('record integrity', { skip: !HAS_DB }, () => {
     if (db.adminPool !== db.pool) await db.adminPool.end();
   });
 
+  it('enforces staff signing restrictions on direct SQL, including the approved insert default', async () => {
+    const staffId = randomUUID();
+    const rollbackFixture = new Error('rollback synthetic fixture');
+    await assert.rejects(db.withoutActor(async tx => {
+      await tx.query(`INSERT INTO public.users (id,email,platform_role,professional_verification_status)
+        VALUES ($1,$2,'admin_staff','not_required')`, [staffId, staffId + '@example.test']);
+      await tx.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: staffId })]);
+      const noteId = randomUUID();
+      await tx.query(`INSERT INTO public.patient_notes (id,physician_id,patient_name,notes,status)
+        VALUES ($1,$2,'Synthetic reference','Synthetic draft','draft')`, [noteId, staffId]);
+      for (const [sql, values] of [
+        ["UPDATE public.patient_notes SET status='approved' WHERE id=$1", [noteId]],
+        ["INSERT INTO public.patient_notes (physician_id,patient_name) VALUES ($1,'Synthetic reference')", [staffId]],
+        ["INSERT INTO public.note_cosignatures (note_id,physician_id,attested_by) VALUES ($1,$2,$2)", [noteId, staffId]],
+        ["INSERT INTO public.note_addenda (note_id,physician_id,body,reason) VALUES ($1,$2,'Synthetic','Synthetic')", [noteId, staffId]],
+      ] as Array<[string, string[]]>) {
+        await tx.query('SAVEPOINT denied_write');
+        await assert.rejects(tx.query(sql, values), { code: '42501' });
+        await tx.query('ROLLBACK TO SAVEPOINT denied_write');
+      }
+      throw rollbackFixture;
+    }), err => err === rollbackFixture);
+  });
+
   it('signs an approved note and refuses later edits, deletes, and stale versions', async () => {
     const { rows } = await db.withActor(actor, (tx) =>
       tx.query<{ id: string; version: number; signed_at: string; content_hash: string }>(

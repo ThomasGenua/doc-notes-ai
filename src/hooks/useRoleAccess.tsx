@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { api } from "@/lib/api/client";
+import type { PlatformRole } from '@/lib/accountCapabilities';
+import { api, type AccessContext } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import {
   DEFAULT_JURISDICTION,
@@ -11,8 +12,8 @@ interface RoleAccess {
   roles: string[];
   permissions: string[];
   jurisdictionCode: JurisdictionCode;
-  platformRole: 'doctor' | 'superadmin';
-  verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
+  platformRole: PlatformRole;
+  verificationStatus: AccessContext['verificationStatus'];
   verificationDeadline: string | null;
   hasActiveSubscription: boolean;
   loading: boolean;
@@ -235,11 +236,12 @@ export function useRoleAccess(): RoleAccess {
   const [roles, setRoles] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [jurisdictionCode, setJurisdictionCode] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
-  const [platformRole, setPlatformRole] = useState<'doctor' | 'superadmin'>('doctor');
-  const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended'>('pending');
+  const [platformRole, setPlatformRole] = useState<PlatformRole>('doctor');
+  const [verificationStatus, setVerificationStatus] = useState<AccessContext['verificationStatus']>('pending');
   const [hasActiveSubscription, setHasActiveSubscription] = useState(false);
   const [verificationDeadline, setVerificationDeadline] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [resolvedUserId, setResolvedUserId] = useState<string | null>(null);
   /**
    * Set when the roles could not be loaded, as distinct from having none.
    *
@@ -260,6 +262,7 @@ export function useRoleAccess(): RoleAccess {
 
   useEffect(() => {
     if (!userId) {
+      setResolvedUserId(null);
       setRoles([]);
       setPermissions([]);
       setJurisdictionCode(DEFAULT_JURISDICTION);
@@ -319,7 +322,10 @@ export function useRoleAccess(): RoleAccess {
       } finally {
         // In a finally because the spinner it clears is the whole application:
         // Index renders nothing else until roles resolve.
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setResolvedUserId(userId);
+          setLoading(false);
+        }
       }
     };
 
@@ -338,7 +344,7 @@ export function useRoleAccess(): RoleAccess {
     verificationStatus,
     verificationDeadline,
     hasActiveSubscription,
-    loading,
+    loading: loading || userId !== resolvedUserId,
     /** Non-null when the roles could not be loaded — not the same as having none. */
     error,
     /** Retries the fetch, so a blip at boot does not need a full page reload. */
@@ -347,7 +353,7 @@ export function useRoleAccess(): RoleAccess {
     hasPermission,
     hasAnyPermission,
     isAdmin: roles.includes("admin"),
-    isPhysician: roles.includes("physician") || roles.length === 0, // default
+    isPhysician: platformRole !== 'admin_staff' && (roles.includes("physician") || roles.length === 0),
     isNurse: roles.includes("nurse"),
     isMedicalAssistant: roles.includes("medical_assistant"),
     isFrontDesk: roles.includes("front_desk"),

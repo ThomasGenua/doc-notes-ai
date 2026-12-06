@@ -1,3 +1,4 @@
+import { dataCapability, requireAccountCapability } from '../authz/accountCapabilities.js';
 import { Router, type Express, type Request } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
@@ -32,7 +33,7 @@ class Forbidden extends Error {
 export function dataRoutes(app: Express): void {
   const router = Router();
 
-  router.get('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.get('/data/:table', authenticate, requireAccountCapability(dataCapability), requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -103,7 +104,7 @@ export function dataRoutes(app: Express): void {
     response.json(rows);
   });
 
-  router.post('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.post('/data/:table', authenticate, requireAccountCapability(dataCapability), requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const body = request.body;
@@ -183,7 +184,7 @@ export function dataRoutes(app: Express): void {
     }
   });
 
-  router.patch('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.patch('/data/:table', authenticate, requireAccountCapability(dataCapability), requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const patch = request.body as Record<string, unknown>;
@@ -237,7 +238,7 @@ export function dataRoutes(app: Express): void {
     response.json(result);
   });
 
-  router.delete('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.delete('/data/:table', authenticate, requireAccountCapability(dataCapability), requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();

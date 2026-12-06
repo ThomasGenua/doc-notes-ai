@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useState } from "react";
 import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -51,6 +52,7 @@ export function NoteRefineDialog({
   patientId = null,
   onApply,
 }: NoteRefineDialogProps) {
+  const { typedNotes } = useAccountCapabilities();
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export function NoteRefineDialog({
     setError(null);
     try {
       const { data, error: invokeError } = await api.functions.invoke("refine-note", {
-        body: {
+        body: typedNotes ? { note, patientId, instruction: instruction.trim() } : {
           note,
           instruction: instruction.trim(),
           transcript: transcript ?? "",
@@ -126,12 +128,12 @@ export function NoteRefineDialog({
             <Textarea
               autoFocus
               rows={3}
-              placeholder="What should change? e.g. “shorten the history and add return precautions”"
+              placeholder={typedNotes ? "How should the wording or structure change?" : "What should change? e.g. “shorten the history and add return precautions”"}
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
             />
             <div className="flex flex-wrap gap-2">
-              {QUICK_INSTRUCTIONS.map((quick) => (
+              {(typedNotes ? ["Make the wording more concise", "Group related details"] : QUICK_INSTRUCTIONS).map((quick) => (
                 <Badge
                   key={quick}
                   variant="secondary"
@@ -142,7 +144,7 @@ export function NoteRefineDialog({
                 </Badge>
               ))}
             </div>
-            {!transcript?.trim() && (
+            {!typedNotes && !transcript?.trim() && (
               // Worth saying plainly. Without the source, the model can only
               // rearrange what the note already claims.
               <p className="text-xs text-muted-foreground">

@@ -1,3 +1,4 @@
+import type { AccountType, PlatformRole } from '@/lib/accountCapabilities';
 /**
  * Compatibility layer replacing api-js.
  *
@@ -70,16 +71,16 @@ export interface AccessContext {
   permissions: string[];
   practiceId: string | null;
   practiceCountry: string | null;
-  platformRole: 'doctor' | 'superadmin';
-  verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
+  platformRole: PlatformRole;
+  verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended' | 'not_required';
   verificationDeadline: string | null;
   hasActiveSubscription: boolean;
   subscriptionStatus: string;
-  subscriptionPlanKey: 'pro_monthly' | 'pro_yearly' | null;
+  subscriptionPlanKey: BillingPlan['key'] | null;
 }
 
 export interface BillingPlan {
-  key: 'pro_monthly' | 'pro_yearly';
+  key: 'pro_monthly' | 'pro_yearly' | 'admin_monthly' | 'admin_yearly';
   name: string;
   amount: number;
   currency: string;
@@ -146,6 +147,7 @@ export interface AdminDashboardData {
     active_subscriptions: number;
     free_users?: number;
     pro_users?: number;
+    admin_staff_subscriptions?: number;
     unsubscribed_users?: number;
     monthly_subscriptions?: number;
     annual_subscriptions?: number;
@@ -197,7 +199,7 @@ export interface AdminUserSummary {
   email: string;
   name: string | null;
   is_active: boolean;
-  platform_role: 'doctor' | 'superadmin';
+  platform_role: PlatformRole;
   professional_verification_status: string;
   professional_verification_deadline: string;
   professional_verified_at: string | null;
@@ -312,7 +314,7 @@ export interface SessionUser {
   id: string;
   email: string;
   /** Present after login/refresh when the account is a platform Superadmin. */
-  platformRole?: 'doctor' | 'superadmin';
+  platformRole?: PlatformRole;
   /**
    * The server hands back the users.user_metadata jsonb column as it is, so the
    * contents are genuinely open-ended. `full_name` and `country` are named
@@ -372,7 +374,7 @@ function toSessionUser(raw: any): SessionUser {
   return {
     ...raw,
     user_metadata: raw?.user_metadata ?? raw?.userMetadata ?? {},
-    platformRole: platformRole === 'superadmin' || platformRole === 'doctor' ? platformRole : undefined,
+    platformRole: platformRole === 'superadmin' || platformRole === 'doctor' || platformRole === 'admin_staff' ? platformRole : undefined,
   };
 }
 
@@ -1235,7 +1237,7 @@ export const api = {
     status(): Promise<Result<BillingStatus>> {
       return request<BillingStatus>('/billing/status');
     },
-    checkout(plan: 'pro_monthly' | 'pro_yearly' = 'pro_monthly'): Promise<Result<{ url: string }>> {
+    checkout(plan?: BillingPlan['key']): Promise<Result<{ url: string }>> {
       return request<{ url: string }>('/billing/checkout', {
         method: 'POST',
         body: JSON.stringify({ plan }),
@@ -1294,7 +1296,7 @@ export const api = {
         method: 'PATCH', body: JSON.stringify({ active, reason }),
       });
     },
-    setUserRole(userId: string, role: 'doctor' | 'superadmin'): Promise<Result<{ id: string; role: 'doctor' | 'superadmin' }>> {
+    setUserRole(userId: string, role: PlatformRole): Promise<Result<{ id: string; role: PlatformRole }>> {
       return request(`/admin/users/${encodeURIComponent(userId)}/role`, {
         method: 'PATCH', body: JSON.stringify({ role }),
       });
@@ -1620,12 +1622,14 @@ export const api = {
     },
 
     async signUp({
+      accountType = 'doctor',
       email,
       password,
       options,
     }: {
       email: string;
       password: string;
+      accountType?: AccountType;
       options?: {
         /** Becomes the server's `userMetadata`, which POST /auth/register stores. */
         data?: Record<string, unknown>;
@@ -1643,7 +1647,7 @@ export const api = {
     }) {
       const result = await request<{ user: SessionUser }>('/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ email, password, userMetadata: options?.data ?? {} }),
+        body: JSON.stringify({ email, password, accountType, userMetadata: options?.data ?? {} }),
       });
       return { data: { user: result.data?.user ?? null }, error: result.error };
     },

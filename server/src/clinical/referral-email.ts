@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { mailDeliveryConfigured, send } from '../email/mailer.js';
@@ -15,6 +16,7 @@ export function referralEmailRoutes(app: Express): void {
   router.post(
     '/clinical/referral-letter/email',
     authenticate,
+    requireAccountCapability('clinical'),
     requirePaidSubscription,
     limiter(10, 60_000),
     async (request, response) => {

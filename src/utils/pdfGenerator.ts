@@ -143,7 +143,7 @@ export function buildAfterVisitSummaryText(note: PatientNote, options: { medicat
 }
 
 export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRecord {
-  const { note, physicianName = "Clinician", clinicName = "GPTDoc Clinic", format: pdfFormat = "clinical-summary", avsContent } = data;
+  const { note, physicianName, clinicName = "GPTDoc Clinic", format: pdfFormat = "clinical-summary", avsContent } = data;
   const doc = new jsPDF({ unit: "pt", format: "letter" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -224,7 +224,9 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
 
   addMetaRow("Chief complaint", note.chiefComplaint || "Not specified", margin, y);
   addMetaRow("Visit date", formatDocumentDate(note.updatedAt || new Date()), margin + 220, y);
-  addMetaRow("Provider", physicianName, margin + 380, y);
+  const isNote = isEmrExportTemplate(pdfFormat);
+  if (physicianName) addMetaRow("Provider", physicianName, margin + 380, y);
+  else if (isNote) addMetaRow("Record status", note.signedAt || note.status === "approved" ? "Finalized" : "Draft", margin + 380, y);
   y += 48;
 
   doc.setDrawColor(220, 225, 230);
@@ -284,8 +286,13 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   doc.setTextColor(95, 103, 112);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text(`Electronically signed by ${physicianName}`, margin, y + 44);
-  doc.text(format(new Date(), "MMM d, yyyy"), margin + 300, y + 44);
+  if (isNote && note.signedAt) {
+    doc.text(physicianName ? `Electronically signed by ${physicianName}` : "Electronically signed", margin, y + 44);
+    doc.text(formatDocumentDate(note.signedAt), margin + 300, y + 44);
+  } else {
+    const recordLabel = note.status === "approved" ? "Finalized record" : "Unsigned draft";
+    doc.text(isNote ? recordLabel : "Unsigned document", margin, y + 44);
+  }
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {

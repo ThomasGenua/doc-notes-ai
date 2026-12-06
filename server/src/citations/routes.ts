@@ -1,5 +1,6 @@
 import { Router, type Express } from 'express';
 import { authenticate } from '../middleware.js';
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Citation } from './citations.js';
 import { NCBI_GAP_MS, sleep, verifyCitation } from './lookup.js';
 
@@ -36,7 +37,7 @@ export function citationRoutes(app: Express): void {
 
   // Authenticated because this spends the practice's NCBI rate-limit budget,
   // not because the content is sensitive.
-  router.post('/clinical/verify-citations', authenticate, async (request, response) => {
+  router.post('/clinical/verify-citations', authenticate, requireAccountCapability('clinical'), async (request, response) => {
     const { citations } = (request.body ?? {}) as { citations?: unknown };
 
     if (!Array.isArray(citations)) {

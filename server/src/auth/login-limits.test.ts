@@ -1,3 +1,4 @@
+import { syntheticDoctorMetadata } from './synthetic-registration.js';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -50,7 +51,7 @@ describe('sign-in limits', { skip: !HAS_DB }, () => {
 
     for (let i = 0; i < 12; i++) {
       const email = `limits-${randomUUID()}@example.test`;
-      await register(email, PASSWORD, { full_name: `Clinician ${i}` });
+      await register({ email, password: PASSWORD, accountType: 'doctor', userMetadata: syntheticDoctorMetadata(`Clinician ${i}`) });
       await db.withoutActor(async (tx) => {
         await tx.query(`UPDATE public.users SET email_confirmed_at = now() WHERE email = $1`, [
           email,

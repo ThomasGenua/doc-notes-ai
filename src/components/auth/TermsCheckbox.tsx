@@ -1,3 +1,4 @@
+import { useLanguage } from '@/hooks/useLanguage';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 
@@ -7,6 +8,7 @@ interface TermsCheckboxProps {
 }
 
 export function TermsCheckbox({ checked, onCheckedChange }: TermsCheckboxProps) {
+  const fr = useLanguage().language === 'fr';
   return (
     <div className="flex items-start space-x-2">
       <Checkbox
@@ -16,7 +18,7 @@ export function TermsCheckbox({ checked, onCheckedChange }: TermsCheckboxProps) 
         className="mt-1"
       />
       <Label htmlFor="terms" className="text-sm text-muted-foreground leading-relaxed cursor-pointer">
-        I agree to the{' '}
+        {fr ? 'J’accepte les' : 'I agree to the'}{' '}
         <a
           href="/terms"
           target="_blank"
@@ -24,9 +26,9 @@ export function TermsCheckbox({ checked, onCheckedChange }: TermsCheckboxProps) 
           className="inline-flex min-h-10 items-center text-primary underline underline-offset-2"
           onClick={(e) => e.stopPropagation()}
         >
-          Terms of Service
+          {fr ? 'conditions d’utilisation' : 'Terms of Service'}
         </a>{' '}
-        and{' '}
+        {fr ? 'et la' : 'and'}{' '}
         <a
           href="/privacy"
           target="_blank"
@@ -34,7 +36,7 @@ export function TermsCheckbox({ checked, onCheckedChange }: TermsCheckboxProps) 
           className="inline-flex min-h-10 items-center text-primary underline underline-offset-2"
           onClick={(e) => e.stopPropagation()}
         >
-          Privacy Policy
+          {fr ? 'politique de confidentialité' : 'Privacy Policy'}
         </a>
       </Label>
     </div>

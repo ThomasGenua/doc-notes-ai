@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { buildAfterVisitSummaryText, isEmrExportTemplate, CLINICAL_PDF_TEMPLATES } from './pdfGenerator';
+import { buildAfterVisitSummaryText, generateClinicalNotePdf, isEmrExportTemplate, CLINICAL_PDF_TEMPLATES } from './pdfGenerator';
 import type { PatientNote } from '@/types/medical';
 
 /**
@@ -21,6 +21,39 @@ function note(overrides: Partial<PatientNote> = {}): PatientNote {
     ...overrides,
   } as PatientNote;
 }
+
+// Inspect the generated document without downloading it.
+const pdf = vi.hoisted(() => ({ contents: '' }));
+vi.mock('jspdf', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('jspdf')>();
+  class TestPdf extends actual.jsPDF {
+    constructor(options?: import('jspdf').jsPDFOptions) {
+      super(options);
+      Object.defineProperty(this, 'save', { value: () => { pdf.contents = this.output(); } });
+    }
+  }
+  return { ...actual, jsPDF: TestPdf };
+});
+
+describe('exported note signatures', () => {
+  it('labels a staff draft as unsigned on both permitted note formats', () => {
+    for (const format of ['clinical-summary', 'soap-note'] as const) {
+      generateClinicalNotePdf({ note: note({ status: 'draft', patientName: 'Synthetic example' }), format });
+      expect(pdf.contents).toContain('(Unsigned draft)');
+      expect(pdf.contents).not.toContain('Electronically signed');
+    }
+  });
+
+  it('uses the saved date for a signed note and leaves legacy approvals unattributed', () => {
+    const finalized = note({ status: 'approved', patientName: 'Synthetic example' });
+    generateClinicalNotePdf({ note: finalized });
+    expect(pdf.contents).toContain('(Finalized record)');
+    expect(pdf.contents).not.toContain('Electronically signed');
+    generateClinicalNotePdf({ note: { ...finalized, signedAt: new Date('2026-01-15T18:00:00Z') }, physicianName: 'Synthetic signer' });
+    expect(pdf.contents).toContain('(Electronically signed by Synthetic signer)');
+    expect(pdf.contents).toContain('(January 15, 2026)');
+  });
+});
 
 describe('after-visit summary text', () => {
   it('gives the follow-up date the patient was actually booked for', () => {

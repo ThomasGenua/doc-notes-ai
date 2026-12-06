@@ -1,10 +1,11 @@
+import { aiCapability, requireAccountCapability } from '../authz/accountCapabilities.js';
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { boundaryPublicState, dataBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
-import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
+import { isAiFunction, resolveSpec, TYPED_NOTE_FUNCTIONS, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import {
   AI_ASSISTANT_TIMEOUT_MS,
@@ -36,11 +37,11 @@ type ChatMessage = { role: string; content: unknown };
 export function aiRoutes(app: Express): void {
   const router = Router();
 
-  router.get('/ai/boundary', authenticate, limiter(30, 60_000), (_request, response) => {
+  router.get('/ai/boundary', authenticate, requireAccountCapability('scribe'), limiter(30, 60_000), (_request, response) => {
     response.json(boundaryPublicState());
   });
 
-  router.post('/ai/:function', authenticate, requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
+  router.post('/ai/:function', authenticate, requireAccountCapability(aiCapability), requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
       const { function: name } = request.params as { function: string };
       if (!isAiFunction(name)) {
         return void response.status(404).json({ error: 'No such function' });
@@ -59,7 +60,8 @@ export function aiRoutes(app: Express): void {
       }
 
       const body = (request.body ?? {}) as Record<string, any>;
-      const spec = resolveSpec(name, body);
+      const typedSpec = request.actor.platformRole === 'admin_staff' ? TYPED_NOTE_FUNCTIONS[name] : undefined;
+      const spec = typedSpec ?? resolveSpec(name, body);
 
       const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
       if (missingConsent) {
@@ -86,8 +88,9 @@ export function aiRoutes(app: Express): void {
       }
 
       // Server-side consultation ownership: never trust client ownership alone.
-      if (name === 'medical-chat' && body.consultationContext?.patientId) {
-        const patientId = String(body.consultationContext.patientId);
+      const contextPatientId = typedSpec ? spec.patientIdFrom(body) : name === 'medical-chat' && body.consultationContext?.patientId;
+      if (contextPatientId) {
+        const patientId = String(contextPatientId);
         try {
           const owned = await withActor(request.actor, async (tx) => {
             const result = await tx.query(

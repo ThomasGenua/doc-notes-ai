@@ -1,7 +1,8 @@
 import type { NextFunction, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { verifyAccessToken } from './auth/tokens.js';
-import { isPaidSubscriptionStatus } from './billing/plans.js';
+import type { PlatformRole, VerificationStatus } from './authz/accountCapabilities.js';
+import { hasPaidPlan } from './billing/plans.js';
 import type { Actor } from './db.js';
 import { adminPool } from './db.js';
 
@@ -30,7 +31,7 @@ declare global {
        * there is no runtime default, and reading it there is a bug the type
        * system cannot see.
        */
-      actor: Actor;
+      actor: Actor & { platformRole: PlatformRole };
     }
   }
 }
@@ -59,8 +60,8 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
       void adminPool
         .query<{
           is_active: boolean;
-          platform_role: 'doctor' | 'superadmin';
-          professional_verification_status: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
+          platform_role: PlatformRole;
+          professional_verification_status: VerificationStatus;
           professional_verification_deadline: Date;
         }>(
           `SELECT is_active,platform_role,professional_verification_status,
@@ -84,7 +85,7 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
           }
           // PENDING verification never blocks a paying doctor. The five-day
           // window is an administrative SLA only; SUSPENDED uses is_active.
-          req.actor = { userId: claims.sub, email: claims.email };
+          req.actor = { userId: claims.sub, email: claims.email, platformRole: account.platform_role };
           next();
         })
         .catch(next);
@@ -149,7 +150,7 @@ export function limiter(max: number, windowMs: number) {
 /** Paid clinical features require an active Stripe-synced subscription. */
 export function requirePaidSubscription(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction): void {
   void adminPool
-    .query<{ status: string; plan_key: string; platform_role: string }>(
+    .query<{ status: string; plan_key: string; platform_role: PlatformRole }>(
       `SELECT u.platform_role, s.status, s.plan_key
        FROM public.users u
        LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
@@ -162,11 +163,7 @@ export function requirePaidSubscription(req: import('express').Request, res: imp
         next();
         return;
       }
-      const paid =
-        Boolean(row)
-        && isPaidSubscriptionStatus(row?.status)
-        && (row?.plan_key === 'pro_monthly' || row?.plan_key === 'pro_yearly');
-      if (!paid) {
+      if (!row || !hasPaidPlan(row.platform_role, row.status, row.plan_key)) {
         res.status(402).json({
           error: 'An active GPTDoc subscription is required.',
           code: 'subscription_required',

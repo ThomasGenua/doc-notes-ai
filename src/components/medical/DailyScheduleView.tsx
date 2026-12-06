@@ -618,7 +618,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                                 Check In
                               </Button>
                             )}
-                            {canStartEncounter(appointment.status) && (
+                            {onStartEncounter && canStartEncounter(appointment.status) && (
                               <Button
                                 size="sm"
                                 className="h-7 px-2 text-xs"
@@ -685,7 +685,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                         Check In
                       </Button>
                     )}
-                    {canStartEncounter(appointment.status) && (
+                    {onStartEncounter && canStartEncounter(appointment.status) && (
                       <Button size="sm" onClick={() => void startEncounter(appointment)}>
                         <Stethoscope className="mr-1 h-3 w-3" />
                         Start Encounter

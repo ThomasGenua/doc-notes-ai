@@ -1,5 +1,6 @@
 import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import { withActor } from '../db.js';
 import { send } from '../email/mailer.js';
 
@@ -16,6 +17,7 @@ export function noteEmailRoutes(app: Express): void {
     '/clinical/notes/:noteId/email',
     authenticate,
     requirePaidSubscription,
+    requireAccountCapability('documentation'),
     limiter(10, 60_000),
     async (request, response) => {
       const noteId = String(request.params.noteId || '');
@@ -30,8 +32,7 @@ export function noteEmailRoutes(app: Express): void {
       try {
         const note = await withActor(request.actor, async (tx) => {
           const result = await tx.query(
-            `SELECT id, patient_name, chief_complaint, notes, diagnosis, treatment_plan,
-                    transcript, status, updated_at, physician_id
+            `SELECT chief_complaint, notes, diagnosis, treatment_plan, status, updated_at
              FROM public.patient_notes
              WHERE id = $1 AND physician_id = $2
              LIMIT 1`,
@@ -72,8 +73,8 @@ export function noteEmailRoutes(app: Express): void {
 
         await send({ to, subject, text });
         return void response.json({ ok: true });
-      } catch (error) {
-        request.log?.error({ err: error }, 'note email failed');
+      } catch {
+        request.log?.error('note email failed');
         return void response.status(502).json({ error: 'Could not send the clinical note email' });
       }
     },

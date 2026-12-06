@@ -51,7 +51,7 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted, forNote =
     if (!externalReference) {
       toast({
         title: "Patient ID or MRN required",
-        description: "Enter the chart number, MRN, or clinic patient ID for this consultation.",
+        description: "Enter the chart number, MRN, or clinic patient ID.",
         variant: "destructive",
       });
       return;
@@ -100,9 +100,7 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted, forNote =
         first_name: "Patient",
         last_name: "Record",
         external_reference: externalReference,
-        allergies: [],
-        medical_history: [],
-        current_medications: [],
+        ...(!forNote && { allergies: [], medical_history: [], current_medications: [] }),
       })
       .select("id, first_name, last_name, external_reference")
       .single();
@@ -110,7 +108,7 @@ export function NewConsultationDialog({ open, onOpenChange, onStarted, forNote =
     if (error || !data) {
       setBusy(false);
       toast({
-        title: "Could not start consultation",
+        title: forNote ? "Could not link the patient reference" : "Could not start consultation",
         description: error?.message || "Patient ID could not be saved.",
         variant: "destructive",
       });

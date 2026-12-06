@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useState, useEffect, useCallback } from "react";
 import {
   CommandDialog,
@@ -76,6 +77,7 @@ interface GlobalSearchProps {
 const SEARCH_HISTORY_KEY = 'ehr_search_history';
 
 export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPrescription, open: openProp, onOpenChange }: GlobalSearchProps) {
+  const { canOpenView } = useAccountCapabilities();
   const { user } = useAuth();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = openProp ?? uncontrolledOpen;
@@ -182,15 +184,6 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     setSavedSearches(await loadSavedSearches());
   };
 
-  const getDateFilterStart = (): Date | null => {
-    switch (dateFilter) {
-      case '7days': return subDays(new Date(), 7);
-      case '30days': return subDays(new Date(), 30);
-      case '90days': return subDays(new Date(), 90);
-      default: return null;
-    }
-  };
-
   // Search function
   const search = useCallback(async (searchQuery: string) => {
     if (!user || !searchQuery.trim()) {
@@ -200,7 +193,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
 
     const searchTerm = `%${searchQuery}%`;
     const allResults: SearchResult[] = [];
-    const dateStart = getDateFilterStart();
+    const dateStart = dateFilter === 'all' ? null : subDays(new Date(), Number.parseInt(dateFilter, 10));
 
     // Search patients
     if (typeFilter === 'all' || typeFilter === 'patient') {
@@ -386,8 +379,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     // the pilot" is worse than not finding it: the clinician concludes the
     // record exists and that they were blocked, when the screen is simply not
     // in this build.
-    setResults(allResults.filter((result) => V1_SEARCH_RESULT_TYPES.has(result.type)));
-  }, [user, dateFilter, typeFilter]);
+    setResults(allResults.filter((result) => V1_SEARCH_RESULT_TYPES.has(result.type) && canOpenView(VIEW_FOR_RESULT[result.type])));
+  }, [user, dateFilter, typeFilter, canOpenView]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -514,7 +507,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
                 <span>New Appointment</span>
               </CommandItem>
             )}
-            {onNewPrescription && (
+            {canOpenView('prescription-form') && onNewPrescription && (
               <CommandItem onSelect={() => { setOpen(false); onNewPrescription(); }}>
                 <Plus className="w-4 h-4 mr-2" />
                 <span>New Prescription</span>

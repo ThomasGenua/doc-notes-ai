@@ -3,18 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>GPTDoc — Ontario-first ambient documentation companion</title>
-    <meta name="description" content="Ontario-first ambient documentation companion for independent clinicians. Scribing-focused, solo-clinician, clinical AI off by default. Not operationally certified." />
+    <title>GPTDoc — Documentation for doctors and admin staff</title>
+    <meta name="description" content="Clinical documentation for doctors and medical office staff. Individual subscriptions include structured notes. Doctor subscriptions also include the ambient scribe. Not operationally certified." />
     <meta name="author" content="GPTDoc" />
 
-    <meta property="og:title" content="GPTDoc — Ontario-first ambient documentation companion" />
-    <meta property="og:description" content="Ambient documentation for independent Ontario clinicians. The clinic EMR remains the system of record." />
+    <meta property="og:title" content="GPTDoc — Documentation for doctors and admin staff" />
+    <meta property="og:description" content="Individual accounts for doctor scribing and staff documentation. The clinic EMR remains the system of record." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://gptdoc.ai/" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
-    <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
+    <meta name="twitter:title" content="GPTDoc — Documentation for doctors and admin staff" />
+    <meta name="twitter:description" content="Doctors can record consultations. Office staff can turn typed notes into structured drafts." />
     <link rel="icon" type="image/png" href="/favicon.png" />
 
     <!-- Installable to a home screen. A scribe is used with a phone in the
@@ -34,7 +34,7 @@
         "@context": "https://schema.org",
         "@type": "Organization",
         "name": "GPTDoc",
-        "description": "Ontario-first ambient documentation companion for independent clinicians.",
+        "description": "Clinical documentation software for doctors and medical office staff.",
         "url": "https://gptdoc.ai/",
         "logo": "https://gptdoc.ai/gptdoc-logo.png"
       }
@@ -47,10 +47,12 @@
         "name": "GPTDoc",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Web",
-        "description": "Ontario-first ambient documentation companion for independent clinicians. Scribing-focused, solo-clinician, clinical AI off by default.",
+        "description": "Clinical documentation for individual accounts. Doctors can record, review and finalize notes. Admin staff can structure typed notes and manage appointments.",
         "offers": [
-          { "@type": "Offer", "name": "Professional Monthly", "price": "79", "priceCurrency": "CAD", "description": "Billed monthly in Canadian dollars." },
-          { "@type": "Offer", "name": "Professional Annual", "price": "790", "priceCurrency": "CAD", "description": "Billed annually in Canadian dollars." }
+          { "@type": "Offer", "name": "Doctors Monthly", "price": "79", "priceCurrency": "CAD", "description": "Billed monthly.", "url": "https://gptdoc.ai/auth?mode=signup&type=doctor" },
+          { "@type": "Offer", "name": "Doctors Annual", "price": "790", "priceCurrency": "CAD", "description": "Billed annually.", "url": "https://gptdoc.ai/auth?mode=signup&type=doctor" },
+          { "@type": "Offer", "name": "Admin staff Monthly", "price": "56", "priceCurrency": "CAD", "description": "Billed monthly.", "url": "https://gptdoc.ai/auth?mode=signup&type=admin_staff" },
+          { "@type": "Offer", "name": "Admin staff Annual", "price": "560", "priceCurrency": "CAD", "description": "Billed annually.", "url": "https://gptdoc.ai/auth?mode=signup&type=admin_staff" }
         ]
       }
     </script>
@@ -63,7 +65,7 @@
           {
             "@type": "Question",
             "name": "What is GPTDoc, actually?",
-            "acceptedAnswer": { "@type": "Answer", "text": "An Ontario-first ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." }
+            "acceptedAnswer": { "@type": "Answer", "text": "GPTDoc helps doctors record visits, prepare structured notes and sign them. Medical office staff can type notes, convert them into structured drafts, schedule appointments and check patients in. The clinic’s existing EMR remains its system of record." }
           },
           {
             "@type": "Question",

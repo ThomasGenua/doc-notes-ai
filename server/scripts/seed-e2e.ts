@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { syntheticDoctorMetadata } from '../src/auth/synthetic-registration.js';
 import { register } from '../src/auth/registration.js';
 import { withoutActor } from '../src/db.js';
 
@@ -27,6 +28,8 @@ export const PHYSICIANS = {
   alice: { email: 'e2e.alice@example.test', fullName: 'Alice Okonkwo' },
   bob: { email: 'e2e.bob@example.test', fullName: 'Bob Trevalyan' },
 } as const;
+
+export const ADMIN_STAFF = { email: 'e2e.carol@example.test', fullName: 'Carol Laurent' } as const;
 
 /**
  * Distinctive enough that a spec asserting on a name cannot match by accident.
@@ -44,8 +47,11 @@ export const PATIENTS = {
   bob: [{ first: 'Priya', last: 'Ramanathan', dob: '1985-01-23', allergies: [] }],
 } as const;
 
-async function ensurePhysician(email: string, fullName: string): Promise<string> {
-  await register(email, E2E_PASSWORD, { full_name: fullName, country: 'CA' }).catch(() => undefined);
+async function ensureAccount(email: string, fullName: string, role: 'doctor' | 'admin_staff' = 'doctor'): Promise<string> {
+  const userMetadata = role === 'doctor' ? syntheticDoctorMetadata(fullName) : {
+    full_name: fullName, country: 'CA', job_title: 'Office coordinator',
+  };
+  await register({ email, password: E2E_PASSWORD, accountType: role, userMetadata });
 
   return withoutActor(async (tx) => {
     // register() sends a verification email and leaves the account unconfirmed.
@@ -53,10 +59,11 @@ async function ensurePhysician(email: string, fullName: string): Promise<string>
     // E2E suite that cannot sign in, or a login path weakened to let it.
     const { rows } = await tx.query<{ id: string }>(
       `UPDATE public.users
-          SET email_confirmed_at = COALESCE(email_confirmed_at, now())
+          SET email_confirmed_at = COALESCE(email_confirmed_at, now()), is_active = true,
+              platform_role = $2, professional_verification_status = CASE WHEN $2='admin_staff' THEN 'not_required' ELSE 'verified' END
         WHERE email = $1
         RETURNING id`,
-      [email],
+      [email, role],
     );
     const id = rows[0]?.id;
     if (!id) throw new Error(`seed: ${email} was not created`);
@@ -71,6 +78,12 @@ async function ensurePhysician(email: string, fullName: string): Promise<string>
       [id, fullName],
     );
 
+    await tx.query(
+      `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status)
+       VALUES ($1, $2, 'active') ON CONFLICT (user_id) DO UPDATE
+         SET plan_key=EXCLUDED.plan_key, status='active'`,
+      [id, role === 'admin_staff' ? 'admin_monthly' : 'pro_monthly'],
+    );
     return id;
   });
 }
@@ -111,23 +124,24 @@ async function ensurePatients(
   });
 }
 
-export async function seed(): Promise<{ alice: string; bob: string }> {
-  const alice = await ensurePhysician(PHYSICIANS.alice.email, PHYSICIANS.alice.fullName);
-  const bob = await ensurePhysician(PHYSICIANS.bob.email, PHYSICIANS.bob.fullName);
+export async function seed(): Promise<{ alice: string; bob: string; carol: string }> {
+  const alice = await ensureAccount(PHYSICIANS.alice.email, PHYSICIANS.alice.fullName);
+  const bob = await ensureAccount(PHYSICIANS.bob.email, PHYSICIANS.bob.fullName);
 
+  const carol = await ensureAccount(ADMIN_STAFF.email, ADMIN_STAFF.fullName, 'admin_staff');
   await ensurePatients(alice, PATIENTS.alice);
   await ensurePatients(bob, PATIENTS.bob);
 
-  return { alice, bob };
+  return { alice, bob, carol };
 }
 
 // Run directly: `tsx scripts/seed-e2e.ts`
 if (process.argv[1]?.endsWith('seed-e2e.ts')) {
-  const { pool } = await import('../src/db.js');
+  const { pool, adminPool } = await import('../src/db.js');
   try {
-    const ids = await seed();
-    console.log(`seed-e2e: alice=${ids.alice} bob=${ids.bob}`);
+    await seed();
+    console.log('Seeded two synthetic doctors and one admin staff account.');
   } finally {
-    await pool.end();
+    await Promise.all([...new Set([pool, adminPool])].map(db => db.end()));
   }
 }

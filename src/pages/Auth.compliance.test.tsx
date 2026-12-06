@@ -4,12 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import Auth from './Auth';
+import { LanguageProvider } from '@/hooks/useLanguage';
 const { signUp, signIn, toast } = vi.hoisted(() => ({ signUp: vi.fn(), signIn: vi.fn(), toast: vi.fn() }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null, loading: false, signUp, signIn, verifyTwoFactor: vi.fn() }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 vi.mock('@/lib/api/client', () => ({ api: { auth: { getSession: async () => ({ data: { session: null } }) } } }));
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-const mount = (mode = 'signup') => render(<HelmetProvider><MemoryRouter initialEntries={[`/auth?mode=${mode}`]}><Auth /></MemoryRouter></HelmetProvider>);
+const mount = (mode = 'signup') => render(<HelmetProvider><MemoryRouter initialEntries={[`/auth?mode=${mode}`]}><LanguageProvider><Auth /></LanguageProvider></MemoryRouter></HelmetProvider>);
 beforeEach(() => { vi.clearAllMocks(); signUp.mockResolvedValue({ error: null }); signIn.mockResolvedValue({ error: null }); });
 afterEach(cleanup);
 function fill() {
@@ -22,6 +23,21 @@ function fill() {
 }
 const submit = () => fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
 describe('practice setting at signup', () => {
+  it('discards doctor-only metadata when the user chooses Admin staff', async () => {
+    mount('signup&type=doctor'); fill();
+    fireEvent.click(screen.getByRole('radio', { name: 'Admin staff' }));
+    expect(screen.queryByLabelText(/licence|specialty|regulator|practice setting/i)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Job title (optional)'), { target: { value: 'Coordinator' } });
+    submit();
+    await waitFor(() => expect(signUp).toHaveBeenCalledWith('synthetic@example.test', 'Synthetic123!', {
+      fullName: 'Synthetic Doctor', country: 'CA', accountType: 'admin_staff', jobTitle: 'Coordinator', organizationName: undefined,
+    }));
+  });
+  it('selects Admin staff directly from its pricing link', () => {
+    mount('signup&type=admin_staff');
+    expect((screen.getByRole('radio', { name: 'Admin staff' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByLabelText(/licence|specialty|regulator|practice setting/i)).toBeNull();
+  });
   it('requires a practice setting', async () => {
     mount(); fill(); submit();
     await waitFor(() => expect(toast).toHaveBeenCalled());

@@ -1,3 +1,4 @@
+import { PAID_PLAN_KEYS, plansForAccount } from './plans.js';
 import { randomUUID } from 'node:crypto';
 import { adminPool } from '../db.js';
 
@@ -46,9 +47,12 @@ export async function reserveUsage(
       `WITH subscription AS (
          SELECT s.plan_key
            FROM public.gptdoc_subscriptions s
+           JOIN public.users u ON u.id=s.user_id
           WHERE s.user_id=$1
             AND s.status = 'active'
-            AND s.plan_key IN ('pro_monthly','pro_yearly')
+            AND s.plan_key = ANY($3::text[])
+            AND (u.platform_role='superadmin' OR (s.plan_key = ANY($4::text[])) = (u.platform_role = 'admin_staff'))
+            AND ($2 <> 'transcription_second' OR u.platform_role <> 'admin_staff')
        ),
        effective_plan AS (
          SELECT p.key,
@@ -73,7 +77,7 @@ export async function reserveUsage(
                    )
               ),0)::int AS used
          FROM effective_plan ep`,
-      [userId, usageType],
+      [userId, usageType, PAID_PLAN_KEYS, plansForAccount('admin_staff')],
     );
 
     const plan = rows[0];

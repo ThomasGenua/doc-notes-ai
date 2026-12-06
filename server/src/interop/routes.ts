@@ -1,6 +1,8 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
-import { withActor, withoutActor, type Actor } from '../db.js';
+import { adminPool, withActor, withoutActor } from '../db.js';
+import type { PlatformRole } from '../authz/accountCapabilities.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
 
@@ -10,23 +12,25 @@ import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
  * and an inbound ORU is stored as lab_results with an MSA acknowledgement.
  */
 
-function labKeyActor(req: Request): Actor | null {
+function labPhysicianId(req: Request): string | null {
   const key = config.LAB_INTERFACE_KEY;
   if (!key) return null;
   const provided = req.headers['x-lab-interface-key'];
   if (provided !== key) return null;
   const physicianId = String(req.headers['x-physician-id'] ?? '');
   if (!/^[0-9a-f-]{36}$/i.test(physicianId)) return null;
-  return { userId: physicianId, email: 'lab-interface@local' };
+  return physicianId;
 }
 
-function authenticateOrLabKey(req: Request, res: Response, next: NextFunction): void {
-  if (labKeyActor(req)) {
-    req.actor = labKeyActor(req)!;
-    next();
-    return;
-  }
-  authenticate(req, res, next);
+async function authenticateOrLabKey(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const id = labPhysicianId(req);
+  if (!id) return authenticate(req, res, next);
+  const { rows } = await adminPool.query<{ platform_role: PlatformRole }>(
+    'SELECT platform_role FROM public.users WHERE id=$1 AND is_active', [id],
+  );
+  if (!rows[0]) { res.status(403).json({ error: 'Inactive or unknown account' }); return; }
+  req.actor = { userId: id, email: 'lab-interface@local', platformRole: rows[0].platform_role };
+  next();
 }
 
 function isUuid(value: string): boolean {
@@ -34,7 +38,7 @@ function isUuid(value: string): boolean {
 }
 
 export function interopRoutes(app: Express): void {
-  app.post('/interop/hl7/oru', authenticateOrLabKey, limiter(30, 60_000), async (req, res) => {
+  app.post('/interop/hl7/oru', authenticateOrLabKey, requireAccountCapability('clinical'), limiter(30, 60_000), async (req, res) => {
     const raw = typeof req.body?.payload === 'string'
       ? req.body.payload
       : typeof req.body === 'string'
@@ -132,7 +136,7 @@ export function interopRoutes(app: Express): void {
     return res.status(result.status).json(result.body ?? { ack: ackAe });
   });
 
-  app.post('/interop/lab-orders/:id/send', authenticate, requirePaidSubscription, limiter(30, 60_000), async (req, res) => {
+  app.post('/interop/lab-orders/:id/send', authenticate, requireAccountCapability('clinical'), requirePaidSubscription, limiter(30, 60_000), async (req, res) => {
     const orderId = typeof req.params.id === 'string' ? req.params.id : '';
     if (!isUuid(orderId)) {
       return res.status(400).json({ error: 'Malformed order id' });

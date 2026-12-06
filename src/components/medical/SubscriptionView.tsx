@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CreditCard, Loader2, RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
@@ -10,6 +11,8 @@ import { api, type BillingPlan, type BillingStatus } from "@/lib/api/client";
 import { toast } from "sonner";
 
 export function SubscriptionView() {
+  const { accountType, scribe } = useAccountCapabilities();
+  const staff = accountType === 'admin_staff';
   const [searchParams, setSearchParams] = useSearchParams();
   const [billingReturn] = useState(() => searchParams.get("billing"));
   const successPolls = useRef(0);
@@ -41,7 +44,7 @@ export function SubscriptionView() {
     }
   }, [billingReturn, searchParams, setSearchParams]);
 
-  const checkout = async (plan: 'pro_monthly' | 'pro_yearly' = 'pro_monthly') => {
+  const checkout = async (plan: BillingPlan['key']) => {
     setBusy(plan);
     const result = await api.billing.checkout(plan);
     setBusy(null);
@@ -66,7 +69,8 @@ export function SubscriptionView() {
   const subscriptionStatus = billing?.subscription.status ?? "inactive";
   const hasEstablishedSubscription = ["active", "past_due", "unpaid", "paused"].includes(subscriptionStatus);
   const currentKey = hasEstablishedSubscription ? billing?.subscription.plan_key ?? null : null;
-  const currentPlan = billing?.plans.find((plan) => plan.key === currentKey);
+  const plans = billing?.plans.filter(plan => (staff && plan.key.startsWith('admin_')) || (accountType === 'doctor' && plan.key.startsWith('pro_'))) ?? [];
+  const currentPlan = plans.find((plan) => plan.key === currentKey);
   const notesLimit = currentPlan?.monthlyNoteLimit ?? null;
   const usagePercent = notesLimit ? Math.min(100, (billing?.usage.notesUsed ?? 0) / notesLimit * 100) : 0;
   const audioLimit = currentPlan?.monthlyAudioMinutes ?? null;
@@ -94,7 +98,7 @@ export function SubscriptionView() {
           <CardHeader className="flex flex-row items-start justify-between gap-4">
             <div>
               <CardTitle className="text-lg">Current plan</CardTitle>
-              <p className="mt-1 text-sm text-muted-foreground">{loading ? "Loading…" : `GPTDoc ${currentPlan?.name ?? "No active plan"}`}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{loading ? "Loading…" : currentPlan?.name ?? (hasEstablishedSubscription ? "Your billing plan differs from your account type. Contact support to change plans." : "No active plan")}</p>
             </div>
             {loading ? (
               <Badge variant="secondary" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" />Loading</Badge>
@@ -104,7 +108,7 @@ export function SubscriptionView() {
           </CardHeader>
           <CardContent className="space-y-4">
             {notesLimit && <div><div className="mb-2 flex justify-between text-sm"><span>AI notes this month</span><span className="text-muted-foreground">{billing?.usage.notesUsed ?? 0} of {notesLimit}</span></div><Progress value={usagePercent} /></div>}
-            {audioLimit && <div><div className="mb-2 flex justify-between text-sm"><span>Transcription this month</span><span className="text-muted-foreground">{audioMinutesUsed} of {audioLimit} minutes</span></div><Progress value={audioUsagePercent} /></div>}
+            {scribe && audioLimit && <div><div className="mb-2 flex justify-between text-sm"><span>Transcription this month</span><span className="text-muted-foreground">{audioMinutesUsed} of {audioLimit} minutes</span></div><Progress value={audioUsagePercent} /></div>}
             {billing?.subscription.current_period_end && <p className="text-sm text-muted-foreground">{billing.subscription.cancel_at_period_end ? "Access ends" : "Renews"} {new Date(billing.subscription.current_period_end).toLocaleDateString()}.</p>}
             {billing?.portalAvailable && (
               <div className="flex flex-wrap gap-2">
@@ -116,7 +120,32 @@ export function SubscriptionView() {
           </CardContent>
         </Card>
 
-        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : <div className="grid gap-4 lg:grid-cols-2">{billing?.plans.filter((plan) => plan.key === 'pro_monthly' || plan.key === 'pro_yearly').map((plan) => <PlanCard key={plan.key} plan={plan} current={plan.key === currentKey} checkoutAvailable={billing.checkoutAvailable} busy={busy} onCheckout={() => checkout(plan.key === 'pro_yearly' ? 'pro_yearly' : 'pro_monthly')} onManage={openPortal} />)}</div>}
+        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : billing && (
+          <Card className="max-w-2xl border-violet-ink/20">
+            <CardHeader><CardTitle>{staff ? "Admin staff" : "Doctors"}</CardTitle></CardHeader>
+            <CardContent className="space-y-5">
+              <ul className="space-y-2 text-sm">
+                {plans.find(plan => plan.interval === 'month')?.features.map(feature => (
+                  <li key={feature} className="flex gap-2"><Check className="size-4 shrink-0 text-primary" />{feature}</li>
+                ))}
+              </ul>
+              {plans.map(plan => (
+                <div key={plan.key} className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                  <p><strong>{plan.currency} <span>${plan.amount}</span></strong> / {plan.interval}</p>
+                  {plan.key === currentKey ? <Badge>Current plan</Badge> : !hasEstablishedSubscription && (
+                    <Button variant="medical" disabled={!billing.checkoutAvailable || busy !== null} onClick={() => checkout(plan.key)}>
+                      {busy === plan.key && <Loader2 className="mr-1 size-4 animate-spin" />}
+                      {plan.interval === 'year' ? 'Subscribe annually' : 'Subscribe monthly'}
+                    </Button>
+                  )}
+                </div>
+              ))}
+              {!billing.checkoutAvailable && !hasEstablishedSubscription && <p role="status" className="text-sm text-muted-foreground">
+                Checkout for {staff ? 'Admin staff' : 'Doctors'} is not configured yet.
+              </p>}
+            </CardContent>
+          </Card>
+        )}
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-none">
           <div className="flex items-start gap-3">
@@ -131,26 +160,5 @@ export function SubscriptionView() {
         </div>
       </div>
     </div>
-  );
-}
-
-function PlanCard({ plan, current, checkoutAvailable, busy, onCheckout, onManage }: { plan: BillingPlan; current: boolean; checkoutAvailable: boolean; busy: string | null; onCheckout: () => void; onManage: () => void }) {
-  const interval = plan.interval;
-  return (
-    <Card className={current ? "border-primary/60 bg-mint-wash/30" : "border-violet-ink/20"}>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-3">
-          <CardTitle>{plan.name}</CardTitle>
-          {current && <Badge>Current</Badge>}
-        </div>
-        <div className="pt-2"><span className="mr-1 text-sm font-semibold uppercase text-muted-foreground">{plan.currency}</span><span className="font-display text-4xl font-bold tabular-nums tracking-tight">${plan.amount}</span>{interval && <span className="text-sm text-muted-foreground"> / {interval}</span>}</div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <ul className="space-y-2 text-sm">
-          {plan.features.map((feature) => <li key={feature} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{feature}</li>)}
-        </ul>
-        {current ? <Button className="w-full" variant="outline" disabled={busy !== null} onClick={onManage}>{busy === "portal" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Manage plan</Button> : <Button className="w-full" variant="medical" disabled={!checkoutAvailable || busy !== null} onClick={onCheckout}>{busy === "checkout" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{checkoutAvailable ? "Subscribe" : "Checkout not configured"}</Button>}
-      </CardContent>
-    </Card>
   );
 }

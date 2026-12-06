@@ -45,20 +45,27 @@ export default function Landing() {
     [HeartPulse, fr ? 'Décidez avec plus de contexte' : 'Decide with better context', fr ? 'Consultez les médicaments, interactions, tendances vitales, calculateurs et données probantes.' : 'Review medications, interactions, vital trends, calculators, and cited clinical evidence.'],
     [FileOutput, fr ? 'Prêt pour l’intégration DME' : 'EMR Integration Ready', fr ? 'GPTDoc est conçu pour se connecter aux DME canadiens, notamment OSCAR Pro et TELUS Health EMR. Aucune intégration DME n’est encore en production.' : 'GPTDoc is built with EMR integration in mind and is designed to connect with leading Canadian EMR systems, including OSCAR Pro and TELUS Health EMR. No EMR integration is live in production yet.'],
   ] as const;
-  const monthly = fr
-    ? ['Documentation clinique IA', 'Enregistrement et transcription', 'Notes structurées à réviser', 'Historique des consultations', 'Vérification professionnelle']
-    : ['AI clinical documentation', 'Consultation recording and transcription', 'Structured notes to review and finalize', 'Consultation history', 'Professional verification'];
-  const yearly = fr
-    ? ['Tout le forfait mensuel', 'Accès prioritaire au soutien']
-    : ['Everything in monthly', 'Priority support'];
   const pricingPlans = [
-    { name: fr ? 'Mensuel' : 'Monthly', price: fr ? '79 $ CAD' : 'CAD $79', interval: fr ? '/ mois' : '/ month', items: monthly },
-    { name: fr ? 'Annuel' : 'Annual', price: fr ? '790 $ CAD' : 'CAD $790', interval: fr ? '/ an' : '/ year', items: yearly },
+    {
+      type: 'doctor', name: fr ? 'Médecins' : 'Doctors', monthly: 79, annual: 790,
+      savings: fr ? 'Économisez 158 $ CAD par an' : 'Save CAD $158 per year',
+      items: fr
+        ? ['Scribe IA', 'Enregistrement et transcription des consultations', 'Notes structurées à réviser et à finaliser', 'Historique des consultations', 'Vérification professionnelle']
+        : ['AI scribe', 'Consultation recording and transcription', 'Structured notes to review and finalize', 'Consultation history', 'Professional verification'],
+    },
+    {
+      type: 'admin_staff', name: fr ? 'Personnel administratif' : 'Admin staff', monthly: 56, annual: 560,
+      savings: fr ? 'Deux mois offerts avec le forfait annuel' : 'Two months free with annual billing',
+      items: fr
+        ? ['Saisie de notes au clavier', 'Conversion des notes en brouillons structurés par IA', 'Horaire et accueil des patients', 'Gestion des notes']
+        : ['Typed notes', 'AI conversion to structured drafts', 'Schedule and check-in', 'Notes management'],
+    },
   ];
+  const price = (amount: number) => fr ? `${amount} $ CAD` : "CAD $" + amount;
   return <PublicShell>
     <Helmet>
-      <title>GPTDoc — AI clinical documentation for doctors</title>
-      <meta name="description" content="Record, transcribe, generate, review and finalize clinical notes with an AI documentation copilot built for doctors." />
+      <title>GPTDoc — AI documentation for doctors and admin staff</title>
+      <meta name="description" content={fr ? "Les médecins peuvent enregistrer et finaliser leurs notes. Le personnel administratif peut structurer des notes saisies au clavier et gérer les rendez-vous." : "Doctors can record visits and finalize clinical notes. Admin staff can structure typed notes and manage appointments."} />
       <link rel="canonical" href={publicSiteUrl('/')} />
     </Helmet>
     <main ref={main} className="landing-page">
@@ -136,16 +143,17 @@ export default function Landing() {
         <div className="site-width section-space">
           <div className="text-center"><h2 className="display-title">{fr ? 'Des tarifs simples' : 'Simple pricing'}</h2><p className="mt-3 text-muted-foreground">{fr ? 'Facturation en dollars canadiens. Il n’y a ni forfait gratuit ni essai.' : 'Billed in Canadian dollars. There is no free plan or free trial.'}</p></div>
           <div className="landing-stagger mx-auto mt-8 grid max-w-4xl gap-5 md:grid-cols-2">
-            {pricingPlans.map(({ name, price, interval, items }, i) => (
-              <Card key={name} data-reveal="card" data-tilt className={i ? 'annual-plan floating-card border-primary/50 bg-mint-wash/70' : ''}>
+            {pricingPlans.map(({ type, name, monthly, annual, savings, items }, i) => (
+              <Card key={type} role="group" aria-labelledby={`pricing-${type}`} data-reveal="card" data-tilt className={`floating-card min-w-0 ${i ? 'annual-plan border-primary/50 bg-mint-wash/70' : ''}`}>
                 <CardContent className="flex h-full flex-col p-6 sm:p-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xl font-bold">{name}</h3>
-                    {i === 1 && <span className="annual-saving rounded-full bg-mint px-3 py-1 text-xs font-bold text-[#15362d]">{fr ? 'Économisez 158 $ CAD par an' : 'Save CAD $158 per year'}</span>}
+                  <h3 id={`pricing-${type}`} className="text-xl font-bold">{name}</h3>
+                  <div className="mt-4 space-y-2">
+                    <p><strong className="font-display text-3xl tracking-tight">{price(monthly)}</strong> {fr ? '/ mois' : '/ month'}</p>
+                    <p><strong className="text-lg">{price(annual)}</strong> {fr ? '/ an' : '/ year'}</p>
+                    <p className="annual-saving inline-block rounded-xl bg-mint px-3 py-1 text-sm font-semibold text-[#15362d]">{savings}</p>
                   </div>
-                  <p className="mt-4"><span className="font-display text-4xl font-bold tracking-tight">{price}</span><span className="ml-1 text-sm text-muted-foreground">{interval}</span></p>
                   <ul className="my-6 flex-1 space-y-3 border-t pt-5">{items.map(item => <li key={item} className="flex gap-2 text-sm"><Check className="size-5 shrink-0 text-primary" />{item}</li>)}</ul>
-                  <Button variant={i ? 'default' : 'outline'} asChild><Link to="/auth?mode=signup">{fr ? 'Commencer' : 'Get started'}<ArrowRight /></Link></Button>
+                  <Button variant={i ? 'default' : 'outline'} asChild><Link to={`/auth?mode=signup&type=${type}`} aria-label={`${fr ? 'Créer un compte' : 'Create account'} · ${name}`}>{fr ? 'Créer un compte' : 'Create account'}<ArrowRight /></Link></Button>
                 </CardContent>
               </Card>
             ))}
@@ -158,7 +166,7 @@ export default function Landing() {
           <SignalArt className="cta-art" />
           <div className="relative max-w-2xl md:w-[62%]">
             <h2 className="display-title">{fr ? 'Prêt à alléger votre prochaine journée clinique?' : 'Ready for a lighter clinical day?'}</h2>
-            <p className="mt-4 max-w-lg leading-relaxed text-[#d5e7da]">{fr ? 'Créez votre compte de médecin, abonnez-vous, puis utilisez GPTDoc pendant que nous vérifions vos renseignements professionnels.' : 'Create your account, subscribe, then use GPTDoc while we review your professional credentials.'}</p>
+            <p className="mt-4 max-w-lg leading-relaxed text-[#d5e7da]">{fr ? 'Choisissez un compte de médecin ou de membre du personnel administratif et abonnez-vous pour commencer.' : 'Choose your Doctor or Admin staff account and subscribe to start documenting.'}</p>
             <Button variant="bright" className="mt-6" size="lg" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create your account'}<ArrowRight /></Link></Button>
           </div>
         </div>

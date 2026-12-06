@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { cleanup, render as renderUi, screen, waitFor } from '@testing-library/react';
+import type { ReactElement, ReactNode } from 'react';
+import { AccountRoleContext, type PlatformRole } from '@/lib/accountCapabilities';
+
+const render = (ui: ReactElement, role: PlatformRole = 'doctor') =>
+  renderUi(<AccountRoleContext.Provider value={role}>{ui}</AccountRoleContext.Provider>);
 const state = vi.hoisted(() => ({ fail: false, projections: [] as string[], user: { id: 'doctor-1', email: 'test@example.test' } }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: state.user, signOut: vi.fn() }) }));
 vi.mock('@/components/ThemeToggle', () => ({ ThemeToggle: () => null }));

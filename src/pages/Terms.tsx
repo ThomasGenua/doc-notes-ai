@@ -45,7 +45,7 @@ const Terms = () => {
             <p>En créant un compte ou en utilisant GPTDoc, vous acceptez d'être lié par ces conditions ainsi que par notre Politique de confidentialité.</p>
 
             <h2>2. Description du service</h2>
-            <p>GPTDoc est un espace de travail clinique destiné aux médecins autorisés au Canada, au Royaume-Uni et aux États-Unis, en pratique privée, en clinique et à l'hôpital. Il prépare des notes et soutient les tâches cliniques sans remplacer le DME officiel de l'organisation.</p>
+            <p>GPTDoc est un espace de travail clinique destiné aux médecins autorisés et au personnel administratif médical au Canada, au Royaume-Uni et aux États-Unis, en pratique privée, en clinique et à l'hôpital. Il prépare des notes et soutient les tâches cliniques sans remplacer le DME officiel de l'organisation.</p>
 
             <h2>3. Comptes et responsabilité</h2>
             <ul>
@@ -58,7 +58,7 @@ const Terms = () => {
             <p>GPTDoc rédige la documentation à partir de la visite. Les fonctions d'IA clinique qui diagnostiquent ou proposent un traitement sont éteintes par défaut. Rien ici ne remplace le jugement professionnel du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
-            <p>GPTDoc propose un forfait Professionnel mensuel à 79 $ CAD et un forfait annuel à 790 $ CAD. Tous les abonnements sont facturés en dollars canadiens. Il n'y a ni forfait gratuit ni essai. Les conditions affichées au moment de l'abonnement, y compris les taxes applicables et les modalités de remboursement, s'appliquent.</p>
+            <p>Chaque compte dispose d’un abonnement individuel facturé par Stripe. Les médecins paient 79 $ CAD par mois ou 790 $ CAD par an. Le personnel administratif paie 56 $ CAD par mois ou 560 $ CAD par an. Tous les abonnements sont facturés en dollars canadiens. Il n'y a ni forfait gratuit ni essai. Les conditions affichées au moment de l'abonnement, y compris les taxes applicables et les modalités de remboursement, s'appliquent.</p>
 
             <h2>6. Utilisation acceptable</h2>
             <ul>
@@ -89,7 +89,7 @@ const Terms = () => {
             <p>By creating an account or using GPTDoc, you agree to be bound by these Terms and our Privacy Policy.</p>
 
             <h2>2. Service description</h2>
-            <p>GPTDoc is a clinical workspace for licensed doctors in Canada, the United Kingdom, and the United States in private practice, clinics, and hospitals. It prepares notes and supports clinical workflows without replacing the organization's official EMR.</p>
+            <p>GPTDoc is a clinical workspace for licensed doctors and medical office staff in Canada, the United Kingdom, and the United States in private practice, clinics, and hospitals. It prepares notes and supports clinical workflows without replacing the organization's official EMR.</p>
 
             <h2>3. Accounts and responsibility</h2>
             <ul>
@@ -102,7 +102,7 @@ const Terms = () => {
             <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>GPTDoc offers Professional Monthly at CAD $79 per month and Professional Annual at CAD $790 per year. All subscription prices are billed in Canadian dollars. There is no free plan or free trial. The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
+            <p>Each account has an individual subscription billed through Stripe. Doctors pay CAD $79 per month or CAD $790 per year. Admin staff pay CAD $56 per month or CAD $560 per year. All subscription prices are billed in Canadian dollars. There is no free plan or free trial. The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>

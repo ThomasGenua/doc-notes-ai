@@ -193,7 +193,8 @@ function Dashboard() {
     ['Active subscriptions', metrics.active_subscriptions, CreditCard, 'tone-violet'],
     ['Pending verifications', metrics.pending_verifications, UserCog, 'tone-sun'],
     ['Verified doctors', metrics.verified_doctors, BadgeCheck, 'tone-mint'],
-    ['Pro users', metrics.pro_users ?? metrics.monthly_subscriptions, Layers3, 'tone-violet'],
+    ['Doctor subscriptions', metrics.pro_users, Layers3, 'tone-violet'],
+    ['Admin staff subscriptions', metrics.admin_staff_subscriptions, CreditCard, 'tone-sun'],
     ['Connected OSCAR installations', metrics.connected_oscar_installations, Link2, 'tone-sun'],
     ['Connection issues', metrics.failed_oscar_connections, Unplug, 'tone-coral'],
   ];
@@ -282,7 +283,7 @@ function UserManagement() {
     setDetail(result.data);
   };
 
-  const setUserRole = async (row: AdminUserSummary, nextRole: 'doctor' | 'superadmin') => {
+  const setUserRole = async (row: AdminUserSummary, nextRole: AdminUserSummary['platform_role']) => {
     if (!window.confirm(`Change ${row.email} to ${nextRole}?`)) return;
     const { error: actionError } = await api.admin.setUserRole(row.id, nextRole);
     if (actionError) window.alert(actionError.message); else refresh();
@@ -333,7 +334,7 @@ function UserManagement() {
           onChange={(event) => { setPage(1); setSearch(event.target.value); }}
         />
         <FilterSelect value={status} onChange={(value) => { setPage(1); setStatus(value); }} options={[['all', 'All statuses'], ['active', 'Active'], ['suspended', 'Suspended']]} />
-        <FilterSelect value={role} onChange={(value) => { setPage(1); setRole(value); }} options={[['all', 'All roles'], ['doctor', 'Doctor'], ['superadmin', 'Superadmin']]} />
+        <FilterSelect value={role} onChange={(value) => { setPage(1); setRole(value); }} options={[['all', 'All account types'], ['doctor', 'Doctor'], ['admin_staff', 'Admin staff'], ['superadmin', 'Superadmin']]} />
       </div>
       {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
         <>
@@ -343,7 +344,7 @@ function UserManagement() {
                 <tr className="border-b text-left text-muted-foreground">
                   <SortableTh label="User" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
                   <SortableTh label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
-                  <SortableTh label="Role" column="role" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
+                  <SortableTh label="Account type" column="role" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
                   <SortableTh label="Plan" column="plan" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
                   <SortableTh label="Registered" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
                   <th scope="col" className="p-3 font-medium">Actions</th>
@@ -357,11 +358,12 @@ function UserManagement() {
                       <div className="text-xs text-muted-foreground">{row.email}</div>
                     </td>
                     <td data-label="Status" className="p-3"><Status value={row.is_active ? 'active' : 'suspended'} /></td>
-                    <td data-label="Role" className="p-3">
-                      <Select value={row.platform_role} onValueChange={(value) => void setUserRole(row, value as 'doctor' | 'superadmin')}>
-                        <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
+                    <td data-label="Account type" className="p-3">
+                      <Select value={row.platform_role} onValueChange={(value) => void setUserRole(row, value as AdminUserSummary['platform_role'])}>
+                        <SelectTrigger className="w-36" aria-label="Account type"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="doctor">Doctor</SelectItem>
+                          <SelectItem value="admin_staff">Admin staff</SelectItem>
                           <SelectItem value="superadmin">Superadmin</SelectItem>
                         </SelectContent>
                       </Select>
@@ -404,15 +406,20 @@ function UserManagement() {
                     <div className="flex flex-wrap gap-2">
                       <Status value={detail.user.is_active ? 'active' : 'suspended'} />
                       <Status value={detail.user.professional_verification_status} />
-                      <Badge variant="outline" className="capitalize">{detail.user.platform_role}</Badge>
+                      <Badge variant="outline" className="capitalize">{detail.user.platform_role.replace('_', ' ')}</Badge>
                     </div>
                   </div>
                 </div>
                 <DetailGrid
                   pairs={[
-                    ['Licence / doctor number', detail.user.license_number],
-                    ['Regulator', detail.user.licensing_college],
-                    ['Specialty', detail.user.specialty],
+                    ...(detail.user.platform_role === 'admin_staff' ? [
+                      ['Job title', detail.user.user_metadata?.job_title],
+                      ['Clinic or organisation', detail.user.user_metadata?.organization_name],
+                    ] : [
+                      ['Licence / doctor number', detail.user.license_number],
+                      ['Regulator', detail.user.licensing_college],
+                      ['Specialty', detail.user.specialty],
+                    ]) as Array<[string, unknown]>,
                     ['Country', detail.user.country],
                     ['Region', detail.user.province],
                     ['Plan', `${detail.user.plan_key} (${detail.user.subscription_status})`],
@@ -446,7 +453,7 @@ function UserManagement() {
                 )}
                 {showSuspendForm && (
                   <div className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
-                    <Label htmlFor="suspend-reason">Suspension reason (emailed to the doctor)</Label>
+                    <Label htmlFor="suspend-reason">Suspension reason (emailed to the account holder)</Label>
                     <Textarea id="suspend-reason" value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} rows={4} placeholder="Explain why access is suspended…" />
                     <div className="flex flex-wrap gap-2">
                       <Button variant="outline" onClick={() => setShowSuspendForm(false)}>Cancel</Button>
@@ -461,8 +468,8 @@ function UserManagement() {
           </div>
           <DialogFooter className="gap-2 border-t px-6 py-4 sm:justify-between">
             <div className="flex flex-wrap gap-2">
-              {detail && !detailLoading && detail.user.platform_role === 'doctor' && detail.user.is_active && !showSuspendForm && (
-                <Button variant="destructive" onClick={() => setShowSuspendForm(true)}>Suspend doctor</Button>
+              {detail && !detailLoading && detail.user.platform_role !== 'superadmin' && detail.user.is_active && !showSuspendForm && (
+                <Button variant="destructive" onClick={() => setShowSuspendForm(true)}>Suspend account</Button>
               )}
               {detail && !detailLoading && !detail.user.is_active && (
                 <Button variant="outline" disabled={busy} onClick={() => void reactivate()}>

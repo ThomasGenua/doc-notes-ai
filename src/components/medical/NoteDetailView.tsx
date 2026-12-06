@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { confirmAiDraftReview, withScribeConsentLine } from '@/lib/aiDraftReview';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
@@ -115,6 +116,7 @@ export function NoteDetailView({
   onPatientLinked,
 }: NoteDetailViewProps) {
 
+  const { scribe, signNotes, clinicalDecision, typedNotes } = useAccountCapabilities();
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
@@ -170,7 +172,7 @@ export function NoteDetailView({
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
-    notes: EMPTY_SOAP_NOTE,
+    notes: typedNotes ? "" : EMPTY_SOAP_NOTE,
     transcript: "",
     status: "draft" as NoteStatus,
     rejectionReason: "",
@@ -204,7 +206,7 @@ export function NoteDetailView({
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
-    if (note?.patientId) {
+    if (clinicalDecision && note?.patientId) {
       api
         .from("patients")
         .select("allergies, current_medications, date_of_birth")
@@ -220,10 +222,10 @@ export function NoteDetailView({
           }
         });
     }
-  }, [note?.patientId]);
+  }, [note?.patientId, clinicalDecision]);
 
   const handlePrint = () => {
-    if (!confirmAiDraftReview(Boolean(note?.aiDraft || formData.transcript || previousSoap !== null), isLocked)) return;
+    if (!confirmAiDraftReview(Boolean(note?.aiDraft || note?.regeneratedAt || formData.transcript || previousSoap !== null), isLocked)) return;
     const noteContent = `
       <h2 style="margin-bottom: 8px;">Patient: ${escapeHtml(formData.patientName)}</h2>
       <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${escapeHtml(formData.chiefComplaint)}</p>
@@ -269,6 +271,9 @@ export function NoteDetailView({
       patientName: chartPatientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim() || "No clinical notes entered.",
+      status: note?.status ?? "draft",
+      signedAt: note?.signedAt,
+      signedBy: note?.signedBy,
       diagnosis: note?.diagnosis,
       treatmentPlan: note?.treatmentPlan,
       followUpDate: note?.followUpDate,
@@ -278,7 +283,7 @@ export function NoteDetailView({
   };
 
   const handleDownloadPdf = async (format: ClinicalNotePdfFormat, avsOverride?: string) => {
-    if (!confirmAiDraftReview(Boolean(avsOverride || note?.aiDraft || formData.transcript || previousSoap !== null), !avsOverride && isLocked)) return;
+    if (!confirmAiDraftReview(Boolean(avsOverride || note?.aiDraft || note?.regeneratedAt || formData.transcript || previousSoap !== null), !avsOverride && isLocked)) return;
     const currentNote = buildCurrentNote();
 
     // Recorded BEFORE the file is produced, not after.
@@ -294,7 +299,6 @@ export function NoteDetailView({
       tableName: "patient_notes",
       recordId: currentNote.id,
       patientId: currentNote.patientId,
-      patientName: currentNote.patientName,
       newValues: {
         format,
         exportedAt: new Date().toISOString(),
@@ -314,7 +318,8 @@ export function NoteDetailView({
       return;
     }
 
-    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
+    const physicianName = user && currentNote.signedBy === user.id ? user.user_metadata?.full_name : undefined;
+    const record = generateClinicalNotePdf({ note: currentNote, physicianName, format, avsContent: avsOverride });
     setPdfExportHistory(prev => {
       const next = [record, ...prev].slice(0, 8);
       localStorage.setItem("pdf_export_history", JSON.stringify(next));
@@ -425,7 +430,7 @@ export function NoteDetailView({
         patientName: note.patientName,
         chiefComplaint: note.chiefComplaint,
         notes: note.notes,
-        transcript: note.transcript || "",
+        transcript: scribe ? note.transcript || "" : "",
         status: (note.status as NoteStatus) || "approved",
         rejectionReason: note.rejectionReason || "",
       });
@@ -433,17 +438,17 @@ export function NoteDetailView({
       savedTextRef.current = {
         chiefComplaint: note.chiefComplaint,
         notes: note.notes,
-        transcript: note.transcript || "",
+        transcript: scribe ? note.transcript || "" : "",
       };
-      setTurns(note.transcriptTurns ?? []);
-      setShowTurns((note.transcriptTurns?.length ?? 0) > 0);
+      setTurns(scribe ? note.transcriptTurns ?? [] : []);
+      setShowTurns(scribe && (note.transcriptTurns?.length ?? 0) > 0);
     } else {
       setChartPatientId("");
       savedTextRef.current = null;
       setFormData({
         patientName: "",
         chiefComplaint: "",
-        notes: EMPTY_SOAP_NOTE,
+        notes: typedNotes ? "" : EMPTY_SOAP_NOTE,
         transcript: "",
         status: "draft",
         rejectionReason: "",
@@ -459,7 +464,7 @@ export function NoteDetailView({
     setCosignerId("");
     setSaveState('clean');
     setPendingDraft(null);
-  }, [note]);
+  }, [note, typedNotes, scribe]);
 
   useEffect(() => {
     if (!note?.id || isNew) return;
@@ -485,7 +490,7 @@ export function NoteDetailView({
     let cancelled = false;
     setAudioUrl(null);
     setAudioUnavailable(false);
-    if (!note?.audioPath) return;
+    if (!scribe || !note?.audioPath) return;
 
     void (async () => {
       const { data, error } = await api.storage
@@ -500,7 +505,7 @@ export function NoteDetailView({
     })();
 
     return () => { cancelled = true; };
-  }, [note?.audioPath]);
+  }, [note?.audioPath, scribe]);
 
   const buildSaveNote = (overrides: Partial<PatientNote> = {}): PatientNote => {
     const now = new Date();
@@ -522,7 +527,7 @@ export function NoteDetailView({
       audioPath: note?.audioPath,
       audioDurationSeconds: note?.audioDurationSeconds,
       rejectionReason: formData.rejectionReason || undefined,
-      regeneratedAt: note?.regeneratedAt,
+      regeneratedAt: typedNotes && previousSoap !== null ? now : note?.regeneratedAt,
       signedAt: note?.signedAt,
       signedBy: note?.signedBy,
       contentHash: note?.contentHash,
@@ -613,7 +618,7 @@ export function NoteDetailView({
 
   const handleRegenerateSoap = async () => {
     if (isLocked) return;
-    if (!formData.transcript.trim() || formData.transcript.trim().length < 10) {
+    if (!typedNotes && formData.transcript.trim().length < 10) {
       toast({ title: "Transcript too short", description: "Add at least a few sentences of transcript first.", variant: "destructive" });
       return;
     }
@@ -621,7 +626,7 @@ export function NoteDetailView({
     const priorSoap = formData.notes;
     try {
       const { data, error } = await api.functions.invoke('regenerate-soap-from-transcript', {
-        body: {
+        body: typedNotes ? { note: priorSoap, patientId: notePatientId } : {
           // Speaker labels sharpen the note when they exist; the flat
           // transcript is the fallback.
           transcript: turns.length ? turnsToPrompt(turns) : formData.transcript,
@@ -637,9 +642,9 @@ export function NoteDetailView({
       const soap = extractSoapNote(data);
       if (!soap) throw new Error('No SOAP note returned');
       setPreviousSoap(priorSoap);
-      setFormData((prev) => ({ ...prev, notes: withScribeConsentLine(soap, priorSoap), status: "pending_review", rejectionReason: "" }));
+      setFormData((prev) => ({ ...prev, notes: typedNotes ? soap : withScribeConsentLine(soap, priorSoap), status: typedNotes ? "draft" : "pending_review", rejectionReason: "" }));
       setShowDiffDialog(true);
-      toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
+      toast({ title: typedNotes ? "Structured draft ready" : "SOAP regenerated", description: "Review the changes before saving." });
     } catch (e) {
       toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
@@ -650,6 +655,7 @@ export function NoteDetailView({
   const handleRevertSoap = () => {
     if (previousSoap === null) return;
     setFormData((prev) => ({ ...prev, notes: previousSoap }));
+    if (typedNotes) setPreviousSoap(null);
     setShowDiffDialog(false);
     toast({ title: "Reverted", description: "Restored the previous SOAP note." });
   };
@@ -668,6 +674,7 @@ export function NoteDetailView({
    * them whether they are sure.
    */
   const openSignDialog = () => {
+    if (!signNotes) return;
     if (!notePatientId || !formData.notes.trim() || formData.notes.trim() === EMPTY_SOAP_NOTE.trim()) {
       toast({ title: "Link a patient and enter the note before finalizing", variant: "destructive" });
       return;
@@ -677,6 +684,7 @@ export function NoteDetailView({
   };
 
   const handleApprove = async () => {
+    if (!signNotes) return;
     setSigning(true);
     const ok = await onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
     setSigning(false);
@@ -728,13 +736,14 @@ export function NoteDetailView({
       const current = {
         chiefComplaint: note.chiefComplaint,
         notes: note.notes,
-        transcript: note.transcript || '',
+        transcript: scribe ? note.transcript || '' : '',
       };
-      if (isDraftWorthRestoring(data, current)) setPendingDraft(data);
+      const draft = scribe ? data : { ...data, transcript: '' };
+      if (isDraftWorthRestoring(draft, current)) setPendingDraft(draft);
       else void deleteDraft(note.id);
     })();
     return () => { cancelled = true; };
-  }, [isLocked, isNew, note]);
+  }, [isLocked, isNew, note, scribe]);
 
   /**
    * Writes the draft a few seconds after typing stops.
@@ -950,7 +959,7 @@ export function NoteDetailView({
               View Note
             </Button>
           )}
-          {!isNew && note && formData.notes && (
+          {clinicalDecision && !isNew && note && formData.notes && (
             <Button
               variant="outline"
               onClick={() => {
@@ -961,7 +970,7 @@ export function NoteDetailView({
               AI Treatment Suggestions
             </Button>
           )}
-          {!isNew && note && onAskAi && (
+          {clinicalDecision && !isNew && note && onAskAi && (
             <Button
               variant="outline"
               onClick={() =>
@@ -993,7 +1002,7 @@ export function NoteDetailView({
             <FileDown className="w-4 h-4 mr-2" />
             Download
           </Button>
-          {!isLocked && !isNew && (
+          {signNotes && !isLocked && !isNew && (
             <Button variant="outline" onClick={openSignDialog}>
               Finalize Note
             </Button>
@@ -1044,7 +1053,7 @@ export function NoteDetailView({
               disabled={emailSending || !emailTo.trim() || !note?.id}
               onClick={async () => {
                 if (!note?.id) return;
-                if (!confirmAiDraftReview(Boolean(note.aiDraft || note.transcript), isLocked)) return;
+                if (!confirmAiDraftReview(Boolean(note.aiDraft || note.regeneratedAt || note.transcript), isLocked)) return;
                 setEmailSending(true);
                 const { error } = await api.emailClinicalNote(note.id, emailTo.trim());
                 setEmailSending(false);
@@ -1087,7 +1096,7 @@ export function NoteDetailView({
           catches a misclick and nothing else; showing WHO is being signed for
           is what catches the wrong chart, which is the error that actually
           reaches a patient. */}
-      <Dialog open={showSignDialog} onOpenChange={(open) => !open && setShowSignDialog(false)}>
+      <Dialog open={signNotes && showSignDialog} onOpenChange={(open) => !open && setShowSignDialog(false)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Approve and save this note</DialogTitle>
@@ -1183,7 +1192,7 @@ export function NoteDetailView({
             <DialogTitle>Choose PDF format</DialogTitle>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
-            {CLINICAL_PDF_TEMPLATES.map((template) => (
+            {CLINICAL_PDF_TEMPLATES.filter(template => clinicalDecision || template.id === 'clinical-summary' || template.id === 'soap-note').map((template) => (
               <Button
                 key={template.id}
                 variant="outline"
@@ -1250,7 +1259,7 @@ export function NoteDetailView({
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
               <p className="font-medium text-foreground">This note is finalized and cannot be edited.</p>
               <p className="text-muted-foreground mt-1">
-                Clinical text is locked. Record an addendum if the chart needs a correction.
+                {signNotes ? "Clinical text is locked. Record an addendum if the chart needs a correction." : "Clinical text is locked."}
               </p>
             </div>
           )}
@@ -1289,9 +1298,9 @@ export function NoteDetailView({
             </p>
           )}
 
-          {note?.aiDraft && <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>}
+          {clinicalDecision && note?.aiDraft && <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>}
           {/* Transcript & Approval Card */}
-          <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
+          {scribe && <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
@@ -1425,7 +1434,7 @@ export function NoteDetailView({
                 <div className="text-destructive/90">{formData.rejectionReason}</div>
               </div>
             )}
-            {!isLocked && (
+            {signNotes && !isLocked && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button variant="outline" size="sm" onClick={openSignDialog} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
                   <CheckCircle2 className="w-4 h-4" />
@@ -1450,9 +1459,9 @@ export function NoteDetailView({
                 </Button>
               </div>
             )}
-          </div>
+          </div>}
 
-          <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
+          <Dialog open={signNotes && showRejectDialog} onOpenChange={setShowRejectDialog}>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Reject note</DialogTitle>
@@ -1511,14 +1520,20 @@ export function NoteDetailView({
 
           {/* Clinical Notes Card */}
           <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
-            <div className="flex items-center justify-between mb-2">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
                   <FileText className="w-5 h-5 text-accent-foreground" />
                 </div>
                 <h2 className="font-medium text-foreground">Clinical Notes</h2>
               </div>
-              {isSupported && !isLocked && (
+              {typedNotes && !isLocked && <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" disabled={regenerating || !formData.notes.trim()} onClick={handleRegenerateSoap}>
+                  {regenerating && <Loader2 className="mr-2 size-4 animate-spin" />}Convert to structured note
+                </Button>
+                <Button variant="outline" size="sm" disabled={regenerating || !formData.notes.trim()} onClick={() => setShowRefineDialog(true)}>Revise</Button>
+              </div>}
+              {scribe && isSupported && !isLocked && (
                 <Button
                   variant={isListening ? "destructive" : "outline"}
                   size="sm"
@@ -1541,7 +1556,7 @@ export function NoteDetailView({
               )}
             </div>
 
-            {dictationConsentOpen && (
+            {scribe && dictationConsentOpen && (
               <Dialog open onOpenChange={setDictationConsentOpen}>
                 <DialogContent>
                   <DialogHeader><DialogTitle>Consent for note dictation</DialogTitle></DialogHeader>
@@ -1551,7 +1566,7 @@ export function NoteDetailView({
                 </DialogContent>
               </Dialog>
             )}
-            {dictationError && !isLocked && (
+            {scribe && dictationError && !isLocked && (
               <div role="alert" className="text-sm text-destructive">
                 {dictationError}
                 {canRetryTranscription && <Button variant="outline" size="sm" className="ml-2" onClick={retryTranscription}>Retry transcription</Button>}
@@ -1574,7 +1589,7 @@ export function NoteDetailView({
                 onChange={(e) =>
                   setFormData({ ...formData, notes: e.target.value })
                 }
-                placeholder="Enter clinical notes, observations, assessment, and plan..."
+                placeholder={typedNotes ? "Type the details you want to document…" : "Enter clinical notes, observations, assessment, and plan..."}
                 className="min-h-[300px] resize-y font-sans leading-7 md:text-base md:leading-7"
                 disabled={isLocked}
               />
@@ -1582,7 +1597,7 @@ export function NoteDetailView({
           </div>
 
           {/* Opened from the header "AI Treatment Suggestions" button */}
-          {!isNew && note && formData.notes && showTreatmentSuggestions && (
+          {clinicalDecision && !isNew && note && formData.notes && showTreatmentSuggestions && (
             <div id="treatment-suggestions" className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-medium text-foreground flex items-center gap-2">

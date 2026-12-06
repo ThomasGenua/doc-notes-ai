@@ -28,15 +28,17 @@ function fail(message: string): void {
   failures.push(message);
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unknown error';
-}
-
 const secretKey = value('STRIPE_SECRET_KEY');
 const webhookSecret = value('STRIPE_WEBHOOK_SECRET');
 const webhookUrl = value('STRIPE_WEBHOOK_URL');
 const monthlyPriceId = value('STRIPE_PRO_MONTHLY_PRICE_ID') ?? value('STRIPE_PRO_PRICE_ID');
 const yearlyPriceId = value('STRIPE_PRO_YEARLY_PRICE_ID');
+const expectedPrices = [
+  { key: 'pro_monthly', id: monthlyPriceId, amount: 7_900, interval: 'month' },
+  { key: 'pro_yearly', id: yearlyPriceId, amount: 79_000, interval: 'year' },
+  { key: 'admin_monthly', id: value('STRIPE_ADMIN_MONTHLY_PRICE_ID'), amount: 5_600, interval: 'month' },
+  { key: 'admin_yearly', id: value('STRIPE_ADMIN_YEARLY_PRICE_ID'), amount: 56_000, interval: 'year' },
+] as const;
 const databaseUrl = value('DATABASE_ADMIN_URL') ?? value('DATABASE_URL');
 
 const liveMode = secretKey?.startsWith('sk_live_') ?? false;
@@ -67,8 +69,9 @@ else {
   }
 }
 
-if (!monthlyPriceId) fail('STRIPE_PRO_MONTHLY_PRICE_ID (or legacy STRIPE_PRO_PRICE_ID) is missing.');
-if (!yearlyPriceId) fail('STRIPE_PRO_YEARLY_PRICE_ID is missing.');
+for (const price of expectedPrices) {
+  if (!price.id) fail(`STRIPE_${price.key.toUpperCase()}_PRICE_ID is missing.`);
+}
 
 const stripe = secretKey && (liveMode || testMode) ? new Stripe(secretKey) : null;
 
@@ -76,14 +79,9 @@ if (stripe) {
   try {
     await stripe.accounts.retrieve();
     pass('Stripe accepted the secret key.');
-  } catch (error) {
-    fail(`Stripe rejected the secret key: ${errorMessage(error)}`);
+  } catch {
+    fail(`Stripe rejected the secret key.`);
   }
-
-  const expectedPrices = [
-    { label: 'monthly', id: monthlyPriceId, amount: 7_900, interval: 'month' as const },
-    { label: 'yearly', id: yearlyPriceId, amount: 79_000, interval: 'year' as const },
-  ];
 
   for (const expected of expectedPrices) {
     if (!expected.id) continue;
@@ -97,10 +95,10 @@ if (stripe) {
       if (price.type !== 'recurring' || price.recurring?.interval !== expected.interval || price.recurring.interval_count !== 1) {
         problems.push(`billing interval is not every ${expected.interval}`);
       }
-      if (problems.length) fail(`Stripe ${expected.label} price is invalid: ${problems.join('; ')}.`);
-      else pass(`Stripe ${expected.label} price is active at ${expectedCurrency.toUpperCase()} $${(expected.amount / 100).toFixed(2)} per ${expected.interval}.`);
-    } catch (error) {
-      fail(`Stripe ${expected.label} price could not be retrieved: ${errorMessage(error)}`);
+      if (problems.length) fail(`Stripe ${expected.key} price is invalid: ${problems.join('; ')}.`);
+      else pass(`Stripe ${expected.key} price is active at ${expectedCurrency.toUpperCase()} $${(expected.amount / 100).toFixed(2)} per ${expected.interval}.`);
+    } catch {
+      fail(`Stripe ${expected.key} price could not be retrieved.`);
     }
   }
 
@@ -128,8 +126,8 @@ if (stripe) {
           pass('Stripe webhook endpoint is enabled with every event GPTDoc handles.');
         }
       }
-    } catch (error) {
-      fail(`Stripe webhook endpoint could not be verified: ${errorMessage(error)}`);
+    } catch {
+      fail(`Stripe webhook endpoint could not be verified.`);
     }
   }
 
@@ -138,8 +136,8 @@ if (stripe) {
     const portal = configurations.data.find((item) => item.active && item.is_default && item.livemode === liveMode);
     if (!portal) fail('No active default Stripe Billing Portal configuration exists in this Stripe mode.');
     else pass('An active default Stripe Billing Portal configuration exists.');
-  } catch (error) {
-    fail(`Stripe Billing Portal configuration could not be verified: ${errorMessage(error)}`);
+  } catch {
+    fail(`Stripe Billing Portal configuration could not be verified.`);
   }
 }
 
@@ -158,13 +156,10 @@ if (!databaseUrl) {
     }>(`
       SELECT key, amount_cents, currency, billing_interval, is_active
         FROM public.gptdoc_plans
-       WHERE key IN ('pro_monthly', 'pro_yearly')
-       ORDER BY key`);
-    const expected = new Map([
-      ['pro_monthly', { amount: 7_900, interval: 'month' }],
-      ['pro_yearly', { amount: 79_000, interval: 'year' }],
-    ]);
-    for (const [key, plan] of expected) {
+       WHERE key = ANY($1::text[])
+       ORDER BY key`, [expectedPrices.map(price => price.key)]);
+    for (const plan of expectedPrices) {
+      const { key } = plan;
       const row = result.rows.find((candidate) => candidate.key === key);
       if (!row) fail(`PostgreSQL plan ${key} is missing.`);
       else if (!row.is_active || row.amount_cents !== plan.amount || row.currency.toLowerCase() !== expectedCurrency || row.billing_interval !== plan.interval) {
@@ -180,8 +175,8 @@ if (!databaseUrl) {
     const failedCount = failedEvents.rows[0]?.count ?? 0;
     if (failedCount > 0) fail(`PostgreSQL contains ${failedCount} failed Stripe webhook event(s); inspect and replay them before launch.`);
     else pass('PostgreSQL has no failed Stripe webhook events.');
-  } catch (error) {
-    fail(`PostgreSQL billing state could not be verified: ${errorMessage(error)}`);
+  } catch {
+    fail(`PostgreSQL billing state could not be verified.`);
   } finally {
     await client.end().catch(() => undefined);
   }

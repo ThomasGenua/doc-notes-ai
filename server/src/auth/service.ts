@@ -1,3 +1,4 @@
+import type { PlatformRole, VerificationStatus } from '../authz/accountCapabilities.js';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { config } from '../config.js';
@@ -98,7 +99,7 @@ export interface RequestContext {
 export interface SessionResult {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; email: string; userMetadata: Record<string, unknown>; platformRole: 'doctor' | 'superadmin' };
+  user: { id: string; email: string; userMetadata: Record<string, unknown>; platformRole: PlatformRole };
 }
 
 /**
@@ -117,8 +118,8 @@ interface UserRow {
   email_confirmed_at: Date | null;
   is_active: boolean;
   user_metadata: Record<string, unknown>;
-  platform_role: 'doctor' | 'superadmin';
-  professional_verification_status: 'pending' | 'verified' | 'rejected';
+  platform_role: PlatformRole;
+  professional_verification_status: VerificationStatus;
   professional_verification_deadline: Date;
 }
 
@@ -287,7 +288,7 @@ export async function completeTwoFactorLogin(
     const { rows } = await tx.query<{
       user_metadata: Record<string, unknown>;
       is_active: boolean;
-      platform_role: 'doctor' | 'superadmin';
+      platform_role: PlatformRole;
       two_factor_enabled: boolean | null;
       two_factor_secret: string | null;
       backup_codes: string[] | null;
@@ -357,8 +358,8 @@ interface RefreshRow {
   email: string;
   user_metadata: Record<string, unknown>;
   is_active: boolean;
-  platform_role: 'doctor' | 'superadmin';
-  professional_verification_status: 'pending' | 'verified' | 'rejected';
+  platform_role: PlatformRole;
+  professional_verification_status: VerificationStatus;
   professional_verification_deadline: Date;
 }
 

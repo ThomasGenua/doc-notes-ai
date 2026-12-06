@@ -1,3 +1,4 @@
+import { PAID_PLAN_KEYS, plansForAccount } from '../billing/plans.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ import { send, templates } from '../email/mailer.js';
 
 const uuid = z.string().uuid();
 const accountStatus = z.object({ active: z.boolean(), reason: z.string().trim().min(3).max(240) });
-const roleChange = z.object({ role: z.enum(['doctor', 'superadmin']) });
+const roleChange = z.object({ role: z.enum(['doctor', 'admin_staff', 'superadmin']) });
 const verificationChange = z.object({
   status: z.enum(['verified', 'rejected', 'needs_more_information', 'suspended', 'pending']),
   reason: z.string().trim().min(3).max(500),
@@ -90,22 +91,30 @@ export function platformAdminRoutes(app: Express): void {
   app.get('/admin/dashboard', async (_req, res) => {
     const [{ rows: metricRows }, { rows: activity }, { rows: issues }] = await Promise.all([
       adminPool.query(`
+        WITH paid AS (
+          SELECT s.user_id, s.plan_key, u.platform_role
+          FROM public.gptdoc_subscriptions s JOIN public.users u ON u.id=s.user_id
+          WHERE s.status='active' AND s.plan_key = ANY($1::text[])
+            AND ((u.platform_role='doctor' AND s.plan_key = ANY($4::text[]))
+              OR (u.platform_role='admin_staff' AND s.plan_key = ANY($5::text[])))
+        )
         SELECT
           (SELECT count(*)::int FROM public.users) AS total_users,
           (SELECT count(*)::int FROM public.users WHERE is_active) AS active_users,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status = 'active') AS active_subscriptions,
-          (SELECT count(*)::int FROM public.users u LEFT JOIN public.gptdoc_subscriptions s ON s.user_id=u.id WHERE s.user_id IS NULL OR s.status IS DISTINCT FROM 'active') AS unsubscribed_users,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_monthly' AND status='active') AS monthly_subscriptions,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_yearly' AND status='active') AS annual_subscriptions,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status='active' AND plan_key IN ('pro_monthly','pro_yearly')) AS pro_users,
-          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='pending') AS pending_verifications,
-          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='verified') AS verified_doctors,
-          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='rejected') AS rejected_doctors,
-          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='suspended' OR is_active=false) AS suspended_doctors,
+          (SELECT count(*)::int FROM paid) AS active_subscriptions,
+          (SELECT count(*)::int FROM public.users u LEFT JOIN paid s ON s.user_id=u.id WHERE u.platform_role <> 'superadmin' AND s.user_id IS NULL) AS unsubscribed_users,
+          (SELECT count(*)::int FROM paid WHERE plan_key = ANY($2::text[])) AS monthly_subscriptions,
+          (SELECT count(*)::int FROM paid WHERE plan_key = ANY($3::text[])) AS annual_subscriptions,
+          (SELECT count(*)::int FROM paid WHERE platform_role='doctor') AS pro_users,
+          (SELECT count(*)::int FROM paid WHERE platform_role='admin_staff') AS admin_staff_subscriptions,
+          (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='pending') AS pending_verifications,
+          (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='verified') AS verified_doctors,
+          (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='rejected') AS rejected_doctors,
+          (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND (professional_verification_status='suspended' OR is_active=false)) AS suspended_doctors,
           (SELECT count(*)::int FROM public.oscar_integrations WHERE status='connected') AS connected_oscar_installations,
           (SELECT count(*)::int FROM public.oscar_provider_connections WHERE status='connected') AS successful_oscar_connections,
           (SELECT count(*)::int FROM public.oscar_provider_connections WHERE status IN ('error','incomplete','requires_reauth')) AS failed_oscar_connections
-      `),
+      `, [PAID_PLAN_KEYS, PAID_PLAN_KEYS.filter(key => key.endsWith('_monthly')), PAID_PLAN_KEYS.filter(key => key.endsWith('_yearly')), plansForAccount('doctor'), plansForAccount('admin_staff')]),
       adminPool.query(`
         SELECT e.event_type, e.outcome, e.error_category, e.created_at,
                i.display_name AS integration_name, p.name AS organization_name
@@ -172,7 +181,7 @@ export function platformAdminRoutes(app: Express): void {
     return `${map[key] ?? 'u.created_at'} ${dir} NULLS LAST, u.email ASC`;
   };
 
-app.get('/admin/users', async (req, res) => {
+  app.get('/admin/users', async (req, res) => {
     const search = queryText(req, 'search').slice(0, 120);
     const status = queryText(req, 'status');
     const role = queryText(req, 'role');
@@ -286,13 +295,13 @@ app.get('/admin/users', async (req, res) => {
     );
     if (!prior.rows[0]) { res.status(404).json({ error: 'User not found' }); return; }
     if (prior.rows[0].platform_role === 'superadmin' && !input.active) {
-      res.status(409).json({ error: 'Suspend doctor accounts from Users; demote Superadmins first if needed' });
+      res.status(409).json({ error: 'Demote the Superadmin before suspending this account.' });
       return;
     }
     const result = await adminPool.query<{ id: string }>(
       `UPDATE public.users SET
           is_active=$2,
-          professional_verification_status=CASE WHEN $2=false THEN 'suspended' ELSE professional_verification_status END,
+          professional_verification_status=CASE WHEN $2=false AND platform_role='doctor' THEN 'suspended' ELSE professional_verification_status END,
           professional_verification_notes=CASE WHEN $2=false THEN $3 ELSE professional_verification_notes END,
           updated_at=now()
         WHERE id=$1 RETURNING id`,
@@ -334,30 +343,28 @@ app.get('/admin/users', async (req, res) => {
     }
     const result = await adminPool.query<{ id: string; previous_role: string }>(
       `WITH prior AS (SELECT id, platform_role FROM public.users WHERE id=$1 FOR UPDATE),
-       changed AS (UPDATE public.users u SET platform_role=$2, updated_at=now() FROM prior WHERE u.id=prior.id RETURNING u.id, prior.platform_role)
+       changed AS (UPDATE public.users u SET platform_role=$2,
+           professional_verification_status=CASE WHEN $2='admin_staff' THEN 'not_required'
+             WHEN $2='doctor' AND prior.platform_role<>'doctor' THEN 'pending'
+             WHEN $2='superadmin' THEN 'verified' ELSE u.professional_verification_status END,
+           professional_verified_at=CASE WHEN $2='superadmin' THEN COALESCE(u.professional_verified_at,now())
+             WHEN $2<>prior.platform_role THEN NULL ELSE u.professional_verified_at END,
+           professional_verification_notes=CASE WHEN $2=prior.platform_role THEN u.professional_verification_notes END,
+           email_confirmed_at=CASE WHEN $2='superadmin' THEN COALESCE(u.email_confirmed_at,now()) ELSE u.email_confirmed_at END,
+           is_active=CASE WHEN $2='superadmin' THEN true ELSE u.is_active END,
+           professional_verification_deadline=CASE WHEN $2='superadmin' THEN now()+interval '100 years'
+             WHEN $2='doctor' AND prior.platform_role<>'doctor' THEN now()+interval '5 days' ELSE u.professional_verification_deadline END,
+           updated_at=now() FROM prior WHERE u.id=prior.id RETURNING u.id, prior.platform_role),
+       grant_admin_access AS (
+         INSERT INTO public.gptdoc_subscriptions (user_id, status, plan_key)
+         SELECT id, 'active', 'pro_monthly' FROM changed WHERE $2='superadmin'
+         ON CONFLICT (user_id) DO UPDATE SET status='active', plan_key='pro_monthly'
+           WHERE gptdoc_subscriptions.stripe_customer_id IS NULL AND gptdoc_subscriptions.stripe_subscription_id IS NULL
+       )
        SELECT id, platform_role AS previous_role FROM changed`,
       [targetId, input.role],
     );
     if (!result.rows[0]) { res.status(404).json({ error: 'User not found' }); return; }
-    if (input.role === 'superadmin') {
-      await adminPool.query(
-        `UPDATE public.users SET
-           email_confirmed_at=COALESCE(email_confirmed_at, now()),
-           is_active=true,
-           professional_verification_status='verified',
-           professional_verified_at=COALESCE(professional_verified_at, now()),
-           professional_verification_deadline=now() + interval '100 years',
-           updated_at=now()
-         WHERE id=$1`,
-        [targetId],
-      );
-      await adminPool.query(
-        `INSERT INTO public.gptdoc_subscriptions (user_id, status, plan_key)
-         VALUES ($1,'active','pro_monthly')
-         ON CONFLICT (user_id) DO UPDATE SET status='active', plan_key='pro_monthly'`,
-        [targetId],
-      );
-    }
     await recordPlatformAudit({ actorUserId: req.actor.userId, eventType: 'USER_ROLE_CHANGED', targetType: 'user', targetId, outcome: 'success', detail: { from: result.rows[0].previous_role, to: input.role } });
     res.json({ id: targetId, role: input.role });
   });

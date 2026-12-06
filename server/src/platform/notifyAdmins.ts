@@ -5,7 +5,7 @@ export async function notifyAdminsOfVerificationSubmission(userId: string): Prom
   const eventKey = `verification_submitted:${userId}`;
   const claimed = await adminPool.query<{ event_key: string }>(
     `INSERT INTO public.gptdoc_admin_notification_ledger (event_key, event_type, target_user_id)
-     VALUES ($1, 'verification_submitted', $2)
+     SELECT $1, 'verification_submitted', id FROM public.users WHERE id=$2 AND platform_role='doctor'
      ON CONFLICT (event_key) DO NOTHING
      RETURNING event_key`,
     [eventKey, userId],
@@ -31,7 +31,7 @@ export async function notifyAdminsOfVerificationSubmission(userId: string): Prom
        FROM public.users u
        LEFT JOIN public.profiles prof ON prof.user_id = u.id
        LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
-      WHERE u.id = $1`,
+      WHERE u.id = $1 AND u.platform_role='doctor'`,
     [userId],
   );
   const row = rows[0];

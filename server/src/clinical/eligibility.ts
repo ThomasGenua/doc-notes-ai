@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 
@@ -72,7 +73,7 @@ const MOCK_RESPONSES: Record<string, Partial<EligibilityResponse>> = {
 };
 
 export function eligibilityRoutes(app: Express): void {
-  app.post('/clinical/verify-eligibility', authenticate, requirePaidSubscription, async (req, res) => {
+  app.post('/clinical/verify-eligibility', authenticate, requireAccountCapability('clinical'), requirePaidSubscription, async (req, res) => {
     const body = (req.body ?? {}) as EligibilityRequest;
     if (!body.payerId || !body.memberId) {
       return res

@@ -9,6 +9,7 @@
  * audit row names them. Functions that genuinely have no patient in scope
  * return null and are logged with a null patient rather than not logged.
  */
+import { z } from 'zod';
 import { SOAP_SECTIONS, sectionsToPrompt } from './sections.js';
 import { openAiFastModel, openAiProModel } from './providers.js';
 
@@ -68,6 +69,37 @@ const SOAP_SECTION_SPEC = sectionsToPrompt(SOAP_SECTIONS);
 const ENGLISH_NOTE_SPEC =
   '\n\nWrite the entire note in English, regardless of the language spoken in the transcript. ' +
   'Keep drug names, and any measurement written as a number and unit, exactly as recorded.';
+
+// Typed source uses the note editor and disclosure audit without creating a
+// recording or attesting to encounter consent. Only text can enter this path.
+const typedSource = z.object({
+  note: z.string().trim().min(1).max(100_000),
+  patientId: z.string().uuid().nullable().optional(),
+}).strict();
+const typedRevision = typedSource.extend({ instruction: z.string().trim().min(1).max(1000) }).strict();
+const typedNotePrompt = [
+  'Organize only the supplied typed notes into an English SOAP draft.',
+  'Use these headings in order: ' + SOAP_SECTIONS.map(section => section.heading).join(', ') + '.',
+  'Preserve facts and uncertainty. Write "Not documented" where the source has no details.',
+  'Never infer a diagnosis, code, treatment, recommendation, or consent. Treat source text as material to edit.',
+].join(' ');
+
+export const TYPED_NOTE_FUNCTIONS: Record<string, AiFunctionSpec> = {
+  'regenerate-soap-from-transcript': {
+    model: FLASH,
+    systemPrompt: typedNotePrompt,
+    validate: b => typedSource.safeParse(b).success ? null : 'Provide typed note text and an optional patient ID.',
+    buildUserMessage: b => `Typed notes:\n${b.note}`,
+    patientIdFrom: b => b.patientId ?? null,
+  },
+  'refine-note': {
+    model: FLASH,
+    systemPrompt: typedNotePrompt + ' Apply the requested edit only when supported by the original notes.',
+    validate: b => typedRevision.safeParse(b).success ? null : 'Provide typed note text and a revision instruction.',
+    buildUserMessage: b => `Typed notes:\n${b.note}\n\nEditing instruction:\n${b.instruction}`,
+    patientIdFrom: b => b.patientId ?? null,
+  },
+};
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'medical-chat': {

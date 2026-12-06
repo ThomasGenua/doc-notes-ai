@@ -15,7 +15,11 @@ export const PHYSICIANS = {
   bob: { email: 'e2e.bob@example.test', fullName: 'Bob Trevalyan' },
 } as const;
 
-export type Who = keyof typeof PHYSICIANS;
+export const ACCOUNTS = {
+  ...PHYSICIANS,
+  carol: { email: 'e2e.carol@example.test', fullName: 'Carol Laurent' },
+} as const;
+export type Who = keyof typeof ACCOUNTS;
 
 export const PATIENTS = {
   alice: [
@@ -56,19 +60,21 @@ export function STATE_FILE(who: Who): string {
  */
 export async function signIn(page: Page, who: Who): Promise<void> {
   await page.goto('/auth');
-  await page.getByLabel('Email', { exact: true }).fill(PHYSICIANS[who].email);
+  await page.getByLabel('Email', { exact: true }).fill(ACCOUNTS[who].email);
   await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
   // Both setup and fresh interactive logins start in a clean browser context.
-  const tour = page.getByRole('dialog', { name: 'Welcome to GPTDoc' });
-  await tour.getByRole('button', { name: 'Skip', exact: true }).click({ timeout: 20_000 });
-  await expect(tour).toBeHidden();
+  if (who !== 'carol') {
+    const tour = page.getByRole('dialog', { name: 'Welcome to GPTDoc' });
+    await tour.getByRole('button', { name: 'Skip', exact: true }).click({ timeout: 20_000 });
+    await expect(tour).toBeHidden();
+  }
 
   // Waiting for the greeting rather than for a URL: the route can change before
   // the session is usable, and a test that proceeds at that point races the
   // first authenticated query.
-  await expect(page.getByText(`Hello, Dr. ${PHYSICIANS[who].fullName}`)).toBeVisible({
+  await expect(page.getByText(`Hello, ${who === 'carol' ? '' : 'Dr. '}${ACCOUNTS[who].fullName}`)).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -99,7 +105,7 @@ async function clinicianPage(context: BrowserContext, use: (page: Page) => Promi
 }
 
 export const test = base.extend<
-  { alicePage: Page; bobPage: Page },
+  { alicePage: Page; bobPage: Page; carolPage: Page },
   { signedInContext: ContextFor }
 >({
   signedInContext: [
@@ -122,6 +128,10 @@ export const test = base.extend<
 
   alicePage: async ({ signedInContext }, use) => {
     await clinicianPage(await signedInContext('alice'), use);
+  },
+
+  carolPage: async ({ signedInContext }, use) => {
+    await clinicianPage(await signedInContext('carol'), use);
   },
 
   bobPage: async ({ signedInContext }, use) => {

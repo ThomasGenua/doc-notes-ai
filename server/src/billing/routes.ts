@@ -1,9 +1,10 @@
 import express, { Router, type Express, type Request, type Response } from 'express';
 import Stripe from 'stripe';
+import type { PlatformRole } from '../authz/accountCapabilities.js';
 import { config } from '../config.js';
 import { adminPool } from '../db.js';
 import { authenticate, limiter } from '../middleware.js';
-import { checkoutIsConfigured, isManageableSubscriptionStatus, planKeyForStripePrice } from './plans.js';
+import { checkoutIsConfigured, isManageableSubscriptionStatus, isPaidPlanKey, PAID_PLAN_KEYS, planKeyForStripePrice, plansForAccount, type StripePrices } from './plans.js';
 import { notifyAdminsOfVerificationSubmission } from '../platform/notifyAdmins.js';
 
 let stripeInstance: Stripe | null = null;
@@ -14,32 +15,30 @@ function stripe(): Stripe | null {
   return stripeInstance;
 }
 
-function monthlyPriceId(): string | undefined {
-  return config.STRIPE_PRO_MONTHLY_PRICE_ID || config.STRIPE_PRO_PRICE_ID;
+function stripePrices(): StripePrices {
+  return {
+    pro_monthly: config.STRIPE_PRO_MONTHLY_PRICE_ID || config.STRIPE_PRO_PRICE_ID,
+    pro_yearly: config.STRIPE_PRO_YEARLY_PRICE_ID,
+    admin_monthly: config.STRIPE_ADMIN_MONTHLY_PRICE_ID,
+    admin_yearly: config.STRIPE_ADMIN_YEARLY_PRICE_ID,
+  };
 }
 
-function yearlyPriceId(): string | undefined {
-  return config.STRIPE_PRO_YEARLY_PRICE_ID;
-}
-
-export function stripeCheckoutConfigured(): boolean {
-  return checkoutIsConfigured(
-    config.STRIPE_SECRET_KEY,
-    config.STRIPE_WEBHOOK_SECRET,
-    monthlyPriceId(),
-    yearlyPriceId(),
-  );
+export function stripeCheckoutConfigured(role: PlatformRole = 'doctor'): boolean {
+  const prices = stripePrices();
+  const [monthly, yearly] = plansForAccount(role);
+  return checkoutIsConfigured(config.STRIPE_SECRET_KEY, config.STRIPE_WEBHOOK_SECRET, prices[monthly], prices[yearly]);
 }
 
 async function planKeyForPrice(priceId: string | null, subscriptionId: string, customerId: string, userId: string) {
-  const mapped = planKeyForStripePrice(priceId, monthlyPriceId(), yearlyPriceId());
+  const mapped = planKeyForStripePrice(priceId, stripePrices());
   if (mapped) return mapped;
   // Renewals and cancellations of existing subscriptions retain their original Price.
   const existing = await adminPool.query<{ plan_key: string }>(
     `SELECT plan_key FROM public.gptdoc_subscriptions
       WHERE stripe_subscription_id = $1 AND stripe_customer_id = $2 AND user_id = $3
-        AND stripe_price_id = $4 AND plan_key IN ('pro_monthly','pro_yearly')`,
-    [subscriptionId, customerId, userId, priceId],
+        AND stripe_price_id = $4 AND plan_key = ANY($5::text[])`,
+    [subscriptionId, customerId, userId, priceId, PAID_PLAN_KEYS],
   );
   if (existing.rows[0]) return existing.rows[0].plan_key;
   throw new Error('Stripe price is not a configured GPTDoc plan');
@@ -166,8 +165,8 @@ export function billingWebhookRoutes(app: Express): void {
           WHERE event_id = $1`, [event.id],
       );
       res.json({ received: true });
-    } catch (error) {
-      req.log.error({ err: error, stripeEventId: event.id, stripeEventType: event.type }, 'Stripe webhook processing failed');
+    } catch {
+      req.log.error({ stripeEventId: event.id, stripeEventType: event.type }, 'Stripe webhook processing failed');
       await adminPool.query(
         `UPDATE public.stripe_webhook_events SET status = 'failed', last_error = 'Processing failed'
           WHERE event_id = $1`, [event.id],
@@ -177,7 +176,7 @@ export function billingWebhookRoutes(app: Express): void {
   });
 }
 
-export function billingRoutes(app: Express): void {
+export function billingRoutes(app: Express, getStripe = stripe): void {
   const router = Router();
   router.use(authenticate);
 
@@ -186,8 +185,8 @@ export function billingRoutes(app: Express): void {
       adminPool.query(
         `SELECT key, name, amount_cents, currency, billing_interval,
                 monthly_note_limit, monthly_audio_minutes, features
-           FROM public.gptdoc_plans WHERE is_active = true
-          ORDER BY amount_cents, billing_interval NULLS FIRST`,
+           FROM public.gptdoc_plans WHERE is_active = true AND key = ANY($1::text[])
+          ORDER BY amount_cents, billing_interval NULLS FIRST`, [plansForAccount(req.actor.platformRole)],
       ),
       adminPool.query(
         `SELECT plan_key, status, current_period_start, current_period_end,
@@ -228,9 +227,9 @@ export function billingRoutes(app: Express): void {
         notesUsed: usageResult.rows[0]?.notes_used ?? 0,
         audioSecondsUsed: usageResult.rows[0]?.audio_seconds_used ?? 0,
       },
-      checkoutAvailable: stripeCheckoutConfigured(),
+      checkoutAvailable: stripeCheckoutConfigured(req.actor.platformRole),
       portalAvailable: Boolean(
-        stripe()
+        getStripe()
         && subscriptionRow?.stripe_customer_id
         && subscriptionRow?.stripe_subscription_id
         && isManageableSubscriptionStatus(subscriptionRow?.status),
@@ -239,15 +238,21 @@ export function billingRoutes(app: Express): void {
   });
 
   router.post('/checkout', limiter(10, 60_000), async (req, res) => {
-    const client = stripe();
-    const plan = typeof req.body?.plan === 'string' ? req.body.plan : 'pro_monthly';
-    const priceId = plan === 'pro_yearly' ? yearlyPriceId() : monthlyPriceId();
-    if (!client || !priceId || !stripeCheckoutConfigured()) {
-      res.status(503).json({ error: 'Subscription checkout is not configured yet' });
+    const allowedPlans = plansForAccount(req.actor.platformRole);
+    const plan = req.body?.plan === undefined ? allowedPlans[0] : req.body.plan;
+    if (!isPaidPlanKey(plan)) {
+      res.status(400).json({ error: 'Choose a valid monthly or annual GPTDoc plan.' });
       return;
     }
-    if (plan !== 'pro_monthly' && plan !== 'pro_yearly') {
-      res.status(400).json({ error: 'Choose the monthly or annual GPTDoc plan' });
+    if (!allowedPlans.includes(plan)) {
+      res.status(403).json({ error: 'Choose a plan for your account type.', code: 'plan_account_mismatch' });
+      return;
+    }
+    const client = getStripe();
+    const priceId = stripePrices()[plan];
+    if (!client || !priceId || !stripeCheckoutConfigured(req.actor.platformRole)) {
+      const label = req.actor.platformRole === 'admin_staff' ? 'Admin staff' : 'Doctor';
+      res.status(503).json({ error: label + ' subscription checkout is not configured yet.' });
       return;
     }
     const existing = await adminPool.query<{ stripe_customer_id: string | null; stripe_subscription_id: string | null; status: string }>(
@@ -319,7 +324,7 @@ export function billingRoutes(app: Express): void {
   });
 
   router.post('/portal', limiter(10, 60_000), async (req, res) => {
-    const client = stripe();
+    const client = getStripe();
     if (!client) {
       res.status(503).json({ error: 'Billing management is not configured yet' });
       return;

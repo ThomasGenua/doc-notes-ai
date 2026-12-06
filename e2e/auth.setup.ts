@@ -1,7 +1,7 @@
 import { test as setup } from '@playwright/test';
-import { PHYSICIANS, STATE_FILE, signIn, type Who } from './fixtures';
+import { ACCOUNTS, STATE_FILE, signIn, type Who } from './fixtures';
 
-for (const who of Object.keys(PHYSICIANS) as Who[]) {
+for (const who of Object.keys(ACCOUNTS) as Who[]) {
   setup(`authenticate as ${who}`, async ({ page }) => {
     await signIn(page, who);
     // Includes the per-user WorkflowOnboarding completion key written by Skip.

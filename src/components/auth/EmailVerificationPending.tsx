@@ -6,10 +6,11 @@ import { useToast } from '@/hooks/use-toast';
 
 interface EmailVerificationPendingProps {
   email: string;
+  french?: boolean;
   onBack: () => void;
 }
 
-export function EmailVerificationPending({ email, onBack }: EmailVerificationPendingProps) {
+export function EmailVerificationPending({ email, onBack, french = false }: EmailVerificationPendingProps) {
   const [isResending, setIsResending] = useState(false);
   const { toast } = useToast();
 
@@ -23,14 +24,14 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
 
       if (error) {
         toast({
-          title: 'Error',
+          title: french ? 'Erreur' : 'Error',
           description: error.message,
           variant: 'destructive',
         });
       } else {
         toast({
-          title: 'Email Sent',
-          description: 'A new verification email has been sent.',
+          title: french ? 'Courriel envoyé' : 'Email Sent',
+          description: french ? 'Un nouveau courriel de confirmation a été envoyé.' : 'A new verification email has been sent.',
         });
       }
     } finally {
@@ -45,16 +46,16 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Mail className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Verify Your Email</h1>
+          <h1 className="text-2xl font-bold text-foreground">{french ? 'Confirmez votre adresse courriel' : 'Verify Your Email'}</h1>
           <p className="text-muted-foreground mt-2">
-            We've sent a verification email to
+            {french ? 'Nous avons envoyé un courriel de confirmation à' : "We've sent a verification email to"}
           </p>
           <p className="font-medium text-foreground mt-1">{email}</p>
         </div>
 
         <div className="auth-panel space-y-4">
           <p className="text-sm text-muted-foreground text-center">
-            Click the link in the email to verify your account. If you don't see it, check your spam folder.
+            {french ? 'Cliquez sur le lien dans le courriel pour confirmer votre compte. Pensez à vérifier vos courriels indésirables.' : "Click the link in the email to verify your account. If you don't see it, check your spam folder."}
           </p>
 
           <Button
@@ -68,7 +69,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
             ) : (
               <RefreshCw className="w-4 h-4 mr-2" />
             )}
-            Resend Verification Email
+            {french ? 'Renvoyer le courriel de confirmation' : 'Resend Verification Email'}
           </Button>
 
           <Button
@@ -77,7 +78,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
             onClick={onBack}
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to Sign In
+            {french ? 'Retour à la connexion' : 'Back to Sign In'}
           </Button>
         </div>
       </div>

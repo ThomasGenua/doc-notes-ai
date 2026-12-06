@@ -15,10 +15,14 @@ import { FileDown, Printer } from "lucide-react";
 import { format } from "date-fns";
 import { generateClinicalNotePdf, ClinicalNotePdfFormat, CLINICAL_PDF_TEMPLATES } from "@/utils/pdfGenerator";
 import { PatientNote } from "@/types/medical";
+import { fromDbStatus } from "@/lib/noteStatus";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { escapeHtml } from "@/lib/htmlEscape";
 
 type DocType = "notes" | "prescriptions" | "lab_results" | "referrals";
+
+const NOTE_COLUMNS = "id, patient_id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at, status, signed_at, signed_by, ai_draft, transcript, regenerated_at";
+const NON_PRINTED_FIELDS = new Set(["id", "patient_id", "signed_by", "ai_draft", "transcript", "regenerated_at"]);
 
 export function BatchPrintView() {
   const { user } = useAuth();
@@ -39,7 +43,7 @@ export function BatchPrintView() {
     let query: any;
     switch (docType) {
       case "notes":
-        query = api.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
+        query = api.from("patient_notes").select(NOTE_COLUMNS).eq("physician_id", user.id);
         if (dateFrom) query = query.gte("created_at", dateFrom);
         if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
         break;
@@ -59,7 +63,7 @@ export function BatchPrintView() {
         if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
         break;
       default:
-        query = api.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
+        query = api.from("patient_notes").select(NOTE_COLUMNS).eq("physician_id", user.id);
     }
 
     const { data } = await query.order("created_at", { ascending: false }).limit(100);
@@ -86,12 +90,16 @@ export function BatchPrintView() {
     const selectedDocs = documents.filter(d => selected.has(d.id));
     if (selectedDocs.length === 0) { toast.error("No documents selected"); return; }
     if (docType === 'notes' && !confirmAiDraftReview(selectedDocs.some(doc =>
-      Boolean(doc.ai_draft || doc.transcript) && !doc.signed_at && doc.status !== 'approved'), false)) return;
+      Boolean(doc.ai_draft || doc.transcript || doc.regenerated_at) && !doc.signed_at && doc.status !== 'approved'), false)) return;
     if (docType !== "notes") { toast.error("PDF template export is currently available for notes."); return; }
 
     for (const doc of selectedDocs) {
       const note: PatientNote = {
         id: doc.id,
+        patientId: doc.patient_id,
+        signedAt: doc.signed_at ? new Date(doc.signed_at) : undefined,
+        signedBy: doc.signed_by ?? undefined,
+        status: fromDbStatus(doc.status),
         patientName: doc.patient_name || "Unnamed Patient",
         chiefComplaint: doc.chief_complaint || "Not specified",
         notes: doc.notes || "No note content available.",
@@ -101,17 +109,16 @@ export function BatchPrintView() {
         createdAt: new Date(doc.created_at || Date.now()),
         updatedAt: new Date(doc.updated_at || doc.created_at || Date.now()),
       };
-      const record = generateClinicalNotePdf({ note, format: pdfTemplate });
+      const physicianName = user && note.signedBy === user.id ? user.user_metadata?.full_name : undefined;
+      const record = generateClinicalNotePdf({ note, physicianName, format: pdfTemplate });
       await logAction({
         action: "export",
         tableName: "patient_notes",
         recordId: note.id,
         patientId: note.patientId,
-        patientName: note.patientName,
         newValues: {
           template: record.template,
           templateLabel: record.templateLabel,
-          fileName: record.fileName,
           exportedAt: record.exportedAt,
           source: "batch-print",
         },
@@ -125,7 +132,7 @@ export function BatchPrintView() {
     const selectedDocs = documents.filter(d => selected.has(d.id));
     if (selectedDocs.length === 0) { toast.error("No documents selected"); return; }
     if (docType === 'notes' && !confirmAiDraftReview(selectedDocs.some(doc =>
-      Boolean(doc.ai_draft || doc.transcript) && !doc.signed_at && doc.status !== 'approved'), false)) return;
+      Boolean(doc.ai_draft || doc.transcript || doc.regenerated_at) && !doc.signed_at && doc.status !== 'approved'), false)) return;
 
     const win = window.open("", "_blank");
     if (!win) return;
@@ -140,7 +147,7 @@ export function BatchPrintView() {
         // restriction (server/src/interop/routes.ts). Written into a
         // same-origin popup via document.write below, so unescaped it is
         // stored XSS on the app's own origin.
-        if (k !== "id") html += `<tr><th>${k.replace(/_/g, " ")}</th><td>${v ? escapeHtml(v) : "—"}</td></tr>`;
+        if (!NON_PRINTED_FIELDS.has(k)) html += `<tr><th>${k.replace(/_/g, " ")}</th><td>${v ? escapeHtml(v) : "—"}</td></tr>`;
       });
       html += `</table></div>`;
     });

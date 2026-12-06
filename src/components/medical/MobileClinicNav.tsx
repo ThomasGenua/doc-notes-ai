@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { ViewType } from "@/types/medical";
 import { CLINIC_TABS, isClinicTabActive } from "./clinicTabs";
 import { isViewEnabled } from "@/lib/viewReadiness";
@@ -9,7 +10,8 @@ interface MobileClinicNavProps {
 }
 
 export function MobileClinicNav({ currentView, onViewChange }: MobileClinicNavProps) {
-  const tabs = CLINIC_TABS.filter((tab) => isViewEnabled(tab.id));
+  const { canOpenView } = useAccountCapabilities();
+  const tabs = CLINIC_TABS.filter((tab) => canOpenView(tab.id) && isViewEnabled(tab.id));
   if (tabs.length === 0) return null;
 
   return (

@@ -42,17 +42,22 @@ and the live qualification checklist are in
 
 ## GPTDoc subscriptions
 
-GPTDoc software subscriptions are separate from provincial, insurer, or patient
-billing. The active catalogue is Professional Monthly (CAD $79) and
-Professional Annual (CAD $790), with no free plan or trial. All customer-facing
-prices are Canadian dollars.
-For this rollout, the owner must create new recurring Stripe Prices at CAD $79 monthly and CAD $790 yearly and update `STRIPE_PRO_MONTHLY_PRICE_ID` and `STRIPE_PRO_YEARLY_PRICE_ID` alongside the catalogue migration.
+Each account pays for an individual subscription in Canadian dollars through Stripe.
+
+| Account | Monthly | Annual |
+| --- | --- | --- |
+| Doctor | CAD $79 (`pro_monthly`) | CAD $790 (`pro_yearly`) |
+| Admin staff | CAD $56 (`admin_monthly`) | CAD $560 (`admin_yearly`) |
+
+Set the two recurring Price IDs for each account type. The legacy `STRIPE_PRO_PRICE_ID` supplies the doctor monthly price when its replacement is unset. Checkout readiness is evaluated separately for each pair. Existing subscriptions can renew on their recorded Stripe price.
 
 ```bash
 STRIPE_SECRET_KEY=sk_live_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 STRIPE_PRO_MONTHLY_PRICE_ID=price_...
 STRIPE_PRO_YEARLY_PRICE_ID=price_...
+STRIPE_ADMIN_MONTHLY_PRICE_ID=price_...
+STRIPE_ADMIN_YEARLY_PRICE_ID=price_...
 STRIPE_WEBHOOK_URL=https://api.gptdoc.ai/billing/webhook
 ```
 
@@ -60,9 +65,7 @@ Configure Stripe to send `checkout.session.completed`,
 `customer.subscription.created`, `customer.subscription.updated`,
 `customer.subscription.deleted`, and `invoice.payment_failed` events to
 `POST /billing/webhook`. The endpoint verifies the raw-body signature and keeps
-an event-ID ledger so retries are idempotent. Checkout and the customer portal
-fail closed until the required server-side keys are configured; card details
-never pass through GPTDoc.
+an event-ID ledger so retries are idempotent. Use the Billing Portal for payment details and cancellation. Configure its product-switching options to keep each account on its own product. Card details are collected by Stripe.
 
 Before restarting a live deployment, verify the Stripe account, exact recurring
 prices, webhook endpoint/events, Billing Portal, and PostgreSQL catalogue without

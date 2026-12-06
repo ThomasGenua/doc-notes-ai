@@ -1,23 +1,24 @@
 import { useMemo } from 'react';
-import { Progress } from '@/components/ui/progress';
 import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface PasswordStrengthIndicatorProps {
   password: string;
+  french?: boolean;
 }
 
 interface Requirement {
   label: string;
+  french: string;
   test: (password: string) => boolean;
 }
 
 const requirements: Requirement[] = [
-  { label: 'At least 8 characters', test: (p) => p.length >= 8 },
-  { label: 'Contains uppercase letter', test: (p) => /[A-Z]/.test(p) },
-  { label: 'Contains lowercase letter', test: (p) => /[a-z]/.test(p) },
-  { label: 'Contains number', test: (p) => /[0-9]/.test(p) },
-  { label: 'Contains special character', test: (p) => /[!@#$%^&*(),.?":{}|<>]/.test(p) },
+  { label: 'At least 8 characters', french: 'Au moins 8 caractères', test: (p) => p.length >= 8 },
+  { label: 'Contains uppercase letter', french: 'Une lettre majuscule', test: (p) => /[A-Z]/.test(p) },
+  { label: 'Contains lowercase letter', french: 'Une lettre minuscule', test: (p) => /[a-z]/.test(p) },
+  { label: 'Contains number', french: 'Un chiffre', test: (p) => /[0-9]/.test(p) },
+  { label: 'Contains special character', french: 'Un caractère spécial', test: (p) => /[!@#$%^&*(),.?":{}|<>]/.test(p) },
 ];
 
 function getStrengthLevel(score: number): { label: string; color: string; bgColor: string } {
@@ -28,7 +29,7 @@ function getStrengthLevel(score: number): { label: string; color: string; bgColo
   return { label: 'Very Strong', color: 'text-success', bgColor: 'bg-success' };
 }
 
-export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicatorProps) {
+export function PasswordStrengthIndicator({ password, french = false }: PasswordStrengthIndicatorProps) {
   const { score, metRequirements } = useMemo(() => {
     const met = requirements.map((req) => req.test(password));
     const count = met.filter(Boolean).length;
@@ -54,9 +55,9 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
       {/* Progress Bar */}
       <div className="space-y-1.5">
         <div className="flex justify-between items-center">
-          <span className="text-xs text-muted-foreground">Password strength</span>
+          <span className="text-xs text-muted-foreground">{french ? 'Robustesse du mot de passe' : 'Password strength'}</span>
           <span className={cn("text-xs font-medium", strength.color)}>
-            {strength.label}
+            {french ? ({ Weak: 'Faible', Fair: 'Passable', Good: 'Bonne', Strong: 'Forte', 'Very Strong': 'Très forte' } as Record<string, string>)[strength.label] : strength.label}
           </span>
         </div>
         <div className="h-2 w-full bg-secondary rounded-full overflow-hidden">
@@ -87,7 +88,7 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
               ) : (
                 <X className="w-3 h-3" />
               )}
-              <span>{req.label}</span>
+              <span>{french ? req.french : req.label}</span>
             </div>
           );
         })}

@@ -7,7 +7,9 @@ import { useAuth, type CountryCode } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { LanguageToggle } from '@/components/LanguageToggle';
+import { useLanguage } from '@/hooks/useLanguage';
+import type { AccountType } from '@/lib/accountCapabilities';
 import { useToast } from '@/hooks/use-toast';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
 import { RememberMeCheckbox } from '@/components/auth/RememberMeCheckbox';
@@ -22,6 +24,7 @@ import { SignalArt } from '@/components/SignalArt';
 import { Brand } from '@/components/Brand';
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email';
+const selectClass = 'min-h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm';
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 type Jurisdiction = { code: string; name: string; authority?: string };
 const COUNTRIES: Array<{ code: CountryCode; name: string; regionLabel: string }> = [
@@ -61,6 +64,10 @@ export default function Auth() {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
+  const { language } = useLanguage();
+  const fr = language === 'fr';
+  const [accountType, setAccountType] = useState<AccountType>(params.get('type') === 'admin_staff' ? 'admin_staff' : 'doctor');
+  const isDoctor = accountType === 'doctor';
   const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin');
   const [busy, setBusy] = useState(false);
   const [resetToken, setResetToken] = useState<string | null>(null);
@@ -68,7 +75,7 @@ export default function Auth() {
   // still owed. No session exists yet; verifyTwoFactor() creates it. The
   // "remember me" choice is carried so the session persists the same way.
   const [pendingTwoFactor, setPendingTwoFactor] = useState<{ pendingToken: string; remember: boolean } | null>(null);
-  const [form, setForm] = useState({ email: '', password: '', confirmPassword: '', fullName: '', country: 'CA' as CountryCode, region: 'ON', licensingAuthority: CANADIAN_JURISDICTIONS[8].authority ?? '', licenseNumber: '', specialty: '', terms: false, remember: false, practiceSetting: '' as PracticeSetting, privacyOfficerApproval: false });
+  const [form, setForm] = useState({ email: '', password: '', confirmPassword: '', fullName: '', jobTitle: '', organizationName: '', country: 'CA' as CountryCode, region: 'ON', licensingAuthority: CANADIAN_JURISDICTIONS[8].authority ?? '', licenseNumber: '', specialty: '', terms: false, remember: false, practiceSetting: '' as PracticeSetting, privacyOfficerApproval: false });
 
   useEffect(() => {
     try {
@@ -81,7 +88,11 @@ export default function Auth() {
       // Storage may be unavailable; authentication itself still works.
     }
     const requested = params.get('mode'); const token = params.get('token');
-    if (requested === 'signup') setMode('signup');
+    if (requested === 'signup') {
+      setMode('signup');
+      const type = params.get('type');
+      if (type === 'doctor' || type === 'admin_staff') setAccountType(type);
+    }
     if (requested === 'reset' && token) { setResetToken(token); setMode('update-password'); }
     if (requested === 'verify' && token) {
       void fetch(`${API_URL}/auth/verify-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
@@ -124,22 +135,35 @@ export default function Auth() {
     return <TwoFactorVerify onVerify={verify} onBack={() => setPendingTwoFactor(null)} isProcessing={busy} />;
   }
 
-  if (mode === 'verify-email') return <EmailVerificationPending email={form.email} onBack={() => setMode('signin')} />;
+  if (mode === 'verify-email') return <EmailVerificationPending french={fr} email={form.email} onBack={() => setMode('signin')} />;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true);
     try {
       if (mode === 'signup') {
-        if (!form.fullName.trim() || !form.licenseNumber.trim() || !form.specialty.trim()) throw new Error('Complete all professional information fields.');
-        if (!form.practiceSetting) throw new Error('Select your practice setting.');
-        if (form.practiceSetting === 'institution_agent' && !form.privacyOfficerApproval) throw new Error('Confirm Privacy Officer approval before recording.');
-        if (!form.terms) throw new Error('Accept the Terms of Service and Privacy Policy to continue.');
-        if (form.password !== form.confirmPassword) throw new Error('Passwords do not match.');
-        const passwordError = validatePassword(form.password); if (passwordError) throw new Error(passwordError);
-        const { error } = await signUp(form.email, form.password, { fullName: form.fullName, country: form.country, region: form.region, licensingAuthority: form.licensingAuthority, licenseNumber: form.licenseNumber, specialty: form.specialty, practiceSetting: form.practiceSetting, privacyOfficerApproval: form.privacyOfficerApproval });
+        if (!form.fullName.trim()) throw new Error(fr ? 'Indiquez votre nom complet.' : 'Enter your full name.');
+        if (!form.terms) throw new Error(fr ? 'Acceptez les conditions d’utilisation et la politique de confidentialité.' : 'Accept the Terms of Service and Privacy Policy to continue.');
+        if (form.password !== form.confirmPassword) throw new Error(fr ? 'Les mots de passe ne correspondent pas.' : 'Passwords do not match.');
+        const passwordError = validatePassword(form.password, fr ? 'fr' : 'en'); if (passwordError) throw new Error(passwordError);
+        const common = { fullName: form.fullName, country: form.country };
+        const submitAccount = () => {
+          if (!isDoctor) return signUp(form.email, form.password, {
+            ...common, accountType: 'admin_staff', jobTitle: form.jobTitle.trim() || undefined,
+            organizationName: form.organizationName.trim() || undefined,
+          });
+          if (!form.licenseNumber.trim() || !form.licensingAuthority.trim() || !form.specialty.trim()) throw new Error(fr ? 'Complétez vos renseignements professionnels.' : 'Complete all professional information fields.');
+          if (!form.practiceSetting) throw new Error(fr ? 'Choisissez votre milieu de pratique.' : 'Select your practice setting.');
+          if (form.practiceSetting === 'institution_agent' && !form.privacyOfficerApproval) throw new Error(fr ? 'Confirmez l’autorisation de votre responsable de la confidentialité.' : 'Confirm Privacy Officer approval before recording.');
+          return signUp(form.email, form.password, {
+            ...common, accountType: 'doctor', region: form.region, licensingAuthority: form.licensingAuthority,
+            licenseNumber: form.licenseNumber, specialty: form.specialty, practiceSetting: form.practiceSetting,
+            privacyOfficerApproval: form.privacyOfficerApproval,
+          });
+        };
+        const { error } = await submitAccount();
         if (error) throw error;
         setMode('verify-email');
-        toast({ title: 'Account created', description: 'Verify your email to begin your five-day verification period.' });
+        toast({ title: fr ? 'Compte créé' : 'Account created', description: fr ? 'Confirmez votre adresse courriel pour vous connecter.' : 'Verify your email to sign in.' });
       } else {
         const { error, requiresTwoFactor, pendingToken } = await signIn(form.email, form.password, form.remember); if (error) throw error;
         if (requiresTwoFactor && pendingToken) {
@@ -186,31 +210,117 @@ export default function Auth() {
   const simpleMessage = mode === 'reset-sent' || mode === 'password-updated';
   return <>
     <Helmet>
-      <title>{mode === 'signup' ? 'Create doctor account' : 'Sign in'} — GPTDoc</title>
-      <meta name="description" content="Create or access your verified doctor account in Canada, the United Kingdom, or the United States." />
+      <title>{mode === 'signup' ? (fr ? 'Créer un compte' : 'Create account') : 'Sign in'} — GPTDoc</title>
+      <meta name="description" content="Create or access your doctor or admin staff account in Canada, the United Kingdom, or the United States." />
       <link rel="canonical" href={publicSiteUrl('/auth')} />
     </Helmet>
     <main className="auth-canvas min-h-dvh px-4 py-5 sm:py-10 md:grid md:content-center">
       <div className="mx-auto w-full max-w-5xl">
         <Link to="/" className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-2 text-sm font-semibold text-muted-foreground hover:text-primary">
-          <ArrowLeft className="size-4" />Back home
+          <ArrowLeft className="size-4" />{fr ? 'Accueil' : 'Back home'}
         </Link>
+        <LanguageToggle className="ml-3" />
         <div className="grid items-start gap-4 md:grid-cols-[.82fr_1.18fr] md:gap-6">
           <header className="auth-banner">
             <SignalArt className="auth-art" />
             <Brand onDark className="relative" />
             <h1 className="relative mt-5 max-w-sm text-3xl font-bold leading-tight sm:text-4xl">
-              {mode === 'signup' ? 'Create your doctor account' : mode === 'forgot' ? 'Reset your password' : simpleMessage ? 'Check your email' : mode === 'update-password' ? 'Choose a new password' : 'Sign in to GPTDoc'}
+              {mode === 'signup' ? (fr ? 'Créez votre compte' : 'Create your account') : mode === 'forgot' ? 'Reset your password' : simpleMessage ? 'Check your email' : mode === 'update-password' ? 'Choose a new password' : 'Sign in to GPTDoc'}
             </h1>
-            {mode === 'signup' && <p className="relative mt-3 max-w-xs text-sm leading-6 text-[#d5e7da]">For licensed doctors practising in Canada, the UK, and the US.</p>}
+            {mode === 'signup' && <p className="relative mt-3 max-w-xs text-sm leading-6 text-[#d5e7da]">{fr ? 'Pour les médecins et le personnel administratif au Canada, au Royaume-Uni et aux États-Unis.' : 'For doctors and medical office staff in Canada, the UK, and the US.'}</p>}
           </header>
           <div className="min-w-0">
     {simpleMessage ? <div className="auth-panel text-center"><CheckCircle2 className="mx-auto h-10 w-10 text-primary" /><p className="mt-4 text-muted-foreground">{mode === 'reset-sent' ? 'If that account exists, a password reset link is on its way.' : 'Your password has been updated.'}</p><Button className="mt-6" onClick={() => setMode('signin')}>Continue to sign in</Button></div> :
     mode === 'forgot' ? <form onSubmit={sendReset} className="auth-panel space-y-4"><Field label="Email"><Input type="email" value={form.email} onChange={e => setForm({...form,email:e.target.value})} required /></Field><Button className="w-full" disabled={busy}>Send reset link</Button><button type="button" onClick={() => setMode('signin')} className="min-h-10 w-full text-sm font-semibold text-primary">Back to sign in</button></form> :
     mode === 'update-password' ? <form onSubmit={updatePassword} className="auth-panel space-y-4"><Field label="New password"><PasswordInput value={form.password} onChange={e => setForm({...form,password:e.target.value})} minLength={PASSWORD_MIN_LENGTH} required autoComplete="new-password" toggleLabel="Show or hide new password" /><PasswordStrengthIndicator password={form.password} /></Field><Field label="Confirm password"><PasswordInput value={form.confirmPassword} onChange={e => setForm({...form,confirmPassword:e.target.value})} required autoComplete="new-password" toggleLabel="Show or hide confirm password" /></Field><Button className="w-full" disabled={busy}>Update password</Button></form> :
-    <form onSubmit={submit} className="auth-panel space-y-4">{mode === 'signup' && <div className="grid gap-4 sm:grid-cols-2"><Field label="Full legal name"><Input value={form.fullName} onChange={e => setForm({...form,fullName:e.target.value})} placeholder="Dr. Maya Singh" required /></Field><Field label="Specialty"><Input value={form.specialty} onChange={e => setForm({...form,specialty:e.target.value})} placeholder="Family medicine" required /></Field><Field label="Country"><Select value={form.country} onValueChange={(country: CountryCode) => { const first=JURISDICTIONS[country][0]; setForm({...form,country,region:first.code,licensingAuthority:first.authority ?? ''}); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{COUNTRIES.map(country=><SelectItem key={country.code} value={country.code}>{country.name}</SelectItem>)}</SelectContent></Select></Field><Field label={COUNTRIES.find(country => country.code === form.country)?.regionLabel ?? 'Region'}><Select value={form.region} onValueChange={region => { const jurisdiction=JURISDICTIONS[form.country].find(item=>item.code===region); setForm({...form,region,licensingAuthority:jurisdiction?.authority ?? ''}); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{JURISDICTIONS[form.country].map(item=><SelectItem key={item.code} value={item.code}>{item.name}</SelectItem>)}</SelectContent></Select></Field><div className="sm:col-span-2"><Field label="Licensing authority / regulator"><Input value={form.licensingAuthority} onChange={e => setForm({...form,licensingAuthority:e.target.value})} placeholder={form.country === 'GB' ? 'General Medical Council' : 'Enter your medical licensing authority'} required /></Field></div><div className="sm:col-span-2"><Field label="Medical licence or registration number"><Input value={form.licenseNumber} onChange={e => setForm({...form,licenseNumber:e.target.value})} autoComplete="off" required /></Field></div></div>}
-      <Field label="Email"><Input type="email" value={form.email} onChange={e => setForm({...form,email:e.target.value})} placeholder="doctor@clinic.ca" required /></Field><Field label="Password"><PasswordInput value={form.password} onChange={e => setForm({...form,password:e.target.value})} minLength={PASSWORD_MIN_LENGTH} required autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} toggleLabel="Show or hide password" />{mode === 'signup' && <PasswordStrengthIndicator password={form.password} />}</Field>{mode === 'signup' && <Field label="Confirm password"><PasswordInput value={form.confirmPassword} onChange={e => setForm({...form,confirmPassword:e.target.value})} required autoComplete="new-password" toggleLabel="Show or hide confirm password" /></Field>}{mode === 'signup' ? <><PracticeSettingQuestion value={form.practiceSetting} approved={form.privacyOfficerApproval} onChange={practiceSetting => setForm(previous => ({ ...previous, practiceSetting }))} onApprovalChange={privacyOfficerApproval => setForm(previous => ({ ...previous, privacyOfficerApproval }))} /><TermsCheckbox checked={form.terms} onCheckedChange={terms => setForm({...form,terms})} /><div className="flex gap-3 rounded-xl bg-primary/10 p-4 text-xs leading-5 text-muted-foreground"><LockKeyhole className="h-5 w-5 shrink-0 text-primary" /><p>Your professional information is confidential and used only to verify eligibility and protect access. You may use GPTDoc for five days while verification is pending; access pauses afterward until approved.</p></div></> : <div className="flex items-center justify-between"><RememberMeCheckbox checked={form.remember} onCheckedChange={remember => setForm({...form,remember})} /><button type="button" onClick={() => setMode('forgot')} className="min-h-10 text-sm font-semibold text-primary">Forgot password?</button></div>}<Button className="w-full" disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === 'signup' ? 'Create account' : 'Sign in'}</Button></form>}
-    {!simpleMessage && mode !== 'forgot' && mode !== 'update-password' && <p className="mt-5 text-center text-sm text-muted-foreground">{mode === 'signup' ? 'Already have an account?' : 'New to GPTDoc?'} <button type="button" className="min-h-10 font-semibold text-primary" onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}>{mode === 'signup' ? 'Sign in' : 'Create an account'}</button></p>}
+    <form onSubmit={submit} className="auth-panel space-y-4">
+      {mode === 'signup' && <>
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold">{fr ? 'Je suis…' : 'I am a…'}</legend>
+          <div className="grid grid-cols-2 gap-1 rounded-2xl border bg-muted p-1">
+            {(['doctor', 'admin_staff'] as const).map(type => (
+              <label key={type} className="min-w-0 cursor-pointer">
+                <input className="peer sr-only" type="radio" name="accountType" value={type}
+                  checked={accountType === type} onChange={() => setAccountType(type)} />
+                <span className="flex min-h-11 items-center justify-center rounded-xl px-2 text-center text-sm font-semibold text-muted-foreground peer-checked:bg-card peer-checked:text-primary peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                  {type === 'doctor' ? (fr ? 'Médecin' : 'Doctor') : (fr ? 'Personnel administratif' : 'Admin staff')}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={fr ? 'Nom complet' : 'Full legal name'}>
+            <Input value={form.fullName} onChange={e => setForm({...form, fullName: e.target.value})} autoComplete="name" required />
+          </Field>
+          <Field label={fr ? 'Pays' : 'Country'}>
+            <select className={selectClass} value={form.country} onChange={e => {
+              const country = e.target.value as CountryCode;
+              const first = JURISDICTIONS[country][0];
+              setForm({...form, country, region: first.code, licensingAuthority: first.authority ?? ''});
+            }}>
+              {COUNTRIES.map(country => <option key={country.code} value={country.code}>
+                {fr ? { CA: 'Canada', GB: 'Royaume-Uni', US: 'États-Unis' }[country.code] : country.name}
+              </option>)}
+            </select>
+          </Field>
+          {isDoctor ? <>
+            <Field label={fr ? 'Spécialité' : 'Specialty'}>
+              <Input value={form.specialty} onChange={e => setForm({...form, specialty: e.target.value})} required />
+            </Field>
+            <Field label={fr ? 'Province, État ou région' : COUNTRIES.find(c => c.code === form.country)?.regionLabel ?? 'Region'}>
+              <select className={selectClass} value={form.region} onChange={e => {
+                const region = e.target.value;
+                const authority = JURISDICTIONS[form.country].find(item => item.code === region)?.authority;
+                setForm({...form, region, licensingAuthority: authority ?? ''});
+              }}>
+                {JURISDICTIONS[form.country].map(item => <option key={item.code} value={item.code}>{item.name}</option>)}
+              </select>
+            </Field>
+            <Field label={fr ? 'Ordre ou organisme de réglementation' : 'Licensing authority / regulator'}>
+              <Input value={form.licensingAuthority} onChange={e => setForm({...form, licensingAuthority: e.target.value})} required />
+            </Field>
+            <Field label={fr ? 'Numéro de permis ou d’inscription' : 'Medical licence or registration number'}>
+              <Input value={form.licenseNumber} onChange={e => setForm({...form, licenseNumber: e.target.value})} autoComplete="off" required />
+            </Field>
+          </> : <>
+            <Field label={fr ? 'Fonction (facultatif)' : 'Job title (optional)'}>
+              <Input value={form.jobTitle} maxLength={160} autoComplete="organization-title" onChange={e => setForm({...form, jobTitle: e.target.value})} />
+            </Field>
+            <Field label={fr ? 'Clinique ou organisme (facultatif)' : 'Clinic or organisation (optional)'}>
+              <Input value={form.organizationName} maxLength={240} autoComplete="organization" onChange={e => setForm({...form, organizationName: e.target.value})} />
+            </Field>
+          </>}
+        </div>
+      </>}
+      <Field label={fr ? 'Courriel' : 'Email'}>
+        <Input type="email" value={form.email} onChange={e => setForm({...form,email:e.target.value})} autoComplete="email" required />
+      </Field>
+      <Field label={fr ? 'Mot de passe' : 'Password'}>
+        <PasswordInput value={form.password} toggleLabel={fr ? 'Afficher ou masquer le mot de passe' : 'Show or hide password'} onChange={e => setForm({...form,password:e.target.value})} minLength={PASSWORD_MIN_LENGTH} required autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
+        {mode === 'signup' && <PasswordStrengthIndicator password={form.password} french={fr} />}
+      </Field>
+      {mode === 'signup' ? <>
+        <Field label={fr ? 'Confirmer le mot de passe' : 'Confirm password'}>
+          <PasswordInput value={form.confirmPassword} toggleLabel={fr ? 'Afficher ou masquer la confirmation' : 'Show or hide confirm password'} onChange={e => setForm({...form,confirmPassword:e.target.value})} required autoComplete="new-password" />
+        </Field>
+        {isDoctor && <PracticeSettingQuestion value={form.practiceSetting} approved={form.privacyOfficerApproval}
+          onChange={practiceSetting => setForm(previous => ({ ...previous, practiceSetting }))}
+          onApprovalChange={privacyOfficerApproval => setForm(previous => ({ ...previous, privacyOfficerApproval }))} />}
+        <TermsCheckbox checked={form.terms} onCheckedChange={terms => setForm({...form, terms})} />
+        {isDoctor && <div className="flex gap-3 rounded-xl bg-primary/10 p-4 text-xs leading-5 text-muted-foreground">
+          <LockKeyhole className="h-5 w-5 shrink-0 text-primary" />
+          <p>{fr ? 'Nous vérifions vos titres professionnels. Vous pouvez utiliser votre abonnement pendant cet examen.' : 'We review your professional credentials. You can use your subscription while your verification is pending.'}</p>
+        </div>}
+      </> : <div className="flex items-center justify-between">
+        <RememberMeCheckbox checked={form.remember} onCheckedChange={remember => setForm({...form,remember})} />
+        <button type="button" onClick={() => setMode('forgot')} className="min-h-10 text-sm font-semibold text-primary">Forgot password?</button>
+      </div>}
+      <Button className="w-full" disabled={busy}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === 'signup' ? (fr ? 'Créer un compte' : 'Create account') : (fr ? 'Se connecter' : 'Sign in')}
+      </Button>
+    </form>}
+    {!simpleMessage && mode !== 'forgot' && mode !== 'update-password' && <p className="mt-5 text-center text-sm text-muted-foreground">{mode === 'signup' ? (fr ? 'Vous avez déjà un compte?' : 'Already have an account?') : (fr ? 'Vous découvrez GPTDoc?' : 'New to GPTDoc?')} <button type="button" className="min-h-10 font-semibold text-primary" onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}>{mode === 'signup' ? (fr ? 'Se connecter' : 'Sign in') : (fr ? 'Créer un compte' : 'Create an account')}</button></p>}
           </div>
         </div>
       </div>

@@ -135,13 +135,13 @@ describe('mail delivery is bounded', () => {
     });
   });
 
-  it('bounds how much of a refusal it quotes', async () => {
+  it('keeps echoed mail content out of delivery errors', async () => {
     // The error text reaches the logs. A provider that echoed the message it
     // rejected would put a sign-in token and a clinician's address there.
-    respond = async () => new Response('x'.repeat(10_000), { status: 400 });
+    respond = async () => new Response('Synthetic private message', { status: 400 });
 
     await assert.rejects(send(mail), (err: Error) => {
-      assert.ok(err.message.length < 400, `error was ${err.message.length} chars`);
+      assert.equal(err.message, 'Mail delivery failed: 400');
       return true;
     });
   });

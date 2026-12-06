@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -53,7 +54,7 @@ const TOOL = {
  * for the whole batch.
  */
 export function triageMessageRoutes(app: Express): void {
-  app.post('/clinical/triage-messages', authenticate, requirePaidSubscription, async (req, res) => {
+  app.post('/clinical/triage-messages', authenticate, requireAccountCapability('clinical'), requirePaidSubscription, async (req, res) => {
     const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
     const apiKey = openAiApiKey();
     if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });

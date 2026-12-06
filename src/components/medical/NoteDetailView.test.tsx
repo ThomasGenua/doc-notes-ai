@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render as renderUi, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import type { PatientNote } from '@/types/medical';
+import type { ReactElement } from 'react';
+import { AccountRoleContext, type PlatformRole } from '@/lib/accountCapabilities';
+
+const render = (ui: ReactElement, role: PlatformRole = 'doctor') =>
+  renderUi(<AccountRoleContext.Provider value={role}>{ui}</AccountRoleContext.Provider>);
 
 /**
  * Covers the parts of this screen the ambient scribe added: retained audio,
@@ -119,6 +124,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe('admin staff typed notes', () => {
+  it('converts typed text to an unsigned draft and omits the scribe and clinical actions', async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const notes = 'Synthetic follow-up scheduled for Monday.';
+    const structured = 'Subjective: Follow-up scheduled for Monday.';
+    invoke.mockResolvedValue({ data: { content: structured }, error: null });
+    render(<NoteDetailView note={{ ...baseNote, notes, status: 'draft', audioPath: 'synthetic.wav' }}
+      onBack={noop} onSave={onSave} />, 'admin_staff');
+
+    expect(screen.queryByRole('button', { name: /finalize|dictate|treatment suggestions|re-transcribe/i })).toBeNull();
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Convert to structured note'));
+    expect(invoke).toHaveBeenCalledWith('regenerate-soap-from-transcript', { body: { note: notes, patientId: baseNote.patientId } });
+    fireEvent.click(await screen.findByText('Keep regenerated'));
+    expect((screen.getByLabelText('Notes', { exact: true }) as HTMLTextAreaElement).value).toBe(structured);
+    fireEvent.click(screen.getByText('Save Changes'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ notes: structured, status: 'draft', regeneratedAt: expect.any(Date) })));
+  });
 });
 
 describe('NoteDetailView — retained audio', () => {
@@ -487,8 +512,9 @@ describe('unsigned AI note exports', () => {
   it.each([false, true])('requires review unless signed=%s', async signed => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     exportPdf.mockClear();
+    const savedSignature = signed ? new Date('2026-02-02T14:00:00Z') : undefined;
     renderNote({ ...baseNote, aiDraft: 'Synthetic draft', status: signed ? 'approved' : 'pending_review',
-      signedAt: signed ? new Date() : undefined, transcript: undefined });
+      signedAt: savedSignature, transcript: undefined });
     fireEvent.click(screen.getByTitle('Download Note'));
     fireEvent.click(screen.getByRole('button', { name: /Clinical note PDF/ }));
     if (signed) {
@@ -502,6 +528,9 @@ describe('unsigned AI note exports', () => {
       fireEvent.click(screen.getByRole('button', { name: /Clinical note PDF/ }));
       await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1));
     }
+    expect(exportPdf).toHaveBeenCalledWith(expect.objectContaining({
+      note: expect.objectContaining({ status: signed ? 'approved' : 'pending_review', signedAt: savedSignature }),
+    }));
     confirm.mockRestore();
   });
 

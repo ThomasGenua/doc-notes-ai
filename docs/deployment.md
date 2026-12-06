@@ -26,6 +26,10 @@ an explicit `AI_GATEWAY_URL` and key are supplied. The former production
 runtime gate that refused AI until `AI_DATA_BOUNDARY_ACKNOWLEDGED=true` has
 been removed; that env var is optional/unused for enforcement.
 
+## Configure subscriptions
+
+Apply the account and plan migration before deploying the API and frontend. Configure the four recurring CAD prices on the API and run `npm run billing:check` from `server/` to verify Stripe and the database catalogue. Each account type has its own monthly and annual prices. [Billing settings](../server/README.md#gptdoc-subscriptions)
+
 ## Prepare the frontend
 
 ```bash

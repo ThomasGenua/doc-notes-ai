@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   checkoutIsConfigured,
+  hasPaidPlan,
+  PAID_PLAN_KEYS,
+  plansForAccount,
   isManageableSubscriptionStatus,
   isPaidSubscriptionStatus,
   planKeyForStripePrice,
@@ -15,11 +18,27 @@ describe('GPTDoc subscription configuration', () => {
     assert.equal(checkoutIsConfigured('sk_test', 'whsec_test', 'price_m', undefined), false);
   });
 
-  it('maps configured Stripe prices to monthly and yearly plans', () => {
-    assert.equal(planKeyForStripePrice('price_m', 'price_m', 'price_y'), 'pro_monthly');
-    assert.equal(planKeyForStripePrice('price_y', 'price_m', 'price_y'), 'pro_yearly');
-    assert.equal(planKeyForStripePrice('price_unknown', 'price_m', 'price_y'), null);
-    assert.equal(planKeyForStripePrice(null, 'price_m', 'price_y'), null);
+  const prices = {
+    pro_monthly: 'price_doctor_month', pro_yearly: 'price_doctor_year',
+    admin_monthly: 'price_staff_month', admin_yearly: 'price_staff_year',
+  };
+
+  for (const key of PAID_PLAN_KEYS) {
+    it(`maps the configured Stripe price for ${key}`, () => {
+      assert.equal(planKeyForStripePrice(prices[key], prices), key);
+    });
+    it(`grants active ${key} access only to the matching account type`, () => {
+      for (const role of ['doctor', 'admin_staff'] as const) {
+        assert.equal(hasPaidPlan(role, 'active', key), plansForAccount(role).includes(key));
+        assert.equal(hasPaidPlan(role, 'past_due', key), false);
+        assert.equal(hasPaidPlan(role, 'active', 'free'), false);
+      }
+    });
+  }
+  it('does not identify an unset or unknown price', () => {
+    assert.equal(planKeyForStripePrice(null, prices), null);
+    assert.equal(planKeyForStripePrice('price_unknown', prices), null);
+    assert.equal(planKeyForStripePrice(prices.admin_monthly, { ...prices, admin_monthly: undefined }), null);
   });
 
   it('treats only active as paid access (no trial)', () => {

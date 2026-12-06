@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -18,7 +19,7 @@ const SYSTEM = `You are a clinical pre-charting assistant. Given a patient's cha
  * and the disclosure-before-send discipline from the audit hardening.
  */
 export function preChartBriefRoutes(app: Express): void {
-  app.post('/clinical/pre-chart-brief', authenticate, requirePaidSubscription, async (req, res) => {
+  app.post('/clinical/pre-chart-brief', authenticate, requireAccountCapability('clinical'), requirePaidSubscription, async (req, res) => {
     const { appointmentId, force } = (req.body ?? {}) as {
       appointmentId?: string;
       force?: boolean;

@@ -69,7 +69,7 @@ export function NotesListView({ notes, onSelectNote, patientRefs = {}, patientFi
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-4 border-b bg-card/80 p-4 md:px-8 md:py-5">
-        <WorkspaceTitle icon={FileText} tone="tone-coral" title="Clinical Notes" description="Saved documentation from your consultations. Open a note to review or edit." />
+        <WorkspaceTitle icon={FileText} tone="tone-coral" title="Clinical Notes" description="Open a saved note to review or edit it." />
         <div className="relative max-w-2xl">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -94,7 +94,7 @@ export function NotesListView({ notes, onSelectNote, patientRefs = {}, patientFi
             </div>
             <p className="text-muted-foreground">
               {notes.length === 0
-                ? "No clinical notes yet. Start a consultation to create one."
+                ? "No clinical notes yet. Choose New Note to write one."
                 : "No notes match your search."}
             </p>
           </div>

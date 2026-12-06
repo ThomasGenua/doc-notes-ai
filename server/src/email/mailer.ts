@@ -36,13 +36,6 @@ export function deliveryTimeoutMs(raw: string | undefined): number {
 
 const DELIVERY_TIMEOUT_MS = deliveryTimeoutMs(process.env.MAIL_TIMEOUT_MS);
 
-/**
- * How much of a failed provider response may be quoted in the error, which
- * reaches the logs. A provider that echoes the rejected request would
- * otherwise put the message body (a sign-in token, an address) there.
- */
-const ERROR_DETAIL_CHARS = 200;
-
 const FROM = process.env.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const CAPTURE_DIR = process.env.MAIL_CAPTURE_DIR;
@@ -69,7 +62,7 @@ export async function send(mail: Mail): Promise<void> {
       throw new Error('RESEND_API_KEY is not configured; refusing to drop mail in production');
     }
     if (!CAPTURE_DIR) {
-      console.info(`\n--- mail (dev) ---\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n---\n`);
+      console.info('Development email skipped. Set MAIL_CAPTURE_DIR to inspect synthetic mail locally.');
     }
     return;
   }
@@ -94,21 +87,13 @@ export async function send(mail: Mail): Promise<void> {
       timedOut
         ? `Mail delivery timed out after ${DELIVERY_TIMEOUT_MS}ms`
         : 'Mail delivery could not reach the provider',
-      { cause },
     );
   }
 
   if (!response.ok) {
-    throw new Error(`Mail delivery failed: ${response.status} ${await failureDetail(response)}`);
-  }
-}
-
-/** A bounded, non-throwing quote of a failed response body. */
-async function failureDetail(response: Response): Promise<string> {
-  try {
-    return (await response.text()).slice(0, ERROR_DETAIL_CHARS);
-  } catch {
-    return '(no readable body)';
+    // Provider error bodies may echo the submitted message or verification link.
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`Mail delivery failed: ${response.status}`);
   }
 }
 

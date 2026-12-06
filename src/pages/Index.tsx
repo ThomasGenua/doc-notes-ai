@@ -5,6 +5,7 @@ import type { Tables } from "@/lib/api/database.types";
 import type { NewConsultationPatient } from "@/components/medical/NewConsultationDialog";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn, Vitals } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
+import { accountCapabilities, AccountRoleContext } from '@/lib/accountCapabilities';
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
@@ -218,6 +219,8 @@ export default function Index() {
     error: rolesError,
     retry: retryRoles,
   } = useRoleAccess();
+  const resolvedRole = rolesLoading || rolesError ? null : platformRole;
+  const capabilities = accountCapabilities(resolvedRole);
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
@@ -298,24 +301,24 @@ export default function Index() {
 
   // First-login GPTDoc workflow tour (once per doctor account).
   useEffect(() => {
-    if (!user || platformRole === 'superadmin' || rolesLoading) return;
+    if (!user || !capabilities.scribe || platformRole === 'superadmin') return;
     const tourKey = `gptdoc_workflow_tour_v1_${user.id}`;
     if (!localStorage.getItem(tourKey)) {
       setShowOnboarding(true);
     }
-  }, [user, platformRole, rolesLoading]);
+  }, [user, platformRole, capabilities.scribe]);
 
   // Paid subscription is required for clinical views. Account/settings and
   // subscription management stay reachable so the doctor can subscribe.
   // Server APIs independently enforce the same rule (subscription_required).
   useEffect(() => {
-    if (rolesLoading || platformRole !== 'doctor') return;
+    if (!resolvedRole || resolvedRole === 'superadmin') return;
     if (hasActiveSubscription) return;
-    const allowed = new Set(['subscription', 'settings']);
+    const allowed = new Set(['subscription', 'settings', 'security-settings']);
     if (!allowed.has(currentView)) {
       setCurrentView('subscription');
     }
-  }, [rolesLoading, platformRole, hasActiveSubscription, currentView]);
+  }, [resolvedRole, hasActiveSubscription, currentView, setCurrentView]);
 
   useEffect(() => {
     // A reload of an editor URL without a selected note returns to the saved list.
@@ -444,10 +447,12 @@ export default function Index() {
       diagnosis: note.diagnosis || null,
       treatment_plan: note.treatmentPlan || null,
       status: toDbStatus(note.status),
-      transcript: note.transcript || null,
-      transcript_turns: note.transcriptTurns?.length ? note.transcriptTurns : null,
-      audio_path: note.audioPath || null,
-      audio_duration_seconds: note.audioDurationSeconds ?? null,
+      ...(capabilities.scribe && {
+        transcript: note.transcript || null,
+        transcript_turns: note.transcriptTurns?.length ? note.transcriptTurns : null,
+        audio_path: note.audioPath || null,
+        audio_duration_seconds: note.audioDurationSeconds ?? null,
+      }),
       rejection_reason: note.rejectionReason || null,
       regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
     };
@@ -518,7 +523,7 @@ export default function Index() {
       setCurrentView("notes");
     }
     return true;
-  }, [user, isNewNote, logAction, toast]);
+  }, [user, isNewNote, logAction, toast, capabilities.scribe, setCurrentView]);
 
   const handleDeleteNote = useCallback(async (noteId: string): Promise<boolean> => {
     const note = notes.find(n => n.id === noteId);
@@ -798,8 +803,9 @@ export default function Index() {
     return <Navigate to="/auth" replace />;
   }
 
+  const viewPermitted = capabilities.canOpenView(currentView) && hasViewPermission(currentView, permissions);
   return (
-    <>
+    <AccountRoleContext.Provider value={resolvedRole}>
       <Helmet>
         <title>Today — GPTDoc</title>
         <meta name="description" content="Your GPTDoc dashboard: consultations, notes, schedule, and clinical tools." />
@@ -858,16 +864,17 @@ export default function Index() {
           {isViewEnabled(currentView) && !rolesLoading && rolesError && (
             <PermissionsUnavailable error={rolesError} onRetry={retryRoles} />
           )}
-          {isViewEnabled(currentView) && !rolesLoading && !rolesError && !hasViewPermission(currentView, permissions) && (
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && !viewPermitted && (
             <ViewNotPermitted />
           )}
-          {isViewEnabled(currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && viewPermitted && (<>
           {currentView === "dashboard" && (
             <DashboardView
               onNavigate={setCurrentView}
               onStartNewConsultation={handleStartLightweightConsultation}
               onOpenNote={handleOpenNoteById}
               onOpenAssistant={handleNewChat}
+              onNewNote={handleNewNote}
             />
           )}
           {currentView === "chat" && (
@@ -999,7 +1006,7 @@ export default function Index() {
             }} />
           )}
           {currentView === "daily-schedule" && (
-            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} />
+            <DailyScheduleView patients={patients} onStartEncounter={capabilities.scribe ? handleStartEncounter : undefined} />
           )}
           {currentView === "message-templates" && <MessageTemplatesView />}
           {currentView === "superbills" && <SuperbillView patients={patients} />}
@@ -1149,7 +1156,7 @@ export default function Index() {
           onLogout={logout}
         />
       </Suspense>
-      {showOnboarding && user && (
+      {capabilities.scribe && showOnboarding && user && (
         <Suspense fallback={null}>
           <WorkflowOnboarding
             open={showOnboarding}
@@ -1162,6 +1169,6 @@ export default function Index() {
         </Suspense>
       )}
     </div>
-    </>
+    </AccountRoleContext.Provider>
   );
 }

@@ -1,3 +1,4 @@
+import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -38,8 +39,9 @@ export function V1Sidebar({
 }: V1SidebarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
 
+  const { canOpenView } = useAccountCapabilities();
   const available = (item: V1NavigationItem) =>
-    isViewEnabled(item.id) && hasViewPermission(item.id, permissions) && viewAvailable(jurisdictionCode, item.id);
+    canOpenView(item.id) && isViewEnabled(item.id) && hasViewPermission(item.id, permissions) && viewAvailable(jurisdictionCode, item.id);
 
   const primaryItems = V1_PRIMARY_NAVIGATION.filter(available);
   const moreItems = V1_CONTEXTUAL_TOOLS.filter(available);
@@ -140,7 +142,7 @@ export function V1Sidebar({
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <SheetContent side="left" className="brand-rail w-[280px] border-sidebar-border bg-sidebar text-sidebar-foreground p-0">
           <SheetTitle className="sr-only">GPTDoc navigation</SheetTitle>
-          <SheetDescription className="sr-only">Today, schedule, consultations, notes, and account settings.</SheetDescription>
+          <SheetDescription className="sr-only">Workspace navigation and account settings.</SheetDescription>
           <div className="flex h-full flex-col"><SidebarContent /></div>
         </SheetContent>
       </Sheet>

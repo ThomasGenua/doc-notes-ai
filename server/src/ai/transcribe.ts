@@ -1,3 +1,4 @@
+import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import express, { Router, type Express } from 'express';
 import { dataBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
@@ -126,7 +127,7 @@ export function transcribeRoutes(app: Express): void {
 
   router.post(
     '/transcribe-audio',
-    authenticate, requirePaidSubscription,
+    authenticate, requireAccountCapability('scribe'), requirePaidSubscription,
     // Tighter than the 60/min the text functions get. Each of these carries
     // megabytes and costs a transcription call, and the client sends one per
     // segment, so a stuck recording loop is expensive in a way a text prompt
