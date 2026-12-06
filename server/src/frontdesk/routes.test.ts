@@ -308,6 +308,16 @@ describe('the front desk', { skip: !HAS_DB }, () => {
       ['416-555-0199', null, 'Dana', '1988-07-09', '1234567890', 'ON']);
     assert.equal((await send(staff, 'PATCH', `/front-desk/patients/${created.id}`, { practiceId, firstName: 'Only This' })).status, 400);
     assert.equal((await send(staff, 'PATCH', `/front-desk/patients/${created.id}`, { practiceId, healthCardNumber: '12' })).status, 400);
+    await db.adminPool.query("UPDATE public.practices SET country='US' WHERE id=$1",[practiceId]);
+    try {
+      const search = (q: string) => call(staff, '/front-desk/patients?practiceId='+practiceId+'&clinicianId='+provider.id+'&q='+q);
+      const result = await (await search('Dana')).json() as {patients: Json[]};
+      assert.equal(result.patients.find(p => p.id === created.id)?.healthCardNumber,null);
+      assert.deepEqual((await (await search('1234567890')).json() as {patients: Json[]}).patients,[]);
+      assert.equal((await send(staff,'PATCH','/front-desk/patients/'+created.id,{practiceId,healthCardNumber:'1234567890'})).status,400);
+    } finally {
+      await db.adminPool.query("UPDATE public.practices SET country='CA' WHERE id=$1",[practiceId]);
+    }
   });
 
   it('cannot reach a clinician who has not opened their schedule, or another practice', async () => {

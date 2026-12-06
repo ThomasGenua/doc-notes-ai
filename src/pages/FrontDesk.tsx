@@ -25,6 +25,7 @@ import {
   type FrontDeskVisit,
 } from '@/lib/api/client';
 import { clinicAppointmentTime, formatClinicTime, formatUiCalendarDate, formatUiClinicTime } from '@/lib/clinicTime';
+import { usDate, validNanp } from '@/lib/usFormats';
 import { validateHealthCard } from '@/lib/healthCard';
 import {
   DESK_ACTION_LABELS,
@@ -443,7 +444,7 @@ function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClini
                         <li key={p.id} className="flex items-center justify-between gap-2 p-2 text-sm">
                           <span>
                             <span className="font-medium" translate="no">{p.lastName}, {p.firstName}</span>
-                            <span className="text-muted-foreground"> · {p.dateOfBirth ?? '—'}{!us && p.healthCardNumber ? ` · ${p.healthCardNumber}` : ''}</span>
+                            <span className="text-muted-foreground"> · {(us && p.dateOfBirth ? usDate(p.dateOfBirth) : p.dateOfBirth) ?? '—'}{!us && p.healthCardNumber ? ` · ${p.healthCardNumber}` : ''}</span>
                           </span>
                           <Button type="button" size="sm" variant="outline" onClick={() => setPatient(p)}>{ui('Select')}</Button>
                         </li>
@@ -475,7 +476,7 @@ function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClini
                 </div>
               </div>
               <p className="text-muted-foreground">
-                {[patient.dateOfBirth, patient.phone, patient.email, !us && patient.healthCardNumber && `${patient.healthCardNumber} ${patient.healthCardProvince ?? ''}`.trim()].filter(Boolean).join(' · ') || ui('No contact details on file')}
+                {[us && patient.dateOfBirth ? usDate(patient.dateOfBirth) : patient.dateOfBirth, patient.phone, patient.email, !us && patient.healthCardNumber && `${patient.healthCardNumber} ${patient.healthCardProvince ?? ''}`.trim()].filter(Boolean).join(' · ') || ui('No contact details on file')}
               </p>
               <ShortNoticePreference key={practiceId+clinicianId+patient.id} practiceId={practiceId} clinicianId={clinicianId} patientId={patient.id}/>
               {editingContact && (
@@ -592,6 +593,10 @@ function PatientForm({ us, submitLabel, onSubmit }: { us: boolean; submitLabel: 
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (us && values.phone.trim() && !validNanp(values.phone)) {
+      setFailure(ui('Check the 10-digit phone number.'));
+      return;
+    }
     setFailure(null);
     setBusy(true);
     const problem = await onSubmit({
@@ -655,6 +660,10 @@ function ContactForm({ us, patient, save, onSaved }: {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (us && values.phone.trim() && !validNanp(values.phone)) {
+      setFailure(ui('Check the 10-digit phone number.'));
+      return;
+    }
     setFailure(null);
     setBusy(true);
     const result = await save({

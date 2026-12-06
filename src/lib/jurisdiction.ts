@@ -118,6 +118,9 @@ const MODULE_VIEWS: Record<JurisdictionModule, readonly string[]> = {
 
 /** True when a view should be shown for this jurisdiction. */
 export function viewAvailable(code: string | null | undefined, viewId: string, usBilling = import.meta.env?.VITE_ENABLE_US_BILLING === "1"): boolean {
+  // The manual legacy superbill cannot establish signed-note provenance.
+  // Reviewed exports are opened from Note Detail, also in full-surface builds.
+  if (viewId === 'superbills') return false;
   for (const [module, views] of Object.entries(MODULE_VIEWS) as [
     JurisdictionModule,
     readonly string[],

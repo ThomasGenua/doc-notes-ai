@@ -30,7 +30,7 @@ describe('signed-note billing review', { skip: !process.env.DATABASE_URL || !pro
       await tx.query("INSERT INTO public.profiles(user_id,full_name,individual_npi) VALUES($1,'Physician','1234567893') ON CONFLICT (user_id) DO UPDATE SET full_name=excluded.full_name,individual_npi=excluded.individual_npi",[owner]);
       await tx.query("INSERT INTO public.practices(id,name,country,npi) VALUES($1,'Test practice','US','1234567893')",[clinic]);
       await tx.query("INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'owner',true),($1,$3,'staff',true)",[clinic,owner,outsider]);
-      await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Fixture','One')",[patient,owner]);
+      await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name,date_of_birth) VALUES($1,$2,'Fixture','One','1990-12-31')",[patient,owner]);
       await tx.query(`INSERT INTO public.patient_notes(id,patient_id,physician_id,patient_name,notes,status)
         VALUES($1,$3,$4,'Fixture One',$5,'approved'),($2,$3,$4,'Fixture One',$5,'draft')`,[note,draft,patient,owner,source]);
     });
@@ -43,6 +43,10 @@ describe('signed-note billing review', { skip: !process.env.DATABASE_URL || !pro
     if (db) await Promise.all([db.pool.end(),db.adminPool !== db.pool ? db.adminPool.end() : Promise.resolve()]);
   });
   it('refuses disabled billing, unsigned notes, and another practice member across all actions', async () => {
+    const ontario = await fetch(base + '/billing/ohip/validate', {
+      method: 'POST', headers: { authorization: 'Bearer ' + ownerToken, 'content-type': 'application/json' }, body: '{}',
+    });
+    assert.equal(ontario.status, 404);
     process.env.ENABLE_US_BILLING = '0';
     assert.equal((await call(ownerToken,note)).status,404);
     process.env.ENABLE_US_BILLING = '1';
@@ -61,7 +65,8 @@ describe('signed-note billing review', { skip: !process.env.DATABASE_URL || !pro
     for (const format of ['pdf','csv']) {
       const res = await call(ownerToken,note,'POST',{revision:1,format},'/export');
       assert.equal(res.status,200);
-      const exported=await res.json() as { details: { provider_npi: string }; codes: unknown[] };
+      const exported=await res.json() as { details: { provider_npi: string; date_of_birth: string }; codes: unknown[] };
+      assert.equal(exported.details.date_of_birth,'1990-12-31');
       assert.equal(exported.details.provider_npi,'1234567893');
       assert.deepEqual(exported.codes,[{system:'ICD-10-CM',code:'M25.531'},{system:'CPT',code:'99213',modifiers:['25'],units:2}]);
       assert.ok(!JSON.stringify(exported).includes('wrist'));

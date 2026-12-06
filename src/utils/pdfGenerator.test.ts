@@ -5,6 +5,7 @@ import {
   buildNoteAttestation,
   buildNoteDocumentSections,
   createClinicalNotePdf,
+  createBillerPdf,
   isEmrExportTemplate,
   CLINICAL_PDF_TEMPLATES,
 } from './pdfGenerator';
@@ -407,4 +408,15 @@ describe('pdfGenerator — printed HTML (4 document.write call sites)', () => {
     expect(body).toMatch(/escapeHtml\(physicianName\)/);
     expect(body).toMatch(/escapeHtml\(rx\.medicationName\)/);
   });
+});
+
+it('renders confirmed biller rows across pages with the biller footer', async () => {
+  const load = async (kind: DocumentFont) => readFileSync('public/fonts/ClinicalDocument' + kind + '-Regular.ttf').toString('base64');
+  const footer = 'Prepared for your biller. GPTDoc does not submit claims.';
+  drawn.lines.length = 0;
+  const pdf = await createBillerPdf([...Array.from({ length: 48 }, () => ['CPT', '99213']), [footer, '']], load);
+  expect(pdf.output().slice(0,5)).toBe('%PDF-');
+  expect(pdf.getNumberOfPages()).toBeGreaterThan(1);
+  expect(drawn.lines).toContain('CPT: 99213');
+  expect(drawn.lines.at(-1)).toBe(footer);
 });

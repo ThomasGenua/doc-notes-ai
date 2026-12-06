@@ -140,7 +140,7 @@ export function chooseMembership(memberships: StaffMembership[], practiceId: str
  * member removed, a permission withdrawn or a seat cancelled while the request
  * was on its way is refused, not raced.
  */
-export async function confirmFrontDesk(tx: Executor, staffUserId: string, practiceId: string, clinicianId: string): Promise<void> {
+export async function confirmFrontDesk(tx: Executor, staffUserId: string, practiceId: string, clinicianId: string): Promise<StaffMembership> {
   await tx.query(
     `SELECT 1 FROM public.practice_members
       WHERE practice_id = $1 AND user_id = ANY($2::uuid[])
@@ -155,4 +155,5 @@ export async function confirmFrontDesk(tx: Executor, staffUserId: string, practi
   const membership = chooseMembership(await staffMemberships(staffUserId, tx), practiceId);
   if (!membership.covered) throw NO_SEAT;
   if (!(await allowedClinicians(practiceId, tx)).some((c) => c.id === clinicianId)) throw NOT_SHARED;
+  return membership;
 }

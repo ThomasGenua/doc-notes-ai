@@ -50,9 +50,9 @@ export function usReviewRoutes(app: Express) {
       if (!confirmed || !['CPT','ICD-10-CM'].every(system => confirmed.codes.some(c => c.system === system))) return { status: 422 } as const;
       const { rows: [details] } = await tx.query(`SELECT pr.name AS practice,pr.address AS practice_address,pr.npi AS practice_npi,
         f.full_name AS provider,f.individual_npi AS provider_npi,
-        pt.first_name,pt.last_name,pt.date_of_birth,pt.address,pt.us_state,pt.us_zip
+        pt.first_name,pt.last_name,to_char(pt.date_of_birth,'YYYY-MM-DD') AS date_of_birth,pt.address,pt.us_state,pt.us_zip
         FROM public.practices pr JOIN public.profiles f ON f.user_id=$2 JOIN public.patients pt ON pt.id=$3 AND pt.physician_id=$2
-        WHERE pr.id=$1 AND pr.country='US'`, [row.practice_id,req.actor.userId,row.patient_id]);
+        WHERE pr.id=$1 AND pr.country='US' AND private.valid_npi(pr.npi) AND private.valid_npi(f.individual_npi)`, [row.practice_id,req.actor.userId,row.patient_id]);
       if (!details?.practice_npi || !details.provider_npi || !details.provider) return { status: 422 } as const;
       const { rows: insurance } = await tx.query(`SELECT is_primary,payer_name,member_id,group_number,subscriber_name,relationship_to_patient,plan_type
         FROM public.patient_insurance WHERE patient_id=$1 AND physician_id=$2

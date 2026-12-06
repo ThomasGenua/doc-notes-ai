@@ -317,8 +317,8 @@ async function createLetterPdf(language: Language, content: string, fontLoader =
   return doc;
 }
 
-export async function downloadBillerPdf(rows: string[][]) {
-  const doc = await createLetterPdf('en',JSON.stringify(rows));
+export async function createBillerPdf(rows: string[][], fontLoader = loadDocumentFont) {
+  const doc = await createLetterPdf('en', JSON.stringify(rows), fontLoader);
   let y = 48;
   for (const [label,value] of [['Superbill',''], ...rows]) {
     const text = value ? label + ': ' + value : label;
@@ -330,6 +330,11 @@ export async function downloadBillerPdf(rows: string[][]) {
     }
     y += 4;
   }
+  return doc;
+}
+
+export async function downloadBillerPdf(rows: string[][]) {
+  const doc = await createBillerPdf(rows);
   doc.save('superbill.pdf');
 }
 
