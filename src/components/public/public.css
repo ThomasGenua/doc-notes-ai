@@ -133,6 +133,7 @@
   }
   @media (max-width: 639px) { .tour-panel { min-height: 13.25rem; } }
   @media (prefers-reduced-motion: no-preference) {
+    .hero-emphasis path { stroke-dasharray: 1; animation: hero-underline-draw 1s ease-out .35s both; }
     .landing-page:has(.tour-stage[data-playing="false"]), .landing-page[data-page-hidden], .landing-page [data-offscreen] { --landing-loop-state: paused; }
     .landing-stagger > :nth-child(2) { --stagger: 90ms; --card-period: 5.6s; }
     .landing-stagger > :nth-child(3) { --stagger: 180ms; --card-period: 4.4s; }
@@ -191,6 +192,7 @@
     .marquee-list { min-width: 0; flex-wrap: wrap; justify-content: center; padding-inline: 1rem; }
     .marquee-list[aria-hidden="true"] { display: none; }
   }
+  @keyframes hero-underline-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes landing-enter { from { opacity: .25; translate: 0 .65rem; } to { opacity: 1; translate: 0 0; } }
   @keyframes sticker-pop { from { opacity: 0; transform: translateY(12px) scale(.78); } to { opacity: 1; transform: none; } }
   @keyframes sticker-float { 50% { transform: translate(2px, var(--rise)) rotate(calc(var(--lean) + 3deg)); } }
