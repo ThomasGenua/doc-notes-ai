@@ -308,7 +308,9 @@ describe('the front desk', { skip: !HAS_DB }, () => {
       ['416-555-0199', null, 'Dana', '1988-07-09', '1234567890', 'ON']);
     assert.equal((await send(staff, 'PATCH', `/front-desk/patients/${created.id}`, { practiceId, firstName: 'Only This' })).status, 400);
     assert.equal((await send(staff, 'PATCH', `/front-desk/patients/${created.id}`, { practiceId, healthCardNumber: '12' })).status, 400);
-    await db.adminPool.query("UPDATE public.practices SET country='US' WHERE id=$1",[practiceId]);
+    const changeCountry = (country: string) => db.withActor({userId:owner.id,email:owner.email}, tx =>
+      tx.query('UPDATE public.practices SET country=$1 WHERE id=$2',[country,practiceId]));
+    await changeCountry('US');
     try {
       const search = (q: string) => call(staff, '/front-desk/patients?practiceId='+practiceId+'&clinicianId='+provider.id+'&q='+q);
       const result = await (await search('Dana')).json() as {patients: Json[]};
@@ -316,7 +318,7 @@ describe('the front desk', { skip: !HAS_DB }, () => {
       assert.deepEqual((await (await search('1234567890')).json() as {patients: Json[]}).patients,[]);
       assert.equal((await send(staff,'PATCH','/front-desk/patients/'+created.id,{practiceId,healthCardNumber:'1234567890'})).status,400);
     } finally {
-      await db.adminPool.query("UPDATE public.practices SET country='CA' WHERE id=$1",[practiceId]);
+      await changeCountry('CA');
     }
   });
 

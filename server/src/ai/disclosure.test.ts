@@ -34,6 +34,7 @@ const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
 describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   /** Every request body the stub gateway received, in order. */
   let received: string[] = [];
+  let completion = 'ok';
   let gateway: Server;
   let api: Server;
   let baseUrl = '';
@@ -59,7 +60,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
         res.end(
           req.url?.includes('/audio/transcriptions')
             ? JSON.stringify({ text: 'transcribed text' })
-            : JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+            : JSON.stringify({ choices: [{ message: { content: completion } }] }),
         );
       });
     });
@@ -572,4 +573,37 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       await restoreDisclosureFunction();
     }
   });
+  it('uses the signed US chart and filters a mock response before showing suggestions', async () => {
+    const db = await import('../db.js');
+    const practice = randomUUID(), note = randomUUID();
+    const excerpt = 'Reviewed right wrist pain';
+    await db.withoutActor(async tx => {
+      await tx.query("INSERT INTO public.practices(id,name,country) VALUES($1,'Fixture','US')",[practice]);
+      await tx.query("INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'owner',true)",[practice,physicianId]);
+      await tx.query("INSERT INTO public.patient_notes(id,patient_id,physician_id,patient_name,notes,status) VALUES($1,$2,$3,'Fixture',$4,'approved')",
+        [note,consentingPatientId,physicianId,excerpt]);
+    });
+    const valid = {system:'CPT',code:'99213',quote:'right wrist pain'};
+    completion = JSON.stringify({suggestions:[valid,{...valid,code:'99215'},{...valid,quote:'absent'}]});
+    process.env.ENABLE_US_BILLING = '1';
+    try {
+      const before = received.length;
+      const call = (payload: unknown) => fetch(baseUrl+'/ai/ai-coding-suggestions',{
+        method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(payload),
+      });
+      const body = {noteId:note,candidates:['99213'],aiConsent:true};
+      assert.equal((await call({...body,noteText:'client supplied'})).status,400);
+      assert.equal(received.length,before);
+      const response = await call(body);
+      assert.equal(response.status,200);
+      assert.deepEqual(await response.json(),{suggestions:[valid]});
+      assert.equal(received.length,before+1);
+      assert.ok(received.at(-1)?.includes(excerpt));
+      assert.ok(received.at(-1)?.includes('supplied CPT candidates'));
+    } finally {
+      completion = 'ok';
+      delete process.env.ENABLE_US_BILLING;
+    }
+  });
+
 });
