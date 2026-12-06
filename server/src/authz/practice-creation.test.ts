@@ -190,8 +190,7 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
       body: JSON.stringify({ p_name: 'Jurisdiction fixture', p_country: 'CA' }),
     });
     assert.equal(createdPractice.status, 200);
-    const practice = await createdPractice.json();
-    const id = Array.isArray(practice) ? practice[0].id : practice.id;
+    const { id } = await createdPractice.json() as { id: string };
     created.push(id);
     const patch = (token: string) => fetch(baseUrl + '/data/practices?id=eq.' + id, {
       method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },

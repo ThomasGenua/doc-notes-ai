@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { cptCode, signedReview, supportedSuggestions, usBillingEnabled, auditReview } from './usSignedReview.js';
+import { US_SIGNED_CODING_PROMPT } from './codingJurisdiction.js';
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { boundaryPublicState, dataBoundaryRefusal, gatewayUrl } from './boundary.js';
@@ -85,7 +88,7 @@ export function aiRoutes(app: Express): void {
         return void response.status(503).json({ error: 'AI service is not configured' });
       }
 
-      const body = (request.body ?? {}) as Record<string, any>;
+      let body = (request.body ?? {}) as Record<string, any>;
       // Coding prompts ask for the practice's code sets, never the client's
       // claim about them (issue #10).
       let jurisdiction: CodingJurisdiction | undefined;
@@ -96,6 +99,20 @@ export function aiRoutes(app: Express): void {
           request.log.error({ err }, `${name}: could not read the practice jurisdiction`);
           return void response.status(503).json({ error: "Could not read the practice's jurisdiction. Try again." });
         }
+      }
+      let usCoding: { note: string; candidates: string[] } | undefined;
+      if (name === 'ai-coding-suggestions' && jurisdiction === 'US') {
+        if (!usBillingEnabled()) return void response.sendStatus(404);
+        const parsed = z.object({ noteId: z.uuid(), candidates: z.array(cptCode).max(20), aiConsent: z.literal(true) }).strict().safeParse(body);
+        if (!parsed.success) return void response.status(400).json({ error: 'A signed note and CPT candidates are required.' });
+        const saved = await withActor(request.actor, async tx => {
+          const row = await signedReview(tx, request.actor, parsed.data.noteId);
+          if (row) await auditReview(tx, request.actor, row.note_id, row.patient_id, 'view', 'suggestions_requested', row.revision);
+          return row;
+        });
+        if (!saved) return void response.sendStatus(404);
+        usCoding = { note: saved.notes, candidates: parsed.data.candidates };
+        body = { patientId: saved.patient_id, aiConsent: true, noteText: saved.notes };
       }
       const spec = resolveSpec(name, body, jurisdiction);
 
@@ -153,7 +170,7 @@ export function aiRoutes(app: Express): void {
         return void response.status(400).json({ error: invalid });
       }
 
-      let userMessage = spec.buildUserMessage(body);
+      let userMessage = usCoding ? JSON.stringify({ signedNote: usCoding.note, cptCandidates: usCoding.candidates }) : spec.buildUserMessage(body);
       if (body.intakeSelection != null && body.intakeNoteId != null) return void response.status(400).json({ error: 'Choose either a saved note context or an appointment intake, not both.' });
       if (body.intakeSelection != null) {
         if (!['voice-to-note', 'refine-note', 'verify-note-grounding'].includes(name) || typeof userMessage !== 'string') return void response.status(400).json({ error: 'Intake selection is supported only when drafting, reviewing or revising a visit note.' });
@@ -234,7 +251,7 @@ export function aiRoutes(app: Express): void {
         body: JSON.stringify({
           model: spec.model,
           messages: [
-            { role: 'system', content: spec.systemPrompt },
+            { role: 'system', content: usCoding ? US_SIGNED_CODING_PROMPT : spec.systemPrompt },
             ...history,
             { role: 'user', content: userMessage },
           ],
@@ -305,10 +322,12 @@ export function aiRoutes(app: Express): void {
 
       try {
         const parsed = JSON.parse(stripFence(content));
+        if (usCoding) return void response.json({ suggestions: supportedSuggestions(parsed, usCoding.note, usCoding.candidates) });
         return void response.json(spec.postProcess ? spec.postProcess(parsed) : parsed);
       } catch {
         // Models occasionally return prose despite response_format. Surface the
         // raw content rather than a parse error so the caller can decide.
+        if (usCoding) return void response.status(502).json({ error: "Coding suggestions could not be read." });
         return void response.json({ raw: content });
       }
   });

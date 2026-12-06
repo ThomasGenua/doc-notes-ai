@@ -10,6 +10,7 @@ import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
 import { rpcRoutes } from './data/rpc.js';
 import { storageRoutes } from './storage/routes.js';
+import { usReviewRoutes } from './clinical/us-review-routes.js';
 import { aiRoutes } from './ai/routes.js';
 import { instructionRoutes } from './instructions/routes.js';
 import { scribeRoutes } from './scribe/routes.js';
@@ -225,6 +226,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   storageRoutes(app);
   aiConsentRoutes(app);
   aiRoutes(app);
+  usReviewRoutes(app);
   instructionRoutes(app);
   scribeRoutes(app);
   letterRoutes(app);

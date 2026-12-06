@@ -311,12 +311,33 @@ export function buildNoteAttestation(note: PatientNote, physicianName: string): 
   };
 }
 
+async function createLetterPdf(language: Language, content: string, fontLoader = loadDocumentFont) {
+  const doc = new jsPDF({ unit: "pt", format: "letter", compress: true, putOnlyUsedFonts: true });
+  registerDocumentFont(doc, await fontLoader(documentFontFor(language, content)));
+  return doc;
+}
+
+export async function downloadBillerPdf(rows: string[][]) {
+  const doc = await createLetterPdf('en',JSON.stringify(rows));
+  let y = 48;
+  for (const [label,value] of [['Superbill',''], ...rows]) {
+    const text = value ? label + ': ' + value : label;
+    assertDocumentGlyphs(doc,text);
+    doc.setFontSize(label === 'Superbill' ? 16 : 11);
+    for (const line of doc.splitTextToSize(text,510)) {
+      if (y > 738) { doc.addPage(); y = 48; }
+      doc.text(line,48,y); y += 17;
+    }
+    y += 4;
+  }
+  doc.save('superbill.pdf');
+}
+
 export async function createClinicalNotePdf(data: ClinicalNotePdfData, fontLoader: (kind: DocumentFont) => Promise<string> = loadDocumentFont) {
   const { note, physicianName = "Clinician", clinicName = "GPTDoc Clinic", format: pdfFormat = "clinical-summary", avsContent } = data;
   const language = data.documentLanguage ?? 'en';
   const ui = (source: string, params?: Record<string, string | number>) => uiMessage(language, source, params);
-  const doc = new jsPDF({ unit: "pt", format: "letter", compress: true, putOnlyUsedFonts: true });
-  registerDocumentFont(doc, await fontLoader(documentFontFor(language, JSON.stringify(data))));
+  const doc = await createLetterPdf(language, JSON.stringify(data), fontLoader);
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 48;

@@ -1306,7 +1306,7 @@ export function VoiceNoteGenerator({
           variant: ignored ? "destructive" : undefined,
         });
         // Coding suggestions in ambient mode, where the deployment allows them.
-        if (ambientMode && aiClinicalFunctions === true) {
+        if (ambientMode && aiClinicalFunctions === true && jurisdictionCode !== 'US') {
           setIsCoding(true);
           try {
             const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
@@ -1339,7 +1339,7 @@ export function VoiceNoteGenerator({
     // was selected when the screen opened, including the SOAP default that is
     // in place before the templates have loaded.
   }, [
-    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, previousVisits, scribeStyleMode, visitContext, toast, transcript, turns, intakeSelection, appointmentId,
+    aiConsented, ambientMode, aiClinicalFunctions, jurisdictionCode, onNoteGenerated, patientContext, previousVisits, scribeStyleMode, visitContext, toast, transcript, turns, intakeSelection, appointmentId,
     activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat, mixedNeedsNoteLanguage, ui,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
@@ -1842,7 +1842,7 @@ export function VoiceNoteGenerator({
               <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
               <div>
                 <Label htmlFor="scribe-ambient-mode" className="text-sm font-medium cursor-pointer">{ui("Ambient scribe mode")}</Label>
-                <p className="text-xs text-muted-foreground">{aiClinicalFunctions === true
+                <p className="text-xs text-muted-foreground">{aiClinicalFunctions === true && jurisdictionCode !== 'US'
                     ? (billsCpt
                       ? ui("Drafts the note as you talk, then identifies speakers and suggests ICD/CPT codes when you stop.")
                       : ui("Drafts the note as you talk, then identifies speakers and suggests {system} diagnosis codes when you stop.", { system: jurisdiction.diagnosisSystem }))

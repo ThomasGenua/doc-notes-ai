@@ -69,6 +69,7 @@ import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { PrescriptionDraftsCard } from "./PrescriptionDraftsCard";
 import { VirtualVisitCard } from "./VirtualVisitCard";
 import { visitModality } from "@/lib/virtualVisit";
+import { UsSignedReview } from "./UsSignedReview";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
@@ -2593,7 +2594,7 @@ export function NoteDetailView({
                 : ui("Clinical AI availability has not been confirmed. Treatment suggestions are unavailable.")}
             </p>
           )}
-          {aiClinicalFunctions === true && !isNew && note && formData.notes && (
+          {practiceCountry !== 'US' && aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
               <CollapsibleTrigger asChild>
                 <Button variant="outline" className="w-full justify-between">
@@ -2616,8 +2617,10 @@ export function NoteDetailView({
             </Collapsible>
           )}
 
+          {practiceCountry === 'US' && import.meta.env.VITE_ENABLE_US_BILLING === '1' && note?.signedAt && !isNew &&
+            <UsSignedReview key={note.id} noteId={note.id} consented={aiConsentActive === true} />}
           {/* AI Coding Suggestions */}
-          {aiClinicalFunctions === true && !isNew && note && formData.notes && (
+          {practiceCountry !== 'US' && aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <AICodingSuggestionsWidget
               patientId={notePatientId ?? undefined}
               // Same gate as the follow-up review above: the note goes to the
