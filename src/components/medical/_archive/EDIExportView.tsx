@@ -259,7 +259,7 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
         placeOfService: '11',
         frequencyCode: '1',
         providerSignatureOnFile: true,
-        releaseInfoCode: 'Y',
+        // This archived form lacks filing and release particulars. The generator refuses incomplete inputs.
         assignmentAccepted: 'Y',
       },
       diagnoses: (claim.claimData?.diagnoses ?? []).map((d: unknown) => ({

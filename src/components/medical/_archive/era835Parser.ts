@@ -265,21 +265,13 @@ function formatDate(dateStr: string | undefined): string {
 }
 
 function getClaimStatus(statusCode: string, paidAmount: number, chargedAmount: number): 'paid' | 'denied' | 'partial' {
-  // Status codes: 1=Processed as Primary, 2=Processed as Secondary, 3=Processed as Tertiary, 4=Denied, 19=Processed as Primary, forwarded to additional payer(s), 20=Processed as Secondary, forwarded to additional payer(s), 21=Processed as Tertiary, forwarded to additional payer(s), 22=Reversal of Previous Payment, 23=Not Our Claim, forwarded to Additional Payer(s), 25=Rejected Primary Claim
-
-  if (statusCode === '4' || statusCode === '22' || statusCode === '25') {
-    return 'denied';
+  if (statusCode === '4') return 'denied';
+  // Reversals, forwarding-only and unknown adjudications need distinct states.
+  // Reject these transactions until this importer can represent them.
+  if (!['1','2','3','19','20','21'].includes(statusCode) || paidAmount < 0 || chargedAmount < 0) {
+    throw new Error('Unsupported remittance status');
   }
-  
-  if (paidAmount === 0) {
-    return 'denied';
-  }
-  
-  if (paidAmount < chargedAmount * 0.9) {
-    return 'partial';
-  }
-  
-  return 'paid';
+  return paidAmount < chargedAmount ? 'partial' : 'paid';
 }
 
 export function generateSampleERA835(): string {

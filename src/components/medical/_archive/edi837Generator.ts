@@ -79,6 +79,12 @@ export function validateClaimForEDI(claim: EDI837ClaimData): EDIValidationResult
     if (typeof value === 'string') return /[~*:^\r\n]/.test(value);
     return Boolean(value && typeof value === 'object' && Object.values(value).some(unsafeElement));
   };
+  if (!/^[A-Z0-9]{2}$/.test(claim.claim.filingIndicator ?? '') ||
+      !['A','B','C'].includes(claim.claim.providerAssignmentCode ?? '') ||
+      !['Y','I'].includes(claim.claim.releaseInfoCode ?? '') ||
+      !['Y','N'].includes(claim.claim.assignmentAccepted)) {
+    errors.push({field:'claim',message:'Check filing indicator, assignment and release particulars',severity:'error'});
+  }
   if (unsafeElement(claim)) errors.push({field:'elements',message:'Invalid date or reserved X12 separator in input',severity:'error'});
   if (!/^\d{1,9}$/.test(claim.interchange.controlNumber) ||
       ![claim.interchange.senderQualifier,claim.interchange.receiverQualifier].every(q => /^[A-Z0-9]{2}$/.test(q)) ||
@@ -339,10 +345,10 @@ function generate2000B(claim: EDI837ClaimData, hlCounter: number, parentHL: numb
   lines.push(seg(
     'SBR',
     sub.payerResponsibilityCode,                   // SBR01 - Payer Responsibility
-    sub.relationshipCode,                          // SBR02 - Relationship Code
+    hasPatient ? '' : sub.relationshipCode,     // The dependent relationship belongs in PAT01.
     sub.groupNumber || '',                         // SBR03 - Group Number
     '', '', '', '', '',
-    ''                                             // SBR09 - Claim Filing Indicator
+    claim.claim.filingIndicator || ''              // SBR09 - Claim Filing Indicator
   ));
 
   // NM1 - Subscriber Name
@@ -446,9 +452,9 @@ function generate2300(claim: EDI837ClaimData): string[] {
     '', '',                                        // CLM03-04 - Not used
     facilityCode,                                  // CLM05 - Facility/Location
     clm.providerSignatureOnFile ? 'Y' : 'N',       // CLM06 - Provider signature
-    clm.assignmentAccepted,                        // CLM07 - Assignment accepted
-    clm.releaseInfoCode,                           // CLM08 - Benefit assignment
-    'Y'                                            // CLM09 - Release of info
+    clm.providerAssignmentCode || '',              // CLM07 - Provider assignment
+    clm.assignmentAccepted,                        // CLM08 - Benefit assignment
+    clm.releaseInfoCode || ''                      // CLM09 - Release of info
   ));
 
   // DTP - Service Date

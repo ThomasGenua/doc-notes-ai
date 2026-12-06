@@ -89,7 +89,9 @@ export interface EDIClaimDetails {
   placeOfService: string;    // 2-digit POS code (11 = Office, 12 = Home, etc.)
   frequencyCode: string;     // 1 = Original, 7 = Replacement, 8 = Void
   providerSignatureOnFile: boolean;
-  releaseInfoCode: 'Y' | 'N';
+  releaseInfoCode?: 'Y' | 'I';
+  providerAssignmentCode?: 'A' | 'B' | 'C';
+  filingIndicator?: string;
   assignmentAccepted: 'Y' | 'N';
   priorAuthNumber?: string;
 }
