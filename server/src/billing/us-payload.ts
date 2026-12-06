@@ -22,7 +22,7 @@ export function checkoutPayload(country: CodingJurisdiction, input: Stripe.Check
   const parsed = checkout.safeParse(input);
   if (!parsed.success || input.success_url !== returnUrl('success') + '&session_id={CHECKOUT_SESSION_ID}' ||
       input.cancel_url !== returnUrl('cancelled')) throw new Error('US subscription checkout permits account billing fields only.');
-  return parsed.data;
+  return input;
 }
 
 export function portalPayload(country: CodingJurisdiction, input: Stripe.BillingPortal.SessionCreateParams, returnUrl:string) {
