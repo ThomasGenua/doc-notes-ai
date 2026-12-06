@@ -48,9 +48,9 @@ function TourPanel({ active, fr }: { active: number; fr: boolean }) {
   if (active === 0) return (
     <>
       <div className="tour-wave">
-        <div className="flex items-center justify-between gap-3 text-xs font-semibold">
+        <div className="flex items-center justify-between gap-3 text-xs font-medium">
           <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full bg-coral" />{fr ? "Enregistrement" : "Recording"}</span>
-          <span className="font-mono tabular-nums">08:42</span>
+          <span className="tabular-nums">08:42</span>
         </div>
         <div className="mt-2 flex h-[60px] items-center gap-[3px]" aria-hidden="true">
           {wave.map((height, i) => <span key={i} className="wave-bar" style={{ height: height + "%", animationDelay: `-${i * 90}ms` }} />)}
@@ -117,7 +117,7 @@ export function HeroProductTour({ inView }: { inView: boolean }) {
       <div className="tour-window">
         <div className="grid min-h-11 grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-center gap-1 border-b bg-muted/60 px-3 sm:px-4">
           <span className="flex gap-1" aria-hidden="true"><i className="size-2 rounded-full bg-coral" /><i className="size-2 rounded-full bg-sun" /><i className="size-2 rounded-full bg-primary" /></span>
-          <span className="text-center text-xs font-semibold text-muted-foreground">{fr ? "Exemple de consultation" : "Illustrative consultation"}</span>
+          <span className="text-center text-xs font-medium text-muted-foreground">{fr ? "Exemple de consultation" : "Illustrative consultation"}</span>
           {!reduced && <Button size="icon" variant="ghost" type="button" onClick={() => setPlaying(value => !value)} aria-label={fr ? (playing ? "Mettre l’animation en pause" : "Lire l’animation") : (playing ? "Pause animation" : "Play animation")}>{playing ? <Pause /> : <Play />}</Button>}
         </div>
         <div className="p-4 sm:p-5">
@@ -125,7 +125,7 @@ export function HeroProductTour({ inView }: { inView: boolean }) {
             {steps.map((item, index) => (
               <div key={item.en} aria-hidden={index !== active} className={cn("tour-heading flex items-center gap-3", item.tone)}>
                 <span className="icon-chip"><item.icon className="size-5" /></span>
-                <div><p className="font-display text-xl font-bold leading-tight">{fr ? item.fr : item.en}</p><p className="text-xs text-muted-foreground">{item.sub[fr ? 1 : 0]}</p></div>
+                <div><p className="font-display text-xl font-semibold leading-tight">{fr ? item.fr : item.en}</p><p className="text-xs text-muted-foreground">{item.sub[fr ? 1 : 0]}</p></div>
                 <AudioLines className="ml-auto size-6 shrink-0 text-muted-foreground" aria-hidden="true" />
               </div>
             ))}
@@ -138,7 +138,7 @@ export function HeroProductTour({ inView }: { inView: boolean }) {
             ))}
           </div>
         </div>
-        <div className="flex items-center border-t bg-muted/40 px-2 py-1 sm:gap-1 sm:px-3">
+        <div className="flex flex-wrap items-center border-t bg-muted/40 px-2 py-1 sm:gap-1 sm:px-3">
           {steps.map((item, i) => (
             <button key={item.en} type="button" aria-label={fr ? item.fr : item.en} aria-pressed={i === active} title={fr ? item.fr : item.en}
               onClick={() => { setActive(i); setPlaying(false); }}
@@ -146,7 +146,7 @@ export function HeroProductTour({ inView }: { inView: boolean }) {
               <item.icon className="size-4" />
             </button>
           ))}
-          <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => { setActive(value => (value + 1) % steps.length); setPlaying(false); }}>{fr ? "Suite" : "Next"}<ArrowRight /></Button>
+          <Button type="button" variant="ghost" size="sm" className="ml-auto shrink-0 px-2 sm:px-3.5" onClick={() => { setActive(value => (value + 1) % steps.length); setPlaying(false); }}>{fr ? "Suite" : "Next"}<ArrowRight className="hidden sm:block" /></Button>
         </div>
       </div>
     </div>

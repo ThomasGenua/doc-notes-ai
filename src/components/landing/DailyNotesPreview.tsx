@@ -16,9 +16,9 @@ export function DailyNotesPreview() {
       <div className="mb-5 flex items-center justify-between gap-3">
         <div>
           <p className="eyebrow text-muted-foreground">{fr ? 'Exemple de journée' : 'Illustrative day'}</p>
-          <h2 className="text-2xl font-bold">{fr ? 'Visites et notes' : 'Visits & notes'}</h2>
+          <h2 className="text-2xl font-semibold">{fr ? 'Visites et notes' : 'Visits & notes'}</h2>
         </div>
-        <span className="rounded-full bg-sun-wash px-3 py-1 text-xs font-semibold text-sun-ink">4 {fr ? 'visites' : 'visits'}</span>
+        <span className="rounded-full bg-sun-wash px-3 py-1 text-xs font-medium text-sun-ink">4 {fr ? 'visites' : 'visits'}</span>
       </div>
       <ul className="landing-stagger space-y-2">
         {visits.map(([time, name, reason, status], index) => {

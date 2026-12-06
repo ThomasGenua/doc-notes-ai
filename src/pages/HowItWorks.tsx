@@ -31,8 +31,8 @@ export default function HowItWorks() {
         <ol className="relative mx-auto mt-8 max-w-4xl space-y-4">
           {steps.map(([title, text], i) => (
             <li key={title} className={`flex items-start gap-4 rounded-2xl border bg-card p-5 shadow-card sm:gap-6 sm:p-7 ${['tone-mint','tone-sun','tone-coral','tone-violet','tone-mint'][i]}`}>
-              <span className="icon-chip icon-chip-solid font-display text-xl font-bold">{i + 1}</span>
-              <div><h2 className="text-xl font-bold">{title}</h2><p className="mt-1 leading-7 text-muted-foreground">{text}</p></div>
+              <span className="icon-chip icon-chip-solid font-display text-xl font-semibold">{i + 1}</span>
+              <div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-1 leading-7 text-muted-foreground">{text}</p></div>
             </li>
           ))}
         </ol>

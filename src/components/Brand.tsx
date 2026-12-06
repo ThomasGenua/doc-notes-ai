@@ -20,7 +20,7 @@ export function Brand({ className, onDark = false }: { className?: string; onDar
         className,
       )}
     >
-      <img src={logoUrl} alt="GPTDoc" className="h-[1.35em] w-auto max-w-[9em] object-contain" />
+      <img src={logoUrl} width={2087} height={754} alt="GPTDoc" className="h-[1.35em] w-auto max-w-[9em] object-contain" />
     </span>
   );
 }

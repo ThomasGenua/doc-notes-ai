@@ -9,6 +9,10 @@ Production runs the `gptdoc-v1-launch` line. `main` split from it on
 branch cut from the exact commit production runs.
 
 
+## [Unreleased] — Typography
+
+The public site, sign-in pages, doctor and admin-staff workspaces, and superadmin portal now use self-hosted Poppins, with lighter headings and controls.
+
 ## [Unreleased] — Individual Doctor and Admin staff subscriptions
 
 Admin staff can sign up, confirm their email, manage appointments and turn typed notes into structured drafts. Their plan costs CAD $56 per month or CAD $560 per year. Doctors retain professional verification, consultation recording, transcription and note signing.

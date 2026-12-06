@@ -216,7 +216,7 @@ export default function Auth() {
     </Helmet>
     <main className="auth-canvas min-h-dvh px-4 py-5 sm:py-10 md:grid md:content-center">
       <div className="mx-auto w-full max-w-5xl">
-        <Link to="/" className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-2 text-sm font-semibold text-muted-foreground hover:text-primary">
+        <Link to="/" className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-2 text-sm font-medium text-muted-foreground hover:text-primary">
           <ArrowLeft className="size-4" />{fr ? 'Accueil' : 'Back home'}
         </Link>
         <LanguageToggle className="ml-3" />
@@ -224,25 +224,25 @@ export default function Auth() {
           <header className="auth-banner">
             <SignalArt className="auth-art" />
             <Brand onDark className="relative" />
-            <h1 className="relative mt-5 max-w-sm text-3xl font-bold leading-tight sm:text-4xl">
+            <h1 className="relative mt-5 max-w-sm text-3xl font-semibold leading-tight sm:text-4xl">
               {mode === 'signup' ? (fr ? 'Créez votre compte' : 'Create your account') : mode === 'forgot' ? 'Reset your password' : simpleMessage ? 'Check your email' : mode === 'update-password' ? 'Choose a new password' : 'Sign in to GPTDoc'}
             </h1>
             {mode === 'signup' && <p className="relative mt-3 max-w-xs text-sm leading-6 text-[#d5e7da]">{fr ? 'Pour les médecins et le personnel administratif au Canada, au Royaume-Uni et aux États-Unis.' : 'For doctors and medical office staff in Canada, the UK, and the US.'}</p>}
           </header>
           <div className="min-w-0">
     {simpleMessage ? <div className="auth-panel text-center"><CheckCircle2 className="mx-auto h-10 w-10 text-primary" /><p className="mt-4 text-muted-foreground">{mode === 'reset-sent' ? 'If that account exists, a password reset link is on its way.' : 'Your password has been updated.'}</p><Button className="mt-6" onClick={() => setMode('signin')}>Continue to sign in</Button></div> :
-    mode === 'forgot' ? <form onSubmit={sendReset} className="auth-panel space-y-4"><Field label="Email"><Input type="email" value={form.email} onChange={e => setForm({...form,email:e.target.value})} required /></Field><Button className="w-full" disabled={busy}>Send reset link</Button><button type="button" onClick={() => setMode('signin')} className="min-h-10 w-full text-sm font-semibold text-primary">Back to sign in</button></form> :
+    mode === 'forgot' ? <form onSubmit={sendReset} className="auth-panel space-y-4"><Field label="Email"><Input type="email" value={form.email} onChange={e => setForm({...form,email:e.target.value})} required /></Field><Button className="w-full" disabled={busy}>Send reset link</Button><button type="button" onClick={() => setMode('signin')} className="min-h-10 w-full text-sm font-medium text-primary">Back to sign in</button></form> :
     mode === 'update-password' ? <form onSubmit={updatePassword} className="auth-panel space-y-4"><Field label="New password"><PasswordInput value={form.password} onChange={e => setForm({...form,password:e.target.value})} minLength={PASSWORD_MIN_LENGTH} required autoComplete="new-password" toggleLabel="Show or hide new password" /><PasswordStrengthIndicator password={form.password} /></Field><Field label="Confirm password"><PasswordInput value={form.confirmPassword} onChange={e => setForm({...form,confirmPassword:e.target.value})} required autoComplete="new-password" toggleLabel="Show or hide confirm password" /></Field><Button className="w-full" disabled={busy}>Update password</Button></form> :
     <form onSubmit={submit} className="auth-panel space-y-4">
       {mode === 'signup' && <>
         <fieldset>
-          <legend className="mb-2 text-sm font-semibold">{fr ? 'Je suis…' : 'I am a…'}</legend>
+          <legend className="mb-2 text-sm font-medium">{fr ? 'Je suis…' : 'I am a…'}</legend>
           <div className="grid grid-cols-2 gap-1 rounded-2xl border bg-muted p-1">
             {(['doctor', 'admin_staff'] as const).map(type => (
               <label key={type} className="min-w-0 cursor-pointer">
                 <input className="peer sr-only" type="radio" name="accountType" value={type}
                   checked={accountType === type} onChange={() => setAccountType(type)} />
-                <span className="flex min-h-11 items-center justify-center rounded-xl px-2 text-center text-sm font-semibold text-muted-foreground peer-checked:bg-card peer-checked:text-primary peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                <span className="flex min-h-11 items-center justify-center rounded-xl px-2 text-center text-sm font-medium text-muted-foreground peer-checked:bg-card peer-checked:text-primary peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
                   {type === 'doctor' ? (fr ? 'Médecin' : 'Doctor') : (fr ? 'Personnel administratif' : 'Admin staff')}
                 </span>
               </label>
@@ -314,13 +314,13 @@ export default function Auth() {
         </div>}
       </> : <div className="flex items-center justify-between">
         <RememberMeCheckbox checked={form.remember} onCheckedChange={remember => setForm({...form,remember})} />
-        <button type="button" onClick={() => setMode('forgot')} className="min-h-10 text-sm font-semibold text-primary">Forgot password?</button>
+        <button type="button" onClick={() => setMode('forgot')} className="min-h-10 text-sm font-medium text-primary">Forgot password?</button>
       </div>}
       <Button className="w-full" disabled={busy}>
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === 'signup' ? (fr ? 'Créer un compte' : 'Create account') : (fr ? 'Se connecter' : 'Sign in')}
       </Button>
     </form>}
-    {!simpleMessage && mode !== 'forgot' && mode !== 'update-password' && <p className="mt-5 text-center text-sm text-muted-foreground">{mode === 'signup' ? (fr ? 'Vous avez déjà un compte?' : 'Already have an account?') : (fr ? 'Vous découvrez GPTDoc?' : 'New to GPTDoc?')} <button type="button" className="min-h-10 font-semibold text-primary" onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}>{mode === 'signup' ? (fr ? 'Se connecter' : 'Sign in') : (fr ? 'Créer un compte' : 'Create an account')}</button></p>}
+    {!simpleMessage && mode !== 'forgot' && mode !== 'update-password' && <p className="mt-5 text-center text-sm text-muted-foreground">{mode === 'signup' ? (fr ? 'Vous avez déjà un compte?' : 'Already have an account?') : (fr ? 'Vous découvrez GPTDoc?' : 'New to GPTDoc?')} <button type="button" className="min-h-10 font-medium text-primary" onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}>{mode === 'signup' ? (fr ? 'Se connecter' : 'Sign in') : (fr ? 'Créer un compte' : 'Create an account')}</button></p>}
           </div>
         </div>
       </div>

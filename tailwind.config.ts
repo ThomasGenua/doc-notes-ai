@@ -2,6 +2,8 @@ import type { Config } from "tailwindcss";
 import tailwindcssAnimate from "tailwindcss-animate";
 import typography from "@tailwindcss/typography";
 
+const poppins = ["var(--ui-font, Poppins)", "system-ui", "sans-serif"];
+
 export default {
   darkMode: ["class"],
   content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
@@ -25,9 +27,12 @@ export default {
         short: { raw: "(max-height: 760px)" },
       },
       fontFamily: {
-        sans: ["DM Sans Variable", "system-ui", "sans-serif"],
-        display: ["Bricolage Grotesque Variable", "DM Sans Variable", "system-ui", "sans-serif"],
+        sans: poppins,
+        display: poppins,
+        mono: poppins,
       },
+      fontWeight: { bold: "600" },
+      letterSpacing: { tight: "-0.01em" },
       colors: {
         tone: { DEFAULT: "hsl(var(--wash))", foreground: "hsl(var(--tone-ink))" },
         mint: { DEFAULT: "hsl(var(--mint))", wash: "hsl(var(--mint-wash))", ink: "hsl(var(--mint-ink))" },

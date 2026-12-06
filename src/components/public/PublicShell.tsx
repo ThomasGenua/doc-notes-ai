@@ -18,11 +18,11 @@ export function PublicShell({ children }: { children: ReactNode }) {
   ];
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
+    <div className="public-shell min-h-dvh bg-background text-foreground">
       <header className="public-header sticky top-0 z-40 border-b border-border/70 bg-background/95 backdrop-blur-xl">
         <div className="site-width flex min-h-[4.5rem] items-center justify-between gap-3">
-          <Link to="/" className="inline-flex min-h-11 items-center rounded-xl" onClick={() => setOpen(false)} aria-label="GPTDoc home">
-            <Brand />
+          <Link to="/" className="inline-flex min-h-11 min-w-0 items-center rounded-xl" onClick={() => setOpen(false)} aria-label="GPTDoc home">
+            <Brand className="max-w-full [&_img]:max-w-full" />
           </Link>
           <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary navigation">
             {links.map(item => <NavLink key={item.to} to={item.to} className="site-nav-link">{item.label}</NavLink>)}
@@ -32,7 +32,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
             <Button variant="ghost" asChild><Link to="/auth">{fr ? "Connexion" : "Sign in"}</Link></Button>
             <Button asChild><Link to="/auth?mode=signup">{fr ? "Créer un compte" : "Create account"}<ArrowRight /></Link></Button>
           </div>
-          <div className="flex items-center gap-1 lg:hidden">
+          <div className="flex shrink-0 items-center gap-1 lg:hidden">
             <ThemeToggle /><LanguageToggle />
             <Button type="button" variant="outline" size="icon" onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open} aria-controls="public-menu">
               {open ? <X /> : <Menu />}

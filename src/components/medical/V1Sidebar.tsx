@@ -65,7 +65,7 @@ export function V1Sidebar({
         onClick={() => navigate(item.id)}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold transition-colors md:short:min-h-10 md:short:py-1",
+          "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors md:short:min-h-10 md:short:py-1",
           active ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         )}
       >
@@ -106,7 +106,7 @@ export function V1Sidebar({
               {moreItems.length > 0 && (
                 <div className="border-t border-sidebar-border pt-4 md:short:pt-3">
                   <Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
-                    <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-sidebar-foreground hover:bg-sidebar-accent md:short:min-h-10 md:short:py-1">
+                    <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent md:short:min-h-10 md:short:py-1">
                       <span className="rail-icon"><MoreHorizontal className="size-[17px]" aria-hidden="true" /></span>
                       <span>More</span>
                       {moreOpen ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />}

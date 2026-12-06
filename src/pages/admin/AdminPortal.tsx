@@ -134,7 +134,7 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
               key={id}
               to={`/admin/${id}`}
               aria-current={section === id ? 'page' : undefined}
-              className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold ${section === id ? 'bg-sidebar-primary text-sidebar-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'}`}
+              className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${section === id ? 'bg-sidebar-primary text-sidebar-primary-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent'}`}
             >
               <span className={`rail-icon ${section === id ? 'rail-icon-active' : ''}`}><Icon className="size-4" aria-hidden="true" /></span>{text}
             </Link>
@@ -206,8 +206,8 @@ function Dashboard() {
           <Card key={label} className={`admin-metric bg-tone text-tone-foreground ${tone}`}>
             <CardContent className="flex h-full flex-col items-start p-4 sm:p-5">
               <span className="icon-chip icon-chip-solid mb-4 size-9"><Icon className="size-[18px]" aria-hidden="true" /></span>
-              <p className="flex-1 text-sm font-semibold">{label}</p>
-              <p className="mt-1 font-display text-4xl font-bold tabular-nums tracking-tight">{value ?? '—'}</p>
+              <p className="flex-1 text-sm font-medium">{label}</p>
+              <p className="mt-1 font-display text-4xl font-semibold tabular-nums tracking-tight">{value ?? '—'}</p>
             </CardContent>
           </Card>
         ))}
@@ -400,7 +400,7 @@ function UserManagement() {
                 <div className="rounded-2xl border border-violet-ink/20 bg-violet-wash/45 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="break-words text-xl font-bold">{detail.user.name || 'Unnamed'}</h3>
+                      <h3 className="break-words text-xl font-semibold">{detail.user.name || 'Unnamed'}</h3>
                       <p className="text-sm text-muted-foreground">{detail.user.email}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -614,7 +614,7 @@ function VerificationQueue() {
             {!detailLoading && detail && (
               <div className="space-y-6 text-sm">
                 <div className="rounded-2xl border border-violet-ink/20 bg-violet-wash/45 p-4">
-                  <h3 className="break-words text-xl font-bold">{detail.user.name || 'Unnamed'}</h3>
+                  <h3 className="break-words text-xl font-semibold">{detail.user.name || 'Unnamed'}</h3>
                   <p className="text-muted-foreground">{detail.user.email}</p>
                 </div>
                 <DetailGrid
@@ -902,7 +902,7 @@ function SectionHeading({ title, description }: { title: string; description: st
   return (
     <div className="today-banner">
       <SignalArt className="today-art" />
-      <h2 className="relative text-2xl font-bold leading-tight sm:text-3xl">{title}</h2>
+      <h2 className="relative text-2xl font-semibold leading-tight sm:text-3xl">{title}</h2>
       <p className="relative mt-2 max-w-prose text-sm leading-relaxed text-mint-ink">{description}</p>
     </div>
   );

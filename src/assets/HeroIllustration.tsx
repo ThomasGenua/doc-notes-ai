@@ -97,7 +97,7 @@ export function HeroIllustration({ className }: Props) {
         <rect x="376" y="268" width="56" height="106" rx="11" fill="#16263F" />
         <rect x="382" y="276" width="44" height="90" rx="6" fill="#0B3A57" />
         <circle cx="395" cy="290" r="4.5" fill="#FF4D4D" />
-        <text x="403" y="293.5" fontFamily="Arial, Helvetica, sans-serif" fontSize="9" fontWeight="700" fill="#FF7A7A">REC</text>
+        <text x="403" y="293.5" fontSize="9" fontWeight="600" fill="#FF7A7A">REC</text>
         <g fill="#39C0EC">
           <rect x="389" y="318" width="3.4" height="12" rx="1.7" />
           <rect x="396" y="312" width="3.4" height="24" rx="1.7" />

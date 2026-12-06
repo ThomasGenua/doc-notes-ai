@@ -13,12 +13,8 @@ import { publicSiteUrl } from '@/lib/publicSite';
 
 import { SignalArt } from '@/components/SignalArt';
 
-// Start decoding the two bundled faces as soon as the lazy route loads.
 if (typeof document !== 'undefined' && document.fonts) {
-  void Promise.allSettled([
-    document.fonts.load('500 1em "Landing DM Sans"'),
-    document.fonts.load('800 1em "Landing Bricolage Grotesque"'),
-  ]);
+  void Promise.allSettled([300, 400, 500, 600].map(weight => document.fonts.load(`${weight} 1em "Landing Poppins"`)));
 }
 
 const tones = ['tone-mint', 'tone-sun', 'tone-coral', 'tone-violet'];
@@ -80,7 +76,7 @@ export default function Landing() {
                 <svg viewBox="0 0 240 16" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M3 10Q78 1 145 6t92 0" /></svg>
               </span>
             </h1>
-            <p className="mt-6 max-w-lg text-base leading-relaxed text-[#d5e7da] lg:text-lg">{fr ? 'GPTDoc aide les médecins en pratique privée, en clinique et à l’hôpital à saisir les visites, préparer les notes et gérer leur journée, sans remplacer leur DME.' : 'GPTDoc helps doctors in private practice, clinics, and hospitals capture visits, prepare notes, and manage the day, without replacing their EMR.'}</p>
+            <p className="mt-6 max-w-lg text-[1.0625rem] font-light leading-relaxed text-[#d5e7da] lg:text-lg">{fr ? 'GPTDoc aide les médecins en pratique privée, en clinique et à l’hôpital à saisir les visites, préparer les notes et gérer leur journée, sans remplacer leur DME.' : 'GPTDoc helps doctors in private practice, clinics, and hospitals capture visits, prepare notes, and manage the day, without replacing their EMR.'}</p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Button size="lg" variant="bright" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create account'}<ArrowRight /></Link></Button>
               <Button size="lg" variant="inverseOutline" asChild><Link to="/how-it-works">{fr ? 'Voir le fonctionnement' : 'See how it works'}</Link></Button>
@@ -104,7 +100,7 @@ export default function Landing() {
                   <span className="icon-chip icon-chip-solid"><Icon className="size-6" /></span>
                   <svg viewBox="0 0 100 45"><path d={motifs[i]} /></svg>
                 </div>
-                <h3 className="mt-6 text-[1.45rem] font-bold leading-tight">{title}</h3>
+                <h3 className="mt-6 text-[1.45rem] font-semibold leading-tight">{title}</h3>
                 <p className="mt-3 text-sm leading-6">{text}</p>
               </CardContent>
             </Card>
@@ -146,11 +142,11 @@ export default function Landing() {
             {pricingPlans.map(({ type, name, monthly, annual, savings, items }, i) => (
               <Card key={type} role="group" aria-labelledby={`pricing-${type}`} data-reveal="card" data-tilt className={`floating-card min-w-0 ${i ? 'annual-plan border-primary/50 bg-mint-wash/70' : ''}`}>
                 <CardContent className="flex h-full flex-col p-6 sm:p-8">
-                  <h3 id={`pricing-${type}`} className="text-xl font-bold">{name}</h3>
+                  <h3 id={`pricing-${type}`} className="text-xl font-semibold">{name}</h3>
                   <div className="mt-4 space-y-2">
-                    <p><strong className="font-display text-3xl tracking-tight">{price(monthly)}</strong> {fr ? '/ mois' : '/ month'}</p>
+                    <p><strong className="font-display text-3xl font-semibold tracking-tight">{price(monthly)}</strong> {fr ? '/ mois' : '/ month'}</p>
                     <p><strong className="text-lg">{price(annual)}</strong> {fr ? '/ an' : '/ year'}</p>
-                    <p className="annual-saving inline-block rounded-xl bg-mint px-3 py-1 text-sm font-semibold text-[#15362d]">{savings}</p>
+                    <p className="annual-saving inline-block rounded-xl bg-mint px-3 py-1 text-sm font-medium text-[#15362d]">{savings}</p>
                   </div>
                   <ul className="my-6 flex-1 space-y-3 border-t pt-5">{items.map(item => <li key={item} className="flex gap-2 text-sm"><Check className="size-5 shrink-0 text-primary" />{item}</li>)}</ul>
                   <Button variant={i ? 'default' : 'outline'} asChild><Link to={`/auth?mode=signup&type=${type}`} aria-label={`${fr ? 'Créer un compte' : 'Create account'} · ${name}`}>{fr ? 'Créer un compte' : 'Create account'}<ArrowRight /></Link></Button>

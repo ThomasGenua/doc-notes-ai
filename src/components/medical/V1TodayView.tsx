@@ -126,7 +126,7 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
         <div className="today-banner">
           <SignalArt className="today-art" />
           <p className="eyebrow relative text-mint-ink">Today</p>
-          <h1 className="relative mt-2 break-words font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">{greeting}</h1>
+          <h1 className="relative mt-2 break-words font-display text-3xl font-semibold leading-tight tracking-tight md:text-4xl">{greeting}</h1>
           <p className="relative mt-2 max-w-xl leading-relaxed text-mint-ink">
             {scribe ? "Start a consultation, capture the encounter, and let GPTDoc structure your documentation." : "Write a note, organize it with AI, or check today’s schedule."}
           </p>
@@ -139,7 +139,7 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
           </div>
         )}
 
-        <section aria-labelledby="primary-actions-heading" className="grid gap-4 md:grid-cols-2">
+        <section aria-labelledby="primary-actions-heading" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4">
           <h2 id="primary-actions-heading" className="sr-only">Primary actions</h2>
           <Card className="tone-mint border-mint-ink/20 bg-card">
             <CardContent className="flex h-full flex-col gap-4 p-6">
@@ -147,7 +147,7 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
                 <Plus className="h-6 w-6" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-2xl font-bold">{scribe ? "Start Consultation" : "Write a note"}</h3>
+                <h3 className="text-2xl font-semibold">{scribe ? "Start Consultation" : "Write a note"}</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {scribe ? "Enter a patient reference and begin. No schedule or pre-created patient required." : "Enter a patient reference and type the details you want to document."}
                 </p>
@@ -165,7 +165,7 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
                 <Sparkles className="size-6" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-2xl font-bold">{clinicalDecision ? "Ask the AI Assistant" : "Schedule"}</h3>
+                <h3 className="text-2xl font-semibold">{clinicalDecision ? "Ask the AI Assistant" : "Schedule"}</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {clinicalDecision ? "Get help with clinical questions, documentation, and the current consultation." : "View appointments and check patients in for their visits."}
                 </p>
@@ -179,8 +179,8 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
         </section>
 
         <section aria-labelledby="attention-heading">
-          <h2 id="attention-heading" className="mb-3 text-xl font-bold text-foreground">Needs attention</h2>
-          <div className="grid gap-3 md:grid-cols-3">
+          <h2 id="attention-heading" className="mb-3 text-xl font-semibold text-foreground">Needs attention</h2>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
             <AttentionItem
               icon={FileText}
               label="Notes awaiting review"
@@ -204,7 +204,7 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
 
         <section aria-labelledby="recent-heading">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 id="recent-heading" className="text-xl font-bold text-foreground">
+            <h2 id="recent-heading" className="text-xl font-semibold text-foreground">
               {scribe ? "Recent consultations" : "Recent notes"}
             </h2>
             <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("notes")}>
@@ -276,7 +276,7 @@ function AttentionItem({
         {count ? <Icon className="h-5 w-5 text-primary" /> : <CheckCircle2 className="h-5 w-5 text-success" />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-display text-2xl font-bold tabular-nums">{count}</span>
+        <span className="block font-display text-2xl font-semibold tabular-nums">{count}</span>
         <span className="block text-sm text-muted-foreground">{label}</span>
       </span>
     </button>

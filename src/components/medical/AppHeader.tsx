@@ -82,7 +82,7 @@ export function AppHeader({
   }, [user?.id, clinicalDecision]);
 
   return (
-    <header className="clinic-header z-20 flex min-h-[64px] shrink-0 items-center gap-1 border-b bg-card px-2 sm:gap-2 md:px-5">
+    <header className="clinic-header z-20 flex min-h-[64px] shrink-0 items-center gap-0.5 border-b bg-card px-1 sm:gap-2 sm:px-2 md:px-5">
       <Button
         variant="ghost"
         size="icon"
@@ -93,20 +93,20 @@ export function AppHeader({
         <Menu className="h-5 w-5" />
       </Button>
 
-      <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-        {scribe && <Button variant="medical" className="min-h-11 gap-1.5 px-2 sm:gap-2 sm:px-4" onClick={onNewConsultation}>
+      <div className="clinic-header-actions flex shrink-0 items-center gap-1 sm:gap-2">
+        {scribe && <Button variant="medical" aria-label="Start Consultation" className="min-h-11 gap-1.5 px-2 sm:gap-2 lg:px-4" onClick={onNewConsultation}>
           <MessageSquarePlus className="h-4 w-4 shrink-0" />
-          <span className="hidden sm:inline">Start Consultation</span>
-          <span className="sm:hidden">Consult</span>
+          <span className="clinic-action-full">Start Consultation</span>
+          <span className="clinic-action-short">Consult</span>
         </Button>}
-        <Button variant="outline" className="min-h-11 gap-1.5 px-2 sm:gap-2 sm:px-4" onClick={onNewNote}>
+        <Button variant="outline" aria-label="New Note" className="min-h-11 gap-1.5 px-2 sm:gap-2 lg:px-4" onClick={onNewNote}>
           <FilePlus2 className="h-4 w-4 shrink-0" />
-          <span className="hidden sm:inline">New Note</span>
-          <span className="sm:hidden">Note</span>
+          <span className="clinic-action-full">New Note</span>
+          <span className="clinic-action-short">Note</span>
         </Button>
       </div>
 
-      <div className="ml-2 hidden min-w-0 flex-1 md:block lg:ml-4">
+      <div className="ml-4 hidden min-w-0 flex-1 lg:block">
         <Button
           type="button"
           variant="outline"
@@ -122,12 +122,12 @@ export function AppHeader({
         </Button>
       </div>
 
-      <div className="ml-auto flex items-center gap-1 sm:gap-2">
+      <div className="ml-auto flex items-center gap-0.5 sm:gap-2">
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="touch-target shrink-0 md:hidden"
+          className="touch-target shrink-0 lg:hidden"
           onClick={() => onOpenSearch?.()}
           aria-label="Open search"
         >

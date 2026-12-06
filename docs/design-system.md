@@ -1,6 +1,6 @@
 # GPTDoc design system
 
-GPTDoc uses the same typography, icon shapes and colour roles across the public site, doctor workspace and superadmin portal. The source of truth is `src/index.css`. Tailwind exposes the tokens to components.
+GPTDoc uses the same typography, icon shapes and colour roles across the public site, authentication, doctor and admin-staff workspaces, and superadmin portal. The source of truth is `src/index.css`. Tailwind exposes the tokens to components.
 
 | Role | Light | Dark | Use |
 | --- | --- | --- | --- |
@@ -13,7 +13,9 @@ Use the matching `*-wash` and `*-ink` tokens for tinted text panels in either th
 
 ## Type and shape
 
-Bricolage Grotesque sets headings and large numbers. DM Sans sets clinical content, forms, navigation and tables. Both variable fonts ship with the application. Use 12–14 px for metadata, 14–16 px for UI and clinical text, 24–32 px for workspace titles and 32–76 px for public display headings. Let long titles wrap. Give clinical and legal prose generous line spacing.
+Poppins is the single interface typeface, self-hosted from `@fontsource/poppins` (Latin). Both `font-sans` and `font-display` use it, falling back to system UI fonts. Use light (300) for the landing lead, regular (400) for body text, medium (500) for labels, buttons and navigation, and semibold (600) for headings, prices and key figures. Existing bold utilities also resolve to 600; no heavier face is shipped.
+
+Use 12–14 px for metadata, 14–16 px for UI and clinical text, and 24–32 px for workspace titles. Keep body line-height around 1.6 and heading tracking at −0.01em. The public hero scales with its text column (up to 72 px); let longer translations wrap at word boundaries. The landing shell uses the same font files with `font-display: optional` to avoid a late layout shift; other routes use `swap`. PDF and email typography are independent.
 
 Use 12 px form corners, 20 px cards, 28 px dialogs and fully rounded buttons. Use the card shadow for resting surfaces and the elevated shadow for layered panels. Keep interactive targets at least 40 px square. Keep the keyboard focus ring visible against surfaces on either side.
 

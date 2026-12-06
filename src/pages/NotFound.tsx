@@ -25,7 +25,7 @@ const NotFound = () => {
       <main className="auth-canvas flex min-h-dvh items-center justify-center p-5">
         <div className="auth-panel w-full max-w-md text-center">
           <Brand className="mb-8" /><div className="empty-illustration"><Compass className="size-8" /></div>
-          <h1 className="mb-4 font-display text-7xl font-extrabold">404</h1>
+          <h1 className="mb-4 font-display text-7xl font-semibold">404</h1>
           <p className="mb-4 text-xl text-muted-foreground">{fr ? "Page introuvable" : "Oops! Page not found"}</p>
           <Button asChild><a href="/"><ArrowLeft />{fr ? "Retour à l’accueil" : "Return to Home"}</a></Button>
         </div>

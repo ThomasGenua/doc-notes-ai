@@ -29,7 +29,7 @@ export default function Features() {
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {groups.map(({ icon: Icon, title, items }, i) => (
             <section key={title} className={`rounded-2xl border bg-card p-5 shadow-card sm:p-6 ${['tone-mint','tone-sun','tone-violet','tone-coral'][i % 4]}`}>
-              <div className="flex items-center gap-3"><span className="icon-chip"><Icon className="size-5" /></span><h2 className="text-xl font-bold">{title}</h2></div>
+              <div className="flex items-center gap-3"><span className="icon-chip"><Icon className="size-5" /></span><h2 className="text-xl font-semibold">{title}</h2></div>
               <ul className="mt-5 grid gap-3 border-t pt-4 text-sm leading-6 text-muted-foreground sm:grid-cols-2">
                 {items.map(item => <li key={item} className="flex gap-2"><Check className="mt-1 size-4 shrink-0 text-primary" />{item}</li>)}
               </ul>

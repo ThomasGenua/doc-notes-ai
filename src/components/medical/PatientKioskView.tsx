@@ -135,7 +135,7 @@ export function PatientKioskView() {
                     </label>
                   ))}
                 </div>
-                <div><Label>Type your full name as signature</Label><Input className="h-12 text-lg font-serif italic" value={data.signature} onChange={e => setData({ ...data, signature: e.target.value })} placeholder="Jane Doe" /></div>
+                <div><Label>Type your full name as signature</Label><Input className="h-12 text-lg italic" value={data.signature} onChange={e => setData({ ...data, signature: e.target.value })} placeholder="Jane Doe" /></div>
               </div>
             )}
 

@@ -15,7 +15,7 @@
   .calendar-week-row { display: grid; grid-template-columns: clamp(3rem,5vw,5rem) repeat(7, minmax(0,1fr)); }
   .admin-table { @apply w-full text-sm; }
   .admin-table thead { @apply bg-muted text-muted-foreground; }
-  .admin-table th { @apply text-xs font-bold; }
+  .admin-table th { @apply text-xs font-medium; }
   .admin-table tbody tr:nth-child(even) { @apply bg-muted/25; }
   .admin-table tbody tr:hover { @apply bg-mint-wash/45; }
   .admin-filters { @apply rounded-2xl border bg-card p-4 shadow-card; }
@@ -37,7 +37,7 @@
     }
     .admin-table td[data-label]::before {
       content: attr(data-label); position: absolute; left: 0; top: .5rem; max-width: 37%;
-      font-size: .75rem; font-weight: 600; text-transform: capitalize; color: hsl(var(--muted-foreground));
+      font-size: .75rem; font-weight: 500; text-transform: capitalize; color: hsl(var(--muted-foreground));
     }
     .admin-table td [role="combobox"] { max-width: 100%; }
     .today-banner > h1, .today-banner > p { max-width: 100%; }
@@ -47,9 +47,18 @@
     .calendar-week-row > div:first-child { grid-column: 1/-1; padding: .25rem .5rem; text-align: left; background: hsl(var(--muted)); }
     .calendar-week-row > div:first-child:empty { display: none; }
   }
+  .clinic-action-short { display: none; }
+  @media (min-width: 360px) and (max-width: 639px) {
+    .clinic-action-full { display: none; }
+    .clinic-action-short { display: inline; }
+  }
   @media (max-width: 420px) {
-    .clinic-header { padding-inline: .25rem; gap: .125rem; }
     .clinic-header .touch-target { min-width: 40px; min-height: 40px; width: 40px; }
-    .clinic-header > div:first-of-type > button > svg { display: none; }
+    .clinic-header-actions > button > svg { display: none; }
+  }
+  @media (max-width: 359px) {
+    .clinic-header { flex-wrap: wrap; padding-block: .25rem; }
+    .clinic-header-actions { order: 1; flex-basis: 100%; }
+    .clinic-header-actions > button { flex: 1; }
   }
 }

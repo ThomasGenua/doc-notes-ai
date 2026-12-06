@@ -1,5 +1,7 @@
-@import '@fontsource-variable/bricolage-grotesque/wght.css';
-@import '@fontsource-variable/dm-sans/wght.css';
+@import '@fontsource/poppins/latin-300.css';
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-600.css';
 
 @import './components/public/public.css';
 @import './components/medical/workspace.css';
@@ -105,8 +107,9 @@
   }
 
   * { @apply border-border; }
-  body { @apply bg-background font-sans text-foreground antialiased; }
-  h1, h2, h3 { @apply font-display; letter-spacing: -.032em; }
+  body { @apply bg-background font-sans leading-[1.6] text-foreground antialiased; font-synthesis-weight: none; }
+  h1, h2, h3 { @apply font-display font-semibold tracking-tight; }
+  b, strong { @apply font-semibold; }
   :focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 3px; }
   ::selection { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 }
@@ -125,8 +128,9 @@
     background: hsl(var(--pigment, var(--mint)));
     color: #15362d;
   }
-  .eyebrow { @apply text-xs font-bold uppercase tracking-[.14em]; }
-  .display-title { @apply font-display font-bold; font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.05; letter-spacing: -.052em; text-wrap: balance; }
+  .eyebrow { @apply text-xs font-medium uppercase tracking-[.1em]; }
+  .display-title { @apply font-display font-semibold tracking-tight; font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.14; text-wrap: balance; }
+  .prose :is(h1, h2, h3, strong) { @apply font-semibold; }
   .workspace-canvas { background: var(--gradient-subtle); }
   .empty-illustration {
     @apply relative mx-auto mb-5 grid size-16 place-items-center rounded-[1.4rem] bg-violet-wash text-violet-ink;

@@ -1,25 +1,35 @@
 /* Use the bundled Latin faces for EN/FR without a late font swap moving the tour or marquee. */
 @font-face {
-  font-family: 'Landing DM Sans'; font-style: normal; font-weight: 100 1000; font-display: optional;
-  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2');
+  font-family: 'Landing Poppins'; font-style: normal; font-weight: 300; font-display: optional;
+  src: url('@fontsource/poppins/files/poppins-latin-300-normal.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'Landing Bricolage Grotesque'; font-style: normal; font-weight: 200 800; font-display: optional;
-  src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2') format('woff2');
+  font-family: 'Landing Poppins'; font-style: normal; font-weight: 400; font-display: optional;
+  src: url('@fontsource/poppins/files/poppins-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Landing Poppins'; font-style: normal; font-weight: 500; font-display: optional;
+  src: url('@fontsource/poppins/files/poppins-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Landing Poppins'; font-style: normal; font-weight: 600; font-display: optional;
+  src: url('@fontsource/poppins/files/poppins-latin-600-normal.woff2') format('woff2');
 }
 @layer components {
   .site-width { width: min(calc(100% - 2rem), 78rem); margin-inline: auto; }
   .public-header { padding-top: env(safe-area-inset-top, 0); }
-  .site-nav-link { @apply inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground; }
+  .site-nav-link { @apply inline-flex min-h-10 items-center rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground; }
   .site-nav-link[aria-current="page"] { @apply bg-mint-wash text-mint-ink; }
   .footer-links { @apply flex flex-col items-start; }
-  .footer-links h2 { @apply mb-2 text-lg font-bold; }
+  .footer-links h2 { @apply mb-2 text-lg font-semibold; }
   .footer-links a { @apply inline-flex min-h-10 min-w-10 items-center text-sm text-muted-foreground underline-offset-4 hover:text-primary hover:underline; }
   .section-space { padding-block: clamp(3rem, 5.5vw, 5.5rem); }
 
-  .landing-page, .public-header:has(+ .landing-page) { --landing-spring: cubic-bezier(.34, 1.56, .64, 1); }
-  .landing-page, .public-header:has(+ .landing-page), .landing-page + footer { font-family: 'Landing DM Sans', system-ui, sans-serif; }
-  .landing-page :is(h1, h2, h3, .font-display), .landing-page + footer h2 { font-family: 'Landing Bricolage Grotesque', 'Landing DM Sans', system-ui, sans-serif; }
+  .public-shell:has(> .landing-page) {
+    --ui-font: 'Landing Poppins';
+    --landing-spring: cubic-bezier(.34, 1.56, .64, 1);
+    @apply font-sans;
+  }
   .landing-hero {
     @apply relative isolate mx-auto overflow-hidden text-white;
     width: min(calc(100% - 1rem), 100rem); margin-top: .5rem; border-radius: clamp(1.5rem, 3vw, 3rem);
@@ -33,8 +43,9 @@
   }
   .hero-layout { @apply relative mx-auto grid min-w-0 items-center; width: min(100%, 81rem); gap: 1.75rem; padding: 2.1rem 1.25rem 1.5rem; }
   .hero-copy { @apply relative z-10 min-w-0 motion-safe:animate-fade-in; container-type: inline-size; }
-  .hero-kicker { @apply inline-flex items-center gap-2 rounded-full border border-[#639681] bg-[#174e41] px-3 py-1.5 text-xs font-semibold tracking-wide text-[#b5f6d7]; }
-  .hero-title { @apply mt-5 font-extrabold; font-size: clamp(2rem, 10.8cqi, 4.75rem); line-height: .99; letter-spacing: -.062em; overflow-wrap: anywhere; }
+  .hero-kicker { @apply inline-flex items-center gap-2 rounded-full border border-[#639681] bg-[#174e41] px-3 py-1.5 text-xs font-medium tracking-wide text-[#b5f6d7]; }
+  .hero-title { @apply mt-5 font-semibold tracking-tight; font-size: clamp(1.4rem, 9.35cqi, 4.5rem); line-height: 1.13; overflow-wrap: anywhere; }
+  .hero-title:lang(fr) { font-size: clamp(1.4rem, 7.7cqi, 4.5rem); }
   .hero-emphasis { @apply relative inline-block text-mint; }
   .hero-emphasis svg { position: absolute; left: 12%; top: 91%; width: 85%; height: .22em; fill: none; stroke: #ffd166; stroke-width: 4; stroke-linecap: round; }
   .hero-copy :focus-visible, .cta-band :focus-visible { outline: 3px solid #ffdc80; outline-offset: 4px; }
@@ -56,7 +67,7 @@
   .tour-floats { @apply pointer-events-none absolute inset-0 z-10; }
   .tour-float { position: absolute; }
   .tour-sticker {
-    @apply inline-flex items-center gap-2 whitespace-nowrap text-sm font-bold;
+    @apply inline-flex items-center gap-2 whitespace-nowrap text-sm font-medium;
     padding: .35rem .8rem .35rem .4rem; border: 1px solid rgb(25 64 52 / .24); border-radius: .9rem;
     background: #fffdf5; color: #15362d; box-shadow: 0 3px 0 rgb(6 45 35 / .45), 0 8px 18px -8px rgb(4 30 23 / .5);
     transform: rotate(var(--lean));
@@ -83,7 +94,7 @@
   .marquee-track { display: flex; width: max-content; }
   .marquee-list { display: flex; flex: none; min-width: 100vw; align-items: center; justify-content: space-around; gap: .8rem; padding-inline: .4rem; }
   .marquee-chip {
-    @apply inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border bg-background px-4 py-2 text-sm font-semibold;
+    @apply inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border bg-background px-4 py-2 text-sm font-medium;
   }
   .marquee-chip:has(svg) { background: hsl(var(--wash)); color: hsl(var(--tone-ink)); border-color: hsl(var(--tone-ink) / .18); }
   .marquee-dot { width: .55rem; height: .55rem; border-radius: 50%; background: hsl(var(--pigment)); box-shadow: inset 0 0 0 1px rgb(21 54 45 / .16); }
@@ -113,7 +124,7 @@
     .auth-art { top: auto; right: -11%; bottom: -20%; width: 110%; height: 76%; opacity: .85; }
   }
   .auth-panel { @apply rounded-3xl border bg-card p-5 shadow-elevated sm:p-8; }
-  .legal-article { @apply rounded-3xl border bg-card shadow-card; }
+  .legal-article { @apply rounded-3xl border bg-card shadow-card; overflow-wrap: anywhere; }
   .legal-article h1 { @apply border-b pb-5 text-3xl sm:text-5xl; }
   .legal-article h2 { @apply text-2xl; }
   .legal-article a { @apply text-primary underline-offset-4; }
