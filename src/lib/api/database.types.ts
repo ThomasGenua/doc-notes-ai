@@ -1,3 +1,4 @@
+export type AiProcessingConsentKind = 'in-canada' | 'cross-border' | 'us-practice';
 /** Standalone API projections: no clinical text is present in the staff queue. */
 export type PaperworkKind = 'gp_letter' | 'patient_take_home' | 'work_note';
 export interface PaperworkPreview {

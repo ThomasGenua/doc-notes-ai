@@ -14,6 +14,12 @@ function Harness(){
 }
 async function checkbox(){const box=screen.getByRole('checkbox');await waitFor(()=>expect((box as HTMLInputElement).disabled).toBe(false));return box;}
 
+it('shows the server routing instructions when a US provider is unavailable', async()=>{
+  const issue='US practice chat is blocked (unset). Review US_PHI_CHAT_PROVIDER and US_PHI_ALLOWED_PROVIDERS.';
+  api.boundary.mockResolvedValue({data:{...boundary,consentKind:'us-practice',routingIssues:[issue]},error:null});
+  render(<Harness/>);
+  expect(await screen.findByText(issue)).toBeTruthy();
+});
 it('keeps processing blocked until consent is acknowledged, and deduplicates clicks',async()=>{
   let resolve!:(value:unknown)=>void;api.record.mockImplementation(()=>new Promise(done=>{resolve=done;}));
   render(<Harness/>);const box=await checkbox();fireEvent.click(box);

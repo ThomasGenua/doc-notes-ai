@@ -72,7 +72,9 @@ export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
       ) : status?.active && latest ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            {latest.consent_kind === "in-canada"
+            {latest.consent_kind === 'us-practice'
+              ? ui("Active consent recorded {date} for the US practice provider notice.", { date: when(latest.occurred_at) })
+              : latest.consent_kind === "in-canada"
               ? ui("Active consent recorded {date} — processed in Canada.", { date: when(latest.occurred_at) })
               : ui("Active consent recorded {date} — the recording may leave Canada.", { date: when(latest.occurred_at) })}
           </p>

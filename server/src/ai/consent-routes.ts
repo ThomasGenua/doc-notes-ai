@@ -12,7 +12,7 @@ interface ConsentEvent {
   patient_id: string;
   recorded_by: string | null;
   action: ConsentAction;
-  consent_kind: 'in-canada' | 'cross-border' | null;
+  consent_kind: 'in-canada' | 'cross-border' | 'us-practice' | null;
   notice_version: string;
   notice_text: string;
   gateway_host: string | null;

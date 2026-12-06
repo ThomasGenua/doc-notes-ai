@@ -26,3 +26,9 @@ export async function routeForTransfer(actor: Actor, country: CodingJurisdiction
     throw error;
   }
 }
+
+export function unavailableProvider(actor: Actor, operation: 'chat' | 'transcription', provider: string) {
+  const setting = operation === 'chat' ? 'US_PHI_CHAT_PROVIDER' : 'US_PHI_TRANSCRIBE_PROVIDER';
+  return denyTransfer(actor, new RoutingRefusal(operation, provider,
+    `Check ${setting}, its credentials, endpoint and model or regional service permissions. No alternate provider was contacted.`));
+}

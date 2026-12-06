@@ -35,6 +35,8 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   /** Every request body the stub gateway received, in order. */
   let received: string[] = [];
   let completion = 'ok';
+  const destinations: string[] = [];
+  let selfHostedStatus = 200;
   let gateway: Server;
   let api: Server;
   let baseUrl = '';
@@ -53,7 +55,8 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       req.on('data', (c) => (body += c));
       req.on('end', () => {
         received.push(body);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        destinations.push(req.url!);
+        res.writeHead(req.url?.startsWith('/private-model/') ? selfHostedStatus : 200, { 'Content-Type': 'application/json' });
         // Transcription is a different gateway endpoint with a different
         // response shape, so the stub answers by path. Both land in `received`,
         // which is what the ordering assertions read.
@@ -573,7 +576,30 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       await restoreDisclosureFunction();
     }
   });
-  it('uses the signed US chart and filters a mock response before showing suggestions', async (t) => {
+  for (const country of ['CA','GB']) it(`retains the legacy chat and audio configuration for ${country} despite US settings`,async()=>{
+    const db=await import('../db.js');
+    const practice=randomUUID();
+    process.env.US_PHI_CHAT_PROVIDER='deepseek';
+    process.env.US_PHI_TRANSCRIBE_PROVIDER='deepgram';
+    await db.withoutActor(async tx=>{
+      await tx.query('INSERT INTO public.practices(id,name,country) VALUES($1,$2,$3)',[practice,'Synthetic practice',country]);
+      await tx.query("INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'owner',true)",[practice,physicianId]);
+    });
+    try {
+      assert.equal((await callAi({noteContent:'Synthetic fixture'})).status,200);
+      assert.equal(destinations.at(-1),'/v1/chat/completions');
+      assert.equal(JSON.parse(received.at(-1)!).model,process.env.AI_MODEL_FLASH || 'google/gemini-2.5-flash');
+      assert.equal((await callTranscribe()).status,200);
+      assert.equal(destinations.at(-1),'/v1/audio/transcriptions');
+      assert.ok(received.at(-1)!.includes(process.env.AI_TRANSCRIBE_MODEL || 'openai/gpt-4o-mini-transcribe'));
+    } finally {
+      delete process.env.US_PHI_CHAT_PROVIDER;
+      delete process.env.US_PHI_TRANSCRIBE_PROVIDER;
+      await db.withoutActor(tx=>tx.query('DELETE FROM public.practices WHERE id=$1',[practice]));
+    }
+  });
+
+  it('uses the signed US chart and filters a mock response before showing suggestions', async () => {
     const db = await import('../db.js');
     const practice = randomUUID(), note = randomUUID();
     const excerpt = 'Reviewed right wrist pain';
@@ -596,8 +622,12 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       assert.equal(blocked.status,503);
       assert.match(((await blocked.json()) as {error:string}).error,/US_PHI_CHAT_PROVIDER/);
       assert.equal(received.length,before);
+      assert.equal((await callTranscribe()).status,503);
+      assert.equal(received.length,before);
+      const events = await db.withoutActor(tx=>tx.query("SELECT new_values FROM public.audit_logs WHERE physician_id=$1 AND table_name='us_phi_routing'",[physicianId]));
+      assert.ok(events.rows.some(r=>r.new_values.operation==='chat' && r.new_values.event==='transfer_refused'));
       process.env.US_PHI_CHAT_PROVIDER = 'self-hosted-openai';
-      process.env.US_SELF_HOSTED_BASE_URL = 'https://localhost/v1';
+      process.env.US_SELF_HOSTED_BASE_URL = new URL('/private-model/v1',process.env.AI_GATEWAY_URL).href;
       process.env.US_SELF_HOSTED_MODEL = 'local-test';
       const boundary = await (await fetch(baseUrl+'/ai/boundary',{headers:{authorization:'Bearer '+token}})).json() as {consentKind:string;consentNoticeVersion:string};
       const consent = await fetch(baseUrl+'/patients/'+consentingPatientId+'/ai-consent',{
@@ -605,9 +635,6 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
         body:JSON.stringify({action:'granted',expectedKind:boundary.consentKind,expectedNoticeVersion:boundary.consentNoticeVersion}),
       });
       assert.equal(consent.status,201);
-      const originalFetch = globalThis.fetch;
-      t.mock.method(globalThis,'fetch',(url: Parameters<typeof fetch>[0],init?:RequestInit) =>
-        String(url)==='https://localhost/v1/chat/completions' ? originalFetch(process.env.AI_GATEWAY_URL!,init) : originalFetch(url,init));
       assert.equal((await call({...body,noteText:'client supplied'})).status,400);
       assert.equal(received.length,before);
       const response = await call(body);
@@ -616,7 +643,15 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       assert.equal(received.length,before+1);
       assert.ok(received.at(-1)?.includes(excerpt));
       assert.ok(received.at(-1)?.includes('supplied CPT candidates'));
+      selfHostedStatus=503;
+      assert.equal((await call(body)).status,502);
+      assert.deepEqual(destinations.slice(-2),['/private-model/v1/chat/completions','/private-model/v1/chat/completions']);
+      assert.equal(received.length,before+2);
+      await db.withActor({userId:physicianId,email:'fixture@example.test'},tx=>tx.query("UPDATE public.practices SET country='CA' WHERE id=$1",[practice]));
+      assert.equal((await callAi({noteContent:'Synthetic fixture'})).status,403);
+      assert.equal(received.length,before+2,'A US grant cannot authorize legacy gateway processing');
     } finally {
+      selfHostedStatus=200;
       completion = 'ok';
       delete process.env.US_PHI_CHAT_PROVIDER;
       delete process.env.US_SELF_HOSTED_BASE_URL;

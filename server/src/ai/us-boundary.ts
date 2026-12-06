@@ -22,7 +22,7 @@ export function practiceBoundary(country: CodingJurisdiction) {
   const version = createHash('sha256').update(gatewayHost).digest('hex').slice(0,16);
   return { ...legacy, gatewayHost, residesInCanada:false, acknowledged:false, defaultGateway:false,
     careDraftsEnabled:false, discrepancyDraftsEnabled:false, workbenchDraftsEnabled:false,
-    consentKind:'cross-border' as const, consentNoticeVersion:'us-v1-' + version,
+    consentKind:'us-practice' as const, consentNoticeVersion:'us-v1-' + version,
     consentNotice:`I obtained permission to record this visit and send encounter content for note drafting to ${names[0]} and audio for transcription to ${names[1]}.`,
     routingIssues };
 }

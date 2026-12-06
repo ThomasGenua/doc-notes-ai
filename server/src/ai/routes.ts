@@ -9,7 +9,7 @@ import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
-import { routeForTransfer } from './legacy-egress.js';
+import { routeForTransfer, unavailableProvider } from './legacy-egress.js';
 import { usChat, type ChatBody } from './us-adapters.js';
 import { practiceBoundary } from './us-boundary.js';
 import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
@@ -246,7 +246,15 @@ export function aiRoutes(app: Express): void {
       let upstream: Response;
       if (usRoute) {
         try { upstream = await usChat(usRoute, chatBody, signal); }
-        catch { return void response.status(502).json({ error: 'The selected US chat provider could not complete the request.' }); }
+        catch { await unavailableProvider(request.actor, 'chat', usRoute.id); return; }
+        if (upstream.status === 401 || upstream.status === 403) {
+          await upstream.body?.cancel();
+          await unavailableProvider(request.actor, 'chat', usRoute.id);
+          return;
+        }
+        if (upstream.status === 422) {
+          return void response.status(422).json({error:'The selected US provider cannot process this input format.'});
+        }
       } else {
         upstream = await fetch(GATEWAY, {
           method: 'POST', signal, headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

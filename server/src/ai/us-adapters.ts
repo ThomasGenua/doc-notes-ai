@@ -81,6 +81,8 @@ export async function transcriptText(result: Pick<StartStreamTranscriptionComman
   return text.join(' ');
 }
 
+export class UnsupportedAudioLanguage extends Error {}
+
 export async function usTranscribe(region: string, file: Blob, language: string | null, signal: AbortSignal, send = transcribe) {
   const bytes = Buffer.from(await file.arrayBuffer());
   wavLayout(bytes.subarray(0,44), bytes.length);
@@ -89,6 +91,7 @@ export async function usTranscribe(region: string, file: Blob, language: string 
   }
   const languages = {en:'en-US',fr:'fr-CA',es:'es-US'} as const;
   const code = languages[language?.slice(0,2) as keyof typeof languages];
+  if (language && !code) throw new UnsupportedAudioLanguage();
   return send(region, {MediaEncoding:'pcm',MediaSampleRateHertz:SAMPLE_RATE,AudioStream:audio(),
     ...(code ? {LanguageCode:code} : {IdentifyLanguage:true, LanguageOptions:'en-US,fr-CA,es-US'})}, signal);
 }

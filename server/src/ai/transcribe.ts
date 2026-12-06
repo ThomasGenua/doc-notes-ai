@@ -1,6 +1,6 @@
 import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
-import { routeForTransfer } from './legacy-egress.js';
-import { usTranscribe } from './us-adapters.js';
+import { routeForTransfer, unavailableProvider } from './legacy-egress.js';
+import { usTranscribe, UnsupportedAudioLanguage } from './us-adapters.js';
 import { WavReviewError } from './wav-review.js';
 import express, { Router, type Express } from 'express';
 import { dataBoundaryRefusal, deepgramBoundaryRefusal } from './boundary.js';
@@ -190,7 +190,8 @@ export async function transcribeUpstream(options: {
       return { text, timing: 'none', segments: null };
     } catch (error) {
       if (error instanceof WavReviewError) return { status: 415, error: 'AWS Transcribe requires a mono 16 kHz PCM16 WAV recording.' };
-      return { status: 502, error: 'The selected US transcription provider could not complete the request.' };
+      if (error instanceof UnsupportedAudioLanguage) return { status: 422, error: 'The US Transcribe adapter supports English, French and Spanish.' };
+      return unavailableProvider(actor, 'transcription', route.id);
     }
   }
   if (useDeepgram) {

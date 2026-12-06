@@ -19,6 +19,10 @@ export async function practiceCodingJurisdiction(actor: Actor): Promise<CodingJu
       [actor.userId],
     );
     return rows[0]?.country ?? null;
-  }).catch(() => { const refusal = new RoutingRefusal('transfer', 'unknown practice', 'Restore access to practice jurisdiction before retrying.'); refusal.log(); throw refusal; });
+  }).catch(() => {
+    const refusal = new RoutingRefusal('transfer', 'unknown practice', 'Restore access to practice jurisdiction before retrying.');
+    refusal.log();
+    throw refusal;
+  });
   return codingJurisdictionOf(country);
 }

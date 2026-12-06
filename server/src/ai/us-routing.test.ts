@@ -61,6 +61,8 @@ it('sends PCM samples only to the Transcribe adapter and retains final results o
     })()});
   });
   assert.equal(result,'fixture');
+  await assert.rejects(usTranscribe('us-east-2',new Blob([new Uint8Array(pieceWav(pcm))]),'de',AbortSignal.timeout(1000),
+    async()=>{assert.fail('Unsupported language reached provider');}),{name:'Error',message:''});
 });
 for (const country of ['CA','GB'] as const) it(`preserves ${country} legacy provider and model resolution`,()=>{
   const before=[openAiChatUrl(),openAiFastModel(),anthropicModel()];

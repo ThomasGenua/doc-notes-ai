@@ -1,3 +1,4 @@
+import type { AiProcessingConsentKind } from './database.types';
 /**
  * Compatibility layer replacing supabase-js.
  *
@@ -820,7 +821,7 @@ export type AiBoundary = {
   residesInCanada: boolean;
   acknowledged: boolean;
   defaultGateway: boolean;
-  consentKind: 'in-canada' | 'cross-border';
+  consentKind: AiProcessingConsentKind;
   consentNotice: string;
   consentNoticeVersion: string;
   /** False in the pilot: the server refuses the clinical-decision AI functions. */
@@ -925,7 +926,7 @@ export type PatientAiConsentEvent = {
   patient_id: string;
   recorded_by: string | null;
   action: 'granted' | 'withdrawn';
-  consent_kind: 'in-canada' | 'cross-border' | null;
+  consent_kind: AiProcessingConsentKind | null;
   notice_version: string;
   notice_text: string;
   gateway_host: string | null;
@@ -936,7 +937,7 @@ export type PatientAiConsentEvent = {
 
 export type PatientAiConsentStatus = {
   active: boolean;
-  requiredKind: 'in-canada' | 'cross-border';
+  requiredKind: AiProcessingConsentKind;
   latest: PatientAiConsentEvent | null;
   history: PatientAiConsentEvent[];
 };
