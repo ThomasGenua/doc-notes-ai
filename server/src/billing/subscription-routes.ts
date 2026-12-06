@@ -1,3 +1,6 @@
+import type { CodingJurisdiction } from '../ai/codingJurisdiction.js';
+import { practiceCodingJurisdiction } from '../ai/practiceJurisdiction.js';
+import { checkoutPayload, portalPayload } from './us-payload.js';
 import express, { type Express, type Request } from 'express';
 import type Stripe from 'stripe';
 import { z } from 'zod';
@@ -64,6 +67,7 @@ function stripeFailure(error: unknown): string {
 const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
 
 interface ManagedClinicRow {
+  country: CodingJurisdiction;
   id: string;
   name: string;
   role: 'owner' | 'admin';
@@ -87,7 +91,7 @@ interface ManagedClinicRow {
  */
 async function managedClinics(userId: string, practiceId?: string): Promise<ManagedClinicRow[]> {
   const { rows } = await adminPool.query<ManagedClinicRow>(
-    `SELECT p.id, p.name, m.role,
+    `SELECT p.id, p.name, p.country, m.role,
             (SELECT count(*)::int FROM public.practice_members o
               WHERE o.practice_id = p.id AND o.is_active AND o.role <> 'staff') AS seats_used,
             ps.status, ps.seats, ps.current_period_end, ps.cancel_at_period_end,
@@ -288,6 +292,7 @@ export function subscriptionRoutes(app: Express): void {
     }
     const seats = parsed.data.seats ?? Math.max(1, practice.staff_seats_used);
     const metadata = { practice_id: practice.id, purchased_by: userId };
+    const country = practice.country;
     const base: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
       line_items: [{ price, quantity: seats, adjustable_quantity: { enabled: true, minimum: 1, maximum: 500 } }],
@@ -301,12 +306,12 @@ export function subscriptionRoutes(app: Express): void {
       let session: Stripe.Checkout.Session;
       try {
         // The practice's one Stripe customer, shared with its clinic plan when it has one.
-        session = await client.checkout.sessions.create(
-          practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email },
-        );
+        session = await client.checkout.sessions.create(checkoutPayload(country,
+          practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email }, appReturnUrl,
+        ));
       } catch (error) {
         if (!practice.stripe_customer_id || !isMissing(error)) throw error;
-        session = await client.checkout.sessions.create({ ...base, customer_email: req.actor.email });
+        session = await client.checkout.sessions.create(checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
       }
       if (!session.url) throw new Error('no_url');
       res.json({ url: session.url });
@@ -345,6 +350,7 @@ export function subscriptionRoutes(app: Express): void {
     }
     const seats = parsed.data.seats ?? Math.max(1, practice.seats_used);
     const metadata = { practice_id: practice.id, purchased_by: userId };
+    const country = practice.country;
     const base: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
       line_items: [{ price, quantity: seats, adjustable_quantity: { enabled: true, minimum: 1, maximum: 500 } }],
@@ -357,12 +363,12 @@ export function subscriptionRoutes(app: Express): void {
     try {
       let session: Stripe.Checkout.Session;
       try {
-        session = await client.checkout.sessions.create(
-          practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email },
-        );
+        session = await client.checkout.sessions.create(checkoutPayload(country,
+          practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email }, appReturnUrl,
+        ));
       } catch (error) {
         if (!practice.stripe_customer_id || !isMissing(error)) throw error;
-        session = await client.checkout.sessions.create({ ...base, customer_email: req.actor.email });
+        session = await client.checkout.sessions.create(checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
       }
       if (!session.url) throw new Error('no_url');
       res.json({ url: session.url });
@@ -386,10 +392,10 @@ export function subscriptionRoutes(app: Express): void {
       return void res.status(409).json({ error: 'This practice has no clinic plan or office staff seats yet.', code: 'no_billing_account' });
     }
     try {
-      const session = await client.billingPortal.sessions.create({
+      const session = await client.billingPortal.sessions.create(portalPayload(practice.country, {
         customer: practice.stripe_customer_id,
         return_url: appReturnUrl('portal'),
-      });
+      }, appReturnUrl('portal')));
       res.json({ url: session.url });
     } catch (error) {
       req.log.error({ stripe: stripeFailure(error) }, 'billing: clinic portal could not be opened');
@@ -422,6 +428,7 @@ export function subscriptionRoutes(app: Express): void {
       );
     }
 
+    const country = await practiceCodingJurisdiction(req.actor);
     const base: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
       line_items: [{ price: price!, quantity: 1 }],
@@ -436,13 +443,13 @@ export function subscriptionRoutes(app: Express): void {
     try {
       let session: Stripe.Checkout.Session;
       try {
-        session = await client.checkout.sessions.create(
-          row?.stripe_customer_id ? { ...base, customer: row.stripe_customer_id } : { ...base, customer_email: req.actor.email },
-        );
+        session = await client.checkout.sessions.create(checkoutPayload(country,
+          row?.stripe_customer_id ? { ...base, customer: row.stripe_customer_id } : { ...base, customer_email: req.actor.email }, appReturnUrl,
+        ));
       } catch (error) {
         // The customer on file was deleted in Stripe. Start again without it.
         if (!row?.stripe_customer_id || !isMissing(error)) throw error;
-        session = await client.checkout.sessions.create({ ...base, customer_email: req.actor.email });
+        session = await client.checkout.sessions.create(checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
       }
       if (!session.url) throw new Error('no_url');
       res.json({ url: session.url });
@@ -493,10 +500,10 @@ export function subscriptionRoutes(app: Express): void {
       return void res.status(409).json({ error: 'There is no billing account to manage yet. Subscribe first.', code: 'no_billing_account' });
     }
     try {
-      const session = await client.billingPortal.sessions.create({
+      const session = await client.billingPortal.sessions.create(portalPayload(await practiceCodingJurisdiction(req.actor), {
         customer: row.stripe_customer_id,
         return_url: appReturnUrl('portal'),
-      });
+      }, appReturnUrl('portal')));
       res.json({ url: session.url });
     } catch (error) {
       req.log.error({ stripe: stripeFailure(error) }, 'billing: portal could not be opened');

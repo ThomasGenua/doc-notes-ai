@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { withoutActor } from '../db.js';
-import { send, templates } from '../email/mailer.js';
+import { sendAccountMail } from '../email/mailer.js';
 import {
   AuthError,
   PASSWORD_CHANGED,
@@ -92,7 +92,7 @@ export async function register(
     );
 
     await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
-      send({ to: email, ...templates.verifyEmail(token) }),
+      sendAccountMail(email, {kind:'verifyEmail', token}),
     );
 
     return user;
@@ -110,7 +110,7 @@ export async function requestPasswordReset(email: string): Promise<void> {
     if (!user) return;
 
     await issueToken(tx, user.id, 'password_reset', 60, (token) =>
-      send({ to: email, ...templates.passwordReset(token) }),
+      sendAccountMail(email, {kind:'passwordReset', token}),
     );
   });
 }
@@ -125,7 +125,7 @@ export async function requestMagicLink(email: string): Promise<void> {
     if (!user) return;
 
     await issueToken(tx, user.id, 'magic_link', 15, (token) =>
-      send({ to: email, ...templates.magicLink(token) }),
+      sendAccountMail(email, {kind:'magicLink', token}),
     );
   });
 }
@@ -141,7 +141,7 @@ export async function resendVerification(email: string): Promise<void> {
     if (!user) return;
 
     await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
-      send({ to: email, ...templates.verifyEmail(token) }),
+      sendAccountMail(email, {kind:'verifyEmail', token}),
     );
   });
 }

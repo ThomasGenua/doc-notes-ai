@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { adminPool } from '../db.js';
 import { config } from '../config.js';
-import { send as sendMail, type Mail, type SendResult } from '../email/mailer.js';
+import { sendClinicalMail, type Mail, type SendResult } from '../email/mailer.js';
 import { renderNudge, type NudgeKind } from './messages.js';
 import { issueUnsubscribeToken, unsubscribeUrl } from './unsubscribe-token.js';
 
@@ -33,6 +33,7 @@ import { issueUnsubscribeToken, unsubscribeUrl } from './unsubscribe-token.js';
 export type ReminderDb = Pick<Pool, 'query'>;
 
 export interface ReminderCandidate {
+  country?: 'CA' | 'GB' | 'US';
   physician_id: string;
   patient_id: string;
   kind: NudgeKind;
@@ -81,6 +82,8 @@ WITH settings AS (
     FROM public.reminder_settings rs
     JOIN public.practices p ON p.id = rs.practice_id
    WHERE rs.enabled AND rs.channel = 'email'
+     AND p.country IN ('CA','GB')
+     AND NOT EXISTS (SELECT 1 FROM private.preferred_practice(rs.physician_id) home WHERE home.country='US')
      AND ($2::uuid[] IS NULL OR rs.physician_id = ANY($2::uuid[]))
    ORDER BY rs.physician_id, rs.updated_at DESC
 ),
@@ -179,7 +182,8 @@ candidates AS (
 -- nudge, which wins over a follow-up nudge; the others wait for a later hour.
 SELECT DISTINCT ON (patient_id)
        physician_id, patient_id, kind, event_key, email,
-       practice_name, include_clinic_name, sort_at
+       practice_name, include_clinic_name, sort_at,
+       (SELECT p.country FROM public.practices p JOIN settings s ON s.practice_id=p.id WHERE s.physician_id=candidates.physician_id) AS country
   FROM candidates
  ORDER BY patient_id,
           CASE kind WHEN 'visit-reminder' THEN 0 WHEN 'portal-message' THEN 1 ELSE 2 END,
@@ -197,7 +201,7 @@ const SETTINGS_COUNT_SQL = `
 
 export async function runReminderNudges(options: ReminderJobOptions = {}): Promise<ReminderJobDetail> {
   const db = options.db ?? adminPool;
-  const mail = options.mail ?? sendMail;
+
   const now = options.now ?? new Date();
   const appUrl = options.appUrl ?? config.APP_URL ?? 'http://localhost:5173';
   const log = options.log ?? console;
@@ -275,7 +279,8 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
     let providerId: string | null = null;
     let status: 'sent' | 'failed' = 'sent';
     try {
-      const result = await mail({ to: candidate.email, subject: message.subject, text: message.text });
+      const payload = { to:candidate.email, subject:message.subject, text:message.text };
+      const result = options.mail ? await options.mail(payload) : await sendClinicalMail(payload, candidate.country ?? 'US');
       providerId = result.id;
       detail.sent += 1;
     } catch {
