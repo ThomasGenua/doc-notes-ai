@@ -1,3 +1,4 @@
+import { postCompatibleChat } from './providers.js';
 import type { ConverseCommandInput, ConverseCommandOutput } from '@aws-sdk/client-bedrock-runtime';
 import type { StartStreamTranscriptionCommandInput, StartStreamTranscriptionCommandOutput } from '@aws-sdk/client-transcribe-streaming';
 import { wavLayout, SAMPLE_RATE } from './wav-review.js';
@@ -18,9 +19,11 @@ export async function usChat(route: UsRoute, body: ChatBody, signal: AbortSignal
   doFetch: typeof fetch = fetch, bedrock: typeof converse = converse): Promise<Response> {
   if (route.id === 'aws-transcribe') throw new Error('Audio provider cannot process chat.');
   if (route.id === 'self-hosted-openai' || route.id === 'openai-direct') {
-    return doFetch(route.url, { method: 'POST', redirect: 'error', signal,
-      headers: { 'Content-Type': 'application/json', ...(route.key && { Authorization: 'Bearer ' + route.key }) },
-      body: JSON.stringify({ ...body, model: route.model }) });
+    const transport = route.id === 'self-hosted-openai' ? {dispatcher:route.agent} : {};
+    if (route.id === 'self-hosted-openai' && route.url.startsWith('http:')) {
+      console.warn('US self-hosted chat selected plain HTTP. Review the model transport risk analysis.');
+    }
+    return postCompatibleChat(route.url,route.key,{...body,model:route.model},signal,doFetch,transport as RequestInit);
   }
   if (body.messages.some(m => typeof m.content !== 'string')) {
     return Response.json({error: 'This provider adapter supports text inputs only.'}, {status: 422});

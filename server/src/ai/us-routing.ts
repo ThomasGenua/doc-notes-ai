@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+import { privateAddress, selfHostedAgent } from './self-hosted.js';
 import pino from 'pino';
 import type { CodingJurisdiction } from './codingJurisdiction.js';
 
@@ -47,10 +49,19 @@ export function resolveUsRoute(country: CodingJurisdiction, operation: Operation
     let url: URL;
     try { url = new URL(env.US_SELF_HOSTED_BASE_URL ?? ''); }
     catch { return refuse('Set US_SELF_HOSTED_BASE_URL to the private inference endpoint.'); }
-    if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) return refuse('Configure a credential-free HTTPS US_SELF_HOSTED_BASE_URL.');
+    if (!['https:','http:'].includes(url.protocol) || url.username || url.password || url.hash || url.search) return refuse('Configure a credential-free HTTPS US_SELF_HOSTED_BASE_URL.');
+    const hostname = url.hostname.replace(/^\[|\]$/g,'');
+    if (isIP(hostname) && !privateAddress(hostname)) return refuse('Use a private address for US_SELF_HOSTED_BASE_URL.');
+    const loopback = hostname === 'localhost' || hostname === '::1' || (isIP(hostname) === 4 && hostname.startsWith('127.'));
+    if (url.protocol === 'http:' && !loopback && env.US_SELF_HOSTED_ALLOW_HTTP !== 'true') {
+      return refuse('Use HTTPS. A documented private-network exception requires US_SELF_HOSTED_ALLOW_HTTP=true.');
+    }
+    let agent;
+    try { agent = selfHostedAgent(env.US_SELF_HOSTED_CA_FILE?.trim() || ''); }
+    catch { return refuse('Set US_SELF_HOSTED_CA_FILE to a readable PEM trust bundle.'); }
     const model = env.US_SELF_HOSTED_MODEL?.trim();
     if (!model || /:cloud$/i.test(model)) return refuse('Set US_SELF_HOSTED_MODEL to a locally served model.');
-    return { id, model, url: url.href.replace(/\/$/, '') + '/chat/completions', key: '' } as const;
+    return { id, model, url: url.href.replace(/\/$/, '') + '/chat/completions', key: env.US_SELF_HOSTED_API_KEY?.trim() || '', agent } as const;
   }
   if (id === 'anthropic-direct' || id === 'openai-direct') {
     const prefix = id === 'anthropic-direct' ? 'US_ANTHROPIC' : 'US_OPENAI';
