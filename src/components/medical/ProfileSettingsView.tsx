@@ -1,3 +1,4 @@
+import { practiceFeatures } from '@/lib/jurisdiction';
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,7 +46,7 @@ type ProfileCountry = 'CA' | 'US';
 
 export function ProfileSettingsView() {
   const ui = useUiTranslation();
-  const usPractice = usePracticeJurisdiction().code === 'US';
+  const usPractice = practiceFeatures(usePracticeJurisdiction().code).usesUsDemographics;
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const { setCountry } = useCountry();

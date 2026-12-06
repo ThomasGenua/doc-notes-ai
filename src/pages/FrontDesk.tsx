@@ -1,3 +1,4 @@
+import { practiceFeatures } from '@/lib/jurisdiction';
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ConciergeBell, Loader2, LogOut, Plus, Search, Shield } from 'lucide-react';
@@ -255,7 +256,7 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
       <DeskFollowupQueue key={practiceId} practiceId={practiceId} clinicians={overview.clinicians} refresh={refresh} onBooked={reload}/>
       {booking && (
         <BookVisitDialog
-          us={overview.practice.country === "US"}
+          us={practiceFeatures(overview.practice.country).usesUsDemographics}
           practiceId={practiceId}
           clinicians={overview.clinicians}
           clinicianId={booking}

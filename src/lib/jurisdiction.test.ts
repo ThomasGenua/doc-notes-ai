@@ -6,6 +6,7 @@ import {
   hiddenViews,
   jurisdictionOf,
   viewAvailable,
+  practiceFeatures,
 } from './jurisdiction';
 
 /**
@@ -18,6 +19,12 @@ import {
  */
 import { VIEW_READINESS } from './viewReadiness';
 describe('jurisdiction', () => {
+  it('uses practice identity for US fields and consent even when the billing evaluation is off', () => {
+    expect(practiceFeatures('us',false)).toEqual({usesUsDemographics:true,requiresVisitRecordingConsent:true,usesSignedCodingReview:true,signedBillingEnabled:false});
+    expect(practiceFeatures('US',true).signedBillingEnabled).toBe(true);
+    expect(practiceFeatures(undefined,true).usesUsDemographics).toBe(false);
+    expect(practiceFeatures('CA',true).signedBillingEnabled).toBe(false);
+  });
   it('preserves every Canadian navigation decision from before the US rollout', () => {
     const hidden = new Set(['edi-export','era-import','payer-management','claim-scrubber','denial-workqueue','denial-analytics',
       'claims-management','claims','superbills','mips-dashboard','risk-stratification','eligibility-check','batch-eligibility','prior-auth']);

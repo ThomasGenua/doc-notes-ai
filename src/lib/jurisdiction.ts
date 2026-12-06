@@ -116,8 +116,20 @@ const MODULE_VIEWS: Record<JurisdictionModule, readonly string[]> = {
   provincial_fee_codes: ['fee-schedules', 'ohip-claims'],
 };
 
+const US_BILLING_ENABLED = import.meta.env?.VITE_ENABLE_US_BILLING === '1';
+
+export function practiceFeatures(country: string | null | undefined, usBilling = US_BILLING_ENABLED) {
+  const us = jurisdictionOf(country).code === 'US';
+  return {
+    usesUsDemographics: us,
+    usesSignedCodingReview: us,
+    signedBillingEnabled: us && usBilling,
+    requiresVisitRecordingConsent: us,
+  };
+}
+
 /** True when a view should be shown for this jurisdiction. */
-export function viewAvailable(code: string | null | undefined, viewId: string, usBilling = import.meta.env?.VITE_ENABLE_US_BILLING === "1"): boolean {
+export function viewAvailable(code: string | null | undefined, viewId: string, usBilling = US_BILLING_ENABLED): boolean {
   // The manual legacy superbill cannot establish signed-note provenance.
   // Reviewed exports are opened from Note Detail, also in full-surface builds.
   if (viewId === 'superbills') return false;
@@ -126,7 +138,7 @@ export function viewAvailable(code: string | null | undefined, viewId: string, u
     readonly string[],
   ][]) {
     if (views.includes(viewId)) {
-      if (module !== "provincial_fee_codes" && !usBilling) return false;
+      if (module !== 'provincial_fee_codes' && !practiceFeatures(code, usBilling).signedBillingEnabled) return false;
       return hasModule(code, module);
     }
   }

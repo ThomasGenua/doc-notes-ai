@@ -1,3 +1,4 @@
+import { practiceFeatures } from '@/lib/jurisdiction';
 import { useUiTranslation, useUiLanguage } from '@/hooks/useUiTranslation';
 import { isViewEnabled } from '@/lib/viewReadiness';
 import { UI_LANGUAGES, type Language } from '@/lib/uiLanguage';
@@ -230,6 +231,7 @@ export function NoteDetailView({
   // suggestions unless the deployment enables them, so they are offered only
   // when it says so — not while unknown, and not when it says no.
   const aiClinicalFunctions = useAiClinicalFunctions();
+  const billing = practiceFeatures(practiceCountry);
   /** Bumped after tasks are created, so the note's own list re-reads. */
   const [followUpTaskEpoch, setFollowUpTaskEpoch] = useState(0);
 
@@ -2611,7 +2613,7 @@ export function NoteDetailView({
                 : ui("Clinical AI availability has not been confirmed. Treatment suggestions are unavailable.")}
             </p>
           )}
-          {practiceCountry !== 'US' && aiClinicalFunctions === true && !isNew && note && formData.notes && (
+          {!billing.usesSignedCodingReview && aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
               <CollapsibleTrigger asChild>
                 <Button variant="outline" className="w-full justify-between">
@@ -2634,10 +2636,10 @@ export function NoteDetailView({
             </Collapsible>
           )}
 
-          {practiceCountry === 'US' && import.meta.env.VITE_ENABLE_US_BILLING === '1' && note?.signedAt && !isNew &&
+          {billing.signedBillingEnabled && note?.signedAt && !isNew &&
             <UsSignedReview key={note.id} noteId={note.id} consented={aiConsentActive === true} />}
           {/* AI Coding Suggestions */}
-          {practiceCountry !== 'US' && aiClinicalFunctions === true && !isNew && note && formData.notes && (
+          {!billing.usesSignedCodingReview && aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <AICodingSuggestionsWidget
               patientId={notePatientId ?? undefined}
               // Same gate as the follow-up review above: the note goes to the

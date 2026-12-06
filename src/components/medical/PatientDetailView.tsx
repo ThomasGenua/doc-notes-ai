@@ -1,3 +1,4 @@
+import { practiceFeatures } from '@/lib/jurisdiction';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useGuardedState } from '@/hooks/useGuardedState';
 import { useState, useEffect, useRef } from 'react';
@@ -70,7 +71,7 @@ interface PatientDetailViewProps {
 
 export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter,onOpenWorkbenchDraft, onDocumentVisit }: PatientDetailViewProps) {
   const ui = useUiTranslation();
-  const us = usePracticeJurisdiction().code === "US";
+  const us = practiceFeatures(usePracticeJurisdiction().code).usesUsDemographics;
   const [activeTab,setActiveTab]=useGuardedState('details');
   const { user } = useAuth();
   const { toast } = useToast();
