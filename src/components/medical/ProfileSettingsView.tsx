@@ -52,6 +52,7 @@ export function ProfileSettingsView() {
   const scribeSetup = useScribeOnboarding();
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
+  const [savedCountry, setSavedCountry] = useState<ProfileCountry>('CA');
   const [profile, setProfile] = useState({
     fullName: "",
     specialty: "",
@@ -145,6 +146,7 @@ export function ProfileSettingsView() {
       .single();
 
     if (data) {
+      setSavedCountry(data.country === "US" ? "US" : "CA");
       setProfile({
         fullName: data.full_name || "",
         specialty: data.specialty || "",
@@ -176,7 +178,8 @@ export function ProfileSettingsView() {
       toast.error(ui("Failed to update profile"));
     } else {
       // Units and formats follow at once, without waiting for a sign-in.
-      setCountry(profile.country);
+      if (!usPractice || savedCountry !== profile.country) setCountry(profile.country);
+      setSavedCountry(profile.country);
       toast.success(ui("Profile updated successfully"));
     }
     setIsLoading(false);

@@ -74,6 +74,7 @@ export function CountryProvider({ children }: { children: ReactNode }) {
       if (usPreferenceKey) {
         setChoice({ key: usPreferenceKey, country: next });
         try { localStorage.setItem(usPreferenceKey, next); } catch { /* Keep the in-memory preference. */ }
+        return;
       }
       setCountryState(next);
       remember(next);

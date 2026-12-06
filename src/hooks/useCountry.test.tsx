@@ -13,12 +13,14 @@ import type { ReactNode } from 'react';
  */
 
 const h = vi.hoisted(() => ({
+  practice: null as { id: string; country: string } | null,
   profileCountry: 'CA' as string | null,
   reads: 0,
   updates: [] as unknown[],
   auth: { user: { id: 'phys-1' } } as { user: { id: string } | null },
 }));
 
+vi.mock('./usePracticeJurisdiction', () => ({ usePracticeJurisdiction: () => ({ practice: h.practice }) }));
 vi.mock('@/hooks/useAuth', () => ({ useOptionalAuth: () => h.auth }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
@@ -46,6 +48,7 @@ const wrapper = ({ children }: { children: ReactNode }) => <CountryProvider>{chi
 
 beforeEach(() => {
   localStorage.clear();
+  h.practice = null;
   h.profileCountry = 'CA';
   h.reads = 0;
   h.updates = [];
@@ -54,6 +57,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('useCountry', () => {
+  it('defaults a US practice to US units and scopes an override to its clinician and practice', async () => {
+    h.practice = { id: 'practice-a', country: 'US' };
+    const hook = renderHook(() => useCountry(), { wrapper });
+    await waitFor(() => expect(h.reads).toBe(1));
+    expect(hook.result.current.country).toBe('US');
+    act(() => hook.result.current.setCountry('CA'));
+    expect(hook.result.current.country).toBe('CA');
+    expect(h.updates).toEqual([]);
+    h.practice = { id: 'practice-b', country: 'US' };
+    hook.rerender();
+    expect(hook.result.current.country).toBe('US');
+    h.practice = { id: 'practice-a', country: 'US' };
+    hook.rerender();
+    expect(hook.result.current.country).toBe('CA');
+  });
+
   it('defaults to Canada, not the US, when nothing is known', () => {
     h.auth = { user: null };
     const { result } = renderHook(() => useCountry(), { wrapper });
