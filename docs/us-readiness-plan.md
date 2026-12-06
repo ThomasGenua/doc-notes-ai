@@ -46,3 +46,7 @@ The 837P and 835 screens remain archived and absent from the router. The legacy 
 ### Operational review
 
 The safeguards document covers the US idle default, protected audit events, recording consent and infrastructure responsibilities. Read and print auditing is scoped to the documented paths. Unsupported routes and records from other systems still need an access inventory. Pricing and checkout remain unchanged. USD identifies the practice billing currency and does not constitute a US subscription price. No production migrations, real recordings, model traffic or payer tests were part of verification. [US safeguards and operational responsibilities](us-hipaa-engineering-safeguards.md)
+
+### Second-pass provider controls
+
+US chat and dictation now require independently selected providers. The US selectors, allowlist, private model TLS and account-only vendor payloads are implemented in the standalone API. Legacy gateway-only workflows close for US practices. Model and transcription qualification, executed vendor terms, operational risk analysis and an isolated restore drill remain pilot decisions. [US routing plan](us-phi-routing-plan.md) · [Proposed AWS deployment](us-pilot-hosting-aws.md) · [Draft for attorney review](legal/us-baa-template-DRAFT.md)

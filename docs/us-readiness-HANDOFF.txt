@@ -1,6 +1,6 @@
 # US practice readiness
 
-Branch `auto/us-readiness` is local in C:\Users\thoma\Code\doc-notes-ai-us-readiness. GitHub CLI reported no authenticated session for github.com. The branch has not been pushed and a draft PR has not been opened.
+Branch `auto/us-readiness` tracks the existing draft PR #394 at https://github.com/ThomasGenua/doc-notes-ai/pull/394. The summary below records the first pass.
 
 ## Summary for the draft PR
 
@@ -34,13 +34,14 @@ Choose the pilot clinic, signing clinician and biller for workflow acceptance. C
 
 The clinic needs applicable BAAs for hosting, AI and other processors, a risk analysis, written policies, workforce training, an independent penetration test and an incident-response exercise. Assign responsibility for transport and storage encryption, protected audit checkpoints, backup/restore testing, retention, disposal and legal holds. Counsel must assess state recording consent, interstate telehealth and notification law. Payer enrollment and clearinghouse contracts, licensed guides and partner testing are separate prerequisites for any future interchange work. The plan and engineering safeguards describe remaining access-audit gaps, historical notes and operational decisions.
 
-## Publish the draft
+## Second-pass handoff
 
-Run these commands in PowerShell. They publish only the feature branch and open a draft against main.
+Review docs/us-phi-routing-plan.md, docs/us-pilot-hosting-aws.md and docs/legal/us-baa-template-DRAFT.md alongside the existing draft PR. US chat and transcription each require an explicit server-side selection. The default provider allowlist alone enables neither operation. Qualify the chosen model, recording formats, deployment, agreements and recovery procedure before any patient data is used. Keep PR #394 in draft for Thomas.
 
-Set-Location 'C:\Users\thoma\Code\doc-notes-ai-us-readiness'
-gh auth login
-git push -u origin auto/us-readiness
-gh pr create --repo ThomasGenua/doc-notes-ai --draft --base main --head auto/us-readiness --title "Add practice-level US documentation and gated biller exports" --body-file docs/us-readiness-HANDOFF.txt
+## Second-pass verification
 
-Leave the PR in draft for Thomas. No deployment or merge has been performed.
+Node 22.23.5. The existing frontend install was reused and npm ci succeeded in server. Root and server typecheck and build passed. Root lint reported 0 errors and 333 warnings. The standalone UI-copy and marketing checks passed. Compose configuration validated with synthetic variables. No deployment was performed.
+
+Root npm test passed 3,863 Vitest tests and 23 diagnostic tests. Standard server npm test without database credentials passed 916 with 13 skipped. Against disposable local PostgreSQL 16 with the restricted application role, the complete server suite passed 1,869 with 16 skipped and zero failures. The two server runs overlap. The database command from server was node --import tsx --test --test-concurrency=4 --test-force-exit "src/**/*.test.ts". Conditional legacy integration, native PDF/OCR and platform-specific fixtures account for skips. Migration 0120, schema invariants, generated type comparison and static query checks passed. The query checker listed 36 references it cannot verify. The disposable database was removed after verification.
+
+The HTTP tests used synthetic records and loopback transports, including certificate rejection, explicit trust of a temporary private CA, and US-to-CA consent invalidation. No real vendor, clinical model, email delivery, payment, production database or restore drill was exercised. The US adapters require installation-specific model, language and access qualification.
