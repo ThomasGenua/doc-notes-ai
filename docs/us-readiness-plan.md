@@ -1,0 +1,28 @@
+# US practice readiness
+
+## Audit at 70d91d09
+
+| Area | Current behavior and work needed |
+| --- | --- |
+| Source of country | The two jurisdiction migrations create `practices.country` (CA default, GB and US supported) and synchronize currency and coding systems. The client resolves active memberships by role and join date. The server does the same for AI prompts. Preserve GB records. Registration and verification describe the clinician. Profile Settings currently edits personal display country. Add a confirmed practice change to Settings using the existing owner/admin write policy, with an atomic audit event. |
+| Navigation | Sidebar and Index call `viewAvailable`, layered on V1 eligibility and the build's module filter. OHIP is CA-only. Code lookup has component tests for the regional diagnosis set and US CPT tab. EDI and ERA have moved into `_archive` and have no dispatch entry. Full-surface mode also needs the jurisdiction gate. |
+| Demographics | Patient Detail edits the provincial card and already has a primary/secondary insurance editor backed by `patient_insurance` with member, group, subscriber, relationship, payer and plan type. Front Desk has a separate, limited contact workflow. Avoid copying insurance into a card column or disclosing coverage to staff through the clinician's editor. |
+| Formats and identifiers | Regional configs already specify US imperial units, USD and MM/DD/YYYY. Profile country and browser storage control display preferences. Date-only values must round-trip without UTC day shifts. Patient contact data includes free text. Practice already has NPI and tax ID. Add individual NPI and optional taxonomy only where the clinician uses them. Validate check digits, state, ZIP and NANP without changing CA acceptance. |
+| Notes and coding | Typed notes take their starter from visitTemplatesFor. Preserve Canadian and French bodies, blank markers and signing checks. Add US SOAP and outpatient decision-making/time prompts. Existing AI coding accepts note text. The old superbill is a separate manual workflow. Neither establishes signed-note provenance, evidence spans and an audited confirmation. |
+| Exports | Note Detail has PDF/handoff and disclosure auditing. A US summary needs its own authorized read of a signed note, confirmed codes, identifiers and coverage. PDF and CSV should consume the same server-selected fields. Keep legacy claim screens inaccessible until they can honor those constraints. |
+| X12 | 837P writes a production indicator, validates NPI by length, does not reconcile service charges, and places payer identification after the dependent patient hierarchy. The 835 parser can accept arbitrary text as an empty payment and silently coerce malformed amounts to zero. Check envelope identifiers/counts, separators, line-level adjustments and totals using synthetic data. No clearinghouse or payer conformance test has been performed. Do not use this code to submit claims. |
+| Access and consent | Clinical writes and selected reads/disclosures have a per-custodian hash chain. Platform audit is separate. Browser timeout already warns and understands concurrent tabs/recordings. The scribe gates recording on encounter consent, writes AI consent on named charts, and can acknowledge an unassigned encounter locally. A US recording needs a durable visit-specific acknowledgement before microphone use. |
+| Public copy | Marketing is prerendered and includes Canada-specific data processing notices. Pricing is supplied by checkout. The UI copy audit inventories selected literals and the marketing script checks HTML. Extend both checks for unsupported US claims. |
+
+## Implementation boundaries
+
+Prioritize the practice switch, geographic and identity fields, and blank note starters. Ship signed-note billing only as a complete clinician-confirmed, permission-checked workflow. Keep any incomplete export or import closed. No change to OHIP, Canadian prices, Canadian templates, model selection, routing, deployment or signup defaults. No SSN collection, payer submission, automatic E/M selection or new CPT descriptor catalog. CPT is copyright American Medical Association. Obtain an applicable license determination for lookup, suggestions and electronic distribution. [AMA licensing guidance](https://www.ama-assn.org/practice-management/cpt/cpt-licensing-frequently-asked-questions-faqs)
+
+## Decisions for Thomas and the clinic
+
+- Which US practice, clinician, and biller will review forms, note prompts, service dates, dependent coverage and actual export requirements?
+- Which practice applies when one clinician documents at multiple clinics? Current selection uses preferred membership. Historical notes do not establish their billing jurisdiction merely because the clinician changes practice today.
+- Which parties process recordings, transcripts, logs, backups and support requests in the intended installation? Arrange BAAs as applicable with hosting, AI and downstream providers.
+- Assign owners for a risk analysis, workforce training, written access and incident policies, an independent penetration test, audit review and recovery exercises.
+- Have counsel review state telehealth, recording consent, retention, disposal and breach-notification obligations for each operating location. Clinics need a process for withdrawal and for encounters involving participants in multiple states.
+- Obtain relevant payer enrollment and clearinghouse contracts independently. A payer-specific companion guide, licensed implementation guides, test credentials and biller acceptance would be required for any future interchange qualification.
