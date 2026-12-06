@@ -70,7 +70,7 @@ export default function Landing() {
             <h1 className="hero-title">
               <span className="block">{fr ? 'Moins de documentation,' : 'Less Documentation,'}</span>
               <span className="hero-emphasis">{fr ? 'Plus de patients' : 'More Patients'}
-                <svg viewBox="0 0 240 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 10Q78 1 145 6t92 0" /></svg>
+                <svg viewBox="0 0 240 16" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M3 10Q78 1 145 6t92 0" /></svg>
               </span>
             </h1>
             <p className="mt-6 max-w-lg text-base leading-relaxed text-[#d5e7da] lg:text-lg">{fr ? 'GPTDoc aide les médecins en pratique privée, en clinique et à l’hôpital à saisir les visites, préparer les notes et gérer leur journée, sans remplacer leur DME.' : 'GPTDoc helps doctors in private practice, clinics, and hospitals capture visits, prepare notes, and manage the day, without replacing their EMR.'}</p>
