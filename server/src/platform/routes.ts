@@ -1,4 +1,4 @@
-import { practiceCodingJurisdiction } from '../ai/practiceJurisdiction.js';
+import { codingJurisdictionOf } from '../ai/codingJurisdiction.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
@@ -77,7 +77,9 @@ function isTimeZone(value: string): boolean {
 }
 
 async function sendSuspensionEmail(userId: string, email: string, reason: string): Promise<void> {
-  const country = await practiceCodingJurisdiction({userId,email});
+  // The target may already be suspended. Use the platform actor's lookup of the same preferred membership.
+  const {rows} = await adminPool.query('SELECT country FROM private.preferred_practice($1)',[userId]);
+  const country = codingJurisdictionOf(rows[0]?.country);
   await sendAccountMail(email,{kind:'accountSuspended',accountEmail:email,reason,country});
 }
 

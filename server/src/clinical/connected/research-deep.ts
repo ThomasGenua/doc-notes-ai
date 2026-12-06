@@ -181,7 +181,6 @@ const threadPayloadSchema = z
   .strict();
 
 export async function researchDeepAction(actor: Actor, action: string, raw: unknown): Promise<unknown> {
-  await refuseLegacyEgress(actor, 'external research');
   if (action === 'canadian-index') {
     const body = parse(
       z
@@ -201,6 +200,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
 
   if (action === 'odb-badges') {
     const body = parse(odbBadgesRequest, raw);
+    await refuseLegacyEgress(actor, 'external drug lookup');
     return { badges: await odbBadgeResults(body.terms, body.province) };
   }
 
@@ -323,6 +323,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
         'AI deep evidence briefs are disabled pending validation. Retrieved abstracts, PMC Open Access excerpts and local passage search remain available.',
       );
     }
+    await refuseLegacyEgress(actor, 'legacy research model');
     const refusal = dataBoundaryRefusal();
     if (refusal) throw new WorkflowError(503, refusal);
     await assertAiAccess(actor.userId);
