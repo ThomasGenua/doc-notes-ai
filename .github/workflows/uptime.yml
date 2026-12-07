@@ -34,7 +34,7 @@ concurrency:
 jobs:
   check:
     if: ${{ vars.MONITOR_APP_URL != '' || vars.MONITOR_API_URL != '' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7

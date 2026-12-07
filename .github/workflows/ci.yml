@@ -26,7 +26,7 @@ jobs:
   # without a database) would hold a runner that long on every push.
   frontend:
     name: Frontend
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -62,7 +62,7 @@ jobs:
 
   server:
     name: API server
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     timeout-minutes: 15
     defaults:
       run:
@@ -82,7 +82,7 @@ jobs:
 
   database:
     name: Database
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     timeout-minutes: 30
     defaults:
       run:
@@ -217,7 +217,7 @@ jobs:
 
   e2e:
     name: End-to-end
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     # Leave room for shipped/full-surface and three isolated storage runs.
     # A runner-level cancellation previously discarded the useful report.
     timeout-minutes: 60
@@ -481,7 +481,7 @@ jobs:
 
   images:
     name: Container images
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -553,7 +553,7 @@ jobs:
 
   edge-functions:
     name: Edge functions
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   evidence:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       EVIDENCE_SHA: ${{ inputs.evidence_sha }}
