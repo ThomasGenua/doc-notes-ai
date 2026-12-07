@@ -156,6 +156,8 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
   // Existing clinical-workflow fixtures have deliberately skipped setup.
   // Patient count must never be the application's first-run heuristic.
   await withoutActor(async tx => {
+    // Alice exercises Ontario drug coverage without a clinic membership.
+    await tx.query("UPDATE public.profiles SET country = 'CA', province = 'ON' WHERE user_id = $1", [alice]);
     for (const id of [alice, bob]) await tx.query(
       `INSERT INTO public.onboarding_progress(user_id,completed)
        VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
@@ -261,14 +263,16 @@ async function ensureDeskClinic(accounts: typeof FRONT_DESK_ACCOUNTS | typeof CA
         [id],
       );
     }
-    let practiceId = (await tx.query<{ id: string }>(
+    const practiceId = (await tx.query<{ id: string }>(
       'SELECT id FROM public.practices WHERE name = $1 AND created_by = $2',
       [accounts.practice, deskClinician],
-    )).rows[0]?.id;
-    if (!practiceId) {
-      practiceId = randomUUID();
-      await tx.query('INSERT INTO public.practices (id, name, country, created_by) VALUES ($1, $2, $3, $4)', [practiceId, accounts.practice, 'CA', deskClinician]);
-    }
+    )).rows[0]?.id ?? randomUUID();
+    await tx.query(
+      `INSERT INTO public.practices (id, name, country, subdivision, created_by)
+       VALUES ($1, $2, 'CA', 'ON', $3)
+       ON CONFLICT (id) DO UPDATE SET country = EXCLUDED.country, subdivision = EXCLUDED.subdivision`,
+      [practiceId, accounts.practice, deskClinician],
+    );
     for (const [i, [id, role]] of ([[deskClinician, 'owner'], [deskStaff, 'staff']] as const).entries()) {
       await tx.query(
         `INSERT INTO public.practice_members (practice_id, user_id, role, joined_at) VALUES ($1, $2, $3, now() - make_interval(days => $4))
