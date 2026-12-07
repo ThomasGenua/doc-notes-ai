@@ -41,7 +41,7 @@ export function decryptOscarCredential(stored: string, purpose: string): string 
   if (iv.length !== 12 || tag.length !== 16) {
     throw new Error('Malformed encrypted OSCAR credential');
   }
-  const decipher = createDecipheriv('aes-256-gcm', key(), iv);
+  const decipher = createDecipheriv('aes-256-gcm', key(), iv, { authTagLength: 16 });
   decipher.setAAD(Buffer.from(purpose, 'utf8'));
   decipher.setAuthTag(tag);
   return Buffer.concat([

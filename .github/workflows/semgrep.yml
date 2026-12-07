@@ -1,0 +1,54 @@
+name: Semgrep
+
+# Static analysis that runs entirely inside the job and uploads nothing.
+#
+# The CodeQL workflow next door sends its results to GitHub code scanning, which
+# is off for this repository (it is a paid feature on a private repo; tracker
+# #20) -- so its findings only ever land in a build artifact nobody opens.
+# This job reads the source with Semgrep, prints findings in the log and fails
+# on ERROR severity. Warnings are not a gate: a check that is red on arrival
+# teaches people to ignore the pipeline.
+#
+# Run the same scan by hand:
+#   pipx install semgrep==1.188.0
+#   semgrep scan --config p/default --config p/typescript --config p/nodejs \
+#     --metrics=off --severity ERROR --error .
+#
+# A finding that is a false positive gets a `nosemgrep: <rule-id> -- <why>`
+# comment on the line above it, so the reason lives next to the code.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Mondays, 06:30 UTC.
+    - cron: '30 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Semgrep (high severity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Semgrep
+        run: pipx install semgrep==1.188.0
+
+      - name: Scan source, fail on ERROR
+        run: |
+          semgrep scan \
+            --config p/default --config p/typescript --config p/nodejs \
+            --metrics=off --disable-version-check \
+            --severity ERROR --error \
+            --exclude node_modules --exclude dist --exclude build \
+            .
