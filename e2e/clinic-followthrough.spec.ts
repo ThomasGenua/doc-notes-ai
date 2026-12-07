@@ -1,5 +1,7 @@
 import {test,expect,API_URL,openApp} from './fixtures';
 
+test.use({ locale: 'en-CA', timezoneId: 'America/Toronto' });
+
 test('prepares Ontario paperwork and discovers scoped guidance without sharing chart or question text',async({alicePage:page})=>{
   test.setTimeout(75_000);
   if(!['localhost','127.0.0.1'].includes(new URL(API_URL).hostname))throw Error('Synthetic local API only.');

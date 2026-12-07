@@ -6,9 +6,9 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import type {StudyComparison} from '../../../server/src/clinical/connected/research-comparison-model';
 import {canadianReferenceRevision,type CanadianReference} from '../../../server/src/clinical/connected/research-canadian-reference';
 const input='block w-full rounded border bg-background p-2';
-interface Props {scope:string;body:string;sourceUrl:string;ready:boolean;onSaved:()=>void;studyComparison?:StudyComparison[];canadianReference?:CanadianReference}
+interface Props {canadian?:boolean;scope:string;body:string;sourceUrl:string;ready:boolean;onSaved:()=>void;studyComparison?:StudyComparison[];canadianReference?:CanadianReference}
 const blank=()=>({name:'',owner:'',province:'',publishedOn:'',reviewBy:''});
-export function ResearchLibrarySave({scope,body,sourceUrl,ready,onSaved,studyComparison,canadianReference}:Props){
+export function ResearchLibrarySave({scope,body,sourceUrl,ready,onSaved,studyComparison,canadianReference,canadian}:Props){
   const ui=useUiTranslation(),client=useWorkflowClient(`research-library-save:${scope}`);
   const [metadata,setMetadata]=useState(blank),[confirmed,setConfirmed]=useState(''),[saved,setSaved]=useState('');
   const dirty=useRef(false),retry=useRef({signature:'',id:''}),current=useRef(''),latestOnSaved=useRef(onSaved);latestOnSaved.current=onSaved;
@@ -34,7 +34,7 @@ export function ResearchLibrarySave({scope,body,sourceUrl,ready,onSaved,studyCom
     <details><summary>{ui('Preview exact saved appraisal')}</summary><pre className="whitespace-pre-wrap break-words" translate="no">{body}</pre></details>
     {body.length>12000&&<p role="alert">{ui('This appraisal exceeds the library limit of 12,000 characters. Reduce selected material; nothing will be truncated.')}</p>}
     <fieldset className="space-y-3" disabled={client.busy}>
-      {([['name','Appraisal name'],['owner','Content owner'],['province','Province'],['publishedOn','Appraisal date'],['reviewBy','Review by']] as const).map(([key,label])=><label className="block" key={key}>{ui(label)}<input className={input} type={key==='publishedOn'||key==='reviewBy'?'date':'text'} maxLength={key==='province'?100:180} value={metadata[key]} onChange={e=>{dirty.current=true;setMetadata({...metadata,[key]:e.target.value});setConfirmed('');}}/></label>)}
+      {([['name','Appraisal name'],['owner','Content owner'],['province',canadianReference || canadian ? 'Province' : 'Geographic scope'],['publishedOn','Appraisal date'],['reviewBy','Review by']] as const).map(([key,label])=><label className="block" key={key}>{ui(label)}<input className={input} type={key==='publishedOn'||key==='reviewBy'?'date':'text'} maxLength={key==='province'?100:180} value={metadata[key]} onChange={e=>{dirty.current=true;setMetadata({...metadata,[key]:e.target.value});setConfirmed('');}}/></label>)}
       <label className="block"><input type="checkbox" checked={confirmed===signature} disabled={!valid} onChange={e=>{setConfirmed(e.target.checked?signature:'');dirty.current=true;}}/> {ui(canadianReference?'I reviewed this exact citation snapshot, have permission to retain its metadata and my notes, and confirmed it contains no patient-identifying information.':'I reviewed this exact snapshot, have permission to save its excerpts, and confirmed it contains no patient-identifying information.')}</label>
       <Button disabled={!valid||confirmed!==signature||saved===signature} onClick={()=>void save()}>{ui('Save unapproved private snapshot')}</Button>
     </fieldset>

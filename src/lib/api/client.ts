@@ -431,6 +431,9 @@ export interface OscarNoteSyncSummary {
   integrationName?: string;
   mode?: 'live' | 'test';
   sync: null | {
+    id?: string;
+    resolution?: string | null;
+    reconciled_at?: string | null;
     status: 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED' | 'UNKNOWN';
     attempt_count: number;
     last_attempt_at?: string | null;
@@ -2288,8 +2291,8 @@ export function fetchSignInHistory(): Promise<Result<SignInHistory>> {
 }
 
 /** Which sign-in methods this deployment can complete. Public. */
-export function fetchAuthProviders(): Promise<Result<{ google: boolean }>> {
-  return request<{ google: boolean }>('/auth/providers');
+export function fetchAuthProviders(): Promise<Result<{ google: boolean; signInCountry?: string }>> {
+  return request<{ google: boolean; signInCountry?: string }>('/auth/providers');
 }
 
 /** The account as the server holds it, including when it was created. */

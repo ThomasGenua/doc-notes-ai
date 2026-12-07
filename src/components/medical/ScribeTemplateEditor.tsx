@@ -1,3 +1,4 @@
+import { ClinicTemplateLibrary } from './ClinicTemplateLibrary';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
@@ -50,6 +51,7 @@ export interface EditableTemplate {
 }
 
 interface ScribeTemplateEditorProps {
+  region?: import('@/lib/workspaceRegion').ResourceRegion;
   physicianId: string;
   /** Called after any change, so the caller can reload its own template list. */
   onChanged: () => void;
@@ -63,7 +65,7 @@ const STARTER: TemplateSection[] = [
   { heading: "Plan" },
 ];
 
-export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateEditorProps) {
+export function ScribeTemplateEditor({ physicianId, onChanged, region }: ScribeTemplateEditorProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -288,6 +290,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
           <div className="space-y-3">
             <Button type="button" size="sm" onClick={startNew} className="gap-1.5">
               <Plus className="w-4 h-4" />{ui("New template")}</Button>
+            <ClinicTemplateLibrary region={region} usualTemplates={rows} key={physicianId} physicianId={physicianId} onAdopted={() => { void load(); onChanged(); }} />
             <fieldset className="rounded-md border p-3 space-y-3">
               <legend className="text-sm font-medium">{ui('Start from a visit preset')}</legend>
               <label className="block text-sm" htmlFor="visit-preset">{ui('Visit type')}</label>

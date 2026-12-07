@@ -47,20 +47,23 @@ const sampleEntries: LearningEntry[] = [
 ];
 
 describe('Canadian CPD learning journal summary and export', () => {
-  it('computes Mainpro+ hours and RCPSC Section 2 PLP credits accurately', () => {
+  it('computes Mainpro+ hours and RCPSC Section 2 PLP hours', () => {
     const summary = summarizeCanadianCpd(sampleEntries);
     expect(summary.totalMinutes).toBe(90);
     expect(summary.totalHours).toBe(1.5);
     expect(summary.mainproSelfLearningHours).toBe(0.5);
-    expect(summary.rcpscSection2Credits).toBe(2);
+    expect(summary.rcpscSection2Hours).toBe(1);
   });
 
   it('includes honest non-accredited disclosures and prevents CSV formula injection', () => {
     const txt = learningExport(sampleEntries);
     expect(txt).toContain('not accredited credits');
-    expect(txt).toContain('RCPSC Section 2 PLP estimate 2 credits');
+    expect(txt).toContain('RCPSC Section 2 PLP 1 hr');
 
     const csv = learningExportCsv(sampleEntries);
+    expect(learningExportCsv(sampleEntries, 'US').split('\r\n')[0]).toContain('Recorded Learning Framework');
+    expect(learningExport(sampleEntries, 'GB')).not.toContain('Recorded learning time: Mainpro+');
+    expect(csv).not.toContain('Estimated RCPSC');
     expect(csv).toContain('Self-documented only (not accredited by GPTDoc)');
     expect(csv).toContain("\"'=HPV primary screening\"");
   });

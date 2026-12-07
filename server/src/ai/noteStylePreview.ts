@@ -10,8 +10,7 @@
  *
  * So the server holds the transcript now and ignores whatever the request
  * offers. A preview cannot carry encounter content because there is no field
- * it could arrive in. The client never displayed this text — only the caption
- * beside it — so nothing moved except the trust.
+ * it could arrive in. The client can show this same fictional transcript during a timed review.
  *
  * The rest of the reasoning, unchanged from where it was written:
  *

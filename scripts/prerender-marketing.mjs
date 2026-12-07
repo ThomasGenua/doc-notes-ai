@@ -31,5 +31,14 @@ try {
     console.log('Prerendered ' + path);
   }
   // SPA fallback must not serve a stale homepage title or indexed fake page.
-  await writeFile('dist/app.html', template.replace(/<title>[\s\S]*?<\/title>/, '<title>GPTDoc</title>'));
+  const appShell = template.replace(/<title>[\s\S]*?<\/title>/, '<title>GPTDoc</title>');
+  await writeFile('dist/app.html', appShell);
+  // A static host must also resolve direct links from the test adapter and its OAuth callback.
+  if (server.config.env.VITE_OSCAR_TEST_MODE_ENABLED === 'true') {
+    for (const route of ['callback', 'filing']) {
+      const directory = resolve('dist/oscar', route);
+      await mkdir(directory, { recursive: true });
+      await writeFile(resolve(directory, 'index.html'), appShell);
+    }
+  }
 } finally { await server.close(); }

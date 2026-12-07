@@ -14,6 +14,8 @@ const Contact = lazy(() => import('./pages/Contact'));
 const ScribeAppGate = lazy(() => import('./components/medical/ScribeAppGate'));
 const Auth = lazy(() => import('./pages/Auth'));
 const PatientPortal = lazy(() => import('./pages/PatientPortal'));
+const OscarCallback = lazy(() => import('./pages/OscarCallback'));
+const OscarFiling = lazy(() => import('./pages/OscarFiling'));
 const PhoneCompanion = lazy(() => import('./pages/PhoneCompanion'));
 // The operator's console. Its own chunk: no clinician's browser downloads it.
 const AdminConsole = lazy(() => import('./pages/admin/AdminPortal'));
@@ -35,6 +37,10 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route element={<ClinicalProviders />}>
       <Route path="/app" element={<ScribeAppGate />} /><Route path="/setup" element={<ScribeAppGate revisit />} />
       <Route path="/auth" element={<Auth />} /><Route path="/portal" element={<PatientPortal />} />
+      {import.meta.env.VITE_OSCAR_TEST_MODE_ENABLED === 'true' && <>
+        <Route path="/oscar/callback" element={<OscarCallback />} />
+        <Route path="/oscar/filing" element={<OscarFiling />} />
+      </>}
       <Route path="/companion" element={<PhoneCompanion />} />
       <Route path="/admin" element={<AdminConsole />} />
       <Route path="/front-desk" element={<FrontDesk />} />

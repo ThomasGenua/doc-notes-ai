@@ -1,7 +1,8 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { test, expect } from './fixtures';
+import { test, expect, API_URL } from './fixtures';
+import type { PublicPrices } from '../src/lib/publicPrices';
 const { Client } = createRequire(new URL('../server/package.json', import.meta.url))('pg') as {
   Client: new (config: { connectionString: string }) => { connect(): Promise<void>; query(sql: string, args?: unknown[]): Promise<unknown>; end(): Promise<void> };
 };
@@ -70,6 +71,8 @@ async function activatePlan(email: string): Promise<void> {
 }
 
 test.describe('a new clinician', () => {
+  test.use({ locale: 'en-CA', timezoneId: 'America/Toronto' });
+
   test('signs up from the landing page, verifies, sets up and is shown the first visit', async ({ page }) => {
     test.setTimeout(90_000);
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -109,7 +112,19 @@ test.describe('a new clinician', () => {
     // Before the workspace: what the account has, and what it costs afterwards.
     await expect(page.getByRole('heading', { name: /^Your first \d+ notes are free$/ })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/No card is needed to start\./)).toBeVisible();
-    await expect(page.getByText(/After that, GPTDoc is CAD\s79 a month\./)).toBeVisible();
+    const offer = await page.request.get(`${API_URL}/billing/offer`);
+    expect(offer.ok()).toBe(true);
+    const { prices }: { prices: PublicPrices } = await offer.json();
+    const afterTrial = page.getByText(/^After that, GPTDoc is /);
+    if (prices.pro_monthly) {
+      const { amount, currency } = prices.pro_monthly;
+      const price = new Intl.NumberFormat('en-CA', {
+        style: 'currency', currency, currencyDisplay: 'code', maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+      }).format(amount);
+      await expect(afterTrial).toContainText(`${price} a month`);
+    } else {
+      await expect(afterTrial).toHaveCount(0);
+    }
     await page.getByRole('button', { name: 'Start with my free notes' }).click();
 
     const guide = page.getByTestId('first-visit-guide');
@@ -133,7 +148,12 @@ test.describe('a new clinician', () => {
     await page.getByRole('button', { name: 'See plans' }).click();
     await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/^Free notes used: 0 of \d+$/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible();
+    if (prices.pro_monthly || prices.pro_yearly) {
+      await expect(page.getByRole('button', { name: 'Subscribe' })).toBeVisible();
+    } else {
+      await expect(page.getByText(/Current subscription prices are unavailable/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Subscribe' })).toHaveCount(0);
+    }
 
     // A plan arrives, as Stripe's confirmation would leave it: the count goes.
     await activatePlan(email);

@@ -141,6 +141,7 @@ export default function PracticeManagementView() {
     setNewPracticeCountry(DEFAULT_JURISDICTION);
     setNewPracticeSubdivision('');
     setIsCreating(false);
+    window.dispatchEvent(new Event('workspace-region-changed'));
     fetchPractices();
   };
 

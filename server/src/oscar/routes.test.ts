@@ -49,12 +49,11 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
     db = await import('../db.js');
     const { issueAccessToken } = await import('../auth/tokens.js');
 
-    const { oscarRoutes } = await import('./routes.js');
     // The unresolved-write counts live on the prepared Superadmin monitoring
     // route, which is written but not mounted in the shipped app.
     const { preparedPlatformAdminRoutes } = await import('../platform/routes.js');
     api = createServer(buildApp({
-      testOnlyRoutes: (app) => { oscarRoutes(app); preparedPlatformAdminRoutes(app); },
+      testOnlyRoutes: preparedPlatformAdminRoutes,
     }));
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
@@ -536,6 +535,12 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
     );
     assert.deepEqual(rows[0], { status: 'SENT', attempt_count: 1 });
 
+    const sync = (await db.adminPool.query('SELECT id FROM public.oscar_note_syncs WHERE note_id=$1',[noteId])).rows[0];
+    const receipt = await call(doctor.token, `/oscar/syncs/${sync.id}/mock-receipt`);
+    assert.equal(receipt.status,200);
+    assert.match((await receipt.json() as {receipt:{reference:string}}).receipt.reference,/^mock-note-/);
+    assert.equal((await call(outsider.token,`/oscar/syncs/${sync.id}/mock-receipt`)).status,404);
+    assert.equal((await db.adminPool.query('SELECT count(*)::int AS n FROM private.oscar_mock_chart_receipts WHERE integration_id=$1',[integrationId])).rows[0].n,1);
     await db.adminPool.query(
       `UPDATE public.oscar_note_syncs
           SET status='SENDING',last_attempt_at=now()-interval '3 minutes'
@@ -599,6 +604,20 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
     assert.equal(theirs.status, 200);
     const theirIds = ((await theirs.json()) as { syncs: Array<{ id: string }> }).syncs.map((row) => row.id);
     assert.deepEqual(theirIds, [outsideSync.syncId]);
+  });
+
+  it('distinguishes an older acknowledgement from a destination receipt and records an independent chart check', async () => {
+    const seeded = await seedAmbiguousSync(doctor,integrationId,practiceId,4,'Historical synthetic filing');
+    await db.adminPool.query("UPDATE public.oscar_note_syncs SET status='SENT' WHERE id=$1",[seeded.syncId]);
+    const missing = await call(doctor.token,`/oscar/syncs/${seeded.syncId}/mock-receipt`);
+    assert.deepEqual(await missing.json(),{receipt:null});
+    const verified = await call(doctor.token,`/oscar/syncs/${seeded.syncId}/reconcile`,{
+      method:'POST',body:JSON.stringify({resolution:'not_sent',note:'Independent mock destination check showed no receipt.'}),
+    });
+    assert.equal(verified.status,200);
+    assert.equal((await verified.json() as {sync:{status:string}}).sync.status,'SENT');
+    const after = (await db.adminPool.query('SELECT status,resolution,attempt_count FROM public.oscar_note_syncs WHERE id=$1',[seeded.syncId])).rows[0];
+    assert.deepEqual(after,{status:'SENT',resolution:'not_sent',attempt_count:1});
   });
 
   it('refuses a reconciliation with no operator note', async () => {

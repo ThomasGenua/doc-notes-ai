@@ -66,20 +66,16 @@ test.describe('daily schedule', () => {
 
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
 
-    await page
-      .locator('div')
-      .filter({ hasText: displayName })
-      .getByRole('button', { name: 'Check In' })
-      .first()
-      .click();
+    const scheduleRow = page.getByRole('group', { name: displayName, exact: true });
+    await scheduleRow.getByRole('button', { name: 'Check In', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm Check-In' }).click();
-    await expect(page.getByText('Checked In').first()).toBeVisible({ timeout: 15_000 });
+    await expect(scheduleRow.getByText('Checked In', { exact: true })).toBeVisible({ timeout: 15_000 });
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Checked In').first()).toBeVisible();
+    await expect(scheduleRow.getByText('Checked In', { exact: true })).toBeVisible();
   });
 
   test('the end-of-day queue lists a visit that was seen but never documented', async ({
@@ -102,16 +98,7 @@ test.describe('daily schedule', () => {
 
     // The patient was seen. Nothing was written.
     //
-    // Scoped to this patient's own row. `locator('div').filter({ hasText })`
-    // matches every ancestor div as well, so `.first()` reaches whichever
-    // "Check In" button comes first in the document — on a day that already
-    // holds other visits, someone else's. Filtering on both buttons and taking
-    // the last match gives the innermost div, which is the row.
-    const scheduleRow = page
-      .locator('div')
-      .filter({ has: page.getByRole('button', { name: displayName, exact: true }) })
-      .filter({ has: page.getByRole('button', { name: 'Check In' }) })
-      .last();
+    const scheduleRow = page.getByRole('group', { name: displayName, exact: true });
     await scheduleRow.getByRole('button', { name: 'Check In' }).click();
     await page.getByRole('button', { name: 'Confirm Check-In' }).click();
     // The toast names the patient, so it cannot be satisfied by a "Checked In"
@@ -238,21 +225,12 @@ test.describe('daily schedule', () => {
     await bookEvenIfOverlap(page);
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
 
-    await page
-      .locator('div')
-      .filter({ hasText: displayName })
-      .getByRole('button', { name: 'Check In' })
-      .first()
-      .click();
+    const scheduleRow = page.getByRole('group', { name: displayName, exact: true });
+    await scheduleRow.getByRole('button', { name: 'Check In', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm Check-In' }).click();
-    await expect(page.getByText('Checked In').first()).toBeVisible({ timeout: 15_000 });
+    await expect(scheduleRow.getByText('Checked In', { exact: true })).toBeVisible({ timeout: 15_000 });
 
-    await page
-      .locator('div')
-      .filter({ hasText: displayName })
-      .getByRole('button', { name: 'Start Encounter' })
-      .first()
-      .click();
+    await scheduleRow.getByRole('button', { name: 'Start Encounter', exact: true }).click();
     await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
     await page.getByRole('checkbox', { name: /I have obtained/i }).check();
     await page.locator('#transcript').fill(
@@ -302,7 +280,7 @@ test.describe('daily schedule', () => {
     await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
     await expect(
-      page.locator('div').filter({ hasText: displayName }).getByText('Completed').first(),
+      scheduleRow.getByText('Completed', { exact: true }),
     ).toBeVisible();
   });
 });

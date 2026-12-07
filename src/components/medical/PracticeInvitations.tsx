@@ -51,7 +51,7 @@ function Invitations({owner}:{owner:string}) {
         {item.state==='pending'&&!item.expired&&(item.is_recipient?<Button variant="outline" disabled={client.busy} onClick={()=>setSelected(item)}>{ui('Review invitation')}</Button>:<Button variant="outline" disabled={client.busy} onClick={async()=>{if(!window.confirm(ui('Revoke this invitation?')))return;if(await client.run('invitations/revoke',{id:item.id,confirmed:true}))await load();}}>{ui('Revoke invitation')}</Button>)}
       </article>)}
       {selected&&<section className="border rounded p-3 space-y-2"><h3>{selected.practice_name} · {invitationRole(selected.role,ui)}</h3><p translate="no">{selected.sender_email} → {selected.recipient_email}</p><p>{ui('Joining shares clinic resources and explicitly assigned instructions, not patient charts. Verify the clinic before accepting.')}</p>
-        <Button disabled={client.busy} onClick={async()=>{if(await client.run('invitations/accept',{id:selected.id,confirmed:true})){forgetPendingInvitation();await load();}}}>{ui('Accept invitation')}</Button>
+        <Button disabled={client.busy} onClick={async()=>{if(await client.run('invitations/accept',{id:selected.id,confirmed:true})){window.dispatchEvent(new Event('workspace-region-changed'));forgetPendingInvitation();await load();}}}>{ui('Accept invitation')}</Button>
         <Button variant="outline" disabled={client.busy} onClick={async()=>{if(await client.run('invitations/decline',{id:selected.id,confirmed:true})){forgetPendingInvitation();await load();}}}>{ui('Decline invitation')}</Button>
       </section>}
       {options.limited&&<p>{ui('Showing the latest 100 invitations. Contact your administrator for older records.')}</p>}
