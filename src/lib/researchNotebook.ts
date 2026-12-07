@@ -1,3 +1,4 @@
+import type { ResourceRegion } from './workspaceRegion';
 import type { ResearchQuestion } from './researchWorkbench';
 import type { ResearchWatchStatus } from './api/database.types';
 
@@ -37,7 +38,7 @@ export interface LearningEntry {
 export const CPD_FRAMEWORK_LABELS: Record<CpdFramework, string> = {
   none: 'General personal reflection',
   cfpc_mainpro_self_learning: 'CFPC Mainpro+ Self-Learning (Linking Learning)',
-  rcpsc_section_2_plp: 'Royal College MOC Section 2 (Personal Learning Project — 2 credits/hr)',
+  rcpsc_section_2_plp: 'Royal College MOC Section 2 (Personal Learning Project)',
 };
 
 export interface CpdSummary {
@@ -45,7 +46,7 @@ export interface CpdSummary {
   totalMinutes: number;
   totalHours: number;
   mainproSelfLearningHours: number;
-  rcpscSection2Credits: number;
+  rcpscSection2Hours: number;
 }
 
 /**
@@ -68,17 +69,16 @@ export function summarizeCanadianCpd(entries: readonly LearningEntry[]): CpdSumm
     totalMinutes,
     totalHours: Number((totalMinutes / 60).toFixed(2)),
     mainproSelfLearningHours: Number((mainproMinutes / 60).toFixed(2)),
-    // Royal College MOC Section 2 Personal Learning Projects: 2 credits per self-documented hour.
-    rcpscSection2Credits: Number(((rcpscMinutes / 60) * 2).toFixed(2)),
+    rcpscSection2Hours: Number((rcpscMinutes / 60).toFixed(2)),
   };
 }
 
-export function learningExport(entries: LearningEntry[]) {
+export function learningExport(entries: LearningEntry[], region: ResourceRegion = 'CA') {
   const summary = summarizeCanadianCpd(entries);
   return [
     'PERSONAL LEARNING JOURNAL — displayed entries only; self-reported time, not accredited credits',
     `Entries: ${entries.length}; self-reported minutes: ${summary.totalMinutes} (${summary.totalHours} hr)`,
-    `Self-documented CPD totals (submit directly to CFPC Mainpro+ or Royal College MAINPORT): Mainpro+ Self-Learning ${summary.mainproSelfLearningHours} hr; RCPSC Section 2 PLP estimate ${summary.rcpscSection2Credits} credits`,
+    ...(region === 'CA' ? [`Recorded learning time: Mainpro+ Self-Learning ${summary.mainproSelfLearningHours} hr; RCPSC Section 2 PLP ${summary.rcpscSection2Hours} hr`] : []),
     ...entries.map((e) =>
       [
         e.name,
@@ -107,14 +107,13 @@ function csvCell(value: string | number): string {
 }
 
 /** Submission-ready CSV for physician self-entry into CFPC Mainpro+ or Royal College MAINPORT. */
-export function learningExportCsv(entries: readonly LearningEntry[]): string {
+export function learningExportCsv(entries: readonly LearningEntry[], region: ResourceRegion = 'CA'): string {
   const header = [
     'Entry Name',
     'Learning Date',
     'Self-Reported Minutes',
     'Hours',
-    'Canadian CPD Framework (Self-Documented)',
-    'Estimated RCPSC Section 2 Credits',
+    region === 'CA' ? 'Canadian CPD Framework (Self-Documented)' : 'Recorded Learning Framework',
     'Clinical Question',
     'Reflection',
     'Learning Outcome',
@@ -127,14 +126,12 @@ export function learningExportCsv(entries: readonly LearningEntry[]): string {
   const rows = entries.map((e) => {
     const fw = e.content.cpdFramework ?? 'none';
     const hours = (e.content.minutes / 60).toFixed(2);
-    const rcpscCredits = fw === 'rcpsc_section_2_plp' ? ((e.content.minutes / 60) * 2).toFixed(2) : '0.00';
     return [
       e.name,
       e.content.learnedOn,
       e.content.minutes,
       hours,
       CPD_FRAMEWORK_LABELS[fw],
-      rcpscCredits,
       e.content.question,
       e.content.reflection,
       e.content.learningOutcome ?? '',
@@ -150,8 +147,8 @@ export function learningExportCsv(entries: readonly LearningEntry[]): string {
   return [header.map(csvCell).join(','), ...rows].join('\r\n');
 }
 
-export function downloadLearning(entries: LearningEntry[]) {
-  const url = URL.createObjectURL(new Blob([learningExport(entries)], { type: 'text/plain;charset=utf-8' }));
+export function downloadLearning(entries: LearningEntry[], region: ResourceRegion = 'CA') {
+  const url = URL.createObjectURL(new Blob([learningExport(entries, region)], { type: 'text/plain;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = 'personal-learning-journal.txt';
@@ -159,11 +156,11 @@ export function downloadLearning(entries: LearningEntry[]) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function downloadLearningCsv(entries: LearningEntry[]) {
-  const url = URL.createObjectURL(new Blob([learningExportCsv(entries)], { type: 'text/csv;charset=utf-8' }));
+export function downloadLearningCsv(entries: LearningEntry[], region: ResourceRegion = 'CA') {
+  const url = URL.createObjectURL(new Blob([learningExportCsv(entries, region)], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'canadian-cpd-learning-log.csv';
+  a.download = region === 'CA' ? 'canadian-cpd-learning-log.csv' : 'personal-learning-log.csv';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

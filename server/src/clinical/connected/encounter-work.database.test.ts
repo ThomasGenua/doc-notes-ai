@@ -91,10 +91,18 @@ describe('encounter follow-through — restricted database',{skip:!process.env.D
     const approved={...content,status:'validated',clinicianAttested:true,clinicApprovalReference:'Synthetic test approval'};
     await practiceConfigAction(actor,'save',{...base,version:1,mutationId:randomUUID(),content:approved});
     await assert.rejects(practiceConfigAction(actor,'save',{...base,version:2,mutationId:randomUUID(),content:{...approved,formTemplateIds:[randomUUID()]}}),{status:409});
+    const adopt = (version: number) => practiceConfigAction(actor, 'adopt-note-template', {id:packId,version});
+    await assert.rejects(adopt(1), {status:409});
+    await Promise.all([adopt(2),adopt(2)]);
+    const copies = await db.withActor(actor, tx => tx.query('SELECT id,sections FROM public.note_templates WHERE physician_id=$1 AND name=$2', [actor.userId,'Synthetic pack (v2)']));
+    assert.equal(copies.rowCount,1);
+    assert.deepEqual(copies.rows[0].sections, content.noteSections.map(heading=>({heading})));
+    await db.withActor(actor, tx => tx.query('DELETE FROM public.note_templates WHERE id=$1',[copies.rows[0].id]));
     payload.pack={id:packId,version:2};version=(await call('save',await saveBody()) as {version:number}).version;
     const request=await saveBody();const result=await call('insert-pack',request) as {text:string};assert.match(result.text,/Today’s clinician findings:/);assert.ok(!result.text.includes('Historical examination'));
     await assert.rejects(call('insert-pack',{...request,mutationId:randomUUID(),payload:{...payload,agenda:[]}}),{status:409});
     await practiceConfigAction(actor,'save',{...base,version:2,mutationId:randomUUID(),content:{...approved,status:'retired'}});
+    await assert.rejects(adopt(2), {status:409});
     // Even an identical preview retry must not replay a now-retired pack.
     await assert.rejects(call('insert-pack',request),{status:409});
     payload.pack=null;version=(await call('save',await saveBody()) as {version:number}).version;

@@ -611,7 +611,7 @@ export function oscarRoutes(app: Express): void {
       `UPDATE public.oscar_consultation_links l SET note_id=$3,updated_at=now()
         FROM public.patient_notes n
        WHERE l.id=$1 AND l.physician_id=$2 AND n.id=$3 AND n.physician_id=$2
-         AND n.patient_id=l.patient_id
+         AND n.patient_id=l.patient_id AND (l.note_id IS NULL OR l.note_id=n.id)
        RETURNING l.id,l.note_id`,
       [consultationId, req.actor.userId, noteId],
     );
@@ -624,16 +624,19 @@ export function oscarRoutes(app: Express): void {
     const { rows: linkRows } = await adminPool.query(
       `SELECT l.id AS consultation_id,i.display_name AS integration_name,i.mode
          FROM public.oscar_consultation_links l JOIN public.oscar_integrations i ON i.id=l.integration_id
+         JOIN public.practice_members m ON m.practice_id=i.practice_id AND m.user_id=$2 AND m.is_active
         WHERE l.note_id=$1 AND l.physician_id=$2`,
       [noteId, req.actor.userId],
     );
+    if (linkRows.length > 1) { res.status(409).json({error:'Multiple OSCAR consultations link this note. Review the appointment links before filing.'}); return; }
     if (!linkRows[0]) { res.json({ linked: false, sync: null }); return; }
     const { rows } = await adminPool.query(
-      `SELECT status,attempt_count,last_attempt_at,sent_at,error_category,error_detail,
+      `SELECT id,consultation_link_id,status,attempt_count,last_attempt_at,sent_at,error_category,error_detail,
               resolution,reconciled_at,reconciliation_note
          FROM public.oscar_note_syncs WHERE note_id=$1 AND physician_id=$2`,
       [noteId, req.actor.userId],
     );
+    if (rows[0] && rows[0].consultation_link_id !== linkRows[0].consultation_id) { res.status(409).json({error:'This note already has a filing record for a different appointment.'}); return; }
     res.json({ linked: true, consultationId: linkRows[0].consultation_id, integrationName: linkRows[0].integration_name, mode: linkRows[0].mode, sync: rows[0] ?? { status: 'NOT_SENT', attempt_count: 0 } });
   });
 
@@ -707,19 +710,19 @@ export function oscarRoutes(app: Express): void {
 
     const { rows } = await adminPool.query<{
       id: string; note_id: string; integration_id: string; practice_id: string;
-      resolution: string; reconciled_at: Date;
+      resolution: string; reconciled_at: Date; status: string;
     }>(
       `UPDATE public.oscar_note_syncs s
           SET reconciled_at=now(),reconciled_by=$2,reconciliation_note=$3,
               resolution=$4,updated_at=now()
          FROM public.oscar_integrations i
         WHERE s.id=$1 AND s.integration_id=i.id AND s.physician_id=$2
-          AND s.status='UNKNOWN' AND s.reconciled_at IS NULL
+          AND s.status IN ('SENT','UNKNOWN') AND s.reconciled_at IS NULL
           AND EXISTS (
             SELECT 1 FROM public.practice_members pm
              WHERE pm.practice_id=i.practice_id AND pm.user_id=$2 AND pm.is_active
           )
-        RETURNING s.id,s.note_id,s.integration_id,i.practice_id,s.resolution,s.reconciled_at`,
+        RETURNING s.id,s.note_id,s.integration_id,i.practice_id,s.resolution,s.reconciled_at,s.status`,
       [syncId.data, req.actor.userId, input.data.note, input.data.resolution],
     );
     const reconciled = rows[0];
@@ -736,7 +739,7 @@ export function oscarRoutes(app: Express): void {
       res.status(409).json({
         error: existing[0].reconciled_at
           ? 'This OSCAR synchronization was already reconciled.'
-          : 'Only a write whose outcome is unknown can be reconciled.',
+          : 'A destination check requires a sent or uncertain write.',
         code: existing[0].reconciled_at ? 'sync_already_reconciled' : 'sync_not_reconcilable',
       });
       return;
@@ -760,29 +763,51 @@ export function oscarRoutes(app: Express): void {
         id: reconciled.id,
         noteId: reconciled.note_id,
         integrationId: reconciled.integration_id,
-        status: 'UNKNOWN',
+        status: reconciled.status,
         resolution: reconciled.resolution,
         reconciledAt: reconciled.reconciled_at,
       },
     });
   });
 
+  app.get('/oscar/syncs/:id/mock-receipt', authenticate, requirePaidSubscription, async (req, res) => {
+    const id = uuid.safeParse(req.params.id);
+    if (!id.success) { res.status(404).json({error:'Test filing not found.'}); return; }
+    const {rows} = await adminPool.query(
+      `SELECT r.receipt_reference AS reference,r.received_at AS "receivedAt"
+       FROM public.oscar_note_syncs s
+       JOIN public.oscar_integrations i ON i.id=s.integration_id AND i.mode='test'
+       JOIN public.practice_members m ON m.practice_id=i.practice_id AND m.user_id=$2 AND m.is_active
+       JOIN public.oscar_consultation_links l ON l.id=s.consultation_link_id AND l.note_id=s.note_id
+         AND l.integration_id=i.id AND l.physician_id=$2
+       JOIN public.patient_notes n ON n.id=l.note_id AND n.patient_id=l.patient_id AND n.physician_id=$2
+       LEFT JOIN private.oscar_mock_chart_receipts r ON r.integration_id=i.id
+         AND r.patient_reference_hash=l.demographic_reference_hash AND r.content_hash=n.content_hash
+         AND r.idempotency_key=s.idempotency_key
+       WHERE s.id=$1 AND s.physician_id=$2`,[id.data,req.actor.userId],
+    );
+    if (!rows.length) { res.status(404).json({error:'Test filing not found.'}); return; }
+    res.set('Cache-Control','no-store').json({receipt:rows[0].reference ? rows[0] : null});
+  });
+
   app.post('/oscar/notes/:noteId/send', authenticate, requirePaidSubscription, async (req, res) => {
     const noteId = uuid.parse(req.params.noteId);
     const consultationId = z.object({ consultationId: z.string().uuid().optional() }).parse(req.body ?? {}).consultationId ?? null;
-    const { rows } = await adminPool.query<IntegrationAccess & { note_status: string; signed_at: Date | null; content_hash: string | null }>(
+    const { rows } = await adminPool.query<IntegrationAccess & { link_id: string; demographic_reference_hash: string; note_status: string; signed_at: Date | null; content_hash: string | null }>(
       `SELECT i.id,i.practice_id,i.display_name,i.base_url,i.time_zone,i.mode,i.adapter_profile,i.status,
               i.client_key_ciphertext,i.client_secret_ciphertext,
               c.id AS connection_id,c.status AS connection_status,c.provider_reference,c.provider_display_name,
               c.access_token_ciphertext,c.access_token_secret_ciphertext,
-              n.status AS note_status,n.signed_at,n.content_hash
+              l.id AS link_id,l.demographic_reference_hash,n.status AS note_status,n.signed_at,n.content_hash
          FROM public.oscar_consultation_links l
-         JOIN public.patient_notes n ON n.id=l.note_id AND n.physician_id=$1
+         JOIN public.patient_notes n ON n.id=l.note_id AND n.patient_id=l.patient_id AND n.physician_id=$1
          JOIN public.oscar_integrations i ON i.id=l.integration_id
+         JOIN public.practice_members m ON m.practice_id=i.practice_id AND m.user_id=$1 AND m.is_active
          JOIN public.oscar_provider_connections c ON c.id=l.provider_connection_id AND c.user_id=$1 AND c.status='connected'
         WHERE n.id=$2 AND l.physician_id=$1 AND ($3::uuid IS NULL OR l.id=$3)`,
       [req.actor.userId, noteId, consultationId],
     );
+    if (rows.length > 1) { res.status(409).json({error:'Select one OSCAR appointment for this note.'}); return; }
     const record = rows[0];
     if (!record) { res.status(404).json({ error: 'OSCAR-linked note not found' }); return; }
     if (denyDisabledLiveMode(record.mode, res)) return;
@@ -800,16 +825,17 @@ export function oscarRoutes(app: Express): void {
     const idempotencyKey = digest(`${record.id}:${noteId}:${record.content_hash}`);
     const syncId = randomUUID();
     const { rows: syncRows } = await adminPool.query<{
-      id: string; status: string; last_attempt_at: Date | null; idempotency_key: string;
+      id: string; consultation_link_id: string; status: string; last_attempt_at: Date | null; idempotency_key: string;
     }>(
       `INSERT INTO public.oscar_note_syncs
          (id,consultation_link_id,note_id,integration_id,physician_id,idempotency_key)
        VALUES ($1,$2,$3,$4,$5,$6)
        ON CONFLICT (note_id) DO UPDATE SET updated_at=public.oscar_note_syncs.updated_at
-       RETURNING id,status,last_attempt_at,idempotency_key`,
-      [syncId, consultationId ?? await consultationIdForNote(req.actor.userId, noteId), noteId, record.id, req.actor.userId, idempotencyKey],
+       RETURNING id,consultation_link_id,status,last_attempt_at,idempotency_key`,
+      [syncId, record.link_id, noteId, record.id, req.actor.userId, idempotencyKey],
     );
     const sync = syncRows[0]!;
+    if (sync.consultation_link_id !== record.link_id) { res.status(409).json({error:'A different consultation already claimed this note.'}); return; }
     if (sync.idempotency_key !== idempotencyKey) {
       res.status(409).json({
         error: 'The finalized note changed after OSCAR synchronization was prepared. Review the record before trying again.',
@@ -871,6 +897,23 @@ export function oscarRoutes(app: Express): void {
     }
 
     const externalReference = `mock-note-${digest(idempotencyKey).slice(0, 16)}`;
+    // The mock destination commits before the sender acknowledges the delivery.
+    // Inspecting the receipt later reads that destination, never the sender's status.
+    const receipt = await adminPool.query(
+      `INSERT INTO private.oscar_mock_chart_receipts AS r
+         (integration_id,idempotency_key,patient_reference_hash,content_hash,receipt_reference)
+       VALUES($1,$2,$3,$4,$5) ON CONFLICT(integration_id,idempotency_key) DO UPDATE
+       SET receipt_reference=r.receipt_reference
+       WHERE r.patient_reference_hash=excluded.patient_reference_hash AND r.content_hash=excluded.content_hash
+         AND r.receipt_reference=excluded.receipt_reference RETURNING receipt_reference`,
+      [record.id,idempotencyKey,record.demographic_reference_hash,record.content_hash,externalReference],
+    );
+    if (!receipt.rowCount) {
+      await adminPool.query(`UPDATE public.oscar_note_syncs SET status='UNKNOWN',error_category='receipt_mismatch',updated_at=now() WHERE id=$1`, [sync.id]);
+      await syncEvent(record.id, record.connection_id, req.actor.userId, 'OSCAR_NOTE_SEND_FAILED', 'failure', 'receipt_mismatch');
+      res.status(409).json({ error:'The mock destination receipt does not match this filing. Check the destination chart.', code:'sync_outcome_unknown' });
+      return;
+    }
     await adminPool.query(`UPDATE public.oscar_note_syncs SET status='SENT',sent_at=now(),external_note_reference=$2,updated_at=now() WHERE id=$1`, [sync.id, externalReference]);
     await syncEvent(record.id, record.connection_id, req.actor.userId, 'OSCAR_NOTE_SEND_SUCCEEDED', 'success', undefined, { mode: 'test' });
     await recordPlatformAudit({ actorUserId: req.actor.userId, eventType: 'OSCAR_NOTE_SEND_SUCCEEDED', targetType: 'oscar_note_sync', targetId: sync.id, practiceId: record.practice_id, outcome: 'success', detail: { mode: 'test' } });
@@ -937,14 +980,7 @@ async function ownsNote(userId: string, noteId: string): Promise<boolean> {
   return rowCount === 1;
 }
 
-async function consultationIdForNote(userId: string, noteId: string): Promise<string> {
-  const { rows } = await adminPool.query<{ id: string }>(
-    `SELECT id FROM public.oscar_consultation_links WHERE physician_id=$1 AND note_id=$2`,
-    [userId, noteId],
-  );
-  if (!rows[0]) throw new OscarProtocolError('This note is not associated with an OSCAR consultation', 'consultation_not_linked', 409);
-  return rows[0].id;
-}
+
 
 async function syncEvent(integrationId: string, connectionId: string | null, actorUserId: string, eventType: string, outcome: 'success' | 'failure', errorCategory?: string, detail: Record<string, unknown> = {}): Promise<void> {
   await adminPool.query(

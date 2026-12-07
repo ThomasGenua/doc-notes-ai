@@ -1,3 +1,4 @@
+import { signInCountryHint } from '../account/workspace-region.js';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Express } from 'express';
 import { SignJWT, jwtVerify } from 'jose';
@@ -94,8 +95,9 @@ export function oauthRoutes(app: Express): void {
   // was always shown, and on a server with no Google client configured a click
   // landed the clinician on a bare JSON 503. Public, and says nothing about
   // any account.
-  app.get('/auth/providers', (_req, res) => {
-    res.json({ google: googleConfigured() });
+  app.get('/auth/providers', (req, res) => {
+    const country = signInCountryHint(req);
+    res.set('Cache-Control', 'private, no-store').json({ google: googleConfigured(), ...(country ? { signInCountry: country } : {}) });
   });
 
   app.get('/auth/google/start', async (req, res) => {

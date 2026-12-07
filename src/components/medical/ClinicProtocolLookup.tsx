@@ -11,10 +11,10 @@ import {clinicTodayDate} from '@/lib/followUpDates';
 import {GuidanceAnswer} from './GuidanceAnswer';
 import {Button} from '@/components/ui/button';
 type Clinic={id:string;name:string};
-export function ClinicProtocolLookup(){
-  const {user}=useAuth();return user?<Lookup key={user.id}/>:null;
+export function ClinicProtocolLookup({ontario=false}:{ontario?:boolean}){
+  const {user}=useAuth();return user?<Lookup key={user.id} ontario={ontario}/>:null;
 }
-function Lookup(){
+function Lookup({ontario}:{ontario:boolean}){
   const ui=useUiTranslation(),[clinics,setClinics]=useState<Clinic[]>([]),[clinic,setClinic]=useState(''),[question,setQuestion]=useState('');
   const [rows,setRows]=useState<ClinicProtocolSource[]>([]),[searched,setSearched]=useState(''),[selected,setSelected]=useState('');
   const [error,setError]=useState(false),[busy,setBusy]=useState(false),epoch=useRef(0),[reload,setReload]=useState(0);
@@ -53,7 +53,7 @@ function Lookup(){
       <p><span translate="no">{item.source.province} · {item.source.owner} · {item.source.revision} · {item.source.published}</span> · {ui('Review by')}: {item.source.reviewBy}</p>
       <details><summary>{ui('Read the whole clinic protocol')}</summary><pre className="whitespace-pre-wrap" translate="no">{item.source.body}</pre></details>
       {/^https:\/\//.test(item.source.url)&&<a href={item.source.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{ui('Open original source')}</a>}
-      <ProvincialComparison/></article>}
+      {ontario && <ProvincialComparison/>}</article>}
   </div>;
 }
 function ProvincialComparison(){

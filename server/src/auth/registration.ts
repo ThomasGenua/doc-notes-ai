@@ -47,8 +47,9 @@ export function validatePassword(password: string): string | null {
  * with the account. Anything unrecognised means Canada, the market this is
  * built for, rather than a silent US.
  */
-export function signupCountry(userMetadata: Record<string, unknown>): 'CA' | 'US' {
-  return userMetadata.country === 'US' ? 'US' : 'CA';
+export function signupCountry(userMetadata: Record<string, unknown>): 'CA' | 'US' | 'GB' {
+  const { country } = userMetadata;
+  return country === 'US' || country === 'GB' ? country : 'CA';
 }
 
 export async function register(

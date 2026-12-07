@@ -7,6 +7,7 @@ import { z } from 'zod';
  * a server that refuses to start.
  */
 const schema = z.object({
+  SIGN_IN_COUNTRY_HEADER: z.enum(['cf-ipcountry', 'cloudfront-viewer-country', 'x-vercel-ip-country']).optional(),
   CLINIC_TIME_ZONE: z.string().default('America/Toronto').refine(value => {
     try { new Intl.DateTimeFormat('en', { timeZone: value }).format(); return true; }
     catch { return false; }
