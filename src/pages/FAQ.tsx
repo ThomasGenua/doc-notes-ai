@@ -3,21 +3,23 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
-import { useTrialOffer } from '@/hooks/useTrialOffer';
+import { usePublicOffer } from '@/hooks/useTrialOffer';
+import { priceLabel, unconfirmedPrice } from '@/lib/publicPrices';
 import { publicOfferCopy, publicProductCopy } from '@/lib/publicProductCopy';
 
 export default function FAQ() {
   const { language } = useLanguage();
   const fr = language === 'fr';
   // A server setting, zero where no free notes are offered; said only once known.
-  const freeNotes = useTrialOffer();
+  const { trialNoteLimit: freeNotes, prices } = usePublicOffer();
+  const pricing = priceLabel(language, prices, 'pro_monthly');
   const copy = publicProductCopy(language);
   const items = fr ? [
     ['À qui s’adresse GPTDoc?', 'D’abord aux cliniciens indépendants en Ontario qui souhaitent préparer et réviser leurs notes.'],
     ['GPTDoc remplace-t-il mon DME?', 'Non. GPTDoc prépare et organise votre travail clinique; votre DME demeure le dossier officiel.'],
     ['Comment fonctionne la période de vérification?', copy.verification],
     ['Que se passe-t-il si ma vérification n’est pas terminée?', 'Une vérification en attente ne suspend pas automatiquement votre accès après cinq jours. Un compte peut être suspendu après examen; communiquez avec nous pour connaître son statut.'],
-    ['Quels sont les forfaits?', `${copy.plans}. ${publicOfferCopy(language, freeNotes)} Il n’y a pas de forfait gratuit permanent.`],
+    ['Quels sont les forfaits?', `${pricing ? pricing + '.' : unconfirmedPrice(language)} ${publicOfferCopy(language, freeNotes)} Il n’y a pas de forfait gratuit permanent.`],
     ['Que fait l’IA?', copy.ai],
     ['Comment la note arrive-t-elle dans mon DME?', copy.emr],
     ['Mes renseignements professionnels sont-ils confidentiels?', 'Oui. Ils servent uniquement à établir votre admissibilité et à protéger l’accès au service; ils ne sont pas vendus ni utilisés à d’autres fins.'],
@@ -26,7 +28,7 @@ export default function FAQ() {
     ['Does GPTDoc replace my EMR?', 'No. GPTDoc prepares and organizes clinical work; your EMR remains the official system of record.'],
     ['How does professional verification work?', copy.verification],
     ['What if verification is not complete?', 'Accounts may be suspended following review; contact us if you need a status update. Pending verification alone does not create a five-day lockout.'],
-    ['What plans are available?', `${copy.plans}. ${publicOfferCopy(language, freeNotes)} There is no ongoing free plan.`],
+    ['What plans are available?', `${pricing ? pricing + '.' : unconfirmedPrice(language)} ${publicOfferCopy(language, freeNotes)} There is no ongoing free plan.`],
     ['What does the AI do?', copy.ai],
     ['How does my note reach my EMR?', copy.emr],
     ['Is my professional information confidential?', 'Yes. It is used only to establish eligibility and protect service access; it is never sold or used for unrelated purposes.'],

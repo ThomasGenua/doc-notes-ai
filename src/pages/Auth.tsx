@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Helmet } from "react-helmet-async";
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { useAuth, Country } from '@/hooks/useAuth';
+import { browserRegion, resourceRegion } from '@/lib/workspaceRegion';
+import { useAuth, type Country } from '@/hooks/useAuth';
 import { useDemoMode } from '@/hooks/useDemoMode';
 import { DemoExplainer } from '@/components/DemoExplainer';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { publicSiteUrl } from '@/lib/publicSite';
 import { fetchAuthProviders } from '@/lib/api/client';
 import type { Translate } from '@/lib/uiMessages';
-import { PROVINCES, DEFAULT_PROVINCE } from '@/lib/provinces';
+import { PROVINCES } from '@/lib/provinces';
 import { AccountAccessSummary } from '@/components/public/AccountAccessSummary';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
@@ -64,6 +65,10 @@ export default function Auth() {
   return <><div className="border-b bg-background p-3"><div className="mx-auto max-w-md"><LanguageToggle showNotice /></div></div><AuthForm /></>;
 }
 
+function suggestedAccountCountry(hint: ReturnType<typeof browserRegion>): Country | '' {
+  return hint === 'international' ? '' : hint ?? 'CA';
+}
+
 function AuthForm() {
   const ui = useUiTranslation();
   const { user, loading, signIn, signUp, verifyTwoFactor } = useAuth();
@@ -98,17 +103,16 @@ function AuthForm() {
   // at once, unlike GoTrue's flow where the token was already exchanged for a
   // session before this form ever rendered.
   const [resetToken, setResetToken] = useState<string | null>(null);
-  const [formData, setFormData] = useState({
+  const countryChosen = useRef(false);
+  const [formData, setFormData] = useState(() => ({
     email: '',
     password: '',
     confirmPassword: '',
     fullName: '',
-    // Canada unless the clinician says otherwise; this is a Canadian product,
-    // and the server makes the same choice when none is sent.
-    country: 'CA' as Country,
-    province: DEFAULT_PROVINCE as string,
+    country: suggestedAccountCountry(browserRegion()),
+    province: '',
     acceptedTerms: false,
-  });
+  }));
   // Offered only once the server says it can finish one. Shown unconditionally,
   // it sent clinicians on a server without Google configured to a bare JSON 503.
   const [googleAvailable, setGoogleAvailable] = useState(false);
@@ -116,7 +120,10 @@ function AuthForm() {
   useEffect(() => {
     let cancelled = false;
     void fetchAuthProviders().then(({ data }) => {
-      if (!cancelled) setGoogleAvailable(data?.google === true);
+      if (cancelled) return;
+      setGoogleAvailable(data?.google === true);
+      const hint = resourceRegion(data?.signInCountry);
+      if (hint && !countryChosen.current) setFormData(previous => ({ ...previous, country: suggestedAccountCountry(hint) }));
     });
     return () => {
       cancelled = true;
@@ -428,6 +435,11 @@ function AuthForm() {
           return;
         }
 
+        if (!formData.country) {
+          toast({ title: ui('Select your practice country'), variant: 'destructive' });
+          setIsSubmitting(false);
+          return;
+        }
         const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country, formData.province);
         if (error) {
           toast({
@@ -686,7 +698,7 @@ function AuthForm() {
                 <Label htmlFor="country">{ui("Country / Region")}</Label>
                 <Select
                   value={formData.country}
-                  onValueChange={(value: Country) => setFormData({ ...formData, country: value })}
+                  onValueChange={(value: Country) => { countryChosen.current = true; setFormData({ ...formData, country: value }); }}
                 >
                   <SelectTrigger id="country" className="w-full">
                     <SelectValue placeholder={ui('Select your country')} />
@@ -704,15 +716,16 @@ function AuthForm() {
                         <span>{ui("United States")}</span>
                       </div>
                     </SelectItem>
+                    <SelectItem value="GB">🇬🇧 {ui("United Kingdom")}</SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">{ui("The country your account and practice are created in. The pilot is built for Canada.")}</p>
+                <p className="text-xs text-muted-foreground">{ui("Confirm the country where you practice.")}</p>
               </div>
               {formData.country === 'CA' && (
                 <div className="space-y-2">
                   <Label htmlFor="province">Province or territory</Label>
                   <Select value={formData.province} onValueChange={(value) => setFormData({ ...formData, province: value })}>
-                    <SelectTrigger id="province" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="province" className="w-full"><SelectValue placeholder={ui("Optional")} /></SelectTrigger>
                     <SelectContent>
                       {PROVINCES.map((p) => <SelectItem key={p.code} value={p.code}>{p.name}</SelectItem>)}
                     </SelectContent>

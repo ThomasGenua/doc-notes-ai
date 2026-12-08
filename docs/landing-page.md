@@ -1,6 +1,6 @@
 # The landing page
 
-`/` (and `/landing`) is what a clinician sees before they have an account. It leads with “Less documentation. More time with your patients.”, identifies independent Ontario clinicians, and explains record → review/edit → manually file. No measured time saving is claimed.
+`/` (and `/landing`) leads with “Finish the note while the visit is still fresh.” It identifies independent Ontario clinicians, explains record → review/edit → manually file, and shows the same fictional duration correction as the first screen of the sample visit. No measured time saving is claimed.
 
 The primary action, **Try a sample visit**, opens the existing `/practice` exercise without signup. It reuses the product's transcript display and correction-diff tools with fixed fictional data. It does not record, generate a live AI draft, sign a real note, or transmit to an EMR. A full-document `<a>` is required: this entry deliberately never mounts the clinical application's providers. Do not replace it with a client-side router link. The secondary account action remains available, and **Try the demo** below the workflow opens the broader sample workspace.
 
@@ -43,8 +43,10 @@ The primary action, **Try a sample visit**, opens the existing `/practice` exerc
 
 ## Known limitations
 
+For a local release check, run `npm run build` then `npm run test:public`. To test an already running local frontend container, set `E2E_PUBLIC_URL` to its origin. No real checkout, microphone, clinician credentials or clinical API are needed.
+
 - **French wording is an implementation draft**, not reviewed by a native-speaker clinician (see `docs/multilingual-interface.md`). Other interface languages see English on this page.
-- **The hero preview is illustrative**, not screenshots or a recording of the app. The labelled sample visit is an interactive exercise using real presentation components, not a demonstration of AI accuracy. Its fictional source/draft remain in English even when the interface changes language.
+- **The hero uses the actual fictional sample.** The animated product tour remains under “How a visit works.” Neither is a demonstration of AI accuracy. The sample's source and draft stay in English when the interface changes language.
 - **Link previews use the square logo.** A designed 1200×630 share image would be better.
 - **Publishing requires updating the separate Linux server.** A merged PR does not update its running frontend. See `docs/product-clarity-release.md` for the observed mismatch and post-deployment checks.
 - **The FAQ does not answer** whether a clinician can export their data on leaving, because that screen is not in the pilot.

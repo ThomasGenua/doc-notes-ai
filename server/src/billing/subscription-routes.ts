@@ -6,9 +6,11 @@ import { config } from '../config.js';
 import { authenticate, limiter } from '../middleware.js';
 import { accountAccess, CLINIC_SEAT_JOIN, COUNTED_USAGE } from './access.js';
 import { isManageableSubscriptionStatus } from './plans.js';
+import type { CheckoutPlan, CheckoutPrices, CheckoutQuote } from './checkout-prices.js';
 import {
   appReturnUrl,
   checkoutAvailable,
+  checkoutPrices,
   clinicCheckoutAvailable,
   clinicPriceId,
   monthlyPriceId,
@@ -107,13 +109,11 @@ async function managedClinics(userId: string, practiceId?: string): Promise<Mana
   return rows;
 }
 
-type PlanRow = { amount_cents: number; currency: string; billing_interval: 'month' | 'year' | null; features: unknown };
+type PlanRow = { key: CheckoutPlan; features: unknown };
 
-const planOut = (row: PlanRow | undefined) => row
+const planOut = (row: PlanRow | undefined, quote: CheckoutQuote | undefined) => row && quote
   ? {
-      amount: row.amount_cents / 100,
-      currency: row.currency,
-      interval: row.billing_interval,
+      ...quote,
       features: Array.isArray(row.features) ? row.features.filter((f): f is string => typeof f === 'string') : [],
     }
   : null;
@@ -129,25 +129,21 @@ async function coveringClinic(userId: string): Promise<string | null> {
   return rows[0]?.name ?? null;
 }
 
-async function clinicStatus(userId: string, coveredByClinic: boolean) {
-  const [plans, managed, coveredBy] = await Promise.all([
-    adminPool.query<PlanRow & { key: string }>(
-      `SELECT key, amount_cents, currency, billing_interval, features FROM public.gptdoc_plans
-        WHERE key IN ('clinic_monthly', 'clinic_staff_monthly') AND is_active = true`,
-    ),
+async function clinicStatus(userId: string, coveredByClinic: boolean, plans: PlanRow[], prices: CheckoutPrices) {
+  const [managed, coveredBy] = await Promise.all([
     managedClinics(userId),
     coveredByClinic ? coveringClinic(userId) : Promise.resolve(null),
   ]);
-  const row = plans.rows.find((plan) => plan.key === 'clinic_monthly');
-  const staffRow = plans.rows.find((plan) => plan.key === 'clinic_staff_monthly');
+  const plan = planOut(plans.find(p => p.key === 'clinic_monthly'), prices.clinic_monthly);
+  const staffPlan = planOut(plans.find(p => p.key === 'clinic_staff_monthly'), prices.clinic_staff_monthly);
   const client = stripe();
   return {
-    plan: planOut(row),
-    checkoutAvailable: Boolean(row) && clinicCheckoutAvailable(),
+    plan,
+    checkoutAvailable: Boolean(plan),
     coveredBy,
     /** Office staff seats: per staff member. Null when they are not on sale here. */
-    staffPlan: staffRow && staffPriceId() ? planOut(staffRow) : null,
-    staffCheckoutAvailable: Boolean(staffRow) && staffCheckoutAvailable(),
+    staffPlan,
+    staffCheckoutAvailable: Boolean(staffPlan),
     practices: managed.map((p) => ({
       id: p.id,
       name: p.name,
@@ -185,27 +181,33 @@ export function subscriptionRoutes(app: Express): void {
    * deployment, and a pricing page that printed its own number would be wrong
    * the day the setting changed.
    */
-  app.get('/billing/offer', limiter(60, 60_000), (_req, res) => {
-    res.json({ trialNoteLimit: config.TRIAL_NOTE_LIMIT });
+  app.get('/billing/offer', limiter(60, 60_000), async (req, res) => {
+    let prices: CheckoutPrices = {};
+    try {
+      const active = await adminPool.query<{ key: string }>(
+        "SELECT key FROM public.gptdoc_plans WHERE is_active AND key IN ('pro_monthly', 'pro_yearly', 'clinic_monthly', 'clinic_staff_monthly')",
+      );
+      prices = await checkoutPrices(active.rows.map(p => p.key));
+    } catch {
+      req.log.warn('billing: public offer prices unavailable');
+    }
+    res.set('Cache-Control', 'no-store').json({ trialNoteLimit: config.TRIAL_NOTE_LIMIT, prices });
   });
 
   app.get('/billing/status', authenticate, async (req, res) => {
     const userId = req.actor.userId;
     const [plans, row, usage, access] = await Promise.all([
       adminPool.query<{
-        key: string;
+        key: CheckoutPlan;
         name: string;
-        amount_cents: number;
-        currency: string;
-        billing_interval: 'month' | 'year' | null;
         monthly_note_limit: number | null;
         monthly_audio_minutes: number | null;
         features: unknown;
       }>(
-        `SELECT key, name, amount_cents, currency, billing_interval, monthly_note_limit, monthly_audio_minutes, features
+        `SELECT key, name, monthly_note_limit, monthly_audio_minutes, features
            FROM public.gptdoc_plans
-          WHERE is_active = true AND key IN ('pro_monthly', 'pro_yearly')
-          ORDER BY amount_cents`,
+          WHERE is_active = true AND key IN ('pro_monthly', 'pro_yearly', 'clinic_monthly', 'clinic_staff_monthly')
+          ORDER BY key`,
       ),
       subscriptionRow(userId),
       adminPool.query<{ usage_type: string; used: number }>(
@@ -222,19 +224,18 @@ export function subscriptionRoutes(app: Express): void {
     ]);
     const used = (type: string) => usage.rows.find((u) => u.usage_type === type)?.used ?? 0;
     const established = row && isPaidPlan(row.plan_key) ? row : null;
-    const [clinic, staffOf] = await Promise.all([clinicStatus(userId, access.reason === 'clinic'), staffMemberships(userId)]);
+    const prices = await checkoutPrices(plans.rows.map(p => p.key));
+    const [clinic, staffOf] = await Promise.all([clinicStatus(userId, access.reason === 'clinic', plans.rows, prices), staffMemberships(userId)]);
 
     res.json({
-      plans: plans.rows.map((plan) => ({
+      plans: plans.rows.flatMap((plan) => isPaidPlan(plan.key) && prices[plan.key] ? [{
         key: plan.key,
         name: plan.name,
-        amount: plan.amount_cents / 100,
-        currency: plan.currency,
-        interval: plan.billing_interval,
+        ...prices[plan.key],
         monthlyNoteLimit: plan.monthly_note_limit,
         monthlyAudioMinutes: plan.monthly_audio_minutes,
         features: Array.isArray(plan.features) ? plan.features.filter((f): f is string => typeof f === 'string') : [],
-      })),
+      }] : []),
       subscription: {
         plan_key: established?.plan_key ?? null,
         status: established?.status ?? 'inactive',
@@ -248,7 +249,7 @@ export function subscriptionRoutes(app: Express): void {
       // that has ended.
       access: { level: access.level, reason: access.reason, paymentDueBy: access.paymentDueBy },
       trial: access.trial,
-      checkoutAvailable: checkoutAvailable(),
+      checkoutAvailable: Boolean(prices.pro_monthly),
       portalAvailable: Boolean(stripe() && row?.stripe_customer_id),
       clinic,
       // The practices this account works in as office staff, and whether its

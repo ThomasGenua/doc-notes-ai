@@ -11,7 +11,8 @@ import Pricing from './Pricing';
 vi.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ language: 'en' }) }));
 vi.mock('@/components/LanguageToggle', () => ({ LanguageToggle: () => null }));
 vi.mock('@/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
-vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => 10 }));
+const offer = vi.hoisted(() => ({ prices: {} as Record<string, unknown> }));
+vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => 10, usePublicOffer: () => ({ trialNoteLimit: 10, prices: offer.prices }) }));
 afterEach(cleanup);
 const show = (element: React.ReactNode) => render(<HelmetProvider><MemoryRouter>{element}</MemoryRouter></HelmetProvider>);
 describe('public claims match the shipped product', () => {
@@ -43,12 +44,21 @@ describe('public claims match the shipped product', () => {
     expect(screen.getByText(/Signing does not file it in your EMR/)).toBeTruthy();
   });
   it('explains the price, free-note allowance, documentation scope and support limits together', () => {
+    offer.prices = { pro_monthly: { amount: 50, currency: 'cad', interval: 'month' }, clinic_monthly: { amount: 99, currency: 'cad', interval: 'month' } };
     show(<Pricing />);
-    expect(screen.getByText('CAD $79/month')).toBeTruthy();
+    expect(screen.getByText('CAD $50/month')).toBeTruthy();
+    expect(screen.getByText('CAD $99 per clinician/month')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Office staff' })).toBeNull();
     expect(screen.getByText(/Your first 10 saved notes are free, with no card/)).toBeTruthy();
     expect(screen.getByText(/AI usage has a separate trial limit/)).toBeTruthy();
     expect(screen.getByText(/Pending verification does not automatically pause access/)).toBeTruthy();
     expect(screen.getByText(/No priority-response time or 24\/7 support is promised/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Contact support' }).getAttribute('href')).toBe('/contact');
+  });
+  it('never substitutes a historical price when checkout cannot be verified', () => {
+    offer.prices = {};
+    show(<Pricing />);
+    expect(screen.getByText(/Current price unavailable/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\$\d/);
   });
 });

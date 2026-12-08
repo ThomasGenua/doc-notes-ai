@@ -161,6 +161,14 @@ describe('the Subscription screen', () => {
     await screen.findByText('Free notes used: 4 of 10');
   });
 
+  it('shows no estimated price or purchase button when the checkout quote is unavailable', async () => {
+    answer(billing({ plans: [], checkoutAvailable: false }));
+    show();
+    expect(await screen.findByText(/Current subscription prices are unavailable/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Subscribe' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
   it('is in the clinician\'s language, plan features and prices included', async () => {
     localStorage.setItem('gptdoc-lang', 'fr');
     answer(billing());

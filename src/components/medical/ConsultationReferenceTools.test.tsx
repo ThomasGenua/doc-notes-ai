@@ -36,7 +36,7 @@ it('switches languages without changing the selected units, readings or original
   expect(screen.getByText(scope).getAttribute('translate')).toBe('no');
 });
 it('opens four tools in the visit without querying PubMed, passing chart text or releasing unreviewed guidance',async()=>{
-  render(<ConsultationReferenceTools note="synthetic private chart text" onInsert={null}/>);
+  render(<ConsultationReferenceTools region="CA" province="ON" note="synthetic private chart text" onInsert={null}/>);
   fireEvent.click(screen.getByText('Consultation tools: coverage, evidence and calculators'));
   await screen.findByText('Ontario drug coverage (ODB)');
   expect(screen.getByText('Consultation calculators')).toBeTruthy();expect(screen.getByText('Look up evidence and assess its strength')).toBeTruthy();
@@ -66,9 +66,9 @@ it('keeps personal guideline comparisons separate by question and invalidates an
   change(left,'Revised reading');expect((screen.getByLabelText(rating) as HTMLSelectElement).value).toBe('');
 });
 it('discards a previous consultation’s tool inputs when the visit identity changes',async()=>{
-  const view=render(<ConsultationReferenceTools key="visit-a" note="" onInsert={null}/>);
+  const view=render(<ConsultationReferenceTools region="CA" province="ON" key="visit-a" note="" onInsert={null}/>);
   const show=async()=>{fireEvent.click(screen.getByText('Consultation tools: coverage, evidence and calculators'));fireEvent.click(await screen.findByText('Consultation calculators'));};
-  await show();change('Height (cm)','180');view.rerender(<ConsultationReferenceTools key="visit-b" note="" onInsert={null}/>);
+  await show();change('Height (cm)','180');view.rerender(<ConsultationReferenceTools region="CA" province="ON" key="visit-b" note="" onInsert={null}/>);
   await show();expect((screen.getByLabelText('Height (cm)') as HTMLInputElement).value).toBe('');
 });
 it('allows a read-only calculation but never offers a writable chart action',()=>{

@@ -5401,6 +5401,7 @@ export type Database = {
           default_pdf_template: string
           encounter_audio_retention_days: number | null
           favorite_pdf_templates: string[]
+          featured_region: string
           full_name: string | null
           id: string
           identity_verified: boolean
@@ -5427,6 +5428,7 @@ export type Database = {
           default_pdf_template?: string
           encounter_audio_retention_days?: number | null
           favorite_pdf_templates?: string[]
+          featured_region?: string
           full_name?: string | null
           id?: string
           identity_verified?: boolean
@@ -5453,6 +5455,7 @@ export type Database = {
           default_pdf_template?: string
           encounter_audio_retention_days?: number | null
           favorite_pdf_templates?: string[]
+          featured_region?: string
           full_name?: string | null
           id?: string
           identity_verified?: boolean

@@ -11,10 +11,12 @@ import {AskCanadianGuidance} from './AskCanadianGuidance';
 import {CanadianGuidelineComparison} from './CanadianGuidelineComparison';
 import {CanadianGuidelinesDirectory} from './CanadianGuidelinesDirectory';
 import {ResearchDeepWorkbench} from './ResearchDeepWorkbench';
+import {RegionalReferences} from './RegionalReferences';
+import {REGION_LABELS, type ResourceRegion} from '@/lib/workspaceRegion';
 import type {ProvinceCode} from '@/lib/provinces';
 const input='block w-full rounded border bg-background p-2';
-export function ResearchWorkbench({scope,standalone=false,showGuidance=true,province}:{scope:string;standalone?:boolean;showGuidance?:boolean;province?:ProvinceCode}) {return <Workbench key={scope} scope={scope} standalone={standalone} showGuidance={showGuidance} province={province}/>;}
-function Workbench({scope,standalone,showGuidance,province}:{scope:string;standalone:boolean;showGuidance:boolean;province?:ProvinceCode}) {
+export function ResearchWorkbench({scope,standalone=false,showGuidance=true,province,region='international'}:{scope:string;standalone?:boolean;showGuidance?:boolean;province?:ProvinceCode|null;region?:ResourceRegion}) {return <Workbench key={scope} region={region} scope={scope} standalone={standalone} showGuidance={showGuidance} province={province}/>;}
+function Workbench({scope,standalone,showGuidance,province,region}:{scope:string;standalone:boolean;showGuidance:boolean;province?:ProvinceCode|null;region:ResourceRegion}) {
   const ui=useUiTranslation(),[question,setQuestion]=useState(emptyResearchQuestion),[appraisal,setAppraisal]=useState(emptyAppraisal),[approved,setApproved]=useState(false),[notice,setNotice]=useState('');
   const dirty=useRef(false);
   const reset=()=>{setQuestion(emptyResearchQuestion());setAppraisal(emptyAppraisal());setApproved(false);setNotice('');dirty.current=false;};
@@ -24,8 +26,9 @@ function Workbench({scope,standalone,showGuidance,province}:{scope:string;standa
   const current=useRef({query,appraisal});current.current={query,appraisal};
   const Container=standalone?'section':'details';
   return <Container className="min-w-0 rounded-lg border p-4 space-y-3 [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10">{standalone?<h2>{ui('Research question and appraisal')}</h2>:<summary>{ui('Research question and appraisal')}</summary>}
-    {showGuidance&&<><AskCanadianGuidance standalone={standalone}/><CanadianGuidelineComparison/><CanadianGuidelinesDirectory/></>}
-    <ResearchDeepWorkbench scope={scope} province={province}/>
+    {showGuidance && <section className="space-y-2"><h3>{ui('Reference sources')} · {ui(REGION_LABELS[region])}</h3><RegionalReferences region={region}/></section>}
+    {showGuidance && region === 'CA' && <><AskCanadianGuidance standalone={standalone}/><CanadianGuidelineComparison/><CanadianGuidelinesDirectory/></>}
+    <ResearchDeepWorkbench scope={scope} province={region === 'CA' ? province ?? null : null}/>
     <p>{ui('Build a general research question. No chart text is included. PubMed opens only when you choose; do not enter patient identifiers or identifying details.')}</p>
     <div className="grid gap-3 sm:grid-cols-2">{([
       ['population','Population or condition'],['intervention','Intervention or exposure'],['comparison','Comparison (optional)'],['outcome','Outcome (optional)'],
@@ -37,8 +40,8 @@ function Workbench({scope,standalone,showGuidance,province}:{scope:string;standa
     <label className="block"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> {ui('I reviewed this exact query and it contains no patient-identifying information. Send it to PubMed.')}</label>
     {approved&&query?<a className="inline-block rounded border p-2 underline" href={pubmedLink(query)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{ui('Open PubMed search')}</a>:<Button disabled variant="outline">{ui('Open PubMed search')}</Button>}
     <p className="text-sm text-muted-foreground">{ui('Narrow filters can miss relevant evidence. A search result is not a clinical recommendation; check the original publication and current local guidance.')}</p>
-    <ResearchEvidenceBrief scope={scope} query={query} approved={approved} onSaved={savedQuery=>{if(current.current.query===savedQuery&&!Object.values(current.current.appraisal).some(value=>value.trim()))dirty.current=false;}}/>
-    <ResearchCanadianReference scope={scope}/>
+    <ResearchEvidenceBrief canadian={region === 'CA'} scope={scope} query={query} approved={approved} onSaved={savedQuery=>{if(current.current.query===savedQuery&&!Object.values(current.current.appraisal).some(value=>value.trim()))dirty.current=false;}}/>
+    {region === 'CA' && <ResearchCanadianReference scope={scope}/> }
     <details className="rounded border p-3"><summary>{ui('Saved evidence library')}</summary><p>{ui('Private snapshots appear under External evidence. Reopen or revise them here; clinic approval and practice sharing are separate actions.')}</p><WorkbenchLibrary initialKind="evidence" scope={`research-library:${scope}`}/></details>
     <details className="space-y-3"><summary>{ui('Critically appraise a source')}</summary>
       {([

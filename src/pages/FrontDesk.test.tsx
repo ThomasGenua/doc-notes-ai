@@ -118,6 +118,19 @@ describe('who the front desk opens for', () => {
     expect(desk.overview).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the desk closed until two-factor is on, where the clinic requires it, and opens it on the way back', async () => {
+    desk.overview.mockResolvedValueOnce(ok({ ...OVERVIEW, practice: { ...OVERVIEW.practice, twoFactorNeeded: true }, clinicians: [] }));
+    open();
+    expect((await screen.findByRole('status')).textContent).toBe('Your clinic requires two-factor authentication at the front desk. Turn it on in Account security, then come back here.');
+    expect(desk.schedule).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Account security' }));
+    expect(await screen.findByText('account security, clinician settings false')).toBeTruthy();
+    // Turned on in Account security: asked again on the way back, the desk opens.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the front desk' }));
+    expect(await screen.findByText('Cora Booked')).toBeTruthy();
+    expect(desk.overview).toHaveBeenCalledTimes(2);
+  });
+
   it('signs an idle account out, and opens the account’s own security without the clinician’s settings', async () => {
     open();
     await screen.findByText('Cora Booked');

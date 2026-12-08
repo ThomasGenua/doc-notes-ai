@@ -537,12 +537,12 @@ jobs:
           for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8090/health && break || sleep 1; done
           curl -fsS http://127.0.0.1:8090/contact -o /tmp/gptdoc-contact.html
           grep -q 'privacy@gptdoc.ai' /tmp/gptdoc-contact.html
-          curl -fsS http://127.0.0.1:8090/pricing -o /tmp/gptdoc-pricing.html
-          grep -q '<h1' /tmp/gptdoc-pricing.html
+          node scripts/check-public-entrypoints.mjs http://127.0.0.1:8090
           curl -fsS http://127.0.0.1:8090/app -o /tmp/gptdoc-app.html
           grep -q '<title>GPTDoc</title>' /tmp/gptdoc-app.html
-          curl -fsS http://127.0.0.1:8090/practice -o /tmp/gptdoc-practice.html
-          grep -q '<title>GPTDoc</title>' /tmp/gptdoc-practice.html
+          for path in /oscar/callback /oscar/filing; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:8090$path")" = 404
+          done
           test "$(curl -sS -o /tmp/gptdoc-404.html -w '%{http_code}' http://127.0.0.1:8090/not-a-real-page)" = 404
           grep -q noindex /tmp/gptdoc-404.html
       - name: Validate operations scripts

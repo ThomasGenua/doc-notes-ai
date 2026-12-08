@@ -131,7 +131,7 @@ test.describe('landing page', () => {
       const page = await context.newPage();
       await page.addInitScript(() => window.localStorage.setItem('gptdoc-lang', 'fr'));
       await page.goto('/');
-      await expect(page.getByRole('heading', { level: 1 })).toContainText('Moins de documentation.');
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Terminez votre note');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       const logo = await page.locator('nav a[href="/"]').boundingBox();
       const firstLink = page.locator('nav a[href="#features"]');

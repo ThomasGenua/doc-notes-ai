@@ -323,8 +323,7 @@ finding must be handled outside this flow.
 unreconciled writes oldest first with patient/visit identifiers, attempt count,
 last error category and timestamp — never a note body.
 `POST /oscar/syncs/:id/reconcile` takes `{ "resolution": "...", "note": "..." }`
-and writes one platform audit entry. There is no separate reconciliation screen;
-these are the endpoints a clinician or operator tool calls.
+and writes one platform audit entry. The filing card uses the reconciliation endpoint for the selected note.
 
 **Live mode stays off.** Reconciliation is bookkeeping about a decision a person
 made. It does not qualify the connector: `OSCAR_LIVE_MODE_ENABLED` remains
@@ -370,3 +369,9 @@ credentials supplied**. These cannot be replaced by mock results.
 The endpoint model used for implementation is described by the official
 [OSCAR web-services manual](https://oscarmanual.org/15/developers/web-services/).
 OAuth signing follows [RFC 5849](https://www.rfc-editor.org/rfc/rfc5849).
+
+### Filing and reconciliation in the app
+
+In an isolated non-production environment set `OSCAR_TEST_MODE_ENABLED=true`, keep `OSCAR_LIVE_MODE_ENABLED=false`, and configure the test encryption key and an authorized test-adapter installation. Build or start the frontend with `VITE_OSCAR_TEST_MODE_ENABLED=true`. These settings mount the mock connector under the standard API middleware and enable its browser routes. Open **Profile Settings → OSCAR filing**. Connect the designated test provider, select the appointment date and open the designated appointment. Check the local patient identity and appointment time. Sign the note in that chart, reopen the appointment, select the signed note and link it. The filing card displays the adapter mode and synchronization status. For a sent or uncertain test filing, choose **Inspect mock destination chart**. The test adapter records the receipt before acknowledging the send. The lookup matches the appointment, patient reference, note and content fingerprint against the destination ledger. Historical acknowledgements without a matching receipt display an empty result. After inspecting the destination, record the outcome and verification details. Recording an outcome performs no transmission. A real installation still requires the vendor-specific schema and the live-installation checks above.
+
+A local Chromium run against an isolated PostgreSQL database exercised the test-mode callback, opened a synthetic appointment, selected a signed note for that patient, and filed through the mock adapter. A separate database query matched the note to the consultation and patient and found one send attempt. A second browser run started from a simulated unknown outcome, saved the operator’s chart check, and verified that the attempt count stayed at one. On December 5, 2026, Chromium also filed a new signed synthetic note, inspected the independent mock destination receipt and saved the clinician’s chart check. PostgreSQL confirmed a matching receipt and one send attempt. Database tests cover membership isolation and a historical acknowledgement without a receipt. Receipt and destination-chart verification on a vendor installation still require a designated test instance.

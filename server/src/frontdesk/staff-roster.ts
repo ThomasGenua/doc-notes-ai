@@ -22,6 +22,10 @@ import { staffSeatState, type StaffSeatState } from './seat-rule.js';
  *
  * Only office staff rows are touched. A clinician's membership carries their
  * charts and their plan seat, and is not this card's to change.
+ *
+ * The owner and admins also decide whether two-factor authentication is the
+ * clinic's rule at its front desk (practice_front_desk_policy). The list says
+ * who has it on, so they can see who the rule would keep off the desk.
  */
 
 const uuid = z.string().uuid();
@@ -47,6 +51,8 @@ export interface StaffRosterEntry {
   joinedAt: string;
   /** Whether the seats cover this member, in the order they joined. Null for former staff. */
   seat: { state: StaffSeatState; covered: boolean } | null;
+  /** Two-factor authentication is on for their account. */
+  twoFactor: boolean;
 }
 
 interface RosterRow {
@@ -56,6 +62,7 @@ interface RosterRow {
   is_active: boolean;
   joined_at: Date;
   seat_number: number | null;
+  two_factor: boolean;
 }
 
 /** Every office staff member of the practice, current first in the order they joined (the order of the seats), then former. */
@@ -64,6 +71,7 @@ export async function staffRoster(practiceId: string, executor: Executor = admin
     executor.query<RosterRow>(
       `SELECT m.user_id, m.is_active, m.joined_at, u.email,
               COALESCE(NULLIF(btrim(prof.full_name), ''), NULLIF(btrim(u.user_metadata->>'full_name'), ''), u.email) AS name,
+              COALESCE(prof.two_factor_enabled, false) AS two_factor,
               (CASE WHEN m.is_active THEN row_number() OVER (PARTITION BY m.is_active ORDER BY m.joined_at, m.user_id) END)::int AS seat_number
          FROM public.practice_members m
          JOIN public.users u ON u.id = m.user_id
@@ -95,15 +103,62 @@ export async function staffRoster(practiceId: string, executor: Executor = admin
       active: row.is_active,
       joinedAt: row.joined_at.toISOString(),
       seat: decided ? { state: decided.state, covered: decided.covered } : null,
+      twoFactor: row.two_factor === true,
     };
   });
+}
+
+/** Whether the practice requires two-factor authentication at its front desk. Off until its owner or an admin turns it on. */
+export async function requiresTwoFactor(practiceId: string, executor: Executor = adminPool): Promise<boolean> {
+  const { rows } = await executor.query<{ require_two_factor: boolean }>(
+    'SELECT require_two_factor FROM public.practice_front_desk_policy WHERE practice_id = $1',
+    [practiceId],
+  );
+  return rows[0]?.require_two_factor === true;
+}
+
+/** The list and the clinic's two-factor rule, as every staff route answers them. */
+async function rosterOut(practiceId: string): Promise<{ staff: StaffRosterEntry[]; requireTwoFactor: boolean }> {
+  const [staff, requireTwoFactor] = await Promise.all([staffRoster(practiceId), requiresTwoFactor(practiceId)]);
+  return { staff, requireTwoFactor };
 }
 
 export function staffRosterRoutes(app: Express): void {
   app.get('/front-desk/staff', limiter(120, 60_000), async (req, res) => {
     const practiceId = uuid.parse(req.query.practiceId);
     await confirmManager(adminPool, req.actor.userId, practiceId);
-    res.set('Cache-Control', 'no-store').json({ staff: await staffRoster(practiceId) });
+    res.set('Cache-Control', 'no-store').json(await rosterOut(practiceId));
+  });
+
+  /**
+   * Makes two-factor authentication the clinic's rule at its front desk, or
+   * each staff member's own choice again. Takes effect on each staff member's
+   * next request (staffMemberships reads it; confirmFrontDesk locks it).
+   */
+  app.put('/front-desk/staff/policy', limiter(30, 60_000), async (req, res) => {
+    const input = z.object({ practiceId: uuid, requireTwoFactor: z.boolean() }).strict().parse(req.body);
+    const actor = req.actor.userId;
+    await frontDeskTransaction(actor, async (tx) => {
+      await confirmManager(tx, actor, input.practiceId, true);
+      const { rows } = await tx.query<{ require_two_factor: boolean }>(
+        'SELECT require_two_factor FROM public.practice_front_desk_policy WHERE practice_id = $1 FOR UPDATE',
+        [input.practiceId],
+      );
+      if ((rows[0]?.require_two_factor ?? false) === input.requireTwoFactor) return;
+      await tx.query(
+        `INSERT INTO public.practice_front_desk_policy (practice_id, require_two_factor, updated_by, updated_at)
+         VALUES ($1, $2, $3, now())
+         ON CONFLICT (practice_id) DO UPDATE
+           SET require_two_factor = EXCLUDED.require_two_factor, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [input.practiceId, input.requireTwoFactor, actor],
+      );
+      await tx.query(
+        `INSERT INTO public.audit_logs (physician_id, actor_id, action, table_name, new_values)
+         VALUES ($1, $1, 'update', 'practice_front_desk_policy', $2::jsonb)`,
+        [actor, JSON.stringify({ practice_id: input.practiceId, require_two_factor: input.requireTwoFactor })],
+      );
+    });
+    res.json(await rosterOut(input.practiceId));
   });
 
   /** Takes a staff member off the front desk (`active: false`), or restores them. */
@@ -134,6 +189,6 @@ export function staffRosterRoutes(app: Express): void {
         [actor, member.id, JSON.stringify({ practice_id: input.practiceId, user_id: userId, role: 'staff', active: input.active })],
       );
     });
-    res.json({ staff: await staffRoster(input.practiceId) });
+    res.json(await rosterOut(input.practiceId));
   });
 }

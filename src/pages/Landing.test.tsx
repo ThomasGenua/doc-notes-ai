@@ -9,7 +9,9 @@ import { DemoModeProvider } from '@/hooks/useDemoMode';
 import { UI_LANGUAGE_KEY } from '@/lib/uiLanguage';
 import Landing from '@/pages/Landing';
 const offer = vi.hoisted(() => ({ limit: 10 as number | null }));
-vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => offer.limit }));
+vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => offer.limit, usePublicOffer: () => ({
+  trialNoteLimit: offer.limit, prices: { pro_monthly: { amount: 62.50, currency: 'cad', interval: 'month' } },
+}) }));
 
 beforeAll(() => {
   Object.defineProperty(window, 'matchMedia', {
@@ -62,8 +64,7 @@ describe('landing page claims', () => {
   it('leads with the benefit and explains the actual workflow immediately below', () => {
     renderLanding();
     const h1 = screen.getByRole('heading', { level: 1 });
-    expect(h1.textContent).toMatch(/Less documentation\./);
-    expect(h1.textContent).toMatch(/More time with your patients\./);
+    expect(h1.textContent).toBe('Finish the note while the visit is still fresh.');
     expect(screen.getByText(/An AI scribe for independent Ontario clinicians/)).toBeTruthy();
   });
 
@@ -71,13 +72,14 @@ describe('landing page claims', () => {
     renderLanding();
     const subtitle = screen.getByText(/An AI scribe for independent Ontario clinicians/);
     expect(subtitle.textContent).toContain('Record with consent');
-    expect(subtitle.textContent).toContain('manually copy the signed note into your existing EMR');
-    expect(subtitle.textContent).toContain('not a replacement EMR');
+    expect(subtitle.textContent).toContain('review the draft against the transcript, sign it, then copy it into your EMR');
     expect(screen.getByRole('complementary', { name: 'Access and verification' }).textContent).toContain('Your first 10 saved notes are free');
-    const hero = screen.getByRole('region', { name: /Less documentation/ });
+    const hero = screen.getByRole('region', { name: /Finish the note/ });
     expect(within(hero).getByText(/processed outside Canada by default/)).toBeTruthy();
     expect(within(hero).getByText(/No signup or microphone needed/).textContent).toContain('no live AI');
-    expect(within(hero).getByRole('link', { name: 'CAD $79/month' }).getAttribute('href')).toBe('/pricing');
+    expect(within(hero).getByRole('link', { name: 'CAD $62.50/month' }).getAttribute('href')).toBe('/pricing');
+    expect(within(hero).getByText('three months').tagName).toBe('S');
+    expect(within(hero).getByText('three weeks').getAttribute('lang')).toBe('en');
   });
 
   it.each([null, 0, 10])('keeps the real-account offer separate from the sample visit when the allowance is %s', limit => {
@@ -104,7 +106,7 @@ describe('landing page links', () => {
 
   it('makes the isolated sample visit the first hero action and keeps the workspace demo available', () => {
     renderLanding();
-    const hero = screen.getByRole('region', { name: /Less documentation/ });
+    const hero = screen.getByRole('region', { name: /Finish the note/ });
     const links = within(hero).getAllByRole('link');
     expect(links[0].textContent).toContain('Try a sample visit');
     expect(links[0].getAttribute('href')).toBe('/practice');
@@ -177,7 +179,7 @@ describe('landing page answers', () => {
 describe('landing page in French', () => {
   it('has a French account button, headline and FAQ answer, and no English left in them', async () => {
     renderLanding('fr');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/Moins de documentation\./);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/Terminez votre note/);
     const create = screen.getAllByRole('link', { name: /Créer votre compte/ });
     expect(create.length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByRole('link', { name: 'Essayer une visite fictive' }).every(link => link.getAttribute('href') === '/practice')).toBe(true);

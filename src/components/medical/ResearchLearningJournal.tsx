@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import type { ResourceRegion } from '@/lib/workspaceRegion';
+import { LearningPartnerReview } from './LearningPartnerReview';
 import { Badge } from '@/components/ui/badge';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
@@ -21,7 +23,7 @@ const FRAMEWORKS: readonly CpdFramework[] = [
   'rcpsc_section_2_plp',
 ];
 
-function LearningEditor({ source, onSaved }: { source: LibraryItem; onSaved: () => void }) {
+function LearningEditor({ source, onSaved, canadian }: { canadian: boolean; source: LibraryItem; onSaved: () => void }) {
   const ui = useUiTranslation();
   const client = useWorkflowClient(`research-learning:${source.id}`);
   const [values, setValues] = useState({
@@ -59,7 +61,7 @@ function LearningEditor({ source, onSaved }: { source: LibraryItem; onSaved: () 
       reflection: values.reflection,
       minutes: Number(values.minutes),
       learnedOn: values.learnedOn,
-      ...(values.cpdFramework !== 'none' ? { cpdFramework: values.cpdFramework } : {}),
+      ...(canadian && values.cpdFramework !== 'none' ? { cpdFramework: values.cpdFramework } : {}),
       ...(values.learningOutcome.trim() ? { learningOutcome: values.learningOutcome.trim() } : {}),
       ...(values.practiceImpact.trim() ? { practiceImpact: values.practiceImpact.trim() } : {}),
       libraryId: source.id,
@@ -106,7 +108,7 @@ function LearningEditor({ source, onSaved }: { source: LibraryItem; onSaved: () 
       <p translate="no">
         {source.name} · v{source.version}
       </p>
-      <label className="block">
+      {canadian && <label className="block">
         {ui('Canadian CPD reflection format (optional)')}
         <select
           className="block w-full border rounded p-2 bg-background"
@@ -123,7 +125,7 @@ function LearningEditor({ source, onSaved }: { source: LibraryItem; onSaved: () 
             </option>
           ))}
         </select>
-      </label>
+      </label>}
       {(
         [
           ['name', 'Entry name', 180],
@@ -163,7 +165,7 @@ function LearningEditor({ source, onSaved }: { source: LibraryItem; onSaved: () 
           )}
         </label>
       ))}
-      {values.cpdFramework !== 'none' && (
+      {(!canadian || values.cpdFramework !== 'none') && (
         <>
           <label className="block">
             {ui('Key learning outcome (optional)')}
@@ -217,7 +219,7 @@ function LearningEditor({ source, onSaved }: { source: LibraryItem; onSaved: () 
   );
 }
 
-export function ResearchLearningJournal({ source, onChoose }: { source: LibraryItem | null; onChoose: () => void }) {
+export function ResearchLearningJournal({ source, onChoose, region = 'international' }: { region?: ResourceRegion; source: LibraryItem | null; onChoose: () => void }) {
   const ui = useUiTranslation();
   const [archived, setArchived] = useState(false);
   const client = useWorkflowClient(`research-journal:${archived}`);
@@ -243,22 +245,24 @@ export function ResearchLearningJournal({ source, onChoose }: { source: LibraryI
   return (
     <section className="min-w-0 space-y-3" aria-label={ui('Personal learning journal')}>
       <h2>{ui('Personal learning journal')}</h2>
+      {region === 'CA' && <a href="/canadian-cpd-partner-review.md" download className="text-sm underline">{ui('Download Canadian CPD partner review worksheet')}</a>}
+      <LearningPartnerReview/>
       <p>{ui('Private reflections and self-reported time, not accredited CME or CPD credits. Export contains only displayed entries.')}</p>
       <Button variant="outline" onClick={onChoose}>
         {ui('Choose an appraisal from the review inbox')}
       </Button>
-      {source && <LearningEditor key={`${source.id}:${source.hash}`} source={source} onSaved={() => void load()} />}
+      {source && <LearningEditor canadian={region === 'CA'} key={`${source.id}:${source.hash}`} source={source} onSaved={() => void load()} />}
 
       {items.length > 0 && (
         <div className="rounded border bg-muted/30 p-3 space-y-1 text-xs">
-          <p className="font-semibold">{ui('Canadian self-documented CPD summary (displayed entries only)')}</p>
+          <p className="font-semibold">{ui(region === 'CA' ? 'Canadian self-documented CPD summary (displayed entries only)' : region === 'US' ? 'US personal learning time' : region === 'GB' ? 'UK CPD reflection time' : 'Personal learning time')}</p>
           <div className="flex flex-wrap gap-2">
             <Badge variant="outline" translate="no">Total: {cpd.totalHours} hr ({cpd.totalMinutes} min)</Badge>
-            <Badge variant="secondary" translate="no">Mainpro+ Self-Learning: {cpd.mainproSelfLearningHours} hr</Badge>
-            <Badge variant="secondary" translate="no">RCPSC Section 2 PLP: {cpd.rcpscSection2Credits} credits</Badge>
+            {region === 'CA' && <><Badge variant="secondary" translate="no">Mainpro+ Self-Learning: {cpd.mainproSelfLearningHours} hr</Badge>
+            <Badge variant="secondary" translate="no">RCPSC Section 2 PLP: {cpd.rcpscSection2Hours} hr</Badge></>}
           </div>
           <p className="text-muted-foreground">
-            {ui('Self-documented totals for your own submission to CFPC Mainpro+ or Royal College MAINPORT. GPTDoc does not grant accredited credits.')}
+            {ui('Totals reflect the learning time you recorded.')}
           </p>
         </div>
       )}
@@ -281,11 +285,11 @@ export function ResearchLearningJournal({ source, onChoose }: { source: LibraryI
         <Button variant="outline" disabled={client.busy} onClick={() => void load()}>
           {ui('Load learning entries')}
         </Button>
-        <Button variant="outline" disabled={!items.length || client.busy} onClick={() => downloadLearning(items)}>
+        <Button variant="outline" disabled={!items.length || client.busy} onClick={() => downloadLearning(items, region)}>
           {ui('Export displayed learning entries')}
         </Button>
-        <Button variant="outline" disabled={!items.length || client.busy} onClick={() => downloadLearningCsv(items)}>
-          {ui('Export Canadian CPD log (.csv)')}
+        <Button variant="outline" disabled={!items.length || client.busy} onClick={() => downloadLearningCsv(items, region)}>
+          {ui(region === 'CA' ? 'Export Canadian CPD log (.csv)' : 'Export personal learning log (.csv)')}
         </Button>
       </div>
       {loaded && !items.length && <p>{ui('No entries in this view.')}</p>}

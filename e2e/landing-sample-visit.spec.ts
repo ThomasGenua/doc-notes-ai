@@ -12,7 +12,7 @@ async function captureLanding(page: Page, name: string) {
 
 test('landing sample visit completes without auth, AI, clinical requests or a real export', async ({ page }) => {
   await page.goto('/');
-  const hero = page.getByRole('region', { name: /Less documentation/ });
+  const hero = page.getByRole('region', { name: /Finish the note/ });
   await expect(hero.getByText(/No signup or microphone needed/)).toBeVisible();
   await expect(hero.getByRole('link').first()).toHaveText('Try a sample visit');
   await captureLanding(page, 'landing-desktop');
@@ -29,6 +29,8 @@ test('landing sample visit completes without auth, AI, clinical requests or a re
   await expect(page).toHaveTitle('Sample visit — GPTDoc');
   await expect(page.getByText(/No recording, AI calls, notifications/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to homepage' })).toHaveAttribute('href', '/');
+  await expect(page.getByText('three months', { exact: true })).toBeVisible();
+  await expect(page.getByText('three weeks', { exact: true })).toBeVisible();
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
   await page.getByRole('button', { name: 'Load sample transcript and draft', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Continue to signing review', exact: true })).toBeDisabled();
@@ -47,7 +49,7 @@ test('landing sample visit completes without auth, AI, clinical requests or a re
   expect(errors).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('demo_mode'))).toBeNull();
   await page.getByRole('link', { name: 'Back to homepage' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Less documentation.');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Finish the note');
 });
 
 for (const language of ['en', 'fr'] as const) {
@@ -55,7 +57,7 @@ for (const language of ['en', 'fr'] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(lang => localStorage.setItem('gptdoc-lang', lang), language);
     await page.goto('/');
-    const hero = page.getByRole('region', { name: language === 'fr' ? /Moins de documentation/ : /Less documentation/ });
+    const hero = page.getByRole('region', { name: language === 'fr' ? /Terminez votre note/ : /Finish the note/ });
     const cta = hero.getByRole('link').first();
     await expect(cta).toHaveAttribute('href', '/practice');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -67,16 +69,38 @@ for (const language of ['en', 'fr'] as const) {
   });
 }
 
-test('pricing is directly reachable and marketing content is present without JavaScript', async ({ browser }) => {
+test('pricing and the sample each have a direct document before JavaScript, including on refresh', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Less documentation.');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Finish the note');
   await expect(page.locator('a[href="/practice"]').first()).toHaveText('Try a sample visit');
-  await page.goto('/pricing');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pricing');
-  await expect(page.getByText('CAD $79/month', { exact: true })).toBeVisible();
+  for (const route of ['/pricing', '/pricing/', '/practice', '/practice/']) {
+    expect((await page.goto(route + '?from=clinic'))?.status()).toBe(200);
+    const heading = route.startsWith('/pricing') ? 'Pricing' : 'Confirm the fictional patient';
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+    expect((await page.reload())?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
+    await expect(route.startsWith('/pricing') ? page.getByText(/Current price unavailable/) : page.getByText('three weeks', { exact: true })).toBeVisible();
+    if (route.startsWith('/practice')) await expect(page.getByRole('checkbox')).toBeDisabled();
+  }
   await context.close();
+});
+
+test('public prices follow the checkout offer on direct load and navigation, never yesterday’s copy', async ({ page }) => {
+  await page.route('**/billing/offer', route => route.fulfill({ json: {
+    trialNoteLimit: 2, prices: { pro_monthly: { amount: 57.25, currency: 'cad', interval: 'month' } },
+  } }));
+  await page.goto('/');
+  const hero = page.getByRole('region', { name: /Finish the note/ });
+  await hero.getByRole('link', { name: 'CAD $57.25/month' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pricing');
+  await expect(page.getByText('CAD $57.25/month', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Office staff' })).toHaveCount(0);
+  await page.route('**/billing/offer', route => route.fulfill({ status: 503, body: '' }));
+  await page.reload();
+  await expect(page.getByText(/Current price unavailable/)).toBeVisible();
+  await expect(page.getByText(/CAD \$/)).toHaveCount(0);
 });
 
 for (const path of ['/', '/faq']) {
