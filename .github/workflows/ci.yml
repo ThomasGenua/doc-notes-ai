@@ -301,7 +301,11 @@ jobs:
       # clinicalEndpoint(). Path-style addressing travels with it, because S3
       # puts the bucket in the hostname and one host cannot answer for
       # `patient-documents.localhost`.
-      S3_ENDPOINT: http://127.0.0.1:9000
+      # 19000/19001, not MinIO's 9000/9001: the self-hosted runners share a host with other
+      # services that already hold 9000 (deploy/object-storage.sh reads these two).
+      OBJECT_STORAGE_PORT: '19000'
+      OBJECT_STORAGE_CONSOLE_PORT: '19001'
+      S3_ENDPOINT: http://127.0.0.1:19000
       S3_BUCKET: patient-documents
       AWS_ACCESS_KEY_ID: minioadmin
       AWS_SECRET_ACCESS_KEY: minioadmin
