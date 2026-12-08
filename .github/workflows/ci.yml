@@ -120,6 +120,13 @@ jobs:
       ENFORCE_DATABASE_RLS: 'true'
     steps:
       - uses: actions/checkout@v7
+
+      # Self-hosted runners may not ship the database client tools this job calls.
+      - name: Database client tools (postgres)
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash .github/scripts/ensure-db-clients.sh postgres 16
+
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -302,6 +309,12 @@ jobs:
       CI: 'true'
     steps:
       - uses: actions/checkout@v7
+
+      # Self-hosted runners may not ship the database client tools this job calls.
+      - name: Database client tools (postgres)
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash .github/scripts/ensure-db-clients.sh postgres 16
 
       # The shipped suite buffers a trace per test, and the runner image ships
       # toolchains this project never touches. Two runs stopped at test 173 with
