@@ -5,7 +5,7 @@ import { LanguageProvider } from '@/hooks/useLanguage';
 import type { FrontDeskStaffMember } from '@/lib/api/client';
 
 const { desk, toast } = vi.hoisted(() => ({
-  desk: { staffRoster: vi.fn(), setStaffActive: vi.fn() },
+  desk: { staffRoster: vi.fn(), setStaffActive: vi.fn(), setStaffTwoFactorRequirement: vi.fn() },
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock('@/lib/api/client', () => ({ api: { frontDesk: desk } }));
@@ -98,5 +98,63 @@ describe('the office staff list, for the owner and admins', () => {
     desk.staffRoster.mockResolvedValue(roster([]));
     open();
     expect(await screen.findByText('No office staff yet. Invite them under Clinic invitations on the dashboard, with the role Staff.')).toBeTruthy();
+  });
+});
+
+describe('two-factor at the front desk, as the owner sets it', () => {
+  const withTwoFactor = { ...ROSA, twoFactor: true };
+  const withoutTwoFactor = { ...SAM, twoFactor: false };
+  const rule = (requireTwoFactor: boolean, staff = [withTwoFactor, withoutTwoFactor]) => ({ data: { staff, requireTwoFactor }, error: null });
+
+  it('marks who has two-factor on, with the clinic’s rule off until it is turned on', async () => {
+    desk.staffRoster.mockResolvedValue(rule(false));
+    open();
+    const current = await screen.findByRole('region', { name: 'Office staff of Maple Clinic' });
+    const [rosa, sam] = within(current).getAllByRole('listitem');
+    expect(within(rosa!).getByText('Two-factor on')).toBeTruthy();
+    expect(within(sam!).getByText('Two-factor off')).toBeTruthy();
+    const toggle = screen.getByRole('switch', { name: 'Require two-factor authentication for office staff' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByText('Kept off the front desk until they turn on two-factor authentication.')).toBeNull();
+  });
+
+  it('asks first when requiring it would keep somebody off the desk, then says who', async () => {
+    desk.staffRoster.mockResolvedValue(rule(false));
+    desk.setStaffTwoFactorRequirement.mockResolvedValue(rule(true));
+    open();
+    const toggle = await screen.findByRole('switch', { name: 'Require two-factor authentication for office staff' });
+    fireEvent.click(toggle);
+    expect(desk.setStaffTwoFactorRequirement).not.toHaveBeenCalled();
+    expect(screen.getByText('1 of your office staff have not turned on two-factor authentication. They will be kept off the front desk until they do. Require it now?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/Require it now\?/)).toBeNull();
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, require it' }));
+    await waitFor(() => expect(desk.setStaffTwoFactorRequirement).toHaveBeenCalledWith('p1', true));
+    expect(toast.success).toHaveBeenCalledWith('Two-factor authentication is now required at the front desk of Maple Clinic.');
+    expect(await screen.findByText('Kept off the front desk until they turn on two-factor authentication.')).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Require two-factor authentication for office staff' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('turns it on at once when everybody has two-factor, and off again at once', async () => {
+    desk.staffRoster.mockResolvedValue(rule(false, [withTwoFactor]));
+    desk.setStaffTwoFactorRequirement.mockResolvedValueOnce(rule(true, [withTwoFactor])).mockResolvedValueOnce(rule(false, [withTwoFactor]));
+    open();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Require two-factor authentication for office staff' }));
+    await waitFor(() => expect(desk.setStaffTwoFactorRequirement).toHaveBeenCalledWith('p1', true));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Require two-factor authentication for office staff' }).getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Require two-factor authentication for office staff' }));
+    await waitFor(() => expect(desk.setStaffTwoFactorRequirement).toHaveBeenLastCalledWith('p1', false));
+    expect(toast.success).toHaveBeenLastCalledWith('Two-factor authentication is each staff member’s choice again at Maple Clinic.');
+  });
+
+  it('keeps the rule as it was when the change is refused', async () => {
+    desk.staffRoster.mockResolvedValue(rule(false, [withTwoFactor]));
+    desk.setStaffTwoFactorRequirement.mockResolvedValue({ data: null, error: { message: 'refused', code: 'practice_not_managed' } });
+    open();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Require two-factor authentication for office staff' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That change was not saved.'));
+    expect(screen.getByRole('switch', { name: 'Require two-factor authentication for office staff' }).getAttribute('aria-checked')).toBe('false');
   });
 });

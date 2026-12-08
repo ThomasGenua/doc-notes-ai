@@ -148,6 +148,15 @@ export interface FrontDeskStaffMember {
   joinedAt: string;
   /** Whether the seats cover them, in the order they joined. Null for former staff. */
   seat: { state: StaffSeatState; covered: boolean } | null;
+  /** Two-factor authentication is on for their account. Absent from an older server. */
+  twoFactor?: boolean;
+}
+
+/** A practice's office staff, and whether the clinic requires two-factor at its front desk. */
+export interface FrontDeskStaffRoster {
+  staff: FrontDeskStaffMember[];
+  /** Absent from an older server, which had no such rule. */
+  requireTwoFactor?: boolean;
 }
 
 /** An office staff invitation waiting for this account, answered at the front desk. */
@@ -165,9 +174,10 @@ export interface FrontDeskAccount {
 }
 
 export interface FrontDeskOverview {
-  practices: Array<{ id: string; name: string; state: StaffSeatState; covered: boolean }>;
-  practice: { id: string; name: string; state: StaffSeatState; covered: boolean };
-  /** The clinicians who opened their schedule to the front desk. Empty when the seat is not covered. */
+  practices: Array<{ id: string; name: string; state: StaffSeatState; covered: boolean; twoFactorNeeded?: boolean }>;
+  /** `twoFactorNeeded`: the clinic requires two-factor at its front desk and this account has not turned it on. */
+  practice: { id: string; name: string; state: StaffSeatState; covered: boolean; twoFactorNeeded?: boolean };
+  /** The clinicians who opened their schedule to the front desk. Empty when the seat is not covered, or two-factor is needed. */
   clinicians: Array<{ id: string; name: string }>;
   timeZone: string;
 }
@@ -1641,12 +1651,16 @@ export const api = {
       return request(`/front-desk/invitations/${encodeURIComponent(invitationId)}/${answer}`, { method: 'POST', body: '{}' });
     },
     /** A practice's office staff, current and former, for its owner and admins. */
-    staffRoster(practiceId: string): Promise<Result<{ staff: FrontDeskStaffMember[] }>> {
+    staffRoster(practiceId: string): Promise<Result<FrontDeskStaffRoster>> {
       return request(`/front-desk/staff?practiceId=${encodeURIComponent(practiceId)}`);
     },
     /** Takes a staff member off the front desk, or restores them. Answers with the roster as it now is. */
-    setStaffActive(practiceId: string, userId: string, active: boolean): Promise<Result<{ staff: FrontDeskStaffMember[] }>> {
+    setStaffActive(practiceId: string, userId: string, active: boolean): Promise<Result<FrontDeskStaffRoster>> {
       return request(`/front-desk/staff/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ practiceId, active }) });
+    },
+    /** Makes two-factor the clinic's rule at its front desk, or each staff member's choice again. Answers with the roster. */
+    setStaffTwoFactorRequirement(practiceId: string, requireTwoFactor: boolean): Promise<Result<FrontDeskStaffRoster>> {
+      return request('/front-desk/staff/policy', { method: 'PUT', body: JSON.stringify({ practiceId, requireTwoFactor }) });
     },
   },
 

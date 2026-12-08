@@ -22,6 +22,7 @@ import {
   NO_SEAT,
   NOT_SHARED,
   staffMemberships,
+  TWO_FACTOR_REQUIRED,
   type FrontDeskClinician,
 } from './access.js';
 
@@ -200,6 +201,7 @@ const queryText = (req: Request, key: string): string | undefined => {
 async function coveredMembership(req: Request, practiceId: string | undefined) {
   const membership = chooseMembership(await staffMemberships(req.actor.userId), practiceId);
   if (!membership.covered) throw NO_SEAT;
+  if (membership.twoFactorMissing) throw TWO_FACTOR_REQUIRED;
   return membership;
 }
 
@@ -299,9 +301,10 @@ export function frontDeskRoutes(app: Express): void {
     const memberships = await staffMemberships(req.actor.userId);
     const chosen = chooseMembership(memberships, queryText(req, 'practiceId'));
     res.json({
-      practices: memberships.map((m) => ({ id: m.practiceId, name: m.practiceName, state: m.state, covered: m.covered })),
-      practice: { id: chosen.practiceId, name: chosen.practiceName, state: chosen.state, covered: chosen.covered },
-      clinicians: chosen.covered ? await allowedClinicians(chosen.practiceId) : [],
+      practices: memberships.map((m) => ({ id: m.practiceId, name: m.practiceName, state: m.state, covered: m.covered, twoFactorNeeded: m.twoFactorMissing })),
+      practice: { id: chosen.practiceId, name: chosen.practiceName, state: chosen.state, covered: chosen.covered, twoFactorNeeded: chosen.twoFactorMissing },
+      // Nobody's schedule is named to an account the desk would refuse.
+      clinicians: chosen.covered && !chosen.twoFactorMissing ? await allowedClinicians(chosen.practiceId) : [],
       timeZone: config.CLINIC_TIME_ZONE,
     });
   });
