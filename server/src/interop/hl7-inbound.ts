@@ -31,12 +31,10 @@ export function normalizeHealthNumber(value: string): string {
 }
 
 /**
- * Stable fingerprint of the clinical content, not of the wire envelope. A lab
- * retransmission commonly arrives under a fresh MSH-10 control id; hashing the
- * whole message would call that new work and queue it again. The raw bytes are
- * still kept and hashed separately for evidence.
+ * Legacy candidate bucket, retained for existing indexed rows and transaction
+ * locks. It omits order dates and cannot establish that two reports are equal.
  */
-export function clinicalSourceHash(message: ReturnType<typeof parseHL7>): string {
+export function legacyClinicalSourceHash(message: ReturnType<typeof parseHL7>): string {
   if (!message) throw new Hl7InboundError(400, 'Unparseable HL7 payload.');
   const canonical = [
     'ORU^R01',
@@ -54,6 +52,21 @@ export function clinicalSourceHash(message: ReturnType<typeof parseHL7>): string
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 
+// Use the same expression for a new delivery and (only on an indexed legacy
+// candidate) its immutable original. Ignore only the transport timestamp,
+// control ID and segment terminators. Orders, specimen identifiers, all
+// observation timestamps and statuses, sender identity, NTEs and extensions
+// remain evidence. No existing source hash or duplicate flag is overwritten.
+function evidenceHashSql(source: '$1::text' | 'h.raw_message') {
+  return `(SELECT encode(sha256(convert_to(jsonb_build_array('hl7-evidence-v2',
+    CASE WHEN fields[1]='MSH' AND cardinality(fields)>=10
+      THEN jsonb_build_array(fields[1:6],fields[8:9],fields[11:cardinality(fields)],substr(wire,length(header)+1))
+      ELSE to_jsonb(wire) END)::text,'UTF8')),'hex')
+    FROM (SELECT rtrim(replace(replace(${source},chr(13)||chr(10),chr(10)),chr(13),chr(10)),chr(10)) AS wire) normalized
+    CROSS JOIN LATERAL (SELECT split_part(wire,chr(10),1) AS header) first_line
+    CROSS JOIN LATERAL (SELECT string_to_array(header,'|') AS fields) envelope)`;
+}
+
 interface Match {
   patientId: string | null;
   reason: string | null;
@@ -65,12 +78,13 @@ async function matchPatient(
   healthNumber: string,
   surname: string,
   dateOfBirth: string,
+  givenName: string,
 ): Promise<Match> {
   const health = normalizeHealthNumber(healthNumber);
   if (!health || !surname.trim() || !dateOfBirth) {
     return {
       patientId: null,
-      reason: 'Health number, surname and date of birth are all required before a chart can be suggested.',
+      reason: 'One explicit health card identifier, surname and date of birth are all required before a chart can be suggested.',
     };
   }
   const { rows } = await tx.query(
@@ -81,9 +95,10 @@ async function matchPatient(
         AND upper(regexp_replace(coalesce(health_card_number, ''), '[^A-Za-z0-9]', '', 'g')) = $2
         AND lower(last_name) = lower($3)
         AND date_of_birth = $4::date
+        AND ($5::text='' OR lower(first_name)=lower($5))
       ORDER BY id
       LIMIT 2`,
-    [physicianId, health, surname.trim(), dateOfBirth],
+    [physicianId, health, surname.trim(), dateOfBirth, givenName.trim()],
   );
   if (rows.length === 1) return { patientId: rows[0]!.id, reason: null };
   if (rows.length === 0) {
@@ -131,7 +146,14 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown, existing
     throw new Hl7InboundError(400, 'HL7 message control id is missing or too long.');
   }
 
-  const clinicalHash = clinicalSourceHash(parsed);
+  const legacyBucket = legacyClinicalSourceHash(parsed);
+  // A lab MRN may contain exactly the same digits as a real health card.
+  // Neither that coincidence nor an ambiguous/repeated PID is identity proof.
+  const segments=raw.split(/\r\n|\r|\n/);
+  const identities=segments.filter(s=>s.startsWith('PID|'));
+  const pidFields=identities.length===1?identities[0]!.split('|'):[];
+  const explicitCard=identities.length===1 && segments.filter(s=>s.startsWith('MSH|')).length===1 &&
+    parsed.pid.identifierType==='HC' && !pidFields[3]?.includes('~') && !pidFields[5]?.includes('~') ? parsed.pid.healthNumber : '';
   const rawHash = createHash('sha256').update(raw, 'utf8').digest('hex');
   const ack = buildMsaAck(controlId, 'AA', 'Accepted and held for review');
 
@@ -161,21 +183,26 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown, existing
         throw new Hl7InboundError(409,'This delivery was already processed by the original lab interface.');
 
       const intakeId = randomUUID();
-      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`intake-inbound:${actor.userId}:${clinicalHash}`]);
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`intake-inbound:${actor.userId}:${legacyBucket}`]);
+      const {rows:[fingerprint]}=await tx.query<{hash:string}>(`SELECT ${evidenceHashSql('$1::text')} AS hash`,[raw]);
+      const clinicalHash=fingerprint!.hash;
       const duplicate = await tx.query<{ id: string }>(
-        `SELECT id FROM public.document_intakes
-          WHERE physician_id = $1 AND source_hash = $2 AND id <> $3
-          ORDER BY created_at, id
+        `SELECT i.id FROM public.inbound_hl7_messages h JOIN public.document_intakes i ON i.id=h.intake_id AND i.physician_id=h.physician_id
+          WHERE h.physician_id=$1 AND i.source='hl7' AND i.duplicate_of_intake_id IS NULL
+            AND h.source_hash IN ($2,$3)
+            AND CASE WHEN h.source_hash=$2 THEN true ELSE ${evidenceHashSql('h.raw_message')}=$2 END
+          ORDER BY i.created_at,i.id
           LIMIT 1`,
-        [actor.userId, clinicalHash, intakeId],
+        [actor.userId, clinicalHash, legacyBucket],
       );
       const duplicateOf = duplicate.rows[0]?.id ?? null;
       const match = await matchPatient(
         tx,
         actor.userId,
-        parsed.pid.healthNumber,
+        explicitCard,
         parsed.pid.familyName,
         parsed.pid.dateOfBirth,
+        parsed.pid.givenName,
       );
 
       const meta = {
@@ -188,7 +215,7 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown, existing
         suggestedPatientId: match.patientId,
         verification: match.patientId ? 'suggested_match' : 'unmatched',
         unmatchedReason: match.reason,
-        verificationRequirement: 'health number + surname + date of birth',
+        verificationRequirement: 'single explicit health card + surname + date of birth; supplied given name must agree',
         duplicateOf,
         receivedAt: new Date().toISOString(),
       };
@@ -226,7 +253,7 @@ export async function ingestHl7Inbound(actor: Actor, rawValue: unknown, existing
           raw,
           parsed.obr.orderingProvider || null,
           parsed.obr.resultStatus || null,
-          normalizeHealthNumber(parsed.pid.healthNumber) || null,
+          normalizeHealthNumber(explicitCard) || null,
           parsed.pid.familyName || null,
           parsed.pid.dateOfBirth || null,
           match.patientId,
