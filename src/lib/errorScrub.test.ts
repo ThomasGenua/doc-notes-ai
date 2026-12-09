@@ -59,6 +59,7 @@ describe('scrubError', () => {
 
   it('redacts a JWT, which is a live credential and worse than the PHI', () => {
     const jwt =
+      // nosemgrep: generic.secrets.security.detected-jwt-token.detected-jwt-token -- the public jwt.io example token, not a credential
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
     const out = scrubError({ ...base, message: `request failed with ${jwt}` });
     expect(out.message).not.toContain(jwt);

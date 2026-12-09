@@ -46,6 +46,7 @@ export async function verifyPassword(
  * indistinguishable to an enumeration attempt.
  */
 export const DUMMY_HASH =
+  // nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash -- dummy hash of nothing, used only to burn the same time as a real compare
   '$2a$12$C6UzMDM.H6dfI/f/IKcEe.aQvKQMHRsL1WuGqTFvVLm3P8mDVeeSy';
 
 export async function burnCycles(plaintext: string): Promise<void> {

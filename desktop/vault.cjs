@@ -41,7 +41,7 @@ class RecoveryVault {
   async decode(userId, id) {
     if (!UUID.test(id)) throw new Error('Invalid recovery identifier');
     const envelope = JSON.parse(await fs.readFile(path.join(this.account(userId), id + '.enc'), 'utf8'));
-    const decipher = crypto.createDecipheriv('aes-256-gcm', await this.key(), Buffer.from(envelope.iv, 'base64'));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', await this.key(), Buffer.from(envelope.iv, 'base64'), { authTagLength: 16 });
     decipher.setAAD(Buffer.from(userId + ':' + id));
     decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
     return JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.body, 'base64')), decipher.final()]).toString('utf8'));
