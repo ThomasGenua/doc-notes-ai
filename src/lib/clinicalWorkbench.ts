@@ -7,7 +7,7 @@ export interface LinkedDraft {id:string;kind:'note'|'referral'|'instructions';ti
 export interface WorkbenchPayload {sources:Pick<CareSource,'id'|'kind'|'hash'>[];library:{id:string;hash:string}[];rows:ReviewRow[];documents:LinkedDraft[];
   brief:{question:string;entries:{id:string;libraryId:string;quote:string;summary:string}[];disagreements:string;limitations:string};recipeId:string|null;questions:string[]}
 export interface LibraryItem {id:string;family_id:string;version:number;kind:'playbook'|'evidence'|'recipe';name:string;hash:string;approved:boolean;withdrawn:boolean;usable:boolean;is_owner:boolean;practice_id:string|null;
-  content:{body:string;sourceUrl:string;revision:string;province:string;owner:string;publishedOn:string;reviewBy:string;approvalReference:string;permissionConfirmed:true;noPatientData:true;steps:WorkbenchStep[];requiredSources:CareSource['kind'][];studyComparison?:StudyComparison[];canadianReference?:CanadianReference}}
+  content:{body:string;noteHeadings?:string;sourceUrl:string;revision:string;province:string;owner:string;publishedOn:string;reviewBy:string;approvalReference:string;permissionConfirmed:true;noPatientData:true;steps:WorkbenchStep[];requiredSources:CareSource['kind'][];studyComparison?:StudyComparison[];canadianReference?:CanadianReference}}
 export interface PreparedDraft {text:string;hash:string}
 /** Reference only: no patient text is carried through routing or browser storage. */
 export interface WorkbenchEditorSeed {ownerId:string;patientId:string;id:string;version:number;documentId:string;candidateHash:string;patientIdentityHash:string;kind:LinkedDraft['kind']}

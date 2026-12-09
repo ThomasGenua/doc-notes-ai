@@ -60,11 +60,13 @@ import { DESKTOP_RELIABILITY_MESSAGES } from './desktopReliabilityMessages';
 import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
 import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages';
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
+import { WORKSPACE_REGION_MESSAGES } from './workspaceRegionMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 import {CONSULTATION_TOOL_MESSAGES} from './consultationToolMessages';
 import {CLINIC_FOLLOWTHROUGH_MESSAGES} from './clinicFollowthroughMessages';
 import {VISIT_FOLLOWUP_MESSAGES} from './visitFollowupMessages';
 import {SHORT_NOTICE_MESSAGES} from './shortNoticeMessages';
+import {MANUAL_LAB_MESSAGES} from './manualLabMessages';
 import {VISIT_CONTINUITY_MESSAGES} from './visitContinuityMessages';
 import {CLINIC_WORKFLOW_MESSAGES} from './clinicWorkflowMessages';
 import {CLINIC_TOOLS_MESSAGES} from './clinicToolsMessages';
@@ -158,10 +160,12 @@ export const UI_MESSAGES = {
   ...CLINICAL_ACTION_PACKAGE_MESSAGES,
   ...RESEARCH_LIBRARY_MESSAGES,
   ...RESEARCH_HUB_MESSAGES,
+  ...WORKSPACE_REGION_MESSAGES,
   ...CONSULTATION_TOOL_MESSAGES,
   ...CLINIC_FOLLOWTHROUGH_MESSAGES,
   ...VISIT_FOLLOWUP_MESSAGES,
   ...SHORT_NOTICE_MESSAGES,
+  ...MANUAL_LAB_MESSAGES,
   ...VISIT_CONTINUITY_MESSAGES,
   ...CLINIC_WORKFLOW_MESSAGES,
   ...CLINIC_TOOLS_MESSAGES,

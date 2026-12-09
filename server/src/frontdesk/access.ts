@@ -9,7 +9,8 @@ import { staffSeatState, type StaffSeatState } from './seat-rule.js';
  * request, never from a token:
  *
  *   * the account is an active staff member of the practice and its office
- *     staff seat is covered (seat-rule.ts);
+ *     staff seat is covered (seat-rule.ts), and has two-factor on where the
+ *     practice requires it (practice_front_desk_policy);
  *   * the clinician whose record is touched is an active clinician of the same
  *     practice and has allowed the front desk (practice_front_desk_access).
  *
@@ -24,6 +25,12 @@ export interface StaffMembership {
   practiceName: string;
   state: StaffSeatState;
   covered: boolean;
+  /**
+   * The practice requires two-factor authentication at its front desk and this
+   * account has not turned it on. The seat stays theirs; the front desk refuses
+   * them until they do (TWO_FACTOR_REQUIRED).
+   */
+  twoFactorMissing: boolean;
 }
 
 interface MembershipRow {
@@ -33,6 +40,7 @@ interface MembershipRow {
   seats: number | null;
   current_period_start: Date | null;
   seat_number: number | null;
+  two_factor_missing: boolean;
 }
 
 /** The practices this account works in as office staff, each with whether its seat is covered. */
@@ -43,10 +51,13 @@ export async function staffMemberships(userId: string, executor: Executor = admi
                SELECT o.user_id, row_number() OVER (ORDER BY o.joined_at, o.user_id) AS seat
                  FROM public.practice_members o
                 WHERE o.practice_id = me.practice_id AND o.is_active AND o.role = 'staff'
-             ) r WHERE r.user_id = me.user_id)::int AS seat_number
+             ) r WHERE r.user_id = me.user_id)::int AS seat_number,
+            (COALESCE(pol.require_two_factor, false) AND NOT COALESCE(prof.two_factor_enabled, false)) AS two_factor_missing
        FROM public.practice_members me
        JOIN public.practices p ON p.id = me.practice_id
        LEFT JOIN public.practice_staff_subscriptions ss ON ss.practice_id = me.practice_id
+       LEFT JOIN public.practice_front_desk_policy pol ON pol.practice_id = me.practice_id
+       LEFT JOIN public.profiles prof ON prof.user_id = me.user_id
       WHERE me.user_id = $1 AND me.is_active AND me.role = 'staff'
       ORDER BY p.name, p.id
       LIMIT 20`,
@@ -59,7 +70,13 @@ export async function staffMemberships(userId: string, executor: Executor = admi
       pastDueGraceDays: config.BILLING_PAST_DUE_GRACE_DAYS,
       now,
     });
-    return { practiceId: row.practice_id, practiceName: row.name, state: decided.state, covered: decided.covered };
+    return {
+      practiceId: row.practice_id,
+      practiceName: row.name,
+      state: decided.state,
+      covered: decided.covered,
+      twoFactorMissing: row.two_factor_missing === true,
+    };
   });
 }
 
@@ -123,6 +140,7 @@ export class FrontDeskRefusal extends Error {
 export const NOT_STAFF = new FrontDeskRefusal(403, 'not_practice_staff', 'The front desk is for a clinic’s office staff. This account is not office staff in a practice.');
 export const NO_SEAT = new FrontDeskRefusal(402, 'staff_seat_required', 'Your clinic has not added an office staff seat for you yet. Ask the practice owner to add one.');
 export const NOT_SHARED = new FrontDeskRefusal(404, 'clinician_not_shared', 'That clinician’s schedule is not open to the front desk.');
+export const TWO_FACTOR_REQUIRED = new FrontDeskRefusal(403, 'two_factor_required', 'This clinic requires two-factor authentication at its front desk. Turn it on in Account security first.');
 
 /** The practice a request is for: the one named, or the first, and only one where the account is staff. */
 export function chooseMembership(memberships: StaffMembership[], practiceId: string | undefined): StaffMembership {
@@ -134,9 +152,10 @@ export function chooseMembership(memberships: StaffMembership[], practiceId: str
 
 /**
  * Inside a front desk transaction, before a write: locks the memberships, the
- * clinician's permission and the staff subscription, then decides again. A
- * member removed, a permission withdrawn or a seat cancelled while the request
- * was on its way is refused, not raced.
+ * clinician's permission, the staff subscription and the clinic's two-factor
+ * rule, then decides again. A member removed, a permission withdrawn, a seat
+ * cancelled or two-factor required while the request was on its way is
+ * refused, not raced.
  */
 export async function confirmFrontDesk(tx: Executor, staffUserId: string, practiceId: string, clinicianId: string): Promise<void> {
   await tx.query(
@@ -146,11 +165,13 @@ export async function confirmFrontDesk(tx: Executor, staffUserId: string, practi
     [practiceId, [staffUserId, clinicianId]],
   );
   await tx.query('SELECT 1 FROM public.practice_staff_subscriptions WHERE practice_id = $1 FOR SHARE', [practiceId]);
+  await tx.query('SELECT 1 FROM public.practice_front_desk_policy WHERE practice_id = $1 FOR SHARE', [practiceId]);
   await tx.query(
     'SELECT 1 FROM public.practice_front_desk_access WHERE practice_id = $1 AND physician_id = $2 FOR SHARE',
     [practiceId, clinicianId],
   );
   const membership = chooseMembership(await staffMemberships(staffUserId, tx), practiceId);
   if (!membership.covered) throw NO_SEAT;
+  if (membership.twoFactorMissing) throw TWO_FACTOR_REQUIRED;
   if (!(await allowedClinicians(practiceId, tx)).some((c) => c.id === clinicianId)) throw NOT_SHARED;
 }

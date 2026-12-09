@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {useAuth} from '@/hooks/useAuth';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
@@ -11,6 +11,7 @@ import {PdfThumbnailStrip} from './PdfThumbnailStrip';
 import {FilingCorrection} from './FilingCorrection';
 import {parseIntakeRange} from '@/lib/intakeSelection';
 import {HeldLabReview} from './HeldLabReview';
+const ManualLabIntake=lazy(()=>import('./ManualLabIntake').then(m=>({default:m.ManualLabIntake})));
 const categories={general:'General document',lab:'Lab document',imaging:'Imaging document',referral:'Referral document',discharge:'Discharge document'};
 type Category=keyof typeof categories;
 interface Draft {pages:number[];patientId:string|null;title:string;category:Category}
@@ -23,6 +24,7 @@ function IntakeQueue({owner}:{owner:string}){
   const ui=useUiTranslation(),client=useWorkflowClient(`${owner}:intake`),[queue,setQueue]=useState<Queue|null>(null),[state,setState]=useState('held'),[selected,setSelected]=useState<string|null>(null),[notice,setNotice]=useState(''),[uploading,setUploading]=useState(false);
   const uploads=useRef<Array<{id:string;file:File;key?:string;done?:boolean}>>([]),[pending,setPending]=useState(0),uploadPromise=useRef<Promise<boolean>|null>(null),abandoned=useRef(false);
   const cursorRef=useRef<string|null>(null);
+  const [pasteOpen,setPasteOpen]=useState(false);
   async function load(cursor?:string){const data=await client.run<Queue>('document-intake/list',{state,...(cursor?{cursor}:{})});if(data){setQueue(data);cursorRef.current=cursor??null;}return data;}
   async function open(intakeId:string|null){setSelected(intakeId);await client.run('document-intake/position',{save:true,intakeId,state,cursor:cursorRef.current});}
   async function resume(){const data=await client.run<{position:{intake_id:string|null;queue_state:string;cursor_id:string|null}|null}>('document-intake/position',{});if(!data?.position)return;const p=data.position;
@@ -41,6 +43,8 @@ function IntakeQueue({owner}:{owner:string}){
   useUnsavedWork(`intake-uploads:${owner}`,{dirty:()=>!abandoned.current&&(!!uploadPromise.current||uploads.current.some(item=>!item.done)),save:upload,discard:async()=>{await uploadPromise.current;uploads.current=[];setPending(0);},abandon:()=>{abandoned.current=true;uploads.current=[];client.invalidate();}});
   return <details className="rounded border p-4 space-y-3"><summary className="font-medium cursor-pointer">{ui('Incoming document sorting')}</summary>
     <p>{ui('Hold uncertain identity documents outside patient charts. Suggestions never file a document automatically.')}</p>
+    {!pasteOpen?<Button type="button" variant="outline" onClick={()=>setPasteOpen(true)}>{ui('Paste a lab message')}</Button>:
+      <Suspense fallback={<p role="status">{ui('Loading…')}</p>}><ManualLabIntake owner={owner} onQueued={()=>{if(state==='held')void load();}}/></Suspense>}
     <label className="block">{ui('Incoming PDFs')}<input className="block w-full max-w-full text-sm" type="file" accept="application/pdf" multiple disabled={uploading||client.busy||pending>0} onChange={e=>{
       const files=Array.from(e.target.files??[]);e.target.value='';if(files.length>5||files.some(file=>file.size>10*1024*1024||!file.size)){client.setError('Select up to 5 PDFs, each no larger than 10 MB.');return;}
       uploads.current=files.map(file=>({id:crypto.randomUUID(),file}));setPending(files.length);setNotice('');

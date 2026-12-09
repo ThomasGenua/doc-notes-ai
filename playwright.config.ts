@@ -111,7 +111,7 @@ export default defineConfig({
   // coverage to one test while still reporting green.
   forbidOnly: Boolean(process.env.CI),
 
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : [['list']],
 
   use: {
     baseURL: process.env.E2E_BASE_URL ?? previewOrigin,

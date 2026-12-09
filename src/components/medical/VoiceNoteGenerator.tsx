@@ -58,6 +58,7 @@ import { ScribeSettings } from "./ScribeSettings";
 import { MIXED_LANGUAGE } from '@/lib/languages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
+import { useWorkspaceRegion } from '@/hooks/useWorkspaceRegion';
 import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
 import { hasModule } from "@/lib/jurisdiction";
 import { PersonalDictionary } from './PersonalDictionary';
@@ -225,6 +226,7 @@ export function VoiceNoteGenerator({
   const aiClinicalFunctions = useAiClinicalFunctions();
   // Coding suggestions come back in the practice's code sets; CPT exists only
   // where the practice bills it.
+  const workspaceRegion = useWorkspaceRegion();
   const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
   const billsCpt = hasModule(jurisdictionCode, "cpt_procedure_coding");
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
@@ -1523,7 +1525,7 @@ export function VoiceNoteGenerator({
         <ReportProblemButton screen="scribe" sessionId={metricSessionRef.current} noteId={workspace.row?.note_id ?? null} />
       </div>
       <ClinicReadinessCheck deviceId={microphoneId} mode={captureMode} enabled={!encounterActive && !busy && (!desktop.available || desktop.ready)} />
-      <ConsultationReferenceTools key={JSON.stringify([user?.id,encounterPatientId,appointmentId,workspace.captureId])} note={generatedNote}
+      <ConsultationReferenceTools region={workspaceRegion.clinicalRegion ?? 'international'} province={workspaceRegion.province} key={JSON.stringify([user?.id,encounterPatientId,appointmentId,workspace.captureId])} note={generatedNote}
         chart={user&&encounterPatientId?{physicianId:user.id,patientId:encounterPatientId,label:encounterPatientName||''}:undefined}
         onInsert={canInsertCalculation ? text=>{if(!generatedNote.includes(text))applyRevisedNote(generatedNote.trimEnd()+'\n\n'+text);} : null}/>
       {encounterPatientId && <div className="space-y-2 rounded border p-3 text-sm">
@@ -1811,7 +1813,7 @@ export function VoiceNoteGenerator({
               would apply to the next generation only. */}
           {physicianId && !isListening && !busy && (
             <div className="flex flex-wrap items-center gap-2">
-              <ScribeTemplateEditor physicianId={physicianId} onChanged={reloadTemplates} />
+              <ScribeTemplateEditor region={workspaceRegion.region} physicianId={physicianId} onChanged={reloadTemplates} />
               {/* House style sits beside template authorship because they are
                   the same decision seen twice: what the note contains, and how
                   it reads. Hidden while recording for the same reason the

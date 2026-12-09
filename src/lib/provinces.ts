@@ -46,6 +46,7 @@ export function findProvince(code: string | null | undefined): Province | undefi
 
 /** Label for the license field in setup. */
 export function licenseLabel(country: string, province?: string | null): string {
+  if (country === 'GB') return 'GMC registration number (optional)';
   if (country === 'US') return 'State medical license (optional)';
   const p = findProvince(province);
   return p ? `${p.college} registration number (optional)` : 'Provincial college registration (optional)';
@@ -71,6 +72,7 @@ const PROVINCIAL_CODES: Partial<Record<ProvinceCode, Partial<Record<BillableServ
 /** Suggested default code. US uses CPT; Canada uses the province's own schedule. */
 export function defaultBillingCode(service: BillableService, country: string, province?: string | null): string {
   if (country === 'US') return service === 'econsult' ? '99446' : '99078';
+  if (country !== 'CA') return '';
   return PROVINCIAL_CODES[province as ProvinceCode]?.[service] ?? '';
 }
 
@@ -80,6 +82,7 @@ export function billingCodeHint(service: BillableService, country: string, provi
       ? 'CPT codes for interprofessional e-consults: 99446–99449, 99451–99452.'
       : 'Check the CPT code your payer accepts for group education visits.';
   }
+  if (country !== 'CA') return 'Use the code required by your practice.';
   const p = findProvince(province);
   if (province === 'ON') {
     return service === 'econsult'

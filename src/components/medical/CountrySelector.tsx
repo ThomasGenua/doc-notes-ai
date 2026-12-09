@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Check } from 'lucide-react';
 
-const COUNTRIES: Country[] = ['US', 'CA', 'EU'];
+const COUNTRIES: Country[] = ['US', 'CA', 'GB', 'EU'];
 
 export function CountrySelector() {
   const { country, setCountry, config } = useCountry();

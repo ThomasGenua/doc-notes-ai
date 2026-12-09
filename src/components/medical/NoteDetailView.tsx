@@ -45,7 +45,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
-import { provinceFromUser } from "@/lib/provinces";
+import { useWorkspaceRegion } from '@/hooks/useWorkspaceRegion';
 import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
 import { editedSectionNames, summarizeReview } from '@/lib/reviewBurden';
 import { fetchAndMergeReviewSessions } from '@/lib/reviewSession';
@@ -207,6 +207,7 @@ export function NoteDetailView({
   const pdfExportBusy = useRef(false);
 
   const { user } = useAuth();
+  const workspaceRegion = useWorkspaceRegion();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { defaultTemplate } = usePdfTemplatePreferences();
@@ -1684,7 +1685,7 @@ export function NoteDetailView({
           onInsert={!isLocked&&loadedNoteId===note.id&&chartPatientId===note.patientId&&saveState!=='saving'
             ? text=>setFormData(current=>current.notes.includes(text)?current:{...current,notes:[current.notes.trimEnd(),text].filter(Boolean).join('\n\n')})
             : null}/>
-        <ResearchWorkbench scope={`${note.patientId}:${note.id}`} province={provinceFromUser(user)}/>
+        <ResearchWorkbench scope={`${note.patientId}:${note.id}`} region={workspaceRegion.clinicalRegion ?? 'international'} province={workspaceRegion.province}/>
       </>}
 
       {/* On the note as well as on the task list. The task screen is not in

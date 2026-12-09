@@ -140,7 +140,8 @@ export default function FrontDesk() {
       {user && <IdleSignOut />}
       {showingSecurity ? (
         <main className="mx-auto max-w-6xl space-y-2 px-4 py-6">
-          <Button variant="outline" size="sm" onClick={() => setSearchParams({})}><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to the front desk')}</Button>
+          {/* Asked again on the way back: two-factor may have just been turned on. */}
+          <Button variant="outline" size="sm" onClick={() => { setSearchParams({}); setAttempt((n) => n + 1); }}><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to the front desk')}</Button>
           <Suspense fallback={<Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}>
             <SecuritySettingsView clinicalSettings={false} />
           </Suspense>
@@ -164,7 +165,14 @@ export default function FrontDesk() {
         {overview.state === 'ready' && !overview.value.practice.covered && (
           <Notice><p role="status">{ui(STAFF_SEAT_MESSAGES[overview.value.practice.state])}</p></Notice>
         )}
-        {overview.state === 'ready' && overview.value.practice.covered && <Desk overview={overview.value} />}
+        {overview.state === 'ready' && overview.value.practice.covered && overview.value.practice.twoFactorNeeded && (
+          // The clinic's rule: the seat is theirs, the desk opens once two-factor is on.
+          <Notice>
+            <p role="status">{ui('Your clinic requires two-factor authentication at the front desk. Turn it on in Account security, then come back here.')}</p>
+            <Button variant="medical" onClick={() => setSearchParams({ view: 'security' })}><Shield className="mr-2 h-4 w-4" aria-hidden />{ui('Open Account security')}</Button>
+          </Notice>
+        )}
+        {overview.state === 'ready' && overview.value.practice.covered && !overview.value.practice.twoFactorNeeded && <Desk overview={overview.value} />}
       </main>
       )}
     </div>

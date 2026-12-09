@@ -53,7 +53,7 @@ async function publishTestRelease(topic:GuidanceTopic,reviewedOn=clinicTodayDate
 
 it('withholds an unsigned answer inside Note Review, even with the development flag', async () => {
   vi.stubEnv('VITE_CANADIAN_GUIDANCE_REVIEW_PREVIEW', '1');
-  render(<ResearchWorkbench scope="synthetic-patient:synthetic-note"/>);
+  render(<ResearchWorkbench region="CA" province="ON" scope="synthetic-patient:synthetic-note"/>);
   fireEvent.click(screen.getByText('Research question and appraisal'));
   fireEvent.click(screen.getByText('Ask Canadian Guidance'));
   expect(screen.queryByLabelText(/Preview unvalidated/)).toBeNull();
@@ -73,7 +73,7 @@ it('withholds an unsigned answer inside Note Review, even with the development f
 it('keeps question text out of requests and storage, and clears the result on an edit or note change', async () => {
   const network = vi.fn(), write = vi.spyOn(Storage.prototype, 'setItem');
   vi.stubGlobal('fetch', network);
-  const view = render(<ResearchWorkbench scope="synthetic-a:note-a"/>);
+  const view = render(<ResearchWorkbench region="CA" province="ON" scope="synthetic-a:note-a"/>);
   fireEvent.click(screen.getByText('Research question and appraisal'));
   fireEvent.click(screen.getByText('Ask Canadian Guidance'));
   ask('A synthetic question outside this collection?');
@@ -81,7 +81,7 @@ it('keeps question text out of requests and storage, and clears the result on an
   expect(screen.queryByRole('link', {name: adult.findings[0].title})).toBeNull();
   fireEvent.change(field(), {target: {value: adult.question}});
   expect(screen.queryByText(/No approved source answers/)).toBeNull();
-  view.rerender(<ResearchWorkbench scope="synthetic-b:note-b"/>);
+  view.rerender(<ResearchWorkbench region="CA" province="ON" scope="synthetic-b:note-b"/>);
   fireEvent.click(screen.getByText('Research question and appraisal'));
   fireEvent.click(screen.getByText('Ask Canadian Guidance'));
   expect((field() as HTMLInputElement).value).toBe('');

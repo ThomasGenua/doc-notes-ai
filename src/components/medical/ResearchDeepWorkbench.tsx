@@ -7,7 +7,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { findResearchPassages, type FollowupClaim } from '@/lib/researchPassages';
 import { deidentifyCaseText, type DeidentifyResult } from '@/lib/deidentifyCase';
-import { DEFAULT_PROVINCE, type ProvinceCode } from '@/lib/provinces';
+import { type ProvinceCode } from '@/lib/provinces';
 
 type EvidenceTier = 'guideline' | 'systematic_review' | 'randomized_trial' | 'observational_or_other';
 
@@ -87,11 +87,10 @@ const TIER_LABELS: Record<EvidenceTier, string> = {
   observational_or_other: 'Observational / Other',
 };
 
-export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope: string; province?: ProvinceCode }) {
+export function ResearchDeepWorkbench({ scope, province = null }: { scope: string; province?: ProvinceCode | null }) {
   const ui = useUiTranslation();
   // The caller owns the auth read and passes the normalised province down, so
   // this pane still renders inside standalone previews and tests.
-  const province = provinceProp ?? DEFAULT_PROVINCE;
   const ontario = province === 'ON';
   const client = useWorkflowClient(`research-deep:${scope}`);
   const [question, setQuestion] = useState('');
@@ -110,7 +109,8 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
   const [selectedPmids, setSelectedPmids] = useState<string[]>([]);
   const [brief, setBrief] = useState<DeepBrief | null>(null);
   const [odbDrugInput, setOdbDrugInput] = useState('');
-  const [odbBadges, setOdbBadges] = useState<OdbBadge[]>([]);
+  const [coverage, setCoverage] = useState<{ province: ProvinceCode | null; badges: OdbBadge[] } | null>(null);
+  const odbBadges = coverage?.province === province ? coverage.badges : [];
   const [followup, setFollowup] = useState('');
   const [turns, setTurns] = useState<Array<{ question: string; mode: 'local' | 'model' | 'deep_brief'; summary?: string; claims: FollowupClaim[] }>>([]);
   const [activeCitation, setActiveCitation] = useState<number | null>(null);
@@ -134,6 +134,7 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
     const q = (overrideQuestion ?? question).trim();
     if (!q || q.length < 5 || !confirmed || client.busy) return;
     setBrief(null);
+    setCoverage(null);
     setSaveNotice('');
     const res = await client.run<{ queryUsed: string; sources: DeepSource[] }>('research-deep/deep-search', {
       question: q,
@@ -169,7 +170,7 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
     });
     if (!res?.brief) return;
     setBrief(res.brief);
-    if (res.brief.odbBadges.length) setOdbBadges(res.brief.odbBadges);
+    setCoverage({province, badges: res.brief.odbBadges});
     setTurns((prev) => [
       ...prev,
       {
@@ -200,9 +201,9 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
       .map((t) => t.trim())
       .filter((t) => t.length >= 2)
       .slice(0, 15);
-    if (!terms.length || client.busy) return;
+    if (!province || !terms.length || client.busy) return;
     const res = await client.run<{ badges: OdbBadge[] }>('research-deep/odb-badges', { terms, province });
-    if (res?.badges) setOdbBadges(res.badges);
+    if (res?.badges) setCoverage({province, badges: res.badges});
   };
 
   const saveThread = async () => {
@@ -259,6 +260,7 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
     );
     setSelectedPmids(t.payload.sources.map((s) => s.pmid));
     setBrief(null);
+    setCoverage(null);
     setConfirmed(false);
     setSaveNotice('');
   };
@@ -271,7 +273,7 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
           {ui('Cited clinical literature search & Deep Evidence Brief')}
         </h3>
         <p className="text-xs text-muted-foreground">
-          {ontario
+          {!province ? ui('Search PubMed and open-access excerpts, inspect citations, and compare studies.') : ontario
             ? ui('Ask a general patient-free clinical question to retrieve up to 8 PubMed records plus PubMed Central Open Access excerpts, inspect verbatim citations, compare trials, and cross-check Ontario ODB formulary badges.')
             : ui('Ask a general patient-free clinical question to retrieve up to 8 PubMed records plus PubMed Central Open Access excerpts, inspect verbatim citations, compare trials, and link out to your province’s own drug formulary (Ontario ODB snapshot only).')}
         </p>
@@ -476,7 +478,7 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
       )}
 
       {/* Ontario ODB coverage, or an honest provincial link-out outside Ontario */}
-      <div className="rounded border bg-muted/20 p-3 space-y-2">
+      {province && <div className="rounded border bg-muted/20 p-3 space-y-2">
         <p className="text-xs font-medium">
           {ontario
             ? ui('Cross-check Ontario ODB coverage badges for drugs discussed in this literature')
@@ -561,7 +563,7 @@ export function ResearchDeepWorkbench({ scope, province: provinceProp }: { scope
             )}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Multi-turn local passage follow-up over retrieved abstracts + PMC OA */}
       {sources.length > 0 && (

@@ -6,7 +6,7 @@ vi.mock('@/lib/api/client',()=>({apiPost:post}));
 vi.mock('@/hooks/useUnsavedWork',()=>({useUnsavedWork:vi.fn()}));
 import {ResearchLibrarySave} from './ResearchLibrarySave';
 const consent='I reviewed this exact snapshot, have permission to save its excerpts, and confirmed it contains no patient-identifying information.';
-const defaults={scope:'synthetic',body:'Reviewed snapshot',sourceUrl:'https://pubmed.ncbi.nlm.nih.gov/123/',ready:true,onSaved:vi.fn()};
+const defaults={canadian:true,scope:'synthetic',body:'Reviewed snapshot',sourceUrl:'https://pubmed.ncbi.nlm.nih.gov/123/',ready:true,onSaved:vi.fn()};
 const button=()=>screen.getByRole('button',{name:'Save unapproved private snapshot'}) as HTMLButtonElement;
 function metadata(){
   fireEvent.click(screen.getByText('Save private evidence snapshot',{selector:'summary'}));

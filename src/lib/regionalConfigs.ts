@@ -9,7 +9,7 @@
  *
  * The provider still owns which country is selected. This is only the data.
  */
-export type Country = 'US' | 'CA' | 'EU';
+export type Country = 'US' | 'CA' | 'GB' | 'EU';
 
 export interface RegionalConfig {
   country: Country;
@@ -60,6 +60,11 @@ export const REGIONAL_CONFIGS: Record<Country, RegionalConfig> = {
     currency: 'CAD',
     currencySymbol: '$',
     dateFormat: 'YYYY-MM-DD',
+  },
+  GB: {
+    country: 'GB', label: 'United Kingdom', flag: '🇬🇧', glucoseUnit: 'mmol/L', cholesterolUnit: 'mmol/L',
+    weightUnit: 'kg', heightUnit: 'cm', temperatureUnit: '°C', drugDatabase: 'MHRA',
+    billingSystem: 'NHS', codingSystem: 'ICD-10 / SNOMED CT', currency: 'GBP', currencySymbol: '£', dateFormat: 'DD/MM/YYYY',
   },
   EU: {
     country: 'EU',
