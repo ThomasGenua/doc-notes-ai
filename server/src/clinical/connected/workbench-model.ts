@@ -32,6 +32,7 @@ export const libraryContent = z.object({
   approvalReference: z.string().trim().max(300), permissionConfirmed: z.literal(true), noPatientData: z.literal(true),
   steps: z.array(z.enum(steps)).max(4).refine(v => new Set(v).size === v.length),
   requiredSources: z.array(z.enum(['note','document','lab','prescription','referral'])).max(5).refine(v => new Set(v).size === v.length),
+  noteHeadings:z.string().max(2000).optional(),
   studyComparison:studyComparison.optional(),
   canadianReference:z.object({
     kind:z.literal('canada-ca-manual'),url:z.string().max(1000),title:z.string().max(300),

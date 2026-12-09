@@ -40,6 +40,7 @@ import { workbenchDraftAction } from './workbench-drafts.js';
 import { workbenchReconcileAction } from './workbench-reconcile.js';
 import { encounterWorkAction } from './encounter-work.js';
 import {researchAction} from './research.js';
+import {learningPartnerAction} from './learning-partners.js';
 import {researchNotebookAction} from './research-notebook.js';
 import {researchWatchAction} from './research-watches.js';
 import {guidanceDemandAction} from './guidance-demand.js';
@@ -75,6 +76,7 @@ export function connectedWorkflowRoutes(app: Express) {
       if(group==='paperwork')return res.json(await paperworkAction(req.actor,action,body));
       if(group==='morning-list')return res.json(await morningChangesAction(req.actor,action,body));
       if(group==='research')return res.json(await researchAction(req.actor,action,body));
+      if(group==='learning-partner')return res.json(await learningPartnerAction(req.actor,action,body));
       if(group==='research-notebook')return res.json(await researchNotebookAction(req.actor,action,body));
       if(group==='research-watch')return res.json(await researchWatchAction(req.actor,action,body));
       if(group==='guidance-demand')return res.json(await guidanceDemandAction(req.actor,action,body));

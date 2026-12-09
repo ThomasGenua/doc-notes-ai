@@ -33,7 +33,7 @@ it('keeps the free-text question local, shows an intact clinic passage, and neve
   post.mockResolvedValueOnce({data:[{id:'clinic',name:'Synthetic clinic'}]}).mockResolvedValueOnce({data:{next:null,sources:[{
     id:'row',name:'Referral criteria',version:1,body:'Attach the referral report unless already attached.',revision:'rev A',published:'2025-01-01',reviewBy:'2030-01-01',url:'https://example.invalid',
   }]}});
-  render(<ClinicProtocolLookup/>);await screen.findByText('Synthetic clinic');fireEvent.change(screen.getByLabelText('General protocol question'),{target:{value:'What referral report is required?'}});
+  render(<ClinicProtocolLookup ontario/>);await screen.findByText('Synthetic clinic');fireEvent.change(screen.getByLabelText('General protocol question'),{target:{value:'What referral report is required?'}});
   fireEvent.click(screen.getByText('Find protocol passages'));fireEvent.click(await screen.findByText(/Referral criteria · rev A/));
   expect(screen.getByRole('blockquote').textContent).toBe('Attach the referral report unless already attached.');
   expect(screen.getByText(/No applicable provincial answer confirmed/)).toBeTruthy();expect(post.mock.calls[1][1]).toEqual({practiceId:'clinic',after:undefined});

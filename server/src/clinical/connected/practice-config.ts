@@ -1,3 +1,4 @@
+import { readSections } from '../../ai/sections.js';
 import { z } from 'zod';
 import type { Actor } from '../../db.js';
 import { digest, id, parse, WorkflowError } from './shared.js';
@@ -20,7 +21,61 @@ const emr=z.object({vendor:z.enum(['unknown','oscar-pro','ps-suite','accuro','me
 const qualification=z.object({templateId:id,sourceUrl:https,revision:text,sampleAnswers:formAnswers,bindingHash:z.string().length(64),
   reviewBy:day.optional(),status:z.enum(['active','retired']).default('active'),clinicApprovalReference:z.string().trim().max(180).default(''),
   visualChecked:z.literal(true),blankAndPermissionChecked:z.literal(true),syntheticOnly:z.literal(true)}).strict();
+// Only the current version shared with an active provider in the same clinic is discoverable.
+const sharedNoteTemplates = `SELECT l.id,l.version,l.name,l.content->>'owner' AS author,
+  l.content->>'approvalReference' AS approval,l.content->>'reviewBy' AS expiry,l.content->>'noteHeadings' AS headings,p.name AS clinic,p.country
+  FROM public.workbench_library l JOIN public.practices p ON p.id=l.practice_id WHERE l.kind='playbook' AND l.approved AND NOT l.withdrawn
+  AND public.workbench_provider(l.practice_id,$1) AND public.workbench_provider(l.practice_id,l.physician_id)
+  AND l.content->>'approvalReference' <> '' AND trim(l.content->>'noteHeadings') <> ''
+  AND l.content->>'permissionConfirmed'='true' AND l.content->>'noPatientData'='true'
+  AND l.content->>'publishedOn'<=public.clinic_today()::text AND l.content->>'reviewBy'>=public.clinic_today()::text
+  AND private.current_clinic_playbook(l.id,l.practice_id)`;
+const lines = (text:string) => text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+
 export async function practiceConfigAction(actor:Actor,action:string,raw:unknown):Promise<unknown> {
+  if (action === 'shared-note-templates') {
+    parse(z.object({}).strict(),raw);
+    return practiceTransaction(actor,async tx => {
+      const {rows} = await tx.query(sharedNoteTemplates + ' ORDER BY l.name,l.id',[actor.userId]);
+      return {items:rows.map(row=>({id:row.id,name:row.name,version:row.version,source:'playbook',author:row.author,clinic:row.clinic,country:row.country,
+        content:{noteSections:lines(row.headings),clinicApprovalReference:row.approval,reviewBy:row.expiry}}))};
+    });
+  }
+  if (action === 'adopt-note-template') {
+    const body = parse(z.object({ id, version: z.number().int().positive(), source:z.enum(['pack','playbook']).default('pack') }).strict(), raw);
+    return practiceTransaction(actor, async tx => {
+      let name: string;
+      let headings: string[];
+      if (body.source === 'playbook') {
+        const row = (await tx.query(sharedNoteTemplates + ' AND l.id=$2 AND l.version=$3 FOR SHARE OF l',[actor.userId,body.id,body.version])).rows[0];
+        if (!row) throw new WorkflowError(409,'This clinic template version is no longer available.');
+        name=row.name;
+        headings=lines(row.headings);
+      } else {
+        const pack = await currentEncounterPack(tx, actor, body.id, body.version);
+        name=pack.name;
+        headings=pack.content.noteSections ?? [];
+      }
+      const { sections, error } = readSections(headings.map(heading => ({ heading })));
+      if (!sections || error) throw new WorkflowError(422, error ?? 'This pack has no note headings.');
+      // The same owner and approved version always identify the same personal copy.
+      const key = digest(['adopt-note-template', body.source, actor.userId, body.id, body.version]).slice(0, 32);
+      const template = await tx.query(
+        `INSERT INTO public.note_templates(id,physician_id,name,sections)
+         VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(id) DO NOTHING RETURNING id`,
+        [key, actor.userId, `${name} (v${body.version})`, JSON.stringify(sections)],
+      );
+      if (!template.rowCount) {
+        const existing = await tx.query(
+          'SELECT archived_at FROM public.note_templates WHERE id=$1 AND physician_id=$2', [key, actor.userId],
+        );
+        if (!existing.rowCount || existing.rows[0].archived_at) {
+          throw new WorkflowError(409, 'This version was already adopted and archived.');
+        }
+      }
+      return { adopted: true };
+    });
+  }
   if(action==='encounter-packs'){
     parse(z.object({}).strict(),raw);
     return practiceTransaction(actor,async tx=>({items:(await tx.query(`SELECT id,name,version,content FROM public.practice_work_configs

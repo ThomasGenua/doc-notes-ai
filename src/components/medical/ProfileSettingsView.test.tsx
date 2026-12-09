@@ -37,7 +37,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     from: () => ({
       select: () => ({
         eq: () => ({
-          single: async () => ({
+          maybeSingle: async () => ({
             data: { full_name: 'Dr. Tremblay', specialty: 'Family Medicine', license_number: 'CPSO-1', country: 'US' },
           }),
         }),
@@ -118,7 +118,7 @@ describe('the rest of the profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Profile' }));
 
     await waitFor(() => expect(h.update).toHaveBeenCalledWith(expect.objectContaining({ country: 'US' })));
-    expect(h.setCountry).toHaveBeenCalledWith('US');
+    expect(h.setCountry).toHaveBeenCalledWith('US', false);
   });
 
   it('does not offer to revisit a setup that is already complete', async () => {

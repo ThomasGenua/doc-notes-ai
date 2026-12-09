@@ -1,3 +1,4 @@
+import { readSections } from '../../ai/sections.js';
 import { z } from 'zod';
 import type { Actor } from '../../db.js';
 import { digest, id, parse, WorkflowError, writing, type Tx } from './shared.js';
@@ -68,6 +69,11 @@ export async function workbenchLibraryAction(actor:Actor, action:string, raw:unk
   }
   if(action!=='save')throw new WorkflowError(400,'Unknown library action.');
   const body=parse(z.object({id,familyId:id,previousVersion:z.number().int().nonnegative(),kind:z.enum(['playbook','evidence','recipe']),name:z.string().trim().min(1).max(180),practiceId:id.nullable(),content:libraryContent,approved:z.boolean(),confirmed:z.literal(true)}).strict(),raw);
+  if (body.content.noteHeadings?.trim()) {
+    if (body.kind !== 'playbook') throw new WorkflowError(400,'Scribe headings belong to a playbook.');
+    const {error} = readSections(body.content.noteHeadings.split(/\r?\n/).filter(line=>line.trim()).map(heading=>({heading})));
+    if (error) throw new WorkflowError(422,error);
+  }
   if(body.content.studyComparison&&body.kind!=='evidence')throw new WorkflowError(400,'Study comparisons belong to evidence entries.');
   if(body.content.canadianReference&&body.kind!=='evidence')throw new WorkflowError(400,'Canadian references belong to evidence entries.');
   if((body.kind==='recipe')!==Boolean(body.content.steps.length))throw new WorkflowError(400,'Only recipes require preparation steps.');

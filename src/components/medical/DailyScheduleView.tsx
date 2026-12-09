@@ -575,6 +575,8 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onOp
                         return (
                         <div
                           key={appointment.id}
+                          role="group"
+                          aria-label={appointment.patientName}
                           className={cn(
                             "p-3 rounded-lg transition-colors",
                             appointment.status === 'completed' ? 'bg-muted' :

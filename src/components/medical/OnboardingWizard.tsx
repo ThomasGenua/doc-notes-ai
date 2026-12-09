@@ -1,5 +1,7 @@
+import { REGION_LABELS } from '@/lib/workspaceRegion';
+import { jurisdictionOf } from '@/lib/jurisdiction';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { PROVINCES, DEFAULT_PROVINCE, licenseLabel } from "@/lib/provinces";
+import { PROVINCES, licenseLabel } from "@/lib/provinces";
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -21,7 +23,7 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const [profile, setProfile] = useState({ fullName: '', specialty: '', license: '', country: 'CA' });
-  const [province, setProvince] = useState<string>(DEFAULT_PROVINCE);
+  const [province, setProvince] = useState('');
   const [style, setStyle] = useState<NoteStyle>(DEFAULT_NOTE_STYLE);
   const [practiceName, setPracticeName] = useState('');
   const [npi, setNpi] = useState('');
@@ -41,7 +43,7 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
     setError(null);
     void (async () => {
       const [saved, memberships] = await Promise.all([
-        supabase.from('profiles').select('full_name,specialty,license_number,country,note_style_length,note_style_format,note_style_organization,note_section_order')
+        supabase.from('profiles').select('full_name,specialty,license_number,country,province,note_style_length,note_style_format,note_style_organization,note_section_order')
           .eq('user_id', user.id).maybeSingle(),
         supabase.from('practice_members').select('id').eq('user_id', user.id).eq('is_active', true).limit(1),
       ]);
@@ -53,7 +55,8 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
       setProfile({ fullName: saved.data?.full_name ?? user.user_metadata.full_name ?? '',
         specialty: saved.data?.specialty ?? '', license: saved.data?.license_number ?? '',
         country: saved.data?.country ?? user.user_metadata.country ?? 'CA' });
-      setProvince(typeof user.user_metadata?.province === 'string' ? user.user_metadata.province : DEFAULT_PROVINCE);
+      setProvince(typeof user.user_metadata?.province === 'string' && user.user_metadata.province
+        ? user.user_metadata.province : saved.data?.province ?? '');
       setStyle(parseNoteStyle(saved.data));
       setHasPractice(!!memberships.data?.length);
       setLoaded(true);
@@ -74,15 +77,20 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
         p_note_length: style.length, p_note_format: style.format,
         p_note_organization: style.organization, p_clinic_time_zone: CLINIC_TIME_ZONE,
       });
-      if (!skip && profile.country === 'CA' && province !== user.user_metadata?.province) {
-        // Best effort: province only tunes billing-code suggestions.
-        try { await supabase.auth.updateUser?.({ data: { province } }); } catch { /* keep setup going */ }
-      }
       const savedSetup = readScribeSetup(result.data);
       if (result.error || !savedSetup || (!skip && savedSetup.status !== 'completed')) {
         setError('Setup was not confirmed. Your entries are still here; retry is safe, even if the connection dropped after saving.');
         return;
       }
+      if (!skip && profile.country === 'CA' && province && province !== user.user_metadata?.province) {
+        // Older accounts store their regional preference in auth metadata.
+        const updated = await supabase.auth.updateUser({ data: { province } });
+        if (updated.error) {
+          setError('Could not save your province. Retry to finish setup.');
+          return;
+        }
+      }
+      window.dispatchEvent(new Event('workspace-region-changed'));
       onComplete();
     } catch {
       setError('Setup was not confirmed. Retry with the same entries; no duplicate practice will be created.');
@@ -117,11 +125,16 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
                 <div className="space-y-1"><Label htmlFor="setup-license">{licenseLabel(profile.country, province)}</Label>
                   <Input id="setup-license" maxLength={100} value={profile.license} onChange={e => setProfile({ ...profile, license: e.target.value })} /></div>
               </div>
+              <label className="block space-y-1">{ui('Profile country')}
+                <select className="w-full rounded border bg-background p-2" value={profile.country} onChange={e => setProfile({ ...profile, country: e.target.value })}>
+                  {(['CA','US','GB'] as const).map(code => <option key={code} value={code}>{ui(REGION_LABELS[code])}</option>)}
+                </select></label>
               {profile.country === 'CA' && <div className="space-y-1"><Label htmlFor="setup-province">Province or territory</Label>
                 <select id="setup-province" className="w-full border rounded-md p-2 bg-background" value={province} onChange={e => setProvince(e.target.value)}>
+                  <option value="" disabled>{ui("Optional")}</option>
                   {PROVINCES.map(p => <option key={p.code} value={p.code}>{p.name}</option>)}
                 </select></div>}
-              <p className="text-sm">{ui('Account region: {region}. Clinic timezone: {timezone}.', { region: profile.country === 'US' ? ui('United States') : ui('Canada'), timezone: CLINIC_TIME_ZONE })}
+              <p className="text-sm">{ui('Account region: {region}. Clinic timezone: {timezone}.', { region: ui(REGION_LABELS[jurisdictionOf(profile.country).code]), timezone: CLINIC_TIME_ZONE })}
                 <span className="block text-muted-foreground">{ui("The clinic timezone is deployment-wide. Ask your administrator to change it if it is incorrect.")}</span></p>
               {hasPractice ? <p className="text-sm">{ui("Your existing practice membership will be kept.")}</p> : <>
                 <div className="space-y-1"><Label htmlFor="setup-practice">{ui("New practice name (optional)")}</Label>

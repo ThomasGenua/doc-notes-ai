@@ -56,7 +56,7 @@ export function preferredMembership(rows: readonly MembershipRow[]): MembershipR
     // over a row that does not rather than being ordered arbitrarily.
     const at = a.joined_at ? Date.parse(a.joined_at) : Number.POSITIVE_INFINITY;
     const bt = b.joined_at ? Date.parse(b.joined_at) : Number.POSITIVE_INFINITY;
-    return at - bt;
+    return at === bt ? a.practice_id.localeCompare(b.practice_id) : at - bt;
   })[0];
 }
 

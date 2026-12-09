@@ -18,7 +18,8 @@ const isDemoModeActive = () => {
   try { return localStorage.getItem('demo_mode') === 'true'; } catch { return false; }
 };
 
-export type Country = 'US' | 'CA';
+export type { JurisdictionCode as Country } from '@/lib/jurisdiction';
+import type { JurisdictionCode as Country } from '@/lib/jurisdiction';
 
 /** An auth failure, with the server's code when it sent one (e.g. 'email_unconfirmed'). */
 export type AuthFailure = Error & { code?: string };

@@ -212,7 +212,11 @@ export default function Index() {
   // screen, which reads the outcome and clears the address itself.
   const openedWith = useLocation().search;
   const [currentView, setCurrentView, commitCurrentView] = useGuardedState<ViewType>(
-    () => (new URLSearchParams(openedWith).has("billing") ? "subscription" : "dashboard"),
+    () => {
+      const params = new URLSearchParams(openedWith);
+      if (params.has("billing")) return "subscription";
+      return params.get("view") === "settings" ? "settings" : "dashboard";
+    },
   );
   // Which country the practice bills in, read once here so a deep link or a
   // legacy-views flag cannot render a US billing screen for a Canadian

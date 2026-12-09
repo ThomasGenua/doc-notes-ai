@@ -9,6 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { User, Save, Mail, Loader2, Globe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useWorkspaceRegion } from '@/hooks/useWorkspaceRegion';
+import { WorkspaceRegionSetting } from './WorkspaceResources';
+import { jurisdictionOf, type JurisdictionCode } from '@/lib/jurisdiction';
 import { useCountry } from "@/hooks/useCountry";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import { useScribeOnboarding } from "@/hooks/useScribeOnboarding";
@@ -37,12 +40,13 @@ const SPECIALTIES = [
 ];
 
 /** The countries a profile can hold (profiles.country's CHECK). */
-type ProfileCountry = 'CA' | 'US';
+type ProfileCountry = JurisdictionCode;
 
 export function ProfileSettingsView() {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
+  const region = useWorkspaceRegion();
   const { setCountry } = useCountry();
   const scribeSetup = useScribeOnboarding();
   const [isLoading, setIsLoading] = useState(false);
@@ -127,26 +131,18 @@ export function ProfileSettingsView() {
   };
 
   useEffect(() => {
-    if (user) fetchProfile();
-  }, [user]);
-
-  const fetchProfile = async () => {
-    if (!user) return;
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .single();
-
-    if (data) {
-      setProfile({
+    if (!userId) return;
+    let cancelled = false;
+    void supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle().then(({data}) => {
+      if (!cancelled && data) setProfile({
         fullName: data.full_name || "",
         specialty: data.specialty || "",
         licenseNumber: data.license_number || "",
-        country: data.country === "US" ? "US" : "CA",
+        country: jurisdictionOf(data.country).code,
       });
-    }
-  };
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
 
   const handleSaveProfile = async () => {
     if (!user) return;
@@ -167,7 +163,8 @@ export function ProfileSettingsView() {
       toast.error(ui("Failed to update profile"));
     } else {
       // Units and formats follow at once, without waiting for a sign-in.
-      setCountry(profile.country);
+      setCountry(profile.country, false);
+      region.reload();
       toast.success(ui("Profile updated successfully"));
     }
     setIsLoading(false);
@@ -219,12 +216,14 @@ export function ProfileSettingsView() {
           {!isDemoMode && scribeSetup.data?.status !== 'completed' && (
             <Button variant="outline" asChild><a href="/setup">{ui("Revisit scribe setup")}</a></Button>
           )}
+          {!isDemoMode && region.clinicalRegion === 'CA' && import.meta.env.VITE_OSCAR_TEST_MODE_ENABLED === 'true' && <Button variant="outline" asChild><a href="/oscar/filing">{ui("OSCAR filing")}</a></Button>}
           <Button variant="outline" asChild><a href="/practice">{ui("Practice an encounter")}</a></Button>
         </div>
         <p className="text-muted-foreground">{ui("Manage your account and preferences")}</p>
       </div>
 
       <div className="max-w-2xl space-y-6">
+        {!isDemoMode && <WorkspaceRegionSetting/>}
         {/* Profile Information */}
         <Card>
           <CardHeader>
@@ -323,9 +322,10 @@ export function ProfileSettingsView() {
                 <SelectContent>
                   <SelectItem value="CA">{ui("Canada")}</SelectItem>
                   <SelectItem value="US">{ui("United States")}</SelectItem>
+                  <SelectItem value="GB">{ui("United Kingdom")}</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">{ui("This determines units, drug databases, and billing codes")}</p>
+              <p className="text-xs text-muted-foreground">{ui("Your profile sets display units. Your practice sets its billing jurisdiction.")}</p>
             </div>
 
             <div className="space-y-2">

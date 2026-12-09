@@ -19,7 +19,7 @@ async function handoff(question:string){
 }
 it('copies only the question, requires approval for each edit and never carries the draft into another visit',async()=>{
   post.mockImplementation(async(path:string)=>({data:path.endsWith('/practices')?[]:path.endsWith('/research/search')?{sources:[],total:'0',queryTranslation:'',retrievedAt:new Date().toISOString()}:{synthesisEnabled:false,followupsEnabled:false},error:null}));
-  const tools=(id:string)=><ConsultationReferenceTools key={id} note="PRIVATE SYNTHETIC NOTE" onInsert={null} chart={{patientId:'private-chart-id',physicianId:'private-clinician-id',label:'Private Chart'}}/>;
+  const tools=(id:string)=><ConsultationReferenceTools region="CA" province="ON" key={id} note="PRIVATE SYNTHETIC NOTE" onInsert={null} chart={{patientId:'private-chart-id',physicianId:'private-clinician-id',label:'Private Chart'}}/>;
   const view=render(tools('first'));
   fireEvent.click(screen.getByText('Consultation tools: coverage, evidence and calculators'));
   fireEvent.click(await screen.findByText('Ask this visit: Ontario guidance'));

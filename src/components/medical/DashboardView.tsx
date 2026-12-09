@@ -1,3 +1,4 @@
+import { WorkspaceResources } from './WorkspaceResources';
 import { useEffect, useState, useCallback } from "react";
 import { CallLink } from './CallLink';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -428,6 +429,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         <h1 className="text-2xl font-semibold text-foreground">{ui("Dashboard")}</h1>
         <p className="text-muted-foreground">{ui("Welcome back, Dr. {name}", { name: effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split('@')[0] || "" })}</p>
       </div>
+
+      {!isDemoMode && isViewEnabled('research') && <WorkspaceResources openResearch={() => onNavigate('research')} openSettings={() => onNavigate('settings')}/>}
 
       {/* Onboarding checklist (first-run) */}
       {!isDemoMode && user?.id && <MorningChangeList key={user.id} onOpenPatient={onOpenPatient}/>}

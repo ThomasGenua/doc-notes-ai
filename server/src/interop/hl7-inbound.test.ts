@@ -1,6 +1,6 @@
 ﻿import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { parseHL7 } from './hl7.js';
 
 /**
@@ -146,6 +146,18 @@ describe('HL7 inbound holding queue', { skip: !HAS_DB }, () => {
     assert.ok(raw.unmatched_reason);
   });
 
+  it('does not store a lab MRN as a health card or suggest a chart for a repeated or conflicting patient identity', async () => {
+    const wire=()=>message('IDTYPE-'+randomUUID());
+    for(const report of [wire().replace('^^^ON^HC','^^^LAB^MR'),wire().replace('^^^ON^HC','^^^ON^HC~1234567890^^^LAB^MR'),
+      wire()+'\rPID|||1234567890^^^ON^HC||Synthetic^Alpha||19800102']){
+      const receipt=await inbound.ingestHl7Inbound(owner,report);assert.equal(receipt.matchedPatientId,null);
+      const stored=await db.withActor(owner,tx=>tx.query('SELECT patient_health_number,matched_patient_id FROM public.inbound_hl7_messages WHERE intake_id=$1',[receipt.intakeId]));
+      assert.deepEqual(stored.rows,[{patient_health_number:null,matched_patient_id:null}]);
+    }
+    const differentGiven=await inbound.ingestHl7Inbound(owner,message('GIVEN-'+randomUUID(),{given:'Different'}));
+    assert.equal(differentGiven.matchedPatientId,null);
+  });
+
   it('is idempotent by control id and links a clinically duplicate message', async () => {
     // A clinically distinct result value, so this case owns its own content
     // hash: the duplicate index ignores the control id by design, and reusing
@@ -180,6 +192,36 @@ describe('HL7 inbound holding queue', { skip: !HAS_DB }, () => {
     );
     const listed = await intakes.documentIntakeAction(other, 'list', {}) as { items: Array<{ id: string }> };
     assert.equal(listed.items.some((item) => item.id === result.intakeId), false);
+  });
+
+  it('distinguishes repeat specimens, senders and amended observations from transport retries, including pre-upgrade receipts', async () => {
+    const control='LEGACY-'+randomUUID(), intakeId=randomUUID();
+    const wire=message(control,{value:'6.721'});
+    const legacy=inbound.legacyClinicalSourceHash(parseHL7(wire)), rawHash=createHash('sha256').update(wire).digest('hex');
+    // Insert a synthetic old-format receipt as it was originally stored. Its
+    // checksum and duplicate decision are immutable and must remain untouched.
+    await db.withActor(owner, async tx=>{
+      await tx.query("SET LOCAL app.connected_workflow_write='on'");
+      await tx.query(`INSERT INTO public.document_intakes(id,physician_id,file_name,source_path,source_etag,source_hash,page_count,source,source_ref)
+        VALUES($1,$2,'synthetic.hl7',$3,$4,$5,NULL,'hl7',$6)`,[intakeId,owner.userId,'hl7://'+control,rawHash,legacy,control]);
+      await tx.query(`INSERT INTO public.inbound_hl7_messages(id,physician_id,control_id,message_type,source_hash,raw_hash,raw_message,intake_id)
+        VALUES($1,$2,$3,'ORU^R01',$4,$5,$6,$7)`,[randomUUID(),owner.userId,control,legacy,rawHash,wire,intakeId]);
+    });
+    const next=()=>wire.replace(control,'NEW-'+randomUUID());
+    // Change only MSH transport time, control ID and line endings.
+    const resend=await inbound.ingestHl7Inbound(owner,next().replace('20261126120000','20261204080000').replaceAll('\r','\n')+'\n');
+    assert.equal(resend.duplicateOf,intakeId);
+    // Change the OBR collection, not just MSH, despite an identical numeric result.
+    const later=next().replace('Panel|||20261126120000','Panel|||20261127120000');
+    assert.equal(inbound.legacyClinicalSourceHash(parseHL7(later)),legacy);
+    const collected=await inbound.ingestHl7Inbound(owner,later);assert.equal(collected.duplicate,false);
+    const replay=await inbound.ingestHl7Inbound(owner,later.replace(/NEW-[\da-f-]+/,'RETRY-'+randomUUID()));
+    assert.equal(replay.duplicateOf,collected.intakeId);
+    for(const change of [next().replace('SYNTHLAB|SYNTHLAB','OTHER|SYNTHLAB'),next()+'\rNTE|1||Amended interpretation',next().replace('N|||F','N|||C')]){
+      assert.equal((await inbound.ingestHl7Inbound(owner,change)).duplicate,false);
+    }
+    const original=await db.withActor(owner,tx=>tx.query('SELECT raw_hash,source_hash FROM public.inbound_hl7_messages WHERE physician_id=$1 AND control_id=$2',[owner.userId,control]));
+    assert.deepEqual(original.rows,[{raw_hash:rawHash,source_hash:legacy}]);
   });
 });
 

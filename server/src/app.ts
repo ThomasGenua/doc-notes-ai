@@ -45,6 +45,8 @@ import { documentTextRoutes } from './documents/routes.js';
 import { taskHandoffRoutes } from './clinical/task-handoffs.js';
 import { medicationReconciliationRoutes } from './clinical/medication-reconciliation.js';
 import { regimenHistoryRoutes } from './clinical/regimen-history.js';
+import { workspaceRegionRoutes } from './account/workspace-region.js';
+import { oscarRoutes } from './oscar/routes.js';
 import { healthCanadaDrugRoutes } from './clinical/health-canada-drugs.js';
 import { guidanceRegisterRoutes } from './public/guidance-register.js';
 import { connectedWorkflowRoutes } from './clinical/connected/routes.js';
@@ -241,6 +243,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   regimenHistoryRoutes(app);
   healthCanadaDrugRoutes(app);
   guidanceRegisterRoutes(app);
+  workspaceRegionRoutes(app);
   connectedWorkflowRoutes(app);
   documentationPreferenceRoutes(app);
   reminderSettingsRoutes(app);
@@ -274,6 +277,11 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   // The administrator's console. Its guard covers everything under /admin,
   // so it is registered once all the clinical routes are.
   platformAdminRoutes(app);
+
+  // Only the isolated test adapter has a qualified note payload.
+  if (config.NODE_ENV !== 'production' && config.OSCAR_TEST_MODE_ENABLED && !config.OSCAR_LIVE_MODE_ENABLED) {
+    oscarRoutes(app);
+  }
 
   // Prepared modules can be exercised with the real middleware/error handling
   // without mounting them in the shipped app or adding an activation env flag.

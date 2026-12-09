@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Send } from 'lucide-react';
-import { api, type OscarNoteSyncSummary } from '@/lib/api/client';
+import { api, apiGet, apiPost, type OscarNoteSyncSummary } from '@/lib/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
@@ -10,22 +10,47 @@ export function OscarNoteSyncCard({ noteId }: { noteId: string }) {
   const oscarClient = (api as { oscar?: typeof api.oscar }).oscar;
   const [state, setState] = useState<OscarNoteSyncSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const [resolution, setResolution] = useState('');
+  const [reason, setReason] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
   const load = useCallback(async () => {
     if (!oscarClient) return;
-    const { data } = await oscarClient.noteSync(noteId);
-    if (data) setState(data);
+    const { data, error } = await oscarClient.noteSync(noteId);
+    setErrorMessage(error?.message ?? '');
+    setState(data ?? null);
   }, [noteId, oscarClient]);
 
   useEffect(() => { void load(); }, [load]);
+  if (errorMessage && !state) return <p role="alert">{errorMessage}</p>;
   if (!oscarClient || !state?.linked) return null;
+  const reconcile = async () => {
+    if (!state.sync?.id || !reason.trim() || !resolution || busy) return;
+    setBusy(true);
+    try {
+      const response = await apiPost('/oscar/syncs/' + encodeURIComponent(state.sync.id) + '/reconcile', {resolution,note:reason.trim()});
+      if (response.error) { setErrorMessage(response.error.message); return; }
+      setReason(''); setResolution(''); await load();
+    } finally { setBusy(false); }
+  };
 
   const status = state.sync?.status ?? 'NOT_SENT';
+  const inspect = async () => {
+    if (!state.sync?.id || busy) return;
+    setBusy(true); setReceipt(''); setErrorMessage('');
+    try {
+      const r = await apiGet<{receipt:{reference:string;receivedAt:string}|null}>('/oscar/syncs/' + encodeURIComponent(state.sync.id) + '/mock-receipt');
+      if (r.error || !r.data) { setErrorMessage(r.error?.message ?? 'Could not check the mock chart.'); return; }
+      setReceipt(r.data.receipt ? 'Matching signed note in the mock chart · ' + r.data.receipt.reference
+        : 'No matching receipt in the mock chart. Older test filings may predate receipt tracking.');
+    } finally { setBusy(false); }
+  };
   const send = async () => {
     setBusy(true);
     const { error } = await oscarClient.sendNote(noteId, state.consultationId);
     setBusy(false);
     if (error) {
-      toast({ title: 'OSCAR note was not sent', description: error.message, variant: 'destructive' });
+      toast({ title: 'OSCAR filing could not be confirmed', description: error.message, variant: 'destructive' });
     } else {
       toast({ title: 'Sent to Mock/Test OSCAR', description: 'The test adapter confirmed the idempotent write-back.' });
     }
@@ -66,6 +91,22 @@ export function OscarNoteSyncCard({ noteId }: { noteId: string }) {
         </Button>
       ) : null}
 
+      {state.mode === 'test' && (status === 'SENT' || status === 'UNKNOWN') && <>
+        <Button variant="outline" disabled={busy} onClick={()=>void inspect()}>Inspect mock destination chart</Button>
+        {receipt && <p role="status">{receipt}</p>}
+      </>}
+      {(status === 'UNKNOWN' || status === 'SENT') && (state.sync?.reconciled_at ?
+        <p role="status">Recorded chart check: {state.sync.resolution} · {new Date(state.sync.reconciled_at).toLocaleString()}</p> :
+        <fieldset disabled={busy} className="space-y-2">
+          <legend>Record the result of checking the destination chart</legend>
+          <label>Outcome <select value={resolution} onChange={e=>setResolution(e.target.value)}>
+            <option value="">Choose what you verified</option><option value="sent">Present exactly once</option>
+            <option value="not_sent">Absent</option><option value="duplicate">Already filed by an earlier attempt</option>
+            <option value="abandoned">Investigation abandoned</option></select></label>
+          <label className="block">Verification details <textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+          <Button disabled={!resolution || !reason.trim()} onClick={()=>void reconcile()}>Save chart check</Button>
+        </fieldset>)}
+      {errorMessage && <p role="alert">{errorMessage}</p>}
       {state.sync?.last_attempt_at && (
         <p className="text-xs text-muted-foreground">
           Last attempt {new Date(state.sync.last_attempt_at).toLocaleString()} · {state.sync.attempt_count} attempt{state.sync.attempt_count === 1 ? '' : 's'}{state.sync.error_category ? ` · ${state.sync.error_category}` : ''}

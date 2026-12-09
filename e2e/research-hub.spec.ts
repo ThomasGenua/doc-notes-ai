@@ -132,7 +132,7 @@ test('the local identifier scrubber strips a seeded health card and the Canadian
   const downloaded=await download;expect(downloaded.suggestedFilename()).toBe('canadian-cpd-learning-log.csv');
   const csv=await readFile((await downloaded.path())!,'utf8');
   const [header,...rows]=csv.split('\r\n');
-  expect(header).toBe('"Entry Name","Learning Date","Self-Reported Minutes","Hours","Canadian CPD Framework (Self-Documented)","Estimated RCPSC Section 2 Credits","Clinical Question","Reflection","Learning Outcome","Practice Impact","Reference Title","Reference URL","Evidence Snapshot Hash","Accredited Status"');
+  expect(header).toBe('"Entry Name","Learning Date","Self-Reported Minutes","Hours","Canadian CPD Framework (Self-Documented)","Clinical Question","Reflection","Learning Outcome","Practice Impact","Reference Title","Reference URL","Evidence Snapshot Hash","Accredited Status"');
   const body=rows.join('\n');
   expect(body).toContain('[HEALTH_CARD_REMOVED]');
   expect(body).toContain('[PHONE_REMOVED]');
