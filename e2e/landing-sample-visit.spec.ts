@@ -31,7 +31,11 @@ test('landing sample visit completes without auth, AI, clinical requests or a re
   await expect(page.getByRole('link', { name: 'Back to homepage' })).toHaveAttribute('href', '/');
   await expect(page.getByText('three months', { exact: true })).toBeVisible();
   await expect(page.getByText('three weeks', { exact: true })).toBeVisible();
-  for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
+  // The assertions above also hold for the prerendered, non-interactive document,
+  // so wait for the live checkbox rather than snapshotting whatever exists now.
+  const confirmed = page.getByRole('checkbox');
+  await expect(confirmed).toBeEnabled();
+  await confirmed.check();
   await page.getByRole('button', { name: 'Load sample transcript and draft', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Continue to signing review', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Review correction diff', exact: true }).click();

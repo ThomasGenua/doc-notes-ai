@@ -1,7 +1,7 @@
 import { installClientFaultShield } from '@/lib/clientFaultShield';
 installClientFaultShield();
 import { createRoot } from "react-dom/client";
-import { Suspense } from "react";
+import { Suspense, type ComponentType } from "react";
 import Root from './Root';
 import { HelmetProvider } from "react-helmet-async";
 import "./index.css";
@@ -18,8 +18,14 @@ if (!practice) {
 // Back/forward must not resurrect a suspended clinical shell or its old cache.
 window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 
-createRoot(document.getElementById("root")!).render(
+// Keep the clinical application out of the rehearsal's module graph entirely.
+// Resolved before mounting: a lazy() entry would first commit a "Loading…"
+// fallback over the prerendered document, blanking it and leaving a window with
+// neither the static nor the live controls. A failed chunk load reaches the
+// client fault shield's unhandled-rejection handler.
+const entry: Promise<{ default: ComponentType }> = practice ? import('./pages/PracticeEncounter') : import('./App');
+void entry.then(({ default: Entry }) => createRoot(document.getElementById("root")!).render(
   <HelmetProvider>
-    <Suspense fallback={<p role="status" className="p-8">Loading…</p>}><Root /></Suspense>
+    <Suspense fallback={<p role="status" className="p-8">Loading…</p>}><Root Entry={Entry} /></Suspense>
   </HelmetProvider>
-);
+));
