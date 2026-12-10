@@ -9,7 +9,7 @@ export default tseslint.config(
   // walking them races Playwright deleting trace scratch files and dies on
   // ENOENT, which then reads as "lint is broken" rather than "don't lint
   // build output".
-  { ignores: ["dist", "test-results", "playwright-report", "server/dist", "tmp", "output", "src/components/medical/_archive"] },
+  { ignores: ["dist", "test-results", "playwright-report", "server/dist", "mobile/dist", "mobile/ios", "mobile/android", "mobile/.expo", "tmp", "output", "src/components/medical/_archive"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

@@ -35,7 +35,8 @@ import {
   Send,
 } from "lucide-react";
 import { publicSiteUrl } from "@/lib/publicSite";
-import { usePublicOffer } from "@/hooks/useTrialOffer";
+import { usePublicMarket } from '@/lib/publicRegion';
+import { MarketSelector } from '@/components/public/MarketSelector';
 import { priceLabel, unconfirmedPrice } from "@/lib/publicPrices";
 import { SampleCorrection } from "@/components/public/SampleCorrection";
 import { AccountAccessSummary } from '@/components/public/AccountAccessSummary';
@@ -60,7 +61,8 @@ const Landing = () => {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   // A server setting, zero where no free notes are offered; said only once known.
-  const { trialNoteLimit: freeNotes, prices } = usePublicOffer();
+  const market = usePublicMarket();
+  const { trialNoteLimit: freeNotes, prices } = market;
   const monthly = priceLabel(language, prices, 'pro_monthly');
   const priceSentence = monthly ? monthly + '.' : unconfirmedPrice(language);
   const copy = publicProductCopy(language);
@@ -79,7 +81,18 @@ const Landing = () => {
 
   const features = [
     { icon: FileText, title: language === "fr" ? "Documentation ambiante" : "Ambient documentation", description: language === "fr" ? "Enregistrez avec consentement, révisez la transcription et le brouillon, puis signez la note." : "Record with consent, review the transcript and draft, then sign the note." },
-    { icon: Users, title: language === "fr" ? "Clinicien indépendant" : "Independent clinicians", description: language === "fr" ? "Un clinicien, un dossier. Pas de cabinet multi-praticiens, pas de télésanté opérationnelle." : "One clinician, one chart. Not a multi-provider practice system, and not operational telehealth." },
+    { icon: Users, title: language === 'fr' ? 'Recherche clinique' : 'Clinical research',
+      description: (language === 'fr' ? {
+        CA:'Consultez le Guide canadien d’immunisation et les ressources de Santé Canada.',
+        US:'Consultez les recommandations de l’USPSTF et les monographies américaines de DailyMed.',
+        GB:'Consultez les recommandations NICE et les avis de pharmacovigilance de la MHRA.',
+        international:'Explorez les publications de l’OMS et les revues de Cochrane.',
+      } : {
+        CA:'Consult the Canadian Immunization Guide and Health Canada drug references.',
+        US:'Review USPSTF recommendations and US drug labels from DailyMed.',
+        GB:'Review NICE guidance and MHRA drug safety updates.',
+        international:'Explore WHO guidance and Cochrane evidence reviews.',
+      })[market.region] },
     { icon: Calendar, title: language === "fr" ? "La journée de clinique" : "The clinic day", description: language === "fr" ? "Retrouvez les rendez-vous, les notes à terminer et les notes signées que vous devez encore classer dans le DME." : "Find today's appointments, unfinished notes and signed notes you still need to file in your EMR." },
     { icon: ShieldCheck, title: language === "fr" ? "Aide à la rédaction, pas au diagnostic" : "Documentation, not diagnosis", description: copy.ai },
   ];
@@ -89,7 +102,7 @@ const Landing = () => {
     { icon: Mic, step: "01", title: language === "fr" ? "Enregistrer avec consentement" : "Record with consent", description: language === "fr" ? "Ouvrez le bon patient, confirmez le consentement et enregistrez la conversation. La visite fictive utilise une transcription préécrite, sans microphone." : "Open the correct patient, confirm consent and record the conversation. The sample visit uses a prewritten transcript, with no microphone." },
     { icon: FileText, step: "02", title: language === "fr" ? "Comparer le brouillon à la source" : "Compare draft and source", description: language === "fr" ? "Lisez le brouillon et la transcription côte à côte. Vérifiez les faits et les omissions; un brouillon n’est pas encore une note signée." : "Read the draft alongside the transcript. Check facts and omissions; a draft is not yet a signed note." },
     { icon: ClipboardCheck, step: "03", title: language === "fr" ? "Corriger, réviser et signer" : "Correct, review and sign", description: language === "fr" ? "Modifiez le brouillon et révisez vos corrections avant d’approuver. L’approbation verrouille la note; elle ne la classe pas dans le DME." : "Edit the draft and review your corrections before approving. Approval locks the note; it does not file it in your EMR." },
-    { icon: Send, step: "04", title: language === "fr" ? "Classer manuellement dans le DME" : "Manually file in your EMR", description: copy.emr },
+    { icon: Send, step: "04", title: language === "fr" ? "Classer dans le DME" : "File in your EMR", description: copy.emr },
   ];
 
   // The "SOC 2 Type II — Independently audited" badge was removed: no such
@@ -99,28 +112,28 @@ const Landing = () => {
   // hold is the one item on this page that misleads a buyer in a way they
   // cannot check for themselves.
   const trustBadges = [
-    { icon: ShieldCheck, label: language === "fr" ? "Ontario d'abord" : "Ontario-first", description: language === "fr" ? "Compagnon de documentation pour cliniciennes et cliniciens indépendants" : "Documentation companion for independent clinicians" },
+    { icon: ShieldCheck, label: language === "fr" ? 'Consentement' : 'Patient consent', description: language === "fr" ? "Confirmez le consentement avant l’enregistrement" : "Confirm consent before recording a visit" },
     { icon: Shield, label: language === "fr" ? "Révision avant signature" : "Review before signing", description: language === "fr" ? "Vous vérifiez le brouillon avant de signer et de verrouiller la note" : "You check the draft before signing and locking the note" },
     { icon: Lock, label: language === "fr" ? "Dossiers cloisonnés" : "Access-controlled charts", description: language === "fr" ? "Chaque clinicien ne voit que ses dossiers, appliqué dans la base de données, et chaque accès est consigné dans un journal d'audit chaîné" : "Each clinician sees only their own charts, enforced in the database, and every access goes into a hash-chained audit log" },
   ];
 
   const faqsEn = [
-    { question: "What is GPTDoc?", answer: "An Ontario-first ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." },
+    { question: "What is GPTDoc?", answer: "An ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." },
     { question: "Is GPTDoc HIPAA or GDPR compliant?", answer: "No such claim is made. Before using patient data, your clinic must review the applicable provider agreements, hosting, retention and privacy safeguards. The privacy policy explains the processing boundaries; software features alone do not establish compliance." },
     { question: "Does it diagnose or suggest treatment?", answer: copy.ai },
     { question: "Where does the recording go, and does the patient have to consent?", answer: "To transcribe and draft, the visit audio is sent to an AI service. The app will not transcribe or draft until you confirm that the patient consented, and the wording you confirm says whether that service is hosted in Canada or processes data outside Canada. By default it processes outside Canada; a Canadian-resident or self-hosted service can be configured instead. Every such disclosure is written to the audit log before the data is sent. The privacy policy has the detail." },
-    { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Clinical history is not migrated, and there is no live interface to Epic, TELUS, Oscar or any other vendor." },
+    { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Your existing clinical history stays in your EMR. Signed-note filing through FHIR depends on the connection your clinic has approved." },
     { question: "What does it cost? Is there 24/7 support?", answer: `${priceSentence} ${publicOfferCopy(language, freeNotes)} ${copy.verification} There is no 24/7 support line. See Pricing for the scope and Contact for help.` },
     { question: "Can I use it with several providers in one clinic?", answer: "Not as shared charts. Each chart belongs to one clinician, and colleagues cannot open it. If we set your clinic up as a practice, which we do on request, you can hand a task's written instructions to a colleague or staff member, name a backup for your away dates, and share blank forms." },
     { question: "Can I use GPTDoc on mobile devices?", answer: "The scribe is meant to run on a phone in the room. The clinic day — dashboard, today's book, recording, patients, notes, and vitals — works in the mobile browser. This is not a native app, and some denser screens are still easier on a tablet or desktop." },
   ];
 
   const faqsFr = [
-    { question: "Qu'est-ce que GPTDoc ?", answer: "Un compagnon de documentation ambiante, d'abord pour l'Ontario, destiné aux cliniciennes et cliniciens indépendants. Il enregistre une visite, rédige une note, permet de la réviser et de l'approuver, et suit sa remise au DME existant. Ce n'est pas un DME de remplacement, ni un dispositif de diagnostic, ni une solution certifiée." },
+    { question: "Qu'est-ce que GPTDoc ?", answer: "Un compagnon de documentation ambiante destiné aux cliniciennes et cliniciens indépendants. Il enregistre une visite, rédige une note, permet de la réviser et de l'approuver, et suit sa remise au DME existant. Ce n'est pas un DME de remplacement, ni un dispositif de diagnostic, ni une solution certifiée." },
     { question: "GPTDoc est-il conforme HIPAA ou RGPD ?", answer: "Aucune conformité de ce type n’est revendiquée. Avant d’utiliser des données patient, votre clinique doit examiner les accords avec les fournisseurs, l’hébergement, la conservation et les mesures de confidentialité. Les fonctions logicielles seules n’établissent pas la conformité." },
     { question: "Est-ce qu'il diagnostique ou propose un traitement ?", answer: copy.ai },
     { question: "Où va l'enregistrement, et le patient doit-il y consentir ?", answer: "Pour transcrire et rédiger, l'audio de la visite est envoyé à un service d'IA. L'application ne transcrit ni ne rédige tant que vous n'avez pas confirmé le consentement du patient, et le texte que vous confirmez indique si ce service est hébergé au Canada ou traite les données hors du Canada. Par défaut, le traitement se fait hors du Canada; un service résidant au Canada ou auto-hébergé peut être configuré à la place. Chaque divulgation de ce type est consignée dans le journal d'audit avant l'envoi des données. La politique de confidentialité donne le détail." },
-    { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. L'historique clinique n'est pas migré, et il n'y a pas d'interface vers Epic, TELUS, Oscar ou un autre fournisseur." },
+    { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. Votre historique clinique reste dans votre DME. La transmission de notes signées par FHIR dépend de la connexion approuvée par votre clinique." },
     { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: `${priceSentence} ${publicOfferCopy(language, freeNotes)} ${copy.verification} Il n’y a pas de ligne 24/7. Consultez Tarifs et Contact pour en savoir plus.` },
     { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas sous forme de dossiers partagés. Chaque dossier appartient à un seul clinicien, et ses collègues ne peuvent pas l'ouvrir. Si nous configurons votre clinique comme cabinet, ce que nous faisons sur demande, vous pouvez confier les consignes écrites d'une tâche à un collègue ou à un membre du personnel, désigner un remplaçant pour vos absences et partager des formulaires vierges." },
     { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Le scribe est conçu pour tourner sur un téléphone dans la salle. La journée de clinique — tableau de bord, agenda du jour, enregistrement, patients, notes et signes vitaux — fonctionne dans le navigateur mobile. Ce n'est pas une application native, et certains écrans plus denses restent plus faciles sur tablette ou ordinateur." },
@@ -143,18 +156,18 @@ const Landing = () => {
   return (
     <>
       <Helmet>
-        <title>GPTDoc — Ontario-first ambient documentation companion</title>
-        <meta name="description" content="Record with consent, review and sign your clinical notes, then copy them into your existing EMR. Designed first for independent Ontario clinicians." />
+        <title>GPTDoc — Ambient documentation companion</title>
+        <meta name="description" content="Record with consent, review and sign your clinical notes, then copy them into your existing EMR. For independent clinicians." />
         <link rel="canonical" href={publicSiteUrl('/')} />
-        <meta property="og:title" content="GPTDoc — Ontario-first ambient documentation companion" />
-        <meta property="og:description" content="Ambient documentation for independent Ontario clinicians. The clinic EMR remains the system of record." />
+        <meta property="og:title" content="GPTDoc — Ambient documentation companion" />
+        <meta property="og:description" content="Ambient documentation for independent clinicians. The clinic EMR remains the system of record." />
         <meta property="og:url" content={publicSiteUrl('/')} />
         <meta property="og:type" content="website" />
         <meta property="og:image" content={publicSiteUrl('/favicon.png')} />
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:image" content={publicSiteUrl('/favicon.png')} />
-        <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
-        <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
+        <meta name="twitter:title" content="GPTDoc — Ambient documentation companion" />
+        <meta name="twitter:description" content="Ambient documentation for independent clinicians. Not a replacement EMR." />
       </Helmet>
     <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-dvh bg-background">
       <a
@@ -262,7 +275,7 @@ const Landing = () => {
           <div className="text-center lg:text-left">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary/30 bg-background/80 text-primary text-sm font-medium mb-6">
               <Heart className="w-4 h-4" />
-              {t("hero.badge")}
+              {language === 'fr' ? 'Documentation clinique' : 'Clinical documentation'}
             </div>
             <h1 id="hero-title" className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground leading-tight mb-6">
               {t("hero.title.1")}{' '}
@@ -288,6 +301,7 @@ const Landing = () => {
                 </Link>
               </Button>
             </div>
+            <MarketSelector market={market} fr={language === 'fr'} references />
             <p id="sample-visit-limits" className="mt-3 text-sm text-muted-foreground max-w-xl mx-auto lg:mx-0">{t("hero.demo.note")}</p>
             <p className="mt-4 text-sm text-muted-foreground">
               <a href="/pricing" className="text-primary underline underline-offset-4">{monthly ?? t("nav.pricing")}</a>

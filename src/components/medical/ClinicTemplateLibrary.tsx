@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { REGION_LABELS, type ResourceRegion } from '@/lib/workspaceRegion';
+import { CommunityTemplates } from './CommunityTemplates';
 import { TemplateTimingTrial } from './TemplateTimingTrial';
 import type { EditableTemplate } from './ScribeTemplateEditor';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,7 @@ export function ClinicTemplateLibrary({ physicianId, onAdopted, usualTemplates =
     }
   }
   return <section className="space-y-2 rounded-md border p-3">
+    <CommunityTemplates physicianId={physicianId} templates={usualTemplates} region={region} onAdopted={onAdopted} />
     <Button type="button" variant="outline" disabled={client.busy} onClick={() => void load()}>{ui('Browse clinic-approved note templates')}</Button>
     {packs?.length === 0 && <p>{ui('No current clinic-approved note templates.')}</p>}
     {packs?.slice().sort((a,b) => Number(b.country === region && !!region) - Number(a.country === region && !!region)).map(pack => <details key={pack.id}>

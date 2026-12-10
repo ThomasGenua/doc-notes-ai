@@ -40,6 +40,11 @@ import { workbenchDraftAction } from './workbench-drafts.js';
 import { workbenchReconcileAction } from './workbench-reconcile.js';
 import { encounterWorkAction } from './encounter-work.js';
 import {researchAction} from './research.js';
+import { nativeImport } from './native-import.js';
+import { fhirFiling } from './fhir-filing.js';
+import { licensedResearch } from './licensed-research.js';
+import { learningClaims, partnerReceipt } from './learning-claims.js';
+import { communityTemplates } from './community-templates.js';
 import {learningPartnerAction} from './learning-partners.js';
 import {researchNotebookAction} from './research-notebook.js';
 import {researchWatchAction} from './research-watches.js';
@@ -57,6 +62,11 @@ import {morningChangesAction} from './morning-changes.js';
 import {heldLabAction} from './held-lab.js';
 import {AiAccessError} from '../../billing/access.js';
 export function connectedWorkflowRoutes(app: Express) {
+  app.post('/partners/cme/receipts',limiter(30,60000),async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try {res.json(await partnerReceipt(req.body));}
+    catch(error){res.status(error instanceof WorkflowError?error.status:503).json({error:'The signed accreditor receipt could not be applied.'});}
+  });
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
   // send or filing. Expensive extraction/rendering and clinical writes keep
@@ -76,6 +86,11 @@ export function connectedWorkflowRoutes(app: Express) {
       if(group==='paperwork')return res.json(await paperworkAction(req.actor,action,body));
       if(group==='morning-list')return res.json(await morningChangesAction(req.actor,action,body));
       if(group==='research')return res.json(await researchAction(req.actor,action,body));
+      if(group==='native-import')return res.json(await nativeImport(req.actor,action,body));
+      if(group==='fhir-filing')return res.json(await fhirFiling(req.actor,action,body));
+      if(group==='licensed-research')return res.json(await licensedResearch(req.actor,action,body));
+      if(group==='credit-claims')return res.json(await learningClaims(req.actor,action,body));
+      if(group==='community-templates')return res.json(await communityTemplates(req.actor,action,body));
       if(group==='learning-partner')return res.json(await learningPartnerAction(req.actor,action,body));
       if(group==='research-notebook')return res.json(await researchNotebookAction(req.actor,action,body));
       if(group==='research-watch')return res.json(await researchWatchAction(req.actor,action,body));

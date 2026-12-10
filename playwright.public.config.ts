@@ -1,11 +1,11 @@
 import { defineConfig } from '@playwright/test';
 
-// Public pages and isolated synthetic practice only: no database, sign-in or CI required.
+// Public pages and synthetic browser workflows with no external accounts or database.
 // First run: VITE_API_URL=http://localhost:8080 npm run build
 const baseURL = process.env.E2E_PUBLIC_URL ?? 'http://localhost:4182';
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['landing.spec.ts', 'landing-sample-visit.spec.ts'],
+  testMatch: ['landing.spec.ts', 'landing-sample-visit.spec.ts', 'native-transfer.spec.ts'],
   workers: 1,
   retries: 0,
   use: {

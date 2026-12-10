@@ -1,0 +1,307 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+import { WorkflowError } from '../clinical/connected/shared.js';
+
+const localId = z.string().regex(/^[A-Za-z0-9.-]{1,64}$/);
+export const fhirId = localId;
+const connection = z
+  .object({
+    mode: z.enum(['sandbox', 'clinical']),
+    practiceId: z.uuid(),
+    country: z.string().regex(/^[A-Z]{2}$/),
+    name: z.string().trim().min(1).max(100),
+    baseUrl: z
+      .url()
+      .max(1000)
+      .refine((v) => {
+        const u = new URL(v);
+        return u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash;
+      }),
+    tokenEnv: z.string().regex(/^FHIR_TOKEN_[A-Z0-9_]+$/),
+    approvalReference: z.string().trim().min(1).max(180),
+    identifierSystem: z.url().optional(),
+  })
+  .strict();
+export type FhirConnection = z.infer<typeof connection>;
+export async function fhirConnection(
+  practiceId: string,
+  country: string,
+  mode: 'sandbox' | 'clinical' = 'clinical',
+) {
+  const file = process.env.FHIR_CONNECTIONS_FILE;
+  if (!file) return null;
+  try {
+    const rows = z
+      .array(connection)
+      .max(500)
+      .parse(JSON.parse(await readFile(file, 'utf8')));
+    const match = rows.filter((c) => c.practiceId === practiceId && c.country === country && c.mode === mode);
+    if (match.length !== 1 || !process.env[match[0]!.tokenEnv]) return null;
+    return match[0]!;
+  } catch {
+    throw new WorkflowError(503, 'The clinic FHIR connection could not be loaded.');
+  }
+}
+export const filingNamespace = 'urn:gptdoc:fhir:document';
+const ref = z.object({ reference: z.string() });
+const person = z.object({
+  resourceType: z.literal('Patient'),
+  id: localId,
+  active: z.boolean().optional(),
+  birthDate: z.string(),
+  name: z.array(
+    z.object({
+      family: z.string().optional(),
+      given: z.array(z.string()).optional(),
+      use: z.string().optional(),
+    }),
+  ),
+  identifier: z.array(z.object({ system: z.string().optional(), value: z.string().optional() })).optional(),
+});
+const visit = z.object({
+  resourceType: z.literal('Encounter'),
+  id: localId,
+  status: z.string(),
+  subject: ref,
+  period: z.object({ start: z.string(), end: z.string().optional() }),
+});
+const statement = z.object({
+  resourceType: z.literal('CapabilityStatement'),
+  fhirVersion: z.string(),
+  rest: z.array(
+    z.object({
+      mode: z.string(),
+      resource: z
+        .array(
+          z.object({
+            type: z.string(),
+            conditionalCreate: z.boolean().optional(),
+            interaction: z.array(z.object({ code: z.string() })).optional(),
+          }),
+        )
+        .optional(),
+    }),
+  ),
+});
+const document = z.object({
+  resourceType: z.literal('DocumentReference'),
+  id: localId,
+  status: z.literal('current'),
+  subject: ref,
+  identifier: z.array(z.object({ system: z.string().optional(), value: z.string().optional() })),
+  context: z.object({ encounter: z.array(ref) }),
+  content: z.array(z.object({ attachment: z.object({ contentType: z.string(), data: z.string() }) })),
+});
+const bundle = z.object({
+  resourceType: z.literal('Bundle'),
+  type: z.literal('searchset'),
+  total: z.number().optional(),
+  link: z.array(z.object({ relation: z.string() })).optional(),
+  entry: z.array(z.object({ resource: z.unknown() })).optional(),
+});
+
+export type FhirFetch = (url: string, req: RequestInit) => Promise<Response>;
+export class FhirTransport {
+  constructor(
+    private config: FhirConnection,
+    private token: string,
+    private send: FhirFetch = fetch,
+  ) {}
+  private refersTo(reference: string, target: string) {
+    return reference === target || reference === this.config.baseUrl.replace(/\/$/, '') + '/' + target;
+  }
+  private async call(path: string, options: RequestInit = {}) {
+    try {
+      const result = await this.send(this.config.baseUrl.replace(/\/$/, '') + '/' + path, {
+        ...options,
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          Authorization: 'Bearer ' + this.token,
+          Accept: 'application/fhir+json',
+          ...options.headers,
+        },
+      });
+      if (!result.ok) throw Error();
+      if (options.method === 'POST') {
+        await result.body?.cancel();
+        return null;
+      }
+      const reader = result.body?.getReader();
+      if (!reader) throw Error();
+      const chunks: Uint8Array[] = [];
+      let length = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        length += part.value.length;
+        if (length > 3 * 1024 * 1024) {
+          await reader.cancel();
+          throw Error();
+        }
+        chunks.push(part.value);
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+    } catch {
+      throw new WorkflowError(
+        502,
+        'The EMR response could not be confirmed. Retry with the same chart and encounter.',
+      );
+    }
+  }
+  async match(
+    patientRef: string,
+    encounterRef: string,
+    local: {
+      first: string;
+      last: string;
+      dob: string;
+      external: string | null;
+      day: string;
+      timeZone: string;
+    },
+  ) {
+    const [cap, p, e] = await Promise.all([
+      this.call('metadata'),
+      this.call('Patient/' + localId.parse(patientRef)),
+      this.call('Encounter/' + localId.parse(encounterRef)),
+    ]);
+    const caps = statement.safeParse(cap),
+      patient = person.safeParse(p),
+      encounter = visit.safeParse(e);
+    if (
+      !caps.success ||
+      !caps.data.fhirVersion.startsWith('4.0.') ||
+      !caps.data.rest.some(
+        (r) =>
+          r.mode === 'server' &&
+          r.resource?.some(
+            (v) =>
+              v.type === 'DocumentReference' &&
+              v.conditionalCreate &&
+              ['create', 'search-type'].every((i) => v.interaction?.some((x) => x.code === i)),
+          ),
+      )
+    )
+      throw new WorkflowError(
+        409,
+        'The EMR must support R4 DocumentReference conditional create and identifier search.',
+      );
+    const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (
+      !patient.success ||
+      patient.data.id !== patientRef ||
+      patient.data.active === false ||
+      patient.data.birthDate !== local.dob ||
+      !patient.data.name.some(
+        (n) =>
+          n.use !== 'old' &&
+          norm(n.family ?? '') === norm(local.last) &&
+          [n.given?.[0] ?? '', n.given?.join(' ') ?? ''].some((s) => norm(s) === norm(local.first)),
+      ) ||
+      (this.config.identifierSystem &&
+        (!local.external ||
+          !patient.data.identifier?.some(
+            (i) => i.system === this.config.identifierSystem && i.value === local.external,
+          )))
+    )
+      throw new WorkflowError(409, 'The remote and local patient identifiers do not match.');
+    const day = (value: string) =>
+      /^\d{4}-\d\d-\d\d$/.test(value)
+        ? value
+        : Number.isFinite(Date.parse(value))
+          ? new Intl.DateTimeFormat('en-CA', {
+              timeZone: local.timeZone,
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(new Date(value))
+          : '';
+    if (
+      !encounter.success ||
+      encounter.data.id !== encounterRef ||
+      !this.refersTo(encounter.data.subject.reference, 'Patient/' + patientRef) ||
+      !['arrived', 'triaged', 'in-progress', 'onleave', 'finished'].includes(encounter.data.status) ||
+      day(encounter.data.period.start) !== local.day
+    )
+      throw new WorkflowError(409, 'The remote encounter must match this patient and visit date.');
+  }
+  async find(key: string, patientRef: string, encounterRef: string, payloadHash: string) {
+    const result = bundle.safeParse(
+      await this.call(
+        'DocumentReference?' + new URLSearchParams({ identifier: filingNamespace + '|' + key, _count: '2' }),
+      ),
+    );
+    if (!result.success) throw new WorkflowError(502, 'The EMR returned an unreadable search result.');
+    const entries = result.data.entry ?? [];
+    if (
+      result.data.link?.some((l) => l.relation === 'next') ||
+      (result.data.total ?? entries.length) !== entries.length ||
+      entries.length > 1
+    )
+      throw new WorkflowError(
+        409,
+        'The EMR identifier is ambiguous. Reconcile the destination before filing.',
+      );
+    if (!entries.length) return null;
+    const d = document.safeParse(entries[0]!.resource);
+    if (
+      !d.success ||
+      !this.refersTo(d.data.subject.reference, 'Patient/' + patientRef) ||
+      !d.data.identifier.some((i) => i.system === filingNamespace && i.value === key) ||
+      d.data.context.encounter.length !== 1 ||
+      !d.data.context.encounter.some((e) => this.refersTo(e.reference, 'Encounter/' + encounterRef)) ||
+      d.data.content.length !== 1 ||
+      !d.data.content.some(
+        (c) =>
+          c.attachment.contentType === 'text/plain' &&
+          createHash('sha256').update(Buffer.from(c.attachment.data, 'base64')).digest('hex') === payloadHash,
+      )
+    )
+      throw new WorkflowError(
+        409,
+        'The EMR document does not match this signed copy. Review the destination.',
+      );
+    return d.data.id;
+  }
+  async file(
+    key: string,
+    patientRef: string,
+    encounterRef: string,
+    text: string,
+    signedAt: string,
+    replaces: string | null,
+  ) {
+    const data = Buffer.from(text).toString('base64');
+    const payloadHash = createHash('sha256').update(text).digest('hex');
+    const existing = await this.find(key, patientRef, encounterRef, payloadHash);
+    if (existing) return existing;
+    const body = {
+      resourceType: 'DocumentReference',
+      status: 'current',
+      docStatus: 'final',
+      date: signedAt,
+      type: { coding: [{ system: 'http://loinc.org', code: '11506-3', display: 'Progress note' }] },
+      identifier: [{ system: filingNamespace, value: key }],
+      subject: { reference: 'Patient/' + patientRef },
+      context: { encounter: [{ reference: 'Encounter/' + encounterRef }] },
+      content: [{ attachment: { contentType: 'text/plain', data } }],
+      ...(replaces && {
+        relatesTo: [{ code: 'replaces', target: { reference: 'DocumentReference/' + replaces } }],
+      }),
+    };
+    await this.call('DocumentReference', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/fhir+json',
+        'If-None-Exist': 'identifier=' + encodeURIComponent(filingNamespace + '|' + key),
+      },
+      body: JSON.stringify(body),
+    });
+    const confirmed = await this.find(key, patientRef, encounterRef, payloadHash);
+    if (!confirmed)
+      throw new WorkflowError(409, 'The filing is awaiting read-back. Retry to reconcile the same document.');
+    return confirmed;
+  }
+}

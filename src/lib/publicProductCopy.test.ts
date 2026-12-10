@@ -20,7 +20,7 @@ describe('public access wording', () => {
   it('gives the same boundaries in French and falls back to English for other public locales', () => {
     expect(publicOfferCopy('fr', 10)).toContain('10 premières notes enregistrées');
     expect(publicProductCopy('fr').verification).toContain('ne suspend pas automatiquement');
-    expect(publicProductCopy('fr').emr).toContain('ni de confirmation automatique');
+    expect(publicProductCopy('fr').emr).toContain('vérifier le reçu du DME');
     expect(publicProductCopy('es')).toEqual(publicProductCopy('en'));
     expect(publicOfferCopy('es', 10)).toEqual(publicOfferCopy('en', 10));
   });

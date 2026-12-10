@@ -76,6 +76,7 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
           const cents = { [MONTHLY]: 6250, [YEARLY]: 62000, [CLINIC]: 9900, [STAFF]: 4600 }[id];
           return cents == null ? missing() : send(200, { id, object: 'price', active: true,
             type: 'recurring', billing_scheme: 'per_unit', currency: 'cad', unit_amount: cents,
+            ...(id===MONTHLY && {currency_options:{usd:{unit_amount:4550,unit_amount_decimal:'4550'}}}),
             recurring: { interval: id === YEARLY ? 'year' : 'month', interval_count: 1, usage_type: 'licensed' } });
         }
 
@@ -205,7 +206,7 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       const quote = (amount: number) => ({ amount, interval: 'month', currency: 'cad' });
       assert.deepEqual(await response.json(), { trialNoteLimit: TRIAL_NOTES, prices: {
         pro_monthly: quote(62.5), clinic_monthly: quote(99), clinic_staff_monthly: quote(46),
-      } });
+      }, regionalPrices:{US:{pro_monthly:{amount:45.5,currency:'usd',interval:'month'}}, GB:{}} });
     });
 
     it('is told what it has and can use the chart', async () => {
@@ -383,6 +384,16 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       assert.equal(sent.get('customer'), null);
       assert.equal(sent.get('success_url'), 'http://localhost:5173/app?billing=success&session_id={CHECKOUT_SESSION_ID}');
       assert.equal(sent.get('cancel_url'), 'http://localhost:5173/app?billing=cancelled');
+    });
+
+    it('uses the actual account country and requires a configured regional price',async()=>{
+      const doctor=await account();
+      await db.withoutActor(tx=>tx.query("INSERT INTO public.profiles(user_id,country) VALUES($1,'US') ON CONFLICT(user_id) DO UPDATE SET country='US'",[doctor.id]));
+      assert.equal((await status(doctor.token)).plans.find(p=>p.key==='pro_monthly')?.currency,'usd');
+      assert.equal((await post(doctor.token,'/billing/checkout',{plan:'pro_monthly',currency:'cad'})).status,200);
+      assert.equal(requests.find(r=>r.path==='/v1/checkout/sessions')!.form.get('currency'),'usd');
+      await db.withoutActor(tx=>tx.query("UPDATE public.profiles SET country='GB' WHERE user_id=$1",[doctor.id]));
+      assert.equal((await post(doctor.token,'/billing/checkout',{plan:'pro_monthly'})).status,409);
     });
 
     it('charges the monthly price unless the yearly one is asked for, and refuses anything else', async () => {

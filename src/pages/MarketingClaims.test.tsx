@@ -38,9 +38,9 @@ describe('public claims match the shipped product', () => {
     expect(screen.getByText(/does not create a five-day lockout/)).toBeTruthy();
     expect(document.body.textContent).toContain('Your first 10 saved notes are free, with no card');
   });
-  it('makes the manual export boundary explicit', () => {
+  it('explains manual export and the approved connector option', () => {
     show(<HowItWorks />);
-    expect(screen.getByText(/does not provide a direct vendor connection or automatically confirm filing/)).toBeTruthy();
+    expect(screen.getByText(/Clinics with an approved FHIR connection can file a signed copy and verify the EMR receipt/)).toBeTruthy();
     expect(screen.getByText(/Signing does not file it in your EMR/)).toBeTruthy();
   });
   it('explains the price, free-note allowance, documentation scope and support limits together', () => {

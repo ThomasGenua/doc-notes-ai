@@ -1,4 +1,61 @@
 /** Standalone API projections: no clinical text is present in the staff queue. */
+export interface FhirFilingPreview {
+  reviewHash: string;
+  earlierCopy?: boolean;
+  patient: string;
+  birthDate: string;
+  day: string;
+  destination: string;
+  text: string;
+}
+
+export interface LicensedArticle {
+  id: string;
+  title: string;
+  citation: string;
+  url: string;
+  version: string;
+  publisher: string;
+  licensedThrough: string;
+  body: string;
+}
+
+export interface LicensedReview {
+  collections: string[];
+  results: {
+    question: string;
+    articles: (Omit<LicensedArticle, 'body'> & { passage: string; modelAllowed: boolean })[];
+  }[];
+}
+
+export interface CommunityTemplate {
+  id: string;
+  name: string;
+  version: number;
+  headings: string[];
+  instructions: string[];
+  specialty: string;
+  region: import('../workspaceRegion').ResourceRegion;
+  state: 'pending' | 'published' | 'withdrawn' | 'declined';
+}
+
+export interface LearningClaim {
+  id: string;
+  state: 'requested' | 'issued' | 'revoked';
+  packet: {
+    partner: string;
+    program: string;
+    creditSystem: string;
+    packetHash: string;
+    directSubmission?: boolean;
+  };
+  certificate: string | null;
+  certificateUrl?: string | null;
+  issuedOn?: string;
+  credits: number | null;
+  signedReceipt: string | null;
+}
+
 export type PaperworkKind = 'gp_letter' | 'patient_take_home' | 'work_note';
 export interface PaperworkPreview {
   noteId:string; patientId:string; patientName:string; visitType:string; sourceHash:string; defaultsVersion:number;

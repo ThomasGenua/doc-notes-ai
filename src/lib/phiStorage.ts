@@ -156,6 +156,7 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   // Tab-session rehearsal flags only; no text, chart IDs or clinician state.
   'gptdoc.practice-encounter.v1',
   'selected_country',
+  'gptdoc.public.region', // Visitor-selected market, shared across sign-ins.
   'gptdoc-lang',
   'reminder_settings',
   'vaccine_lots_v1', // clinic inventory: lot numbers and counts, no patient

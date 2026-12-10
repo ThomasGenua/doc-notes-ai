@@ -60,6 +60,24 @@ jobs:
       - name: Extension package
         run: npm run check:extension
 
+  mobile:
+    name: Mobile recorder
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run bundle
+
   server:
     name: API server
     runs-on: ubuntu-latest

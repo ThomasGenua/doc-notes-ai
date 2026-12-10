@@ -1,7 +1,9 @@
 import express, { type Express, type Request } from 'express';
 import type Stripe from 'stripe';
 import { z } from 'zod';
-import { adminPool } from '../db.js';
+import { accountRegion, signInCountryHint } from '../account/workspace-region.js';
+import { billingCurrency, type QuoteCurrency } from './checkout-prices.js';
+import { adminPool, type Actor, withActor } from '../db.js';
 import { config } from '../config.js';
 import { authenticate, limiter } from '../middleware.js';
 import { accountAccess, CLINIC_SEAT_JOIN, COUNTED_USAGE } from './access.js';
@@ -63,7 +65,13 @@ function stripeFailure(error: unknown): string {
 
 const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
 
+async function accountCurrency(actor: Actor) {
+  const state = await withActor(actor, tx => accountRegion(tx, actor));
+  return billingCurrency(state.practiceCountry ?? state.profileCountry);
+}
+
 interface ManagedClinicRow {
+  country: string;
   id: string;
   name: string;
   role: 'owner' | 'admin';
@@ -87,7 +95,7 @@ interface ManagedClinicRow {
  */
 async function managedClinics(userId: string, practiceId?: string): Promise<ManagedClinicRow[]> {
   const { rows } = await adminPool.query<ManagedClinicRow>(
-    `SELECT p.id, p.name, m.role,
+    `SELECT p.id, p.name, p.country, m.role,
             (SELECT count(*)::int FROM public.practice_members o
               WHERE o.practice_id = p.id AND o.is_active AND o.role <> 'staff') AS seats_used,
             ps.status, ps.seats, ps.current_period_end, ps.cancel_at_period_end,
@@ -129,13 +137,29 @@ async function coveringClinic(userId: string): Promise<string | null> {
   return rows[0]?.name ?? null;
 }
 
+async function quoteAvailable(plan: CheckoutPlan, currency: QuoteCurrency) {
+  // Explicitly configured legacy annual checkout remains available to existing callers.
+  return (await checkoutPrices([plan], currency))[plan];
+}
+const unavailableInMarket = {
+  error: 'This plan has no confirmed price in the practice billing currency.',
+  code: 'price_unavailable',
+};
+
 async function clinicStatus(userId: string, coveredByClinic: boolean, plans: PlanRow[], prices: CheckoutPrices) {
   const [managed, coveredBy] = await Promise.all([
     managedClinics(userId),
     coveredByClinic ? coveringClinic(userId) : Promise.resolve(null),
   ]);
-  const plan = planOut(plans.find(p => p.key === 'clinic_monthly'), prices.clinic_monthly);
-  const staffPlan = planOut(plans.find(p => p.key === 'clinic_staff_monthly'), prices.clinic_staff_monthly);
+  const clinicRow = plans.find(p => p.key === 'clinic_monthly');
+  const staffRow = plans.find(p => p.key === 'clinic_staff_monthly');
+  const plan = planOut(clinicRow, prices.clinic_monthly);
+  const staffPlan = planOut(staffRow, prices.clinic_staff_monthly);
+  const currencies = new Set(managed.map(p => billingCurrency(p.country)));
+  const keys = plans.map(p => p.key);
+  const localPrices = new Map(await Promise.all([...currencies].map(async currency =>
+    [currency, await checkoutPrices(keys, currency)] as const
+  )));
   const client = stripe();
   return {
     plan,
@@ -148,6 +172,8 @@ async function clinicStatus(userId: string, coveredByClinic: boolean, plans: Pla
       id: p.id,
       name: p.name,
       role: p.role,
+      plan: planOut(clinicRow, localPrices.get(billingCurrency(p.country))?.clinic_monthly),
+      staffPlan: planOut(staffRow, localPrices.get(billingCurrency(p.country))?.clinic_staff_monthly),
       seatsUsed: p.seats_used,
       subscription: p.status
         ? {
@@ -183,15 +209,25 @@ export function subscriptionRoutes(app: Express): void {
    */
   app.get('/billing/offer', limiter(60, 60_000), async (req, res) => {
     let prices: CheckoutPrices = {};
+    let regionalPrices: { US: CheckoutPrices; GB: CheckoutPrices } | undefined;
     try {
       const active = await adminPool.query<{ key: string }>(
         "SELECT key FROM public.gptdoc_plans WHERE is_active AND key IN ('pro_monthly', 'pro_yearly', 'clinic_monthly', 'clinic_staff_monthly')",
       );
-      prices = await checkoutPrices(active.rows.map(p => p.key));
+      const keys = active.rows.map(p => p.key);
+      const [cad, usd, gbp] = await Promise.all([checkoutPrices(keys), checkoutPrices(keys, 'usd'), checkoutPrices(keys, 'gbp')]);
+      prices = cad;
+      if (Object.keys(usd).length || Object.keys(gbp).length) regionalPrices = { US: usd, GB: gbp };
     } catch {
       req.log.warn('billing: public offer prices unavailable');
     }
-    res.set('Cache-Control', 'no-store').json({ trialNoteLimit: config.TRIAL_NOTE_LIMIT, prices });
+    const country = signInCountryHint(req);
+    res.set('Cache-Control', 'private, no-store').json({
+      trialNoteLimit: config.TRIAL_NOTE_LIMIT,
+      prices,
+      regionalPrices,
+      ...(country && { signInCountry: country }),
+    });
   });
 
   app.get('/billing/status', authenticate, async (req, res) => {
@@ -224,7 +260,7 @@ export function subscriptionRoutes(app: Express): void {
     ]);
     const used = (type: string) => usage.rows.find((u) => u.usage_type === type)?.used ?? 0;
     const established = row && isPaidPlan(row.plan_key) ? row : null;
-    const prices = await checkoutPrices(plans.rows.map(p => p.key));
+    const prices = await checkoutPrices(plans.rows.map(p => p.key), await accountCurrency(req.actor));
     const [clinic, staffOf] = await Promise.all([clinicStatus(userId, access.reason === 'clinic', plans.rows, prices), staffMemberships(userId)]);
 
     res.json({
@@ -286,10 +322,12 @@ export function subscriptionRoutes(app: Express): void {
         code: 'staff_seats_already_subscribed',
       });
     }
+    if (!await quoteAvailable('clinic_staff_monthly',billingCurrency(practice.country))) return void res.status(409).json(unavailableInMarket);
     const seats = parsed.data.seats ?? Math.max(1, practice.staff_seats_used);
     const metadata = { practice_id: practice.id, purchased_by: userId };
     const base: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
+      currency: billingCurrency(practice.country),
       line_items: [{ price, quantity: seats, adjustable_quantity: { enabled: true, minimum: 1, maximum: 500 } }],
       client_reference_id: userId,
       metadata,
@@ -343,10 +381,12 @@ export function subscriptionRoutes(app: Express): void {
         code: 'clinic_already_subscribed',
       });
     }
+    if (!await quoteAvailable('clinic_monthly',billingCurrency(practice.country))) return void res.status(409).json(unavailableInMarket);
     const seats = parsed.data.seats ?? Math.max(1, practice.seats_used);
     const metadata = { practice_id: practice.id, purchased_by: userId };
     const base: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
+      currency: billingCurrency(practice.country),
       line_items: [{ price, quantity: seats, adjustable_quantity: { enabled: true, minimum: 1, maximum: 500 } }],
       client_reference_id: userId,
       metadata,
@@ -422,8 +462,11 @@ export function subscriptionRoutes(app: Express): void {
       );
     }
 
+    const currency = await accountCurrency(req.actor);
+    if (!await quoteAvailable(parsed.data.plan,currency)) return void res.status(409).json(unavailableInMarket);
     const base: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
+      currency,
       line_items: [{ price: price!, quantity: 1 }],
       // The account this payment is for, written where only this server's key
       // can write it. The webhook reads it back from the subscription.

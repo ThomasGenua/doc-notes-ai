@@ -225,6 +225,8 @@ export interface FrontDeskClinicianPractice {
 }
 
 export interface ClinicPracticeBilling {
+  plan?: ClinicBilling['plan'];
+  staffPlan?: ClinicBilling['staffPlan'];
   id: string;
   name: string;
   role: 'owner' | 'admin';

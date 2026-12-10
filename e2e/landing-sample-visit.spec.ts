@@ -93,7 +93,7 @@ test('pricing and the sample each have a direct document before JavaScript, incl
 
 test('public prices follow the checkout offer on direct load and navigation, never yesterday’s copy', async ({ page }) => {
   await page.route('**/billing/offer', route => route.fulfill({ json: {
-    trialNoteLimit: 2, prices: { pro_monthly: { amount: 57.25, currency: 'cad', interval: 'month' } },
+    signInCountry: 'CA', trialNoteLimit: 2, prices: { pro_monthly: { amount: 57.25, currency: 'cad', interval: 'month' } },
   } }));
   await page.goto('/');
   const hero = page.getByRole('region', { name: /Finish the note/ });
@@ -107,6 +107,45 @@ test('public prices follow the checkout offer on direct load and navigation, nev
   await expect(page.getByText(/CAD \$/)).toHaveCount(0);
 });
 
+test('a visitor sees the detected region, can switch markets, and keeps that choice at signup', async ({page})=>{
+  await page.route('**/billing/offer',route=>route.fulfill({json:{signInCountry:'US',trialNoteLimit:2,
+    prices:{pro_monthly:{amount:49,currency:'cad',interval:'month'}},
+    regionalPrices:{US:{pro_monthly:{amount:39,currency:'usd',interval:'month'}},GB:{pro_monthly:{amount:29,currency:'gbp',interval:'month'}}}}}));
+  await page.route('**/auth/providers',route=>route.fulfill({json:{google:false,signInCountry:'US'}}));
+  await page.goto('/');
+  await expect(page.getByRole('link',{name:'USPSTF recommendations'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'USD $39/month'})).toBeVisible();
+  await page.getByLabel('Featured region').selectOption('GB');
+  await expect(page.getByRole('link',{name:'NICE guidance'})).toBeVisible();
+  await page.getByRole('link',{name:'GBP £29/month'}).click();
+  await expect(page.getByText('GBP £29/month',{exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Featured region')).toHaveValue('GB');
+  await page.goto('/auth?mode=signup');
+  await expect(page.locator('#country')).toContainText('United Kingdom');
+});
+
+for (const [timezoneId, market, reference] of [
+  ['America/Toronto', 'Canada', 'Canadian Immunization Guide'],
+  ['Europe/London', 'United Kingdom', 'NICE guidance'],
+  ['Asia/Tokyo', 'International', 'WHO guidance'],
+]) {
+  test(`a visitor in ${timezoneId} sees ${market} on first open without a country header`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({baseURL, timezoneId, locale:'en-US'});
+    try {
+      const page = await context.newPage();
+      await page.route('**/billing/offer', route => route.fulfill({json:{prices:{}, trialNoteLimit:2}}));
+      await page.goto('/');
+      const selector = page.getByLabel('Featured region');
+      await expect(selector).toHaveValue('auto');
+      await expect(selector.locator('option:checked')).toContainText(market);
+      await expect(page.getByRole('link', {name:reference})).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 for (const path of ['/', '/faq']) {
   test(`${path} FAQ answers stay in the DOM but collapse visually`, async ({ page }) => {
     await page.goto(path);
@@ -115,7 +154,7 @@ for (const path of ['/', '/faq']) {
     // structurally so this also survives replacement of the prerendered DOM.
     const answer = question.locator('xpath=../..').locator('[role="region"]');
     await expect(answer).toHaveCount(1);
-    await expect(answer).toContainText(/Ontario/);
+    await expect(answer).toContainText(/independent clinicians/i);
     await expect(answer).toBeHidden();
     await question.click();
     await expect(question).toHaveAttribute('aria-expanded', 'true');

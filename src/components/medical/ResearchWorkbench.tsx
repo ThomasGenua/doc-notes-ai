@@ -10,6 +10,7 @@ import {ResearchCanadianReference} from './ResearchCanadianReference';
 import {AskCanadianGuidance} from './AskCanadianGuidance';
 import {CanadianGuidelineComparison} from './CanadianGuidelineComparison';
 import {CanadianGuidelinesDirectory} from './CanadianGuidelinesDirectory';
+import { LicensedResearch } from './LicensedResearch';
 import {ResearchDeepWorkbench} from './ResearchDeepWorkbench';
 import {RegionalReferences} from './RegionalReferences';
 import {REGION_LABELS, type ResourceRegion} from '@/lib/workspaceRegion';
@@ -28,6 +29,7 @@ function Workbench({scope,standalone,showGuidance,province,region}:{scope:string
   return <Container className="min-w-0 rounded-lg border p-4 space-y-3 [&_button]:whitespace-normal [&_button]:h-auto [&_button]:min-h-10">{standalone?<h2>{ui('Research question and appraisal')}</h2>:<summary>{ui('Research question and appraisal')}</summary>}
     {showGuidance && <section className="space-y-2"><h3>{ui('Reference sources')} · {ui(REGION_LABELS[region])}</h3><RegionalReferences region={region}/></section>}
     {showGuidance && region === 'CA' && <><AskCanadianGuidance standalone={standalone}/><CanadianGuidelineComparison/><CanadianGuidelinesDirectory/></>}
+    <LicensedResearch key={scope} scope={scope} />
     <ResearchDeepWorkbench scope={scope} province={region === 'CA' ? province ?? null : null}/>
     <p>{ui('Build a general research question. No chart text is included. PubMed opens only when you choose; do not enter patient identifiers or identifying details.')}</p>
     <div className="grid gap-3 sm:grid-cols-2">{([

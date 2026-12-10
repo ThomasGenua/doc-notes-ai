@@ -19,3 +19,4 @@ e2e/.mail-capture
 test-results
 playwright-report
 desktop/release
+mobile/
