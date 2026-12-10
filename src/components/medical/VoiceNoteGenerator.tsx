@@ -1555,6 +1555,7 @@ export function VoiceNoteGenerator({
       </div>}
       {/* Left enabled when the saved-visit service is unreachable: recording is
           the one thing that cannot be redone, and it does not need the service. */}
+      <p className="text-sm"><a className="underline" href="/mobile-transfer" target="_blank" rel="noreferrer">{ui('Use the standalone phone recorder')}</a></p>
       <DesktopRecoveryPanel patientId={encounterPatientId} consented={aiConsented}
         appointmentId={appointmentId ?? null} visitId={workspace.row?.id ?? null} language={preferences.encounterLanguage}
         disabled={busy || encounterActive || Boolean(transcript || generatedNote || liveTranscript) || (!workspace.writable && !workspace.recoveryPending)}

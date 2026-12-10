@@ -26,7 +26,7 @@ const STATUS_LABELS: Record<string, string> = {
  */
 export function ClinicPlanCard({ clinic }: { clinic: ClinicBilling }) {
   const ui = useUiTranslation();
-  if (!clinic.plan && clinic.practices.every((p) => !p.subscription) && !clinic.coveredBy) return null;
+  if (!clinic.plan && clinic.practices.every((p) => !p.subscription && !p.plan) && !clinic.coveredBy) return null;
   const price = clinic.plan ? <PlanPrice plan={clinic.plan} /> : null;
 
   return (
@@ -36,7 +36,7 @@ export function ClinicPlanCard({ clinic }: { clinic: ClinicBilling }) {
           <Building2 className="h-5 w-5 text-primary" aria-hidden />
           <CardTitle>{ui('Clinic plan')}</CardTitle>
         </div>
-        {price}
+        {clinic.practices.every(p=>p.plan===undefined) && price}
       </CardHeader>
       <CardContent className="space-y-4">
         {clinic.coveredBy && (
@@ -52,7 +52,7 @@ export function ClinicPlanCard({ clinic }: { clinic: ClinicBilling }) {
           )
         ) : (
           clinic.practices.map((practice) => (
-            <PracticePlan key={practice.id} practice={practice} checkoutAvailable={clinic.checkoutAvailable} onSale={Boolean(clinic.plan)} />
+            <PracticePlan key={practice.id} practice={practice} checkoutAvailable={practice.plan===undefined?clinic.checkoutAvailable:!!practice.plan} onSale={Boolean(practice.plan===undefined?clinic.plan:practice.plan)} />
           ))
         )}
       </CardContent>
@@ -98,6 +98,7 @@ function PracticePlan({ practice, checkoutAvailable, onSale }: { practice: Clini
         {practice.subscription && <Badge variant="secondary">{ui(STATUS_LABELS[practice.subscription.status] ?? 'Inactive')}</Badge>}
       </div>
 
+      {practice.plan && <PlanPrice plan={practice.plan} />}
       {(state.kind === 'covered' || state.kind === 'over') && (
         <>
           <p className="text-sm">{ui('Seats: {used} of {seats} in use', { used: Math.min(state.used, state.seats), seats: state.seats })}</p>

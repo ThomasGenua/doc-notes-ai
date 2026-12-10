@@ -3,7 +3,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
-import { usePublicOffer } from '@/hooks/useTrialOffer';
+import { usePublicMarket } from '@/lib/publicRegion';
 import { priceLabel, unconfirmedPrice } from '@/lib/publicPrices';
 import { publicOfferCopy, publicProductCopy } from '@/lib/publicProductCopy';
 
@@ -11,11 +11,11 @@ export default function FAQ() {
   const { language } = useLanguage();
   const fr = language === 'fr';
   // A server setting, zero where no free notes are offered; said only once known.
-  const { trialNoteLimit: freeNotes, prices } = usePublicOffer();
+  const { trialNoteLimit: freeNotes, prices } = usePublicMarket();
   const pricing = priceLabel(language, prices, 'pro_monthly');
   const copy = publicProductCopy(language);
   const items = fr ? [
-    ['À qui s’adresse GPTDoc?', 'D’abord aux cliniciens indépendants en Ontario qui souhaitent préparer et réviser leurs notes.'],
+    ['À qui s’adresse GPTDoc?', 'Aux cliniciens indépendants qui souhaitent préparer et réviser leurs notes.'],
     ['GPTDoc remplace-t-il mon DME?', 'Non. GPTDoc prépare et organise votre travail clinique; votre DME demeure le dossier officiel.'],
     ['Comment fonctionne la période de vérification?', copy.verification],
     ['Que se passe-t-il si ma vérification n’est pas terminée?', 'Une vérification en attente ne suspend pas automatiquement votre accès après cinq jours. Un compte peut être suspendu après examen; communiquez avec nous pour connaître son statut.'],
@@ -24,7 +24,7 @@ export default function FAQ() {
     ['Comment la note arrive-t-elle dans mon DME?', copy.emr],
     ['Mes renseignements professionnels sont-ils confidentiels?', 'Oui. Ils servent uniquement à établir votre admissibilité et à protéger l’accès au service; ils ne sont pas vendus ni utilisés à d’autres fins.'],
   ] : [
-    ['Who is GPTDoc for?', 'Independent clinicians in Ontario who want help preparing and reviewing their notes.'],
+    ['Who is GPTDoc for?', 'Independent clinicians who want help preparing and reviewing their notes.'],
     ['Does GPTDoc replace my EMR?', 'No. GPTDoc prepares and organizes clinical work; your EMR remains the official system of record.'],
     ['How does professional verification work?', copy.verification],
     ['What if verification is not complete?', 'Accounts may be suspended following review; contact us if you need a status update. Pending verification alone does not create a five-day lockout.'],

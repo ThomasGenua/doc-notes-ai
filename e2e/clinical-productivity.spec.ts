@@ -16,7 +16,7 @@ test('visit preset is customized and saved without fictional example text', asyn
   await expect(dialog.getByLabel('Sections', { exact: true })).toHaveValue(/Safety discussion/);
   expect(await dialog.getByLabel('Sections', { exact: true }).inputValue()).not.toContain('Patient reports that work stress');
   await dialog.getByRole('button', { name: 'Create template', exact: true }).click();
-  await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('listitem').getByText(name, { exact: true })).toBeVisible();
 });
 
 test('patient export downloads a scoped JSON snapshot and readable summary', async ({ alicePage: page }) => {

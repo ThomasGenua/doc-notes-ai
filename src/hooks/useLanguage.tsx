@@ -1,4 +1,4 @@
-import { useContext, useState, useEffect, ReactNode } from "react";
+import { useCallback, useContext, useState, useEffect, ReactNode } from "react";
 import { initialUiLanguage, UI_LANGUAGE_KEY, type Language } from '@/lib/uiLanguage';
 import { uiMessage, type UiParams } from '@/lib/uiMessages';
 import { LanguageContext } from '@/lib/uiLanguageContext';
@@ -22,7 +22,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "hero.title.1": "Finish the note",
     "hero.title.2": "while the visit is still fresh.",
     "hero.subtitle":
-      "An AI scribe for independent Ontario clinicians. Record with consent, review the draft against the transcript, sign it, then copy it into your EMR.",
+      "An AI scribe for independent clinicians. Record with consent, review the draft against the transcript, sign it, then copy it into your EMR.",
     "hero.cta.trial": "Create your account",
     "hero.cta.demo": "Try the demo",
     "hero.cta.practice": "Try a sample visit",
@@ -65,7 +65,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "cta.trial": "Create your account",
     "cta.schedule": "Read the privacy policy",
 
-    "footer.tagline": "Ontario-first ambient documentation companion for independent clinicians.",
+    "footer.tagline": "Ambient documentation companion for independent clinicians.",
     "footer.product": "Product",
     "footer.company": "Help",
     "footer.contact": "Contact us",
@@ -137,7 +137,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "hero.title.1": "Terminez votre note",
     "hero.title.2": "pendant que la visite est encore fraîche à l’esprit.",
     "hero.subtitle":
-      "Un scribe IA pour les cliniciennes et cliniciens indépendants en Ontario. Enregistrez avec consentement, comparez le brouillon à la transcription, signez la note, puis copiez-la dans votre DME.",
+      "Un scribe IA pour les cliniciennes et cliniciens indépendants. Enregistrez avec consentement, comparez le brouillon à la transcription, signez la note, puis copiez-la dans votre DME.",
     "hero.cta.trial": "Créer votre compte",
     "hero.cta.demo": "Essayer la démo",
     "hero.cta.practice": "Essayer une visite fictive",
@@ -180,7 +180,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "cta.trial": "Créer votre compte",
     "cta.schedule": "Lire la politique de confidentialité",
 
-    "footer.tagline": "Compagnon de documentation ambiante, Ontario d'abord, pour cliniciennes et cliniciens indépendants.",
+    "footer.tagline": "Compagnon de documentation ambiante pour cliniciennes et cliniciens indépendants.",
     "footer.product": "Produit",
     "footer.company": "Aide",
     "footer.contact": "Nous joindre",
@@ -257,7 +257,7 @@ export const LanguageProvider = ({ children }: { children: ReactNode }) => {
 
   const setLanguage = (lang: Language) => setLanguageState(lang);
   const t = (key: string) => translations[language]?.[key] ?? translations.en[key] ?? key;
-  const ui = (source: string, params?: UiParams) => uiMessage(language, source, params);
+  const ui = useCallback((source: string, params?: UiParams) => uiMessage(language, source, params), [language]);
 
   return (
     <LanguageContext.Provider value={{ language, setLanguage, t, ui }}>

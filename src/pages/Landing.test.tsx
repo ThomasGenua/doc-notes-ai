@@ -50,9 +50,9 @@ function renderLanding(language: 'en' | 'fr' = 'en') {
 }
 
 describe('landing page claims', () => {
-  it('offers an Ontario-first documentation companion, not a certified EHR', () => {
+  it('introduces documentation and lets visitors select their featured region', () => {
     renderLanding();
-    expect(screen.getAllByText(/Ontario-first ambient/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('combobox', { name: 'Featured region' })).toBeTruthy();
     expect(screen.getAllByText(/documentation companion/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/HIPAA BAA/i)).toBeNull();
     expect(screen.queryByText(/24\/7 dedicated support/i)).toBeNull();
@@ -65,12 +65,12 @@ describe('landing page claims', () => {
     renderLanding();
     const h1 = screen.getByRole('heading', { level: 1 });
     expect(h1.textContent).toBe('Finish the note while the visit is still fresh.');
-    expect(screen.getByText(/An AI scribe for independent Ontario clinicians/)).toBeTruthy();
+    expect(screen.getByText(/An AI scribe for independent clinicians/)).toBeTruthy();
   });
 
   it('keeps the limits in the first screen, not only further down', () => {
     renderLanding();
-    const subtitle = screen.getByText(/An AI scribe for independent Ontario clinicians/);
+    const subtitle = screen.getByText(/An AI scribe for independent clinicians/);
     expect(subtitle.textContent).toContain('Record with consent');
     expect(subtitle.textContent).toContain('review the draft against the transcript, sign it, then copy it into your EMR');
     expect(screen.getByRole('complementary', { name: 'Access and verification' }).textContent).toContain('Your first 10 saved notes are free');

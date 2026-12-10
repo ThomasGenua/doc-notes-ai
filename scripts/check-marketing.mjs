@@ -25,7 +25,7 @@ const sample = await readFile('dist/practice/index.html', 'utf8');
 assert.match(sample, /<title[^>]*>Sample visit — GPTDoc<\/title>/);
 assert.match(sample, /About three weeks/);
 assert.match(sample, /three months/);
-assert.match(await readFile('dist/features/index.html', 'utf8'), /does not provide a direct vendor connection/);
+assert.match(await readFile('dist/features/index.html', 'utf8'), /Clinics with an approved FHIR connection/);
 assert.match(await readFile('dist/contact/index.html', 'utf8'), /mailto:privacy@gptdoc.ai/);
 assert.match(await readFile('dist/404.html', 'utf8'), /name="robots"[^>]*content="noindex, follow"/);
 console.log('Marketing HTML checks passed (content, titles, FAQs, contact, assets, noindex).');

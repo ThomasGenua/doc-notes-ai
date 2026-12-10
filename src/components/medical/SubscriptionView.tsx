@@ -158,7 +158,7 @@ export function SubscriptionView() {
         <div>
           <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">{ui("Account")}</p>
           <h1 className="mt-1 text-2xl font-semibold text-foreground">{ui("Subscription")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{ui("Manage GPTDoc software access. All subscription prices are billed in Canadian dollars (CAD). This is separate from patient or medical billing.")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{ui("Manage GPTDoc software access. Prices use the billing currency for your practice.")}</p>
         </div>
 
         <Card className="border-primary/20">

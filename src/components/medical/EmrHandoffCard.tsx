@@ -1,5 +1,6 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FhirFiling } from './FhirFiling';
 import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, TextCursorInput, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -335,6 +336,7 @@ export function EmrHandoffCard({
         {amended && <AlertTriangle className="w-5 h-5 text-warning shrink-0" />}
       </div>
 
+      <FhirFiling key={noteId + (documentHash ?? '') + addenda.length} noteId={noteId} />
       {handoff?.attempted_at && (
         <p className="text-xs text-muted-foreground">
           {ui('Last attempt {date}{method}{retries}{failure}', {

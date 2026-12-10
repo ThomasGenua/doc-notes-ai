@@ -1,3 +1,4 @@
+import { publicSelection } from '@/lib/publicRegion';
 import { useState, useEffect, useRef } from 'react';
 import { Helmet } from "react-helmet-async";
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
@@ -66,7 +67,7 @@ export default function Auth() {
 }
 
 function suggestedAccountCountry(hint: ReturnType<typeof browserRegion>): Country | '' {
-  return hint === 'international' ? '' : hint ?? 'CA';
+  return hint === 'international' || !hint ? '' : hint;
 }
 
 function AuthForm() {
@@ -82,7 +83,7 @@ function AuthForm() {
   // their signed-out visitors here with next=admin or next=front-desk, and get
   // them back.
   const next = searchParams.get('next');
-  const afterSignIn = next === 'admin' ? '/admin' : next === 'front-desk' ? '/front-desk' : '/app';
+  const afterSignIn = next === 'mobile-transfer' ? '/mobile-transfer' : next === 'admin' ? '/admin' : next === 'front-desk' ? '/front-desk' : '/app';
   // Office staff arrive from the front desk, usually from their clinic's
   // invitation link: not a clinician's sign-up, and no clinician's plan.
   const forStaff = next === 'front-desk';
@@ -103,13 +104,14 @@ function AuthForm() {
   // at once, unlike GoTrue's flow where the token was already exchanged for a
   // session before this form ever rendered.
   const [resetToken, setResetToken] = useState<string | null>(null);
-  const countryChosen = useRef(false);
+  const initialMarket = useRef(publicSelection());
+  const countryChosen = useRef(initialMarket.current !== 'auto');
   const [formData, setFormData] = useState(() => ({
     email: '',
     password: '',
     confirmPassword: '',
     fullName: '',
-    country: suggestedAccountCountry(browserRegion()),
+    country: suggestedAccountCountry(initialMarket.current === 'auto' ? browserRegion() : initialMarket.current),
     province: '',
     acceptedTerms: false,
   }));

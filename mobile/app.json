@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "GPTDoc Recorder",
+    "icon": "../public/favicon.png",
+    "slug": "gptdoc-recorder",
+    "version": "1.0.0",
+    "platforms": ["ios", "android"],
+    "ios": {
+      "bundleIdentifier": "ai.gptdoc.recorder",
+      "supportsTablet": true,
+      "entitlements": { "com.apple.developer.default-data-protection": "NSFileProtectionCompleteUnlessOpen" }
+    },
+    "android": { "package": "ai.gptdoc.recorder", "allowBackup": false },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Record visits you explicitly start with patient consent.",
+          "enableBackgroundRecording": true,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      ["expo-local-authentication", { "faceIDPermission": "Unlock your saved visit recordings." }],
+      "expo-secure-store"
+    ]
+  }
+}

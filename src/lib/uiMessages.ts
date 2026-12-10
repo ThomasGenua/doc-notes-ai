@@ -60,6 +60,7 @@ import { DESKTOP_RELIABILITY_MESSAGES } from './desktopReliabilityMessages';
 import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
 import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages';
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
+import { CLINICAL_EXCHANGE_MESSAGES } from './clinicalExchangeMessages';
 import { WORKSPACE_REGION_MESSAGES } from './workspaceRegionMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 import {CONSULTATION_TOOL_MESSAGES} from './consultationToolMessages';
@@ -160,6 +161,7 @@ export const UI_MESSAGES = {
   ...CLINICAL_ACTION_PACKAGE_MESSAGES,
   ...RESEARCH_LIBRARY_MESSAGES,
   ...RESEARCH_HUB_MESSAGES,
+  ...CLINICAL_EXCHANGE_MESSAGES,
   ...WORKSPACE_REGION_MESSAGES,
   ...CONSULTATION_TOOL_MESSAGES,
   ...CLINIC_FOLLOWTHROUGH_MESSAGES,

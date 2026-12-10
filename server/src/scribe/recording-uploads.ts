@@ -123,6 +123,14 @@ async function reconcile(actor: Actor, body: unknown, store: RecordingObjectStor
   return withActor(actor, async tx => {
     const recording = await check(tx);
     if ((await tx.query("SELECT id FROM public.recording_upload_reservations WHERE recording_id=$1 AND state<>'verified'", [recording.id])).rowCount) fail(409, 'This recording contains unfinished audio. No partial recovery is allowed.');
+    const capture=(await tx.query('SELECT segments FROM private.native_capture_imports WHERE recording_id=$1 AND physician_id=$2',[recording.id,actor.userId])).rows[0];
+    if(capture) {
+      const verified=await tx.query(`SELECT object_key FROM public.recording_upload_reservations
+        WHERE recording_id=$1 AND physician_id=$2 AND state='verified' ORDER BY position`,[recording.id,actor.userId]);
+      if(capture.segments!==recording.segment_keys.length || !sameKeys(verified.rows.map(r=>r.object_key),recording.segment_keys))
+        fail(409,'The phone recording is still transferring. Keep its local copy.');
+      await tx.query('UPDATE private.native_capture_imports SET verified_at=coalesce(verified_at,now()) WHERE recording_id=$1',[recording.id]);
+    }
     return { keys: recording.segment_keys, verified: true };
   });
 }

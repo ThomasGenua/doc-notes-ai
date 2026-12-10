@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { ResourceRegion } from '@/lib/workspaceRegion';
+import { CreditClaim } from './CreditClaim';
 import { LearningPartnerReview } from './LearningPartnerReview';
 import { Badge } from '@/components/ui/badge';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -322,6 +323,7 @@ export function ResearchLearningJournal({ source, onChoose, region = 'internatio
           <a className="underline" href={entry.content.sourceUrl} target="_blank" rel="noopener noreferrer">
             {ui('Open reference')}
           </a>
+          <CreditClaim entryId={entry.id} />
           <NotebookArchive entry={entry} onChanged={() => void load()} />
         </details>
       ))}

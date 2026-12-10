@@ -57,6 +57,7 @@ function Phone({signedIn,userId}:{signedIn:boolean;userId:string|null}){
   }
   return <main className="mx-auto max-w-lg p-5 space-y-4"><h1 className="text-xl font-semibold">{ui('Phone microphone companion')}</h1>
     <p>{ui('Audio goes directly to your paired computer. Buffered audio is encrypted on this phone only while the link is down, and is deleted after a confirmed desktop handoff. Leaving or locking either device ends pairing.')}</p>
+    <a className="block underline" href="/mobile-transfer">{ui('Record offline with the native phone app')}</a>
     {!buildAllowed&&<p role="alert">{companionBuildRefusal(import.meta.env.PROD,import.meta.env.VITE_PHONE_COMPANION)}</p>}
     {!signedIn?<><p>{ui('Sign in with the same clinician account, then scan the desktop code again.')}</p><a className="underline" href="/auth">{ui('Sign in')}</a></>:buildAllowed?<>
       {!pair&&<><label>{ui('Pairing invitation')}<input autoComplete="off" className="block w-full rounded border bg-background p-2" value={invite} maxLength={43} onChange={e=>setInvite(e.target.value)}/></label><Button disabled={busy||!/^[A-Za-z0-9_-]{43}$/.test(invite)} onClick={()=>void join()}>{ui('Join desktop pairing')}</Button></>}

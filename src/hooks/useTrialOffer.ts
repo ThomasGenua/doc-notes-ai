@@ -3,7 +3,12 @@ import { parsePublicPrices, type PublicPrices } from '@/lib/publicPrices';
 
 // This is a public, credential-free read. Never load the clinical API during prerender.
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
-type Offer = { trialNoteLimit: number | null; prices: PublicPrices };
+type Offer = {
+  trialNoteLimit: number | null;
+  prices: PublicPrices;
+  regionalPrices?: { US: PublicPrices; GB: PublicPrices };
+  signInCountry?: string;
+};
 const unknown: Offer = { trialNoteLimit: null, prices: {} };
 let cached = unknown;
 let until = 0;
@@ -20,7 +25,17 @@ function ask(): Promise<Offer> {
       if (!response.ok) return unknown;
       const body = await response.json();
       const limit = body?.trialNoteLimit;
-      return { trialNoteLimit: Number.isSafeInteger(limit) && limit >= 0 ? limit as number : null, prices: parsePublicPrices(body?.prices) };
+      return {
+        trialNoteLimit: Number.isSafeInteger(limit) && limit >= 0 ? limit as number : null,
+        prices: parsePublicPrices(body?.prices, 'cad'),
+        ...(body?.regionalPrices && {
+          regionalPrices: {
+            US: parsePublicPrices(body.regionalPrices.US, 'usd'),
+            GB: parsePublicPrices(body.regionalPrices.GB, 'gbp'),
+          },
+        }),
+        ...(typeof body?.signInCountry === 'string' && { signInCountry: body.signInCountry }),
+      };
     })
     .catch(() => unknown)
     .then(offer => {

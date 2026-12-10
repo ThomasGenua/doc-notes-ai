@@ -63,7 +63,7 @@ export function OfficeStaffCard({ clinic, staffOf }: Props) {
   const managed = clinic?.practices ?? [];
   const onSale = Boolean(clinic?.staffPlan);
   const bought = managed.some((p) => p.staff?.subscription);
-  if (!onSale && !bought && staffOf.length === 0 && !(clinicianOf ?? []).some((p) => p.allowed || p.staffSeats > 0)) return null;
+  if (!onSale && !managed.some(p=>p.staffPlan) && !bought && staffOf.length === 0 && !(clinicianOf ?? []).some((p) => p.allowed || p.staffSeats > 0)) return null;
 
   return (
     <Card>
@@ -72,7 +72,7 @@ export function OfficeStaffCard({ clinic, staffOf }: Props) {
           <ConciergeBell className="h-5 w-5 text-primary" aria-hidden />
           <CardTitle>{ui('Office staff')}</CardTitle>
         </div>
-        {clinic?.staffPlan && <StaffPrice plan={clinic.staffPlan} />}
+        {managed.every(p=>p.staffPlan===undefined) && clinic?.staffPlan && <StaffPrice plan={clinic.staffPlan} />}
         <p className="text-sm text-muted-foreground">
           {ui('A seat lets a member of your office staff run the front desk: the day schedule of each clinician who allows it, booking and changing visits, and registering patients. Staff never see notes, recordings, prescriptions or results.')}
         </p>
@@ -80,7 +80,7 @@ export function OfficeStaffCard({ clinic, staffOf }: Props) {
       <CardContent className="space-y-4">
         {staffOf.map((seat) => <OwnSeat key={seat.practiceId} seat={seat} />)}
         {managed.map((practice) => (
-          <PracticeSeats key={practice.id} practice={practice} onSale={onSale} checkoutAvailable={Boolean(clinic?.staffCheckoutAvailable)} />
+          <PracticeSeats key={practice.id} practice={practice} onSale={practice.staffPlan===undefined?onSale:!!practice.staffPlan} checkoutAvailable={practice.staffPlan===undefined?Boolean(clinic?.staffCheckoutAvailable):!!practice.staffPlan} />
         ))}
         {(clinicianOf ?? []).map((practice) => <ScheduleSwitch key={practice.id} practice={practice} />)}
         {managed.length === 0 && staffOf.length === 0 && (clinicianOf ?? []).length === 0 && (
@@ -151,6 +151,7 @@ function PracticeSeats({ practice, onSale, checkoutAvailable }: { practice: Clin
         {subscription && <Badge variant="secondary">{ui(STATUS_LABELS[subscription.status] ?? 'Inactive')}</Badge>}
       </div>
 
+      {practice.staffPlan && <StaffPrice plan={practice.staffPlan} />}
       {(state.kind === 'covered' || state.kind === 'over') && (
         <>
           <p className="text-sm">{ui('Office staff seats: {used} of {seats} in use', { used: Math.min(state.used, state.seats), seats: state.seats })}</p>

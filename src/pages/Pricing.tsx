@@ -5,13 +5,15 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { publicSiteUrl } from '@/lib/publicSite';
 import { AccountAccessSummary } from '@/components/public/AccountAccessSummary';
 import { publicProductCopy } from '@/lib/publicProductCopy';
-import { usePublicOffer } from '@/hooks/useTrialOffer';
+import { usePublicMarket } from '@/lib/publicRegion';
+import { MarketSelector } from '@/components/public/MarketSelector';
 import { priceLabel, unconfirmedPrice } from '@/lib/publicPrices';
 
 export default function Pricing() {
   const { language } = useLanguage(); const fr = language === 'fr';
   const copy = publicProductCopy(language);
-  const { prices } = usePublicOffer();
+  const market = usePublicMarket();
+  const { prices } = market;
   const monthly = priceLabel(language, prices, 'pro_monthly');
   const yearly = priceLabel(language, prices, 'pro_yearly');
   const clinic = priceLabel(language, prices, 'clinic_monthly');
@@ -19,6 +21,7 @@ export default function Pricing() {
   return <PublicShell><Helmet><title>Pricing — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/pricing')} /></Helmet>
     <main className="mx-auto max-w-3xl px-6 py-20">
       <h1 className="text-4xl font-bold">{fr ? 'Tarifs' : 'Pricing'}</h1>
+      <MarketSelector market={market} fr={fr} />
       <h2 className="mt-8 text-2xl">{fr ? 'Professionnel' : 'Professional'}</h2>
       <p className="mt-4 text-xl">{monthly ?? unconfirmedPrice(language)}</p>
       {yearly && <p className="mt-2 text-xl">{yearly}</p>}
