@@ -9,6 +9,10 @@ Production runs the `gptdoc-v1-launch` line. `main` split from it on
 branch cut from the exact commit production runs.
 
 
+## [Unreleased] — Notes from written pages
+
+Doctors and admin staff can photograph a written note or upload up to five page images. They can compare the transcription with each page, correct it, and structure it as an editable English SOAP draft. The note records its image/upload source. GPTDoc processes page images in memory and preserves unresolved readings for clinician review.
+
 ## [Unreleased] — Subscription trials
 
 Doctor and Admin staff accounts can start one seven-day free trial when they enter a card for their first subscription. Stripe charges the selected monthly or annual CAD price when the trial ends unless the subscriber cancels beforehand. The Subscription page shows the trial end date and links to cancellation. A bilingual email reminds subscribers before conversion.

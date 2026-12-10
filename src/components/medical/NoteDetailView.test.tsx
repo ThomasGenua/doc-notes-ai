@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render as renderUi, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import type { PatientNote } from '@/types/medical';
 import type { ReactElement } from 'react';
+import * as noteImages from '@/lib/noteImages';
 import { AccountRoleContext, type PlatformRole } from '@/lib/accountCapabilities';
 
 const render = (ui: ReactElement, role: PlatformRole = 'doctor') =>
@@ -127,6 +128,39 @@ afterEach(() => {
 });
 
 describe('admin staff typed notes', () => {
+  it('puts the reviewed photo draft in the normal editable note and saves written-source provenance', async () => {
+    const prepare = vi.spyOn(noteImages, 'prepareNotePage').mockResolvedValue({ url: 'data:image/jpeg;base64,/9j/', bytes: 3 });
+    const onSave = vi.fn().mockResolvedValue(true);
+    render(<NoteDetailView isNew note={{ ...baseNote, notes: '', status: 'draft' }} onBack={noop} onSave={onSave} />, 'admin_staff');
+    fireEvent.click(screen.getByRole('button', { name: 'From a photo or file' }));
+    fireEvent.change(screen.getByLabelText('Upload pages'), { target: { files: [new File(['test'], 'page.png')] } });
+    await screen.findByRole('button', { name: 'View page 1' });
+    invoke.mockResolvedValueOnce({ data: { content: 'Checked [illegible]' } });
+    fireEvent.click(screen.getByLabelText(/I confirm permission/));
+    fireEvent.click(screen.getByRole('button', { name: 'Read pages' }));
+    fireEvent.click(await screen.findByLabelText(/I have checked/));
+    invoke.mockResolvedValueOnce({ data: { content: 'Subjective\nChecked [illegible]' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Structure note' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const editor = screen.getByLabelText('Notes', { exact: true }) as HTMLTextAreaElement;
+    expect(editor.value).toBe('Subjective\nChecked [illegible]');
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(editor, { target: { value: 'Edited [illegible]' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      notes: 'Edited [illegible]', status: 'draft', noteSource: 'image/upload', regeneratedAt: expect.any(Date), transcript: undefined,
+    })));
+    expect(JSON.stringify(onSave.mock.calls)).not.toContain('/9j/');
+    prepare.mockRestore();
+  }, 15_000);
+
+  it('offers photo import for a doctor creating a note and keeps it off a signed record', () => {
+    const view = render(<NoteDetailView isNew note={null} onBack={noop} onSave={noop} />);
+    expect(screen.getByRole('button', { name: 'From a photo or file' })).toBeTruthy();
+    view.unmount();
+    renderNote({ ...baseNote, status: 'approved' });
+    expect(screen.queryByRole('button', { name: 'From a photo or file' })).toBeNull();
+  });
   it('converts typed text to an unsigned draft and omits the scribe and clinical actions', async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     const notes = 'Synthetic follow-up scheduled for Monday.';

@@ -14,6 +14,7 @@ import { api, fetchAiBoundary, recordPatientAiConsent } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { ScribeConsent } from "./ScribeConsent";
+import { PhotoNoteImport } from "./PhotoNoteImport";
 import type { ConsentKind } from "@/lib/aiConsent";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
@@ -97,6 +98,7 @@ export function VoiceNoteGenerator({
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
   const [generatedNote, setGeneratedNote] = useState("");
+  const [imageDraft, setImageDraft] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [ambientMode] = useState(true); // Ambient recording/transcription is the default V1 workflow.
@@ -472,7 +474,8 @@ export function VoiceNoteGenerator({
         patient_name: patientName ?? 'Consultation',
         ai_consent_confirmed_at: consentConfirmation.at,
         ai_consent_notice_version: consentConfirmation.version,
-        status: toDbStatus("pending_review"),
+        status: toDbStatus(imageDraft ? "draft" : "pending_review"),
+        ...(imageDraft && { note_source: 'image/upload' }),
         chief_complaint: subjective.split("\n")[0]?.slice(0, 200) ?? null,
         notes: generatedNote,
         diagnosis: assessment.trim() || null,
@@ -499,7 +502,7 @@ export function VoiceNoteGenerator({
         // Preserved for accountability — "what did the AI write and what did
         // the clinician change" — and it is what the acceptance ratio diffs
         // against at approval, so the metric event can carry only a number.
-        ai_draft: generatedNote,
+        ai_draft: imageDraft ?? generatedNote,
       }).select("id").single();
       if (error) throw error;
       setAttachedId(data.id);
@@ -514,7 +517,7 @@ export function VoiceNoteGenerator({
         title: linked ? "Attached to encounter" : "Note saved; OSCAR link needs attention",
         description: !linked
           ? "The GPTDoc note is safe. Retry the OSCAR consultation link below before leaving this consultation."
-          : "SOAP note saved with transcript. Encounter audio was discarded after transcription.",
+          : imageDraft ? "Written note saved as a draft for clinician review." : "SOAP note saved with transcript. Encounter audio was discarded after transcription.",
         variant: !linked ? "destructive" : undefined,
       });
     } catch (e) {
@@ -807,6 +810,7 @@ export function VoiceNoteGenerator({
     setConsentSession(value => value + 1);
     setTranscript("");
     setGeneratedNote("");
+    setImageDraft(null);
     setAttachedId(null);
     setAttachmentLinkPending(false);
     setTurns([]);
@@ -867,7 +871,10 @@ export function VoiceNoteGenerator({
   return (
     <div className="space-y-4">
       {/* Recording Section */}
-      <Card>
+      {imageDraft ? <div className="flex items-center justify-between rounded-xl border bg-card p-4">
+        <p className="text-sm font-medium">Photo draft · {encounterPatientName}</p>
+        <Button variant="outline" size="sm" onClick={handleClear} disabled={isAttaching}>Clear</Button>
+      </div> : <Card>
         <CardContent className="space-y-3 p-4 md:p-5">
           {recoverable && (
             <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
@@ -1019,6 +1026,16 @@ export function VoiceNoteGenerator({
             </Button>
 
             {!isSupported && <p className="text-sm text-muted-foreground">Microphone capture is unavailable. You can type the transcript below.</p>}
+            <PhotoNoteImport key={consentScope} patientId={encounterPatientId}
+              disabled={!encounterPatientId || !aiConsented || sessionStarted || !!generatedNote || busy}
+              onDraft={(draft, reviewedText) => {
+                setImageDraft(draft);
+                setTranscript(reviewedText);
+                setGeneratedNote(draft);
+                setStructureIgnored(Object.keys(splitByHeadings(draft, activeSections.map(section => section.heading)).sections).length === 0);
+                onNoteGenerated?.(draft);
+                emitPilotMetric(user?.id, 'note_drafted', { sessionId: metricSession(), chars: draft.length });
+              }} />
             {recordingCountdown !== null && (
               <div className="flex items-center gap-2 text-primary">
                 <span className="text-2xl font-semibold tabular-nums">{recordingCountdown}</span>
@@ -1228,10 +1245,10 @@ export function VoiceNoteGenerator({
             </p>
           )}
         </CardContent>
-      </Card>
+      </Card>}
 
       {/* Generated Note */}
-      {generatedNote && (
+      {(generatedNote || imageDraft) && (
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1257,7 +1274,7 @@ export function VoiceNoteGenerator({
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !user || isDraft || !encounterPatientId || !consentConfirmation}
+                  disabled={isAttaching || !!attachedId || !generatedNote.trim() || !user || isDraft || !encounterPatientId || !consentConfirmation}
                   className="gap-1"
                 >
                   {isAttaching ? (
@@ -1325,7 +1342,7 @@ export function VoiceNoteGenerator({
                 </p>
               </div>
             )}
-            <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>
+            <p className="text-sm text-muted-foreground">{imageDraft ? 'Review and edit this draft before saving.' : 'Suggested codes - verify before billing'}</p>
             <Textarea aria-label="Generated clinical note" value={generatedNote}
               className="min-h-[240px] font-sans leading-7 md:text-base md:leading-7"
               onChange={(event) => {
@@ -1347,7 +1364,7 @@ export function VoiceNoteGenerator({
                 // it does not rewrite the stored row, so the note has to be
                 // attached again deliberately rather than silently diverging
                 // from what is in the chart.
-                setGeneratedNote(withScribeConsentLine(revised, generatedNote));
+                setGeneratedNote(imageDraft ? revised : withScribeConsentLine(revised, generatedNote));
                 setAttachedId(null);
                 setAttachmentLinkPending(false);
                 setStructureIgnored(

@@ -220,8 +220,6 @@ export function buildApp(): Express {
   // leaking table, column and constraint names off a PHI system. Same failure,
   // opposite placement rule, so it is worth stating rather than assuming.
   app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
-    req.log?.error({ err: error }, 'unhandled error');
-
     // Never surface internals: stack traces and driver errors on a PHI system
     // routinely leak schema and, via constraint messages, row contents.
     //
@@ -233,8 +231,11 @@ export function buildApp(): Express {
       statusCode?: number;
       message?: string;
       code?: string;
+      type?: string;
     };
     const status = err.status ?? err.statusCode ?? pgStatus(err.code) ?? 500;
+    // JSON parser errors can carry the full body; database errors can quote row values.
+    req.log?.error({ status }, 'request failed');
 
     // A malformed JSON body reaches here from express.json() as a SyntaxError
     // with status 400. Reporting that as an internal error would be a lie and
@@ -246,6 +247,7 @@ export function buildApp(): Express {
     const message =
       status >= 500
         ? 'Internal server error'
+        : err.type === 'entity.parse.failed' ? 'Malformed JSON body'
         : err.status || err.statusCode
           ? (err.message ?? 'Bad request')
           : (PG_MESSAGES[err.code ?? ''] ?? 'Bad request');

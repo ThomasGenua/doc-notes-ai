@@ -110,9 +110,13 @@ const server = createServer((req, res) => {
     }
 
     let userMessage = '';
+    let writtenPages = 0;
     try {
       const parsed = JSON.parse(body);
       const last = [...(parsed.messages ?? [])].reverse().find((m) => m.role === 'user');
+      if (Array.isArray(last?.content) && last.content[0]?.text === 'Transcribe these written pages in order.') {
+        writtenPages = last.content.filter(block => block.image_url?.url.startsWith('data:image/jpeg;base64,')).length;
+      }
       userMessage = typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content ?? '');
     } catch {
       // A malformed body is the API's bug, not this stub's. Answering anyway
@@ -122,7 +126,11 @@ const server = createServer((req, res) => {
     }
 
     // The grounding auditor's user message opens with the transcript block.
-    const content = userMessage.startsWith('TRANSCRIPT:')
+    const content = writtenPages
+      ? Array.from({ length: writtenPages }, (_, index) => `Written page ${index + 1} [?reading]`).join('\n\n')
+      : userMessage.startsWith('Typed notes:\n') && userMessage.includes('[illegible]')
+      ? 'Subjective\n' + userMessage.slice('Typed notes:\n'.length) + '\n\nObjective\nNot documented\n\nAssessment\nNot documented\n\nPlan\nNot documented'
+      : userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)
       : userMessage.includes('NO-HEADINGS')
         ? unstructuredNote(userMessage)

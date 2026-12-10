@@ -7,6 +7,7 @@ import { authenticate, limiter, requirePaidSubscription } from '../middleware.js
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, TYPED_NOTE_FUNCTIONS, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
+import { retainsSourceMarkers } from './noteImages.js';
 import {
   AI_ASSISTANT_TIMEOUT_MS,
   AI_CHAT_TIMEOUT_MS,
@@ -54,21 +55,32 @@ export function aiRoutes(app: Express): void {
 
       const apiKey = openAiApiKey();
       const anthropicKey = anthropicApiKey();
-      if ((!apiKey || !GATEWAY) && !anthropicKey) {
+      if ((!apiKey || !GATEWAY) && (name !== 'medical-chat' || !anthropicKey)) {
         request.log.error('AI providers are not configured');
         return void response.status(503).json({ error: 'AI service is not configured' });
       }
 
       const body = (request.body ?? {}) as Record<string, any>;
-      const typedSpec = request.actor.platformRole === 'admin_staff' ? TYPED_NOTE_FUNCTIONS[name] : undefined;
+      const imageStructure = name === 'regenerate-soap-from-transcript' && body.source === 'image/upload';
+      const imageNote = name === 'note-from-image' || imageStructure;
+      const staff = request.actor.platformRole === 'admin_staff';
+      const typedSpec = staff || imageStructure ? TYPED_NOTE_FUNCTIONS[name] : undefined;
       const spec = typedSpec ?? resolveSpec(name, body);
 
-      const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
+      // Staff may process written documentation, but cannot grant encounter consent.
+      // Both transfers require explicit confirmation; clinicians also need the chart grant.
+      const encounterConsent = !staff && (spec.requiresEncounterConsent || imageStructure);
+      const missingConsent = requestConsentRefusal(body, Boolean(encounterConsent || imageNote));
       if (missingConsent) {
         return void response.status(403).json({ error: missingConsent });
       }
 
-      if (spec.requiresEncounterConsent) {
+      const invalid = spec.validate?.(body);
+      if (invalid) {
+        return void response.status(400).json({ error: invalid });
+      }
+
+      if (encounterConsent) {
         const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
         if (patientMissing) {
           return void response.status(403).json({ error: patientMissing });
@@ -82,13 +94,8 @@ export function aiRoutes(app: Express): void {
         });
       }
 
-      const invalid = spec.validate?.(body);
-      if (invalid) {
-        return void response.status(400).json({ error: invalid });
-      }
-
       // Server-side consultation ownership: never trust client ownership alone.
-      const contextPatientId = typedSpec ? spec.patientIdFrom(body) : name === 'medical-chat' && body.consultationContext?.patientId;
+      const contextPatientId = typedSpec || imageNote ? spec.patientIdFrom(body) : name === 'medical-chat' && body.consultationContext?.patientId;
       if (contextPatientId) {
         const patientId = String(contextPatientId);
         try {
@@ -102,8 +109,8 @@ export function aiRoutes(app: Express): void {
           if (!owned) {
             return void response.status(403).json({ error: 'Consultation context is not available for this account' });
           }
-        } catch (err) {
-          request.log.error({ err }, 'consultation ownership check failed');
+        } catch {
+          request.log.error('consultation ownership check failed');
           return void response.status(500).json({ error: 'Unable to authorize consultation context' });
         }
       }
@@ -129,13 +136,13 @@ export function aiRoutes(app: Express): void {
               JSON.stringify({
                 provider: 'clinical-assistant',
                 prompt_chars: contentLength(userMessage),
-                attachment_count: attachments.items.length,
+                attachment_count: name === 'note-from-image' ? body.pages.length : attachments.items.length,
               }),
             ],
           );
         });
-      } catch (err) {
-        request.log.error({ err }, `${name}: disclosure audit failed, refusing to send`);
+      } catch {
+        request.log.error('AI disclosure audit failed, refusing to send');
         return void response
           .status(500)
           .json({ error: 'Unable to record disclosure; request refused' });
@@ -223,6 +230,14 @@ export function aiRoutes(app: Express): void {
               }
             }
             const content = data.choices?.[0]?.message?.content ?? '';
+            if (imageNote && (typeof content !== 'string' || !content.trim() ||
+              data.choices?.[0]?.finish_reason === 'length' || data.choices?.[0]?.finish_reason === 'content_filter' ||
+              data.choices?.[0]?.message?.refusal)) {
+              return void response.status(502).json({ error: 'AI did not return a complete result. Please try again.' });
+            }
+            if (imageStructure && !retainsSourceMarkers(body.note, content)) {
+              return void response.status(502).json({ error: 'The draft omitted an uncertain reading. Check the transcription and try structuring it again.' });
+            }
             if (!spec.json) return void response.json({ content });
             try {
               return void response.json(JSON.parse(stripFence(content)));
@@ -242,14 +257,14 @@ export function aiRoutes(app: Express): void {
           } else {
             // Classification only: the gateway's free text may echo the clinical
             // content we sent it (see upstreamFailure.ts).
-            request.log.error(await describeUpstreamFailure(upstream), 'AI gateway error');
+            request.log.error(imageNote ? { status: upstream.status } : await describeUpstreamFailure(upstream), 'AI gateway error');
             if (!isAssistant || !isProviderAvailabilityFailure(upstream.status) || !anthropicKey) {
               return void response.status(502).json({ error: 'AI service error' });
             }
           }
         } catch (err) {
           primaryError = err;
-          request.log.error({ err }, 'AI primary provider failed');
+          request.log.error('AI primary provider failed');
           if (!isAssistant || !isProviderAvailabilityFailure(null, err) || !anthropicKey) {
             return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
           }
