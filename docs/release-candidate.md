@@ -9,7 +9,7 @@ The product work for a **scribing-focused Ontario solo-clinician pilot** is in t
    - `storage/config.test.ts` must not import configuration before test env vars exist (ESM static imports hoist).
    - Refresh-token reuse must not revoke the session family on ordinary multi-tab / network-retry traffic. In-window unused refreshes **resume** without rotation; reuse within `REFRESH_REUSE_GRACE_SECONDS` (default 15) mints a successor without family revoke; reuse after the grace window still revokes (theft).
 2. **Protect `main`** — see [protect-main.md](./protect-main.md). This agent cannot apply rulesets.
-3. **Public offer** — Professional costs CAD $79 monthly or CAD $790 annually, billed in Canadian dollars. There is no free plan or free trial. Production origin is `https://gptdoc.ai` (override with `VITE_PUBLIC_SITE_URL`). Claims about HIPAA BAAs, GDPR contracts, multi-provider practices, telehealth, 24/7 support and AI diagnosis/treatment remain outside this release.
+3. **Public offer** — Doctor plans cost CAD $79 monthly or CAD $790 annually. Admin staff plans cost CAD $56 monthly or CAD $560 annually. Both include one card-required 7-day trial per account. Stripe charges the chosen plan unless the subscriber cancels before the trial ends. Production origin is `https://gptdoc.ai` (override with `VITE_PUBLIC_SITE_URL`). Claims about HIPAA BAAs, GDPR contracts, multi-provider practices, telehealth, 24/7 support and AI diagnosis/treatment remain outside this release.
 
 ## Before real patients (this VM cannot complete)
 

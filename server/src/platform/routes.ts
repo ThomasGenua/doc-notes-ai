@@ -91,18 +91,19 @@ export function platformAdminRoutes(app: Express): void {
   app.get('/admin/dashboard', async (_req, res) => {
     const [{ rows: metricRows }, { rows: activity }, { rows: issues }] = await Promise.all([
       adminPool.query(`
-        WITH paid AS (
-          SELECT s.user_id, s.plan_key, u.platform_role
+        WITH subscribed AS (
+          SELECT s.user_id, s.plan_key, s.status, u.platform_role
           FROM public.gptdoc_subscriptions s JOIN public.users u ON u.id=s.user_id
-          WHERE s.status='active' AND s.plan_key = ANY($1::text[])
+          WHERE s.status IN ('active', 'trialing') AND s.plan_key = ANY($1::text[])
             AND ((u.platform_role='doctor' AND s.plan_key = ANY($4::text[]))
               OR (u.platform_role='admin_staff' AND s.plan_key = ANY($5::text[])))
-        )
+        ), paid AS (SELECT * FROM subscribed WHERE status='active')
         SELECT
           (SELECT count(*)::int FROM public.users) AS total_users,
           (SELECT count(*)::int FROM public.users WHERE is_active) AS active_users,
           (SELECT count(*)::int FROM paid) AS active_subscriptions,
-          (SELECT count(*)::int FROM public.users u LEFT JOIN paid s ON s.user_id=u.id WHERE u.platform_role <> 'superadmin' AND s.user_id IS NULL) AS unsubscribed_users,
+          (SELECT count(*)::int FROM subscribed WHERE status='trialing') AS trialing_subscriptions,
+          (SELECT count(*)::int FROM public.users u LEFT JOIN subscribed s ON s.user_id=u.id WHERE u.platform_role <> 'superadmin' AND s.user_id IS NULL) AS unsubscribed_users,
           (SELECT count(*)::int FROM paid WHERE plan_key = ANY($2::text[])) AS monthly_subscriptions,
           (SELECT count(*)::int FROM paid WHERE plan_key = ANY($3::text[])) AS annual_subscriptions,
           (SELECT count(*)::int FROM paid WHERE platform_role='doctor') AS pro_users,

@@ -97,11 +97,13 @@ export interface BillingStatus {
     status: string;
     current_period_start: string | null;
     current_period_end: string | null;
+    trial_end: string | null;
     cancel_at_period_end: boolean;
     stripe_customer_id: string | null;
   };
   usage: { notesUsed: number; audioSecondsUsed: number };
   checkoutAvailable: boolean;
+  trialDays: number;
   portalAvailable: boolean;
 }
 
@@ -145,6 +147,7 @@ export interface AdminDashboardData {
     total_users: number;
     active_users: number;
     active_subscriptions: number;
+    trialing_subscriptions: number;
     free_users?: number;
     pro_users?: number;
     admin_staff_subscriptions?: number;
@@ -1234,6 +1237,9 @@ export const api = {
   },
 
   billing: {
+    offer(): Promise<Result<{ trialDays: number }>> {
+      return request('/billing/offer', {}, false);
+    },
     status(): Promise<Result<BillingStatus>> {
       return request<BillingStatus>('/billing/status');
     },

@@ -12,6 +12,7 @@ import {
   type AdminUserSummary,
   type Result,
 } from '@/lib/api/client';
+import { useLanguage } from '@/hooks/useLanguage';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -183,6 +184,7 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
 }
 
 function Dashboard() {
+  const { language } = useLanguage();
   const { data, loading, error } = useAdminLoad(() => api.admin.dashboard());
   if (loading) return <PageLoading />;
   if (error) return <PageError message={error} />;
@@ -190,11 +192,12 @@ function Dashboard() {
   const cards: Array<[string, number | undefined, typeof Users, string]> = [
     ['Total users', metrics.total_users, Users, 'tone-mint'],
     ['Active users', metrics.active_users, Activity, 'tone-mint'],
-    ['Active subscriptions', metrics.active_subscriptions, CreditCard, 'tone-violet'],
+    [language === 'fr' ? 'Abonnements payants actifs' : 'Active paid subscriptions', metrics.active_subscriptions, CreditCard, 'tone-violet'],
+    [language === 'fr' ? 'Essais en cours' : 'Subscriptions in trial', metrics.trialing_subscriptions, CreditCard, 'tone-mint'],
     ['Pending verifications', metrics.pending_verifications, UserCog, 'tone-sun'],
     ['Verified doctors', metrics.verified_doctors, BadgeCheck, 'tone-mint'],
-    ['Doctor subscriptions', metrics.pro_users, Layers3, 'tone-violet'],
-    ['Admin staff subscriptions', metrics.admin_staff_subscriptions, CreditCard, 'tone-sun'],
+    [language === 'fr' ? 'Médecins avec abonnement payant' : 'Paying doctors', metrics.pro_users, Layers3, 'tone-violet'],
+    [language === 'fr' ? 'Personnel avec abonnement payant' : 'Paying admin staff', metrics.admin_staff_subscriptions, CreditCard, 'tone-sun'],
     ['Connected OSCAR installations', metrics.connected_oscar_installations, Link2, 'tone-sun'],
     ['Connection issues', metrics.failed_oscar_connections, Unplug, 'tone-coral'],
   ];

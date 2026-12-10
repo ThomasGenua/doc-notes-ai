@@ -45,7 +45,7 @@ export function mailDeliveryConfigured(): boolean {
   return Boolean(RESEND_KEY);
 }
 
-export async function send(mail: Mail): Promise<void> {
+export async function send(mail: Mail, idempotencyKey?: string): Promise<void> {
   if (CAPTURE_DIR) {
     await mkdir(CAPTURE_DIR, { recursive: true });
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -77,6 +77,7 @@ export async function send(mail: Mail): Promise<void> {
       headers: {
         Authorization: `Bearer ${RESEND_KEY}`,
         'Content-Type': 'application/json',
+        ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey }),
       },
       body: JSON.stringify({ from: FROM, to: mail.to, subject: mail.subject, text: mail.text }),
       signal,
@@ -100,6 +101,20 @@ export async function send(mail: Mail): Promise<void> {
 const APP_URL = process.env.APP_URL ?? 'http://localhost:5173';
 
 export const templates = {
+  trialEnding: (end: Date, staff: boolean, annual: boolean, cents: number, currency: string): Omit<Mail, 'to'> => {
+    const date = (locale: string) => end.toLocaleDateString(locale, { dateStyle: 'long', timeZone: 'UTC' });
+    const amount = (locale: string) => (cents / 100).toLocaleString(locale, { style: 'currency', currency, currencyDisplay: 'code' });
+    return {
+      subject: 'Your GPTDoc trial is ending / Votre essai GPTDoc prend fin',
+      text: `Your free trial of the ${staff ? 'Admin staff' : 'Doctor'} ${annual ? 'annual' : 'monthly'} plan ends on ${date('en-CA')} (UTC). Your next automatic charge is estimated at ${amount('en-CA')}. Cancel before the trial ends to avoid this charge.
+
+Votre essai gratuit du forfait ${annual ? 'annuel' : 'mensuel'} pour ${staff ? 'le personnel administratif' : 'les médecins'} prend fin le ${date('fr-CA')} (UTC). Le prochain prélèvement automatique est estimé à ${amount('fr-CA')}. Annulez avant la fin de l’essai pour éviter ce prélèvement.
+
+Manage or cancel your subscription / Gérer ou annuler votre abonnement
+${APP_URL}/app?view=subscription`,
+    };
+  },
+
   verifyEmail: (token: string): Omit<Mail, 'to'> => ({
     subject: 'Verify your GPTDoc account',
     text: `Confirm your email address to finish setting up your account:

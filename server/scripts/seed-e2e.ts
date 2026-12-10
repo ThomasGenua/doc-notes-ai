@@ -79,10 +79,11 @@ async function ensureAccount(email: string, fullName: string, role: 'doctor' | '
     );
 
     await tx.query(
-      `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status)
-       VALUES ($1, $2, 'active') ON CONFLICT (user_id) DO UPDATE
-         SET plan_key=EXCLUDED.plan_key, status='active'`,
-      [id, role === 'admin_staff' ? 'admin_monthly' : 'pro_monthly'],
+      `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status, trial_end)
+       VALUES ($1, $2, $3, CASE WHEN $3='trialing' THEN now()+interval '7 days' END)
+       ON CONFLICT (user_id) DO UPDATE SET plan_key=EXCLUDED.plan_key, status=EXCLUDED.status,
+         trial_end=EXCLUDED.trial_end, cancel_at_period_end=false`,
+      [id, role === 'admin_staff' ? 'admin_monthly' : 'pro_monthly', role === 'admin_staff' ? 'trialing' : 'active'],
     );
     return id;
   });

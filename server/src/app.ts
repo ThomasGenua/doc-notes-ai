@@ -61,6 +61,7 @@ export function buildApp(): Express {
         paths: [
           'req.headers.authorization',
           'req.headers.cookie',
+          'req.headers["stripe-signature"]',
           'req.body',
           'req.url',
           'req.originalUrl',

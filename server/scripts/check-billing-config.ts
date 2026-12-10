@@ -115,6 +115,7 @@ if (stripe) {
           'customer.subscription.created',
           'customer.subscription.updated',
           'customer.subscription.deleted',
+          'customer.subscription.trial_will_end',
           'invoice.payment_failed',
         ];
         const acceptsAll = endpoint.enabled_events.includes('*');
@@ -135,6 +136,7 @@ if (stripe) {
     const configurations = await stripe.billingPortal.configurations.list({ active: true, is_default: true, limit: 10 });
     const portal = configurations.data.find((item) => item.active && item.is_default && item.livemode === liveMode);
     if (!portal) fail('No active default Stripe Billing Portal configuration exists in this Stripe mode.');
+    else if (!portal.features.subscription_cancel.enabled) fail('Enable subscription cancellation in the default Stripe Billing Portal.');
     else pass('An active default Stripe Billing Portal configuration exists.');
   } catch {
     fail(`Stripe Billing Portal configuration could not be verified.`);

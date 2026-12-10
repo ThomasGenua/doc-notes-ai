@@ -308,8 +308,7 @@ export default function Index() {
     }
   }, [user, platformRole, capabilities.scribe]);
 
-  // Paid subscription is required for clinical views. Account/settings and
-  // subscription management stay reachable so the doctor can subscribe.
+  // Active and trialing accounts can open their workspace. Other accounts can manage billing and settings.
   // Server APIs independently enforce the same rule (subscription_required).
   useEffect(() => {
     if (!resolvedRole || resolvedRole === 'superadmin') return;
@@ -966,7 +965,7 @@ export default function Index() {
           {currentView === "drug-interactions" && <DrugInteractionView />}
           {currentView === "referral-letter" && <ReferralLetterView />}
           {currentView === "settings" && <ProfileSettingsView onNavigate={setCurrentView} />}
-          {currentView === "subscription" && <SubscriptionView />}
+          {currentView === "subscription" && <SubscriptionView hasAccess={hasActiveSubscription} refreshAccess={retryRoles} />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
           {currentView === "task-form" && <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />}
           {currentView === "documents" && <DocumentsView patients={patients} />}

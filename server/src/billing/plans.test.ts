@@ -30,6 +30,7 @@ describe('GPTDoc subscription configuration', () => {
     it(`grants active ${key} access only to the matching account type`, () => {
       for (const role of ['doctor', 'admin_staff'] as const) {
         assert.equal(hasPaidPlan(role, 'active', key), plansForAccount(role).includes(key));
+        assert.equal(hasPaidPlan(role, 'trialing', key), plansForAccount(role).includes(key));
         assert.equal(hasPaidPlan(role, 'past_due', key), false);
         assert.equal(hasPaidPlan(role, 'active', 'free'), false);
       }
@@ -41,15 +42,16 @@ describe('GPTDoc subscription configuration', () => {
     assert.equal(planKeyForStripePrice(prices.admin_monthly, { ...prices, admin_monthly: undefined }), null);
   });
 
-  it('treats only active as paid access (no trial)', () => {
-    assert.equal(isPaidSubscriptionStatus('active'), true);
-    assert.equal(isPaidSubscriptionStatus('trialing'), false);
-    assert.equal(isPaidSubscriptionStatus('past_due'), false);
+  it('grants plan access for active and trialing subscriptions only', () => {
+    for (const status of ['active', 'trialing']) assert.equal(isPaidSubscriptionStatus(status), true);
+    for (const status of ['inactive', 'past_due', 'unpaid', 'paused', 'incomplete', 'incomplete_expired', 'canceled']) {
+      assert.equal(isPaidSubscriptionStatus(status), false);
+    }
   });
 
   it('does not offer plan management for incomplete or cancelled checkouts', () => {
     assert.equal(isManageableSubscriptionStatus('active'), true);
-    assert.equal(isManageableSubscriptionStatus('past_due'), true);
+    for (const status of ['trialing', 'past_due', 'unpaid', 'paused']) assert.equal(isManageableSubscriptionStatus(status), true);
     assert.equal(isManageableSubscriptionStatus('incomplete'), false);
     assert.equal(isManageableSubscriptionStatus('incomplete_expired'), false);
     assert.equal(isManageableSubscriptionStatus('canceled'), false);

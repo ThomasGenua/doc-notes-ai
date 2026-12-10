@@ -79,6 +79,7 @@ const schema = z.object({
   STRIPE_PRO_YEARLY_PRICE_ID: optionalSecret,
   STRIPE_ADMIN_MONTHLY_PRICE_ID: optionalSecret,
   STRIPE_ADMIN_YEARLY_PRICE_ID: optionalSecret,
+  BILLING_TRIAL_DAYS: z.preprocess(emptyToUndef, z.coerce.number().int().min(0).max(730).default(7)),
   // Dedicated key for organization and provider OSCAR credentials. It is not
   // shared with TOTP so rotating one class of secret cannot invalidate the
   // other. Optional at process boot for installations that have not enabled

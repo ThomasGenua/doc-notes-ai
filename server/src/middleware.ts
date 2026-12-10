@@ -147,7 +147,7 @@ export function limiter(max: number, windowMs: number) {
   });
 }
 
-/** Paid clinical features require an active Stripe-synced subscription. */
+/** Clinical access includes the trial on the account's own plan. */
 export function requirePaidSubscription(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction): void {
   void adminPool
     .query<{ status: string; plan_key: string; platform_role: PlatformRole }>(

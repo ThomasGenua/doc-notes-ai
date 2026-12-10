@@ -9,6 +9,10 @@ Production runs the `gptdoc-v1-launch` line. `main` split from it on
 branch cut from the exact commit production runs.
 
 
+## [Unreleased] — Subscription trials
+
+Doctor and Admin staff accounts can start one seven-day free trial when they enter a card for their first subscription. Stripe charges the selected monthly or annual CAD price when the trial ends unless the subscriber cancels beforehand. The Subscription page shows the trial end date and links to cancellation. A bilingual email reminds subscribers before conversion.
+
 ## [Unreleased] — Typography
 
 The public site, sign-in pages, doctor and admin-staff workspaces, and superadmin portal now use self-hosted Poppins, with lighter headings and controls.
@@ -19,7 +23,7 @@ Admin staff can sign up, confirm their email, manage appointments and turn typed
 
 ## [Unreleased] — Professional pricing
 
-Professional costs CAD $79 per month or CAD $790 per year. Annual billing saves CAD $158 compared with twelve monthly payments. There is no free plan or free trial.
+Professional costs CAD $79 per month or CAD $790 per year. Annual billing saves CAD $158 compared with twelve monthly payments.
 
 ## [Unreleased] — compliance-fixes
 

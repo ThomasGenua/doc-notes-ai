@@ -17,7 +17,7 @@ the reason.
 
 ## Individual subscriptions
 
-Doctors pay CAD $79 monthly or CAD $790 annually. Admin staff pay CAD $56 monthly or CAD $560 annually for typed notes, AI conversion, scheduling and check-in. Each account has its own Stripe subscription. [Billing configuration](server/README.md#gptdoc-subscriptions)
+Doctors pay CAD $79 monthly or CAD $790 annually. Admin staff pay CAD $56 monthly or CAD $560 annually for typed notes, AI conversion, scheduling and check-in. Each account gets one 7-day free trial on its first subscription. Stripe requires a card and automatically charges the selected price when the trial ends unless the subscriber cancels beforehand. Returning subscribers pay at checkout. [Billing configuration](server/README.md#gptdoc-subscriptions)
 
 ## Layout
 

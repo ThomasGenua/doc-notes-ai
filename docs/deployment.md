@@ -28,7 +28,7 @@ been removed; that env var is optional/unused for enforcement.
 
 ## Configure subscriptions
 
-Apply the account and plan migration before deploying the API and frontend. Configure the four recurring CAD prices on the API and run `npm run billing:check` from `server/` to verify Stripe and the database catalogue. Each account type has its own monthly and annual prices. [Billing settings](../server/README.md#gptdoc-subscriptions)
+Apply the account and plan migrations, including `20261210000000_subscription_trials.sql`, before deploying the API and frontend. Enable `customer.subscription.trial_will_end` on the live `/billing/webhook` endpoint, enable cancellation in the Billing Portal and check the mail sender. `BILLING_TRIAL_DAYS` defaults to 7 on the API. Use 0 to disable new trials. Configure the four recurring CAD prices on the API and run `npm run billing:check` from `server/` to verify Stripe and the database catalogue. Each account type has its own monthly and annual prices. [Billing settings](../server/README.md#gptdoc-subscriptions)
 
 ## Prepare the frontend
 

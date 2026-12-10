@@ -38,10 +38,10 @@ export function planKeyForStripePrice(
 }
 
 export function isPaidSubscriptionStatus(status: string | null | undefined): boolean {
-  return status === 'active';
+  return status === 'active' || status === 'trialing';
 }
 
 /** States that represent a subscription which was successfully established. */
 export function isManageableSubscriptionStatus(status: string | null | undefined): boolean {
-  return status === 'active' || status === 'past_due' || status === 'unpaid' || status === 'paused';
+  return isPaidSubscriptionStatus(status) || status === 'past_due' || status === 'unpaid' || status === 'paused';
 }

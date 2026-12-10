@@ -5,11 +5,13 @@ import { Brand } from "@/components/Brand";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { trialTerms, useTrialOffer } from '@/hooks/useTrialOffer';
 import { publicSiteUrl } from "@/lib/publicSite";
 
 const Terms = () => {
   const { language } = useLanguage();
   const isFr = language === "fr";
+  const days = useTrialOffer();
 
   return (
     <>
@@ -58,7 +60,7 @@ const Terms = () => {
             <p>GPTDoc rédige la documentation à partir de la visite. Les fonctions d'IA clinique qui diagnostiquent ou proposent un traitement sont éteintes par défaut. Rien ici ne remplace le jugement professionnel du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
-            <p>Chaque compte dispose d’un abonnement individuel facturé par Stripe. Les médecins paient 79 $ CAD par mois ou 790 $ CAD par an. Le personnel administratif paie 56 $ CAD par mois ou 560 $ CAD par an. Tous les abonnements sont facturés en dollars canadiens. Il n'y a ni forfait gratuit ni essai. Les conditions affichées au moment de l'abonnement, y compris les taxes applicables et les modalités de remboursement, s'appliquent.</p>
+            <p>Chaque compte dispose d’un abonnement individuel facturé par Stripe. Les médecins paient 79 $ CAD par mois ou 790 $ CAD par an. Le personnel administratif paie 56 $ CAD par mois ou 560 $ CAD par an. Tous les abonnements sont facturés en dollars canadiens. {days ? trialTerms(days, true) : 'Si votre abonnement comprend un essai, annulez avant la date de fin indiquée lors du paiement pour éviter le renouvellement automatique.'} Les conditions affichées au moment de l'abonnement, y compris les taxes applicables et les modalités de remboursement, s'appliquent.</p>
 
             <h2>6. Utilisation acceptable</h2>
             <ul>
@@ -102,7 +104,7 @@ const Terms = () => {
             <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>Each account has an individual subscription billed through Stripe. Doctors pay CAD $79 per month or CAD $790 per year. Admin staff pay CAD $56 per month or CAD $560 per year. All subscription prices are billed in Canadian dollars. There is no free plan or free trial. The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
+            <p>Each account has an individual subscription billed through Stripe. Doctors pay CAD $79 per month or CAD $790 per year. Admin staff pay CAD $56 per month or CAD $560 per year. All subscription prices are billed in Canadian dollars. {days ? trialTerms(days, false) : 'If your subscription includes a trial, cancel before the end date shown at checkout to avoid automatic billing.'} The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>

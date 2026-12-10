@@ -22,8 +22,7 @@ export type UsageReservation =
 /**
  * Atomically reserves plan capacity for one outbound paid-provider request.
  *
- * Only an active paid subscription may reserve AI/transcription capacity.
- * There is no free plan and no trial. Other Stripe states are denied.
+ * Active and trialing subscriptions share the account's plan limits and capabilities.
  */
 export async function reserveUsage(
   userId: string,
@@ -49,7 +48,7 @@ export async function reserveUsage(
            FROM public.gptdoc_subscriptions s
            JOIN public.users u ON u.id=s.user_id
           WHERE s.user_id=$1
-            AND s.status = 'active'
+            AND s.status IN ('active', 'trialing')
             AND s.plan_key = ANY($3::text[])
             AND (u.platform_role='superadmin' OR (s.plan_key = ANY($4::text[])) = (u.platform_role = 'admin_staff'))
             AND ($2 <> 'transcription_second' OR u.platform_role <> 'admin_staff')

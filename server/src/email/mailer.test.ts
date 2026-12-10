@@ -40,6 +40,7 @@ describe('mail delivery is bounded', () => {
 
   /** Set per test: what the stubbed Resend endpoint does. */
   let respond: (signal: AbortSignal | null | undefined) => Promise<Response>;
+  let idempotencyKey: string | null = null;
   let sawSignal: AbortSignal | null | undefined;
 
   before(async () => {
@@ -57,6 +58,7 @@ describe('mail delivery is bounded', () => {
       const [input, init] = args;
       if (String(input).startsWith('https://api.resend.com/')) {
         sawSignal = init?.signal;
+        idempotencyKey = new Headers(init?.headers).get('Idempotency-Key');
         return respond(init?.signal);
       }
       return realFetch(...args);
@@ -185,7 +187,8 @@ describe('mail delivery is bounded', () => {
   it('succeeds normally, and still arms the bound when it does', async () => {
     respond = async () => new Response('{"id":"abc"}', { status: 200 });
 
-    await send(mail);
+    await send(mail, 'gptdoc-trial-ending/evt_fixture');
+    assert.equal(idempotencyKey, 'gptdoc-trial-ending/evt_fixture');
     assert.ok(sawSignal, 'the delivery went out with no deadline on it');
   });
 });

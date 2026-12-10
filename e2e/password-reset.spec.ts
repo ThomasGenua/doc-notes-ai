@@ -37,4 +37,5 @@ test('a registered clinician verifies email, resets their password, and signs in
   await page.getByRole('dialog', { name: 'Welcome to GPTDoc' }).getByRole('button', { name: 'Skip' }).click();
   await expect(page.getByRole('button', { name: new RegExp('Open profile menu for ' + name) })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start 7-day free trial' })).toHaveCount(2);
 });

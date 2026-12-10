@@ -15,18 +15,25 @@ it('meters typed notes for all four paid plans and excludes staff transcription 
       await adminPool.query(`INSERT INTO public.users (id,email,platform_role,professional_verification_status)
         VALUES ($1,$2,$3,$4)`, [id, id + '@example.test', role, role === 'doctor' ? 'verified' : 'not_required']);
       for (const key of plansForAccount(role)) {
-        await adminPool.query(`INSERT INTO public.gptdoc_subscriptions (user_id,plan_key,status) VALUES ($1,$2,'active')
-          ON CONFLICT (user_id) DO UPDATE SET plan_key=EXCLUDED.plan_key,status='active'`, [id, key]);
-        const note = await reserveUsage(id, 'ai_note', 1);
-        assert.ok(note.allowed);
-        assert.equal(note.planKey, key);
-        await releaseUsage(note.id);
-        const audio = await reserveUsage(id, 'transcription_second', 1);
-        assert.equal(audio.allowed, role === 'doctor');
-        if (audio.allowed) await releaseUsage(audio.id);
+        for (const status of ['trialing', 'active', 'canceled', 'incomplete']) {
+          await adminPool.query(`INSERT INTO public.gptdoc_subscriptions (user_id,plan_key,status) VALUES ($1,$2,$3)
+            ON CONFLICT (user_id) DO UPDATE SET plan_key=EXCLUDED.plan_key,status=EXCLUDED.status`, [id, key, status]);
+          const allowed = status === 'active' || status === 'trialing';
+          const note = await reserveUsage(id, 'ai_note', 1);
+          assert.equal(note.allowed, allowed);
+          if (note.allowed) {
+            assert.equal(note.planKey, key);
+            await releaseUsage(note.id);
+          }
+          const audio = await reserveUsage(id, 'transcription_second', 1);
+          assert.equal(audio.allowed, allowed && role === 'doctor');
+          if (audio.allowed) await releaseUsage(audio.id);
+        }
+        const { rows } = await adminPool.query('SELECT trial_used_at FROM public.gptdoc_subscriptions WHERE user_id=$1', [id]);
+        assert.ok(rows[0].trial_used_at, 'trial history survives canceling and starting another checkout');
       }
     }
-    await adminPool.query("UPDATE public.gptdoc_subscriptions SET plan_key='admin_monthly' WHERE user_id=$1", [ids.doctor]);
+    await adminPool.query("UPDATE public.gptdoc_subscriptions SET plan_key='admin_monthly', status='trialing' WHERE user_id=$1", [ids.doctor]);
     assert.equal((await reserveUsage(ids.doctor, 'ai_note', 1)).allowed, false);
   } finally {
     await adminPool.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [Object.values(ids)]);

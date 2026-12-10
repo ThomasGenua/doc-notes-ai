@@ -1,3 +1,4 @@
+import { trialTerms } from '@/hooks/useTrialOffer';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, Mail, ArrowLeft, RefreshCw } from 'lucide-react';
@@ -7,10 +8,11 @@ import { useToast } from '@/hooks/use-toast';
 interface EmailVerificationPendingProps {
   email: string;
   french?: boolean;
+  trialDays: number;
   onBack: () => void;
 }
 
-export function EmailVerificationPending({ email, onBack, french = false }: EmailVerificationPendingProps) {
+export function EmailVerificationPending({ email, onBack, trialDays, french = false }: EmailVerificationPendingProps) {
   const [isResending, setIsResending] = useState(false);
   const { toast } = useToast();
 
@@ -57,6 +59,8 @@ export function EmailVerificationPending({ email, onBack, french = false }: Emai
           <p className="text-sm text-muted-foreground text-center">
             {french ? 'Cliquez sur le lien dans le courriel pour confirmer votre compte. Pensez à vérifier vos courriels indésirables.' : "Click the link in the email to verify your account. If you don't see it, check your spam folder."}
           </p>
+
+          {trialDays > 0 && <p className="text-sm text-muted-foreground text-center">{french ? 'Connectez-vous ensuite pour choisir un forfait. ' : 'Then sign in to choose a plan. '}{trialTerms(trialDays, french)}</p>}
 
           <Button
             variant="outline"

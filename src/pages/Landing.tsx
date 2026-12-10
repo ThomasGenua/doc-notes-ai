@@ -9,6 +9,7 @@ import { WorkflowMarquee } from '@/components/landing/WorkflowMarquee';
 import { useLandingMotion } from '@/components/landing/useLandingMotion';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
+import { trialCta, trialDurationFr, useTrialOffer } from '@/hooks/useTrialOffer';
 import { publicSiteUrl } from '@/lib/publicSite';
 
 import { SignalArt } from '@/components/SignalArt';
@@ -28,6 +29,8 @@ const motifs = [
 export default function Landing() {
   const { language } = useLanguage();
   const fr = language === 'fr';
+  const days = useTrialOffer();
+  const pricingCta = days ? trialCta(days, fr) : (fr ? 'Créer un compte' : 'Create account');
   const { main, heroVisible } = useLandingMotion(language);
   const workflowCards: Array<{ icon: typeof Link2; title: string }> = [
     { icon: Link2, title: fr ? 'Compatible avec vos flux' : 'Fits existing workflows' },
@@ -78,10 +81,12 @@ export default function Landing() {
             </h1>
             <p className="mt-6 max-w-lg text-[1.0625rem] font-light leading-relaxed text-[#d5e7da] lg:text-lg">{fr ? 'GPTDoc aide les médecins en pratique privée, en clinique et à l’hôpital à saisir les visites, préparer les notes et gérer leur journée, sans remplacer leur DME.' : 'GPTDoc helps doctors in private practice, clinics, and hospitals capture visits, prepare notes, and manage the day, without replacing their EMR.'}</p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Button size="lg" variant="bright" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create account'}<ArrowRight /></Link></Button>
+              <Button size="lg" variant="bright" asChild><Link to="/auth?mode=signup">{pricingCta}<ArrowRight /></Link></Button>
               <Button size="lg" variant="inverseOutline" asChild><Link to="/how-it-works">{fr ? 'Voir le fonctionnement' : 'See how it works'}</Link></Button>
             </div>
-            <p className="mt-4 max-w-md text-xs leading-5 text-[#d5e7da]">{fr ? 'Abonnement requis. Nous visons à examiner la vérification professionnelle sous cinq jours ouvrables.' : 'Paid subscription required. We aim to review professional verification within 5 business days.'}</p>
+            <p className="mt-4 max-w-md text-xs leading-5 text-[#d5e7da]">{days
+              ? (fr ? `Essai gratuit de ${trialDurationFr(days)}, carte requise. Annulez avant la fin de l’essai pour éviter tout prélèvement. Nous visons à examiner la vérification professionnelle sous cinq jours ouvrables.` : `${days}-day free trial, card required. Cancel before day ${days} and you won't be charged. We aim to review professional verification within 5 business days.`)
+              : (fr ? 'Abonnement requis. Nous visons à examiner la vérification professionnelle sous cinq jours ouvrables.' : 'Subscription required. We aim to review professional verification within 5 business days.')}</p>
           </div>
           <HeroProductTour inView={heroVisible} />
         </div>
@@ -137,7 +142,9 @@ export default function Landing() {
 
       <section className="border-y bg-violet-wash/50">
         <div className="site-width section-space">
-          <div className="text-center"><h2 className="display-title">{fr ? 'Des tarifs simples' : 'Simple pricing'}</h2><p className="mt-3 text-muted-foreground">{fr ? 'Facturation en dollars canadiens. Il n’y a ni forfait gratuit ni essai.' : 'Billed in Canadian dollars. There is no free plan or free trial.'}</p></div>
+          <div className="text-center"><h2 className="display-title">{fr ? 'Des tarifs simples' : 'Simple pricing'}</h2><p className="mt-3 text-muted-foreground">{days
+            ? (fr ? `Essai gratuit de ${trialDurationFr(days)} sur tous les forfaits. Carte requise. Annulez avant la fin de l’essai pour éviter tout prélèvement.` : `${days}-day free trial on every plan. Card required; cancel before day ${days} and you won't be charged.`)
+            : (fr ? 'Facturation en dollars canadiens.' : 'Billed in Canadian dollars.')}</p></div>
           <div className="landing-stagger mx-auto mt-8 grid max-w-4xl gap-5 md:grid-cols-2">
             {pricingPlans.map(({ type, name, monthly, annual, savings, items }, i) => (
               <Card key={type} role="group" aria-labelledby={`pricing-${type}`} data-reveal="card" data-tilt className={`floating-card min-w-0 ${i ? 'annual-plan border-primary/50 bg-mint-wash/70' : ''}`}>
@@ -149,7 +156,7 @@ export default function Landing() {
                     <p className="annual-saving inline-block rounded-xl bg-mint px-3 py-1 text-sm font-medium text-[#15362d]">{savings}</p>
                   </div>
                   <ul className="my-6 flex-1 space-y-3 border-t pt-5">{items.map(item => <li key={item} className="flex gap-2 text-sm"><Check className="size-5 shrink-0 text-primary" />{item}</li>)}</ul>
-                  <Button variant={i ? 'default' : 'outline'} asChild><Link to={`/auth?mode=signup&type=${type}`} aria-label={`${fr ? 'Créer un compte' : 'Create account'} · ${name}`}>{fr ? 'Créer un compte' : 'Create account'}<ArrowRight /></Link></Button>
+                  <Button variant={i ? 'default' : 'outline'} className="h-auto whitespace-normal text-center" asChild><Link to={`/auth?mode=signup&type=${type}`} aria-label={`${pricingCta} · ${name}`}>{pricingCta}<ArrowRight /></Link></Button>
                 </CardContent>
               </Card>
             ))}
@@ -162,8 +169,10 @@ export default function Landing() {
           <SignalArt className="cta-art" />
           <div className="relative max-w-2xl md:w-[62%]">
             <h2 className="display-title">{fr ? 'Prêt à alléger votre prochaine journée clinique?' : 'Ready for a lighter clinical day?'}</h2>
-            <p className="mt-4 max-w-lg leading-relaxed text-[#d5e7da]">{fr ? 'Choisissez un compte de médecin ou de membre du personnel administratif et abonnez-vous pour commencer.' : 'Choose your Doctor or Admin staff account and subscribe to start documenting.'}</p>
-            <Button variant="bright" className="mt-6" size="lg" asChild><Link to="/auth?mode=signup">{fr ? 'Créer un compte' : 'Create your account'}<ArrowRight /></Link></Button>
+            <p className="mt-4 max-w-lg leading-relaxed text-[#d5e7da]">{days
+              ? (fr ? `Choisissez le forfait qui correspond à votre rôle et essayez GPTDoc gratuitement pendant ${trialDurationFr(days)}.` : `Choose the Doctor or Admin staff plan that fits your role and try GPTDoc free for ${days} days.`)
+              : (fr ? 'Choisissez le forfait qui correspond à votre rôle pour commencer.' : 'Choose the Doctor or Admin staff plan that fits your role.')}</p>
+            <Button variant="bright" className="mt-6" size="lg" asChild><Link to="/auth?mode=signup">{days ? trialCta(days, fr) : (fr ? 'Créer un compte' : 'Create your account')}<ArrowRight /></Link></Button>
           </div>
         </div>
       </section>

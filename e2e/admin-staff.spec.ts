@@ -46,6 +46,12 @@ test('admin staff convert a typed note and keep it as an unsigned draft', async 
   await expect(page.getByRole('button', { name: /Start Recording/ })).toHaveCount(0);
 });
 
+test('trialing admin staff can open their plan and see their conversion price', async ({ carolPage: page }) => {
+  await page.goto('/app?view=subscription');
+  await expect(page.getByText(/Free trial — ends .+, then CAD \$56\/month/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Start .*free trial/ })).toHaveCount(0);
+});
+
 test('admin staff signup verifies email and offers the two staff prices', async ({ page }) => {
   test.setTimeout(90_000);
   const email = 'staff.' + caseMarker().toLowerCase() + '@example.test';
@@ -66,6 +72,8 @@ test('admin staff signup verifies email and offers the two staff prices', async 
   await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Subscription', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start 7-day free trial' })).toHaveCount(2);
+  await expect(page.getByText(/Card required\. One trial per account/)).toBeVisible();
   await expect(page.getByText('CAD $56', { exact: true })).toBeVisible();
   await expect(page.getByText('CAD $560', { exact: true })).toBeVisible();
   await expect(page.getByText('CAD $79', { exact: true })).toHaveCount(0);
@@ -83,7 +91,7 @@ test('both pricing groups fit mobile, tablet and desktop in English and French',
       await page.setViewportSize({ width, height: 900 });
       for (const [name, type] of [[fr ? 'Médecins' : 'Doctors', 'doctor'], [fr ? 'Personnel administratif' : 'Admin staff', 'admin_staff']] as const) {
         const card = page.getByRole('group', { name });
-        const cta = card.getByRole('link');
+        const cta = card.getByRole('link', { name: fr ? /Commencer l’essai gratuit de 7 jours/ : /Start 7-day free trial/ });
         await expect(cta).toHaveAttribute('href', '/auth?mode=signup&type=' + type);
         const fits = await card.evaluate(el => {
           const bounds = el.getBoundingClientRect();

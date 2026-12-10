@@ -131,9 +131,18 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
 
     const dashboard = await call('/admin/dashboard', superadmin.token);
     assert.equal(dashboard.status, 200);
-    const dashboardBody = await dashboard.json() as { metrics: { total_users: number; pro_users: number } };
+    const dashboardBody = await dashboard.json() as { metrics: { total_users: number; pro_users: number; active_subscriptions: number; trialing_subscriptions: number; unsubscribed_users: number } };
     assert.ok(dashboardBody.metrics.total_users >= 2);
     assert.ok(dashboardBody.metrics.pro_users >= 1);
+    await db.adminPool.query("UPDATE public.gptdoc_subscriptions SET status='trialing' WHERE user_id=$1", [doctor.id]);
+    try {
+      const trialMetrics = (await (await call('/admin/dashboard', superadmin.token)).json() as typeof dashboardBody).metrics;
+      assert.equal(trialMetrics.trialing_subscriptions, dashboardBody.metrics.trialing_subscriptions + 1);
+      assert.equal(trialMetrics.active_subscriptions, dashboardBody.metrics.active_subscriptions - 1);
+      assert.equal(trialMetrics.unsubscribed_users, dashboardBody.metrics.unsubscribed_users);
+    } finally {
+      await db.adminPool.query("UPDATE public.gptdoc_subscriptions SET status='active' WHERE user_id=$1", [doctor.id]);
+    }
 
     const users = await call(`/admin/users?search=${encodeURIComponent(doctor.email)}`, superadmin.token);
     assert.equal(users.status, 200);

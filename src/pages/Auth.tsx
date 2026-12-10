@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LanguageToggle } from '@/components/LanguageToggle';
+import { trialTerms, useTrialOffer } from '@/hooks/useTrialOffer';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { AccountType } from '@/lib/accountCapabilities';
 import { useToast } from '@/hooks/use-toast';
@@ -69,6 +70,7 @@ export default function Auth() {
   const [accountType, setAccountType] = useState<AccountType>(params.get('type') === 'admin_staff' ? 'admin_staff' : 'doctor');
   const isDoctor = accountType === 'doctor';
   const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin');
+  const trialDays = useTrialOffer(mode === 'signup' || mode === 'verify-email');
   const [busy, setBusy] = useState(false);
   const [resetToken, setResetToken] = useState<string | null>(null);
   // Set once signIn() reports the password was correct but a second factor is
@@ -135,7 +137,7 @@ export default function Auth() {
     return <TwoFactorVerify onVerify={verify} onBack={() => setPendingTwoFactor(null)} isProcessing={busy} />;
   }
 
-  if (mode === 'verify-email') return <EmailVerificationPending french={fr} email={form.email} onBack={() => setMode('signin')} />;
+  if (mode === 'verify-email') return <EmailVerificationPending french={fr} trialDays={trialDays} email={form.email} onBack={() => setMode('signin')} />;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true);
@@ -307,6 +309,7 @@ export default function Auth() {
         {isDoctor && <PracticeSettingQuestion value={form.practiceSetting} approved={form.privacyOfficerApproval}
           onChange={practiceSetting => setForm(previous => ({ ...previous, practiceSetting }))}
           onApprovalChange={privacyOfficerApproval => setForm(previous => ({ ...previous, privacyOfficerApproval }))} />}
+        {trialDays > 0 && <p className="text-sm text-muted-foreground">{trialTerms(trialDays, fr)}</p>}
         <TermsCheckbox checked={form.terms} onCheckedChange={terms => setForm({...form, terms})} />
         {isDoctor && <div className="flex gap-3 rounded-xl bg-primary/10 p-4 text-xs leading-5 text-muted-foreground">
           <LockKeyhole className="h-5 w-5 shrink-0 text-primary" />

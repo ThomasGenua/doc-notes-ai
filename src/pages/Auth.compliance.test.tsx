@@ -8,7 +8,7 @@ import { LanguageProvider } from '@/hooks/useLanguage';
 const { signUp, signIn, toast } = vi.hoisted(() => ({ signUp: vi.fn(), signIn: vi.fn(), toast: vi.fn() }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null, loading: false, signUp, signIn, verifyTwoFactor: vi.fn() }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
-vi.mock('@/lib/api/client', () => ({ api: { auth: { getSession: async () => ({ data: { session: null } }) } } }));
+vi.mock('@/lib/api/client', () => ({ api: { billing: { offer: async () => ({ data: { trialDays: 7 } }) }, auth: { getSession: async () => ({ data: { session: null } }) } } }));
 globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 const mount = (mode = 'signup') => render(<HelmetProvider><MemoryRouter initialEntries={[`/auth?mode=${mode}`]}><LanguageProvider><Auth /></LanguageProvider></MemoryRouter></HelmetProvider>);
 beforeEach(() => { vi.clearAllMocks(); signUp.mockResolvedValue({ error: null }); signIn.mockResolvedValue({ error: null }); });
