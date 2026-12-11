@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { Actor } from '../../db.js';
+import type { Actor, Executor } from '../../db.js';
 import { regionalPractice } from '../../account/workspace-region.js';
 import { fhirConnection, FhirTransport, fhirId } from '../../interop/fhir-r4.js';
 import { digest, id, parse, WorkflowError } from './shared.js';
 import { practiceTransaction } from './practice-work.js';
 
 const target = z.object({ noteId: id, patientRef: fhirId, encounterRef: fhirId }).strict();
-async function source(actor: Actor, noteId: string) {
-  return practiceTransaction(actor, async (tx) => {
+async function source(actor: Actor, noteId: string, executor?: Executor) {
+  const load = async (tx: Executor) => {
     const clinic = await regionalPractice(tx, actor);
     if (!clinic || !['owner', 'admin', 'provider'].includes(clinic.role))
       throw new WorkflowError(403, 'A clinical practice membership is required.');
@@ -67,7 +67,8 @@ async function source(actor: Actor, noteId: string) {
       patientId: n.patient_id,
       hash: digest({ noteId, patientId: n.patient_id, local, signedAt, text }),
     };
-  });
+  };
+  return executor ? load(executor) : practiceTransaction(actor, load);
 }
 // Addenda are append-only. Reconstruct the exact previously approved bytes after a lost
 // write, without storing a second copy of the clinical note in the filing ledger.
@@ -123,15 +124,18 @@ export async function fhirFiling(actor: Actor, action: string, raw: unknown) {
       if (!c || !['owner', 'provider', 'admin'].includes(c.role)) return { enabled: false };
       const conf = await fhirConnection(c.id, c.country);
       if (!conf) return { enabled: false };
+      const current = await source(actor, b.noteId, tx);
       const records = (
         await tx.query(
-          `SELECT id,remote_id AS "remoteId",verified_at AS "verifiedAt" FROM private.fhir_filings WHERE physician_id=$1 AND
-        practice_id=$2 AND note_id=$3 AND destination=$4 ORDER BY verified_at DESC NULLS FIRST`,
-          [actor.userId, c.id, b.noteId, conf.baseUrl],
+          `SELECT id,remote_id AS "remoteId",verified_at AS "verifiedAt",
+        (remote_id IS NOT NULL AND verified_at IS NOT NULL AND source_hash=$5) AS "matchesCurrent"
+        FROM private.fhir_filings WHERE physician_id=$1 AND
+        practice_id=$2 AND note_id=$3 AND destination=$4 ORDER BY verified_at DESC NULLS FIRST,id`,
+          [actor.userId, c.id, b.noteId, conf.baseUrl, current.hash],
         )
       ).rows;
       return { enabled: true, name: conf.name, records };
-    });
+    }, { repeatableRead: true });
   }
   if (action !== 'preview' && action !== 'file') throw new WorkflowError(404, 'Unknown FHIR action.');
   const b =

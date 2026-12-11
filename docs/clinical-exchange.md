@@ -60,6 +60,15 @@ Run `npm --prefix server run qualify:fhir -- /protected/synthetic-fixture.json` 
 
 Use `mode: clinical` for a clinic-authorized live connection. Under a signed note, open **File through a clinic FHIR connection**, verify the matched chart, encounter and document including addenda, then confirm. If the optional identifier system is configured, the local chart’s external reference must match it. A receipt requires a matching read-back of the remote patient, encounter, filing identifier and attachment bytes. After an interrupted write, reconcile the previous reservation. If the EMR received no copy and addenda were recorded meanwhile, previewing the same chart and encounter recovers the exact previously approved text. Confirm that copy first, then preview and file the amendment. An amendment links its predecessor using FHIR `relatesTo`. Vendor sandbox acceptance, real clinical endpoint credentials and release approval are specific to each installation.
 
+Checking the connection also compares each verified receipt with the current
+signed source, including all saved addenda and the chart identity. Earlier copies
+remain visible as historical receipts, not confirmation of the current copy.
+Filing or reconciling refreshes this comparison; a failed or disabled connection
+check clears the previous displayed status. This is a local source comparison
+against a previously verified receipt, not a new remote read-back. A new
+preview and filing still recheck the destination and source. The separate manual
+handoff ledger continues to require the clinician's explicit confirmation.
+
 ## Native visit recorder
 
 From `mobile/`, run `npm ci`. Set `EXPO_PUBLIC_CLINIC_ORIGIN` to the exact HTTPS origin of the clinic web deployment with the mobile transfer route. Run `npm run ios` using Xcode or `npm run android` with an Android SDK. The project uses Expo native prebuild. `npm run check` type-checks it and `npm run bundle` produces both platform JavaScript bundles. Configure the web deployment’s optional `VITE_RECORDER_IOS_URL` and `VITE_RECORDER_ANDROID_URL` for clinic-managed distribution links.

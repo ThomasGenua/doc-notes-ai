@@ -2,30 +2,27 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
-import type { FhirFilingPreview } from '@/lib/api/database.types';
+import type { FhirFilingPreview, FhirFilingStatus } from '@/lib/api/database.types';
 
 export function FhirFiling({ noteId }: { noteId: string }) {
   const ui = useUiTranslation();
   const client = useWorkflowClient('fhir:' + noteId);
-  const [status, setStatus] = useState<{
-    enabled: boolean;
-    name?: string;
-    records?: { id: string; remoteId: string | null }[];
-  } | null>(null);
+  const [status, setStatus] = useState<FhirFilingStatus | null>(null);
   const [patientRef, setPatient] = useState(''),
     [encounterRef, setEncounter] = useState('');
-  const [preview, setPreview] = useState<FhirFilingPreview | null>(null),
-    [receipt, setReceipt] = useState('');
+  const [preview, setPreview] = useState<FhirFilingPreview | null>(null);
+  const checkConnection = async () => {
+    setPreview(null);
+    setStatus(null);
+    setStatus(await client.run<FhirFilingStatus>('fhir-filing/status', { noteId }));
+  };
   return (
     <details className="space-y-2 rounded border p-3">
       <summary>{ui('File through a clinic FHIR connection')}</summary>
       <Button
         variant="outline"
         disabled={client.busy}
-        onClick={async () => {
-          setPreview(null);
-          setStatus(await client.run('fhir-filing/status', { noteId }));
-        }}
+        onClick={checkConnection}
       >
         {ui('Check clinic connection')}
       </Button>
@@ -39,10 +36,17 @@ export function FhirFiling({ noteId }: { noteId: string }) {
       {status?.enabled && (
         <>
           <p>{status.name}</p>
-          {status.records?.map((r) => (
+          {status.records.map((r) => (
             <div key={r.id}>
               {r.remoteId ? (
-                ui('Verified in the EMR · {reference}', { reference: 'DocumentReference/' + r.remoteId })
+                <p role="status">
+                  {ui(
+                    r.matchesCurrent
+                      ? 'Verified in the EMR · {reference}'
+                      : 'Earlier signed copy in the EMR · {reference}',
+                    { reference: 'DocumentReference/' + r.remoteId },
+                  )}
+                </p>
               ) : (
                 <Button
                   variant="outline"
@@ -52,10 +56,7 @@ export function FhirFiling({ noteId }: { noteId: string }) {
                       noteId,
                       filingId: r.id,
                     });
-                    if (result) {
-                      setReceipt(result.remoteId);
-                      setStatus(await client.run('fhir-filing/status', { noteId }));
-                    }
+                    if (result) await checkConnection();
                   }}
                 >
                   {ui('Reconcile previous filing with the EMR')}
@@ -63,6 +64,11 @@ export function FhirFiling({ noteId }: { noteId: string }) {
               )}
             </div>
           ))}
+          {status.records.some((r) => r.remoteId) && !status.records.some((r) => r.matchesCurrent) && (
+            <p role="status">
+              {ui('The current signed note and addenda are not verified in this EMR. Preview and file the current copy.')}
+            </p>
+          )}
           <label className="block">
             {ui('EMR patient ID')}{' '}
             <input
@@ -72,7 +78,6 @@ export function FhirFiling({ noteId }: { noteId: string }) {
               onChange={(e) => {
                 setPatient(e.target.value);
                 setPreview(null);
-                setReceipt('');
               }}
             />
           </label>
@@ -85,16 +90,16 @@ export function FhirFiling({ noteId }: { noteId: string }) {
               onChange={(e) => {
                 setEncounter(e.target.value);
                 setPreview(null);
-                setReceipt('');
               }}
             />
           </label>
           <Button
             variant="outline"
             disabled={client.busy || !patientRef || !encounterRef}
-            onClick={async () =>
-              setPreview(await client.run('fhir-filing/preview', { noteId, patientRef, encounterRef }))
-            }
+            onClick={async () => {
+              setPreview(null);
+              setPreview(await client.run<FhirFilingPreview>('fhir-filing/preview', { noteId, patientRef, encounterRef }));
+            }}
           >
             {ui('Match chart and preview signed copy')}
           </Button>
@@ -122,10 +127,7 @@ export function FhirFiling({ noteId }: { noteId: string }) {
                     reviewHash: preview.reviewHash,
                     confirmed: true,
                   });
-                  if (r) {
-                    setReceipt(r.remoteId);
-                    setPreview(null);
-                  }
+                  if (r) await checkConnection();
                 }}
               >
                 {ui('Confirm destination and file signed copy')}
@@ -133,11 +135,6 @@ export function FhirFiling({ noteId }: { noteId: string }) {
             </div>
           )}
         </>
-      )}
-      {receipt && (
-        <p role="status">
-          {ui('Verified in the EMR · {reference}', { reference: 'DocumentReference/' + receipt })}
-        </p>
       )}
       {client.error && <p role="alert">{client.error}</p>}
     </details>

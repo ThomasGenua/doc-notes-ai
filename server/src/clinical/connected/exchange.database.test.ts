@@ -596,9 +596,11 @@ describe(
         assert.deepEqual(await fhirFiling(a, 'file', body), { remoteId: 'D1' });
         assert.equal(posts, 1);
         const status = (await fhirFiling(a, 'status', { noteId: note })) as {
-          records: { remoteId: string }[];
+          records: { remoteId: string; matchesCurrent: boolean }[];
         };
         assert.equal(status.records[0]!.remoteId, 'D1');
+        assert.equal(status.records[0]!.matchesCurrent, true);
+        await assert.rejects(fhirFiling(a, 'status', { noteId: randomUUID() }), { status: 409 });
         const add = (text: string) =>
           db.withActor(a, (tx) =>
             tx.query(
@@ -610,6 +612,8 @@ describe(
           fhirFiling(a, 'preview', b) as Promise<{ reviewHash: string; text: string; earlierCopy: boolean }>;
         const file = (reviewHash: string) => fhirFiling(a, 'file', { ...b, confirmed: true, reviewHash });
         await add('First amendment');
+        const amended = (await fhirFiling(a, 'status', { noteId: note })) as typeof status;
+        assert.equal(amended.records[0]!.matchesCurrent, false);
         const first = await review();
         lose = 'before';
         await assert.rejects(file(first.reviewHash), { status: 502 });
@@ -619,6 +623,8 @@ describe(
         assert.equal(pendingCopy.earlierCopy, true);
         lose = null;
         assert.deepEqual(await file(pendingCopy.reviewHash), { remoteId: 'D2' });
+        const earlier = (await fhirFiling(a, 'status', { noteId: note })) as typeof status;
+        assert.ok(earlier.records.every((r) => !r.matchesCurrent));
         const current = await review();
         assert.equal(current.earlierCopy, false);
         assert.match(current.text, /Second amendment/);
@@ -628,6 +634,8 @@ describe(
           'DocumentReference/D2',
         );
         assert.equal(documents.size, 3);
+        const latest = (await fhirFiling(a, 'status', { noteId: note })) as typeof status;
+        assert.deepEqual(latest.records.filter((r) => r.matchesCurrent).map((r) => r.remoteId), ['D3']);
       } finally {
         wire.mock.restore();
         if (original) process.env.FHIR_CONNECTIONS_FILE = original;
