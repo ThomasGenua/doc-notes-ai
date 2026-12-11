@@ -31,3 +31,25 @@ test('account settings are reachable on a narrow phone', async ({ bobPage: page 
   await page.getByRole('button', { name: 'Security', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Security Settings' })).toBeVisible();
 });
+
+test('a collapsed desktop preference still opens a labeled drawer at 375px', async ({ bobPage: page }, testInfo) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await openApp(page);
+  await page.getByRole('button', { name: 'Collapse side menu' }).click();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Expand side menu' })).toBeHidden();
+
+  const drawer = await menu(page);
+  await expect(drawer.getByText('Notes', { exact: true })).toBeInViewport();
+  await expect(drawer.getByText('Settings', { exact: true })).toBeInViewport();
+  await expect(drawer.getByRole('button', { name: /side menu/ })).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: testInfo.outputPath('sidebar-mobile-375.png'), animations: 'disabled' });
+  await nav(page, 'Notes').click();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Clinical Notes', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.getByRole('button', { name: 'Expand side menu', expanded: false }).click();
+  await expect(page.getByRole('button', { name: 'Collapse side menu', expanded: true })).toBeVisible();
+});

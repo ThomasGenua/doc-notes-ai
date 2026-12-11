@@ -1,15 +1,18 @@
 import { useAccountCapabilities } from '@/lib/accountCapabilities';
-import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
+import { useEffect, useState, type ReactElement } from "react";
+import { ChevronDown, ChevronRight, MoreHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Portal as TooltipPortal } from "@radix-ui/react-tooltip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { hasViewPermission } from "@/hooks/useRoleAccess";
 import { viewAvailable, type JurisdictionCode } from "@/lib/jurisdiction";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import type { ViewType } from "@/types/medical";
 import { Brand } from "@/components/Brand";
+import { desktopSidebarWidth, readSidebarCollapsed, writeSidebarCollapsed } from "./sidebarLayout";
 import {
   isV1NavigationItemActive,
   V1_ACCOUNT_NAVIGATION,
@@ -28,6 +31,17 @@ interface V1SidebarProps {
   jurisdictionCode: JurisdictionCode;
 }
 
+function SidebarTooltip({ label, children }: { label: string; children: ReactElement }) {
+  return (
+    <Tooltip delayDuration={250}>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipPortal>
+        <TooltipContent side="right" sideOffset={8}>{label}</TooltipContent>
+      </TooltipPortal>
+    </Tooltip>
+  );
+}
+
 export function V1Sidebar({
   currentView,
   onViewChange,
@@ -37,6 +51,7 @@ export function V1Sidebar({
   permissionsLoading,
   jurisdictionCode,
 }: V1SidebarProps) {
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const [moreOpen, setMoreOpen] = useState(false);
 
   const { canOpenView } = useAccountCapabilities();
@@ -57,38 +72,80 @@ export function V1Sidebar({
     onMobileOpenChange(false);
   };
 
-  const NavigationItem = ({ item }: { item: V1NavigationItem }) => {
+  const changeCollapsed = (next: boolean) => {
+    setCollapsed(next);
+    writeSidebarCollapsed(next);
+  };
+
+  const renderItem = (item: V1NavigationItem, iconOnly: boolean) => {
     const active = isV1NavigationItemActive(item.id, currentView);
-    return (
+    const button = (
       <button
         type="button"
         onClick={() => navigate(item.id)}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors md:short:min-h-10 md:short:py-1",
+          "flex min-h-11 w-full items-center rounded-xl py-2 text-left text-sm font-medium transition-colors md:short:min-h-10 md:short:py-1",
+          iconOnly ? "justify-center" : "gap-3 px-3",
           active ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         )}
       >
         <span className={cn("rail-icon", active && "rail-icon-active")} data-view={item.id}><item.icon className="size-[17px]" aria-hidden="true" /></span>
-        <span>{item.label}</span>
+        <span className={iconOnly ? "sr-only" : undefined}>{item.label}</span>
       </button>
     );
+    return <li key={item.id}>{iconOnly ? <SidebarTooltip label={item.label}>{button}</SidebarTooltip> : button}</li>;
   };
 
-  const SidebarContent = () => (
-    <>
-      <div className="shrink-0 border-b border-sidebar-border px-5 py-5 md:short:py-3">
-        <button
-          type="button"
-          onClick={() => navigate("dashboard")}
-          className="flex items-center gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          aria-label="Go to Today"
-        >
-          <div>
-            <Brand onDark />
-            <div className="mt-2 text-xs text-sidebar-foreground md:short:hidden">Clinical documentation</div>
-          </div>
-        </button>
+  const renderContent = (layout: "desktop" | "mobile") => {
+    const desktop = layout === "desktop";
+    const iconOnly = desktop && collapsed;
+    const toggleLabel = iconOnly ? "Expand side menu" : "Collapse side menu";
+    const activeGroup = iconOnly && currentViewIsMore;
+    const moreTrigger = (
+      <CollapsibleTrigger
+        aria-current={activeGroup ? "true" : undefined}
+        className={cn(
+          "flex min-h-11 w-full items-center rounded-xl py-2 text-sm font-medium md:short:min-h-10 md:short:py-1",
+          iconOnly ? "justify-center" : "gap-3 px-3",
+          activeGroup ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent",
+        )}
+      >
+        <span className={cn("rail-icon", activeGroup && "rail-icon-active")}><MoreHorizontal className="size-[17px]" aria-hidden="true" /></span>
+        <span className={iconOnly ? "sr-only" : undefined}>More</span>
+        {!iconOnly && (moreOpen ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />)}
+      </CollapsibleTrigger>
+    );
+
+    return <>
+      <div className={cn("flex shrink-0 items-center border-b border-sidebar-border py-5 md:short:py-3", iconOnly ? "justify-center" : "justify-between gap-2 px-5")}>
+        {!iconOnly && (
+          <button
+            type="button"
+            onClick={() => navigate("dashboard")}
+            className="flex min-w-0 items-center gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            aria-label="Go to Today"
+          >
+            <div>
+              <Brand onDark />
+              <div className="mt-2 text-xs text-sidebar-foreground md:short:hidden">Clinical documentation</div>
+            </div>
+          </button>
+        )}
+        {desktop && (
+          <SidebarTooltip label={toggleLabel}>
+            <button
+              type="button"
+              aria-label={toggleLabel}
+              aria-expanded={!collapsed}
+              aria-controls="desktop-side-menu"
+              onClick={() => changeCollapsed(!collapsed)}
+              className="grid size-11 shrink-0 place-items-center rounded-xl text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            >
+              {iconOnly ? <PanelLeftOpen className="size-5" aria-hidden="true" /> : <PanelLeftClose className="size-5" aria-hidden="true" />}
+            </button>
+          </SidebarTooltip>
+        )}
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
@@ -100,20 +157,19 @@ export function V1Sidebar({
           ) : (
             <>
               <ul className="space-y-1">
-                {primaryItems.map((item) => <li key={item.id}><NavigationItem item={item} /></li>)}
+                {primaryItems.map((item) => renderItem(item, iconOnly))}
               </ul>
 
               {moreItems.length > 0 && (
                 <div className="border-t border-sidebar-border pt-4 md:short:pt-3">
-                  <Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
-                    <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent md:short:min-h-10 md:short:py-1">
-                      <span className="rail-icon"><MoreHorizontal className="size-[17px]" aria-hidden="true" /></span>
-                      <span>More</span>
-                      {moreOpen ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />}
-                    </CollapsibleTrigger>
+                  <Collapsible open={!iconOnly && moreOpen} onOpenChange={(open) => {
+                    if (iconOnly) changeCollapsed(false);
+                    setMoreOpen(open);
+                  }}>
+                    {desktop ? <SidebarTooltip label="More">{moreTrigger}</SidebarTooltip> : moreTrigger}
                     <CollapsibleContent>
                       <ul className="mt-1 space-y-1 border-l border-sidebar-border pl-2">
-                        {moreItems.map((item) => <li key={item.id}><NavigationItem item={item} /></li>)}
+                        {moreItems.map((item) => renderItem(item, false))}
                       </ul>
                     </CollapsibleContent>
                   </Collapsible>
@@ -130,12 +186,12 @@ export function V1Sidebar({
       {!permissionsLoading && accountItems.length > 0 && (
         <nav aria-label="Account" className="shrink-0 border-t border-sidebar-border p-3 md:short:p-2.5">
           <ul className="space-y-1">
-            {accountItems.map((item) => <li key={item.id}><NavigationItem item={item} /></li>)}
+            {accountItems.map((item) => renderItem(item, iconOnly))}
           </ul>
         </nav>
       )}
-    </>
-  );
+    </>;
+  };
 
   return (
     <>
@@ -143,10 +199,18 @@ export function V1Sidebar({
         <SheetContent side="left" className="brand-rail w-[280px] border-sidebar-border bg-sidebar text-sidebar-foreground p-0">
           <SheetTitle className="sr-only">GPTDoc navigation</SheetTitle>
           <SheetDescription className="sr-only">Workspace navigation and account settings.</SheetDescription>
-          <div className="flex h-full flex-col"><SidebarContent /></div>
+          <div className="flex h-full flex-col">{renderContent("mobile")}</div>
         </SheetContent>
       </Sheet>
-      <aside className="brand-rail hidden min-h-0 w-56 shrink-0 flex-col border-r border-sidebar-border md:flex xl:w-64"><SidebarContent /></aside>
+      <aside
+        id="desktop-side-menu"
+        className={cn(
+          "brand-rail hidden min-h-0 shrink-0 flex-col overflow-hidden border-r border-sidebar-border transition-[width] duration-200 ease-in-out motion-reduce:transition-none md:flex",
+          desktopSidebarWidth(collapsed),
+        )}
+      >
+        {renderContent("desktop")}
+      </aside>
     </>
   );
 }

@@ -24,6 +24,7 @@ import { api, type OscarAppointmentSummary, type OscarPatientSummary } from "@/l
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { desktopSidebarWidth, readSidebarCollapsed } from "@/components/medical/sidebarLayout";
 
 // Lazy-load layout components to break circular dependency chains
 const Sidebar = lazy(() => import("@/components/medical/V1Sidebar").then(m => ({ default: m.V1Sidebar })));
@@ -161,6 +162,10 @@ const RpmDashboardView = lazy(() => import("@/components/medical/RpmDashboardVie
 const BhmCaseloadView = lazy(() => import("@/components/medical/BhmCaseloadView").then(m => ({ default: m.BhmCaseloadView })));
 const PsychConsultsView = lazy(() => import("@/components/medical/PsychConsultsView").then(m => ({ default: m.PsychConsultsView })));
 const EvidenceView = lazy(() => import("@/components/medical/EvidenceView").then(m => ({ default: m.EvidenceView })));
+
+function SidebarPlaceholder() {
+  return <div aria-hidden="true" className={`hidden shrink-0 border-r border-sidebar-border bg-sidebar md:block ${desktopSidebarWidth(readSidebarCollapsed())}`} />;
+}
 
 function ViewLoader() {
   return (
@@ -826,7 +831,7 @@ export default function Index() {
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} open={searchOpen} onOpenChange={setSearchOpen} />
       </Suspense>
-      <Suspense fallback={<div className="hidden w-56 shrink-0 border-r border-sidebar-border bg-sidebar md:block xl:w-64" />}>
+      <Suspense fallback={<SidebarPlaceholder />}>
         <Sidebar
           currentView={currentView}
           onViewChange={setCurrentView}
