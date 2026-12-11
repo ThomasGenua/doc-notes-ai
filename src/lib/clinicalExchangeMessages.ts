@@ -635,6 +635,22 @@ export const CLINICAL_EXCHANGE_MESSAGES = {
     '電子カルテで確認済み · {reference}',
     'Verificato nella cartella elettronica · {reference}',
   ],
+  'Earlier signed copy in the EMR · {reference}': [
+    'Copie signée antérieure dans le DME · {reference}',
+    'Copia firmada anterior en la HCE · {reference}',
+    'Cópia assinada anterior no prontuário · {reference}',
+    '电子病历中较早的签名副本 · {reference}',
+    '電子カルテ内の以前の署名済み記録 · {reference}',
+    'Copia firmata precedente nella cartella elettronica · {reference}',
+  ],
+  'The current signed note and addenda are not verified in this EMR. Preview and file the current copy.': [
+    'La note signée actuelle et ses addenda ne sont pas vérifiés dans ce DME. Prévisualisez et classez la copie actuelle.',
+    'La nota firmada actual y sus adendas no están verificadas en esta HCE. Revise y archive la copia actual.',
+    'A nota assinada atual e seus adendos não foram verificados neste prontuário. Revise e arquive a cópia atual.',
+    '当前签名病历及补记尚未在此电子病历系统中核实。请预览并归档当前副本。',
+    '現在の署名済み記録と追記は、この電子カルテで確認されていません。現在の記録をプレビューして登録してください。',
+    'La nota firmata attuale e le integrazioni non sono verificate in questa cartella elettronica. Visualizza l’anteprima e archivia la copia attuale.',
+  ],
   'Verify and import receipt': [
     'Vérifier et importer le reçu',
     'Verificar e importar el comprobante',

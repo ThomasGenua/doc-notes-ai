@@ -1,4 +1,17 @@
 /** Standalone API projections: no clinical text is present in the staff queue. */
+export type FhirFilingStatus =
+  | { enabled: false }
+  | {
+      enabled: true;
+      name: string;
+      records: {
+        id: string;
+        remoteId: string | null;
+        verifiedAt: string | null;
+        matchesCurrent: boolean;
+      }[];
+    };
+
 export interface FhirFilingPreview {
   reviewHash: string;
   earlierCopy?: boolean;
