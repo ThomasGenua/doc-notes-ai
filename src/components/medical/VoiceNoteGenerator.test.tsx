@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import type { CapturedAudio } from '@/hooks/useVoiceDictation';
+import * as noteImages from '@/lib/noteImages';
 
 /**
  * The ambient pipeline is the part of this screen that cannot be checked by
@@ -299,6 +300,33 @@ describe('VoiceNoteGenerator ? ambient pipeline', () => {
 });
 
 describe('VoiceNoteGenerator — recording state', () => {
+  it('accepts a photo after encounter consent and saves its edited draft against the bound encounter', async () => {
+    const prepare = vi.spyOn(noteImages, 'prepareNotePage').mockResolvedValue({ url: 'data:image/jpeg;base64,/9j/', bytes: 3 });
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    const trigger = screen.getByRole<HTMLButtonElement>('button', { name: 'From a photo or file' });
+    expect(trigger.disabled).toBe(true);
+    await acceptConsent();
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByLabelText('Upload pages'), { target: { files: [new File(['test'], 'page.png')] } });
+    await screen.findByRole('button', { name: 'View page 1' });
+    invoke.mockResolvedValueOnce({ data: { content: 'Written [illegible]' } });
+    fireEvent.click(screen.getByLabelText(/I confirm permission/));
+    fireEvent.click(screen.getByRole('button', { name: 'Read pages' }));
+    fireEvent.click(await screen.findByLabelText(/I have checked/));
+    const draft = 'Subjective\nWritten [illegible]';
+    invoke.mockResolvedValueOnce({ data: { content: draft } });
+    fireEvent.click(screen.getByRole('button', { name: 'Structure note' }));
+    const editor = await screen.findByLabelText('Generated clinical note');
+    expect((editor as HTMLTextAreaElement).value).toBe(draft);
+    fireEvent.change(editor, { target: { value: draft + ' (checked)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save consultation' }));
+    await waitFor(() => expect(inserted.find(entry => entry.table === 'patient_notes')?.row).toMatchObject({
+      patient_id: ENCOUNTER.patientContext.id, status: 'draft', note_source: 'image/upload',
+      notes: draft + ' (checked)', ai_draft: draft, transcript: 'Written [illegible]', audio_path: null,
+    }));
+    expect(JSON.stringify(inserted)).not.toContain('/9j/');
+    prepare.mockRestore();
+  }, 15_000);
   it('will not start a recording until consent is recorded', () => {
     render(<VoiceNoteGenerator {...ENCOUNTER} />);
     expect((screen.getByRole('button', { name: /Start Recording/i }) as HTMLButtonElement).disabled).toBe(true);

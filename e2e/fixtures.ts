@@ -155,7 +155,8 @@ export function nav(page: Page, name: string, area = 'Primary') {
 }
 
 export function caseMarker() {
-  return `CASE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  // A digit-only UUID prefix would be redacted as a possible patient identifier.
+  return `CASE-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
 export async function startConsultation(page: Page, reference: string) {

@@ -1,5 +1,6 @@
 import { FEE_REVIEW, physicianCode, type OhipKind } from '../ohip/catalog.js';
 import { ChatError, parseJsonContent, type ChatResult } from './chat.js';
+import { retainsSourceMarkers } from './noteImages.js';
 import type { AiFunctionSpec } from './registry.js';
 
 const malformed = () => new ChatError(502, 'AI returned an invalid structured result');
@@ -20,7 +21,9 @@ function textField(value: unknown): string {
   return value.trim();
 }
 
-export function formatAiResult(spec: AiFunctionSpec, result: ChatResult, log: { warn(fields: Fields, event: string): void }): unknown {
+export function formatAiResult(
+  spec: AiFunctionSpec, result: ChatResult, log: { warn(fields: Fields, event: string): void }, reviewedImageText?: string,
+): unknown {
   if (spec.tool) return object(result.toolInput);
   if (!spec.json) return { content: result.content };
   let data: unknown;
@@ -88,7 +91,12 @@ export function formatAiResult(spec: AiFunctionSpec, result: ChatResult, log: { 
         }
         return `${heading}:\n${section}`;
       });
-      output = { content: sections.join('\n\n') };
+      const content = sections.join('\n\n');
+      // Count markers in the returned draft, after unverified codes and extra model fields have been removed.
+      if (reviewedImageText !== undefined && !retainsSourceMarkers(reviewedImageText, content)) {
+        throw new ChatError(502, 'The draft omitted an uncertain reading. Check the transcription and try structuring it again.');
+      }
+      output = { content };
       break;
     }
     case 'documentation':

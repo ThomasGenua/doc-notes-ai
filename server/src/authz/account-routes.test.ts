@@ -84,7 +84,9 @@ describe('individual account permissions on the V1 HTTP routes', () => {
     mock.method(globalThis, 'fetch', async (url: string | URL) => {
       assert.equal(new URL(url).hostname, 'synthetic-gateway.invalid');
       modelCalls++;
-      return Response.json({ text: 'Synthetic response', choices: [{ message: { content: 'Synthetic structured draft' } }] });
+      const content = JSON.stringify({ subjective: 'Synthetic history', objective: 'Not documented',
+        assessment: 'Not documented', plan: 'Not documented', ohip_diagnostic_codes: [] });
+      return Response.json({ text: 'Synthetic response', choices: [{ message: { content } }] });
     });
     stripe = new Stripe('sk_test_synthetic');
     mock.method(stripe.customers, 'create', async () => ({ id: 'cus_test_synthetic' }));

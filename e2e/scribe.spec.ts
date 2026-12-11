@@ -40,7 +40,7 @@ test.describe('V1 scribe and review', () => {
     const draft = page.getByRole('textbox', { name: 'Generated clinical note' });
     await expect(draft).toHaveValue(new RegExp(`Working impression for ${ref}`));
     for (const heading of ['Subjective', 'Objective', 'Assessment', 'Plan']) {
-      await expect(draft).toHaveValue(new RegExp(`^${heading}$`, 'm'));
+      await expect(draft).toHaveValue(new RegExp(`^${heading}:$`, 'm'));
     }
     await page.getByRole('tab', { name: 'History' }).click();
     await page.getByRole('tab', { name: 'Consultation', exact: true }).click();
@@ -78,12 +78,17 @@ test.describe('V1 scribe and review', () => {
     await expect(page.getByRole('button', { name: 'Check note', exact: true })).toBeVisible();
   });
 
-  test('keeps unstructured output and warns about the missing SOAP headings', async ({ alicePage: page }) => {
+  test('rejects unstructured SOAP output and keeps the source available for retry', async ({ alicePage: page }) => {
     const ref = caseMarker();
     await consentToConsultation(page, ref);
-    await generate(page, `NO-HEADINGS. Synthetic example for ${ref}.`);
-    await expect(page.getByRole('textbox', { name: 'Generated clinical note' })).toHaveValue(new RegExp(ref));
-    await expect(page.getByText(/The model did not use the/i).last()).toBeVisible();
+    const transcript = page.getByRole('textbox', { name: 'Transcript', exact: true });
+    await transcript.fill(`NO-HEADINGS. Synthetic example for ${ref}.`);
+    const result = page.waitForResponse(res => new URL(res.url()).pathname.endsWith('/ai/voice-to-note') && res.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Approve speaker draft' }).click();
+    expect((await result).status()).toBe(502);
+    await expect(page.getByText('Generation Failed', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Generated clinical note' })).toHaveCount(0);
+    await expect(transcript).toHaveValue(new RegExp(ref));
   });
 
   test('recorded visits retain the working transcript and discard audio after transcription', async ({ alicePage: page }) => {

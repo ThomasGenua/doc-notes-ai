@@ -6,6 +6,8 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
+import { PhotoNoteImport } from "./PhotoNoteImport";
+import { structureWrittenNote } from "@/lib/structureWrittenNote";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { ScribeConsent } from "./ScribeConsent";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
@@ -182,6 +184,8 @@ export function NoteDetailView({
     rejectionReason: "",
   });
   const [regenerating, setRegenerating] = useState(false);
+  const [imageImportedAt, setImageImportedAt] = useState<Date | undefined>();
+  const fromImage = Boolean(imageImportedAt || note?.noteSource === 'image/upload');
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
@@ -229,7 +233,7 @@ export function NoteDetailView({
   }, [note?.patientId, clinicalDecision]);
 
   const handlePrint = () => {
-    if (!confirmAiDraftReview(Boolean(note?.aiDraft || note?.regeneratedAt || formData.transcript || previousSoap !== null), isLocked)) return;
+    if (!confirmAiDraftReview(Boolean(fromImage || note?.aiDraft || note?.regeneratedAt || formData.transcript || previousSoap !== null), isLocked)) return;
     const noteContent = `
       <h2 style="margin-bottom: 8px;">Patient: ${escapeHtml(formData.patientName)}</h2>
       <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${escapeHtml(formData.chiefComplaint)}</p>
@@ -287,7 +291,7 @@ export function NoteDetailView({
   };
 
   const handleDownloadPdf = async (format: ClinicalNotePdfFormat, avsOverride?: string) => {
-    if (!confirmAiDraftReview(Boolean(avsOverride || note?.aiDraft || note?.regeneratedAt || formData.transcript || previousSoap !== null), !avsOverride && isLocked)) return;
+    if (!confirmAiDraftReview(Boolean(avsOverride || fromImage || note?.aiDraft || note?.regeneratedAt || formData.transcript || previousSoap !== null), !avsOverride && isLocked)) return;
     const currentNote = buildCurrentNote();
 
     // Recorded BEFORE the file is produced, not after.
@@ -460,6 +464,7 @@ export function NoteDetailView({
       setTurns([]);
       setShowTurns(false);
     }
+    setImageImportedAt(undefined);
     setAddenda([]);
     setRevisions([]);
     setCosignatures([]);
@@ -531,7 +536,8 @@ export function NoteDetailView({
       audioPath: note?.audioPath,
       audioDurationSeconds: note?.audioDurationSeconds,
       rejectionReason: formData.rejectionReason || undefined,
-      regeneratedAt: typedNotes && previousSoap !== null ? now : note?.regeneratedAt,
+      regeneratedAt: imageImportedAt ?? (typedNotes && previousSoap !== null ? now : note?.regeneratedAt),
+      noteSource: fromImage ? 'image/upload' : undefined,
       signedAt: note?.signedAt,
       signedBy: note?.signedBy,
       contentHash: note?.contentHash,
@@ -622,15 +628,18 @@ export function NoteDetailView({
 
   const handleRegenerateSoap = async () => {
     if (isLocked) return;
-    if (!typedNotes && formData.transcript.trim().length < 10) {
+    if (!typedNotes && !fromImage && formData.transcript.trim().length < 10) {
       toast({ title: "Transcript too short", description: "Add at least a few sentences of transcript first.", variant: "destructive" });
       return;
     }
     setRegenerating(true);
     const priorSoap = formData.notes;
     try {
-      const { data, error } = await api.functions.invoke('regenerate-soap-from-transcript', {
-        body: typedNotes ? { note: priorSoap, patientId: notePatientId } : {
+      let soap: string;
+      if (typedNotes || fromImage) {
+        soap = await structureWrittenNote(typedNotes ? priorSoap : formData.transcript, notePatientId, fromImage ? 'image/upload' : undefined);
+      } else {
+        const { data, error } = await api.functions.invoke('regenerate-soap-from-transcript', { body: {
           // Speaker labels sharpen the note when they exist; the flat
           // transcript is the fallback.
           transcript: turns.length ? turnsToPrompt(turns) : formData.transcript,
@@ -638,15 +647,14 @@ export function NoteDetailView({
           chiefComplaint: formData.chiefComplaint,
           patientId: notePatientId,
           aiConsent: true,
-        },
-      });
-      if (error) throw error;
-      // The edge function returns `soap`, the standalone server returns
-      // `content`; all supported response shapes represent this note.
-      const soap = extractSoapNote(data);
+        } });
+        if (error) throw error;
+        soap = extractSoapNote(data);
+      }
       if (!soap) throw new Error('No SOAP note returned');
       setPreviousSoap(priorSoap);
-      setFormData((prev) => ({ ...prev, notes: typedNotes ? soap : withScribeConsentLine(soap, priorSoap), status: typedNotes ? "draft" : "pending_review", rejectionReason: "" }));
+      const written = typedNotes || fromImage;
+      setFormData((prev) => ({ ...prev, notes: written ? soap : withScribeConsentLine(soap, priorSoap), status: written ? "draft" : "pending_review", rejectionReason: "" }));
       setShowDiffDialog(true);
       toast({ title: typedNotes ? "Structured draft ready" : "SOAP regenerated", description: "Review the changes before saving." });
     } catch (e) {
@@ -1308,6 +1316,9 @@ export function NoteDetailView({
           {noteCodeSystem(formData.notes)?.includes('ICD-10') && (
             <p className="text-sm text-muted-foreground">This note contains saved ICD-10 codes.</p>
           )}
+          {clinicalDecision && note?.aiDraft && !fromImage && (
+            <p className="text-sm text-muted-foreground">If this draft includes suggested codes, verify before billing.</p>
+          )}
           {/* Transcript & Approval Card */}
           {scribe && <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
             <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -1542,6 +1553,22 @@ export function NoteDetailView({
                 </Button>
                 <Button variant="outline" size="sm" disabled={regenerating || !formData.notes.trim()} onClick={() => setShowRefineDialog(true)}>Revise</Button>
               </div>}
+              {isNew && !isLocked && (scribe || typedNotes) && <PhotoNoteImport
+                key={notePatientId ?? 'unlinked'}
+                patientId={notePatientId}
+                disabled={isListening || isTranscribing || regenerating}
+                replacesText={!!formData.notes.trim() && formData.notes !== EMPTY_SOAP_NOTE}
+                canRead={!scribe || hasDictationConsent}
+                consentNotice={scribe && (notePatientId ? <ScribeConsent patientId={notePatientId}
+                  consented={hasDictationConsent} onConsented={value => setDictationPatient(value ? notePatientId : null)} />
+                  : <p className="text-sm">Link a patient reference in the note editor to confirm encounter consent.</p>)}
+                onDraft={(draft, reviewedText) => {
+                  setImageImportedAt(new Date());
+                  setFormData(prev => ({ ...prev, notes: draft, transcript: scribe ? reviewedText : '', status: 'draft', rejectionReason: '' }));
+                  setTurns([]);
+                  toast({ title: "Photo draft ready", description: "Review and edit the note before saving." });
+                }}
+              />}
               {scribe && isSupported && !isLocked && (
                 <Button
                   variant={isListening ? "destructive" : "outline"}
@@ -1592,6 +1619,7 @@ export function NoteDetailView({
 
             <div className="space-y-2">
               <Label htmlFor="notes">Notes</Label>
+              {fromImage && <p className="text-sm text-muted-foreground">{isLocked ? 'Source · Photo or file' : 'Draft from a photo or file. Review before saving.'}</p>}
               <Textarea
                 id="notes"
                 value={formData.notes}

@@ -69,5 +69,6 @@ export function rpcCapability(req: Request): Capability {
 }
 
 export function aiCapability(req: Request): Capability {
-  return Object.hasOwn(TYPED_NOTE_FUNCTIONS, String(req.params.function)) ? 'documentation' : 'clinical';
+  const name = String(req.params.function);
+  return name === 'note-from-image' || Object.hasOwn(TYPED_NOTE_FUNCTIONS, name) ? 'documentation' : 'clinical';
 }

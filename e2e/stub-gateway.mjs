@@ -30,28 +30,26 @@ function marker(text) {
   return text.match(/CASE-[A-Z0-9-]+/)?.[0] ?? 'CASE-UNMARKED';
 }
 
-function soapNote(transcript) {
+function soapNote(transcript, structured) {
   const id = marker(transcript);
-  return [
-    `Subjective`,
-    `Patient reports the complaint recorded as ${id}.`,
-    ``,
-    `Objective`,
-    `Vitals stable. Examination unremarkable.`,
-    ``,
-    `Assessment`,
-    `Working impression for ${id}.`,
-    ``,
-    `Plan`,
-    `Continue current management. Review in six weeks.`,
-  ].join('\n');
+  const sections = {
+    subjective: transcript.startsWith('Typed notes:\n')
+      ? transcript.slice('Typed notes:\n'.length) : `Patient reports the complaint recorded as ${id}.`,
+    objective: 'Vitals stable. Examination unremarkable.',
+    assessment: `Working impression for ${id}.`,
+    plan: 'Continue current management. Review in six weeks.',
+  };
+  if (structured) return JSON.stringify({
+    ...sections,
+    ohip_diagnostic_codes: transcript.includes('Documented essential hypertension.') ? ['401', 'UNKNOWN-SYNTHETIC'] : [],
+  });
+  return Object.entries(sections).map(([key, value]) => key[0].toUpperCase() + key.slice(1) + '\n' + value).join('\n\n');
 }
 
 /**
  * A note that ignores the headings it was asked for.
  *
- * The frontend is supposed to notice this and warn, rather than presenting
- * unstructured prose as though it were the clinician's chosen template. Putting
+ * The API rejects this response before an unchecked draft reaches the editor. Putting
  * it behind a marker in the transcript keeps the stub deterministic — there is
  * no mode to set and no state to reset between tests.
  */
@@ -110,9 +108,16 @@ const server = createServer((req, res) => {
     }
 
     let userMessage = '';
+    let writtenPages = 0;
+    let structuredSoap = false;
     try {
       const parsed = JSON.parse(body);
+      structuredSoap = parsed.response_format?.type === 'json_object'
+        && parsed.messages[0]?.content.includes('"ohip_diagnostic_codes"');
       const last = [...(parsed.messages ?? [])].reverse().find((m) => m.role === 'user');
+      if (Array.isArray(last?.content) && last.content[0]?.text === 'Transcribe these written pages in order.') {
+        writtenPages = last.content.filter(block => block.image_url?.url.startsWith('data:image/jpeg;base64,')).length;
+      }
       userMessage = typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content ?? '');
     } catch {
       // A malformed body is the API's bug, not this stub's. Answering anyway
@@ -122,14 +127,16 @@ const server = createServer((req, res) => {
     }
 
     // The grounding auditor's user message opens with the transcript block.
-    const content = userMessage.startsWith('TRANSCRIPT:')
+    const content = writtenPages
+      ? Array.from({ length: writtenPages }, (_, index) => `Written page ${index + 1} [?reading]`).join('\n\n')
+      : userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)
       : userMessage.includes('NO-HEADINGS')
         ? unstructuredNote(userMessage)
-        : soapNote(userMessage);
+        : soapNote(userMessage, structuredSoap);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+    res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
   });
 });
 

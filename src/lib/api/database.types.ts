@@ -3139,6 +3139,7 @@ export type Database = {
           follow_up_date: string | null
           id: string
           note_language: string | null
+          note_source: string | null
           notes: string | null
           patient_id: string | null
           patient_name: string
@@ -3171,6 +3172,7 @@ export type Database = {
           follow_up_date?: string | null
           id?: string
           note_language?: string | null
+          note_source?: string | null
           notes?: string | null
           patient_id?: string | null
           patient_name: string
@@ -3203,6 +3205,7 @@ export type Database = {
           follow_up_date?: string | null
           id?: string
           note_language?: string | null
+          note_source?: string | null
           notes?: string | null
           patient_id?: string | null
           patient_name?: string

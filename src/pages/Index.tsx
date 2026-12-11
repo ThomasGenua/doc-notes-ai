@@ -199,6 +199,7 @@ function mapPatientNote(n: Tables<"patient_notes">): PatientNote {
     audioDurationSeconds: n.audio_duration_seconds ?? undefined,
     rejectionReason: n.rejection_reason || undefined,
     regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
+    noteSource: n.note_source === 'image/upload' ? n.note_source : undefined,
     aiDraft: n.ai_draft || undefined,
     signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
     signedBy: n.signed_by || undefined,
@@ -455,6 +456,7 @@ export default function Index() {
       }),
       rejection_reason: note.rejectionReason || null,
       regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
+      ...(note.noteSource && { note_source: note.noteSource }),
     };
 
     let persisted: PatientNote;

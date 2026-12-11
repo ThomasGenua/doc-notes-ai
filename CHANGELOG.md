@@ -14,6 +14,10 @@ branch cut from the exact commit production runs.
 - Notes and coding suggestions use the Ministry’s OHIP diagnostic and physician fee tables. The physician confirms the suggestions. The Ontario workspace includes searchable official descriptors and source pages. Saved ICD-10 content retains its original identifiers and labels.
 - The workspace applies practice jurisdiction at the view entry point as well as in navigation, including US claim, superbill, EDI and prior-authorization tools.
 
+## [Unreleased] — Notes from written pages
+
+Doctors and admin staff can photograph a written note or upload up to five page images. They can compare the transcription with each page, correct it, and structure it as an editable English SOAP draft. The note records its image/upload source. GPTDoc processes page images in memory and preserves unresolved readings for clinician review.
+
 ## [Unreleased] — Subscription trials
 
 Doctor and Admin staff accounts can start one seven-day free trial when they enter a card for their first subscription. Stripe charges the selected monthly or annual CAD price when the trial ends unless the subscriber cancels beforehand. The Subscription page shows the trial end date and links to cancellation. A bilingual email reminds subscribers before conversion.

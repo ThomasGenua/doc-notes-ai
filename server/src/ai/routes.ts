@@ -51,15 +51,25 @@ export function aiRoutes(app: Express): void {
     }
 
     const body = (request.body ?? {}) as Record<string, any>;
-    const typedSpec = request.actor.platformRole === 'admin_staff' ? TYPED_NOTE_FUNCTIONS[name] : undefined;
+    const imageStructure = name === 'regenerate-soap-from-transcript' && body.source === 'image/upload';
+    const imageNote = name === 'note-from-image' || imageStructure;
+    const staff = request.actor.platformRole === 'admin_staff';
+    const typedSpec = staff || imageStructure ? TYPED_NOTE_FUNCTIONS[name] : undefined;
     const spec = typedSpec ?? resolveSpec(name, body);
 
-    const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
+    // Both written-page transfers need explicit confirmation. Clinicians also need the chart grant.
+    const encounterConsent = !staff && (spec.requiresEncounterConsent || imageStructure);
+    const missingConsent = requestConsentRefusal(body, Boolean(encounterConsent || imageNote));
     if (missingConsent) {
       return void response.status(403).json({ error: missingConsent });
     }
 
-    if (spec.requiresEncounterConsent) {
+    const invalid = spec.validate?.(body);
+    if (invalid) {
+      return void response.status(400).json({ error: invalid });
+    }
+
+    if (encounterConsent) {
       const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
       if (patientMissing) {
         return void response.status(403).json({ error: patientMissing });
@@ -73,13 +83,8 @@ export function aiRoutes(app: Express): void {
       });
     }
 
-    const invalid = spec.validate?.(body);
-    if (invalid) {
-      return void response.status(400).json({ error: invalid });
-    }
-
     // Server-side consultation ownership: never trust client ownership alone.
-    const contextPatientId = typedSpec ? spec.patientIdFrom(body) : name === 'medical-chat' && body.consultationContext?.patientId;
+    const contextPatientId = typedSpec || imageNote ? spec.patientIdFrom(body) : name === 'medical-chat' && body.consultationContext?.patientId;
     if (contextPatientId) {
       const patientId = String(contextPatientId);
       try {
@@ -126,13 +131,14 @@ export function aiRoutes(app: Express): void {
     const onClose = () => client.abort();
     response.once('close', onClose);
     try {
-      const result = await requestChat({ ...spec, systemPrompt: withCodingReference(spec, userMessage), messages }, {
+      const result = await requestChat({ ...spec, systemPrompt: withCodingReference(spec, userMessage), messages, requireCompleteText: imageNote }, {
         signal: client.signal, log: request.log,
         timeoutMs: name === 'medical-chat' ? AI_ASSISTANT_TIMEOUT_MS : AI_CHAT_TIMEOUT_MS,
         beforeSend: provider => withActor(request.actor, tx => tx.query(
           'SELECT public.log_phi_disclosure($1, $2, $3, $4)',
           [request.actor.userId, spec.patientIdFrom(body), `ai:${name}`, JSON.stringify({
-            provider, prompt_chars: contentLength(userMessage), attachment_count: attachments.items.length,
+            provider, prompt_chars: contentLength(userMessage),
+            attachment_count: name === 'note-from-image' ? body.pages.length : attachments.items.length,
           })],
         )),
         ...(spec.stream && { write: (frame: string) => {
@@ -146,7 +152,7 @@ export function aiRoutes(app: Express): void {
         } }),
       });
       if (spec.stream) return void response.end();
-      return void response.json(formatAiResult(spec, result, request.log));
+      return void response.json(formatAiResult(spec, result, request.log, imageStructure ? body.note : undefined));
     } catch (error) {
       if (client.signal.aborted) return;
       request.log.warn('ai_request_failed');

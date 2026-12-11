@@ -11,6 +11,8 @@ export interface ChatRequest {
   systemPrompt: string;
   messages: { role: 'user' | 'assistant'; content: MessageContent }[];
   json?: boolean;
+  /** Reject partial or refused written-page transcriptions and drafts. */
+  requireCompleteText?: boolean;
   tool?: NonNullable<AiFunctionSpec['tool']>;
 }
 
@@ -33,6 +35,7 @@ export class ChatError extends Error {
 }
 
 const invalid = () => new ChatError(502, 'AI service returned an invalid response');
+const incomplete = () => new ChatError(502, 'AI did not return a complete result. Please try again.', 'incomplete');
 const refused = () => new ChatError(422, 'The AI provider declined this request', 'refusal');
 const transport = (kind: 'network' | 'timeout') =>
   new ChatError(502, 'AI service temporarily unavailable. Please try again shortly.', kind, true);
@@ -121,7 +124,14 @@ function bufferedResult(provider: Provider, req: ChatRequest, data: WireResponse
   if (data.error || data.type === 'error') throw upstreamError(provider, 200, data.error);
   if (provider === 'anthropic' && !Array.isArray(data.content)) throw invalid();
   const choice = data.choices?.[0];
-  if (choice?.message?.refusal || choice?.finish_reason === 'content_filter' || data.stop_reason === 'refusal') throw refused();
+  if (choice?.message?.refusal || choice?.finish_reason === 'content_filter' || data.stop_reason === 'refusal'
+    || (provider === 'anthropic' && data.content?.some(b => b?.type === 'refusal'))) throw refused();
+  if (req.requireCompleteText) {
+    const reason = provider === 'openai' ? choice?.finish_reason : data.stop_reason;
+    const complete = provider === 'openai' ? reason === 'stop' : reason === 'end_turn' || reason === 'stop_sequence';
+    // Compatible gateways may omit a stop reason on an otherwise complete response.
+    if (reason != null && !complete) throw incomplete();
+  }
   if (req.tool) {
     let input: unknown;
     if (provider === 'openai') {
@@ -137,7 +147,7 @@ function bufferedResult(provider: Provider, req: ChatRequest, data: WireResponse
   }
   const content = provider === 'openai' ? choice?.message?.content
     : data.content?.filter(b => b?.type === 'text').map(b => b.text).join('');
-  if (typeof content !== 'string' || !content.trim()) throw invalid();
+  if (typeof content !== 'string' || !content.trim()) throw req.requireCompleteText ? incomplete() : invalid();
   return { content };
 }
 
@@ -187,6 +197,7 @@ async function attempt(provider: Provider, req: ChatRequest, signal: AbortSignal
     }
     return bufferedResult(provider, req, parseWire(await response.text()));
   } catch (error) {
+    if (req.requireCompleteText && error instanceof ChatError && error.statusClass === 'refusal') throw incomplete();
     if (error instanceof ChatError) throw error;
     throw transport(signal.aborted ? 'timeout' : 'network');
   }

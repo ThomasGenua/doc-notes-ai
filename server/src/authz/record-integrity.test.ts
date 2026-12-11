@@ -91,19 +91,22 @@ describe('record integrity', { skip: !HAS_DB }, () => {
     if (db.adminPool !== db.pool) await db.adminPool.end();
   });
 
-  it('enforces staff signing restrictions on direct SQL, including the approved insert default', async () => {
+  it('allows staff to create unsigned written drafts and refuses signing on insert or update', async () => {
     const staffId = randomUUID();
     const rollbackFixture = new Error('rollback synthetic fixture');
     await assert.rejects(db.withoutActor(async tx => {
       await tx.query(`INSERT INTO public.users (id,email,platform_role,professional_verification_status)
         VALUES ($1,$2,'admin_staff','not_required')`, [staffId, staffId + '@example.test']);
       await tx.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: staffId })]);
+      const staffPatientId = randomUUID();
+      await tx.query("INSERT INTO public.patients (id,physician_id,first_name,last_name) VALUES ($1,$2,'Synthetic','Reference')", [staffPatientId, staffId]);
       const noteId = randomUUID();
-      await tx.query(`INSERT INTO public.patient_notes (id,physician_id,patient_name,notes,status)
-        VALUES ($1,$2,'Synthetic reference','Synthetic draft','draft')`, [noteId, staffId]);
+      const inserted = await tx.query(`INSERT INTO public.patient_notes (id,physician_id,patient_id,patient_name,notes,note_source)
+        VALUES ($1,$2,$3,'Synthetic reference','Synthetic draft','image/upload') RETURNING status, signed_at`, [noteId, staffId, staffPatientId]);
+      assert.deepEqual(inserted.rows[0], { status: 'draft', signed_at: null });
       for (const [sql, values] of [
         ["UPDATE public.patient_notes SET status='approved' WHERE id=$1", [noteId]],
-        ["INSERT INTO public.patient_notes (physician_id,patient_name) VALUES ($1,'Synthetic reference')", [staffId]],
+        ["INSERT INTO public.patient_notes (physician_id,patient_id,patient_name,status) VALUES ($1,$2,'Synthetic reference','approved')", [staffId, staffPatientId]],
         ["INSERT INTO public.note_cosignatures (note_id,physician_id,attested_by) VALUES ($1,$2,$2)", [noteId, staffId]],
         ["INSERT INTO public.note_addenda (note_id,physician_id,body,reason) VALUES ($1,$2,'Synthetic','Synthetic')", [noteId, staffId]],
       ] as Array<[string, string[]]>) {
@@ -113,6 +116,24 @@ describe('record integrity', { skip: !HAS_DB }, () => {
       }
       throw rollbackFixture;
     }), err => err === rollbackFixture);
+  });
+
+  it('round-trips image provenance on a draft and preserves it through signing', async () => {
+    const { rows } = await db.withActor(actor, tx => tx.query(
+      `INSERT INTO public.patient_notes (physician_id, patient_id, patient_name, notes, status, note_source)
+       VALUES ($1, $2, 'Synthetic', 'Reviewed draft', 'draft', 'image/upload') RETURNING id, status, signed_at`,
+      [physicianId, patientId],
+    ));
+    assert.equal(rows[0].status, 'draft');
+    assert.equal(rows[0].signed_at, null);
+    const id: string = rows[0].id;
+    const signed = await db.withActor(actor, tx => tx.query(
+      "UPDATE public.patient_notes SET notes = 'Clinician edit', status = 'approved' WHERE id = $1 RETURNING note_source", [id],
+    ));
+    assert.equal(signed.rows[0].note_source, 'image/upload');
+    await assert.rejects(db.withActor(actor, tx => tx.query(
+      'UPDATE public.patient_notes SET note_source = NULL WHERE id = $1', [id],
+    )), { code: '42501' });
   });
 
   it('signs an approved note and refuses later edits, deletes, and stale versions', async () => {
