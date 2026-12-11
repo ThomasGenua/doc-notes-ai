@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Loader2, Lightbulb, AlertCircle, BookOpen, X } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
-import { CitationList, type Citation } from "./CitationList";
+import { CitationList } from "./CitationList";
+import { ClinicalMarkdown } from "./ClinicalMarkdown";
 import { useVerifiedCitations } from "@/hooks/useVerifiedCitations";
 import {
   clearEvidenceSnippet,
@@ -155,9 +156,7 @@ export function TreatmentSuggestionsWidget({
         {!loading && suggestions && (
           <div className="space-y-4">
             <div className="p-4 bg-muted/50 rounded-lg border border-border">
-              <div className="whitespace-pre-wrap text-sm text-foreground">
-                {suggestions}
-              </div>
+              <ClinicalMarkdown>{suggestions}</ClinicalMarkdown>
               {allergies.length > 0 && (
                 <div className="mt-3 pt-3 border-t border-border flex items-start gap-2 text-xs text-warning dark:text-warning">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />

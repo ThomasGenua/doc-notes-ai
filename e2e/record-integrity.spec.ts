@@ -21,7 +21,7 @@ test('finalizing locks the saved clinical text and removes edit and delete actio
 
 test('archiving a synthetic reference retains its note and identifies the chart as archived', async ({ alicePage: page }) => {
   const ref = caseMarker();
-  const body = 'Synthetic entry retained after archive.';
+  const body = 'Synthetic entry retained after archive: ' + ref;
   await openApp(page);
   await writeNote(page, ref, body);
   // V1 has no directory archive button. Arrange an archived owned chart, then
@@ -44,6 +44,6 @@ test('archiving a synthetic reference retains its note and identifies the chart 
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await nav(page, 'Notes').click();
-  await page.getByRole('button').filter({ hasText: `Follow-up ${ref}` }).click();
+  await noteRow(page, ref).click();
   await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(body);
 });

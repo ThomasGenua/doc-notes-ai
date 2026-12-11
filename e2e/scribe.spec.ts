@@ -114,9 +114,10 @@ test.describe('V1 scribe and review', () => {
     const authorization = await source.headerValue('authorization');
     if (!authorization) throw new Error('Expected the signed-in clinician’s API session');
     const headers = { Authorization: authorization };
-    await writeNote(page, ref, 'Synthetic legacy playback fixture.');
+    const body = 'Synthetic legacy playback fixture: ' + ref;
+    await writeNote(page, ref, body);
     const saved = await page.request.get(apiBase + '/data/patient_notes', {
-      headers, params: { select: 'id', chief_complaint: 'eq.Follow-up ' + ref },
+      headers, params: { select: 'id', chief_complaint: 'eq.' + body },
     });
     expect(saved.ok()).toBe(true);
     const rows = await saved.json() as Array<{ id: string }>;

@@ -173,16 +173,19 @@ export function noteRow(page: Page, reference: string) {
   return page.getByRole('listitem').getByRole('button').filter({ hasText: reference });
 }
 
-export async function writeNote(page: Page, reference: string, body: string) {
+export async function beginWrittenNote(page: Page, reference: string) {
   await page.locator('header').getByRole('button', { name: 'New Note', exact: true }).click();
   await page.getByRole('button', { name: 'Link patient reference', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Link patient reference' });
   await dialog.getByLabel('Patient ID / MRN').fill(reference);
   await dialog.getByRole('button', { name: 'Link to note' }).click();
   await expect(dialog).toBeHidden();
-  await page.getByLabel('Chief complaint', { exact: true }).fill(`Follow-up ${reference}`);
-  await page.getByLabel('Notes', { exact: true }).fill(body);
-  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+}
+
+export async function writeNote(page: Page, reference: string, body: string) {
+  await beginWrittenNote(page, reference);
+  await page.getByLabel('Your note', { exact: true }).fill(body);
+  await page.getByRole('button', { name: 'Save without AI', exact: true }).click();
   await expect(noteRow(page, reference)).toBeVisible();
 }
 

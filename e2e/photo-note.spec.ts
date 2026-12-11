@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, caseMarker, nav, noteRow, openApp } from './fixtures';
+import { test, expect, beginWrittenNote, caseMarker, nav, noteRow, openApp } from './fixtures';
 
 test('reads an oriented phone photo, structures the corrected text, and reopens a saved draft', async ({ alicePage: page }) => {
   await openApp(page);
@@ -15,13 +15,7 @@ test('admin staff can import written pages and save an unsigned draft on their t
 async function importWrittenNote(page: Page, scribe: boolean) {
   const reference = caseMarker();
   await nav(page, 'Notes').click();
-  await page.locator('header').getByRole('button', { name: 'New Note', exact: true }).click();
-  await page.getByRole('button', { name: 'Link patient reference', exact: true }).click();
-  const linkDialog = page.getByRole('dialog', { name: 'Link patient reference' });
-  await linkDialog.getByLabel('Patient ID / MRN').fill(reference);
-  await linkDialog.getByRole('button', { name: 'Link to note' }).click();
-  await expect(linkDialog).toBeHidden();
-  await page.getByLabel('Chief complaint').fill(reference);
+  await beginWrittenNote(page, reference);
 
   // A sideways synthetic handwritten page, as a phone might store it.
   const jpeg = await page.evaluate(() => {
@@ -52,17 +46,22 @@ async function importWrittenNote(page: Page, scribe: boolean) {
   await transcription.fill(corrected);
   await dialog.getByLabel(/I have checked/).check();
   await dialog.getByRole('button', { name: 'Structure note' }).click();
-  const notes = page.getByRole('textbox', { name: 'Notes', exact: true });
+  await expect(page.getByRole('heading', { name: 'Review generated note' })).toBeFocused();
+  await page.getByRole('button', { name: 'Edit original' }).click();
+  await expect(page.getByRole('textbox', { name: 'Original text' })).toHaveValue(corrected);
+  const notes = page.getByRole('textbox', { name: 'SOAP note', exact: true });
   await expect(notes).toHaveValue(new RegExp(corrected.replace('[illegible]', '\\[illegible\\]')));
   await expect(notes).toHaveValue(/Suggested OHIP diagnostic codes \(physician to confirm\):\n401 — Hypertensive Disease: Essential, benign hypertension/);
   await expect(notes).not.toHaveValue(/UNKNOWN-SYNTHETIC/);
   const edited = (await notes.inputValue()) + '\nReviewed.';
   await notes.fill(edited);
-  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(noteRow(page, reference)).toContainText('Draft');
   await page.reload();
   await noteRow(page, reference).click();
   await expect(page.getByText(/Draft from a photo or file/)).toBeVisible();
-  await expect(notes).toBeEditable();
-  await expect(notes).toHaveValue(edited);
+  const saved = page.getByRole('textbox', { name: 'Notes', exact: true });
+  await expect(saved).toBeEditable();
+  await expect(saved).toHaveValue(edited);
+  if (scribe) await expect(page.getByRole('textbox', { name: 'Source transcript' })).toHaveValue(corrected);
 }

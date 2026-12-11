@@ -12,6 +12,7 @@ import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { CitationList, type Citation } from './CitationList';
+import { ClinicalMarkdown } from './ClinicalMarkdown';
 import { useVerifiedCitations } from '@/hooks/useVerifiedCitations';
 import {
   clearEvidenceSnippet,
@@ -469,8 +470,8 @@ export function ClinicalDecisionSupportView() {
                 </div>
 
                 {guidelineRecommendations && (
-                  <div className="p-4 rounded-lg bg-muted/50 whitespace-pre-wrap text-sm text-foreground">
-                    {guidelineRecommendations}
+                  <div className="p-4 rounded-lg bg-muted/50 text-sm text-foreground">
+                    <ClinicalMarkdown>{guidelineRecommendations}</ClinicalMarkdown>
                     <CitationList citations={guidelineCitations} verifying={verifyingGuidelineCitations} />
                     {usedSnippet?.citations && usedSnippet.citations.length > 0 && (
                       <CitationList

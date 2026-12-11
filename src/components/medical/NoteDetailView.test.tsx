@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render as renderUi, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render as renderUi, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
 import type { PatientNote } from '@/types/medical';
 import type { ReactElement } from 'react';
 import * as noteImages from '@/lib/noteImages';
@@ -61,6 +61,8 @@ function query(table?: string): Record<string, unknown> {
 }
 
 vi.mock('@/lib/api/client', () => ({
+  fetchAiBoundary: async () => ({ data: { consentKind: 'cross-border', consentNotice: 'Synthetic processing notice', consentNoticeVersion: 'test' } }),
+  recordPatientAiConsent: async () => ({ error: null }),
   api: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
     storage: { from: () => ({ createSignedUrl }) },
@@ -141,11 +143,107 @@ describe('Ontario coding suggestions', () => {
   });
 });
 
+describe('new written notes', () => {
+  const blankNote: PatientNote = { ...baseNote, chiefComplaint: '', notes: '', transcript: undefined, status: 'draft' };
+  const source = 'Synthetic visit: follow-up requested.';
+  const soap = 'Subjective:\nFollow-up requested.\n\nObjective:\nNot documented.';
+
+  it('starts with one empty note box and only offers review and signing after consent and generation', async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    render(<NoteDetailView isNew showOhipCoding note={blankNote} onBack={noop} onSave={onSave} />);
+    const input = screen.getByRole('textbox', { name: 'Your note' });
+    const generate = screen.getByRole('button', { name: 'Generate note' }) as HTMLButtonElement;
+    expect(screen.getAllByRole('textbox')).toEqual([input]);
+    expect((input as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByRole('button', { name: 'From a photo or file' }).compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Dictate' })).toBeTruthy();
+    expect(generate.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: 'short' } });
+    expect(generate.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: source } });
+    expect(generate.disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: /approve|reject|save changes|regenerate|speaker|view note|OHIP/i })).toBeNull();
+    expect(screen.queryByText('Transcript')).toBeNull();
+    expect(screen.queryByLabelText('Chief complaint')).toBeNull();
+    invoke.mockResolvedValue({ data: { soap }, error: null });
+    fireEvent.click(generate);
+    const consent = await screen.findByRole('dialog', { name: 'Consent for AI processing' });
+    expect(invoke).not.toHaveBeenCalled();
+    const send = within(consent).getByRole('button', { name: 'Generate note' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(await within(consent).findByLabelText('Synthetic processing notice'));
+    await waitFor(() => expect(send.disabled).toBe(false));
+    fireEvent.click(send);
+    const heading = await screen.findByRole('heading', { name: 'Review generated note' });
+    expect(document.activeElement).toBe(heading);
+    expect(invoke).toHaveBeenCalledWith('regenerate-soap-from-transcript', { body: expect.objectContaining({ transcript: source, patientId: blankNote.patientId, aiConsent: true }) });
+    expect((screen.getByLabelText('SOAP note') as HTMLTextAreaElement).value).toBe(soap);
+    for (const name of ['Save draft', 'Regenerate', 'Edit original', 'Suggest OHIP diagnostic and fee codes']) expect(screen.getByRole('button', { name })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('SOAP note'), { target: { value: 'Subjective:\nEdited at review.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and save' }));
+    const signing = screen.getByRole('dialog', { name: 'Approve and save this note' });
+    const approve = within(signing).getByRole('button', { name: 'Approve and save' }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(within(signing).getByRole('checkbox'));
+    fireEvent.click(approve);
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved', chiefComplaint: 'Edited at review.', regeneratedAt: expect.any(Date), transcript: undefined })));
+  });
+
+  it('regenerates from the edited original, not the generated SOAP, and preserves both on failure', async () => {
+    const onSave = vi.fn();
+    render(<NoteDetailView isNew showOhipCoding note={blankNote} onBack={noop} onSave={onSave} />, 'admin_staff');
+    fireEvent.change(screen.getByLabelText('Your note'), { target: { value: source } });
+    invoke.mockResolvedValueOnce({ data: { soap } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate note' }));
+    await screen.findByLabelText('SOAP note');
+    expect(screen.queryByRole('button', { name: /approve|reject|dictate|OHIP/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit original' }));
+    const original = screen.getByRole('textbox', { name: 'Original text' }) as HTMLTextAreaElement;
+    expect(original.value).toBe(source);
+    const corrected = source + ' Corrected timing.';
+    fireEvent.change(original, { target: { value: corrected } });
+    const regenerate = screen.getByRole('button', { name: 'Regenerate' });
+    invoke.mockResolvedValueOnce({ error: { message: 'Unavailable' } });
+    fireEvent.click(regenerate);
+    await waitFor(() => expect((regenerate as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByLabelText('SOAP note') as HTMLTextAreaElement).value).toBe(soap);
+    expect(original.value).toBe(corrected);
+    expect((screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement).disabled).toBe(true);
+    invoke.mockResolvedValueOnce({ data: { soap: 'Subjective: Corrected timing.' } });
+    fireEvent.click(regenerate);
+    await waitFor(() => expect((screen.getByLabelText('SOAP note') as HTMLTextAreaElement).value).toBe('Subjective: Corrected timing.'));
+    expect(invoke).toHaveBeenLastCalledWith('regenerate-soap-from-transcript', { body: { note: corrected, patientId: blankNote.patientId } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ chiefComplaint: 'Corrected timing.', status: 'draft', regeneratedAt: expect.any(Date), transcript: undefined }));
+  });
+
+  it('can save unchanged free text, without an AI request or a typed complaint', async () => {
+    const onSave = vi.fn();
+    render(<NoteDetailView isNew note={blankNote} onBack={noop} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText('Your note'), { target: { value: source + '\nSecond line.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save without AI' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ chiefComplaint: source, notes: source + '\nSecond line.', status: 'draft', regeneratedAt: undefined, transcript: undefined })));
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps transcript review on a consultation but omits the empty card on a saved written note', () => {
+    const view = renderNote({ ...baseNote, status: 'pending_review' });
+    expect(screen.getByRole('heading', { name: 'Transcript' })).toBeTruthy();
+    for (const name of ['Edit speaker labels', 'Regenerate Clinical Note', 'Approve and save', 'Reject']) expect(screen.getByRole('button', { name })).toBeTruthy();
+    view.unmount();
+    renderNote({ ...blankNote, notes: source });
+    expect(screen.queryByRole('heading', { name: 'Transcript' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Finalize Note' })).toBeTruthy();
+  });
+});
+
 describe('admin staff typed notes', () => {
   it('puts the reviewed photo draft in the normal editable note and saves written-source provenance', async () => {
     const prepare = vi.spyOn(noteImages, 'prepareNotePage').mockResolvedValue({ url: 'data:image/jpeg;base64,/9j/', bytes: 3 });
     const onSave = vi.fn().mockResolvedValue(true);
-    render(<NoteDetailView isNew note={{ ...baseNote, notes: '', status: 'draft' }} onBack={noop} onSave={onSave} />, 'admin_staff');
+    render(<NoteDetailView isNew note={{ ...baseNote, transcript: undefined, notes: '', status: 'draft' }} onBack={noop} onSave={onSave} />, 'admin_staff');
     fireEvent.click(screen.getByRole('button', { name: 'From a photo or file' }));
     fireEvent.change(screen.getByLabelText('Upload pages'), { target: { files: [new File(['test'], 'page.png')] } });
     await screen.findByRole('button', { name: 'View page 1' });
@@ -156,11 +254,14 @@ describe('admin staff typed notes', () => {
     invoke.mockResolvedValueOnce({ data: { content: 'Subjective\nChecked [illegible]' } });
     fireEvent.click(screen.getByRole('button', { name: 'Structure note' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    const editor = screen.getByLabelText('Notes', { exact: true }) as HTMLTextAreaElement;
+    const editor = screen.getByLabelText('SOAP note') as HTMLTextAreaElement;
     expect(editor.value).toBe('Subjective\nChecked [illegible]');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit original' }));
+    expect((screen.getByLabelText('Original text') as HTMLTextAreaElement).value).toBe('Checked [illegible]');
+    expect(screen.queryByRole('button', { name: 'Approve and save' })).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.change(editor, { target: { value: 'Edited [illegible]' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       notes: 'Edited [illegible]', status: 'draft', noteSource: 'image/upload', regeneratedAt: expect.any(Date), transcript: undefined,
     })));

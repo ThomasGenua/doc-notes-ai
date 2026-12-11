@@ -1,5 +1,5 @@
 import { capturedLink } from './captured-mail';
-import { ACCOUNTS, E2E_PASSWORD, caseMarker, expect, nav, noteRow, test, writeNote } from './fixtures';
+import { ACCOUNTS, E2E_PASSWORD, beginWrittenNote, caseMarker, expect, nav, noteRow, test } from './fixtures';
 
 test('admin staff convert a typed note and keep it as an unsigned draft', async ({ carolPage: page }) => {
   const access = page.waitForRequest(req => new URL(req.url()).pathname.endsWith('/auth/access-context'));
@@ -10,15 +10,15 @@ test('admin staff convert a typed note and keep it as an unsigned draft', async 
   await expect(nav(page, 'AI Assistant')).toHaveCount(0);
 
   const reference = caseMarker();
-  await writeNote(page, reference, 'Synthetic appointment follow-up ' + reference);
-  await noteRow(page, reference).click();
+  const source = 'Synthetic appointment follow-up ' + reference;
+  await beginWrittenNote(page, reference);
+  await page.getByLabel('Your note').fill(source);
   await expect(page.getByRole('button', { name: /dictate|finalize|approve and save|AI Treatment Suggestions/i })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Convert to structured note' }).click();
-  const diff = page.getByRole('dialog', { name: /SOAP diff/ });
-  await expect(diff).toBeVisible();
-  await diff.getByRole('button', { name: 'Keep regenerated' }).click();
-  await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(new RegExp('Working impression for ' + reference));
-  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await page.getByRole('button', { name: 'Generate note' }).click();
+  await expect(page.getByRole('heading', { name: 'Review generated note' })).toBeFocused();
+  await expect(page.getByLabel('SOAP note')).toHaveValue(new RegExp('Working impression for ' + reference));
+  await expect(page.getByRole('button', { name: /approve and save|reject|OHIP/i })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(noteRow(page, reference)).toContainText('Draft');
   await page.reload();
   await noteRow(page, reference).click();
@@ -29,7 +29,7 @@ test('admin staff convert a typed note and keep it as an unsigned draft', async 
   if (!authorization) throw new Error('Expected an authenticated workspace request');
   const api = session.url().replace(/\/auth\/access-context$/, '');
   const headers = { authorization, 'Content-Type': 'application/json' };
-  const records = await fetch(api + '/data/patient_notes?select=id&chief_complaint=eq.' + encodeURIComponent('Follow-up ' + reference), { headers });
+  const records = await fetch(api + '/data/patient_notes?select=id&chief_complaint=eq.' + encodeURIComponent(source), { headers });
   expect(records.status).toBe(200);
   const [{ id }] = await records.json() as Array<{ id: string }>;
   for (const [path, method, body] of [
