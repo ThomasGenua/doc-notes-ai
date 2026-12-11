@@ -1,6 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { openAiProModel } from './providers.js';
 import { AI_FUNCTIONS } from './registry.js';
 
 /**
@@ -56,6 +55,26 @@ describe('verify-note-grounding prompt', () => {
     // This one reads a transcript and a note side by side and has to notice a
     // changed dose or a flipped laterality. It is the wrong place to save on
     // the cheap tier, and it runs once per note rather than per keystroke.
-    assert.equal(spec.model, openAiProModel());
+    assert.equal(spec.tier, 'pro');
+  });
+});
+
+describe('clinical function boundary', () => {
+  it('the registry itself draws the line where the product claims it', () => {
+    const clinical = Object.entries(AI_FUNCTIONS)
+      .filter(([, spec]) => spec.clinical)
+      .map(([name]) => name)
+      .sort();
+    // Named in full so widening the enabled set is a visible diff with this
+    // comment attached, not a quiet default. Removing a name here is a
+    // regulatory decision; see docs/regulatory/samd-boundary-assessment.md.
+    assert.deepEqual(clinical, [
+      'clinical-decision-support',
+      'differential-diagnosis',
+      'drug-interaction',
+      'evidence-search',
+      'medical-chat',
+      'treatment-suggestions',
+    ]);
   });
 });

@@ -1,3 +1,4 @@
+import { viewAvailable } from "@/lib/jurisdiction";
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
@@ -802,7 +803,7 @@ export default function Index() {
     return <Navigate to="/auth" replace />;
   }
 
-  const viewPermitted = capabilities.canOpenView(currentView) && hasViewPermission(currentView, permissions);
+  const viewPermitted = viewAvailable(jurisdictionCode, currentView) && capabilities.canOpenView(currentView) && hasViewPermission(currentView, permissions);
   return (
     <AccountRoleContext.Provider value={resolvedRole}>
       <Helmet>
@@ -917,6 +918,7 @@ export default function Index() {
           )}
           {currentView === "note-detail" && (
             <NoteDetailView
+              showOhipCoding={jurisdictionCode === "CA"}
               key={selectedNote?.id ?? "new"}
               onPatientLinked={rememberPatient}
               note={selectedNote}
@@ -1064,7 +1066,7 @@ export default function Index() {
           {currentView === "compliance-tracker" && <ComplianceTrackerView />}
           {currentView === "reminder-settings" && <ReminderSettingsView />}
           {currentView === "payer-management" && <PayerManagementView />}
-          {currentView === "fee-schedules" && <FeeScheduleView />}
+          {currentView === "fee-schedules" && <FeeScheduleView jurisdiction={jurisdictionCode} />}
           {currentView === "claims-management" && <ClaimFormView patients={patients} />}
           {currentView === "payment-posting" && <PaymentPostingView />}
           {currentView === "eligibility-check" && <EligibilityCheckView patients={patients} />}

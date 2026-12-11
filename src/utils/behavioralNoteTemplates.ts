@@ -37,7 +37,7 @@ Psychosocial: living situation, employment, supports, stressors.`,
     objective: `Screeners administered: PHQ-9 [score] · GAD-7 [score] · AUDIT-C [score].
 MSE: Appearance [ ]; Behavior [ ]; Speech [ ]; Mood [ ]; Affect [ ]; Thought process [linear/goal-directed]; Thought content [no SI/HI/AH/VH]; Insight/Judgment [ ]; Cognition grossly intact.
 Safety: Denies current SI/HI, plan, intent, or access to means. C-SSRS: [level].`,
-    assessment: `1. [Primary DSM-5 diagnosis with ICD-10 code, e.g., MDD single episode moderate — F32.1]
+    assessment: `1. [Primary documented diagnosis and any suggested OHIP diagnostic code for physician confirmation]
 2. [Comorbid conditions]
 Case formulation: biological [ ], psychological [ ], social [ ] contributors. Severity: mild/moderate/severe. Functional impairment: [work/school/relationships].`,
     plan: `1. Enroll in CoCM registry; assign BH care manager.

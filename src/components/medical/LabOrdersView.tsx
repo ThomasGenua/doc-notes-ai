@@ -1,3 +1,5 @@
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { OhipCodeInput } from "./OhipCodeInput";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -62,6 +64,7 @@ const commonLabTests = [
 ];
 
 export function LabOrdersView() {
+  const { code: jurisdiction } = usePracticeJurisdiction();
   const { user } = useAuth();
   const [orders, setOrders] = useState<LabOrder[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -205,7 +208,7 @@ export function LabOrdersView() {
     setNewOrder(prev => ({
       ...prev,
       testName: test.name,
-      testCode: test.code,
+      testCode: jurisdiction === 'US' ? test.code : '',
     }));
   };
 
@@ -322,7 +325,7 @@ export function LabOrdersView() {
                   {commonLabTests.slice(0, 6).map(test => (
                     <Button
                       key={test.code}
-                      variant={newOrder.testCode === test.code ? 'default' : 'outline'}
+                      variant={newOrder.testName === test.name ? 'default' : 'outline'}
                       size="sm"
                       onClick={() => selectLabTest(test)}
                     >
@@ -342,22 +345,18 @@ export function LabOrdersView() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>CPT Code</Label>
-                  <Input 
-                    value={newOrder.testCode}
-                    onChange={e => setNewOrder(prev => ({ ...prev, testCode: e.target.value }))}
-                    placeholder="e.g., 85025"
-                  />
+                  <Label>{jurisdiction === 'CA' ? 'OHIP physician fee code (if applicable)' : 'Procedure code'}</Label>
+                  {jurisdiction === 'CA'
+                    ? <OhipCodeInput kind="fee" value={newOrder.testCode} onChange={testCode => setNewOrder(prev => ({ ...prev, testCode }))} />
+                    : <Input value={newOrder.testCode} onChange={e => setNewOrder(prev => ({ ...prev, testCode: e.target.value }))} />}
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label>Ordering Diagnosis (ICD-10)</Label>
-                <Input 
-                  value={newOrder.orderingDiagnosis}
-                  onChange={e => setNewOrder(prev => ({ ...prev, orderingDiagnosis: e.target.value }))}
-                  placeholder="e.g., E11.9 - Type 2 diabetes mellitus"
-                />
+                <Label>{jurisdiction === 'CA' ? 'Ordering diagnosis (OHIP diagnostic code)' : 'Ordering diagnosis'}</Label>
+                {jurisdiction === 'CA'
+                  ? <OhipCodeInput kind="diagnostic" value={newOrder.orderingDiagnosis} onChange={orderingDiagnosis => setNewOrder(prev => ({ ...prev, orderingDiagnosis }))} />
+                  : <Input value={newOrder.orderingDiagnosis} onChange={e => setNewOrder(prev => ({ ...prev, orderingDiagnosis: e.target.value }))} />}
               </div>
 
               <div className="space-y-2">

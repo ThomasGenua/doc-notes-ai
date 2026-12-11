@@ -36,7 +36,7 @@ export type JurisdictionCode = 'CA' | 'GB' | 'US';
 export type JurisdictionModule =
   /** X12 837/835: EDI export, ERA import, payer management, claim scrubbing. */
   | 'x12_revenue_cycle'
-  /** CPT/HCPCS procedure coding and the CPT half of code lookup. */
+  /** US procedure coding, including superbills and RVU productivity. */
   | 'cpt_procedure_coding'
   /** CMS quality programmes: MIPS, and the HCC/RAF risk scoring behind them. */
   | 'cms_quality_programs'
@@ -49,7 +49,7 @@ export interface Jurisdiction {
   code: JurisdictionCode;
   label: string;
   currency: 'CAD' | 'GBP' | 'USD';
-  /** What a diagnosis is coded in. Canada uses the WHO-derived ICD-10-CA. */
+  /** What a diagnosis is coded in for the practice’s billing workflow. */
   diagnosisSystem: string;
   /** What a procedure or service is coded in. */
   procedureSystem: string;
@@ -63,8 +63,8 @@ export const JURISDICTIONS: Record<JurisdictionCode, Jurisdiction> = {
     code: 'CA',
     label: 'Canada',
     currency: 'CAD',
-    diagnosisSystem: 'ICD-10-CA',
-    procedureSystem: 'Provincial fee schedule',
+    diagnosisSystem: 'OHIP diagnostic codes (Ontario)',
+    procedureSystem: 'OHIP physician fee codes (Ontario)',
     subdivisionLabel: 'Province or territory',
     // No X12, no CPT, no MIPS. Physicians bill their provincial plan, and the
     // fee code is the procedure code — there is no clearinghouse in between and
@@ -129,13 +129,16 @@ const MODULE_VIEWS: Record<JurisdictionModule, readonly string[]> = {
     'claim-scrubber',
     'denial-workqueue',
     'denial-analytics',
+    'billing-dashboard',
+    'patient-statements',
+    'payment-posting',
     'claims-management',
     'claims',
   ],
-  cpt_procedure_coding: ['superbills', 'code-lookup'],
+  cpt_procedure_coding: ['superbills', 'provider-productivity'],
   cms_quality_programs: ['mips-dashboard', 'risk-stratification'],
   commercial_payer_eligibility: ['eligibility-check', 'batch-eligibility', 'prior-auth'],
-  provincial_fee_codes: ['fee-schedules'],
+  provincial_fee_codes: ['fee-schedules', 'code-lookup'],
 };
 
 /** True when a view should be shown for this jurisdiction. */

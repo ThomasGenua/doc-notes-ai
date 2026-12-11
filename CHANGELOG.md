@@ -8,6 +8,11 @@ Production runs the `gptdoc-v1-launch` line. `main` split from it on
 **not** merged into the live build. Fixes are ported by hand, one by one, onto a
 branch cut from the exact commit production runs.
 
+## [Unreleased] — AI provider failover and Ontario coding
+
+- Clinical notes, assistant chat, chart OCR, pre-chart briefs and inbox triage can use OpenAI-compatible chat or Anthropic. Each transfer is audited. An availability failure can switch providers before any response is streamed to the clinician.
+- Notes and coding suggestions use the Ministry’s OHIP diagnostic and physician fee tables. The physician confirms the suggestions. The Ontario workspace includes searchable official descriptors and source pages. Saved ICD-10 content retains its original identifiers and labels.
+- The workspace applies practice jurisdiction at the view entry point as well as in navigation, including US claim, superbill, EDI and prior-authorization tools.
 
 ## [Unreleased] — Subscription trials
 

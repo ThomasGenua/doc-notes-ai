@@ -35,6 +35,33 @@ vi.mock('jspdf', async (importOriginal) => {
   return { ...actual, jsPDF: TestPdf };
 });
 
+describe('exported diagnosis codes', () => {
+  it('preserves reviewed OHIP suggestions inside the exported SOAP assessment', () => {
+    const notes = 'Subjective:\nSynthetic history\nObjective:\nNot documented\nAssessment:\nSuggested OHIP diagnostic codes (physician to confirm):\n002 - Typhoid and paratyphoid fevers\nPlan:\nReview';
+    const n = note({ notes });
+    generateClinicalNotePdf({ note: n, format: 'soap-note' });
+    expect(pdf.contents).toContain('OHIP diagnostic codes');
+    expect(pdf.contents).toContain('002 - Typhoid');
+    expect(buildAfterVisitSummaryText(n)).toContain('002 - Typhoid');
+  });
+
+  it('includes a separate saved legacy diagnosis alongside the SOAP assessment', () => {
+    const n = note({ notes: 'Subjective:\nHistory\nObjective:\nExam\nAssessment:\nSynthetic impression\nPlan:\nReview', diagnosis: 'E11.9' });
+    generateClinicalNotePdf({ note: n, format: 'soap-note' });
+    expect(pdf.contents).toContain('E11.9');
+    expect(pdf.contents).toContain('Synthetic impression');
+    expect(buildAfterVisitSummaryText(n)).toContain('Synthetic impression\nE11.9');
+  });
+
+  it('labels the saved ICD-10 identifier in a legacy clinical summary', () => {
+    const n = note({ diagnosis: 'E11.9' });
+    generateClinicalNotePdf({ note: n, format: 'clinical-summary' });
+    expect(pdf.contents).toContain('ICD-10');
+    expect(pdf.contents).toContain('E11.9');
+    expect(buildAfterVisitSummaryText(n)).toContain('DIAGNOSIS / ASSESSMENT (ICD-10)');
+  });
+});
+
 describe('exported note signatures', () => {
   it('labels a staff draft as unsigned on both permitted note formats', () => {
     for (const format of ['clinical-summary', 'soap-note'] as const) {

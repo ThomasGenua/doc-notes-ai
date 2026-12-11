@@ -1,3 +1,5 @@
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { OhipCodeInput } from "./OhipCodeInput";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +41,7 @@ const COMMON_VACCINES = [
 
 export function ImmunizationFormView({ immunization, patients, onBack, isNew = false }: ImmunizationFormViewProps) {
   const { user } = useAuth();
+  const { code: jurisdiction } = usePracticeJurisdiction();
   const { logAction } = useAuditLog();
   const [formData, setFormData] = useState({
     patientId: "",
@@ -95,7 +98,7 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
       setFormData(prev => ({
         ...prev,
         vaccineName: vaccine.name,
-        vaccineCode: vaccine.code,
+        vaccineCode: jurisdiction === 'US' ? vaccine.code : '',
       }));
     }
   };
@@ -281,12 +284,10 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>CPT Code</Label>
-                <Input
-                  placeholder="e.g., 90686"
-                  value={formData.vaccineCode}
-                  onChange={(e) => setFormData(prev => ({ ...prev, vaccineCode: e.target.value }))}
-                />
+                <Label>{jurisdiction === 'CA' ? (/^\d{5}$/.test(formData.vaccineCode) ? 'Saved CPT code' : 'OHIP physician fee code') : 'Procedure code'}</Label>
+                {jurisdiction === 'CA'
+                  ? <OhipCodeInput kind="fee" value={formData.vaccineCode} onChange={vaccineCode => setFormData(prev => ({ ...prev, vaccineCode }))} />
+                  : <Input value={formData.vaccineCode} onChange={e => setFormData(prev => ({ ...prev, vaccineCode: e.target.value }))} />}
               </div>
               <div className="space-y-2">
                 <Label>Dose Number</Label>

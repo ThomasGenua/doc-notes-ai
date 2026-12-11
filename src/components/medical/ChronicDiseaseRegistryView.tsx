@@ -26,12 +26,12 @@ interface PatientWithCondition {
 }
 
 const CONDITIONS = [
-  { value: 'diabetes', label: 'Diabetes', icdPrefix: 'E11' },
-  { value: 'hypertension', label: 'Hypertension', icdPrefix: 'I10' },
-  { value: 'heart-failure', label: 'Heart Failure', icdPrefix: 'I50' },
-  { value: 'copd', label: 'COPD', icdPrefix: 'J44' },
-  { value: 'asthma', label: 'Asthma', icdPrefix: 'J45' },
-  { value: 'ckd', label: 'Chronic Kidney Disease', icdPrefix: 'N18' },
+  { value: 'diabetes', label: 'Diabetes', icdPrefix: 'E11', diagnosticCode: '250' },
+  { value: 'hypertension', label: 'Hypertension', icdPrefix: 'I10', diagnosticCode: '401' },
+  { value: 'heart-failure', label: 'Heart Failure', icdPrefix: 'I50', diagnosticCode: '428' },
+  { value: 'copd', label: 'COPD', icdPrefix: 'J44', diagnosticCode: '496' },
+  { value: 'asthma', label: 'Asthma', icdPrefix: 'J45', diagnosticCode: '493' },
+  { value: 'ckd', label: 'Chronic Kidney Disease', icdPrefix: 'N18', diagnosticCode: '585' },
 ];
 
 export function ChronicDiseaseRegistryView() {
@@ -64,7 +64,7 @@ export function ChronicDiseaseRegistryView() {
         patients!inner(id, first_name, last_name, date_of_birth, physician_id)
       `)
       .eq('status', 'active')
-      .ilike('icd_code', `${condition.icdPrefix}%`);
+      .or(`icd_code.eq.${condition.diagnosticCode},icd_code.ilike.${condition.icdPrefix}%`);
 
     if (!problemsData) {
       setPatients([]);
@@ -171,7 +171,7 @@ export function ChronicDiseaseRegistryView() {
 
   const exportRegistry = () => {
     const csv = [
-      ['Name', 'DOB', 'Condition', 'ICD Code', 'Last A1c', 'Last BP', 'Last Visit', 'Risk Score'].join(','),
+      ['Name', 'DOB', 'Condition', 'Diagnosis code', 'Last A1c', 'Last BP', 'Last Visit', 'Risk Score'].join(','),
       ...filteredPatients.map(p => [
         `"${p.first_name} ${p.last_name}"`,
         p.date_of_birth || '',

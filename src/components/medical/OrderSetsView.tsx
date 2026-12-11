@@ -1,3 +1,6 @@
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { OhipCodeInput } from "./OhipCodeInput";
+import { diagnosisHeading } from "../../../server/src/ohip/note-label";
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -93,6 +96,9 @@ const DEFAULT_TEMPLATES: Omit<OrderSet, 'id' | 'created_at'>[] = [
 
 export function OrderSetsView() {
   const { user } = useAuth();
+  const { code: jurisdiction } = usePracticeJurisdiction();
+  const ontario = jurisdiction === 'CA';
+  const templates = ontario ? DEFAULT_TEMPLATES.map(t => ({ ...t, icd_code: null })) : DEFAULT_TEMPLATES;
   const [orderSets, setOrderSets] = useState<OrderSet[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -268,11 +274,11 @@ export function OrderSetsView() {
               <CardDescription>Get started with common order set templates</CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {DEFAULT_TEMPLATES.map((tpl, i) => (
+              {templates.map((tpl, i) => (
                 <Card key={i} className="cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => openNewDialog(tpl)}>
                   <CardContent className="py-4">
                     <p className="font-medium text-foreground">{tpl.name}</p>
-                    <p className="text-xs text-muted-foreground mt-1">{tpl.orders.length} orders • {tpl.icd_code}</p>
+                    <p className="text-xs text-muted-foreground mt-1">{tpl.orders.length} orders{tpl.icd_code && ` • ${tpl.icd_code}`}</p>
                   </CardContent>
                 </Card>
               ))}
@@ -336,8 +342,10 @@ export function OrderSetsView() {
                   <Input value={formName} onChange={e => setFormName(e.target.value)} placeholder="e.g. New Diabetes Workup" />
                 </div>
                 <div>
-                  <Label>ICD Code</Label>
-                  <Input value={formIcdCode} onChange={e => setFormIcdCode(e.target.value)} placeholder="e.g. E11.9" />
+                  <Label>{ontario ? diagnosisHeading(formIcdCode, 'Diagnostic code') : 'Diagnosis code'}</Label>
+                  {ontario
+                    ? <OhipCodeInput kind="diagnostic" value={formIcdCode} onChange={setFormIcdCode} />
+                    : <Input value={formIcdCode} onChange={e => setFormIcdCode(e.target.value)} />}
                 </div>
               </div>
               <div>
@@ -366,11 +374,11 @@ export function OrderSetsView() {
                 {formAutoFire && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border">
                     <div>
-                      <Label className="text-xs">Additional trigger ICD codes</Label>
+                      <Label className="text-xs">Additional trigger diagnosis codes</Label>
                       <Input
                         value={formTriggerIcd}
                         onChange={e => setFormTriggerIcd(e.target.value)}
-                        placeholder="E11.8, E11.65 (comma-separated)"
+                        placeholder={ontario ? "OHIP diagnostic codes, separated by commas" : "Diagnosis codes, separated by commas"}
                       />
                     </div>
                     <div>

@@ -1,3 +1,4 @@
+import { physicianCode } from "../../server/src/ohip/catalog";
 import { Patient, Prescription, PatientNote, LabResult, Vitals, Immunization, Problem } from '@/types/medical';
 
 // FHIR R4 resource types
@@ -218,7 +219,10 @@ export function exportPatientToFHIR(
       onsetDateTime: problem.onsetDate?.toISOString(),
     };
 
-    if (problem.icdCode) {
+    const diagnosis = physicianCode('diagnostic', problem.icdCode);
+    if (diagnosis) {
+      fhirCondition.code.text = `${problem.problemName} (OHIP ${diagnosis.code} — ${diagnosis.description})`;
+    } else if (problem.icdCode) {
       fhirCondition.code.coding = [{
         system: 'http://hl7.org/fhir/sid/icd-10',
         code: problem.icdCode,
@@ -358,9 +362,10 @@ export function exportPatientToFHIR(
       manufacturer: imm.manufacturer ? { display: imm.manufacturer } : undefined,
     };
 
-    if (imm.vaccineCode) {
+    // A physician administration fee describes a service, not a vaccine product.
+    if (imm.vaccineCode && !/^[A-Z]\d{3}$/i.test(imm.vaccineCode)) {
       fhirImm.vaccineCode.coding = [{
-        system: 'http://hl7.org/fhir/sid/cvx',
+        system: /^\d{5}$/.test(imm.vaccineCode) ? 'http://www.ama-assn.org/go/cpt' : 'http://hl7.org/fhir/sid/cvx',
         code: imm.vaccineCode,
       }];
     }
@@ -428,7 +433,7 @@ export function generateCCDA(
           <title>Problems</title>
           <text>
             <list>
-              ${problems.map(p => `<item>${p.problemName}${p.icdCode ? ` (${p.icdCode})` : ''} - ${p.status}</item>`).join('\n              ')}
+              ${problems.map(p => `<item>${p.problemName}${p.icdCode ? ` (${physicianCode('diagnostic', p.icdCode) ? 'OHIP' : 'ICD-10'} ${p.icdCode})` : ''} - ${p.status}</item>`).join('\n              ')}
             </list>
           </text>
         </section>

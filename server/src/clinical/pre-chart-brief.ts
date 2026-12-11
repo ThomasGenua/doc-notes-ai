@@ -1,15 +1,12 @@
+import { ChatError } from '../ai/chat.js';
 import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
-import { openAiApiKey, openAiChatUrl, openAiFastModel } from '../ai/providers.js';
-
-const GATEWAY = openAiChatUrl();
-const AI_MODEL = openAiFastModel();
-
-const SYSTEM = `You are a clinical pre-charting assistant. Given a patient's chart context for an upcoming appointment, write ONE concise paragraph (4-6 sentences) summarizing what the clinician needs to know before walking in: active problems, key meds, recent labs/vitals trends, allergies, last visit's plan, and anything outstanding. Be specific, no filler.`;
+import { configuredProviders } from '../ai/providers.js';
+import { generateBrief } from './ai-drafts.js';
 
 /**
  * Doesn't fit the generic AI registry: the prompt is built from server-side
@@ -26,12 +23,8 @@ export function preChartBriefRoutes(app: Express): void {
     };
     if (!appointmentId) return res.status(400).json({ error: 'appointmentId is required' });
 
-    const apiKey = openAiApiKey();
-    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
+    if (!configuredProviders().length) return res.status(503).json({ error: 'AI service is not configured' });
 
-    // Everything up to and including the disclosure record runs in one
-    // transaction that COMMITS before any PHI leaves. The AI call is
-    // deliberately outside it — see the comment above the fetch below.
     const prepared = await withActor(req.actor, async (tx) => {
       if (!force) {
         const cached = await tx.query(
@@ -122,25 +115,6 @@ export function preChartBriefRoutes(app: Express): void {
         recent_notes: notes.rows,
       };
 
-      // Record the disclosure before making it — this assembles the patient's
-      // problems, medications, labs, vitals and recent notes into a single
-      // payload for a third-party processor.
-      try {
-        await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-          req.actor.userId,
-          patientId,
-          'ai:pre-chart-brief',
-          JSON.stringify({
-            provider: `${AI_MODEL} via ${new URL(GATEWAY).host}`,
-            appointment_id: appointmentId,
-            sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
-          }),
-        ]);
-      } catch (err) {
-        req.log.error({ err }, 'pre-chart-brief: disclosure audit failed, refusing to send');
-        return { kind: 'audit_failed' as const };
-      }
-
       return {
         kind: 'ready' as const,
         patientId,
@@ -164,46 +138,21 @@ export function preChartBriefRoutes(app: Express): void {
         error: 'Current patient consent is required before AI pre-chart processing.',
       });
     }
-    if (prepared.kind === 'audit_failed') {
-      return res.status(500).json({ error: 'Unable to record disclosure; request refused' });
+    let brief: string;
+    try {
+      brief = await generateBrief(prepared.appointmentType, prepared.appointmentNotes, prepared.ctx, {
+        log: req.log,
+        beforeSend: provider => withActor(req.actor, tx => tx.query(
+          'SELECT public.log_phi_disclosure($1, $2, $3, $4)',
+          [req.actor.userId, prepared.patientId, 'ai:pre-chart-brief', JSON.stringify({
+            provider, appointment_id: appointmentId, sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
+          })],
+        )),
+      });
+    } catch (error) {
+      if (error instanceof ChatError) return res.status(error.status).json({ error: error.message });
+      throw error;
     }
-
-    // The disclosure is durable before this point, and the transaction that
-    // wrote it is closed. Both properties matter and neither held when this
-    // fetch lived inside the transaction:
-    //
-    //   1. A throw here — connection reset, timeout, malformed JSON — used to
-    //      roll the transaction back, destroying the disclosure record for a
-    //      request whose payload had very likely already reached the provider.
-    //      An unlogged PHI disclosure is exactly what log_phi_disclosure()
-    //      exists to make impossible, and "the network failed" is not a
-    //      reason to believe nothing was transmitted.
-    //   2. A pooled connection was pinned for the whole duration of an AI
-    //      inference call. Twenty concurrent briefs exhausted the pool
-    //      (db.ts, max: 20) and blocked every other query in the process.
-    //
-    // ai/routes.ts already had this shape; these two clinical routes did not.
-    const aiResp = await fetch(GATEWAY, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: AI_MODEL,
-        messages: [
-          { role: 'system', content: SYSTEM },
-          {
-            role: 'user',
-            content: `Appointment: ${prepared.appointmentType || 'visit'}${
-              prepared.appointmentNotes ? ` — ${prepared.appointmentNotes}` : ''
-            }\n\nChart:\n${JSON.stringify(prepared.ctx, null, 2)}`,
-          },
-        ],
-      }),
-    });
-
-    if (!aiResp.ok) return res.status(502).json({ error: 'AI service error' });
-
-    const data = (await aiResp.json()) as any;
-    const brief = data.choices?.[0]?.message?.content?.trim() || 'No brief generated.';
 
     await withActor(req.actor, (tx) =>
       tx.query(

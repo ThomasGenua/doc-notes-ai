@@ -103,7 +103,7 @@ export function VoiceNoteGenerator({
   const [recordingCountdown, setRecordingCountdown] = useState<number | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [showSpeakerEditor, setShowSpeakerEditor] = useState(false);
-  /** Clinician must approve the speaker draft before SOAP / ICD-10 generation. */
+  /** Clinician must approve the speaker draft before generating SOAP and OHIP diagnostic suggestions. */
   const [speakerDraftApproved, setSpeakerDraftApproved] = useState(false);
   const [awaitingSpeakerApproval, setAwaitingSpeakerApproval] = useState(false);
   const [generationStatus, setGenerationStatus] = useState<string | null>(null);
@@ -614,7 +614,7 @@ export function VoiceNoteGenerator({
     if (!speakerDraftApproved && !opts?.approved) {
       toast({
         title: "Approve the speaker draft first",
-        description: "Review Speaker 1 / Speaker 2 labels, then Approve before SOAP and ICD-10 generation.",
+        description: "Review Speaker 1 / Speaker 2 labels, then Approve before generating a SOAP note and OHIP diagnostic suggestions.",
         variant: "destructive",
       });
       return;
@@ -658,7 +658,7 @@ export function VoiceNoteGenerator({
         ? { ...patientContext, name: patientContext.name ? '<name>' : patientContext.name }
         : patientContext;
 
-      setGenerationStatus('Generating SOAP note and ICD-10 suggestions...');
+      setGenerationStatus('Generating SOAP note and OHIP diagnostic suggestions…');
       const { data, error } = await api.functions.invoke('voice-to-note', {
         body: {
           transcript: scrubbedPrompt,
@@ -763,10 +763,10 @@ export function VoiceNoteGenerator({
       setShowSpeakerEditor(true);
       setSpeakerDraftApproved(false);
       setAwaitingSpeakerApproval(true);
-      setGenerationStatus('Review speakers, then Approve to generate SOAP + ICD-10.');
+      setGenerationStatus('Review and approve the speaker labels to generate a SOAP draft with OHIP diagnostic suggestions.');
       toast({
         title: "Speaker draft ready",
-        description: "Approve the speaker labels before SOAP and ICD-10 are generated.",
+        description: "Approve the speaker labels to generate a SOAP note with OHIP diagnostic suggestions.",
       });
     })();
   }, [isListening, isTranscribing, liveTranscript, transcript, runDiarization, discardEncounterAudio, toast]);
@@ -1208,14 +1208,14 @@ export function VoiceNoteGenerator({
               onClick={() => handleGenerateNote()}
               disabled={!transcript.trim() || busy || !speakerDraftApproved}
               className="gap-2"
-              title={!speakerDraftApproved ? "Approve the speaker draft before generating SOAP + ICD-10" : undefined}
+              title={!speakerDraftApproved ? "Approve the speaker draft before generating a SOAP note with OHIP diagnostic suggestions" : undefined}
             >
               {isGenerating ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Wand2 className="w-4 h-4" />
               )}
-              Generate SOAP + ICD-10
+              Generate SOAP + OHIP suggestions
             </Button>
             <Button variant="outline" onClick={handleClear} disabled={recordingBusy || isDiarizing || isAttaching || recovering}>
               Clear

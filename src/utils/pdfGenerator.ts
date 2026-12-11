@@ -1,3 +1,4 @@
+import { diagnosisHeading } from "../../server/src/ohip/note-label";
 import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } from "@/types/medical";
 import { format } from "date-fns";
 import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
@@ -111,8 +112,15 @@ export function isClinicalNotePdfFormat(value: unknown): value is ClinicalNotePd
   return typeof value === "string" && CLINICAL_PDF_TEMPLATES.some((t) => t.id === value);
 }
 
+function noteAssessment(soapAssessment?: string, diagnosis?: string) {
+  if (!soapAssessment || diagnosis?.includes(soapAssessment)) return diagnosis || soapAssessment;
+  if (!diagnosis || soapAssessment.includes(diagnosis)) return soapAssessment;
+  return `${soapAssessment}\n${diagnosis}`;
+}
+
 export function buildAfterVisitSummaryText(note: PatientNote, options: { medications?: string[]; clinicName?: string } = {}): string {
   const medications = options.medications?.filter(Boolean) || [];
+  const assessment = noteAssessment(parseSoapSections(note.notes || "")?.assessment, note.diagnosis);
   const followUp = note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by your care team";
 
   return [
@@ -122,8 +130,8 @@ export function buildAfterVisitSummaryText(note: PatientNote, options: { medicat
     "WHAT WE DISCUSSED",
     note.notes || "Your clinician reviewed your symptoms, exam findings, and care plan.",
     "",
-    "DIAGNOSIS / ASSESSMENT",
-    note.diagnosis || "Please refer to your clinician's assessment.",
+    diagnosisHeading(assessment, "DIAGNOSIS / ASSESSMENT"),
+    assessment || "Please refer to your clinician's assessment.",
     "",
     "YOUR CARE PLAN",
     note.treatmentPlan || "Follow the care plan discussed with your clinician.",
@@ -234,24 +242,25 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   y += 26;
 
   const soapSections = parseSoapSections(note.notes || "");
+  const assessment = noteAssessment(soapSections?.assessment, note.diagnosis);
   const avsText = avsContent || buildAfterVisitSummaryText(note, { clinicName });
 
   if (pdfFormat === "soap-note") {
     if (soapSections) {
       addSection("Subjective", soapSections.subjective);
       addSection("Objective", soapSections.objective);
-      addSection("Assessment", soapSections.assessment || note.diagnosis);
+      addSection(diagnosisHeading(assessment, "Assessment"), assessment);
       addSection("Plan", soapSections.plan || note.treatmentPlan);
     } else {
       addSection("Subjective", note.chiefComplaint);
       addSection("Objective", "See clinical note.");
-      addSection("Assessment", note.diagnosis || note.notes);
+      addSection(diagnosisHeading(note.diagnosis || note.notes, "Assessment"), assessment || note.notes);
       addSection("Plan", note.treatmentPlan || "Plan not specified.");
     }
   } else if (pdfFormat === "patient-summary") {
     addSection("Your Visit", `You were seen for ${note.chiefComplaint || "a clinical visit"}.`, { patientTone: true });
     addSection("What Your Clinician Noted", note.notes, { patientTone: true });
-    addSection("Assessment", note.diagnosis || "Your clinician reviewed your symptoms and findings.", { patientTone: true });
+    addSection(diagnosisHeading(assessment, "Assessment"), assessment || "Your clinician reviewed your symptoms and findings.", { patientTone: true });
     addSection("Next Steps", note.treatmentPlan || "Follow the instructions provided by your care team.", { patientTone: true });
   } else if (pdfFormat === "after-visit-summary") {
     avsText.split(/\n\n+/).forEach((block) => {
@@ -261,7 +270,7 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   } else if (pdfFormat === "referral-letter") {
     addSection("Referral Request", `Please evaluate ${note.patientName} for ${note.chiefComplaint || "the concern described below"}.`);
     addSection("Clinical Background", note.notes);
-    addSection("Assessment", note.diagnosis || "Assessment not specified.");
+    addSection(diagnosisHeading(assessment, "Assessment"), assessment || "Assessment not specified.");
     addSection("Current Plan", note.treatmentPlan || "Please advise regarding next steps.");
     addSection("Requested Follow-Up", "Please send consultation findings and recommendations back to the referring provider.");
   } else if (pdfFormat === "work-school-note") {
@@ -271,12 +280,12 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   } else if (pdfFormat === "medication-plan") {
     addSection("Reason for Plan", note.chiefComplaint);
     addSection("Medication / Treatment Plan", note.treatmentPlan || note.notes);
-    addSection("Diagnosis / Assessment", note.diagnosis || "See provider assessment.");
+    addSection(diagnosisHeading(assessment, "Diagnosis / Assessment"), assessment || "See provider assessment.");
     addSection("Follow-Up", note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by the provider.");
   } else {
     addSection("Chief Complaint", note.chiefComplaint);
     addSection("Clinical Note", note.notes);
-    addSection("Diagnosis", note.diagnosis || "Not specified");
+    addSection(diagnosisHeading(assessment, "Diagnosis"), assessment || "Not specified");
     addSection("Treatment Plan", note.treatmentPlan || "Not specified");
   }
 
@@ -755,18 +764,21 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
   ${notes.length > 0 ? `
   <div class="section">
     <h2 class="section-title">Recent Clinical Notes</h2>
-    ${notes.slice(0, 5).map(note => `
+    ${notes.slice(0, 5).map(note => {
+      const assessment = noteAssessment(parseSoapSections(note.notes || "")?.assessment, note.diagnosis);
+      return `
       <div class="note-card">
         <div class="note-header">
           <span>${format(note.createdAt, 'MMMM d, yyyy')}</span>
         </div>
         <div class="note-content">
           ${note.chiefComplaint ? `<p><strong>Chief Complaint:</strong> ${escapeHtml(note.chiefComplaint)}</p>` : ''}
-          ${note.diagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(note.diagnosis)}</p>` : ''}
+          ${assessment ? `<p><strong>${diagnosisHeading(assessment)}:</strong> ${escapeHtml(assessment)}</p>` : ''}
           ${note.treatmentPlan ? `<p><strong>Treatment Plan:</strong> ${escapeHtml(note.treatmentPlan)}</p>` : ''}
         </div>
       </div>
-    `).join('')}
+    `;
+    }).join('')}
   </div>
   ` : ''}
 
@@ -1226,7 +1238,7 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
 
   ${diagnosis ? `
     <div class="section">
-      <h3>Diagnosis</h3>
+      <h3>${diagnosisHeading(diagnosis)}</h3>
       <p>${escapeHtml(diagnosis)}</p>
     </div>
   ` : ''}

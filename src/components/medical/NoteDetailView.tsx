@@ -1,3 +1,5 @@
+import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
+import { noteCodeSystem, diagnosisHeading } from "../../../server/src/ohip/note-label";
 import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { confirmAiDraftReview, withScribeConsentLine } from '@/lib/aiDraftReview';
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -55,6 +57,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { formatClinicTime, formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 
 interface NoteDetailViewProps {
+  showOhipCoding?: boolean;
   note: PatientNote | null;
   /**
    * The charts a note may be filed against.
@@ -110,6 +113,7 @@ export function NoteDetailView({
   onSave,
   onDelete,
   isNew = false,
+  showOhipCoding = false,
   onNavigate,
   onAskAi,
   patients = [],
@@ -1298,7 +1302,12 @@ export function NoteDetailView({
             </p>
           )}
 
-          {clinicalDecision && note?.aiDraft && <p className="text-sm text-muted-foreground">Suggested codes - verify before billing</p>}
+          {note?.diagnosis && !formData.notes.includes(note.diagnosis) && (
+            <p className="whitespace-pre-wrap text-sm"><strong>{diagnosisHeading(note.diagnosis)}</strong>{"\n"}{note.diagnosis}</p>
+          )}
+          {noteCodeSystem(formData.notes)?.includes('ICD-10') && (
+            <p className="text-sm text-muted-foreground">This note contains saved ICD-10 codes.</p>
+          )}
           {/* Transcript & Approval Card */}
           {scribe && <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
             <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -1596,6 +1605,14 @@ export function NoteDetailView({
             </div>
           </div>
 
+          {showOhipCoding && clinicalDecision && !isNew && note && formData.notes.trim() && (
+            <AICodingSuggestionsWidget
+              noteText={formData.notes}
+              chiefComplaint={formData.chiefComplaint}
+              diagnosis={note.diagnosis}
+              patientId={notePatientId ?? undefined}
+            />
+          )}
           {/* Opened from the header "AI Treatment Suggestions" button */}
           {clinicalDecision && !isNew && note && formData.notes && showTreatmentSuggestions && (
             <div id="treatment-suggestions" className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">

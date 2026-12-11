@@ -153,7 +153,7 @@ export function Sidebar({ currentView, onViewChange, mobileOpen, onMobileOpenCha
     { id: "analytics" as ViewType, label: "Analytics", icon: Calculator },
     { id: "data-export" as ViewType, label: "Data Export", icon: FolderOpen },
     { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
-    { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
+    { id: "code-lookup" as ViewType, label: "OHIP Code Lookup", icon: FileCode },
     { id: "drug-interactions" as ViewType, label: "Drug Checker", icon: AlertTriangle },
     { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
     { id: "waitlist" as ViewType, label: "Waitlist", icon: Calendar },

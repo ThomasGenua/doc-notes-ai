@@ -11,7 +11,7 @@
  */
 import { z } from 'zod';
 import { SOAP_SECTIONS, sectionsToPrompt } from './sections.js';
-import { openAiFastModel, openAiProModel } from './providers.js';
+import type { ModelTier } from './providers.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -19,10 +19,12 @@ export type MessageContent =
   | Array<
       | { type: 'text'; text: string }
       | { type: 'image_url'; image_url: { url: string } }
+      | { type: 'file'; file: { filename: string; file_data: string } }
     >;
 
 export interface AiFunctionSpec {
-  model: string;
+  tier: ModelTier;
+  coding?: 'soap' | 'suggestions' | 'documentation' | 'ocr';
   systemPrompt: string;
   /**
    * Returns the content of the user message. A string for plain-text prompts;
@@ -61,11 +63,9 @@ export interface AiFunctionSpec {
   requiresEncounterConsent?: boolean;
 }
 
-const FLASH = openAiFastModel();
-const PRO = openAiProModel();
-
 /** These instructions are server-owned; callers cannot select another format. */
 const SOAP_SECTION_SPEC = sectionsToPrompt(SOAP_SECTIONS);
+const SOAP_OUTPUT = `Return a single JSON object with string fields "subjective", "objective", "assessment", "plan" and an array "ohip_diagnostic_codes" of three-digit Ontario diagnostic code strings. Keep all code identifiers out of narrative fields. Put only clinically supported suggestions in the array for the physician to confirm. Use an empty array when evidence is insufficient.`;
 const ENGLISH_NOTE_SPEC =
   '\n\nWrite the entire note in English, regardless of the language spoken in the transcript. ' +
   'Keep drug names, and any measurement written as a number and unit, exactly as recorded.';
@@ -86,14 +86,14 @@ const typedNotePrompt = [
 
 export const TYPED_NOTE_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'regenerate-soap-from-transcript': {
-    model: FLASH,
+    tier: 'fast',
     systemPrompt: typedNotePrompt,
     validate: b => typedSource.safeParse(b).success ? null : 'Provide typed note text and an optional patient ID.',
     buildUserMessage: b => `Typed notes:\n${b.note}`,
     patientIdFrom: b => b.patientId ?? null,
   },
   'refine-note': {
-    model: FLASH,
+    tier: 'fast',
     systemPrompt: typedNotePrompt + ' Apply the requested edit only when supported by the original notes.',
     validate: b => typedRevision.safeParse(b).success ? null : 'Provide typed note text and a revision instruction.',
     buildUserMessage: b => `Typed notes:\n${b.note}\n\nEditing instruction:\n${b.instruction}`,
@@ -104,7 +104,7 @@ export const TYPED_NOTE_FUNCTIONS: Record<string, AiFunctionSpec> = {
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'medical-chat': {
     clinical: true,
-    model: FLASH,
+    tier: 'fast',
     stream: true,
     systemPrompt: `You are GPTDoc's clinical AI assistant for licensed physicians. You provide clinical decision support only. The treating physician remains responsible for all care decisions.
 
@@ -146,15 +146,16 @@ When consultation context (transcript, note, reference) is provided, use it. Pre
 
   /** Generates the one supported English SOAP note format. */
   'voice-to-note': {
+    json: true, coding: 'soap',
     requiresEncounterConsent: true,
-    model: FLASH,
+    tier: 'fast',
     systemPrompt: `You are a medical transcription AI. Convert the physician's encounter transcript into a structured English SOAP note using the section structure given in the user message.
 
 - Extract all clinically relevant information from the transcript
 - Use standard medical abbreviations
 - Never invent findings, vitals or diagnoses that are not stated or clearly implied
 - Include pertinent positives and negatives
-- When clinically supported, include a short 'Suggested ICD-10' section with code and description; mark them as suggestions for physician review, never as confirmed billing codes. Omit codes when evidence is insufficient.`,
+${SOAP_OUTPUT}`,
     buildUserMessage: (b) => {
       const ctx = b.patientContext;
       const header = ctx
@@ -167,7 +168,7 @@ When consultation context (transcript, note, reference) is provided, use it. Pre
 
   'differential-diagnosis': {
     clinical: true,
-    model: FLASH,
+    tier: 'fast',
     json: true,
     systemPrompt: `You are a clinical decision support system for physicians. Generate differential diagnoses from the presented symptoms and patient context.
 
@@ -188,7 +189,7 @@ Provide 3-5 diagnoses ranked by probability, including at least one "can't miss"
 
   'treatment-suggestions': {
     clinical: true,
-    model: FLASH,
+    tier: 'fast',
     json: true,
     systemPrompt: `You are a clinical decision support AI. Produce evidence-based treatment suggestions for the patient described.
 
@@ -218,7 +219,7 @@ ${b.extraContext ? `Additional context from clinician:\n${b.extraContext}` : ''}
 
   'clinical-decision-support': {
     clinical: true,
-    model: FLASH,
+    tier: 'fast',
     json: true,
     systemPrompt: `You are a clinical decision support assistant. Given a patient's context, provide evidence-based guideline recommendations grouped under: Screening & Prevention, Medication Management, Monitoring & Follow-up, Patient Education.
 
@@ -241,24 +242,24 @@ ${b.extraContext ? `Additional context:\n${b.extraContext}` : ''}`;
   },
 
   'clinical-documentation': {
-    model: FLASH,
+    coding: 'documentation',
+    tier: 'fast',
     json: true,
-    systemPrompt: `You are a Clinical Documentation Improvement specialist. Analyse the note for specificity gaps, undiagnosed conditions mentioned in passing, HCC/RAF-relevant conditions, and ICD-10 coding opportunities.
+    systemPrompt: `Review the note for specificity gaps and documented conditions that support an Ontario OHIP diagnostic code suggestion. The physician must confirm suggestions. Put codes only in the optional ohip_diagnostic_code field, never in prose.
 
-Return ONLY: { "suggestions": [ { "type": "specificity|missing_diagnosis|hcc|coding", "severity": "info|warning|critical", "current": "...", "suggested": "...", "rationale": "...", "icd10": "..." } ] }
-
-Return an empty array if the documentation is already complete and well-coded.`,
+Return one JSON object: { "suggestions": [ { "type": "specificity|missing_diagnosis|coding", "severity": "info|warning|critical", "current": "...", "suggested": "...", "rationale": "...", "ohip_diagnostic_code": "..." } ] }. An empty list is appropriate when documentation is complete.`,
     buildUserMessage: (b) => `Analyse this clinical note:\n\n${b.noteContent}`,
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
   'ai-coding-suggestions': {
-    model: FLASH,
+    requiresEncounterConsent: true,
+    coding: 'suggestions',
+    tier: 'fast',
     json: true,
-    systemPrompt: `You are an expert medical coder specialising in ICD-10-CM and CPT. Suggest accurate, specific codes with confidence levels.
+    systemPrompt: `Suggest Ontario OHIP three-digit diagnostic codes and physician fee codes supported by the encounter. Use the official descriptors. Include only suggestions for the physician to confirm. Fee applicability depends on specialty, setting and time rules. Omit uncertain codes. Only put code identifiers in the code fields.
 
-Return ONLY: { "icd10_codes": [ { "code","description","confidence","rationale" } ],
-               "cpt_codes":   [ { "code","description","confidence","rationale" } ] }`,
+Return a single JSON object: { "ohip_diagnostic_codes": [{ "code":"...", "description":"...", "confidence":"high|medium|low", "rationale":"..." }], "ohip_fee_codes": [{ "code":"...", "description":"...", "confidence":"high|medium|low", "rationale":"..." }] }.`,
     buildUserMessage: (b) =>
       `Chief Complaint: ${b.chiefComplaint ?? 'Not specified'}\nDiagnosis: ${b.diagnosis ?? 'Not specified'}\n\nClinical Note:\n${b.noteText}`,
     patientIdFrom: (b) => b.patientId ?? null,
@@ -266,7 +267,7 @@ Return ONLY: { "icd10_codes": [ { "code","description","confidence","rationale" 
 
   'drug-interaction': {
     clinical: true,
-    model: FLASH,
+    tier: 'fast',
     json: true,
     systemPrompt: `You are a clinical pharmacist. Check for interactions between the listed drugs and be accurate about severity.
 
@@ -276,20 +277,8 @@ Return ONLY: { "noInteractions": boolean, "interactions": [ { "drugs": ["a","b"]
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
-  'icd-lookup': {
-    model: FLASH,
-    json: true,
-    systemPrompt: `You are a medical coding assistant. Return only valid JSON.`,
-    buildUserMessage: (b) =>
-      b.type === 'cpt'
-        ? `Return 5-10 relevant CPT procedure codes for: "${b.query}". Return JSON: { "results": [ { "code","description","category" } ] }`
-        : `Return 5-10 relevant ICD-10 diagnosis codes for: "${b.query}". Return JSON: { "results": [ { "code","description","category" } ] }`,
-    // A code lookup is a clinical term, not patient information.
-    patientIdFrom: () => null,
-  },
-
   'draft-message-reply': {
-    model: FLASH,
+    tier: 'fast',
     systemPrompt: `You draft brief, professional patient portal replies for a clinician. 2-4 sentences. Empathetic, clear, no medical advice beyond what's safe in writing. End with a clear next step.`,
     buildUserMessage: (b) => {
       const tonePrefix = b.tone ? `(Tone: ${b.tone}) ` : '';
@@ -303,7 +292,7 @@ Return ONLY: { "noInteractions": boolean, "interactions": [ { "drugs": ["a","b"]
 
   'evidence-search': {
     clinical: true,
-    model: PRO,
+    tier: 'pro',
     json: true,
     systemPrompt: `You are an evidence-based clinical literature assistant for licensed physicians. Answer clinical questions with concise, guideline-anchored synthesis.
 
@@ -366,7 +355,7 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
    * already wrote, decides nothing, and is reviewed before it is printed.
    */
   'after-visit-summary': {
-    model: FLASH,
+    tier: 'fast',
     systemPrompt: `You rewrite clinical notes as patient-friendly after-visit summaries. Use simple language, avoid medical jargon, and format clearly with sections for: Visit Summary, Diagnosis, Treatment Plan, Medications, and Follow-up Instructions. Keep it concise. Restate only what the note says — never add advice, diagnoses or instructions the note does not contain.`,
     buildUserMessage: (b) => {
       if (!b.noteText) return '';
@@ -376,10 +365,12 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
   },
 
   'regenerate-soap-from-transcript': {
+    json: true, coding: 'soap',
     requiresEncounterConsent: true,
-    model: FLASH,
+    tier: 'fast',
     systemPrompt: `You are a clinical documentation assistant. Convert the provided visit transcript into a structured English SOAP note, using the section structure given in the user message.
-Keep language clinical, concise, and faithful to the transcript. Do NOT invent findings, vitals, or diagnoses that are not stated or clearly implied.`,
+Keep language clinical, concise, and faithful to the transcript. Do NOT invent findings, vitals, or diagnoses that are not stated or clearly implied.
+${SOAP_OUTPUT}`,
     buildUserMessage: (b) =>
       `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\n` +
       `${SOAP_SECTION_SPEC}${ENGLISH_NOTE_SPEC}\n\nTranscript:\n${b.transcript}`,
@@ -402,15 +393,15 @@ Keep language clinical, concise, and faithful to the transcript. Do NOT invent f
    * whole note comes back rather than a patch.
    */
   'refine-note': {
+    json: true, coding: 'soap',
     requiresEncounterConsent: true,
-    model: FLASH,
+    tier: 'fast',
     systemPrompt: `You are a clinical documentation assistant. You are given a clinical note, the transcript it was written from, and an instruction from the clinician. Return the complete revised note.
 
 Rules:
 - Apply the instruction. Change nothing the instruction does not ask you to change.
-- Every clinical statement must be supported by the transcript or already present in the note. If the instruction asks for something the source does not support, leave it out and add a final line starting "NOT APPLIED:" saying what you could not do and why.
-- Return the complete note using only the four SOAP headings in their canonical order.
-- Return the note itself. No preamble, no explanation, no code fences.`,
+- Every clinical statement must be supported by the transcript or already present in the note. If the instruction asks for something the source does not support, leave it out and add a final line to the plan field starting "NOT APPLIED:" saying what you could not do and why.
+${SOAP_OUTPUT}`,
     validate: (b) => {
       if (typeof b.instruction !== 'string' || !b.instruction.trim()) {
         return 'an instruction is required';
@@ -439,7 +430,7 @@ Rules:
    */
   'diarize-transcript': {
     requiresEncounterConsent: true,
-    model: FLASH,
+    tier: 'fast',
     json: true,
     systemPrompt: `You are a medical transcription editor. You are given the raw transcript of a clinical encounter, captured from a single microphone with no speaker separation.
 
@@ -497,7 +488,7 @@ Rules:
    */
   'extract-critical-facts': {
     requiresEncounterConsent: true,
-    model: PRO,
+    tier: 'pro',
     json: true,
     systemPrompt: `You are a clinical documentation reviewer. You are given the transcript of an encounter and the note written from it. Extract the facts a clinician must not lose, and say where each one ended up.
 
@@ -531,7 +522,7 @@ Rules:
   },
 
   'verify-note-grounding': {
-    model: PRO,
+    tier: 'pro',
     json: true,
     systemPrompt: `You are a clinical documentation auditor. You are given the transcript of an encounter, the chart context available when the note was written, and a generated SOAP note. Determine which assertions in the note are supported by those sources.
 
@@ -593,7 +584,8 @@ Then check the other direction. The claims above run from the note to the source
  * not representable as the `MessageContent` union's string branch alone.
  */
 AI_FUNCTIONS['ocr-chart-import'] = {
-  model: FLASH,
+  coding: 'ocr',
+  tier: 'fast',
   json: true,
   systemPrompt: `You are a medical records OCR + extraction engine.
 Given an image of a scanned medical chart, extract the structured clinical content.
@@ -601,13 +593,13 @@ Return ONLY valid JSON matching this schema:
 {
   "raw_text": string,
   "demographics": { "name"?: string, "dob"?: string, "mrn"?: string },
-  "problems":   [ { "description": string, "icd10"?: string } ],
+  "problems":   [ { "description": string, "ohip_diagnostic_code"?: string } ],
   "medications":[ { "name": string, "dosage"?: string, "frequency"?: string } ],
   "allergies":  [ { "allergen": string, "reaction"?: string } ],
   "vitals":     [ { "label": string, "value": string } ],
   "notes":      string
 }
-If a field is unknown, omit it. Do not invent data.`,
+Only extract an OHIP diagnostic code if it is explicitly present. Keep the original transcription in raw_text. If a field is unknown, omit it. Do not invent data.`,
   buildUserMessage: (b) => {
     if (!b.imageBase64) return '';
     const dataUrl = `data:${b.mimeType || 'image/png'};base64,${b.imageBase64}`;
@@ -633,7 +625,7 @@ export function resolveSpec(name: string, body: Record<string, any>): AiFunction
 
   const isAppeal = body.mode === 'appeal';
   return {
-    model: FLASH,
+    tier: 'fast',
     json: true,
     systemPrompt: isAppeal
       ? `You are a US medical billing specialist. Given a denied claim, write a concise, professional appeal letter body (3-5 short paragraphs) that:

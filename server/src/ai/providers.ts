@@ -1,16 +1,4 @@
-/**
- * Server-only AI provider configuration. Endpoints are deliberately explicit:
- * a key by itself must never cause clinical data to start leaving for a new
- * processor that the deployment operator has not assessed.
- *
- * AI Assistant fallback:
- *   ANTHROPIC_API_KEY — used only when primary chat fails with a
- *   transport/provider availability error. Never exposed to the browser.
- *
- * Transcription still expects an OpenAI-compatible /v1/audio/transcriptions
- * endpoint (AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY).
- * Deepgram covers ambient transcription when set.
- */
+/** OpenAI-compatible gateways require an explicitly configured chat URL. */
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 
 /** Default chat timeout for note-style calls. */
@@ -61,26 +49,30 @@ export function anthropicMessagesUrl(): string {
 }
 
 export function anthropicModel(): string {
-  return process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-4-20250514';
+  return process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-5-5';
 }
 
-export function providerHost(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
-  }
+export type Provider = 'openai' | 'anthropic';
+export type ModelTier = 'fast' | 'pro';
+
+export function providerModel(provider: Provider, tier: ModelTier): string {
+  if (provider === 'openai') return tier === 'fast' ? openAiFastModel() : openAiProModel();
+  if (tier === 'fast' && process.env.ANTHROPIC_FAST_MODEL?.trim()) return process.env.ANTHROPIC_FAST_MODEL.trim();
+  return anthropicModel();
 }
 
-/** True for failures that warrant switching providers — not ordinary content issues. */
-export function isProviderAvailabilityFailure(status: number | null, err?: unknown): boolean {
-  if (err) {
-    const name = err instanceof Error ? err.name : '';
-    const message = err instanceof Error ? err.message : String(err);
-    if (name === 'AbortError' || /aborted|timeout|ECONNRESET|ENOTFOUND|ECONNREFUSED|fetch failed|network/i.test(message)) {
-      return true;
-    }
-  }
-  if (status == null) return true;
-  return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+export function providerConfiguration(): Record<Provider, boolean> {
+  return { openai: Boolean(openAiChatUrl() && openAiApiKey()), anthropic: Boolean(anthropicApiKey()) };
+}
+
+/** A preference order. Every configured provider is eligible, at most once. */
+export function configuredProviders(): Provider[] {
+  const configured = providerConfiguration();
+  const preferred = (process.env.AI_PROVIDER_ORDER || '').toLowerCase().split(',').map(s => s.trim());
+  const order = new Set([...preferred, 'openai', 'anthropic']);
+  return [...order].filter((p): p is Provider => (p === 'openai' || p === 'anthropic') && configured[p]);
+}
+
+export function isProviderAvailabilityFailure(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status < 600);
 }

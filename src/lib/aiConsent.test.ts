@@ -13,6 +13,7 @@ describe('scribe consent copy', () => {
   it('only calls inference in-Canada when the boundary says so', () => {
     expect(
       consentKindOf({
+        providers: { openai: true, anthropic: false },
         gatewayHost: 'ai.example.ca',
         residesInCanada: true,
         acknowledged: true,

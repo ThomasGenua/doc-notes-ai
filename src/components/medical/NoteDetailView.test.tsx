@@ -126,6 +126,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('Ontario coding suggestions', () => {
+  it('opens from a saved clinician note and uses its patient for the consent and disclosure checks', async () => {
+    invoke.mockResolvedValue({ data: { ohip_diagnostic_codes: [], ohip_fee_codes: [] }, error: null });
+    render(<NoteDetailView showOhipCoding note={baseNote} onBack={noop} onSave={noop} />);
+    const button = screen.getByRole('button', { name: 'Suggest OHIP diagnostic and fee codes' });
+    fireEvent.click(button);
+    await screen.findByText('No supported OHIP codes were suggested.');
+    expect(invoke).toHaveBeenCalledWith('ai-coding-suggestions', { body: {
+      noteText: baseNote.notes, chiefComplaint: baseNote.chiefComplaint, diagnosis: undefined,
+      patientId: baseNote.patientId, aiConsent: true,
+    } });
+  });
+});
+
 describe('admin staff typed notes', () => {
   it('converts typed text to an unsigned draft and omits the scribe and clinical actions', async () => {
     const onSave = vi.fn().mockResolvedValue(true);

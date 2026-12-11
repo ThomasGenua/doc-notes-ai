@@ -35,7 +35,7 @@ export const SOAP_SECTIONS: readonly TemplateSection[] = [
   {
     heading: 'Assessment',
     role: 'assessment',
-    instruction: 'Clinical impression. Add ICD-10 codes only where confident.',
+    instruction: 'Clinical impression. Supply supported OHIP diagnostic suggestions separately for physician confirmation.',
   },
   { heading: 'Plan', role: 'plan', instruction: 'Investigations, treatment, follow-up and safety-netting.' },
 ] as const;

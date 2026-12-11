@@ -35,7 +35,7 @@ export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
   { id: "reports", label: "Reports", icon: BarChart3 },
   { id: "calculators", label: "Clinical Calculators", icon: Calculator },
-  { id: "code-lookup", label: "Clinical Code Lookup", icon: FileCode2 },
+  { id: "code-lookup", label: "OHIP Code Lookup", icon: FileCode2 },
   { id: "drug-interactions", label: "Drug Checker", icon: Pill },
   { id: "referral-letter", label: "Referral Letters", icon: ReceiptText },
 ] as const;

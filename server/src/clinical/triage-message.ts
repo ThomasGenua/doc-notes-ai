@@ -2,39 +2,8 @@ import { requireAccountCapability } from '../authz/accountCapabilities.js';
 import type { Express } from 'express';
 import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
-import { openAiApiKey, openAiChatUrl, openAiFastModel } from '../ai/providers.js';
-
-const GATEWAY = openAiChatUrl();
-const AI_MODEL = openAiFastModel();
-
-const SYSTEM = `You are an inbox triage assistant for a clinical practice. For a patient portal message, classify it and draft a brief, professional reply the clinician can edit.
-
-Categories:
-- clinical: symptoms, lab questions, medical concerns
-- refill: medication refills/renewals
-- billing: invoices, insurance, payment
-- admin: appointments, paperwork, forms, general
-
-Urgency:
-- urgent: red flags, severe symptoms, possible emergency — recommend they call 911 or the office
-- high: needs same-day clinician attention
-- normal: standard response within 1-2 days
-- low: informational/no clinical action`;
-
-const TOOL = {
-  name: 'triage',
-  description: 'Triage and reply',
-  parameters: {
-    type: 'object',
-    properties: {
-      category: { type: 'string', enum: ['clinical', 'refill', 'billing', 'admin'] },
-      urgency: { type: 'string', enum: ['urgent', 'high', 'normal', 'low'] },
-      suggested_reply: { type: 'string', description: '2-4 sentence professional reply for clinician to edit and send' },
-    },
-    required: ['category', 'urgency', 'suggested_reply'],
-    additionalProperties: false,
-  },
-};
+import { configuredProviders } from '../ai/providers.js';
+import { triageMessage } from './ai-drafts.js';
 
 /**
  * On-demand triage of a physician's own untriaged portal messages, ported from
@@ -56,8 +25,7 @@ const TOOL = {
 export function triageMessageRoutes(app: Express): void {
   app.post('/clinical/triage-messages', authenticate, requireAccountCapability('clinical'), requirePaidSubscription, async (req, res) => {
     const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
-    const apiKey = openAiApiKey();
-    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
+    if (!configuredProviders().length) return res.status(503).json({ error: 'AI service is not configured' });
 
     const messages = await withActor(req.actor, (tx) =>
       Array.isArray(messageIds) && messageIds.length > 0
@@ -82,53 +50,14 @@ export function triageMessageRoutes(app: Express): void {
     let processed = 0;
 
     for (const m of messages) {
-      const ok = await (async () => {
-        // The disclosure commits in its own transaction before the message
-        // text reaches the provider. Keeping the fetch inside this transaction
-        // meant a throw from it — reset, timeout, malformed JSON, or the
-        // JSON.parse below — rolled the disclosure back for a payload that had
-        // most likely already been sent, leaving an unlogged PHI disclosure.
-        // It also pinned a pooled connection for the length of an inference
-        // call, one per message in this loop. See pre-chart-brief.ts for the
-        // same fix and ai/routes.ts for the shape both now follow.
-        try {
-          await withActor(req.actor, (tx) =>
-            tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-              req.actor.userId,
-              m.patient_id,
-              'ai:triage-message',
-              JSON.stringify({ provider: `${AI_MODEL} via ${new URL(GATEWAY).host}` }),
-            ]),
-          );
-        } catch (err) {
-          req.log.error({ err, messageId: m.id }, 'triage-message: disclosure audit failed, skipping');
-          return false;
-        }
-
-        const resp = await fetch(GATEWAY, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: AI_MODEL,
-            messages: [
-              { role: 'system', content: SYSTEM },
-              { role: 'user', content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },
-            ],
-            tools: [{ type: 'function', function: TOOL }],
-            tool_choice: { type: 'function', function: { name: TOOL.name } },
-          }),
+      try {
+        const parsed = await triageMessage(m.subject, m.content, {
+          log: req.log,
+          beforeSend: provider => withActor(req.actor, tx => tx.query(
+            'SELECT public.log_phi_disclosure($1, $2, $3, $4)',
+            [req.actor.userId, m.patient_id, 'ai:triage-message', JSON.stringify({ provider })],
+          )),
         });
-
-        if (!resp.ok) {
-          req.log.error({ status: resp.status, messageId: m.id }, 'triage-message: gateway error');
-          return false;
-        }
-
-        const data = (await resp.json()) as any;
-        const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
-        if (!args) return false;
-
-        const parsed = JSON.parse(args);
         await withActor(req.actor, (tx) =>
           tx.query(
             `UPDATE public.portal_messages
@@ -137,13 +66,10 @@ export function triageMessageRoutes(app: Express): void {
             [parsed.category, parsed.urgency, parsed.suggested_reply, m.id],
           ),
         );
-        return true;
-      })().catch((err) => {
-        req.log.error({ err, messageId: m.id }, 'triage-message: unexpected error, skipping');
-        return false;
-      });
-
-      if (ok) processed++;
+        processed++;
+      } catch {
+        req.log.warn('ai_triage_message_failed');
+      }
     }
 
     return res.json({ processed });

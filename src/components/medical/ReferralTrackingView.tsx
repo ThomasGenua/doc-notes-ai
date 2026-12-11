@@ -1,3 +1,5 @@
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { OhipCodeInput } from "./OhipCodeInput";
 import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -174,6 +176,7 @@ function ReportDialog({
 
 export function ReferralTrackingView() {
   const { user } = useAuth();
+  const { code: jurisdiction } = usePracticeJurisdiction();
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [documentsByPatient, setDocumentsByPatient] = useState<Record<string, ReferralDocument[]>>({});
   const [loading, setLoading] = useState(true);
@@ -335,7 +338,12 @@ export function ReferralTrackingView() {
               </div>
               <div><Label>Reason *</Label><Textarea value={form.reason} onChange={e => setForm({...form, reason: e.target.value})} /></div>
               <div className="grid grid-cols-2 gap-4">
-                <div><Label>ICD Code</Label><Input value={form.icd_code} onChange={e => setForm({...form, icd_code: e.target.value})} /></div>
+                <div>
+                  <Label>{jurisdiction === 'CA' ? 'OHIP diagnostic code' : 'Diagnosis code'}</Label>
+                  {jurisdiction === 'CA'
+                    ? <OhipCodeInput kind="diagnostic" value={form.icd_code} onChange={icd_code => setForm({ ...form, icd_code })} />
+                    : <Input value={form.icd_code} onChange={e => setForm({ ...form, icd_code: e.target.value })} />}
+                </div>
                 <div><Label>Scheduled Date</Label><Input type="date" value={form.scheduled_date} onChange={e => setForm({...form, scheduled_date: e.target.value})} /></div>
               </div>
               <div><Label>Notes</Label><Textarea value={form.notes} onChange={e => setForm({...form, notes: e.target.value})} /></div>

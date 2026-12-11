@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { searchOhip } from '../ohip/catalog.js';
 import { aiCapability, requireAccountCapability } from '../authz/accountCapabilities.js';
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
@@ -6,34 +8,21 @@ import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, TYPED_NOTE_FUNCTIONS, type MessageContent } from './registry.js';
-import { describeUpstreamFailure } from './upstreamFailure.js';
-import {
-  AI_ASSISTANT_TIMEOUT_MS,
-  AI_CHAT_TIMEOUT_MS,
-  anthropicApiKey,
-  anthropicMessagesUrl,
-  anthropicModel,
-  isProviderAvailabilityFailure,
-  openAiApiKey,
-  openAiChatUrl,
-  providerHost,
-} from './providers.js';
+import { AI_ASSISTANT_TIMEOUT_MS, AI_CHAT_TIMEOUT_MS, configuredProviders } from './providers.js';
+import { ChatError, requestChat, type ChatRequest } from './chat.js';
+import { withCodingReference } from './coding-reference.js';
+import { formatAiResult } from './results.js';
 
-const GATEWAY = openAiChatUrl();
+const historyMessage = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.union([z.string(), z.array(z.discriminatedUnion('type', [
+    z.object({ type: z.literal('text'), text: z.string() }),
+    z.object({ type: z.literal('image_url'), image_url: z.object({ url: z.string() }) }),
+    z.object({ type: z.literal('file'), file: z.object({ filename: z.string(), file_data: z.string() }) }),
+  ]))]),
+});
 
-type ChatMessage = { role: string; content: unknown };
-
-/**
- * Replaces the Deno edge functions. Two properties carried over deliberately
- * from the hardening work on those functions:
- *
- *   1. Every route is authenticated.
- *   2. The disclosure is recorded before the request leaves.
- *
- * AI Assistant (medical-chat) additionally: DeepSeek/primary first with an
- * extended timeout, Anthropic fallback on provider/transport failure only,
- * without exposing which provider answered.
- */
+/** Authorization and consent precede a separate, durable disclosure for each processor. */
 export function aiRoutes(app: Express): void {
   const router = Router();
 
@@ -42,241 +31,131 @@ export function aiRoutes(app: Express): void {
   });
 
   router.post('/ai/:function', authenticate, requireAccountCapability(aiCapability), requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
-      const { function: name } = request.params as { function: string };
-      if (!isAiFunction(name)) {
-        return void response.status(404).json({ error: 'No such function' });
+    const { function: name } = request.params as { function: string };
+    if (name === 'ohip-lookup') {
+      const { query, type } = request.body ?? {};
+      if (typeof query !== 'string' || !query.trim()) return void response.status(400).json({ error: 'A search term is required' });
+      return void response.json({ results: searchOhip(type === 'fee' ? 'fee' : 'diagnostic', query).slice(0, 50) });
+    }
+    if (!isAiFunction(name)) {
+      return void response.status(404).json({ error: 'No such function' });
+    }
+
+    const boundary = dataBoundaryRefusal();
+    if (boundary) {
+      return void response.status(503).json({ error: boundary });
+    }
+
+    if (!configuredProviders().length) {
+      return void response.status(503).json({ error: 'AI service is not configured' });
+    }
+
+    const body = (request.body ?? {}) as Record<string, any>;
+    const typedSpec = request.actor.platformRole === 'admin_staff' ? TYPED_NOTE_FUNCTIONS[name] : undefined;
+    const spec = typedSpec ?? resolveSpec(name, body);
+
+    const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
+    if (missingConsent) {
+      return void response.status(403).json({ error: missingConsent });
+    }
+
+    if (spec.requiresEncounterConsent) {
+      const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
+      if (patientMissing) {
+        return void response.status(403).json({ error: patientMissing });
       }
+    }
 
-      const boundary = dataBoundaryRefusal();
-      if (boundary) {
-        return void response.status(503).json({ error: boundary });
-      }
+    if (spec.clinical && !config.AI_CLINICAL_FUNCTIONS_ENABLED) {
+      return void response.status(403).json({
+        error:
+          'This deployment drafts documentation only. Clinical decision functions are disabled (AI_CLINICAL_FUNCTIONS_ENABLED).',
+      });
+    }
 
-      const apiKey = openAiApiKey();
-      const anthropicKey = anthropicApiKey();
-      if ((!apiKey || !GATEWAY) && !anthropicKey) {
-        request.log.error('AI providers are not configured');
-        return void response.status(503).json({ error: 'AI service is not configured' });
-      }
+    const invalid = spec.validate?.(body);
+    if (invalid) {
+      return void response.status(400).json({ error: invalid });
+    }
 
-      const body = (request.body ?? {}) as Record<string, any>;
-      const typedSpec = request.actor.platformRole === 'admin_staff' ? TYPED_NOTE_FUNCTIONS[name] : undefined;
-      const spec = typedSpec ?? resolveSpec(name, body);
-
-      const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
-      if (missingConsent) {
-        return void response.status(403).json({ error: missingConsent });
-      }
-
-      if (spec.requiresEncounterConsent) {
-        const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
-        if (patientMissing) {
-          return void response.status(403).json({ error: patientMissing });
-        }
-      }
-
-      if (spec.clinical && !config.AI_CLINICAL_FUNCTIONS_ENABLED) {
-        return void response.status(403).json({
-          error:
-            'This deployment drafts documentation only. Clinical decision functions are disabled (AI_CLINICAL_FUNCTIONS_ENABLED).',
-        });
-      }
-
-      const invalid = spec.validate?.(body);
-      if (invalid) {
-        return void response.status(400).json({ error: invalid });
-      }
-
-      // Server-side consultation ownership: never trust client ownership alone.
-      const contextPatientId = typedSpec ? spec.patientIdFrom(body) : name === 'medical-chat' && body.consultationContext?.patientId;
-      if (contextPatientId) {
-        const patientId = String(contextPatientId);
-        try {
-          const owned = await withActor(request.actor, async (tx) => {
-            const result = await tx.query(
-              `SELECT 1 FROM public.patients WHERE id = $1 AND physician_id = $2 LIMIT 1`,
-              [patientId, request.actor.userId],
-            );
-            return (result.rowCount ?? 0) > 0;
-          });
-          if (!owned) {
-            return void response.status(403).json({ error: 'Consultation context is not available for this account' });
-          }
-        } catch (err) {
-          request.log.error({ err }, 'consultation ownership check failed');
-          return void response.status(500).json({ error: 'Unable to authorize consultation context' });
-        }
-      }
-
-      const attachments = normalizeAttachments(body.attachments);
-      if (attachments.error) {
-        return void response.status(400).json({ error: attachments.error });
-      }
-
-      const userMessage = spec.buildUserMessage(body);
-      if (isEmptyContent(userMessage) && attachments.items.length === 0) {
-        return void response.status(400).json({ error: 'Nothing to send' });
-      }
-
+    // Server-side consultation ownership: never trust client ownership alone.
+    const contextPatientId = typedSpec ? spec.patientIdFrom(body) : name === 'medical-chat' && body.consultationContext?.patientId;
+    if (contextPatientId) {
+      const patientId = String(contextPatientId);
       try {
-        await withActor(request.actor, async (tx) => {
-          await tx.query(
-            `SELECT public.log_phi_disclosure($1, $2, $3, $4)`,
-            [
-              request.actor.userId,
-              spec.patientIdFrom(body),
-              `ai:${name}`,
-              JSON.stringify({
-                provider: 'clinical-assistant',
-                prompt_chars: contentLength(userMessage),
-                attachment_count: attachments.items.length,
-              }),
-            ],
+        const owned = await withActor(request.actor, async (tx) => {
+          const result = await tx.query(
+            `SELECT 1 FROM public.patients WHERE id = $1 AND physician_id = $2 LIMIT 1`,
+            [patientId, request.actor.userId],
           );
+          return (result.rowCount ?? 0) > 0;
         });
-      } catch (err) {
-        request.log.error({ err }, `${name}: disclosure audit failed, refusing to send`);
-        return void response
-          .status(500)
-          .json({ error: 'Unable to record disclosure; request refused' });
-      }
-
-      const history = Array.isArray(body.messages) ? (body.messages as ChatMessage[]) : [];
-      const isAssistant = name === 'medical-chat';
-      const timeoutMs = isAssistant ? AI_ASSISTANT_TIMEOUT_MS : AI_CHAT_TIMEOUT_MS;
-      const preferAnthropicForImages = isAssistant && attachments.items.length > 0;
-
-      // Images: use Anthropic when configured (DeepSeek chat path is text-first).
-      if (preferAnthropicForImages) {
-        if (!anthropicKey) {
-          return void response.status(503).json({
-            error: 'Image analysis is temporarily unavailable. Try again without attachments, or contact support.',
-          });
+        if (!owned) {
+          return void response.status(403).json({ error: 'Consultation context is not available for this account' });
         }
-        const anthropicResult = await callAnthropic({
-          apiKey: anthropicKey,
-          system: spec.systemPrompt,
-          history,
-          userText: typeof userMessage === 'string' ? userMessage : contentToText(userMessage),
-          attachments: attachments.items,
-          timeoutMs,
-          stream: Boolean(spec.stream),
-          log: request.log,
-        });
-        if (!anthropicResult.ok) {
-          return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
-        }
-        return void deliverAssistantResult(response, spec, anthropicResult);
+      } catch {
+        request.log.error('ai_ownership_check_failed');
+        return void response.status(500).json({ error: 'Unable to authorize consultation context' });
       }
+    }
 
-      let primaryError: unknown;
-      let primaryStatus: number | null = null;
+    const attachments = normalizeAttachments(body.attachments);
+    if (attachments.error) {
+      return void response.status(400).json({ error: attachments.error });
+    }
 
-      if (apiKey && GATEWAY) {
-        try {
-          const upstream = await fetchWithTimeout(GATEWAY, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              model: spec.model,
-              messages: [
-                { role: 'system', content: spec.systemPrompt },
-                ...history,
-                { role: 'user', content: userMessage },
-              ],
-              ...(spec.stream ? { stream: true } : {}),
-              ...(spec.json ? { response_format: { type: 'json_object' } } : {}),
-              ...(spec.tool
-                ? {
-                    tools: [{ type: 'function', function: spec.tool }],
-                    tool_choice: { type: 'function', function: { name: spec.tool.name } },
-                  }
-                : {}),
-            }),
-            timeoutMs,
-          });
+    const userMessage = spec.buildUserMessage(body);
+    if (isEmptyContent(userMessage) && attachments.items.length === 0) {
+      return void response.status(400).json({ error: 'Nothing to send' });
+    }
 
-          if (upstream.ok) {
-            if (spec.stream && upstream.body) {
-              response.setHeader('Content-Type', 'text/event-stream');
-              response.setHeader('Cache-Control', 'no-cache');
-              response.setHeader('Connection', 'keep-alive');
-              response.setHeader('X-Accel-Buffering', 'no');
-              const { Readable } = await import('node:stream');
-              const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
-              response.on('close', () => nodeStream.destroy());
-              nodeStream.pipe(response);
-              return;
-            }
+    const messages: ChatRequest['messages'] = [];
+    for (const m of Array.isArray(body.messages) ? body.messages : []) {
+      const parsed = historyMessage.safeParse(m);
+      if (!parsed.success) return void response.status(400).json({ error: 'Invalid conversation history' });
+      messages.push(parsed.data);
+    }
+    let content = userMessage;
+    if (attachments.items.length) {
+      const blocks = typeof content === 'string' ? (content.trim() ? [{ type: 'text' as const, text: content }] : []) : content;
+      content = [...blocks, ...attachments.items.map(attachmentBlock)];
+    }
+    messages.push({ role: 'user', content });
 
-            const data = (await upstream.json()) as any;
-            if (spec.tool) {
-              const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
-              if (!args) return void response.status(502).json({ error: 'AI did not return the expected result' });
-              try {
-                return void response.json(JSON.parse(args));
-              } catch {
-                return void response.status(502).json({ error: 'AI returned malformed tool arguments' });
-              }
-            }
-            const content = data.choices?.[0]?.message?.content ?? '';
-            if (!spec.json) return void response.json({ content });
-            try {
-              return void response.json(JSON.parse(stripFence(content)));
-            } catch {
-              return void response.json({ raw: content });
-            }
+    const client = new AbortController();
+    const onClose = () => client.abort();
+    response.once('close', onClose);
+    try {
+      const result = await requestChat({ ...spec, systemPrompt: withCodingReference(spec, userMessage), messages }, {
+        signal: client.signal, log: request.log,
+        timeoutMs: name === 'medical-chat' ? AI_ASSISTANT_TIMEOUT_MS : AI_CHAT_TIMEOUT_MS,
+        beforeSend: provider => withActor(request.actor, tx => tx.query(
+          'SELECT public.log_phi_disclosure($1, $2, $3, $4)',
+          [request.actor.userId, spec.patientIdFrom(body), `ai:${name}`, JSON.stringify({
+            provider, prompt_chars: contentLength(userMessage), attachment_count: attachments.items.length,
+          })],
+        )),
+        ...(spec.stream && { write: (frame: string) => {
+          if (!response.headersSent) {
+            response.set({
+              'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
+              Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
+            });
           }
-
-          primaryStatus = upstream.status;
-          if (upstream.status === 429) {
-            // Fall through to Anthropic when assistant; otherwise keep prior behaviour.
-            if (!isAssistant || !anthropicKey) {
-              return void response.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
-            }
-          } else if (upstream.status === 402 && !isAssistant) {
-            return void response.status(402).json({ error: 'AI credits exhausted.' });
-          } else {
-            // Classification only: the gateway's free text may echo the clinical
-            // content we sent it (see upstreamFailure.ts).
-            request.log.error(await describeUpstreamFailure(upstream), 'AI gateway error');
-            if (!isAssistant || !isProviderAvailabilityFailure(upstream.status) || !anthropicKey) {
-              return void response.status(502).json({ error: 'AI service error' });
-            }
-          }
-        } catch (err) {
-          primaryError = err;
-          request.log.error({ err }, 'AI primary provider failed');
-          if (!isAssistant || !isProviderAvailabilityFailure(null, err) || !anthropicKey) {
-            return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
-          }
-        }
-      } else if (!isAssistant || !anthropicKey) {
-        return void response.status(503).json({ error: 'AI service is not configured' });
-      }
-
-      // Anthropic fallback for assistant availability failures only.
-      if (isAssistant && anthropicKey && (isProviderAvailabilityFailure(primaryStatus, primaryError) || !apiKey || !GATEWAY || primaryStatus === 429)) {
-        const anthropicResult = await callAnthropic({
-          apiKey: anthropicKey,
-          system: spec.systemPrompt,
-          history,
-          userText: typeof userMessage === 'string' ? userMessage : contentToText(userMessage),
-          attachments: [],
-          timeoutMs,
-          stream: Boolean(spec.stream),
-          log: request.log,
-        });
-        if (!anthropicResult.ok) {
-          return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
-        }
-        return void deliverAssistantResult(response, spec, anthropicResult);
-      }
-
-      return void response.status(502).json({ error: 'AI service temporarily unavailable. Please try again shortly.' });
+          response.write(frame);
+        } }),
+      });
+      if (spec.stream) return void response.end();
+      return void response.json(formatAiResult(spec, result, request.log));
+    } catch (error) {
+      if (client.signal.aborted) return;
+      request.log.warn('ai_request_failed');
+      if (response.headersSent) return void response.destroy();
+      if (error instanceof ChatError) return void response.status(error.status).json({ error: error.message });
+      return void response.status(502).json({ error: 'AI service returned an invalid response' });
+    } finally {
+      response.off('close', onClose);
+    }
   });
 
   app.use(router);
@@ -306,108 +185,12 @@ function normalizeAttachments(raw: unknown): { items: Attachment[]; error?: stri
   return { items };
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit & { timeoutMs: number }): Promise<Response> {
-  const { timeoutMs, ...rest } = init;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...rest, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
+function attachmentBlock(file: Attachment): Exclude<MessageContent, string>[number] {
+  const url = `data:${file.mediaType};base64,${file.dataBase64}`;
+  if (file.mediaType === 'application/pdf') {
+    return { type: 'file', file: { filename: file.name || 'attachment.pdf', file_data: url } };
   }
-}
-
-async function callAnthropic(args: {
-  apiKey: string;
-  system: string;
-  history: ChatMessage[];
-  userText: string;
-  attachments: Attachment[];
-  timeoutMs: number;
-  stream: boolean;
-  log: { error: (...a: any[]) => void };
-}): Promise<{ ok: true; content: string } | { ok: false }> {
-  const content: Array<Record<string, unknown>> = [];
-  for (const file of args.attachments) {
-    if (file.mediaType.startsWith('image/')) {
-      content.push({
-        type: 'image',
-        source: { type: 'base64', media_type: file.mediaType, data: file.dataBase64 },
-      });
-    } else if (file.mediaType === 'application/pdf') {
-      content.push({
-        type: 'document',
-        source: { type: 'base64', media_type: 'application/pdf', data: file.dataBase64 },
-      });
-    }
-  }
-  if (args.userText.trim()) content.push({ type: 'text', text: args.userText });
-
-  const messages = [
-    ...args.history
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .map((m) => ({ role: m.role as 'user' | 'assistant', content: String(m.content ?? '') })),
-    { role: 'user' as const, content },
-  ];
-
-  try {
-    const upstream = await fetchWithTimeout(anthropicMessagesUrl(), {
-      method: 'POST',
-      headers: {
-        'x-api-key': args.apiKey,
-        'anthropic-version': '2023-06-01',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: anthropicModel(),
-        max_tokens: 4096,
-        system: args.system,
-        messages,
-      }),
-      timeoutMs: args.timeoutMs,
-    });
-    if (!upstream.ok) {
-      args.log.error(await describeUpstreamFailure(upstream), 'Anthropic fallback error');
-      return { ok: false };
-    }
-    const data = (await upstream.json()) as any;
-    const text = Array.isArray(data.content)
-      ? data.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n')
-      : '';
-    if (!text.trim()) return { ok: false };
-    return { ok: true, content: text };
-  } catch (err) {
-    args.log.error({ err }, 'Anthropic fallback failed');
-    return { ok: false };
-  }
-}
-
-function deliverAssistantResult(
-  response: import('express').Response,
-  spec: { stream?: boolean; json?: boolean },
-  result: { ok: true; content: string },
-) {
-  if (spec.stream) {
-    response.setHeader('Content-Type', 'text/event-stream');
-    response.setHeader('Cache-Control', 'no-cache');
-    response.setHeader('Connection', 'keep-alive');
-    response.setHeader('X-Accel-Buffering', 'no');
-    // Synthesize OpenAI-compatible SSE so the existing client parser works.
-    const payload = JSON.stringify({ choices: [{ delta: { content: result.content } }] });
-    response.write(`data: ${payload}\n\n`);
-    response.write('data: [DONE]\n\n');
-    return void response.end();
-  }
-  if (!spec.json) return void response.json({ content: result.content });
-  try {
-    return void response.json(JSON.parse(stripFence(result.content)));
-  } catch {
-    return void response.json({ raw: result.content });
-  }
-}
-
-function stripFence(content: string): string {
-  return content.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '').trim();
+  return { type: 'image_url', image_url: { url } };
 }
 
 function isEmptyContent(content: MessageContent): boolean {
@@ -419,11 +202,3 @@ function contentLength(content: MessageContent): number {
     ? content.length
     : content.reduce((sum, block) => sum + (block.type === 'text' ? block.text.length : 0), 0);
 }
-
-function contentToText(content: MessageContent): string {
-  if (typeof content === 'string') return content;
-  return content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-}
-
-// Silence unused import if tree-shaken oddly in older builds.
-void providerHost;

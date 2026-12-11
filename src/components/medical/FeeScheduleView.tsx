@@ -1,3 +1,4 @@
+import { CodeLookupView } from "./CodeLookupView";
 import { useState, useEffect } from 'react';
 import { Plus, Edit, Trash2, DollarSign, Search, FileCode } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -28,7 +29,11 @@ interface Payer {
   name: string;
 }
 
-export function FeeScheduleView() {
+export function FeeScheduleView({ jurisdiction }: { jurisdiction: string }) {
+  return jurisdiction === 'CA' ? <CodeLookupView feeOnly /> : <ContractedRatesView />;
+}
+
+function ContractedRatesView() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [feeSchedules, setFeeSchedules] = useState<FeeSchedule[]>([]);

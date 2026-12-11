@@ -41,6 +41,27 @@ describe('gateway residency', () => {
     }
   });
 
+  it('reports cross-border consent when Anthropic can receive a gateway fallback', async () => {
+    const { config } = await import('../config.js');
+    const { boundaryPublicState } = await import('./boundary.js');
+    const previous = config.AI_GATEWAY_RESIDES_IN_CANADA;
+    const keys = ['AI_GATEWAY_URL', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
+    const values = keys.map(key => process.env[key]);
+    try {
+      config.AI_GATEWAY_RESIDES_IN_CANADA = true;
+      process.env.AI_GATEWAY_URL = 'https://synthetic.example.ca/chat';
+      process.env.OPENAI_API_KEY = 'synthetic';
+      process.env.ANTHROPIC_API_KEY = 'synthetic';
+      assert.deepEqual(boundaryPublicState().providers, { openai: true, anthropic: true });
+      assert.equal(boundaryPublicState().consentKind, 'cross-border');
+    } finally {
+      config.AI_GATEWAY_RESIDES_IN_CANADA = previous;
+      keys.forEach((key, i) => {
+        if (values[i] === undefined) delete process.env[key]; else process.env[key] = values[i];
+      });
+    }
+  });
+
   it('honours the flag for a host that is not the default gateway', async () => {
     const priorUrl = process.env.AI_GATEWAY_URL;
     process.env.AI_GATEWAY_URL = 'https://ai.example.ca/v1/chat/completions';

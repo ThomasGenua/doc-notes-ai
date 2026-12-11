@@ -3,7 +3,7 @@
  *
  *   npm run eval
  *
- * Requires AI_GATEWAY_API_KEY, because the thing being measured is the model's
+ * Requires a configured chat provider, because the thing being measured is the model's
  * output. There is no stub mode: a run against a fake gateway would produce a
  * number that looks like a score and means nothing, and someone would
  * eventually quote it.
@@ -33,16 +33,13 @@ import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { EVAL_CASES } from '../src/ai/evals/cases.js';
 import { scoreCase, formatReport, summarizeRun, type CaseResult } from '../src/ai/evals/score.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? '';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
+import { configuredProviders } from '../src/ai/providers.js';
+import { requestChat } from '../src/ai/chat.js';
+import { withCodingReference } from '../src/ai/coding-reference.js';
+import { formatAiResult } from '../src/ai/results.js';
 
-if (!API_KEY) {
-  console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
-      'These evals measure what the model actually produces, so they need a real\n' +
-      'gateway. The scorer itself is covered by src/ai/evals/score.test.ts and\n' +
-      'runs without one.',
-  );
+if (!configuredProviders().length) {
+  console.error('A configured AI provider is required to run the synthetic note evaluation.');
   process.exit(2);
 }
 
@@ -60,26 +57,10 @@ async function generate(transcript: string, chartContext?: string): Promise<stri
     };
   }
 
-  const response = await fetch(GATEWAY, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: spec.model,
-      messages: [
-        { role: 'system', content: spec.systemPrompt },
-        { role: 'user', content: spec.buildUserMessage(body) },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`gateway ${response.status}: ${await response.text().catch(() => '')}`);
-  }
-
-  const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  return data.choices?.[0]?.message?.content ?? '';
+  const content = spec.buildUserMessage(body);
+  const messages = [{ role: 'user' as const, content }];
+  const result = await requestChat({ ...spec, systemPrompt: withCodingReference(spec, content), messages }, { log: console });
+  return (formatAiResult(spec, result, console) as { content: string }).content;
 }
 
 /** Pulls one labelled line out of a fixture's chart block back into a list. */
@@ -102,9 +83,8 @@ for (const testCase of EVAL_CASES) {
     const result = scoreCase(testCase, note);
     results.push(result);
     console.log(result.passed ? 'pass' : 'FAIL');
-  } catch (err) {
-    console.log('error');
-    console.error(`  ${err instanceof Error ? err.message : String(err)}`);
+  } catch {
+    console.log('eval_request_failed');
     // Recorded as a total failure rather than skipped. A case that could not
     // run is not a case that passed, and a run that quietly drops it reports a
     // better score than the system earned.

@@ -9,6 +9,7 @@ import { api } from "@/lib/api/client";
 interface CodeSuggestion {
   code: string;
   description: string;
+  context?: string;
   confidence: string;
   rationale: string;
 }
@@ -26,10 +27,12 @@ interface AICodingSuggestionsWidgetProps {
 
 export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis, patientId }: AICodingSuggestionsWidgetProps) {
   const { toast } = useToast();
-  const [icd10Codes, setIcd10Codes] = useState<CodeSuggestion[]>([]);
-  const [cptCodes, setCptCodes] = useState<CodeSuggestion[]>([]);
+  const [diagnosticCodes, setDiagnosticCodes] = useState<CodeSuggestion[]>([]);
+  const [feeCodes, setFeeCodes] = useState<CodeSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [reviewedSource, setReviewedSource] = useState<AICodingSuggestionsWidgetProps | null>(null);
+  const loaded = reviewedSource?.noteText === noteText && reviewedSource.chiefComplaint === chiefComplaint
+    && reviewedSource.diagnosis === diagnosis && reviewedSource.patientId === patientId;
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const fetchSuggestions = async () => {
@@ -40,12 +43,12 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     setLoading(true);
     try {
       const { data, error } = await api.functions.invoke("ai-coding-suggestions", {
-        body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null },
+        body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null, aiConsent: true },
       });
       if (error) throw error;
-      setIcd10Codes(data.icd10_codes || []);
-      setCptCodes(data.cpt_codes || []);
-      setLoaded(true);
+      setDiagnosticCodes(data.ohip_diagnostic_codes || []);
+      setFeeCodes(data.ohip_fee_codes || []);
+      setReviewedSource({ noteText, chiefComplaint, diagnosis, patientId });
     } catch (e) {
       toast({ title: "Error", description: e.message || "Failed to get suggestions.", variant: "destructive" });
     }
@@ -70,7 +73,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     return (
       <Button variant="outline" onClick={fetchSuggestions} className="w-full gap-2">
         <Brain className="w-4 h-4" />
-        Suggest ICD-10 / CPT codes
+        Suggest OHIP diagnostic and fee codes
       </Button>
     );
   }
@@ -89,27 +92,30 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       <div className="flex items-center justify-between">
         <h3 className="font-medium flex items-center gap-2 text-foreground">
           <Brain className="w-4 h-4 text-primary" />
-          AI Coding Suggestions
+          OHIP coding suggestions
         </h3>
         <Button variant="ghost" size="sm" onClick={fetchSuggestions}>
           Refresh
         </Button>
       </div>
 
-      {icd10Codes.length > 0 && (
+      <p className="text-sm text-muted-foreground">The physician must confirm each suggestion. Fee eligibility depends on specialty, setting and time rules.</p>
+      {!diagnosticCodes.length && !feeCodes.length && <p>No supported OHIP codes were suggested.</p>}
+      {diagnosticCodes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Suggested ICD-10-CM codes - verify before billing</CardTitle>
+            <CardTitle className="text-sm">Suggested OHIP diagnostic codes</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {icd10Codes.map((code, i) => (
+            {diagnosticCodes.map((code, i) => (
               <div key={i} className="flex items-start justify-between p-2 rounded-lg bg-muted/50 gap-2">
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
                     <code className="font-mono font-semibold text-primary">{code.code}</code>
-                    {confidenceBadge(code.confidence)}
+                    {code.confidence && confidenceBadge(code.confidence)}
                   </div>
                   <p className="text-sm text-foreground">{code.description}</p>
+                  {code.context && <p className="text-xs text-muted-foreground">{code.context}</p>}
                   <p className="text-xs text-muted-foreground mt-1">{code.rationale}</p>
                 </div>
                 <Button variant="ghost" size="icon" onClick={() => copyCode(code.code)} className="shrink-0">
@@ -121,20 +127,21 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
         </Card>
       )}
 
-      {cptCodes.length > 0 && (
+      {feeCodes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Suggested CPT codes - verify before billing</CardTitle>
+            <CardTitle className="text-sm">Suggested OHIP physician fee codes</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {cptCodes.map((code, i) => (
+            {feeCodes.map((code, i) => (
               <div key={i} className="flex items-start justify-between p-2 rounded-lg bg-muted/50 gap-2">
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
                     <code className="font-mono font-semibold text-primary">{code.code}</code>
-                    {confidenceBadge(code.confidence)}
+                    {code.confidence && confidenceBadge(code.confidence)}
                   </div>
                   <p className="text-sm text-foreground">{code.description}</p>
+                  {code.context && <p className="text-xs text-muted-foreground">{code.context}</p>}
                   <p className="text-xs text-muted-foreground mt-1">{code.rationale}</p>
                 </div>
                 <Button variant="ghost" size="icon" onClick={() => copyCode(code.code)} className="shrink-0">

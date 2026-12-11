@@ -1,3 +1,5 @@
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { OhipCodeInput } from "./OhipCodeInput";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,6 +29,7 @@ interface CarePlan {
 
 export function CarePlanBuilderView() {
   const { user } = useAuth();
+  const { code: jurisdiction } = usePracticeJurisdiction();
   const [plans, setPlans] = useState<CarePlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -120,7 +123,12 @@ export function CarePlanBuilderView() {
                 </div>
                 <div className="grid grid-cols-3 gap-4">
                   <div><Label>Diagnosis</Label><Input value={form.diagnosis} onChange={e => setForm({...form, diagnosis: e.target.value})} /></div>
-                  <div><Label>ICD Code</Label><Input value={form.icd_code} onChange={e => setForm({...form, icd_code: e.target.value})} /></div>
+                  <div>
+                  <Label>{jurisdiction === 'CA' ? 'OHIP diagnostic code' : 'Diagnosis code'}</Label>
+                  {jurisdiction === 'CA'
+                    ? <OhipCodeInput kind="diagnostic" value={form.icd_code} onChange={icd_code => setForm({ ...form, icd_code })} />
+                    : <Input value={form.icd_code} onChange={e => setForm({ ...form, icd_code: e.target.value })} />}
+                </div>
                   <div><Label>Target Date</Label><Input type="date" value={form.target_date} onChange={e => setForm({...form, target_date: e.target.value})} /></div>
                 </div>
 

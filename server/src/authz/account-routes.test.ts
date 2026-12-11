@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import express from 'express';
+import pino from 'pino';
 import Stripe from 'stripe';
 
 // This file runs in its own node:test process. Only the browser-to-API leg
@@ -100,6 +101,7 @@ describe('individual account permissions on the V1 HTTP routes', () => {
   beforeEach(async () => {
     const app = express();
     app.use(express.json());
+    app.use((req, _res, next) => { req.log = pino({ enabled: false }); next(); });
     for (const mount of [aiRoutes, transcribeRoutes, aiConsentRoutes, storageRoutes, rpcRoutes, dataRoutes]) mount(app);
     billingRoutes(app, () => stripe);
     api = createServer(app);
@@ -110,6 +112,72 @@ describe('individual account permissions on the V1 HTTP routes', () => {
   after(async () => {
     mock.restoreAll();
     await Promise.all([...new Set([pool, adminPool])].map(db => db.end()));
+  });
+
+  it('streams Anthropic SSE over HTTP when OpenAI fails before the first content frame', async t => {
+    const previous = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = 'synthetic';
+    const calls: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string | URL) => {
+      const host = new URL(url).hostname;
+      calls.push(host);
+      return host === 'synthetic-gateway.invalid'
+        ? new Response('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n')
+        : new Response('data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Synthetic stream"}}\n\n'
+          + 'data: {"type":"message_stop"}\n\n');
+    });
+    try {
+      const response = await call('doctor', '/ai/medical-chat', { message: 'Synthetic question' });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
+      assert.equal(await response.text(), 'data: {"choices":[{"delta":{"content":"Synthetic stream"}}]}\n\ndata: [DONE]\n\n');
+      assert.deepEqual(calls, ['synthetic-gateway.invalid', 'api.anthropic.com']);
+    } finally {
+      if (previous === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = previous;
+    }
+  });
+
+  it('serves the same validated note contract after failover and reports configuration without keys', async t => {
+    const envKeys = ['OPENAI_API_KEY', 'AI_GATEWAY_API_KEY', 'AI_GATEWAY_URL', 'ANTHROPIC_API_KEY', 'AI_PROVIDER_ORDER'];
+    const saved = envKeys.map(key => process.env[key]);
+    const calls: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string | URL) => {
+      const host = new URL(url).hostname;
+      calls.push(host);
+      if (host === 'synthetic-gateway.invalid') return new Response(null, { status: 429 });
+      assert.equal(host, 'api.anthropic.com');
+      return Response.json({ content: [{ type: 'text', text: JSON.stringify({
+        subjective: 'Synthetic history', objective: 'Not documented', assessment: 'Synthetic assessment',
+        plan: 'Synthetic plan', ohip_diagnostic_codes: ['002', 'unknown'],
+      }) }] });
+    });
+    try {
+      process.env.ANTHROPIC_API_KEY = 'synthetic';
+      process.env.AI_PROVIDER_ORDER = 'openai,anthropic';
+      const boundary = await call('doctor', '/ai/boundary', undefined, 'GET');
+      assert.deepEqual(((await boundary.json()) as { providers: object }).providers, { openai: true, anthropic: true });
+      const body = { transcript: 'Synthetic history', aiConsent: true };
+      for (const expected of [['synthetic-gateway.invalid', 'api.anthropic.com'], ['api.anthropic.com']]) {
+        calls.length = 0;
+        const response = await call('doctor', '/ai/voice-to-note', body);
+        assert.equal(response.status, 200);
+        const data = await response.json() as { content: string };
+        assert.match(data.content, /Suggested OHIP diagnostic codes/);
+        assert.doesNotMatch(data.content, /unknown/);
+        assert.deepEqual(calls, expected);
+        delete process.env.AI_GATEWAY_URL;
+      }
+      delete process.env.ANTHROPIC_API_KEY;
+      calls.length = 0;
+      const missing = await call('doctor', '/ai/voice-to-note', body);
+      assert.equal(missing.status, 503);
+      assert.deepEqual(await missing.json(), { error: 'AI service is not configured' });
+      assert.deepEqual(calls, []);
+    } finally {
+      envKeys.forEach((key, i) => {
+        if (saved[i] === undefined) delete process.env[key]; else process.env[key] = saved[i];
+      });
+    }
   });
 
   it('refuses staff scribe, consent, signing, prescriptions and clinical AI before any provider call', async () => {

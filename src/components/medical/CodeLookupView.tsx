@@ -1,197 +1,59 @@
-import { WorkspaceTitle } from "./WorkspaceTitle";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Copy, FileCode } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Badge } from "@/components/ui/badge";
-import { Search, Copy, FileCode, Loader2 } from "lucide-react";
-import { api } from "@/lib/api/client";
-import { toast } from "sonner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FEE_REVIEW, searchOhip, type OhipKind } from "../../../server/src/ohip/catalog";
+import { sources } from "../../../server/src/ohip/data";
+import { WorkspaceTitle } from "./WorkspaceTitle";
 
-interface CodeResult {
-  code: string;
-  description: string;
-  category?: string;
-}
+export function CodeLookupView({ feeOnly = false }: { feeOnly?: boolean }) {
+  const [kind, setKind] = useState<OhipKind>(feeOnly ? "fee" : "diagnostic");
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(40);
+  const results = useMemo(() => searchOhip(kind, query), [kind, query]);
+  const source = sources[kind];
 
-const COMMON_ICD10 = [
-  { code: "J06.9", description: "Acute upper respiratory infection, unspecified", category: "Respiratory" },
-  { code: "I10", description: "Essential (primary) hypertension", category: "Cardiovascular" },
-  { code: "E11.9", description: "Type 2 diabetes mellitus without complications", category: "Endocrine" },
-  { code: "J18.9", description: "Pneumonia, unspecified organism", category: "Respiratory" },
-  { code: "N39.0", description: "Urinary tract infection, site not specified", category: "Genitourinary" },
-  { code: "M54.5", description: "Low back pain", category: "Musculoskeletal" },
-  { code: "F32.9", description: "Major depressive disorder, single episode, unspecified", category: "Mental Health" },
-  { code: "K21.0", description: "Gastro-esophageal reflux disease with esophagitis", category: "Digestive" },
-];
-
-const COMMON_CPT = [
-  { code: "99213", description: "Office visit, established patient, low complexity", category: "E/M" },
-  { code: "99214", description: "Office visit, established patient, moderate complexity", category: "E/M" },
-  { code: "99215", description: "Office visit, established patient, high complexity", category: "E/M" },
-  { code: "99203", description: "Office visit, new patient, low complexity", category: "E/M" },
-  { code: "99204", description: "Office visit, new patient, moderate complexity", category: "E/M" },
-  { code: "36415", description: "Collection of venous blood by venipuncture", category: "Lab" },
-  { code: "81003", description: "Urinalysis, automated, without microscopy", category: "Lab" },
-  { code: "85025", description: "Complete blood count (CBC) with differential", category: "Lab" },
-];
-
-export function CodeLookupView() {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [results, setResults] = useState<CodeResult[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState("icd10");
-
-  const handleSearch = async () => {
-    if (!searchTerm.trim()) return;
-    
-    setIsLoading(true);
+  async function copy(code: string, description: string) {
     try {
-      const { data, error } = await api.functions.invoke('icd-lookup', {
-        body: { query: searchTerm, type: activeTab },
-      });
-
-      if (error) throw error;
-      
-      if (data?.results) {
-        setResults(data.results);
-      }
-    } catch (error) {
-      console.error('Code lookup error:', error);
-      // Fallback to local search
-      const localCodes = activeTab === 'icd10' ? COMMON_ICD10 : COMMON_CPT;
-      const filtered = localCodes.filter(
-        c => c.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-             c.description.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-      setResults(filtered);
+      await navigator.clipboard.writeText(`${code} — ${description}`);
+      toast.success("Copied code and description");
+    } catch {
+      toast.error("Could not copy this code");
     }
-    setIsLoading(false);
-  };
-
-  const copyToClipboard = (code: string, description: string) => {
-    navigator.clipboard.writeText(`${code} - ${description}`);
-    toast.success("Copied to clipboard");
-  };
-
-  const displayResults = results.length > 0 ? results : (activeTab === 'icd10' ? COMMON_ICD10 : COMMON_CPT);
+  }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
-      {/* Header */}
-      <div className="mb-6">
-        <WorkspaceTitle icon={FileCode} tone="tone-sun" title="ICD-10 / CPT Code Lookup" description="Suggested codes - verify before billing" />
-      </div>
-
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col">
-        <TabsList className="mb-4 h-auto w-fit flex-wrap">
-          <TabsTrigger value="icd10">ICD-10 Diagnosis Codes</TabsTrigger>
-          <TabsTrigger value="cpt">CPT Procedure Codes</TabsTrigger>
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
+      <WorkspaceTitle icon={FileCode} tone="tone-sun" title={feeOnly ? "OHIP physician fee schedule" : "OHIP code lookup"}
+        description={kind === "fee" ? FEE_REVIEW : "Ontario Ministry of Health diagnostic codes for physician review."} />
+      {!feeOnly && <Tabs value={kind} onValueChange={value => { setKind(value as OhipKind); setLimit(40); }}>
+        <TabsList>
+          <TabsTrigger value="diagnostic">OHIP diagnostic codes</TabsTrigger>
+          <TabsTrigger value="fee">OHIP fee codes</TabsTrigger>
         </TabsList>
-
-        {/* Search */}
-        <div className="flex gap-2 mb-4">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              placeholder={activeTab === 'icd10' ? "Search by condition or code..." : "Search by procedure or code..."}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-              className="pl-10"
-            />
-          </div>
-          <Button variant="medical" onClick={handleSearch} disabled={isLoading}>
-            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-            Search
-          </Button>
-        </div>
-
-        <TabsContent value="icd10" className="flex-1 overflow-hidden mt-0">
-          <Card className="h-full flex flex-col">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <FileCode className="w-5 h-5 text-primary" />
-                {results.length > 0 ? `Search Results (${results.length})` : 'Common ICD-10 Codes'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex-1 overflow-y-auto">
-              <div className="space-y-2">
-                {displayResults.map((code) => (
-                  <div
-                    key={code.code}
-                    className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-accent/50 transition-colors group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Badge variant="outline" className="font-mono">
-                        {code.code}
-                      </Badge>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{code.description}</p>
-                        {code.category && (
-                          <p className="text-xs text-muted-foreground">{code.category}</p>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="shrink-0 text-muted-foreground hover:text-primary"
-                      aria-label={`Copy ${code.code}`}
-                      onClick={() => copyToClipboard(code.code, code.description)}
-                    >
-                      <Copy className="w-4 h-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="cpt" className="flex-1 overflow-hidden mt-0">
-          <Card className="h-full flex flex-col">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <FileCode className="w-5 h-5 text-primary" />
-                {results.length > 0 ? `Search Results (${results.length})` : 'Common CPT Codes'}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex-1 overflow-y-auto">
-              <div className="space-y-2">
-                {displayResults.map((code) => (
-                  <div
-                    key={code.code}
-                    className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-accent/50 transition-colors group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Badge variant="secondary" className="font-mono">
-                        {code.code}
-                      </Badge>
-                      <div>
-                        <p className="text-sm font-medium text-foreground">{code.description}</p>
-                        {code.category && (
-                          <p className="text-xs text-muted-foreground">{code.category}</p>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="shrink-0 text-muted-foreground hover:text-primary"
-                      aria-label={`Copy ${code.code}`}
-                      onClick={() => copyToClipboard(code.code, code.description)}
-                    >
-                      <Copy className="w-4 h-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+      </Tabs>}
+      <Input type="search" aria-label="Search by code or description" placeholder="Search by code or description"
+        value={query} onChange={event => { setQuery(event.target.value); setLimit(40); }} />
+      <p className="text-sm text-muted-foreground" aria-live="polite">{results.length} matching entries</p>
+      <ul className="divide-y rounded-lg border">
+        {results.slice(0, limit).map(row => (
+          <li key={`${row.code}-${row.page}-${row.description}`} className="flex items-start justify-between gap-4 p-3">
+            <div>
+              <strong className="font-mono">{row.code}</strong> {row.description}
+              {row.context && <div className="text-xs text-muted-foreground">{row.context}</div>}
+              <a className="text-xs underline" href={`${source.url}#page=${row.page}`} target="_blank" rel="noreferrer">
+                Ministry publication, page {row.page}
+              </a>
+            </div>
+            <Button variant="ghost" size="icon" aria-label={`Copy ${row.code}`} onClick={() => void copy(row.code, row.description)}>
+              <Copy className="h-4 w-4" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {results.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 40)}>Show more codes</Button>}
     </div>
   );
 }

@@ -49,7 +49,7 @@ const REGIONAL_CONFIGS: Record<Country, RegionalConfig> = {
     temperatureUnit: '°C',
     drugDatabase: 'Health Canada/DIN',
     billingSystem: 'Provincial Fee Codes',
-    codingSystem: 'CCI / ICD-10-CA',
+    codingSystem: 'OHIP diagnostic and physician fee codes (Ontario)',
     currency: 'CAD',
     currencySymbol: '$',
     dateFormat: 'YYYY-MM-DD',

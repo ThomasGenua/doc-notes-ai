@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openAiApiKey, openAiChatUrl, openAiFastModel, openAiProModel, anthropicModel, isProviderAvailabilityFailure } from './providers.js';
 process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
 process.env.JWT_SIGNING_KEY ??= 'synthetic-unit-signing-key-at-least-32-bytes';
-const { DEEPGRAM_LISTEN_URL } = await import('./transcribe.js');
+const { DEEPGRAM_LISTEN_URL, transcriptionConfigured } = await import('./transcribe.js');
 
 describe('approved AI providers', () => {
   it('ignores a retired DeepSeek key and retains explicit gateway/model precedence', () => {
@@ -26,6 +26,30 @@ describe('approved AI providers', () => {
   it('retains Anthropic availability fallback', () => {
     assert.ok(anthropicModel()); assert.equal(isProviderAvailabilityFailure(503), true);
     assert.equal(isProviderAvailabilityFailure(400), false);
+  });
+  it('uses the direct transcription URL and native model only for explicit OpenAI', () => {
+    const keys = ['AI_GATEWAY_URL', 'OPENAI_API_KEY', 'AI_GATEWAY_API_KEY'];
+    const original = keys.map(key => process.env[key]);
+    try {
+      process.env.AI_GATEWAY_URL = 'https://api.openai.com/v1/chat/completions';
+      process.env.OPENAI_API_KEY = 'synthetic';
+      delete process.env.AI_GATEWAY_API_KEY;
+      const direct = transcriptionConfigured();
+      assert.equal(direct?.mode, 'gateway');
+      if (direct?.mode === 'gateway') {
+        assert.equal(direct.url, 'https://api.openai.com/v1/audio/transcriptions');
+        assert.equal(direct.model, 'gpt-4o-mini-transcribe');
+      }
+      process.env.AI_GATEWAY_URL = 'https://synthetic.example.test/v1/chat/completions';
+      process.env.AI_GATEWAY_API_KEY = 'synthetic';
+      const gateway = transcriptionConfigured();
+      assert.equal(gateway?.mode, 'gateway');
+      if (gateway?.mode === 'gateway') assert.equal(gateway.model, 'openai/gpt-4o-mini-transcribe');
+    } finally {
+      keys.forEach((key, i) => {
+        if (original[i] === undefined) delete process.env[key]; else process.env[key] = original[i];
+      });
+    }
   });
   it('opts every Deepgram listen request out of model improvement', () => {
     const url = new URL(DEEPGRAM_LISTEN_URL);

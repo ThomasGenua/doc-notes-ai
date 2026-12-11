@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 interface OCRResult {
   raw_text?: string;
   demographics?: { name?: string; dob?: string; mrn?: string };
-  problems?: Array<{ description: string; icd10?: string }>;
+  problems?: Array<{ description: string; ohip_diagnostic_code?: string }>;
   medications?: Array<{
     name: string;
     dosage?: string;
@@ -150,9 +150,9 @@ export function OCRChartImportView() {
                           {result.problems.map((p, i) => (
                             <li key={i}>
                               {p.description}
-                              {p.icd10 && (
+                              {p.ohip_diagnostic_code && (
                                 <Badge variant="outline" className="ml-2">
-                                  {p.icd10}
+                                  OHIP {p.ohip_diagnostic_code}
                                 </Badge>
                               )}
                             </li>

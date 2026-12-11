@@ -6,7 +6,7 @@ import { authenticate, requirePaidSubscription, limiter } from '../middleware.js
 import { withActor, type Actor } from '../db.js';
 import { readLanguage } from './language.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
-import { deepgramApiKey } from './providers.js';
+import { deepgramApiKey, openAiApiKey } from './providers.js';
 import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../billing/entitlements.js';
 
 /**
@@ -36,23 +36,22 @@ import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../b
  *      makes, since a voice identifies a person on its own.
  */
 
-const GATEWAY_BASE = process.env.AI_GATEWAY_URL
-  ? new URL(process.env.AI_GATEWAY_URL).origin
-  : '';
-const TRANSCRIBE_URL = `${GATEWAY_BASE}/v1/audio/transcriptions`;
-
-const GATEWAY_MODEL = 'openai/gpt-4o-mini-transcribe';
 /** Deepgram nova-2 — used when DEEPGRAM_API_KEY is set and no chat-gateway audio endpoint is configured. */
 export const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&mip_opt_out=true';
 
-function transcriptionConfigured(): { mode: 'gateway' | 'deepgram'; apiKey: string; providerLabel: string } | null {
-  const gatewayKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';
-  if (GATEWAY_BASE && gatewayKey) {
-    return { mode: 'gateway', apiKey: gatewayKey, providerLabel: `${GATEWAY_MODEL} via ${new URL(TRANSCRIBE_URL).host}` };
+export function transcriptionConfigured() {
+  const chatUrl = process.env.AI_GATEWAY_URL?.trim();
+  const origin = chatUrl ? new URL(chatUrl).origin : '';
+  const direct = origin === 'https://api.openai.com';
+  const gatewayKey = direct ? openAiApiKey() : process.env.AI_GATEWAY_API_KEY?.trim();
+  if (origin && gatewayKey) {
+    const model = direct ? 'gpt-4o-mini-transcribe' : 'openai/gpt-4o-mini-transcribe';
+    return { mode: 'gateway' as const, apiKey: gatewayKey, url: origin + '/v1/audio/transcriptions', model,
+      providerLabel: `${model} via ${new URL(origin).host}` };
   }
   const dg = deepgramApiKey();
   if (dg) {
-    return { mode: 'deepgram', apiKey: dg, providerLabel: `deepgram nova-2 via api.deepgram.com` };
+    return { mode: 'deepgram' as const, apiKey: dg, providerLabel: `deepgram nova-2 via api.deepgram.com` };
   }
   return null;
 }
@@ -298,11 +297,11 @@ export function transcribeRoutes(app: Express): void {
           });
         } else {
           const upstream = new FormData();
-          upstream.append('model', GATEWAY_MODEL);
+          upstream.append('model', txConfig.model);
           upstream.append('file', file, file.name || 'recording.wav');
           if (bias) upstream.append('prompt', bias);
           if (language) upstream.append('language', language);
-          res = await fetch(TRANSCRIBE_URL, {
+          res = await fetch(txConfig.url, {
             method: 'POST',
             headers: { Authorization: `Bearer ${txConfig.apiKey}` },
             body: upstream,

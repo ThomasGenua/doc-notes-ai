@@ -7,10 +7,8 @@ import { purgeEncounterAudio } from './purge-encounter-audio.js';
 import { schedulerStatus } from './scheduler.js';
 import { dataBoundaryRefusal } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
-import { openAiApiKey, openAiChatUrl, openAiFastModel } from '../ai/providers.js';
-
-const GATEWAY = openAiChatUrl();
-const AI_MODEL = openAiFastModel();
+import { configuredProviders } from '../ai/providers.js';
+import { generateBrief, triageMessage } from '../clinical/ai-drafts.js';
 
 /**
  * Scheduled equivalents of cron-briefs and cron-triage. Neither runs as a
@@ -37,8 +35,7 @@ export function cronRoutes(app: Express): void {
   app.post('/cron/briefs', requireCronSecret, async (req, res) => {
     const boundary = dataBoundaryRefusal();
     if (boundary) return res.status(503).json({ error: boundary });
-    const apiKey = openAiApiKey();
-    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
+    if (!configuredProviders().length) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await connectWithoutActor();
     let generated = 0;
@@ -119,56 +116,14 @@ export function cronRoutes(app: Express): void {
             recent_notes: notes.rows,
           };
 
-          // Record the disclosure before making it. There is no session here,
-          // so it is attributed to the appointment's physician with a null
-          // actor — a system-initiated disclosure, which is exactly what it is.
-          try {
-            await client.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-              appt.physician_id,
-              appt.patient_id,
-              'ai:cron-briefs',
-              JSON.stringify({
-                provider: `${AI_MODEL} via ${new URL(GATEWAY).host}`,
-                appointment_id: appt.id,
-                sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
+          const brief = await generateBrief(appt.appointment_type, appt.notes, ctx, {
+            log: req.log,
+            beforeSend: provider => client.query('SELECT public.log_phi_disclosure($1, $2, $3, $4)', [
+              appt.physician_id, appt.patient_id, 'ai:cron-briefs', JSON.stringify({
+                provider, appointment_id: appt.id, sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
               }),
-            ]);
-          } catch {
-            errors.push(`appt ${appt.id}: disclosure audit failed, skipped`);
-            continue;
-          }
-
-          const aiResp = await fetch(GATEWAY, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: AI_MODEL,
-              messages: [
-                {
-                  role: 'system',
-                  content:
-                    "You are a clinical pre-charting assistant. Given a patient's chart context for an upcoming appointment, write ONE concise paragraph (4-6 sentences) summarizing what the clinician needs to know before walking in: active problems, key meds, recent labs/vitals trends, allergies, last visit's plan, and anything outstanding. Be specific, no filler.",
-                },
-                {
-                  role: 'user',
-                  content: `Appointment: ${appt.appointment_type || 'visit'}${appt.notes ? ` — ${appt.notes}` : ''}\n\nChart:\n${JSON.stringify(ctx, null, 2)}`,
-                },
-              ],
-            }),
+            ]),
           });
-
-          if (!aiResp.ok) {
-            errors.push(`appt ${appt.id}: ${aiResp.status}`);
-            continue;
-          }
-
-          const data = (await aiResp.json()) as any;
-          const brief = data.choices?.[0]?.message?.content?.trim();
-          if (!brief) {
-            errors.push(`appt ${appt.id}: empty brief`);
-            continue;
-          }
-
           await client.query(
             `INSERT INTO public.appointment_briefs (appointment_id, patient_id, physician_id, brief, generated_at)
              VALUES ($1, $2, $3, $4, now())
@@ -176,12 +131,12 @@ export function cronRoutes(app: Express): void {
             [appt.id, appt.patient_id, appt.physician_id, brief],
           );
           generated++;
-        } catch (e) {
-          errors.push(`appt ${appt.id}: ${e instanceof Error ? e.message : 'err'}`);
+        } catch {
+          errors.push('brief_failed');
         }
       }
 
-      req.log.info(`cron-briefs: generated ${generated}, errors ${errors.length}`);
+      req.log.info({ generated, errors: errors.length }, 'ai_cron_briefs');
       return res.json({ generated, errors });
     } finally {
       client.release();
@@ -191,8 +146,7 @@ export function cronRoutes(app: Express): void {
   app.post('/cron/triage', requireCronSecret, async (req, res) => {
     const boundary = dataBoundaryRefusal();
     if (boundary) return res.status(503).json({ error: boundary });
-    const apiKey = openAiApiKey();
-    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
+    if (!configuredProviders().length) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await connectWithoutActor();
     let processed = 0;
@@ -215,76 +169,25 @@ export function cronRoutes(app: Express): void {
 
       for (const m of messages) {
         try {
-          await client.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-            m.physician_id,
-            m.patient_id,
-            'ai:cron-triage',
-            JSON.stringify({ provider: `${AI_MODEL} via ${new URL(GATEWAY).host}` }),
-          ]);
+          const parsed = await triageMessage(m.subject, m.content, {
+            log: req.log,
+            beforeSend: provider => client.query('SELECT public.log_phi_disclosure($1, $2, $3, $4)', [
+              m.physician_id, m.patient_id, 'ai:cron-triage', JSON.stringify({ provider }),
+            ]),
+          });
+          await client.query(
+            `UPDATE public.portal_messages
+                SET category = $1, urgency = $2, suggested_reply = $3, triaged_at = now()
+              WHERE id = $4`,
+            [parsed.category, parsed.urgency, parsed.suggested_reply, m.id],
+          );
+          processed++;
         } catch {
-          errors.push(`msg ${m.id}: disclosure audit failed, skipped`);
-          continue;
+          errors.push('triage_failed');
         }
-
-        const resp = await fetch(GATEWAY, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: AI_MODEL,
-            messages: [
-              {
-                role: 'system',
-                content:
-                  'You are an inbox triage assistant for a clinical practice. Classify the patient portal message and draft a brief professional reply.\n\nCategories: clinical | refill | billing | admin\nUrgency: urgent (red flags, possible emergency) | high (same-day) | normal (1-2 days) | low (informational)',
-              },
-              { role: 'user', content: `Subject: ${m.subject}\n\n${m.content}` },
-            ],
-            tools: [
-              {
-                type: 'function',
-                function: {
-                  name: 'triage',
-                  description: 'Triage a patient message',
-                  parameters: {
-                    type: 'object',
-                    properties: {
-                      category: { type: 'string', enum: ['clinical', 'refill', 'billing', 'admin'] },
-                      urgency: { type: 'string', enum: ['urgent', 'high', 'normal', 'low'] },
-                      suggested_reply: { type: 'string' },
-                    },
-                    required: ['category', 'urgency', 'suggested_reply'],
-                    additionalProperties: false,
-                  },
-                },
-              },
-            ],
-            tool_choice: { type: 'function', function: { name: 'triage' } },
-          }),
-        });
-
-        if (!resp.ok) {
-          errors.push(`msg ${m.id}: ${resp.status}`);
-          continue;
-        }
-
-        const data = (await resp.json()) as any;
-        const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
-        if (!args) {
-          errors.push(`msg ${m.id}: no tool_call`);
-          continue;
-        }
-
-        const parsed = JSON.parse(args);
-        await client.query(
-          `UPDATE public.portal_messages
-              SET category = $1, urgency = $2, suggested_reply = $3, triaged_at = now()
-            WHERE id = $4`,
-          [parsed.category, parsed.urgency, parsed.suggested_reply, m.id],
-        );
-        processed++;
       }
 
-      req.log.info(`cron-triage: processed ${processed}, errors ${errors.length}`);
+      req.log.info({ processed, errors: errors.length }, 'ai_cron_triage');
       return res.json({ processed, errors });
     } finally {
       client.release();

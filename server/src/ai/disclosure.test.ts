@@ -58,7 +58,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
         res.end(
           req.url?.includes('/audio/transcriptions')
             ? JSON.stringify({ text: 'transcribed text' })
-            : JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+            : JSON.stringify({ choices: [{ message: { content: JSON.stringify({ suggestions: [] }) } }] }),
         );
       });
     });

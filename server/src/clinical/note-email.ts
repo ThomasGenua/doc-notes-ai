@@ -1,3 +1,4 @@
+import { diagnosisHeading } from '../ohip/note-label.js';
 import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { requireAccountCapability } from '../authz/accountCapabilities.js';
@@ -56,12 +57,12 @@ export function noteEmailRoutes(app: Express): void {
           updated ? `Updated: ${updated}` : '',
           note.chief_complaint ? `Chief complaint: ${note.chief_complaint}` : '',
           '',
-          'Clinical note',
+          diagnosisHeading(note.notes, 'Clinical note'),
           '-------------',
           String(note.notes || '(empty)'),
           '',
           note.diagnosis
-            ? `Suggested ICD-10 / diagnosis (AI suggested — review before use):\n${note.diagnosis}`
+            ? `${diagnosisHeading(note.diagnosis)}:\n${note.diagnosis}`
             : '',
           note.treatment_plan ? `\nPlan notes:\n${note.treatment_plan}` : '',
           '',

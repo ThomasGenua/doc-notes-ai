@@ -1,3 +1,4 @@
+import { providerConfiguration } from './providers.js';
 import { config } from '../config.js';
 import {
   AI_CONSENT_NOTICE_VERSION,
@@ -24,7 +25,7 @@ export function gatewayHost(): string {
  * processes data in Canada.
  */
 export function gatewayResidesInCanada(): boolean {
-  if (!config.AI_GATEWAY_RESIDES_IN_CANADA) return false;
+  if (providerConfiguration().anthropic || !config.AI_GATEWAY_RESIDES_IN_CANADA) return false;
   const host = gatewayHost();
   if (!host) return false;
   return true;
@@ -44,6 +45,7 @@ export function dataBoundaryRefusal(): string | null {
 
 /** What the scribe UI needs to name the transfer honestly. */
 export function boundaryPublicState(): {
+  providers: ReturnType<typeof providerConfiguration>;
   gatewayHost: string;
   residesInCanada: boolean;
   acknowledged: boolean;
@@ -55,6 +57,7 @@ export function boundaryPublicState(): {
   const host = gatewayHost();
   const consentKind: ConsentKind = gatewayResidesInCanada() ? 'in-canada' : 'cross-border';
   return {
+    providers: providerConfiguration(),
     gatewayHost: host,
     residesInCanada: consentKind === 'in-canada',
     // Always true: the deployment acknowledgment gate is no longer enforced.

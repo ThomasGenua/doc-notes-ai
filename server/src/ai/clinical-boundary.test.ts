@@ -41,7 +41,10 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
       req.on('end', () => {
         received.push(body);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+        const content = JSON.parse(body).messages?.[0]?.content?.includes('"ohip_diagnostic_codes"')
+          ? JSON.stringify({ subjective: 'Synthetic history', objective: 'Not documented', assessment: 'Not documented', plan: 'Not documented', ohip_diagnostic_codes: [] })
+          : 'ok';
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
       });
     });
     await new Promise<void>((r) => gateway.listen(0, '127.0.0.1', r));
@@ -87,24 +90,6 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
       body: JSON.stringify(body),
     });
   }
-
-  it('the registry itself draws the line where the product claims it', () => {
-    const clinical = Object.entries(AI_FUNCTIONS)
-      .filter(([, spec]) => spec.clinical)
-      .map(([name]) => name)
-      .sort();
-    // Named in full so widening the enabled set is a visible diff with this
-    // comment attached, not a quiet default. Removing a name here is a
-    // regulatory decision; see docs/regulatory/samd-boundary-assessment.md.
-    assert.deepEqual(clinical, [
-      'clinical-decision-support',
-      'differential-diagnosis',
-      'drug-interaction',
-      'evidence-search',
-      'medical-chat',
-      'treatment-suggestions',
-    ]);
-  });
 
   it('refuses a clinical function, and nothing reaches the gateway', async () => {
     received = [];

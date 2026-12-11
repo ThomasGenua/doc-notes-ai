@@ -30,7 +30,7 @@ type SmokeTest = {
 };
 
 const SMOKE_TESTS: SmokeTest[] = [
-  { name: "ICD lookup", fn: "icd-lookup", payload: { query: "type 2 diabetes" } },
+  { name: "OHIP lookup", fn: "ohip-lookup", payload: { query: "type 2 diabetes" } },
   { name: "Drug interaction", fn: "drug-interaction", payload: { medications: ["warfarin", "aspirin"] } },
   { name: "Differential dx", fn: "differential-diagnosis", payload: { symptoms: "chest pain, shortness of breath", patientContext: { age: 55, gender: "male" } } },
   { name: "Treatment suggestions", fn: "treatment-suggestions", payload: { diagnosis: "Hypertension", patientContext: { age: 60 } } },

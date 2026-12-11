@@ -47,6 +47,14 @@ describe('jurisdiction', () => {
     expect(viewAvailable('US', 'mips-dashboard')).toBe(true);
   });
 
+  it('exposes the Ontario lookup and blocks Canadian entry to US claim workflows', () => {
+    expect(viewAvailable('CA', 'code-lookup')).toBe(true);
+    for (const id of ['claims', 'claims-management', 'superbills', 'edi-export', 'prior-auth', 'provider-productivity', 'patient-statements']) {
+      expect(viewAvailable('CA', id)).toBe(false);
+      expect(viewAvailable('US', id)).toBe(true);
+    }
+  });
+
   it('hides US fee schedules in Canada and vice versa', () => {
     // Symmetric: a US practice has no provincial fee schedule either.
     expect(viewAvailable('CA', 'fee-schedules')).toBe(true);
@@ -62,7 +70,7 @@ describe('jurisdiction', () => {
   });
 
   it('names the right coding systems and currency', () => {
-    expect(JURISDICTIONS.CA.diagnosisSystem).toBe('ICD-10-CA');
+    expect(JURISDICTIONS.CA.diagnosisSystem).toBe('OHIP diagnostic codes (Ontario)');
     expect(JURISDICTIONS.CA.currency).toBe('CAD');
     expect(JURISDICTIONS.US.diagnosisSystem).toBe('ICD-10-CM');
     expect(JURISDICTIONS.US.currency).toBe('USD');
@@ -91,6 +99,6 @@ describe('jurisdiction', () => {
     // the mapping, every US screen would reappear and the tests above would
     // still pass one by one.
     expect(hiddenViews('CA').length).toBeGreaterThanOrEqual(10);
-    expect(hiddenViews('US')).toEqual(['fee-schedules']);
+    expect(hiddenViews('US')).toEqual(['fee-schedules', 'code-lookup']);
   });
 });
