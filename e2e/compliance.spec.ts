@@ -301,10 +301,11 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
     expect(sql(`SELECT count(*) FROM public.verify_audit_chain() WHERE broken_links > 0 OR forked_rows > 0`)).toBe('0');
   });
 
-  test('step 4: the public site names the AI partners and never DeepSeek', async ({ page }) => {
+  test('step 4: the public site discloses AI processing location and never DeepSeek', async ({ page }) => {
     for (const path of ['/', '/features', '/how-it-works', '/faq']) {
       await page.goto(path);
-      await expect(page.getByText(/powered by our AI partners, OpenAI and Anthropic/i)).toBeVisible();
+      await expect(page.getByText(/powered by GPTDoc's clinical AI engine/i)).toBeVisible();
+      await expect(page.getByText(/Some AI processing takes place outside Canada/i)).toBeVisible();
       await expect(page.getByText(/DeepSeek/i)).toHaveCount(0);
     }
     // The privacy policy explains AI scribe use, cross-border processing and consent.

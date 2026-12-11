@@ -67,7 +67,9 @@ export function PublicShell({ children }: { children: ReactNode }) {
           </div>
         </div>
         <div className="site-width flex flex-wrap justify-between gap-x-6 gap-y-2 border-t py-6 text-xs leading-5 text-muted-foreground">
-          <p>{fr ? "Les fonctions d’IA de GPTDoc s’appuient sur nos partenaires en IA, OpenAI et Anthropic." : "GPTDoc's AI features are powered by our AI partners, OpenAI and Anthropic."}</p>
+          <p>{fr
+            ? <>Les fonctions d’IA de GPTDoc s’appuient sur le moteur d’IA clinique de GPTDoc. Hébergé et exploité au Canada. Certains traitements d’IA ont lieu à l’extérieur du Canada; voir notre <Link to="/privacy" className="underline">politique de confidentialité</Link>.</>
+            : <>GPTDoc's AI features are powered by GPTDoc's clinical AI engine. Hosted and operated in Canada. Some AI processing takes place outside Canada; see our <Link to="/privacy" className="underline">Privacy Policy</Link>.</>}</p>
           <p>© {new Date().getFullYear()} GPTDoc.</p>
         </div>
       </footer>
