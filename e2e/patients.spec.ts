@@ -13,7 +13,7 @@ test('a clinic reference reopens the existing patient and their notes after relo
   await search.getByRole('option').filter({ hasText: 'View patient notes' }).filter({ hasText: ref }).click();
   await expect(page.getByRole('button', { name: 'Show all notes' })).toBeVisible();
   await expect(noteRow(page, ref)).toBeVisible();
-  await expect(page.getByRole('listitem').getByRole('button').filter({ hasText: 'SOAP Note' })).toHaveCount(1);
+  await expect(page.getByRole('listitem').getByRole('button').filter({ hasText: 'Synthetic reference lookup.' })).toHaveCount(1);
 });
 
 test('the same clinic reference in two practices opens separate histories', async ({ alicePage, bobPage }) => {

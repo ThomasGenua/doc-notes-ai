@@ -66,6 +66,7 @@ export interface PatientNote {
   rejectionReason?: string;
   regeneratedAt?: Date;
   noteSource?: 'image/upload';
+  aiConsent?: { confirmedAt: string; noticeVersion: string };
   /** Section text in template order, for a note generated from a non-SOAP template. */
   sections?: Array<{ heading: string; text: string }>;
   /** Name of the template used, kept for provenance rather than as a live link. */

@@ -15,7 +15,7 @@ test('finalizing locks the saved clinical text and removes edit and delete actio
   await expect(field).toHaveValue(body);
   await expect(field).toBeDisabled();
   await expect(page.getByText(/further edits|addendum if the chart needs a correction/i).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /Save Changes|Finalize Note|Delete note/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Save Changes|Finalize|Delete note/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
 });
 

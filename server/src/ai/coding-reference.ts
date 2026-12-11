@@ -1,3 +1,5 @@
+import { feeMatchesSetting } from '../ohip/catalog.js';
+import type { CareSetting } from '../ohip/settings.js';
 import { diagnosticRows, feeRows, type CodeRow } from '../ohip/data.js';
 import type { AiFunctionSpec, MessageContent } from './registry.js';
 
@@ -14,8 +16,9 @@ function index(rows: readonly CodeRow[]) {
 const diagnostic = index(diagnosticRows.filter(row => !row[3]));
 const fee = index(feeRows);
 
-function candidates(catalog: typeof diagnostic, terms: Set<string>) {
-  return catalog.documents.map(row => {
+function candidates(catalog: typeof diagnostic, terms: Set<string>, setting?: CareSetting) {
+  const rows = setting ? catalog.documents.filter(row => feeMatchesSetting(row, setting)) : catalog.documents;
+  return rows.map(row => {
     let score = 0;
     for (const term of row.tokens) {
       if (terms.has(term)) score += Math.log(catalog.documents.length / catalog.frequency.get(term)!);
@@ -25,10 +28,10 @@ function candidates(catalog: typeof diagnostic, terms: Set<string>) {
     .map(({ row }) => `${row.code} ${row.description} ${row.context}`.trim()).join('\n');
 }
 
-export function withCodingReference(spec: AiFunctionSpec, content: MessageContent): string {
+export function withCodingReference(spec: AiFunctionSpec, content: MessageContent, setting: CareSetting = 'office'): string {
   if (!spec.coding || spec.coding === 'ocr' || typeof content !== 'string') return spec.systemPrompt;
   const terms = new Set(content.toLowerCase().match(/[a-z0-9]{3,}/g));
   const excerpts = ['OHIP diagnostic reference', candidates(diagnostic, terms)];
-  if (spec.coding === 'suggestions') excerpts.push('OHIP physician fee reference', candidates(fee, terms));
+  if (spec.coding === 'suggestions') excerpts.push('OHIP physician fee reference', candidates(fee, terms, setting));
   return [spec.systemPrompt, 'Use only supported suggestions. These official excerpts are available for reference.', ...excerpts].join('\n');
 }

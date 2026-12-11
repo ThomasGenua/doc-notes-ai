@@ -3,6 +3,9 @@ import { describe, it, mock } from 'node:test';
 import { formatAiResult } from '../ai/results.js';
 import { AI_FUNCTIONS } from '../ai/registry.js';
 import { diagnosticRows, feeRows, sources } from './data.js';
+import { CARE_SETTINGS, inferCareSetting, type CareSetting } from './settings.js';
+import { withCodingReference } from '../ai/coding-reference.js';
+import { TYPED_NOTE_FUNCTIONS } from '../ai/registry.js';
 import { physicianCode, searchOhip } from './catalog.js';
 import { diagnosisHeading } from './note-label.js';
 
@@ -51,6 +54,48 @@ describe('physician-confirmed coding suggestions', () => {
     assert.match(result.ohip_fee_codes[0]!.description, /Intermediate assessment/);
     assert.deepEqual(log.warn.mock.calls.at(-1)?.arguments, [{ count: 2 }, 'ai_unknown_ohip_codes_dropped']);
   });
+  it('limits fee references and returned fees to the selected setting, including the office default', () => {
+    const spec = AI_FUNCTIONS['ai-coding-suggestions']!;
+    const fees = { office: 'A007', inpatient: 'C473', emergency: 'H055', home: 'A900', virtual: 'A101' };
+    for (const setting of Object.keys(fees) as CareSetting[]) {
+      const request = { noteText: 'Synthetic medical specific assessment for respiratory disease; consultation', setting };
+      const prompt = spec.buildUserMessage(request);
+      assert.ok(String(prompt).includes(CARE_SETTINGS[setting]));
+      if (setting === 'office') assert.doesNotMatch(withCodingReference(spec, prompt, setting), /C473\b/);
+      const raw = { ohip_diagnostic_codes: ['002'], ohip_fee_codes: [
+        ...Object.values(fees), 'NOT-A-CODE', 'G001', 'C193', // No location for the lab or admission status for this hospital assessment.
+      ] };
+      const result = formatAiResult(spec, { content: JSON.stringify(raw) }, log, { setting }) as {
+        ohip_diagnostic_codes: { code: string }[]; ohip_fee_codes: { code: string }[];
+      };
+      assert.deepEqual(result.ohip_fee_codes.map(row => row.code), [fees[setting]]);
+      assert.deepEqual(result.ohip_diagnostic_codes.map(row => row.code), ['002']);
+    }
+    assert.match(String(spec.buildUserMessage({})), /Setting: Office \/ clinic/);
+    assert.ok(spec.validate!({ setting: 'unrecognized' }));
+    assert.equal(inferCareSetting('Productive cough. Plan: go to the emergency department if worse.'), 'office');
+    assert.equal(inferCareSetting('Subjective:\nSeen in the emergency department today.'), 'emergency');
+    assert.equal(inferCareSetting('ED visit 3 days ago. Office follow-up today.'), 'office');
+    assert.equal(inferCareSetting('Hospital day 2. Cough persists.'), 'inpatient');
+    assert.equal(inferCareSetting('Setting: Home visit'), 'home');
+    assert.equal(inferCareSetting('Telephone visit for follow-up'), 'virtual');
+  });
+
+  it('accepts an optional short complaint without letting a malformed title lose the SOAP draft', () => {
+    const spec = TYPED_NOTE_FUNCTIONS['regenerate-soap-from-transcript']!;
+    const fields = { subjective: 'Productive cough', objective: '', assessment: '', plan: '', ohip_diagnostic_codes: [] };
+    for (const value of [null, {}, 'Not documented', 'two\nlines', 'bad\u0000title', 'X'.repeat(61), '<title>']) {
+      const result = formatAiResult(spec, { content: JSON.stringify({ ...fields, chief_complaint: value }) }, log) as { content: string; chiefComplaint?: string };
+      assert.equal(result.chiefComplaint, undefined);
+      assert.match(result.content, /Subjective:\nProductive cough/);
+    }
+    const title = 'Productive cough and fever, 3 days';
+    for (const value of [title, 'Cough '.repeat(20).trim()]) {
+      const result = formatAiResult(spec, { content: JSON.stringify({ ...fields, chief_complaint: value }) }, log) as { chiefComplaint: string };
+      assert.equal(result.chiefComplaint, value === title ? title : 'Cough '.repeat(10).trim());
+    }
+  });
+
   it('renders only verified diagnostic suggestions inside Assessment for every SOAP writer', () => {
     for (const name of ['voice-to-note', 'regenerate-soap-from-transcript', 'refine-note']) {
       const result = render(name, { subjective: 'Synthetic', objective: 'BP 120/80', assessment: 'Synthetic assessment', plan: 'Review',

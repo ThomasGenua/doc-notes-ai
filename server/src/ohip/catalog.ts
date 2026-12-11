@@ -1,3 +1,4 @@
+import type { CareSetting } from './settings.js';
 import { diagnosticRows, feeRows, type CodeRow } from './data.js';
 
 export type OhipKind = 'diagnostic' | 'fee';
@@ -30,6 +31,26 @@ export function searchOhip(kind: OhipKind, query: string): OhipEntry[] {
     const text = `${row.code} ${row.description} ${row.context}`.toLowerCase();
     return terms.every(term => text.includes(term));
   });
+}
+
+/**
+ * Only use settings supported by the imported listing. Many rows identify a
+ * specialty, procedure or time band alone. Those stay available in code lookup.
+ */
+export function feeMatchesSetting(row: Pick<OhipEntry, 'code' | 'description' | 'context'>, setting: CareSetting): boolean {
+  const { code, description, context } = row;
+  if (/long-term care|nursing home/i.test(context + ' ' + description)) return false;
+  if (/virtual care services|telephone management|telephone advice/i.test(context)) return setting === 'virtual';
+  if (/non-emergency hospital in-patient services/i.test(context)) return setting === 'inpatient';
+  if (/emergency department/i.test(context) || /^emergency department\b/i.test(description)) return setting === 'emergency';
+  if (/home and self care services/i.test(context)) return false; // Includes self-administered services.
+  if (/\b(?:house call|home visit)\b/i.test(description)) return setting === 'home';
+  if (/physician[’']s office/i.test(context)) return setting === 'office';
+  // General office assessments are listed under the specialty; hospital,
+  // emergency and institutional assessments have separate listings.
+  return setting === 'office' && code.startsWith('A')
+    && /^FAMILY PRACTICE & PRACTICE IN GENERAL \(00\)(?: \/ GENERAL LISTINGS)?$/i.test(context)
+    && /^(?:(?:minor|mini|general|intermediate) (?:re-)?assessment\b|(?:repeat )?consultation$|enhanced 18 month well baby visit\b)/i.test(description);
 }
 
 export const FEE_REVIEW = 'The physician must confirm each suggestion. Fee eligibility depends on specialty, setting and time rules.';

@@ -131,6 +131,42 @@ describe('append-only patient AI consent', { skip: !HAS_DB }, () => {
     assert.equal(cacheAfterWithdrawal.ai_processing_consent_kind, null);
   });
 
+  it('records the written notice, keeps recording permission separate and withdraws both scopes', async () => {
+    const endpoint = `/patients/${patientId}/ai-consent`;
+    const { patientConsentRefusal } = await import('./consent.js');
+    const actor = { userId: physicianId, email: 'consent@test.local' };
+    const written = await (await call('/ai/boundary?purpose=written-note')).json() as {
+      consentKind: string; consentNoticeVersion: string; consentNotice: string;
+    };
+    const grant = { action: 'granted', expectedKind: written.consentKind, expectedNoticeVersion: written.consentNoticeVersion };
+    const post = (body: object) => call(endpoint, { method: 'POST', body: JSON.stringify(body) });
+    assert.equal((await post(grant)).status, 409); // Written version on a recording request.
+    const response = await post({ ...grant, purpose: 'written-note' });
+    assert.equal(response.status, 201);
+    const event = await response.json() as { notice_text: string; notice_version: string; consent_kind: string };
+    assert.equal(event.notice_text, written.consentNotice);
+    assert.match(event.notice_text, /this note's content/);
+    assert.doesNotMatch(event.notice_text, /record this encounter|patient's voice/i);
+    assert.equal(event.notice_version, written.consentNoticeVersion);
+    assert.equal(event.consent_kind, written.consentKind);
+    assert.equal(await patientConsentRefusal(actor, patientId, 'written-note'), null);
+    assert.equal(await patientConsentRefusal(actor, patientId, 'note-content'), null);
+    assert.ok(await patientConsentRefusal(actor, patientId, 'recording'));
+    assert.equal(((await (await call(endpoint)).json()) as { recordingActive: boolean }).recordingActive, false);
+    const cache = await db.withoutActor(tx => tx.query('SELECT ai_processing_consented_at FROM patients WHERE id = $1', [patientId]));
+    assert.equal(cache.rows[0].ai_processing_consented_at, null);
+
+    const recording = await (await call('/ai/boundary')).json() as { consentNoticeVersion: string };
+    assert.equal((await post({ ...grant, expectedNoticeVersion: recording.consentNoticeVersion })).status, 201);
+    assert.equal((await post({ ...grant, purpose: 'written-note' })).status, 201);
+    assert.equal(await patientConsentRefusal(actor, patientId, 'recording'), null);
+    assert.equal(((await (await call(endpoint)).json()) as { recordingActive: boolean }).recordingActive, true);
+    assert.equal((await post({ action: 'withdrawn' })).status, 201);
+    for (const scope of ['written-note', 'recording', 'note-content'] as const) {
+      assert.match(await patientConsentRefusal(actor, patientId, scope) ?? '', /withdrew consent/);
+    }
+  });
+
   it('refuses a stale or invented notice version', async () => {
     const response = await call(`/patients/${patientId}/ai-consent`, {
       method: 'POST',

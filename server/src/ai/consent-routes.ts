@@ -3,8 +3,7 @@ import { Router, type Express } from 'express';
 import { withActor } from '../db.js';
 import { authenticate, limiter } from '../middleware.js';
 import { boundaryPublicState } from './boundary.js';
-import { AI_CONSENT_NOTICE_VERSION, consentNotice } from './consent-copy.js';
-import { consentKindForCurrentGateway } from './consent.js';
+import { consentKindForCurrentGateway, latestConsentFor } from './consent.js';
 
 type ConsentAction = 'granted' | 'withdrawn';
 
@@ -40,6 +39,7 @@ export function aiConsentRoutes(app: Express): void {
     limiter(60, 60_000),
     async (request, response) => {
       const patientId = request.params.patientId as string;
+      const requiredKind = consentKindForCurrentGateway();
       const result = await withActor(request.actor, async (tx) => {
         const patient = await tx.query(
           `SELECT id FROM public.patients WHERE id = $1 AND physician_id = $2`,
@@ -57,17 +57,18 @@ export function aiConsentRoutes(app: Express): void {
             LIMIT 50`,
           [patientId],
         );
-        return rows;
+        const latest = rows[0] ?? null;
+        const recording = latest?.notice_version.startsWith('written-note-')
+          ? await latestConsentFor(tx, patientId, 'recording') : latest;
+        return { latest, history: rows, recordingActive: recording?.action === 'granted' && recording.consent_kind === requiredKind };
       });
 
       if (!result) return void response.status(404).json({ error: 'Patient not found' });
-      const latest = result[0] ?? null;
-      const requiredKind = consentKindForCurrentGateway();
+      const { latest } = result;
       return void response.json({
         active: latest?.action === 'granted' && latest.consent_kind === requiredKind,
         requiredKind,
-        latest,
-        history: result,
+        ...result,
       });
     },
   );
@@ -80,19 +81,22 @@ export function aiConsentRoutes(app: Express): void {
     async (request, response) => {
       const patientId = request.params.patientId as string;
       const body = request.body as
-        | { action?: unknown; expectedKind?: unknown; expectedNoticeVersion?: unknown }
+        | { action?: unknown; purpose?: unknown; expectedKind?: unknown; expectedNoticeVersion?: unknown }
         | undefined;
       const action = body?.action;
       if (action !== 'granted' && action !== 'withdrawn') {
         return void response.status(400).json({ error: 'action must be granted or withdrawn' });
       }
 
-      const boundary = boundaryPublicState();
-      const kind = consentKindForCurrentGateway();
-      const notice = consentNotice(kind);
+      const purpose = body?.purpose ?? 'recording';
+      if (purpose !== 'recording' && purpose !== 'written-note') {
+        return void response.status(400).json({ error: 'Invalid consent purpose' });
+      }
+      const boundary = boundaryPublicState(purpose);
+      const kind = boundary.consentKind;
       if (
         action === 'granted'
-        && (body?.expectedKind !== kind || body.expectedNoticeVersion !== AI_CONSENT_NOTICE_VERSION)
+        && (body?.expectedKind !== kind || body.expectedNoticeVersion !== boundary.consentNoticeVersion)
       ) {
         return void response.status(409).json({
           error: 'The AI processing notice changed. Reload the current notice before recording consent.',
@@ -119,14 +123,16 @@ export function aiConsentRoutes(app: Express): void {
             patientId,
             action,
             action === 'granted' ? kind : null,
-            AI_CONSENT_NOTICE_VERSION,
-            notice,
+            action === 'granted' ? boundary.consentNoticeVersion : 'withdrawal-v1',
+            action === 'granted' ? boundary.consentNotice : 'The patient has withdrawn consent for AI processing of encounter content.',
             boundary.gatewayHost || null,
             boundary.acknowledged,
           ],
         );
 
-        await tx.query(
+        // The legacy patient columns describe recording consent. A written grant
+        // must neither create that permission nor overwrite an existing one.
+        if (purpose === 'recording' || action === 'withdrawn') await tx.query(
           `UPDATE public.patients
               SET ai_processing_consented_at = CASE WHEN $2 = 'granted' THEN now() ELSE NULL END,
                   ai_processing_consent_kind = CASE WHEN $2 = 'granted' THEN $3 ELSE NULL END

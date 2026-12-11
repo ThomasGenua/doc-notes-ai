@@ -1,4 +1,6 @@
-import { FEE_REVIEW, physicianCode, type OhipKind } from '../ohip/catalog.js';
+import { shortComplaint } from './chief-complaint.js';
+import type { CareSetting } from '../ohip/settings.js';
+import { FEE_REVIEW, feeMatchesSetting, physicianCode, type OhipKind } from '../ohip/catalog.js';
 import { ChatError, parseJsonContent, type ChatResult } from './chat.js';
 import { retainsSourceMarkers } from './noteImages.js';
 import type { AiFunctionSpec } from './registry.js';
@@ -22,7 +24,8 @@ function textField(value: unknown): string {
 }
 
 export function formatAiResult(
-  spec: AiFunctionSpec, result: ChatResult, log: { warn(fields: Fields, event: string): void }, reviewedImageText?: string,
+  spec: AiFunctionSpec, result: ChatResult, log: { warn(fields: Fields, event: string): void },
+  { reviewedImageText, setting = 'office' }: { reviewedImageText?: string; setting?: CareSetting } = {},
 ): unknown {
   if (spec.tool) return object(result.toolInput);
   if (!spec.json) return { content: result.content };
@@ -63,6 +66,7 @@ export function formatAiResult(
       const fields = typeof item === 'string' ? { code: item } : object(item);
       const entry = check(kind, fields.code);
       if (!entry || seen.has(entry.code)) return [];
+      if (kind === 'fee' && !feeMatchesSetting(entry, setting)) return [];
       seen.add(entry.code);
       return [{
         code: entry.code, description: entry.description, context: entry.context,
@@ -96,7 +100,8 @@ export function formatAiResult(
       if (reviewedImageText !== undefined && !retainsSourceMarkers(reviewedImageText, content)) {
         throw new ChatError(502, 'The draft omitted an uncertain reading. Check the transcription and try structuring it again.');
       }
-      output = { content };
+      const chiefComplaint = shortComplaint(fields.chief_complaint);
+      output = chiefComplaint ? { content, chiefComplaint } : { content };
       break;
     }
     case 'documentation':

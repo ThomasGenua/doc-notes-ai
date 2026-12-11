@@ -1,3 +1,4 @@
+import { noteDisplayTitle } from '@/lib/noteTitle';
 import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, FileText, MessageSquare, Plus, Sparkles, Stethoscope } from "lucide-react";
@@ -27,6 +28,7 @@ interface V1TodayViewProps {
 interface RecentItem {
   id: string;
   patientName: string;
+  chiefComplaint: string | null;
   externalReference?: string | null;
   updatedAt: string;
   status: string | null;
@@ -62,7 +64,7 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
         api.from("patient_notes").select("id", { count: "exact", head: true }).eq("physician_id", user.id).in("status", ["draft", "soap_pending", "transcript_pending"]),
         api
           .from("patient_notes")
-          .select("id, patient_name, status, updated_at, patient_id")
+          .select("id, patient_name, chief_complaint, status, updated_at, patient_id")
           .eq("physician_id", user.id)
           .order("updated_at", { ascending: false })
           .limit(5),
@@ -99,12 +101,14 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
         recent: (recentResult.data ?? []).map((n: {
           id: string;
           patient_name: string;
+          chief_complaint: string | null;
           status: string | null;
           updated_at: string;
           patient_id?: string;
         }) => ({
           id: n.id,
           patientName: n.patient_name,
+          chiefComplaint: n.chief_complaint,
           externalReference: n.patient_id ? refByPatient[n.patient_id] : null,
           updatedAt: n.updated_at,
           status: n.status,
@@ -228,7 +232,7 @@ export function V1TodayView({ onNavigate, onNewNote, onOpenNote, onStartNewConsu
                     className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
                   >
                     <span className="min-w-0">
-                      <span className="block font-medium text-foreground">SOAP Note</span>
+                      <span className="block font-medium text-foreground truncate">{noteDisplayTitle(item.chiefComplaint)}</span>
                       <span className="block truncate text-sm text-muted-foreground">
                         {item.externalReference
                           ? `Patient ref: ${item.externalReference}`

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, beginWrittenNote, caseMarker, nav, noteRow, openApp } from './fixtures';
+import { test, expect, beginWrittenNote, caseMarker, expectCleanNoteOnOpen, nav, noteRow, openApp, startConsultation } from './fixtures';
 
 test('reads an oriented phone photo, structures the corrected text, and reopens a saved draft', async ({ alicePage: page }) => {
   await openApp(page);
@@ -17,6 +17,52 @@ async function importWrittenNote(page: Page, scribe: boolean) {
   await nav(page, 'Notes').click();
   await beginWrittenNote(page, reference);
 
+  const corrected = await readAndStructurePages(page, reference, scribe);
+  await expect(page.getByRole('heading', { name: 'Review generated note' })).toBeFocused();
+  await page.getByRole('button', { name: 'Edit original' }).click();
+  await expect(page.getByRole('textbox', { name: 'Original text' })).toHaveValue(corrected);
+  const notes = page.getByRole('textbox', { name: 'SOAP note', exact: true });
+  await expect(notes).toHaveValue(new RegExp(corrected.replace('[illegible]', '\\[illegible\\]')));
+  await expect(notes).toHaveValue(/Suggested OHIP diagnostic codes \(physician to confirm\):\n401 — Hypertensive Disease: Essential, benign hypertension/);
+  await expect(notes).not.toHaveValue(/UNKNOWN-SYNTHETIC/);
+  const edited = (await notes.inputValue()) + '\nReviewed.';
+  await notes.fill(edited);
+  const insert = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/data/patient_notes'));
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  const stored = (await insert).postDataJSON();
+  if (scribe) expect(stored).toMatchObject({ ai_consent_notice_version: 'written-note-v1', ai_consent_confirmed_at: expect.any(String) });
+  else expect(stored).not.toHaveProperty('ai_consent_notice_version');
+  await expect(noteRow(page, reference)).toContainText('Draft');
+  await page.reload();
+  await expectCleanNoteOnOpen(page, () => noteRow(page, reference).click());
+  await expect(page.getByText(/Draft from a photo or file/)).toBeVisible();
+  const saved = page.getByRole('textbox', { name: 'Notes', exact: true });
+  await expect(saved).toBeEditable();
+  await expect(saved).toHaveValue(edited);
+  if (scribe) await expect(page.getByRole('textbox', { name: 'Source transcript' })).toHaveValue(corrected);
+}
+
+test('imports a written page from a consultation without granting recording consent', async ({ alicePage: page }) => {
+  const ref = caseMarker();
+  await openApp(page);
+  await startConsultation(page, ref);
+  await expect(page.getByRole('button', { name: 'Start Recording' })).toBeDisabled();
+  const corrected = await readAndStructurePages(page, ref, true);
+  const editor = page.getByLabel('Generated clinical note');
+  await expect(editor).toHaveValue(new RegExp(ref));
+  const original = await editor.inputValue();
+  const reviewed = original + '\nClinician reviewed the written page.';
+  await editor.fill(reviewed);
+  const inserted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/data/patient_notes'));
+  await page.getByRole('button', { name: 'Save consultation' }).click();
+  expect((await inserted).postDataJSON()).toMatchObject({
+    note_source: 'image/upload', ai_consent_notice_version: 'written-note-v1', transcript: corrected, audio_path: null,
+    notes: reviewed, ai_draft: original,
+  });
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+});
+
+async function readAndStructurePages(page: Page, reference: string, scribe: boolean) {
   // A sideways synthetic handwritten page, as a phone might store it.
   const jpeg = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -37,7 +83,7 @@ async function importWrittenNote(page: Page, scribe: boolean) {
     buffer: Buffer.concat([original.subarray(0, 2), orientation, original.subarray(2)]) });
   const thumbnail = dialog.getByRole('button', { name: 'View page 1' }).locator('img');
   await expect.poll(() => thumbnail.evaluate(img => [img.naturalWidth, img.naturalHeight])).toEqual([1000, 2000]);
-  if (scribe) await dialog.locator('#scribe-ai-consent').check();
+  if (scribe) await dialog.getByRole('checkbox', { name: /send this note's content/i }).check();
   await dialog.getByLabel(/I confirm permission/).check();
   await dialog.getByRole('button', { name: 'Read pages' }).click();
   const transcription = dialog.getByRole('textbox', { name: 'Transcription' });
@@ -46,22 +92,5 @@ async function importWrittenNote(page: Page, scribe: boolean) {
   await transcription.fill(corrected);
   await dialog.getByLabel(/I have checked/).check();
   await dialog.getByRole('button', { name: 'Structure note' }).click();
-  await expect(page.getByRole('heading', { name: 'Review generated note' })).toBeFocused();
-  await page.getByRole('button', { name: 'Edit original' }).click();
-  await expect(page.getByRole('textbox', { name: 'Original text' })).toHaveValue(corrected);
-  const notes = page.getByRole('textbox', { name: 'SOAP note', exact: true });
-  await expect(notes).toHaveValue(new RegExp(corrected.replace('[illegible]', '\\[illegible\\]')));
-  await expect(notes).toHaveValue(/Suggested OHIP diagnostic codes \(physician to confirm\):\n401 — Hypertensive Disease: Essential, benign hypertension/);
-  await expect(notes).not.toHaveValue(/UNKNOWN-SYNTHETIC/);
-  const edited = (await notes.inputValue()) + '\nReviewed.';
-  await notes.fill(edited);
-  await page.getByRole('button', { name: 'Save draft' }).click();
-  await expect(noteRow(page, reference)).toContainText('Draft');
-  await page.reload();
-  await noteRow(page, reference).click();
-  await expect(page.getByText(/Draft from a photo or file/)).toBeVisible();
-  const saved = page.getByRole('textbox', { name: 'Notes', exact: true });
-  await expect(saved).toBeEditable();
-  await expect(saved).toHaveValue(edited);
-  if (scribe) await expect(page.getByRole('textbox', { name: 'Source transcript' })).toHaveValue(corrected);
+  return corrected;
 }

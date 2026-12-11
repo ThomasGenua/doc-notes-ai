@@ -2,16 +2,17 @@ import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { noteCodeSystem, diagnosisHeading } from "../../../server/src/ohip/note-label";
 import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { confirmAiDraftReview, withScribeConsentLine } from '@/lib/aiDraftReview';
-import { useState, useEffect, useCallback, useRef } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { ArrowLeft, User, FileText, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { PhotoNoteImport } from "./PhotoNoteImport";
 import { WrittenNoteReview } from "./WrittenNoteReview";
 import { structureWrittenNote } from "@/lib/structureWrittenNote";
-import { SOAP_SECTIONS, splitByHeadings } from "@/lib/noteTemplate";
+import { writtenNoteTitle, writtenSubject } from "@/lib/noteTitle";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { ScribeConsent } from "./ScribeConsent";
+import type { ConsentKind } from "@/lib/aiConsent";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NewConsultationDialog, type NewConsultationPatient } from "./NewConsultationDialog";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
@@ -47,6 +48,7 @@ import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generat
 import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
+import { NoteHeaderActions } from "./NoteHeaderActions";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { formatChartContext } from "@/lib/chartContext";
 import {
@@ -112,14 +114,6 @@ interface NoteCosignRow {
 
 const EMPTY_SOAP_NOTE = "Subjective:\n\nObjective:\n\nAssessment:\n\nPlan:\n";
 const MIN_SOURCE_LENGTH = 10;
-
-function writtenNoteTitle(text: string, source?: string) {
-  if (source !== undefined) {
-    const { sections, preamble } = splitByHeadings(text, SOAP_SECTIONS.map(section => section.heading));
-    text = sections.Subjective || preamble || source;
-  }
-  return text.trim().split("\n", 1)[0].trim().slice(0, 200) || "Not specified";
-}
 
 export function NoteDetailView({
   note,
@@ -187,17 +181,18 @@ export function NoteDetailView({
   const [pendingDraft, setPendingDraft] = useState<StoredDraft | null>(null);
   /** The text last written durably, so 'dirty' means something specific. */
   const savedTextRef = useRef<{ chiefComplaint: string; notes: string; transcript: string } | null>(null);
-  const [formData, setFormData] = useState({
-    patientName: "",
-    chiefComplaint: "",
-    notes: isNew || typedNotes ? "" : EMPTY_SOAP_NOTE,
-    transcript: "",
-    status: "draft" as NoteStatus,
-    rejectionReason: "",
-  });
+  const initialForm = useMemo(() => ({
+    patientName: note?.patientName ?? "",
+    chiefComplaint: note?.chiefComplaint ?? "",
+    notes: note?.notes ?? (isNew || typedNotes ? "" : EMPTY_SOAP_NOTE),
+    transcript: scribe ? note?.transcript ?? "" : "",
+    status: note ? note.status || "approved" : "draft" as NoteStatus,
+    rejectionReason: note?.rejectionReason ?? "",
+  }), [note, isNew, typedNotes, scribe]);
+  const [formData, setFormData] = useState({ ...initialForm, baseline: initialForm });
   const [regenerating, setRegenerating] = useState(false);
   const [savingWritten, setSavingWritten] = useState(false);
-  const [writtenDraft, setWrittenDraft] = useState<{ source: string; generatedAt: Date } | null>(null);
+  const [writtenDraft, setWrittenDraft] = useState<{ source: string; generatedAt: Date; subject: string; chiefComplaint?: string } | null>(null);
   const [imageImportedAt, setImageImportedAt] = useState<Date | undefined>();
   const fromImage = Boolean(imageImportedAt || note?.noteSource === 'image/upload');
   const [showRejectDialog, setShowRejectDialog] = useState(false);
@@ -229,6 +224,11 @@ export function NoteDetailView({
     note?.transcriptTurns?.length || note?.status === 'pending_review' || note?.status === 'rejected');
   const newWrittenNote = isNew && !isLocked && !consultationNote;
   const writing = newWrittenNote && !writtenDraft;
+
+  const writtenTitle = newWrittenNote ? writtenNoteTitle(formData.notes, writtenDraft?.source, writtenDraft) ?? 'Not specified' : '';
+  const changed = formData.baseline === initialForm && (draftsDiffer(formData, initialForm)
+    || formData.status !== initialForm.status || chartPatientId !== (note?.patientId ?? '')
+    || (scribe && turns !== note?.transcriptTurns && (turns.length > 0 || Boolean(note?.transcriptTurns?.length))));
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -413,8 +413,11 @@ export function NoteDetailView({
   };
 
   const [consentAction, setConsentAction] = useState<'dictate' | { source: string } | null>(null);
-  const [dictationPatient, setDictationPatient] = useState<string | null>(null);
-  const hasDictationConsent = Boolean(notePatientId && dictationPatient === notePatientId);
+  const [writtenConsent, setWrittenConsent] = useState<{ patientId: string; noticeVersion: string; confirmedAt?: string } | null>(null);
+  const hasWrittenConsent = Boolean(notePatientId && writtenConsent?.patientId === notePatientId);
+  const confirmWrittenConsent = (granted: boolean, _kind: ConsentKind, noticeVersion: string, confirmedAt?: string) => {
+    setWrittenConsent(granted && notePatientId ? { patientId: notePatientId, noticeVersion, confirmedAt } : null);
+  };
   const {
     isListening,
     isTranscribing,
@@ -426,7 +429,7 @@ export function NoteDetailView({
     isSupported,
     toggleListening,
     clearTranscript,
-  } = useVoiceDictation({ patientId: notePatientId, authoritative: "server", aiConsent: hasDictationConsent });
+  } = useVoiceDictation({ patientId: notePatientId, authoritative: "server", aiConsent: hasWrittenConsent, consentPurpose: "written-note" });
 
   // Append transcript to notes when it changes
   useEffect(() => {
@@ -451,40 +454,15 @@ export function NoteDetailView({
   }, []);
 
   useEffect(() => {
-    if (note) {
-      setFormData({
-        patientName: note.patientName,
-        chiefComplaint: note.chiefComplaint,
-        notes: note.notes,
-        transcript: scribe ? note.transcript || "" : "",
-        status: (note.status as NoteStatus) || "approved",
-        rejectionReason: note.rejectionReason || "",
-      });
-      setChartPatientId(note.patientId ?? "");
-      savedTextRef.current = {
-        chiefComplaint: note.chiefComplaint,
-        notes: note.notes,
-        transcript: scribe ? note.transcript || "" : "",
-      };
-      setTurns(scribe ? note.transcriptTurns ?? [] : []);
-      setShowTurns(scribe && (note.transcriptTurns?.length ?? 0) > 0);
-    } else {
-      setChartPatientId("");
-      savedTextRef.current = null;
-      setFormData({
-        patientName: "",
-        chiefComplaint: "",
-        notes: isNew || typedNotes ? "" : EMPTY_SOAP_NOTE,
-        transcript: "",
-        status: "draft",
-        rejectionReason: "",
-      });
-      setTurns([]);
-      setShowTurns(false);
-    }
+    setFormData({ ...initialForm, baseline: initialForm });
+    savedTextRef.current = note ? initialForm : null;
+    setChartPatientId(note?.patientId ?? "");
+    setTurns(scribe ? note?.transcriptTurns ?? [] : []);
+    setShowTurns(scribe && Boolean(note?.transcriptTurns?.length));
     setImageImportedAt(undefined);
     setWrittenDraft(null);
     setConsentAction(null);
+    setWrittenConsent(null);
     setAddenda([]);
     setRevisions([]);
     setCosignatures([]);
@@ -493,7 +471,7 @@ export function NoteDetailView({
     setCosignerId("");
     setSaveState('clean');
     setPendingDraft(null);
-  }, [note, isNew, typedNotes, scribe]);
+  }, [note, initialForm, scribe]);
 
   useEffect(() => {
     if (!note?.id || isNew) return;
@@ -543,7 +521,7 @@ export function NoteDetailView({
       patientId: notePatientId,
       appointmentId: note?.appointmentId,
       patientName: chartPatientName.trim() || "Unnamed Patient",
-      chiefComplaint: newWrittenNote ? writtenNoteTitle(formData.notes, writtenDraft?.source) : formData.chiefComplaint.trim() || "Not specified",
+      chiefComplaint: newWrittenNote ? writtenTitle : formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim(),
       diagnosis: note?.diagnosis,
       treatmentPlan: note?.treatmentPlan,
@@ -558,6 +536,9 @@ export function NoteDetailView({
       rejectionReason: formData.rejectionReason || undefined,
       regeneratedAt: writtenDraft?.generatedAt ?? imageImportedAt ?? (typedNotes && previousSoap !== null ? now : note?.regeneratedAt),
       noteSource: fromImage ? 'image/upload' : undefined,
+      ...(isNew && hasWrittenConsent && writtenConsent?.confirmedAt && {
+        aiConsent: { confirmedAt: writtenConsent.confirmedAt, noticeVersion: writtenConsent.noticeVersion },
+      }),
       signedAt: note?.signedAt,
       signedBy: note?.signedBy,
       contentHash: note?.contentHash,
@@ -575,6 +556,7 @@ export function NoteDetailView({
         body: {
           transcript: text,
           patientId: notePatientId,
+          ...(fromImage && { source: 'image/upload' }),
           // Consent-gated server-side. Without this the call was refused with
           // a 403, so speaker turns never appeared on a stored note. The
           // sibling calls (regenerate-soap here, diarize in VoiceNoteGenerator)
@@ -592,7 +574,7 @@ export function NoteDetailView({
     } finally {
       setDiarizing(false);
     }
-  }, [notePatientId]);
+  }, [notePatientId, fromImage]);
 
   const handleDiarize = async () => {
     const found = await diarize(formData.transcript);
@@ -646,10 +628,10 @@ export function NoteDetailView({
     }
   };
 
-  const acceptWrittenDraft = (soap: string, source: string, image: boolean) => {
+  const acceptWrittenDraft = (soap: string, source: string, image: boolean, chiefComplaint?: string) => {
     const generatedAt = new Date();
     if (image) setImageImportedAt(generatedAt);
-    setWrittenDraft({ source, generatedAt });
+    setWrittenDraft({ source, generatedAt, chiefComplaint, subject: writtenSubject(soap, source) });
     setFormData(prev => ({ ...prev, notes: soap, transcript: image && scribe ? source : '', status: 'draft', rejectionReason: '' }));
   };
 
@@ -658,25 +640,28 @@ export function NoteDetailView({
     const source = original ?? (typedNotes ? formData.notes : formData.transcript);
     if (newWrittenNote) {
       if ((!scribe && !typedNotes) || !notePatientId || source.trim().length < MIN_SOURCE_LENGTH) return;
-      if (scribe && !hasDictationConsent) {
-        setConsentAction({ source });
-        return;
-      }
     } else if (!typedNotes && !fromImage && formData.transcript.trim().length < MIN_SOURCE_LENGTH) {
       toast({ title: "Transcript too short", description: "Add at least a few sentences of transcript first.", variant: "destructive" });
+      return;
+    }
+    if (scribe && (newWrittenNote || fromImage) && !hasWrittenConsent) {
+      setConsentAction({ source });
       return;
     }
     setRegenerating(true);
     const priorSoap = formData.notes;
     try {
       let soap: string;
-      if (typedNotes || fromImage) {
-        soap = await structureWrittenNote(source, notePatientId, fromImage ? 'image/upload' : undefined);
+      let chiefComplaint: string | undefined;
+      if (newWrittenNote || typedNotes || fromImage) {
+        const draft = await structureWrittenNote(source, notePatientId, fromImage ? 'image/upload' : scribe ? 'written-note' : undefined);
+        soap = draft.soap;
+        chiefComplaint = draft.chiefComplaint;
       } else {
         const { data, error } = await api.functions.invoke('regenerate-soap-from-transcript', { body: {
           // Speaker labels sharpen the note when they exist; the flat
           // transcript is the fallback.
-          transcript: !newWrittenNote && turns.length ? turnsToPrompt(turns) : source,
+          transcript: turns.length ? turnsToPrompt(turns) : source,
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
           patientId: notePatientId,
@@ -687,7 +672,7 @@ export function NoteDetailView({
       }
       if (!soap) throw new Error('No SOAP note returned');
       if (newWrittenNote) {
-        acceptWrittenDraft(soap, source, fromImage);
+        acceptWrittenDraft(soap, source, fromImage, chiefComplaint);
         return;
       }
       setPreviousSoap(priorSoap);
@@ -802,6 +787,9 @@ export function NoteDetailView({
    * produces one write when they pause rather than one per word.
    */
   useEffect(() => {
+    // The load effect can schedule a form reset in this same commit. Never
+    // compare the previous form to the new note or enqueue its text for it.
+    if (formData.baseline !== initialForm) return;
     const noteId = note?.id ?? null;
     const fields = {
       chiefComplaint: formData.chiefComplaint,
@@ -825,6 +813,8 @@ export function NoteDetailView({
           baseVersion: note?.version ?? null,
           fields,
         });
+        // A save or a note switch may have installed a newer baseline during the request.
+        if (savedTextRef.current !== saved) return;
         if (error) {
           setSaveState('failed');
           return;
@@ -834,7 +824,7 @@ export function NoteDetailView({
       })();
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [formData.chiefComplaint, formData.notes, formData.transcript, isLocked, isNew, note, saveState, user]);
+  }, [formData.baseline, initialForm, formData.chiefComplaint, formData.notes, formData.transcript, isLocked, isNew, note, saveState, user]);
 
   const handleRestoreDraft = () => {
     if (!pendingDraft) return;
@@ -977,6 +967,7 @@ export function NoteDetailView({
     await loadRecordHistory(note.id);
   };
 
+  const externalReference = chartPatient?.externalReference || linkedReference;
   const patientReference = (
     <>
       {needsChart && !chartPatientId ? (
@@ -995,105 +986,49 @@ export function NoteDetailView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Header */}
-      <div className="flex max-h-[42dvh] shrink-0 flex-col gap-3 overflow-y-auto border-b bg-card p-3 sm:flex-row sm:items-start sm:justify-between md:px-6 md:py-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
-            <ArrowLeft className="w-5 h-5" />
+      <header aria-label="Note header" className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b bg-card px-3 py-3 md:px-6">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" title="Back" className="size-11 shrink-0">
+            <ArrowLeft />
           </Button>
-          <div className="flex flex-col">
-            <h1 className="text-xl font-bold text-foreground">
-              {isNew ? "New Clinical Note" : isLocked ? "Finalized Note" : "Clinical Note"}
-            </h1>
-            <div className="flex items-center gap-2 mt-1">
-              <Badge
-                variant="outline"
-                className={
-                  formData.status === "approved"
-                    ? "bg-success/10 text-success dark:text-success border-0"
-                    : formData.status === "rejected"
-                    ? "bg-destructive/15 text-destructive border-0"
-                    : formData.status === "pending_review"
-                    ? "bg-warning/10 text-warning dark:text-warning border-0"
-                    : "bg-muted text-muted-foreground border-0"
-                }
-              >
-                {formData.status === "pending_review" ? "Needs review" : formData.status === "approved" ? "Finalized" : formData.status === "draft" ? "Draft" : formData.status.charAt(0).toUpperCase() + formData.status.slice(1)}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h1 className="whitespace-nowrap text-xl font-bold text-foreground">
+                {isNew ? "New Clinical Note" : isLocked ? "Finalized Note" : "Clinical Note"}
+              </h1>
+              <Badge variant="outline" className={
+                formData.status === "approved" ? "border-0 bg-success/10 text-success"
+                : formData.status === "rejected" ? "border-0 bg-destructive/15 text-destructive"
+                : formData.status === "pending_review" ? "border-0 bg-warning/10 text-warning"
+                : "border-0 bg-muted text-muted-foreground"
+              }>
+                {formData.status === "pending_review" ? "Needs review" : formData.status === "approved" ? "Finalized" : formData.status === "draft" ? "Draft" : "Rejected"}
               </Badge>
-              {note?.id && !isNew && (
-                <NotePresenceIndicator noteId={note.id} isEditing={!isLocked} />
-              )}
+              {note?.id && !isNew && <NotePresenceIndicator noteId={note.id} isEditing={!isLocked} />}
             </div>
+            {externalReference && <p className="truncate text-sm text-muted-foreground" title={externalReference}>Patient reference · {externalReference}</p>}
           </div>
         </div>
-        {!newWrittenNote && <div className="flex items-center gap-2 flex-wrap justify-end">
-          {formData.notes.trim() && (
-            <Button variant="outline" onClick={() => setShowNotePreview(true)}>
-              View Note
-            </Button>
-          )}
-          {clinicalDecision && !isNew && note && formData.notes && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowTreatmentSuggestions(true);
-                document.getElementById("treatment-suggestions")?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-              }}
-            >
-              AI Treatment Suggestions
-            </Button>
-          )}
-          {clinicalDecision && !isNew && note && onAskAi && (
-            <Button
-              variant="outline"
-              onClick={() =>
-                onAskAi({
-                  noteId: note.id,
-                  patientId: note.patientId ?? null,
-                  patientName: formData.patientName,
-                  transcript: formData.transcript,
-                  clinicalNote: formData.notes,
-                  diagnosis: note.diagnosis,
-                })
-              }
-            >
-              Ask AI
-            </Button>
-          )}
-          {!isNew && note && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setEmailTo(String(user?.email || ""));
-                setShowEmailDialog(true);
-              }}
-            >
-              Send to Email
-            </Button>
-          )}
-          <Button variant="outline" onClick={() => setShowPdfFormatDialog(true)} title="Download Note">
-            <FileDown className="w-4 h-4 mr-2" />
-            Download
-          </Button>
-          {signNotes && !isLocked && !isNew && (
-            <Button variant="outline" onClick={openSignDialog}>
-              Finalize Note
-            </Button>
-          )}
-          {!isLocked && !isNew && onDelete && (
-            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive" title="Delete note">
-              <Trash2 className="w-5 h-5" />
-            </Button>
-          )}
-          {!isLocked && (
-            <Button variant="medical" onClick={handleSave} className="min-h-11">
-              <Save className="w-4 h-4" />
-              Save Changes
-            </Button>
-          )}
-        </div>}
-      </div>
-
+        {!newWrittenNote && <NoteHeaderActions
+          onView={formData.notes.trim() ? () => setShowNotePreview(true) : undefined}
+          onDownload={() => setShowPdfFormatDialog(true)}
+          onEmail={!isNew && note ? () => { setEmailTo(String(user?.email || "")); setShowEmailDialog(true); } : undefined}
+          onTreatment={clinicalDecision && !isNew && note && formData.notes ? () => {
+            setShowTreatmentSuggestions(true);
+            requestAnimationFrame(() => document.getElementById("treatment-suggestions")?.scrollIntoView({
+              behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start",
+            }));
+          } : undefined}
+          onAsk={clinicalDecision && !isNew && note && onAskAi ? () => onAskAi({
+            noteId: note.id, patientId: note.patientId ?? null, patientName: formData.patientName,
+            transcript: formData.transcript, clinicalNote: formData.notes, diagnosis: note.diagnosis,
+          }) : undefined}
+          onDelete={!isLocked && !isNew && onDelete ? handleDelete : undefined}
+          onFinalize={signNotes && !isLocked && !isNew ? openSignDialog : undefined}
+          onSave={isLocked ? undefined : handleSave}
+          changed={changed || isNew}
+        />}
+      </header>
 
       {/* Note to Task Dialog */}
 
@@ -1313,9 +1248,9 @@ export function NoteDetailView({
       {scribe && consentAction && <Dialog open onOpenChange={open => { if (!open) setConsentAction(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{consentAction === 'dictate' ? 'Consent for note dictation' : 'Consent for AI processing'}</DialogTitle></DialogHeader>
-          <ScribeConsent patientId={notePatientId} consented={hasDictationConsent}
-            onConsented={granted => setDictationPatient(granted ? notePatientId : null)} />
-          <Button disabled={!hasDictationConsent} onClick={() => {
+          <ScribeConsent purpose="written-note" patientId={notePatientId} consented={hasWrittenConsent}
+            onConsented={confirmWrittenConsent} />
+          <Button disabled={!hasWrittenConsent} onClick={() => {
             setConsentAction(null);
             if (consentAction === 'dictate') toggleListening();
             else void handleRegenerateSoap(consentAction.source);
@@ -1326,8 +1261,8 @@ export function NoteDetailView({
       {/* Form */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className={newWrittenNote ? "mx-auto w-full max-w-3xl space-y-4" : "mx-auto w-full max-w-6xl space-y-6 px-1"}>
-          {!isLocked && !writing && <div className="space-y-3 rounded-2xl border bg-card p-4 sm:p-6">
-            {patientReference}
+          {!isLocked && !writing && (!newWrittenNote || !externalReference) && <div className="space-y-3 rounded-2xl border bg-card p-4 sm:p-6">
+            {!externalReference && patientReference}
             {!newWrittenNote && <>
               <Label className="block" htmlFor="note-complaint">Chief complaint</Label>
               <Input id="note-complaint" value={formData.chiefComplaint} onChange={event => setFormData(prev => ({ ...prev, chiefComplaint: event.target.value }))} />
@@ -1364,7 +1299,7 @@ export function NoteDetailView({
             </div>
           )}
 
-          {!isLocked && saveState !== 'clean' && (
+          {!isLocked && changed && saveState !== 'clean' && (
             <p
               className={
                 saveState === 'failed'
@@ -1580,6 +1515,7 @@ export function NoteDetailView({
 
 
           <NoteRefineDialog
+            fromImage={fromImage}
             open={showRefineDialog}
             onOpenChange={setShowRefineDialog}
             note={formData.notes}
@@ -1610,7 +1546,7 @@ export function NoteDetailView({
             onChange={notes => setFormData(prev => ({ ...prev, notes }))} onRegenerate={handleRegenerateSoap}
             onSave={saveWrittenDraft} onApprove={signNotes ? openSignDialog : undefined}
           /> : <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
-            {writing && patientReference}
+            {writing && !externalReference && patientReference}
             <div className={writing ? "flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_button]:px-3 [&_svg]:mr-0" : "mb-2 flex flex-wrap items-center justify-between gap-2"}>
               {!writing && <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
@@ -1629,12 +1565,12 @@ export function NoteDetailView({
                 patientId={notePatientId}
                 disabled={isListening || isTranscribing || regenerating || savingWritten}
                 replacesText={!!formData.notes.trim() && formData.notes !== EMPTY_SOAP_NOTE}
-                canRead={!scribe || hasDictationConsent}
-                consentNotice={scribe && (notePatientId ? <ScribeConsent patientId={notePatientId}
-                  consented={hasDictationConsent} onConsented={value => setDictationPatient(value ? notePatientId : null)} />
+                canRead={!scribe || hasWrittenConsent}
+                consentNotice={scribe && (notePatientId ? <ScribeConsent purpose="written-note" patientId={notePatientId}
+                  consented={hasWrittenConsent} onConsented={confirmWrittenConsent} />
                   : <p className="text-sm">Link a patient reference in the note editor to confirm encounter consent.</p>)}
-                onDraft={(draft, reviewedText) => {
-                  if (newWrittenNote) acceptWrittenDraft(draft, reviewedText, true);
+                onDraft={(draft, reviewedText, chiefComplaint) => {
+                  if (newWrittenNote) acceptWrittenDraft(draft, reviewedText, true, chiefComplaint);
                   else {
                     setImageImportedAt(new Date());
                     setFormData(prev => ({ ...prev, notes: draft, transcript: scribe ? reviewedText : '', status: 'draft', rejectionReason: '' }));
@@ -1648,7 +1584,7 @@ export function NoteDetailView({
                   variant={isListening ? "destructive" : "outline"}
                   size="sm"
                   disabled={!notePatientId || isTranscribing || (writing && (regenerating || savingWritten))}
-                  onClick={() => isListening || hasDictationConsent ? toggleListening() : setConsentAction('dictate')}
+                  onClick={() => isListening || hasWrittenConsent ? toggleListening() : setConsentAction('dictate')}
                   className="gap-2"
                 >
                   {isListening ? (
@@ -1711,7 +1647,7 @@ export function NoteDetailView({
           {showOhipCoding && clinicalDecision && ((!isNew && note) || (newWrittenNote && writtenDraft && notePatientId)) && formData.notes.trim() && (
             <AICodingSuggestionsWidget
               noteText={formData.notes}
-              chiefComplaint={newWrittenNote ? writtenNoteTitle(formData.notes, writtenDraft?.source) : formData.chiefComplaint}
+              chiefComplaint={newWrittenNote ? writtenTitle : formData.chiefComplaint}
               diagnosis={note?.diagnosis}
               patientId={notePatientId ?? undefined}
             />

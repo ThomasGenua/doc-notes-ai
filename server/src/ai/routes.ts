@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isCareSetting } from '../ohip/settings.js';
 import { searchOhip } from '../ohip/catalog.js';
 import { aiCapability, requireAccountCapability } from '../authz/accountCapabilities.js';
 import { Router, type Express } from 'express';
@@ -26,8 +27,8 @@ const historyMessage = z.object({
 export function aiRoutes(app: Express): void {
   const router = Router();
 
-  router.get('/ai/boundary', authenticate, requireAccountCapability('scribe'), limiter(30, 60_000), (_request, response) => {
-    response.json(boundaryPublicState());
+  router.get('/ai/boundary', authenticate, requireAccountCapability('scribe'), limiter(30, 60_000), (request, response) => {
+    response.json(boundaryPublicState(request.query.purpose === 'written-note' ? 'written-note' : 'recording'));
   });
 
   router.post('/ai/:function', authenticate, requireAccountCapability(aiCapability), requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
@@ -52,13 +53,17 @@ export function aiRoutes(app: Express): void {
 
     const body = (request.body ?? {}) as Record<string, any>;
     const imageStructure = name === 'regenerate-soap-from-transcript' && body.source === 'image/upload';
+    const writtenStructure = name === 'regenerate-soap-from-transcript' && (imageStructure || body.source === 'written-note');
     const imageNote = name === 'note-from-image' || imageStructure;
+    const photoReview = body.source === 'image/upload' && (name === 'refine-note' || name === 'diarize-transcript');
     const staff = request.actor.platformRole === 'admin_staff';
-    const typedSpec = staff || imageStructure ? TYPED_NOTE_FUNCTIONS[name] : undefined;
+    const typedSpec = staff || writtenStructure ? TYPED_NOTE_FUNCTIONS[name] : undefined;
     const spec = typedSpec ?? resolveSpec(name, body);
+    const writtenSource = imageNote || photoReview ? 'image/upload'
+      : writtenStructure || (staff && typedSpec) ? 'written-note' : undefined;
 
     // Both written-page transfers need explicit confirmation. Clinicians also need the chart grant.
-    const encounterConsent = !staff && (spec.requiresEncounterConsent || imageStructure);
+    const encounterConsent = !staff && (spec.requiresEncounterConsent || writtenStructure);
     const missingConsent = requestConsentRefusal(body, Boolean(encounterConsent || imageNote));
     if (missingConsent) {
       return void response.status(403).json({ error: missingConsent });
@@ -70,7 +75,8 @@ export function aiRoutes(app: Express): void {
     }
 
     if (encounterConsent) {
-      const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
+      const purpose = writtenStructure || imageNote ? 'written-note' : (name === 'ai-coding-suggestions' || photoReview) ? 'note-content' : 'recording';
+      const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body), purpose);
       if (patientMissing) {
         return void response.status(403).json({ error: patientMissing });
       }
@@ -109,6 +115,7 @@ export function aiRoutes(app: Express): void {
       return void response.status(400).json({ error: attachments.error });
     }
 
+    const setting = isCareSetting(body.setting) ? body.setting : 'office';
     const userMessage = spec.buildUserMessage(body);
     if (isEmptyContent(userMessage) && attachments.items.length === 0) {
       return void response.status(400).json({ error: 'Nothing to send' });
@@ -131,12 +138,13 @@ export function aiRoutes(app: Express): void {
     const onClose = () => client.abort();
     response.once('close', onClose);
     try {
-      const result = await requestChat({ ...spec, systemPrompt: withCodingReference(spec, userMessage), messages, requireCompleteText: imageNote }, {
+      const result = await requestChat({ ...spec, systemPrompt: withCodingReference(spec, userMessage, setting), messages, requireCompleteText: imageNote }, {
         signal: client.signal, log: request.log,
         timeoutMs: name === 'medical-chat' ? AI_ASSISTANT_TIMEOUT_MS : AI_CHAT_TIMEOUT_MS,
         beforeSend: provider => withActor(request.actor, tx => tx.query(
           'SELECT public.log_phi_disclosure($1, $2, $3, $4)',
           [request.actor.userId, spec.patientIdFrom(body), `ai:${name}`, JSON.stringify({
+            ...(writtenSource && { source: writtenSource }),
             provider, prompt_chars: contentLength(userMessage),
             attachment_count: name === 'note-from-image' ? body.pages.length : attachments.items.length,
           })],
@@ -152,7 +160,7 @@ export function aiRoutes(app: Express): void {
         } }),
       });
       if (spec.stream) return void response.end();
-      return void response.json(formatAiResult(spec, result, request.log, imageStructure ? body.note : undefined));
+      return void response.json(formatAiResult(spec, result, request.log, { reviewedImageText: imageStructure ? body.note : undefined, setting }));
     } catch (error) {
       if (client.signal.aborted) return;
       request.log.warn('ai_request_failed');

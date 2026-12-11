@@ -13,6 +13,7 @@ import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { api, fetchAiBoundary, recordPatientAiConsent } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
+import { complaintFromText, writtenNoteTitle, writtenSubject } from '@/lib/noteTitle';
 import { ScribeConsent } from "./ScribeConsent";
 import { PhotoNoteImport } from "./PhotoNoteImport";
 import type { ConsentKind } from "@/lib/aiConsent";
@@ -98,7 +99,7 @@ export function VoiceNoteGenerator({
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
   const [generatedNote, setGeneratedNote] = useState("");
-  const [imageDraft, setImageDraft] = useState<string | null>(null);
+  const [imageDraft, setImageDraft] = useState<{ soap: string; subject: string; chiefComplaint?: string } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [ambientMode] = useState(true); // Ambient recording/transcription is the default V1 workflow.
@@ -191,10 +192,13 @@ export function VoiceNoteGenerator({
   const [refineOpen, setRefineOpen] = useState(false);
   const [aiConsented, setAiConsented] = useState(false);
   const [consentConfirmation, setConsentConfirmation] = useState<{ at: string; version: string } | null>(null);
+  const [photoConsent, setPhotoConsent] = useState<typeof consentConfirmation>(null);
+  const draftConsent = imageDraft ? photoConsent : consentConfirmation;
   const [consentSession, setConsentSession] = useState(0);
   useEffect(() => {
     setAiConsented(false);
     setConsentConfirmation(null);
+    setPhotoConsent(null);
     if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
     countdownTimerRef.current = null;
     setRecordingCountdown(null);
@@ -450,7 +454,7 @@ export function VoiceNoteGenerator({
       });
       return;
     }
-    if (!consentConfirmation) {
+    if (!draftConsent) {
       toast({ title: "Confirm consent for this encounter before saving", variant: "destructive" });
       return;
     }
@@ -472,11 +476,13 @@ export function VoiceNoteGenerator({
         patient_id: patientId,
         appointment_id: appointmentId ?? null,
         patient_name: patientName ?? 'Consultation',
-        ai_consent_confirmed_at: consentConfirmation.at,
-        ai_consent_notice_version: consentConfirmation.version,
+        ai_consent_confirmed_at: draftConsent.at,
+        ai_consent_notice_version: draftConsent.version,
         status: toDbStatus(imageDraft ? "draft" : "pending_review"),
         ...(imageDraft && { note_source: 'image/upload' }),
-        chief_complaint: subjective.split("\n")[0]?.slice(0, 200) ?? null,
+        chief_complaint: (imageDraft
+          ? writtenNoteTitle(generatedNote, transcript, imageDraft)
+          : complaintFromText(subjective)) ?? null,
         notes: generatedNote,
         diagnosis: assessment.trim() || null,
         treatment_plan: plan || null,
@@ -502,7 +508,7 @@ export function VoiceNoteGenerator({
         // Preserved for accountability — "what did the AI write and what did
         // the clinician change" — and it is what the acceptance ratio diffs
         // against at approval, so the metric event can carry only a number.
-        ai_draft: imageDraft ?? generatedNote,
+        ai_draft: imageDraft?.soap ?? generatedNote,
       }).select("id").single();
       if (error) throw error;
       setAttachedId(data.id);
@@ -807,6 +813,7 @@ export function VoiceNoteGenerator({
     metricSessionRef.current = null;
     setAiConsented(false);
     setConsentConfirmation(null);
+    setPhotoConsent(null);
     setConsentSession(value => value + 1);
     setTranscript("");
     setGeneratedNote("");
@@ -1027,9 +1034,12 @@ export function VoiceNoteGenerator({
 
             {!isSupported && <p className="text-sm text-muted-foreground">Microphone capture is unavailable. You can type the transcript below.</p>}
             <PhotoNoteImport key={consentScope} patientId={encounterPatientId}
-              disabled={!encounterPatientId || !aiConsented || sessionStarted || !!generatedNote || busy}
-              onDraft={(draft, reviewedText) => {
-                setImageDraft(draft);
+              disabled={!encounterPatientId || sessionStarted || !!generatedNote || busy}
+              canRead={!!photoConsent}
+              consentNotice={<ScribeConsent purpose="written-note" patientId={encounterPatientId} consented={!!photoConsent}
+                onConsented={(value, _kind, version, confirmedAt) => setPhotoConsent(value ? { at: confirmedAt ?? new Date().toISOString(), version } : null)} />}
+              onDraft={(draft, reviewedText, chiefComplaint) => {
+                setImageDraft({ soap: draft, subject: writtenSubject(draft, reviewedText), chiefComplaint });
                 setTranscript(reviewedText);
                 setGeneratedNote(draft);
                 setStructureIgnored(Object.keys(splitByHeadings(draft, activeSections.map(section => section.heading)).sections).length === 0);
@@ -1274,7 +1284,7 @@ export function VoiceNoteGenerator({
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !generatedNote.trim() || !user || isDraft || !encounterPatientId || !consentConfirmation}
+                  disabled={isAttaching || !!attachedId || !generatedNote.trim() || !user || isDraft || !encounterPatientId || !draftConsent}
                   className="gap-1"
                 >
                   {isAttaching ? (
@@ -1354,6 +1364,7 @@ export function VoiceNoteGenerator({
                 onNoteGenerated?.(text);
               }} />
             <NoteRefineDialog
+              fromImage={!!imageDraft}
               open={refineOpen}
               onOpenChange={setRefineOpen}
               note={generatedNote}

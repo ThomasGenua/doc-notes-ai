@@ -1,3 +1,4 @@
+import { AUTOSAVE_DELAY_MS } from '../src/lib/noteDraft';
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
 
 /**
@@ -173,6 +174,25 @@ export function noteRow(page: Page, reference: string) {
   return page.getByRole('listitem').getByRole('button').filter({ hasText: reference });
 }
 
+/** Count writes from before opening through a full debounce window; loading recovery is a read. */
+export async function expectCleanNoteOnOpen(page: Page, open: () => Promise<void>) {
+  const writes: string[] = [];
+  const observe = (request: import('@playwright/test').Request) => {
+    if (request.method() !== 'GET' && new URL(request.url()).pathname.endsWith('/data/note_drafts')) writes.push(request.method());
+  };
+  page.on('request', observe);
+  try {
+    await open();
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+    await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
+    await page.waitForTimeout(AUTOSAVE_DELAY_MS + 250);
+    expect(writes).toEqual([]);
+    await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
+  } finally {
+    page.off('request', observe);
+  }
+}
+
 export async function beginWrittenNote(page: Page, reference: string) {
   await page.locator('header').getByRole('button', { name: 'New Note', exact: true }).click();
   await page.getByRole('button', { name: 'Link patient reference', exact: true }).click();
@@ -190,7 +210,7 @@ export async function writeNote(page: Page, reference: string, body: string) {
 }
 
 export async function finalizeNote(page: Page, reference: string) {
-  await page.getByRole('button', { name: 'Finalize Note', exact: true }).click();
+  await page.getByRole('button', { name: 'Finalize', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText(reference, { exact: false })).toBeVisible();
   const approve = dialog.getByRole('button', { name: 'Approve and save' });

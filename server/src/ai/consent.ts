@@ -1,6 +1,6 @@
-import { withActor, type Actor } from '../db.js';
+import { withActor, type Actor, type Executor } from '../db.js';
 import { gatewayResidesInCanada } from './boundary.js';
-import type { ConsentKind } from './consent-copy.js';
+import type { ConsentKind, ConsentPurpose } from './consent-copy.js';
 
 export function consentKindForCurrentGateway(): ConsentKind {
   return gatewayResidesInCanada() ? 'in-canada' : 'cross-border';
@@ -34,6 +34,22 @@ export function transcribeConsentRefusal(form: FormData): string | null {
   );
 }
 
+type ConsentUse = ConsentPurpose | 'note-content';
+
+export async function latestConsentFor(tx: Executor, patientId: string, purpose: ConsentUse) {
+  const { rows } = await tx.query<{ action: string; consent_kind: string | null }>(
+    `SELECT action, consent_kind
+       FROM public.patient_ai_consent_events
+      WHERE patient_id = $1
+        AND (action = 'withdrawn' OR $2 = 'note-content'
+             OR (notice_version LIKE 'written-note-%') = ($2 = 'written-note'))
+      ORDER BY occurred_at DESC, created_at DESC, id DESC
+      LIMIT 1`,
+    [patientId, purpose],
+  );
+  return rows[0] ?? null;
+}
+
 /**
  * A named patient must have an active append-only grant, not just a flag on
  * this request. The newest event is authoritative: a withdrawal supersedes a
@@ -43,25 +59,16 @@ export function transcribeConsentRefusal(form: FormData): string | null {
 export async function patientConsentRefusal(
   actor: Actor,
   patientId: string | null,
+  purpose: ConsentUse = 'recording',
 ): Promise<string | null> {
   if (!patientId) return null;
-  const latest = await withActor(actor, async (tx) => {
-    const { rows } = await tx.query<{ action: string; consent_kind: string | null }>(
-      `SELECT action, consent_kind
-         FROM public.patient_ai_consent_events
-        WHERE patient_id = $1
-        ORDER BY occurred_at DESC, created_at DESC, id DESC
-        LIMIT 1`,
-      [patientId],
-    );
-    return rows[0] ?? null;
-  });
+  const latest = await withActor(actor, tx => latestConsentFor(tx, patientId, purpose));
   const requiredKind = consentKindForCurrentGateway();
   if (latest?.action === 'granted' && latest.consent_kind === requiredKind) return null;
   if (latest?.action === 'withdrawn') {
     return (
       'This patient withdrew consent for AI processing of their encounter. ' +
-      'Record a new grant on the chart before sending audio or a transcript to the gateway.'
+      'Record a new grant before sending encounter content.'
     );
   }
   if (latest?.action === 'granted') {
@@ -72,6 +79,6 @@ export async function patientConsentRefusal(
   }
   return (
     'This patient has no recorded consent for AI processing of their encounter. ' +
-    'Record it on the chart before sending audio or a transcript to the gateway.'
+    'Confirm the appropriate notice before sending encounter content.'
   );
 }

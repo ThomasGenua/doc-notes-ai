@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render as renderUi, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
+import { act, render as renderUi, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
+import { AUTOSAVE_DELAY_MS } from '@/lib/noteDraft';
+import { complaintFromText } from '@/lib/noteTitle';
 import type { PatientNote } from '@/types/medical';
 import type { ReactElement } from 'react';
 import * as noteImages from '@/lib/noteImages';
@@ -35,6 +37,7 @@ const upserted: Array<{ table: string; row: unknown }> = [];
 let upsertFails = false;
 
 /** A PostgREST-shaped builder that resolves to an empty result. */
+let pendingUpsert: Promise<void> | undefined;
 function query(table?: string): Record<string, unknown> {
   const builder: Record<string, unknown> = {
     then: (resolve: (v: { data: never[]; error: null }) => unknown) =>
@@ -53,8 +56,10 @@ function query(table?: string): Record<string, unknown> {
   builder.upsert = (row: unknown) => {
     upserted.push({ table: table ?? '', row });
     return {
-      then: (resolve: (v: { error: { message: string } | null }) => unknown) =>
-        Promise.resolve(resolve({ error: upsertFails ? { message: 'network' } : null })),
+      then: async (resolve: (v: { error: { message: string } | null }) => unknown) => {
+        await pendingUpsert;
+        return resolve({ error: upsertFails ? { message: 'network' } : null });
+      },
     };
   };
   return builder;
@@ -116,6 +121,7 @@ const renderNote = (note: PatientNote) =>
   render(<NoteDetailView note={note} onBack={noop} onSave={noop} />);
 
 beforeEach(() => {
+  pendingUpsert = undefined;
   draftRow = null;
   upserted.length = 0;
   upsertFails = false;
@@ -138,7 +144,7 @@ describe('Ontario coding suggestions', () => {
     await screen.findByText('No supported OHIP codes were suggested.');
     expect(invoke).toHaveBeenCalledWith('ai-coding-suggestions', { body: {
       noteText: baseNote.notes, chiefComplaint: baseNote.chiefComplaint, diagnosis: undefined,
-      patientId: baseNote.patientId, aiConsent: true,
+      patientId: baseNote.patientId, aiConsent: true, setting: 'office',
     } });
   });
 });
@@ -165,7 +171,7 @@ describe('new written notes', () => {
     expect(screen.queryByRole('button', { name: /approve|reject|save changes|regenerate|speaker|view note|OHIP/i })).toBeNull();
     expect(screen.queryByText('Transcript')).toBeNull();
     expect(screen.queryByLabelText('Chief complaint')).toBeNull();
-    invoke.mockResolvedValue({ data: { soap }, error: null });
+    invoke.mockResolvedValue({ data: { soap, chiefComplaint: 'Follow-up' }, error: null });
     fireEvent.click(generate);
     const consent = await screen.findByRole('dialog', { name: 'Consent for AI processing' });
     expect(invoke).not.toHaveBeenCalled();
@@ -176,7 +182,7 @@ describe('new written notes', () => {
     fireEvent.click(send);
     const heading = await screen.findByRole('heading', { name: 'Review generated note' });
     expect(document.activeElement).toBe(heading);
-    expect(invoke).toHaveBeenCalledWith('regenerate-soap-from-transcript', { body: expect.objectContaining({ transcript: source, patientId: blankNote.patientId, aiConsent: true }) });
+    expect(invoke).toHaveBeenCalledWith('regenerate-soap-from-transcript', { body: expect.objectContaining({ note: source, source: 'written-note', patientId: blankNote.patientId, aiConsent: true }) });
     expect((screen.getByLabelText('SOAP note') as HTMLTextAreaElement).value).toBe(soap);
     for (const name of ['Save draft', 'Regenerate', 'Edit original', 'Suggest OHIP diagnostic and fee codes']) expect(screen.getByRole('button', { name })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
@@ -219,6 +225,12 @@ describe('new written notes', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ chiefComplaint: 'Corrected timing.', status: 'draft', regeneratedAt: expect.any(Date), transcript: undefined }));
   });
 
+  it('shortens fallback titles without cutting words or adding a diagnosis', () => {
+    expect(complaintFromText('45-year-old male presents with productive cough, fever and dyspnea.')).toBe('productive cough');
+    expect(complaintFromText('A 34 year old woman reports ' + 'ongoing pain '.repeat(8))).toBe('ongoing pain '.repeat(4).trim() + ' ongoing');
+    expect(complaintFromText('Not documented')).toBeUndefined();
+  });
+
   it('can save unchanged free text, without an AI request or a typed complaint', async () => {
     const onSave = vi.fn();
     render(<NoteDetailView isNew note={blankNote} onBack={noop} onSave={onSave} />);
@@ -235,7 +247,7 @@ describe('new written notes', () => {
     view.unmount();
     renderNote({ ...blankNote, notes: source });
     expect(screen.queryByRole('heading', { name: 'Transcript' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Finalize Note' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finalize' })).toBeTruthy();
   });
 });
 
@@ -290,7 +302,7 @@ describe('admin staff typed notes', () => {
     expect(invoke).toHaveBeenCalledWith('regenerate-soap-from-transcript', { body: { note: notes, patientId: baseNote.patientId } });
     fireEvent.click(await screen.findByText('Keep regenerated'));
     expect((screen.getByLabelText('Notes', { exact: true }) as HTMLTextAreaElement).value).toBe(structured);
-    fireEvent.click(screen.getByText('Save Changes'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ notes: structured, status: 'draft', regeneratedAt: expect.any(Date) })));
   });
 });
@@ -420,7 +432,7 @@ describe('NoteDetailView — signed lock', () => {
     expect(screen.queryByRole('button', { name: /^approve$/i })).toBeNull();
     expect(screen.getByText(/finalized and cannot be edited/i)).toBeTruthy();
     expect(screen.getByText('Finalized')).toBeTruthy();
-    expect(screen.getByTitle('Download Note')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy();
   });
 });
 
@@ -485,7 +497,7 @@ describe('V1 chart bindings', () => {
     render(
       <NoteDetailView note={baseNote} onBack={noop} onSave={onSave} patients={PATIENTS} />,
     );
-    expect(screen.getByLabelText(/^notes$/i)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^notes$/i), { target: { value: 'Edited note on the same chart.' } });
 
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -541,6 +553,45 @@ describe('V1 chart bindings', () => {
  * to read, each carrying the whole transcript.
  */
 describe('unsaved edits', () => {
+  it.each([
+    ['typed', { transcript: undefined, regeneratedAt: new Date() }],
+    ['photo', { noteSource: 'image/upload' as const, transcript: 'Reviewed page.  ', regeneratedAt: new Date() }],
+    ['consultation', { transcript: 'Clinician: reviewed today.\n', status: 'pending_review' as const }],
+  ] as const)('opens a saved %s note clean and sends no recovery write', async (_source, fields) => {
+    vi.useFakeTimers();
+    try {
+      await act(async () => { renderNote({ ...baseNote, ...fields }); });
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 100); });
+      expect(upserted).toHaveLength(0);
+      expect(screen.queryByText('Draft saved')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the next note clean when an earlier recovery save finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      let finishWrite!: () => void;
+      pendingUpsert = new Promise<void>(resolve => { finishWrite = resolve; });
+      const view = renderNote(baseNote);
+      fireEvent.change(screen.getByLabelText(/^notes$/i), { target: { value: 'Edited first note' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 100); });
+      expect(upserted).toHaveLength(1);
+      const next = { ...baseNote, id: 'note-2', notes: 'A different saved note.' };
+      view.rerender(<AccountRoleContext.Provider value="doctor"><NoteDetailView note={next} onBack={noop} onSave={noop} /></AccountRoleContext.Provider>);
+      await act(async () => { finishWrite(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 100); });
+      expect(upserted).toHaveLength(1);
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers back edits from a session that never saved', async () => {
     draftRow = {
       note_id: 'note-1',
@@ -664,7 +715,7 @@ describe('unsigned AI note exports', () => {
     const savedSignature = signed ? new Date('2026-02-02T14:00:00Z') : undefined;
     renderNote({ ...baseNote, aiDraft: 'Synthetic draft', status: signed ? 'approved' : 'pending_review',
       signedAt: savedSignature, transcript: undefined });
-    fireEvent.click(screen.getByTitle('Download Note'));
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
     fireEvent.click(screen.getByRole('button', { name: /Clinical note PDF/ }));
     if (signed) {
       await waitFor(() => expect(exportPdf).toHaveBeenCalledTimes(1));
@@ -686,6 +737,7 @@ describe('unsigned AI note exports', () => {
   it('still refuses to save an AI draft that is not on a patient chart', async () => {
     const onSave = vi.fn().mockResolvedValue(true);
     render(<NoteDetailView note={{ ...baseNote, aiDraft: 'Synthetic draft', patientId: undefined }} onBack={noop} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText(/^notes$/i), { target: { value: 'Edited unlinked note.' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save Changes$/i }));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(onSave).not.toHaveBeenCalled();

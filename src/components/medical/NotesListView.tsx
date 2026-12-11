@@ -1,3 +1,4 @@
+import { noteDisplayTitle } from '@/lib/noteTitle';
 import { Clock, FileText, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { WorkspaceTitle } from "./WorkspaceTitle";
@@ -128,14 +129,13 @@ export function NotesListView({ notes, onSelectNote, patientRefs = {}, patientFi
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium text-foreground">SOAP Note</span>
+                                <span className="min-w-0 truncate font-medium text-foreground">{noteDisplayTitle(note.chiefComplaint)}</span>
                                 <Badge variant="outline" className={cn("border-0 text-xs font-medium", meta.className)}>
                                   {meta.label}
                                 </Badge>
                               </span>
                               <span className="mt-0.5 block truncate text-sm text-muted-foreground">
                                 {ref ? `Patient ref: ${ref}` : note.patientName}
-                                {note.chiefComplaint ? ` · ${note.chiefComplaint}` : ""}
                               </span>
                               <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
                                 <Clock className="h-3 w-3" />

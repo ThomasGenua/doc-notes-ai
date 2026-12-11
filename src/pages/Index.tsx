@@ -200,6 +200,8 @@ function mapPatientNote(n: Tables<"patient_notes">): PatientNote {
     rejectionReason: n.rejection_reason || undefined,
     regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
     noteSource: n.note_source === 'image/upload' ? n.note_source : undefined,
+    aiConsent: n.ai_consent_confirmed_at && n.ai_consent_notice_version
+      ? { confirmedAt: n.ai_consent_confirmed_at, noticeVersion: n.ai_consent_notice_version } : undefined,
     aiDraft: n.ai_draft || undefined,
     signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
     signedBy: n.signed_by || undefined,
@@ -461,7 +463,13 @@ export default function Index() {
 
     let persisted: PatientNote;
     if (isNewNote) {
-      const { data, error } = await api.from('patient_notes').insert(noteData).select('*');
+      const { data, error } = await api.from('patient_notes').insert({
+        ...noteData,
+        ...(note.aiConsent && {
+          ai_consent_confirmed_at: note.aiConsent.confirmedAt,
+          ai_consent_notice_version: note.aiConsent.noticeVersion,
+        }),
+      }).select('*');
       if (error || !data?.[0]) {
         toast({ title: 'Could not save note', description: error?.message ?? 'No saved note was returned.', variant: 'destructive' });
         return false;

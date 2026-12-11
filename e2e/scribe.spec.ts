@@ -1,11 +1,12 @@
 import type { Page } from '@playwright/test';
 import { encodeWav } from '../src/lib/audio';
-import { test, expect, caseMarker, finalizeNote, nav, noteRow, openApp, startConsultation, writeNote } from './fixtures';
+import { test, expect, caseMarker, expectCleanNoteOnOpen, finalizeNote, nav, noteRow, openApp, startConsultation, writeNote } from './fixtures';
 
 async function consentToConsultation(page: Page, ref: string) {
   await openApp(page);
   await startConsultation(page, ref);
   await page.getByRole('checkbox', { name: /express verbal consent/i }).check();
+  await expect(page.getByRole('button', { name: 'Start Recording' })).toBeEnabled();
 }
 
 async function generate(page: Page, text: string) {
@@ -48,7 +49,7 @@ test.describe('V1 scribe and review', () => {
     await saveConsultation(page);
     await page.reload();
     await page.getByRole('tab', { name: 'History' }).click();
-    await page.getByRole('tabpanel', { name: 'History' }).getByRole('button').filter({ hasText: ref }).click();
+    await expectCleanNoteOnOpen(page, () => page.getByRole('tabpanel', { name: 'History' }).getByRole('button').filter({ hasText: ref }).click());
     await expect(page.getByRole('textbox', { name: 'Source transcript', exact: true })).toHaveValue(transcript);
     await finalizeNote(page, ref);
     await openApp(page);

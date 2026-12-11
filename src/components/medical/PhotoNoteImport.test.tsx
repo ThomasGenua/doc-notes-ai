@@ -88,9 +88,9 @@ describe('photo and file import', () => {
     expect(onDraft).not.toHaveBeenCalled();
     expect((text as HTMLTextAreaElement).value).toBe(edited);
     const draft = 'Subjective\n' + edited;
-    invoke.mockResolvedValueOnce({ data: { content: draft } });
+    invoke.mockResolvedValueOnce({ data: { content: draft, chiefComplaint: 'Reviewed concern' } });
     fireEvent.click(button('Structure note'));
-    await waitFor(() => expect(onDraft).toHaveBeenCalledWith(draft, edited));
+    await waitFor(() => expect(onDraft).toHaveBeenCalledWith(draft, edited, 'Reviewed concern'));
     expect(invoke).toHaveBeenLastCalledWith('regenerate-soap-from-transcript', {
       body: { note: edited, patientId: 'synthetic-chart', source: 'image/upload', aiConsent: true },
     });

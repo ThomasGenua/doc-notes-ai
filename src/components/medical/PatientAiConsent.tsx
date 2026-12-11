@@ -60,6 +60,7 @@ function PatientAiConsentForChart({ patientId }: PatientAiConsentProps) {
   };
 
   const latest = status?.latest ?? null;
+  const writtenGrant = latest?.notice_version?.startsWith('written-note-');
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
@@ -69,11 +70,15 @@ function PatientAiConsentForChart({ patientId }: PatientAiConsentProps) {
       ) : status?.active && latest ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Active consent recorded {format(new Date(latest.occurred_at), "d MMM yyyy, h:mm a")}
+            Active consent recorded {writtenGrant && "for written notes "}{format(new Date(latest.occurred_at), "d MMM yyyy, h:mm a")}
             {latest.consent_kind === "in-canada"
               ? " — processed in Canada."
-              : " — the recording may leave Canada."}
+              : writtenGrant ? " — written note content may leave Canada." : " — the recording may leave Canada."}
           </p>
+          {writtenGrant && !status.recordingActive && <div className="space-y-2">
+            <p className="text-sm font-medium">Record consent for a consultation recording</p>
+            <ScribeConsent patientId={patientId} consented={false} onConsented={granted => { if (granted) void load(); }} />
+          </div>}
           <Button
             type="button"
             variant="destructive"
@@ -111,7 +116,7 @@ function PatientAiConsentForChart({ patientId }: PatientAiConsentProps) {
             {status.history.slice(0, 5).map((event) => (
               <li key={event.id}>
                 {format(new Date(event.occurred_at), "d MMM yyyy, h:mm a")} —{" "}
-                {event.action === "granted" ? `granted (${event.consent_kind})` : "withdrawn"}
+                {event.action === "granted" ? `granted for ${event.notice_version.startsWith('written-note-') ? 'written notes' : 'recording'} (${event.consent_kind})` : "withdrawn"}
                 {" · notice "}{event.notice_version}
               </li>
             ))}

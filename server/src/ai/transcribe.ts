@@ -191,7 +191,8 @@ export function transcribeRoutes(app: Express): void {
       if (missingConsent) {
         return void response.status(403).json({ error: missingConsent });
       }
-      const patientMissing = await patientConsentRefusal(request.actor, patientId);
+      const purpose = form.get('purpose') === 'written-note' ? 'written-note' : 'recording';
+      const patientMissing = await patientConsentRefusal(request.actor, patientId, purpose);
       if (patientMissing) {
         return void response.status(403).json({ error: patientMissing });
       }
@@ -250,6 +251,7 @@ export function transcribeRoutes(app: Express): void {
             'ai:transcribe-audio',
             JSON.stringify({
               provider: txConfig.providerLabel,
+              purpose,
               audio_bytes: file.size,
               content_type: file.type || 'audio/wav',
               // The biasing prompt is itself PHI leaving the platform — the

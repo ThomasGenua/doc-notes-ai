@@ -2,8 +2,10 @@ import { providerConfiguration } from './providers.js';
 import { config } from '../config.js';
 import {
   AI_CONSENT_NOTICE_VERSION,
+  WRITTEN_NOTE_NOTICE_VERSION,
   consentNotice,
   type ConsentKind,
+  type ConsentPurpose,
 } from './consent-copy.js';
 
 export function gatewayUrl(): string {
@@ -44,7 +46,7 @@ export function dataBoundaryRefusal(): string | null {
 }
 
 /** What the scribe UI needs to name the transfer honestly. */
-export function boundaryPublicState(): {
+export function boundaryPublicState(purpose: ConsentPurpose = 'recording'): {
   providers: ReturnType<typeof providerConfiguration>;
   gatewayHost: string;
   residesInCanada: boolean;
@@ -64,7 +66,7 @@ export function boundaryPublicState(): {
     acknowledged: true,
     defaultGateway: false,
     consentKind,
-    consentNotice: consentNotice(consentKind),
-    consentNoticeVersion: AI_CONSENT_NOTICE_VERSION,
+    consentNotice: consentNotice(consentKind, purpose),
+    consentNoticeVersion: purpose === 'written-note' ? WRITTEN_NOTE_NOTICE_VERSION : AI_CONSENT_NOTICE_VERSION,
   };
 }

@@ -12,7 +12,7 @@ interface PhotoNoteProps {
   canRead?: boolean;
   consentNotice?: ReactNode;
   replacesText?: boolean;
-  onDraft: (draft: string, reviewedText: string) => void;
+  onDraft: (draft: string, reviewedText: string, chiefComplaint?: string) => void;
 }
 
 export function PhotoNoteImport({ disabled, ...props }: PhotoNoteProps & { disabled?: boolean }) {
@@ -29,8 +29,8 @@ export function PhotoNoteImport({ disabled, ...props }: PhotoNoteProps & { disab
           <DialogTitle>From a photo or file</DialogTitle>
           <DialogDescription>Read the written pages, check the transcription, then create an editable SOAP draft.</DialogDescription>
         </DialogHeader>
-        <PhotoNoteForm {...props} onDraft={(draft, reviewedText) => {
-          props.onDraft(draft, reviewedText);
+        <PhotoNoteForm {...props} onDraft={(draft, reviewedText, chiefComplaint) => {
+          props.onDraft(draft, reviewedText, chiefComplaint);
           setOpen(false);
         }} />
       </DialogContent>}
@@ -118,7 +118,7 @@ function PhotoNoteForm({ patientId, canRead = true, consentNotice, replacesText,
     setError('');
     try {
       const draft = await structureWrittenNote(transcription, patientId, 'image/upload');
-      if (active.current) onDraft(draft, transcription);
+      if (active.current) onDraft(draft.soap, transcription, draft.chiefComplaint);
     } catch (err) {
       if (active.current) setError(err instanceof Error ? err.message : 'Could not structure the transcription.');
     } finally {

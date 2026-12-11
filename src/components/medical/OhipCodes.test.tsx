@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '@/lib/api/client';
 import { CodeLookupView } from './CodeLookupView';
 import { AICodingSuggestionsWidget } from './AICodingSuggestionsWidget';
 
@@ -36,5 +37,14 @@ describe('Ontario clinical coding', () => {
     expect(await screen.findByText('Suggested OHIP diagnostic codes')).toBeTruthy();
     expect(screen.getByText('Suggested OHIP physician fee codes')).toBeTruthy();
     expect(screen.getByText(/physician must confirm each suggestion/i)).toBeTruthy();
+    const setting = screen.getByRole('combobox', { name: 'Setting' }) as HTMLSelectElement;
+    expect(setting.value).toBe('office');
+    fireEvent.change(setting, { target: { value: 'inpatient' } });
+    expect(screen.queryByText('A007')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest OHIP diagnostic and fee codes' }));
+    expect(await screen.findByText('Suggested OHIP physician fee codes')).toBeTruthy();
+    expect(api.functions.invoke).toHaveBeenLastCalledWith('ai-coding-suggestions', {
+      body: expect.objectContaining({ setting: 'inpatient' }),
+    });
   });
 });

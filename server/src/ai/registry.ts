@@ -9,6 +9,7 @@
  * audit row names them. Functions that genuinely have no patient in scope
  * return null and are logged with a null patient rather than not logged.
  */
+import { CARE_SETTINGS, isCareSetting } from '../ohip/settings.js';
 import { z } from 'zod';
 import { SOAP_SECTIONS, sectionsToPrompt } from './sections.js';
 import type { ModelTier } from './providers.js';
@@ -78,7 +79,7 @@ const typedSource = z.object({
   patientId: z.string().uuid().nullable().optional(),
 }).strict();
 const typedRevision = typedSource.extend({ instruction: z.string().trim().min(1).max(1000) }).strict();
-const reviewedImageText = typedSource.extend({ source: z.literal('image/upload'), aiConsent: z.literal(true) });
+const consentedWrittenSource = typedSource.extend({ source: z.enum(['written-note', 'image/upload']), aiConsent: z.literal(true) });
 const typedNotePrompt = [
   'Organize only the supplied typed notes into an English SOAP draft.',
   'Use these headings in order: ' + SOAP_SECTIONS.map(section => section.heading).join(', ') + '.',
@@ -93,8 +94,9 @@ export const TYPED_NOTE_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'regenerate-soap-from-transcript': {
     tier: 'fast',
     json: true, coding: 'soap',
-    systemPrompt: [typedNotePrompt, 'Suggest codes only for diagnoses documented in the source.', SOAP_OUTPUT].join(' '),
-    validate: b => typedSource.or(reviewedImageText).safeParse(b).success ? null : 'Provide typed note text and an optional patient ID.',
+    systemPrompt: [typedNotePrompt, 'Suggest codes only for diagnoses documented in the source.', SOAP_OUTPUT,
+      'Also return "chief_complaint": a clinical title of at most 60 characters naming the presenting concern and duration when stated. Omit age, sex, patient identifiers and unsupported diagnoses. Use an empty string if unclear.'].join(' '),
+    validate: b => typedSource.or(consentedWrittenSource).safeParse(b).success ? null : 'Provide typed note text and an optional patient ID.',
     buildUserMessage: b => `Typed notes:\n${b.note}`,
     patientIdFrom: b => b.patientId ?? null,
   },
@@ -276,11 +278,12 @@ Return one JSON object: { "suggestions": [ { "type": "specificity|missing_diagno
     coding: 'suggestions',
     tier: 'fast',
     json: true,
-    systemPrompt: `Suggest Ontario OHIP three-digit diagnostic codes and physician fee codes supported by the encounter. Use the official descriptors. Include only suggestions for the physician to confirm. Fee applicability depends on specialty, setting and time rules. Omit uncertain codes. Only put code identifiers in the code fields.
+    systemPrompt: `Suggest Ontario OHIP three-digit diagnostic codes and physician fee codes supported by the encounter. Use the official descriptors. Include only suggestions for the physician to confirm. Use the selected care setting for this encounter. Only suggest fees appropriate there. Fee applicability depends on specialty, setting and time rules. Omit uncertain codes. Only put code identifiers in the code fields.
 
 Return a single JSON object: { "ohip_diagnostic_codes": [{ "code":"...", "description":"...", "confidence":"high|medium|low", "rationale":"..." }], "ohip_fee_codes": [{ "code":"...", "description":"...", "confidence":"high|medium|low", "rationale":"..." }] }.`,
+    validate: b => b.setting === undefined || isCareSetting(b.setting) ? null : 'Invalid OHIP care setting.',
     buildUserMessage: (b) =>
-      `Chief Complaint: ${b.chiefComplaint ?? 'Not specified'}\nDiagnosis: ${b.diagnosis ?? 'Not specified'}\n\nClinical Note:\n${b.noteText}`,
+      `Setting: ${CARE_SETTINGS[isCareSetting(b.setting) ? b.setting : 'office']}\nChief Complaint: ${b.chiefComplaint ?? 'Not specified'}\nDiagnosis: ${b.diagnosis ?? 'Not specified'}\n\nClinical Note:\n${b.noteText}`,
     patientIdFrom: (b) => b.patientId ?? null,
   },
 

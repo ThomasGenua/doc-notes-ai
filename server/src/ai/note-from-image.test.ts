@@ -140,7 +140,7 @@ describe('written note image routes', () => {
       const recipients = failover ? ['openai', 'anthropic'] : ['anthropic'];
       assert.deepEqual(events, recipients.flatMap(p => ['disclosure:' + p, 'send:' + p]));
       assert.deepEqual(disclosures.map(args => JSON.parse(String(args[3]))), recipients.map(provider => ({
-        provider, prompt_chars: 'Transcribe these written pages in order.'.length, attachment_count: 2,
+        source: 'image/upload', provider, prompt_chars: 'Transcribe these written pages in order.'.length, attachment_count: 2,
       })));
       assert.equal(lastRequest.model, 'synthetic-anthropic-vision');
       assert.match(lastRequest.system!, /verbatim/);

@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { FLUSH_SECONDS, pendingSeconds, shouldFlush } from '@/lib/recordingRecovery';
 import { transcribeAudio } from '@/lib/api/client';
+import type { ConsentPurpose } from '@/lib/aiConsent';
 import {
   BYTES_PER_SECOND,
   downsampleToInt16,
@@ -144,6 +145,7 @@ export interface VoiceDictationOptions {
    * hook just forwards it. The scribe checkbox is what sets it.
    */
   aiConsent?: boolean;
+  consentPurpose?: ConsentPurpose;
 
   /**
    * Recording lifecycle, reported as it happens.
@@ -181,6 +183,7 @@ export function useVoiceDictation({
   authoritative = 'server',
   language = null,
   aiConsent = false,
+  consentPurpose = 'recording',
   onLifecycle,
 }: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
@@ -485,6 +488,8 @@ export function useVoiceDictation({
           patientId,
           language,
           aiConsent,
+          true,
+          consentPurpose,
         );
         // Transcription requires a real user — it records a PHI disclosure
         // against them before the audio leaves. transcribeAudio already tries
@@ -538,7 +543,7 @@ export function useVoiceDictation({
     // loads — so every transcription would be logged against no patient. The
     // same applies to language: frozen at first render it would keep sending
     // whatever was selected when the screen opened.
-  }, [patientId, language, aiConsent, onLifecycle, keepForRetry, discardRetry]);
+  }, [patientId, language, aiConsent, consentPurpose, onLifecycle, keepForRetry, discardRetry]);
 
   /**
    * Sends a failed recording again, without re-recording the encounter.

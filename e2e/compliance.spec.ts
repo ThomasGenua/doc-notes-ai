@@ -212,7 +212,7 @@ test.describe('Ontario AI-scribe compliance (V1)', () => {
     expect(downloaded, 'declined attestation must not produce a file').toBe(false);
     await page.keyboard.press('Escape');
 
-    await page.getByRole('button', { name: 'Finalize Note' }).click();
+    await page.getByRole('button', { name: 'Finalize' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByText(/Approving finalizes this note/i)).toBeVisible();
     // The attestation is the clinician's to give: it starts unticked.

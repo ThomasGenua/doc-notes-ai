@@ -1,3 +1,4 @@
+import { CARE_SETTINGS, inferCareSetting, type CareSetting } from "../../../server/src/ohip/settings";
 import { useState } from "react";
 import { Brain, Loader2, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -30,9 +31,11 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
   const [diagnosticCodes, setDiagnosticCodes] = useState<CodeSuggestion[]>([]);
   const [feeCodes, setFeeCodes] = useState<CodeSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
-  const [reviewedSource, setReviewedSource] = useState<AICodingSuggestionsWidgetProps | null>(null);
+  const [choice, setChoice] = useState<{ patientId?: string; setting: CareSetting } | null>(null);
+  const setting = choice && choice.patientId === patientId ? choice.setting : inferCareSetting(noteText);
+  const [reviewedSource, setReviewedSource] = useState<(AICodingSuggestionsWidgetProps & { setting: CareSetting }) | null>(null);
   const loaded = reviewedSource?.noteText === noteText && reviewedSource.chiefComplaint === chiefComplaint
-    && reviewedSource.diagnosis === diagnosis && reviewedSource.patientId === patientId;
+    && reviewedSource.diagnosis === diagnosis && reviewedSource.patientId === patientId && reviewedSource.setting === setting;
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const fetchSuggestions = async () => {
@@ -43,12 +46,12 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     setLoading(true);
     try {
       const { data, error } = await api.functions.invoke("ai-coding-suggestions", {
-        body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null, aiConsent: true },
+        body: { noteText, chiefComplaint, diagnosis, setting, patientId: patientId ?? null, aiConsent: true },
       });
       if (error) throw error;
       setDiagnosticCodes(data.ohip_diagnostic_codes || []);
       setFeeCodes(data.ohip_fee_codes || []);
-      setReviewedSource({ noteText, chiefComplaint, diagnosis, patientId });
+      setReviewedSource({ noteText, chiefComplaint, diagnosis, patientId, setting });
     } catch (e) {
       toast({ title: "Error", description: e.message || "Failed to get suggestions.", variant: "destructive" });
     }
@@ -69,37 +72,25 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     return <Badge variant={variants[confidence] || "outline"}>{confidence}</Badge>;
   };
 
-  if (!loaded && !loading) {
-    return (
-      <Button variant="outline" onClick={fetchSuggestions} className="w-full gap-2">
-        <Brain className="w-4 h-4" />
-        Suggest OHIP diagnostic and fee codes
-      </Button>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8 gap-2">
-        <Loader2 className="w-5 h-5 animate-spin text-primary" />
-        <span className="text-muted-foreground">Analyzing clinical note...</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="font-medium flex items-center gap-2 text-foreground">
-          <Brain className="w-4 h-4 text-primary" />
-          OHIP coding suggestions
+    <section aria-label="OHIP coding suggestions" className="space-y-4 rounded-2xl border bg-card p-4 shadow-card sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="flex items-center gap-2 font-medium text-foreground">
+          <Brain className="size-5 text-primary" />OHIP coding suggestions
         </h3>
-        <Button variant="ghost" size="sm" onClick={fetchSuggestions}>
-          Refresh
-        </Button>
+        <label className="flex items-center gap-2 text-sm font-medium">Setting
+          <select className="h-11 rounded-lg border border-input bg-background px-3" value={setting}
+            disabled={loading} onChange={event => setChoice({ patientId, setting: event.target.value as CareSetting })}>
+            {Object.entries(CARE_SETTINGS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
       </div>
-
-      <p className="text-sm text-muted-foreground">The physician must confirm each suggestion. Fee eligibility depends on specialty, setting and time rules.</p>
+      <p className="text-sm text-muted-foreground">The physician must confirm each suggestion. Fee eligibility depends on specialty, setting and time rules. Fees without a clear setting match are omitted.</p>
+      <Button variant="outline" className="min-h-11" onClick={fetchSuggestions} disabled={loading}>
+        {loading && <Loader2 className="size-4 animate-spin" />}
+        {loading ? 'Analyzing clinical note…' : loaded ? 'Refresh' : 'Suggest OHIP diagnostic and fee codes'}
+      </Button>
+      {loaded && !loading && <>
       {!diagnosticCodes.length && !feeCodes.length && <p>No supported OHIP codes were suggested.</p>}
       {diagnosticCodes.length > 0 && (
         <Card>
@@ -152,6 +143,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
           </CardContent>
         </Card>
       )}
-    </div>
+      </>}
+    </section>
   );
 }

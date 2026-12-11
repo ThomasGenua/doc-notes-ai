@@ -60,16 +60,16 @@ vi.mock('@/hooks/useLiveSoapDraft', () => ({
 }));
 
 vi.mock('@/lib/api/client', () => ({
-  fetchAiBoundary: async () => ({
+  fetchAiBoundary: async (purpose?: string) => ({
     data: {
       gatewayHost: 'ai.example.ca',
       residesInCanada: false,
       acknowledged: true,
       defaultGateway: true,
       consentKind: 'cross-border',
-      consentNotice:
+      consentNotice: purpose === 'written-note' ? "I have consent to send this written note." :
         "I have obtained the patient's consent to record this encounter and send the recording — the patient's voice and what was said — to an AI service that processes data outside Canada, for transcription and note drafting.",
-      consentNoticeVersion: '2026-08-24',
+      consentNoticeVersion: purpose === 'written-note' ? 'written-note-v1' : '2026-08-24',
     },
     error: null,
   }),
@@ -300,13 +300,16 @@ describe('VoiceNoteGenerator ? ambient pipeline', () => {
 });
 
 describe('VoiceNoteGenerator — recording state', () => {
-  it('accepts a photo after encounter consent and saves its edited draft against the bound encounter', async () => {
+  it('accepts a photo with written consent and stores that notice on the bound encounter', async () => {
     const prepare = vi.spyOn(noteImages, 'prepareNotePage').mockResolvedValue({ url: 'data:image/jpeg;base64,/9j/', bytes: 3 });
     render(<VoiceNoteGenerator {...ENCOUNTER} />);
     const trigger = screen.getByRole<HTMLButtonElement>('button', { name: 'From a photo or file' });
-    expect(trigger.disabled).toBe(true);
-    await acceptConsent();
+    expect(trigger.disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Start Recording' }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(trigger);
+    const written = await screen.findByRole('checkbox', { name: 'I have consent to send this written note.' });
+    await waitFor(() => expect(written.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(written);
     fireEvent.change(screen.getByLabelText('Upload pages'), { target: { files: [new File(['test'], 'page.png')] } });
     await screen.findByRole('button', { name: 'View page 1' });
     invoke.mockResolvedValueOnce({ data: { content: 'Written [illegible]' } });
@@ -321,7 +324,7 @@ describe('VoiceNoteGenerator — recording state', () => {
     fireEvent.change(editor, { target: { value: draft + ' (checked)' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save consultation' }));
     await waitFor(() => expect(inserted.find(entry => entry.table === 'patient_notes')?.row).toMatchObject({
-      patient_id: ENCOUNTER.patientContext.id, status: 'draft', note_source: 'image/upload',
+      patient_id: ENCOUNTER.patientContext.id, status: 'draft', note_source: 'image/upload', ai_consent_notice_version: 'written-note-v1',
       notes: draft + ' (checked)', ai_draft: draft, transcript: 'Written [illegible]', audio_path: null,
     }));
     expect(JSON.stringify(inserted)).not.toContain('/9j/');

@@ -41,6 +41,8 @@ function soapNote(transcript, structured) {
   };
   if (structured) return JSON.stringify({
     ...sections,
+    ...(transcript.startsWith('Typed notes:') && transcript.includes('3 days of productive cough and fever')
+      && { chief_complaint: 'Productive cough and fever, 3 days' }),
     ohip_diagnostic_codes: transcript.includes('Documented essential hypertension.') ? ['401', 'UNKNOWN-SYNTHETIC'] : [],
   });
   return Object.entries(sections).map(([key, value]) => key[0].toUpperCase() + key.slice(1) + '\n' + value).join('\n\n');
@@ -110,8 +112,10 @@ const server = createServer((req, res) => {
     let userMessage = '';
     let writtenPages = 0;
     let structuredSoap = false;
+    let codingSuggestions = false;
     try {
       const parsed = JSON.parse(body);
+      codingSuggestions = parsed.messages[0]?.content.includes('"ohip_fee_codes"');
       structuredSoap = parsed.response_format?.type === 'json_object'
         && parsed.messages[0]?.content.includes('"ohip_diagnostic_codes"');
       const last = [...(parsed.messages ?? [])].reverse().find((m) => m.role === 'user');
@@ -127,7 +131,10 @@ const server = createServer((req, res) => {
     }
 
     // The grounding auditor's user message opens with the transcript block.
-    const content = writtenPages
+    // Include an office and a hospital code together so tests exercise the real API filter.
+    const content = codingSuggestions
+      ? JSON.stringify({ ohip_diagnostic_codes: [], ohip_fee_codes: [{ code: 'A007' }, { code: 'C473' }] })
+      : writtenPages
       ? Array.from({ length: writtenPages }, (_, index) => `Written page ${index + 1} [?reading]`).join('\n\n')
       : userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)

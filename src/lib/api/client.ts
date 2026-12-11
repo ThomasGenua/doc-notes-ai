@@ -1,4 +1,5 @@
 import type { AccountType, PlatformRole } from '@/lib/accountCapabilities';
+import type { ConsentPurpose } from '@/lib/aiConsent';
 /**
  * Compatibility layer replacing api-js.
  *
@@ -699,8 +700,13 @@ export type AiBoundary = {
 };
 
 /** Where inference actually goes — the scribe uses this to name the transfer. */
-export function fetchAiBoundary(): Promise<Result<AiBoundary>> {
-  return request<AiBoundary>('/ai/boundary');
+export async function fetchAiBoundary(purpose: ConsentPurpose = 'recording'): Promise<Result<AiBoundary>> {
+  const result = await request<AiBoundary>(purpose === 'written-note' ? '/ai/boundary?purpose=written-note' : '/ai/boundary');
+  // An older API answers the query with the recording notice. Do not attest to it.
+  if (purpose === 'written-note' && result.data && !result.data.consentNoticeVersion.startsWith('written-note-')) {
+    return { data: null, error: { message: 'The written-note processing notice is unavailable.' } };
+  }
+  return result;
 }
 
 export type PatientAiConsentEvent = {
@@ -719,6 +725,7 @@ export type PatientAiConsentEvent = {
 
 export type PatientAiConsentStatus = {
   active: boolean;
+  recordingActive: boolean;
   requiredKind: 'in-canada' | 'cross-border';
   latest: PatientAiConsentEvent | null;
   history: PatientAiConsentEvent[];
@@ -734,11 +741,13 @@ export function recordPatientAiConsent(
   patientId: string,
   action: 'granted' | 'withdrawn',
   currentNotice?: Pick<AiBoundary, 'consentKind' | 'consentNoticeVersion'>,
+  purpose: ConsentPurpose = 'recording',
 ): Promise<Result<PatientAiConsentEvent>> {
   return request<PatientAiConsentEvent>(`/patients/${encodeURIComponent(patientId)}/ai-consent`, {
     method: 'POST',
     body: JSON.stringify({
       action,
+      purpose,
       expectedKind: currentNotice?.consentKind,
       expectedNoticeVersion: currentNotice?.consentNoticeVersion,
     }),
@@ -752,11 +761,13 @@ export async function transcribeAudio(
   language?: string | null,
   aiConsent = false,
   retryOn401 = true,
+  purpose: ConsentPurpose = 'recording',
 ): Promise<Result<{ text: string }>> {
   try {
     const form = new FormData();
     form.append('file', file, filename);
     if (aiConsent) form.append('aiConsent', 'true');
+    if (purpose === 'written-note') form.append('purpose', purpose);
     // Lets the disclosure record name the patient whose voice is leaving the
     // system, instead of logging every transcription against nobody.
     if (patientId) form.append('patientId', patientId);
@@ -776,7 +787,7 @@ export async function transcribeAudio(
     });
 
     if (response.status === 401 && retryOn401) {
-      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, aiConsent, false);
+      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, aiConsent, false, purpose);
     }
 
     const body = await response.json().catch(() => null);

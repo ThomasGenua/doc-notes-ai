@@ -1,3 +1,4 @@
+import { noteDisplayTitle } from '@/lib/noteTitle';
 import { useAccountCapabilities } from '@/lib/accountCapabilities';
 import { useState, useEffect, useCallback } from "react";
 import {
@@ -237,8 +238,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
         allResults.push(...notes.map(n => ({
           id: n.id,
           type: 'note' as const,
-          title: n.patient_name,
-          subtitle: n.chief_complaint || 'Consultation note',
+          title: noteDisplayTitle(n.chief_complaint),
+          subtitle: n.patient_name,
           date: new Date(n.created_at),
         })));
       }

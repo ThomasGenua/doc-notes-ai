@@ -332,16 +332,16 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
     expect(result.current.fullTranscript).toBe('server transcript');
   });
 
-  it('sends the patient with the audio so the disclosure names them', async () => {
+  it.each(['recording', 'written-note'] as const)('sends the patient and %s purpose for transcription', async consentPurpose => {
     installAudio();
-    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1', aiConsent: true, consentPurpose }));
     await act(async () => { await result.current.startListening(); });
     act(() => { feedAudio(1); });
 
     await act(async () => { result.current.stopListening(); });
 
     await waitFor(() => expect(transcribeAudio).toHaveBeenCalled());
-    expect(transcribeAudio.mock.calls[0][2]).toBe('pat-1');
+    expect(transcribeAudio.mock.calls[0].slice(2)).toEqual(['pat-1', null, true, true, consentPurpose]);
   });
 
   /**

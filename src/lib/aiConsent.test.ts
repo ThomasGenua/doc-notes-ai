@@ -10,6 +10,15 @@ describe('scribe consent copy', () => {
     for (const kind of ['in-canada', 'cross-border'] as const) expect(consentNotice(kind)).toMatch(/express verbal consent/);
   });
 
+  it('names the destination of written note content in both deployments', () => {
+    expect(consentNotice('in-canada', 'written-note')).toMatch(/processes data in Canada/);
+    expect(consentNotice('cross-border', 'written-note')).toMatch(/processes data outside Canada/);
+    for (const kind of ['in-canada', 'cross-border'] as const) {
+      expect(consentNotice(kind, 'written-note')).toMatch(/send this note's content/);
+      expect(consentNotice(kind, 'written-note')).not.toMatch(/record this encounter|patient's voice/i);
+    }
+  });
+
   it('only calls inference in-Canada when the boundary says so', () => {
     expect(
       consentKindOf({

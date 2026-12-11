@@ -40,6 +40,7 @@ interface NoteRefineDialogProps {
   note: string;
   /** What the note was written from. Refinement is much safer with it. */
   transcript?: string;
+  fromImage?: boolean;
   patientId?: string | null;
   onApply: (note: string) => void;
 }
@@ -50,6 +51,7 @@ export function NoteRefineDialog({
   note,
   transcript,
   patientId = null,
+  fromImage = false,
   onApply,
 }: NoteRefineDialogProps) {
   const { typedNotes } = useAccountCapabilities();
@@ -82,6 +84,7 @@ export function NoteRefineDialog({
           note,
           instruction: instruction.trim(),
           transcript: transcript ?? "",
+          ...(fromImage && { source: 'image/upload' }),
           patientId,
           aiConsent: true,
         },
