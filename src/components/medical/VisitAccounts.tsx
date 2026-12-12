@@ -108,8 +108,8 @@ function Prepare({ row, done }: { row: VisitAccountRow; done: () => void }) {
                 onChange={(e) => setFields({ ...fields, model: e.target.value })}
               >
                 <option value="fee">{ui('Fee for service')}</option>
-                <option>FHO</option>
-                <option>FHN</option>
+                <option value="FHO">{ui('Family Health Organization (FHO)')}</option>
+                <option value="FHN">{ui('Family Health Network (FHN)')}</option>
                 <option value="shadow">{ui('Shadow billing')}</option>
                 <option value="incentive">{ui('Incentive')}</option>
               </select>
@@ -483,7 +483,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               [ui('Needs attention'), open.length],
               [ui('Partner balance'), dollars(outstanding)],
               [ui('Payments recorded'), dollars(paid)],
-              [ui('Note review time'), Math.round(review / 60000) + ' min'],
+              [ui('Note review time'), ui('{count} minutes', { count: Math.round(review / 60000) })],
             ].map(([label, value]) => (
               <div className="rounded-lg border p-3" key={label}>
                 <dt className="text-xs text-muted-foreground">{label}</dt>

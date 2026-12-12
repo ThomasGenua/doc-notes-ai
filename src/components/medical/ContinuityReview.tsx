@@ -77,7 +77,7 @@ function ScheduleImport({ patientId }: TimelineProps) {
                   setType('');
                 }}
               />{' '}
-              {formatClinicTime(new Date(a.start), 'yyyy-MM-dd HH:mm')} · {a.minutes} min · {a.id}
+              {formatClinicTime(new Date(a.start), 'yyyy-MM-dd HH:mm')} · {ui('{count} minutes', { count: a.minutes })} · {a.id}
             </label>
           ))}
           {item && (

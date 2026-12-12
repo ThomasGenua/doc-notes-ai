@@ -1,4 +1,20 @@
 export const CLINIC_OPERATIONS_MESSAGES = {
+  'Family Health Organization (FHO)': [
+    'Organisme de santé familiale (FHO)',
+    'Organización de salud familiar (FHO)',
+    'Organização de saúde da família (FHO)',
+    '家庭健康组织 (FHO)',
+    '家庭医療組織 (FHO)',
+    'Organizzazione di medicina di famiglia (FHO)',
+  ],
+  'Family Health Network (FHN)': [
+    'Réseau de santé familiale (FHN)',
+    'Red de salud familiar (FHN)',
+    'Rede de saúde da família (FHN)',
+    '家庭健康网络 (FHN)',
+    '家庭医療ネットワーク (FHN)',
+    'Rete di medicina di famiglia (FHN)',
+  ],
   'AI suggestion': [
     'Suggestion de l’IA',
     'Sugerencia de IA',
