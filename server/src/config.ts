@@ -367,6 +367,8 @@ const schema = z.object({
    * staff account reaches the front desk.
    */
   STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /** Optional Measurement Protocol secret. Enables explicit single-visit opt-in on the public homepage. */
+  GA4_HOMEPAGE_API_SECRET: z.string().trim().optional(),
   /**
    * How many notes a new account may write before it has to subscribe.
    *
@@ -376,7 +378,6 @@ const schema = z.object({
    * because each one is paid for by the operator. 0 turns the trial off, and
    * an account without a subscription is then refused as before.
    */
-  GA4_HOMEPAGE_API_SECRET: z.string().trim().optional(),
   TRIAL_NOTE_LIMIT: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).max(500).default(10)),
   /**
    * How long a subscriber keeps working after a renewal payment fails.

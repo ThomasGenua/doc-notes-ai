@@ -12,7 +12,7 @@ import { RateLimitNotice } from '@/components/RateLimitNotice';
 import { UnsavedWorkGuard } from '@/components/UnsavedWorkGuard';
 import { DeploymentUpdateNotice } from '@/components/DeploymentUpdateNotice';
 
-import { PracticeJurisdictionProvider } from '@/hooks/usePracticeJurisdiction';
+import { PracticeJurisdictionProvider } from './PracticeJurisdictionProvider';
 
 const client = new QueryClient();
 export default function ClinicalProviders() {

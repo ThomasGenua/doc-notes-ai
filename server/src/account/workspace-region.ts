@@ -18,11 +18,9 @@ export function signInCountryHint(req: Request): string | null {
 // Same membership precedence as src/lib/practice.ts, including the tie breaker.
 export async function regionalPractice(tx: Executor, actor: Actor) {
   const { rows } = await tx.query<{ id: string; name: string; country: string; subdivision: string | null; role: string }>(
-    `SELECT p.id,p.name,p.country,p.subdivision,m.role FROM public.practice_members m
-     JOIN public.practices p ON p.id=m.practice_id
-     WHERE m.user_id=$1 AND m.is_active IS DISTINCT FROM false
-     ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'provider' THEN 2
-                  WHEN 'staff' THEN 3 ELSE 4 END, m.joined_at ASC NULLS LAST, p.id LIMIT 1`, [actor.userId],
+    `SELECT p.id,p.name,p.country,p.subdivision,m.member_role AS role
+       FROM private.preferred_practice($1) m
+       JOIN public.practices p ON p.id=m.id`, [actor.userId],
   );
   return rows[0] ?? null;
 }
