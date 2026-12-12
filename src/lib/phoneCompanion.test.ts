@@ -22,6 +22,51 @@ it('stops the microphone when the phone page is hidden',async()=>{
   const request=vi.fn().mockImplementation(async(path:string)=>({data:path.endsWith('/join')?pair:{approved:true,phoneJoined:true,description:null},error:null}));
   const state=vi.fn(),link=new PhoneCompanion('phone',state,vi.fn(),vi.fn(),request);await link.join('invite');await vi.advanceTimersByTimeAsync(1);await link.share();Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));expect(stop).toHaveBeenCalledOnce();expect(state).toHaveBeenCalledWith('ended');
 });
+it('ends the desktop pairing when the phone has stopped sharing', async () => {
+  const request = vi.fn().mockResolvedValueOnce({ data: pair, error: null })
+    .mockResolvedValue({ data: null, error: { status: 404, message: 'Pairing ended.' } });
+  const state = vi.fn(), audio = vi.fn();
+  const link = new PhoneCompanion('desktop', state, audio, vi.fn(), request);
+  await link.create('patient', 'visit');
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(state).toHaveBeenLastCalledWith('ended');
+  expect(state).not.toHaveBeenCalledWith('reconnecting');
+  expect(audio).toHaveBeenCalledWith(null);
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/companion/create', '/companion/exchange']);
+});
+
+it.each([401, 403, 404, 410])('stops phone capture when the pairing is no longer accessible (%i)', async status => {
+  const stop = vi.fn(), track = { kind: 'audio', stop, onended: null };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => [] };
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => stream } });
+  const request = vi.fn().mockResolvedValueOnce({ data: pair, error: null })
+    .mockResolvedValueOnce({ data: { approved: true, phoneJoined: true, description: null }, error: null })
+    .mockResolvedValue({ data: null, error: { status, message: 'Pairing unavailable.' } });
+  const state = vi.fn();
+  const link = new PhoneCompanion('phone', state, vi.fn(), vi.fn(), request);
+  await link.join('invite');
+  await vi.advanceTimersByTimeAsync(1);
+  await link.share();
+  expect(state).toHaveBeenLastCalledWith('sharing');
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(state).toHaveBeenLastCalledWith('ended');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([429, 503])('keeps the pairing open after a transient response (%i)', async status => {
+  const request = vi.fn().mockResolvedValueOnce({ data: pair, error: null })
+    .mockResolvedValueOnce({ data: null, error: { status, message: 'Try again.' } })
+    .mockResolvedValue({ data: { approved: true, phoneJoined: true, description: null }, error: null });
+  const state = vi.fn();
+  const link = new PhoneCompanion('phone', state, vi.fn(), vi.fn(), request);
+  await link.join('invite');
+  await vi.advanceTimersByTimeAsync(1_500);
+  expect(state).toHaveBeenCalledWith('reconnecting');
+  expect(state).toHaveBeenLastCalledWith('approved');
+  link.close();
+});
+
 it('enters a bounded reconnect state on a signalling timeout instead of ending the pair',async()=>{
   const request=vi.fn().mockImplementation((path:string)=>path.endsWith('/exchange')?new Promise(()=>{}):Promise.resolve({data:pair,error:null}));
   const state=vi.fn(),error=vi.fn(),link=new PhoneCompanion('phone',state,vi.fn(),error,request);await link.join('invite');
