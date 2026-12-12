@@ -14,6 +14,12 @@ function Harness(){
 }
 async function checkbox(){const box=screen.getByRole('checkbox');await waitFor(()=>expect((box as HTMLInputElement).disabled).toBe(false));return box;}
 
+it('shows the server routing instructions when a US provider is unavailable', async()=>{
+  const issue='US practice chat is blocked (unset). Review US_PHI_CHAT_PROVIDER and US_PHI_ALLOWED_PROVIDERS.';
+  api.boundary.mockResolvedValue({data:{...boundary,consentKind:'us-practice',routingIssues:[issue]},error:null});
+  render(<Harness/>);
+  expect(await screen.findByText(issue)).toBeTruthy();
+});
 it('keeps processing blocked until consent is acknowledged, and deduplicates clicks',async()=>{
   let resolve!:(value:unknown)=>void;api.record.mockImplementation(()=>new Promise(done=>{resolve=done;}));
   render(<Harness/>);const box=await checkbox();fireEvent.click(box);
@@ -131,4 +137,13 @@ it('keeps the checkbox disabled and says so when the boundary is refused twice',
   expect((screen.getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
   expect(screen.getByRole('alert').textContent).toContain('could not be verified');
   expect(api.record).not.toHaveBeenCalled();
+});
+
+it('binds the recording acknowledgement to the visit before enabling capture', async () => {
+  const granted = vi.fn();
+  render(<ScribeConsent patientId="p" recordingVisitId="visit-a" consented={false} onConsented={granted}/>);
+  expect(screen.getByText('I confirm the patient consented to recording this visit.')).toBeTruthy();
+  fireEvent.click(await checkbox());
+  await waitFor(()=>expect(granted).toHaveBeenCalledWith(true,'cross-border'));
+  expect(api.record).toHaveBeenCalledWith('p','granted',boundary,'visit-a');
 });

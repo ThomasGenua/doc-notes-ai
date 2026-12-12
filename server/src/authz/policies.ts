@@ -1016,6 +1016,10 @@ export function scopeFor(
   // table whose delete is refused would otherwise gain a grantee arm).
   if (registered === denyAll) return registered(alias, actor, params);
   const base = registered(alias, actor, params);
+  if (table.startsWith('ohip_')) {
+    const currentCountry = 'SELECT country FROM private.preferred_practice(' + params.add(actor.userId) + ')';
+    return '(' + base + " AND COALESCE((" + currentCountry + "), 'CA') = 'CA')";
+  }
   const coverage = chartCoverageScope(table, action, alias, actor, params);
   return coverage ? `(${base} OR ${coverage})` : base;
 }

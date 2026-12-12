@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { createDrugDirectory } from './drug-directory.js';
@@ -17,6 +18,7 @@ export function healthCanadaDrugRoutes(app: Express): void {
   router.post('/clinical/health-canada-drugs/ontario-products', ...access, async (request,response)=>{
     const parsed=pickerRequest.safeParse(request.body);
     if(!parsed.success){response.status(400).json({error:'Supply only a drug name and search source.'});return;}
+    await refuseLegacyEgress(request.actor, 'Health Canada search');
     try{response.json(await findOntarioProducts(parsed.data,await loadOntarioIndex(),directory));}
     catch{response.status(503).json({error:'Product search unavailable. Use the exact identifier or retry.'});}
   });
@@ -31,6 +33,7 @@ export function healthCanadaDrugRoutes(app: Express): void {
     if (query.length < 2 || query.length > 120) {
       response.status(400).json({ error: 'Enter a drug name between 2 and 120 characters' }); return;
     }
+    await refuseLegacyEgress(request.actor, 'Health Canada search');
     try { response.json(await directory.search(query)); }
     catch { response.status(502).json({ error: 'Health Canada drug information is temporarily unavailable. Please retry.' }); }
   });

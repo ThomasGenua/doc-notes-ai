@@ -506,18 +506,13 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     expect(screen.getByText(/Procedure and fee codes are not suggested/)).toBeTruthy();
   });
 
-  it('shows the codes the function returns where clinical AI is on', async () => {
+  it('keeps US ambient drafts out of signed-note coding', async () => {
     clinicalAi.enabled = true;
     practice.code = 'US';
-    const base = invoke.getMockImplementation()!;
-    invoke.mockImplementation(async (name: string, ...rest: unknown[]) =>
-      name === 'ai-coding-suggestions'
-        ? { data: { icd10_codes: [{ code: 'J02.9', description: 'Acute pharyngitis' }], cpt_codes: [] }, error: null }
-        : base(name, ...rest),
-    );
     await ambientVisit();
-    expect(await screen.findByText('J02.9 — Acute pharyngitis')).toBeTruthy();
-    expect(screen.getByText(/suggests ICD\/CPT codes when you stop/)).toBeTruthy();
+    await screen.findByText(/SUBJECTIVE: chest tightness/);
+    expect(invoke.mock.calls.map(c => c[0])).not.toContain('ai-coding-suggestions');
+    expect(screen.queryByText(/suggests ICD\/CPT codes when you stop/)).toBeNull();
   });
 
   it('refuses a mixed-language draft until an output language is chosen', async () => {

@@ -6,6 +6,7 @@ import {
   hiddenViews,
   jurisdictionOf,
   viewAvailable,
+  practiceFeatures,
 } from './jurisdiction';
 
 /**
@@ -16,7 +17,21 @@ import {
  * cycle and told the system was configured for Canada. These tests are mostly
  * about absence, because absence is the whole point.
  */
+import { VIEW_READINESS } from './viewReadiness';
 describe('jurisdiction', () => {
+  it('uses practice identity for US fields and consent even when the billing evaluation is off', () => {
+    expect(practiceFeatures('us',false)).toEqual({usesUsDemographics:true,requiresVisitRecordingConsent:true,usesSignedCodingReview:true,signedBillingEnabled:false});
+    expect(practiceFeatures('US',true).signedBillingEnabled).toBe(true);
+    expect(practiceFeatures(undefined,true).usesUsDemographics).toBe(false);
+    expect(practiceFeatures('CA',true).signedBillingEnabled).toBe(false);
+  });
+  it('preserves every Canadian navigation decision from before the US rollout', () => {
+    const hidden = new Set(['edi-export','era-import','payer-management','claim-scrubber','denial-workqueue','denial-analytics',
+      'claims-management','claims','superbills','mips-dashboard','risk-stratification','eligibility-check','batch-eligibility','prior-auth']);
+    for (const view of Object.keys(VIEW_READINESS)) {
+      for (const flag of [true,false]) expect(viewAvailable('CA',view,flag),view).toBe(!hidden.has(view));
+    }
+  });
   it('defaults to Canada, which is what the product says it is for', () => {
     // The landing page says "Built for Canadian family practice", the privacy
     // policy is written around PIPEDA, and signup defaults to CA. The previous
@@ -25,6 +40,20 @@ describe('jurisdiction', () => {
     expect(jurisdictionOf(undefined).code).toBe('CA');
     expect(jurisdictionOf(null).code).toBe('CA');
     expect(jurisdictionOf('nonsense').code).toBe('CA');
+  });
+
+  it('keeps US billing opt-in and preserves the Canadian view matrix with either flag', () => {
+    for (const flag of [false, true]) {
+      for (const id of ['edi-export','era-import','claim-scrubber','claims','mips-dashboard','payer-management']) {
+        expect(viewAvailable('CA', id, flag)).toBe(false);
+        expect(viewAvailable('US', id, flag)).toBe(flag);
+      }
+      for (const id of ['fee-schedules','ohip-claims','code-lookup','notes','patients','settings']) {
+        expect(viewAvailable('CA', id, flag)).toBe(true);
+      }
+      expect(viewAvailable('US','ohip-claims',flag)).toBe(false);
+      expect(viewAvailable('US','superbills',flag)).toBe(false);
+    }
   });
 
   it('is case-insensitive about the stored code', () => {
@@ -37,14 +66,14 @@ describe('jurisdiction', () => {
     // provincial plan, so an 837 has nowhere to go.
     for (const view of ['edi-export', 'era-import', 'payer-management', 'claim-scrubber']) {
       expect(viewAvailable('CA', view), `${view} must be hidden in Canada`).toBe(false);
-      expect(viewAvailable('US', view), `${view} must be available in the US`).toBe(true);
+      expect(viewAvailable('US', view, true), `${view} must be available in the US`).toBe(true);
     }
   });
 
   it('hides CPT and CMS quality programmes in Canada', () => {
     expect(viewAvailable('CA', 'mips-dashboard')).toBe(false);
     expect(viewAvailable('CA', 'superbills')).toBe(false);
-    expect(viewAvailable('US', 'mips-dashboard')).toBe(true);
+    expect(viewAvailable('US', 'mips-dashboard', true)).toBe(true);
   });
 
   it('leaves code lookup available everywhere — only its CPT tab is gated', () => {

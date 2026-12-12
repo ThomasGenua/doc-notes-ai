@@ -1,8 +1,11 @@
 import type { AiBoundary } from '@/lib/api/client';
 
-export type ConsentKind = 'in-canada' | 'cross-border';
+import type { AiProcessingConsentKind } from './api/database.types';
+
+export type ConsentKind = AiProcessingConsentKind;
 
 export function consentKindOf(boundary: AiBoundary | null): ConsentKind {
+  if (boundary?.consentKind === 'us-practice') return 'us-practice';
   return boundary?.residesInCanada ? 'in-canada' : 'cross-border';
 }
 
@@ -14,6 +17,7 @@ export function consentKindOf(boundary: AiBoundary | null): ConsentKind {
  * gateway) is the cross-border text — that is the honest fallback.
  */
 export function consentNotice(kind: ConsentKind): string {
+  if (kind === 'us-practice') return 'Review the current US practice provider notice before recording consent.';
   if (kind === 'in-canada') {
     return (
       'I acknowledge that this encounter is processed by GPTDoc services hosted in Canada. ' +

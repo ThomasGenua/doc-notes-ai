@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { config } from '../../config.js';
@@ -231,6 +232,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
   if (action === 'odb-badges') {
     const body = parse(odbBadgesRequest, raw);
     if (!await hasCanadianPractice(actor)) throw new WorkflowError(403, 'Canadian formulary lookup requires a Canadian practice or profile.');
+    await refuseLegacyEgress(actor, 'external drug lookup');
     return { badges: await odbBadgeResults(body.terms, body.province) };
   }
 
@@ -353,6 +355,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
         'AI deep evidence briefs are disabled pending validation. Retrieved abstracts, PMC Open Access excerpts and local passage search remain available.',
       );
     }
+    await refuseLegacyEgress(actor, 'legacy research model');
     const refusal = dataBoundaryRefusal();
     if (refusal) throw new WorkflowError(503, refusal);
     await assertAiAccess(actor.userId);

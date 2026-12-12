@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { resolveSources, type ResolvedSource, type SourceKind } from '../../forms/sources.js';
@@ -52,6 +53,7 @@ export async function groundedModel(actor: Actor, patientId: string, selected: S
   const key = process.env.AI_GATEWAY_API_KEY;
   if (!key) throw new WorkflowError(503, 'AI service is not configured. Manual review remains available.');
   // Before the disclosure below: an account that may not spend sends nothing.
+  await refuseLegacyEgress(actor, 'legacy gateway');
   await assertAiAccess(actor.userId);
   const sources = await withActor(actor, async tx => {
     const data = await readSources(tx, actor, patientId, selected);

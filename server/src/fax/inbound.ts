@@ -1,4 +1,5 @@
-﻿import { createHash, randomUUID } from 'node:crypto';
+﻿import { refuseLegacyEgress } from '../ai/legacy-egress.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { isProduction } from '../config.js';
@@ -281,6 +282,7 @@ export async function ingestInboundFax(value: unknown, deps: InboundFaxDeps = {}
 
   // A provider retry names a message already ingested. Return that item
   // instead of downloading, hashing and queueing the same document twice.
+  await refuseLegacyEgress(actor, 'SRFax');
   const prior = await existingIntake(actor.userId, fax.providerMessageId);
   if (prior) return { intakeId: prior, idempotent: true, duplicate: false, duplicateOf: null };
 

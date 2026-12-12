@@ -28,6 +28,7 @@ export interface ERA835Adjustment {
   groupCode: string;
   reasonCode: string;
   amount: number;
+  quantity?: number;
   description?: string;
 }
 
@@ -83,31 +84,24 @@ const GROUP_CODE_DESCRIPTIONS: Record<string, string> = {
 
 export function parseERA835(content: string): ERA835Payment | null {
   try {
-    // Detect segment and element delimiters
-    // Standard X12 uses ~ for segments and * for elements
-    // But some files may use different delimiters
-    let segmentDelimiter = '~';
-    let elementDelimiter = '*';
-    let subElementDelimiter = ':';
-    
-    // Check for ISA segment to determine delimiters
-    const isaIndex = content.indexOf('ISA');
-    if (isaIndex >= 0 && content.length > isaIndex + 106) {
-      // Element delimiter is at position 3 after ISA
-      elementDelimiter = content[isaIndex + 3];
-      // Segment delimiter is at position 105 after ISA
-      segmentDelimiter = content[isaIndex + 105];
-      // Sub-element delimiter is typically in ISA16
-      const isaSegment = content.substring(isaIndex).split(segmentDelimiter)[0];
-      const isaElements = isaSegment.split(elementDelimiter);
-      if (isaElements.length >= 17) {
-        subElementDelimiter = isaElements[16]?.trim() || ':';
-      }
+    const file = content.trimStart();
+    if (!file.startsWith('ISA') || file.length < 106) return null;
+    const elementDelimiter = file[3], subElementDelimiter = file[104], segmentDelimiter = file[105];
+    if (!file.trimEnd().endsWith(segmentDelimiter)) return null;
+    if (new Set([elementDelimiter,subElementDelimiter,segmentDelimiter,file[82]]).size !== 4) return null;
+    const segments = file.trimEnd().split(segmentDelimiter).map(s => s.trim()).filter(Boolean);
+    const parts = segments.map(s => s.split(elementDelimiter));
+    const [isa, gs, st] = parts;
+    const [se, ge, iea] = parts.slice(-3);
+    if (isa?.length !== 17 || gs?.[0] !== 'GS' || gs?.[1] !== 'HP' || gs[8] !== '005010X221A1' || st?.[0] !== 'ST' || st[1] !== '835'
+      || se?.[0] !== 'SE' || se[2] !== st[2] || Number(se[1]) !== segments.length - 4
+      || ge?.[0] !== 'GE' || ge[1] !== '1' || ge[2] !== gs[6]
+      || iea?.[0] !== 'IEA' || iea[1] !== '1' || iea[2] !== isa[13]
+      || parts.filter(p=>p[0]==='ST').length !== 1 || parts.filter(p=>p[0]==='BPR').length !== 1) return null;
+    function amount(raw: string | undefined) {
+      if (!raw || !/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw) || !Number.isFinite(Number(raw))) throw new Error('Invalid amount');
+      return Number(raw);
     }
-
-    // Normalize line breaks and split into segments
-    const normalizedContent = content.replace(/\r\n|\r|\n/g, '');
-    const segments = normalizedContent.split(segmentDelimiter).filter(s => s.trim());
 
     const payment: ERA835Payment = {
       traceNumber: '',
@@ -128,9 +122,9 @@ export function parseERA835(content: string): ERA835Payment | null {
 
       switch (segmentId) {
         case 'BPR': // Financial Information
-          payment.paymentAmount = parseFloat(elements[2]) || 0;
+          payment.paymentAmount = amount(elements[2]);
           payment.paymentDate = formatDate(elements[16]);
-          payment.checkEftNumber = elements[3] === 'CHK' ? 'Check' : 'EFT';
+          payment.checkEftNumber = elements[4] === 'CHK' ? 'Check' : 'EFT';
           break;
 
         case 'TRN': // Trace Number
@@ -158,9 +152,9 @@ export function parseERA835(content: string): ERA835Payment | null {
             payment.claims.push(currentClaim);
           }
 
-          const chargedAmount = parseFloat(elements[3]) || 0;
-          const paidAmount = parseFloat(elements[4]) || 0;
-          const patientResp = parseFloat(elements[5]) || 0;
+          const chargedAmount = amount(elements[3]);
+          const paidAmount = amount(elements[4]);
+          const patientResp = elements[5] ? amount(elements[5]) : 0;
           const claimStatus = elements[2] || '';
           
           currentClaim = {
@@ -198,12 +192,14 @@ export function parseERA835(content: string): ERA835Payment | null {
             // CAS segment can have multiple adjustments (up to 6)
             for (let i = 2; i < elements.length; i += 3) {
               const reasonCode = elements[i];
-              const amount = parseFloat(elements[i + 1]) || 0;
-              if (reasonCode && amount !== 0) {
+              const adjustmentAmount = amount(elements[i + 1]);
+              if (!reasonCode) return null;
+              if (reasonCode) {
                 const adjustment: ERA835Adjustment = {
                   groupCode,
                   reasonCode,
-                  amount,
+                  amount: adjustmentAmount,
+                  ...(elements[i+2] ? { quantity: amount(elements[i+2]) } : {}),
                   description: CARC_DESCRIPTIONS[reasonCode] || GROUP_CODE_DESCRIPTIONS[groupCode] || 'Adjustment',
                 };
                 
@@ -236,8 +232,8 @@ export function parseERA835(content: string): ERA835Payment | null {
             
             currentServiceLine = {
               procedureCode,
-              chargedAmount: parseFloat(elements[2]) || 0,
-              paidAmount: parseFloat(elements[3]) || 0,
+              chargedAmount: amount(elements[2]),
+              paidAmount: amount(elements[3]),
               adjustments: [],
             };
           }
@@ -254,8 +250,7 @@ export function parseERA835(content: string): ERA835Payment | null {
     }
 
     return payment;
-  } catch (error) {
-    console.error('Error parsing ERA 835:', error);
+  } catch {
     return null;
   }
 }
@@ -270,21 +265,13 @@ function formatDate(dateStr: string | undefined): string {
 }
 
 function getClaimStatus(statusCode: string, paidAmount: number, chargedAmount: number): 'paid' | 'denied' | 'partial' {
-  // Status codes: 1=Processed as Primary, 2=Processed as Secondary, 3=Processed as Tertiary, 4=Denied, 19=Processed as Primary, forwarded to additional payer(s), 20=Processed as Secondary, forwarded to additional payer(s), 21=Processed as Tertiary, forwarded to additional payer(s), 22=Reversal of Previous Payment, 23=Not Our Claim, forwarded to Additional Payer(s), 25=Rejected Primary Claim
-
-  if (statusCode === '4' || statusCode === '22' || statusCode === '25') {
-    return 'denied';
+  if (statusCode === '4') return 'denied';
+  // Reversals, forwarding-only and unknown adjudications need distinct states.
+  // Reject these transactions until this importer can represent them.
+  if (!['1','2','3','19','20','21'].includes(statusCode) || paidAmount < 0 || chargedAmount < 0) {
+    throw new Error('Unsupported remittance status');
   }
-  
-  if (paidAmount === 0) {
-    return 'denied';
-  }
-  
-  if (paidAmount < chargedAmount * 0.9) {
-    return 'partial';
-  }
-  
-  return 'paid';
+  return paidAmount < chargedAmount ? 'partial' : 'paid';
 }
 
 export function generateSampleERA835(): string {
@@ -295,7 +282,7 @@ export function generateSampleERA835(): string {
   return `ISA*00*          *00*          *ZZ*PAYERID        *ZZ*PROVIDERID     *${dateStr.slice(2)}*1200*^*00501*000000001*0*P*:~
 GS*HP*PAYERID*PROVIDERID*${dateStr}*1200*1*X*005010X221A1~
 ST*835*0001~
-BPR*I*1250.00*C*ACH*CTX*01*999999999*DA*123456789**01*999888777*DA*987654321*${dateStr}~
+BPR*I*1000.00*C*ACH*CTX*01*999999999*DA*123456789**01*999888777*DA*987654321*${dateStr}~
 TRN*1*TRACE123456*1999999999~
 REF*EV*ABC123~
 DTM*405*${dateStr}~
@@ -340,7 +327,7 @@ DTM*233*${dateStr}~
 SVC*HC:99213*250.00*0.00**1~
 DTM*472*${dateStr}~
 CAS*CO*50*250.00~
-SE*50*0001~
+SE*47*0001~
 GE*1*1~
 IEA*1*000000001~`;
 }

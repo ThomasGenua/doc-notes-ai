@@ -1,3 +1,4 @@
+import { RoutingRefusal } from './ai/us-routing.js';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -12,6 +13,7 @@ import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
 import { rpcRoutes } from './data/rpc.js';
 import { storageRoutes } from './storage/routes.js';
+import { usReviewRoutes } from './clinical/us-review-routes.js';
 import { aiRoutes } from './ai/routes.js';
 import { instructionRoutes } from './instructions/routes.js';
 import { scribeRoutes } from './scribe/routes.js';
@@ -56,7 +58,8 @@ import { documentationPreferenceRoutes } from './documentation/preferences.js';
 import { reminderSettingsRoutes } from './notifications/settings.js';
 import { unsubscribeRoutes } from './notifications/unsubscribe.js';
 import { observabilityRoutes } from './observability/routes.js';
-import { globalLimiters } from './middleware.js';
+import { practiceCodingJurisdiction } from './ai/practiceJurisdiction.js';
+import { authenticate, globalLimiters } from './middleware.js';
 import { pool } from './db.js';
 import { versionRoutes } from './version.js';
 
@@ -231,6 +234,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   storageRoutes(app);
   aiConsentRoutes(app);
   aiRoutes(app);
+  usReviewRoutes(app);
   instructionRoutes(app);
   scribeRoutes(app);
   letterRoutes(app);
@@ -259,6 +263,10 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   eligibilityRoutes(app);
   reminderRoutes(app);
   interopRoutes(app);
+  app.use('/billing/ohip', authenticate, async (req, res, next) => {
+    if (await practiceCodingJurisdiction(req.actor) !== 'CA') return void res.sendStatus(404);
+    next();
+  });
   billingRoutes(app);
   subscriptionRoutes(app);
   // A clinic's office staff, with a paid seat, on the schedules of the
@@ -325,6 +333,7 @@ export function handleError(error: unknown, req: Request, res: Response, _next: 
   // Both `status` and `statusCode` are read because this codebase's own error
   // classes (Forbidden and BadRequest in data/, AuthError in auth/) carry
   // `status`, while http-errors-style middleware carries `statusCode`.
+  if (error instanceof RoutingRefusal) { res.status(error.status).json({error: error.message}); return; }
   const err = error as {
     status?: number;
     statusCode?: number;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { usePracticeJurisdiction } from './usePracticeJurisdiction';
 import { useAuth } from './useAuth';
 
 /**
@@ -29,6 +30,7 @@ export interface SecurityPreferences {
 }
 
 interface Snapshot extends SecurityPreferences {
+  hasTimeoutPreference?: boolean;
   /** Whose preferences these are; null before anyone has asked. */
   userId: string | null;
 }
@@ -76,6 +78,7 @@ function load(userId: string): void {
     if (snapshot.userId !== userId) return;
     publish({
       userId,
+      hasTimeoutPreference: data?.session_timeout_minutes != null,
       sessionTimeoutMinutes: data?.session_timeout_minutes ?? DEFAULT_SESSION_TIMEOUT_MINUTES,
       encounterAudioRetentionDays: data?.encounter_audio_retention_days ?? null,
       loading: false,
@@ -93,6 +96,7 @@ export function useSecurityPreferences() {
   // Depended on by identity, a caller that rebuilt its user object each render
   // would refetch in a loop. The id is what actually selects the row.
   const userId = user?.id;
+  const { code } = usePracticeJurisdiction();
   const current = useSyncExternalStore(subscribe, getSnapshot);
 
   useEffect(() => {
@@ -121,7 +125,7 @@ export function useSecurityPreferences() {
       const { error } = await supabase.from('profiles').update(row).eq('user_id', userId);
       if (error) return { error };
 
-      if (snapshot.userId === userId) publish({ ...snapshot, ...patch });
+      if (snapshot.userId === userId) publish({ ...snapshot, ...patch, hasTimeoutPreference: patch.sessionTimeoutMinutes !== undefined || snapshot.hasTimeoutPreference });
       return { error: null };
     },
     [userId],
@@ -130,7 +134,7 @@ export function useSecurityPreferences() {
   // Another clinician's values, or none yet: loading until this one's arrive.
   const mine = userId && current.userId === userId ? current : null;
   return {
-    sessionTimeoutMinutes: mine?.sessionTimeoutMinutes ?? DEFAULT_SESSION_TIMEOUT_MINUTES,
+    sessionTimeoutMinutes: mine?.hasTimeoutPreference ? mine.sessionTimeoutMinutes : code === 'US' ? 15 : DEFAULT_SESSION_TIMEOUT_MINUTES,
     encounterAudioRetentionDays: mine?.encounterAudioRetentionDays ?? null,
     loading: userId ? (mine?.loading ?? true) : false,
     save,

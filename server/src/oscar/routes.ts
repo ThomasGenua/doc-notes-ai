@@ -932,7 +932,8 @@ async function authorizedIntegration(userId: string, integrationId: string): Pro
        JOIN public.practice_members pm ON pm.practice_id=i.practice_id AND pm.user_id=$1 AND pm.is_active
        JOIN public.users u ON u.id=$1 AND u.is_active
        LEFT JOIN public.oscar_provider_connections c ON c.integration_id=i.id AND c.user_id=$1
-      WHERE i.id=$2 AND i.status<>'disconnected'`,
+      WHERE i.id=$2 AND i.status<>'disconnected'
+        AND EXISTS (SELECT 1 FROM public.practices p WHERE p.id=i.practice_id AND p.country<>'US')`,
     [userId, integrationId],
   );
   return rows[0];

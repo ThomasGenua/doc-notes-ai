@@ -1,3 +1,4 @@
+import { RoutingRefusal } from '../ai/us-routing.js';
 import {createRequire} from 'node:module';
 import {z} from 'zod';
 // Most clinics use the manual phone. Do not load the optional carrier's SDK
@@ -38,4 +39,11 @@ export function validateDialWebhook(s:Settings,id:string,signature:string,body:R
 }
 export function bridgeXml(s:Settings,to:string){
   const xml=new (carrier().twiml.VoiceResponse)();xml.dial({callerId:s.from,timeout:25,record:'do-not-record'}).number(to);xml.hangup();return xml.toString();
+}
+
+export function requireDialCountry(country: unknown) {
+  if (country === 'CA' || country === 'GB') return;
+  const refusal = new RoutingRefusal('click-to-call','Twilio','Keep CLINIC_DIAL_ENABLED=false for the US pilot.');
+  refusal.log();
+  throw refusal;
 }

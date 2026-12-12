@@ -1,3 +1,5 @@
+import type { CodingJurisdiction } from '../ai/codingJurisdiction.js';
+import { z } from 'zod';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config, isProduction } from '../config.js';
@@ -92,7 +94,13 @@ export interface SendResult {
   id: string | null;
 }
 
-export async function send(mail: Mail): Promise<SendResult> {
+// Free-form bodies, subjects and even patient recipient addresses are restricted.
+export async function sendClinicalMail(mail: Mail, country: CodingJurisdiction): Promise<SendResult> {
+  if (country !== 'CA' && country !== 'GB') throw new Error('Clinical email is unavailable for US practices.');
+  return deliver(mail);
+}
+
+async function deliver(mail: Mail): Promise<SendResult> {
   if (CAPTURE_DIR) {
     await mkdir(CAPTURE_DIR, { recursive: true });
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -192,9 +200,9 @@ function bilingual(english: string, french: string): string {
 
 export const templates = {
   doctorVerificationSubmitted: (submission: {
-    doctorName: string; accountEmail: string; country: string; region: string;
-    regulator: string; licence: string; specialty: string; practice: string;
-    subscriptionStatus: string; verificationStatus: string; submittedAt: string;
+    doctorName?: string; accountEmail: string; country?: string; region?: string;
+    regulator?: string; licence?: string; specialty?: string; practice?: string;
+    subscriptionStatus?: string; verificationStatus?: string; submittedAt: string;
   }): Omit<Mail, 'to'> => ({
     subject: 'GPTDoc verification submitted / Vérification soumise',
     // Review credentials inside the authenticated portal, not in a forwarded email.
@@ -267,3 +275,32 @@ Il expire dans 15 minutes et ne peut servir qu’une fois.`,
     };
   },
 };
+
+type AccountNotice =
+  | {kind: 'verifyEmail' | 'passwordReset' | 'magicLink'; token: string}
+  | {kind: 'doctorVerificationSubmitted'; accountEmail: string; submittedAt: string}
+  | {kind: 'accountSuspended'; accountEmail: string; reason: string; country: CodingJurisdiction};
+
+export function accountMail(to: string, notice: AccountNotice): Mail {
+  if (!z.email().safeParse(to).success) throw new Error('Invalid account email address.');
+  switch (notice.kind) {
+    case 'verifyEmail':
+    case 'magicLink':
+    case 'passwordReset':
+      if (!/^[A-Za-z0-9_-]{43}$/.test(notice.token)) throw new Error('Invalid account token.');
+      return {to, ...templates[notice.kind](notice.token)};
+    case 'doctorVerificationSubmitted':
+      if (!z.email().safeParse(notice.accountEmail).success || !z.iso.datetime().safeParse(notice.submittedAt).success)
+        throw new Error('Invalid verification notice.');
+      return {to, ...templates.doctorVerificationSubmitted(notice)};
+    case 'accountSuspended':
+      // Use only the verified account recipient. The admin's free-text reason stays in the portal.
+      return {to, ...templates.accountSuspended({accountEmail:to, doctorName:'',
+        reason:notice.country === 'CA' || notice.country === 'GB' ? notice.reason : 'Contact your platform administrator.'})};
+    default: throw new Error('Unsupported account notification.');
+  }
+}
+
+export function sendAccountMail(to: string, notice: AccountNotice) {
+  return deliver(accountMail(to, notice));
+}

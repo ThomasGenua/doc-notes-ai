@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { usePracticeJurisdiction } from './usePracticeJurisdiction';
 import { REGIONAL_CONFIGS, type Country, type RegionalConfig } from '@/lib/regionalConfigs';
 
 export type { Country, RegionalConfig } from '@/lib/regionalConfigs';
@@ -31,8 +32,24 @@ function CountrySession({ children, userId }: { children: ReactNode; userId?: st
     setState(value);
     try { if (cacheGuest) localStorage.setItem('selected_country', value); } catch { /* optional browser cache */ }
   }, [cacheGuest]);
+  const { practice } = usePracticeJurisdiction();
+  // A clinician may override the US unit defaults on this workstation.
+  const usPreferenceKey = userId && practice?.country === 'US' ? 'us-display:' + userId + ':' + practice.id : null;
+  const [choice, setChoice] = useState<{ key: string; country: Country } | null>(null);
+  let displayCountry = country;
+  if (usPreferenceKey) {
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(usPreferenceKey); } catch { /* Storage is optional. */ }
+    displayCountry = choice?.key === usPreferenceKey ? choice.country : valid(stored) ? stored : 'US';
+  }
+
   const changed = useRef(false);
   const setCountry = useCallback((next: Country, persist = true) => {
+    if (usPreferenceKey) {
+      setChoice({ key: usPreferenceKey, country: next });
+      try { localStorage.setItem(usPreferenceKey, next); } catch { /* Keep the in-memory preference. */ }
+      return;
+    }
     changed.current = true;
     remember(next);
     if (userId && persist && next !== 'EU') {
@@ -41,7 +58,7 @@ function CountrySession({ children, userId }: { children: ReactNode; userId?: st
         else window.dispatchEvent(new Event('workspace-region-changed'));
       });
     }
-  }, [userId, remember]);
+  }, [userId, remember, usPreferenceKey]);
 
   useEffect(() => {
     if (!userId) return;
@@ -52,7 +69,7 @@ function CountrySession({ children, userId }: { children: ReactNode; userId?: st
     return () => { active = false; };
   }, [userId, remember]);
 
-  return <CountryContext.Provider value={{ country, setCountry, config: REGIONAL_CONFIGS[country], allConfigs: REGIONAL_CONFIGS }}>{children}</CountryContext.Provider>;
+  return <CountryContext.Provider value={{ country: displayCountry, setCountry, config: REGIONAL_CONFIGS[displayCountry], allConfigs: REGIONAL_CONFIGS }}>{children}</CountryContext.Provider>;
 }
 
 export function useCountry() {

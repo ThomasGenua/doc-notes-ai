@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import express, { type Express } from 'express';
 import { createHash } from 'node:crypto';
 import { authenticate, limiter } from '../middleware.js';
@@ -99,6 +100,7 @@ const MAX_CONTENT_CHARS = 100_000;
 
 export function faxRoutes(app: Express): void {
   app.post('/fax/send', authenticate, async (req, res, next) => {
+    await refuseLegacyEgress(req.actor, 'SRFax');
     try {
       const body = (req.body ?? {}) as {
         recipientName?: string;

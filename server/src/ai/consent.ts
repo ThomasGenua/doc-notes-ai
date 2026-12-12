@@ -1,3 +1,5 @@
+import { practiceBoundary } from './us-boundary.js';
+import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
 import { withActor, type Actor } from '../db.js';
 import { gatewayResidesInCanada } from './boundary.js';
 import type { ConsentKind } from './consent-copy.js';
@@ -61,8 +63,8 @@ export async function patientConsentRefusal(
   )).rowCount);
   if (!owned) return 'Patient is not available in your active charts';
   const latest = await withActor(actor, async (tx) => {
-    const { rows } = await tx.query<{ action: string; consent_kind: string | null }>(
-      `SELECT action, consent_kind
+    const { rows } = await tx.query<{ action: string; consent_kind: string | null; notice_version: string }>(
+      `SELECT action, consent_kind, notice_version
          FROM public.patient_ai_consent_events
         WHERE patient_id = $1
         ORDER BY occurred_at DESC, created_at DESC, id DESC
@@ -71,8 +73,10 @@ export async function patientConsentRefusal(
     );
     return rows[0] ?? null;
   });
-  const requiredKind = consentKindForCurrentGateway();
-  if (latest?.action === 'granted' && latest.consent_kind === requiredKind) return null;
+  const country = await practiceCodingJurisdiction(actor);
+  const boundary = practiceBoundary(country);
+  if (latest?.action === 'granted' && latest.consent_kind === boundary.consentKind
+      && (country !== 'US' || latest.notice_version === boundary.consentNoticeVersion)) return null;
   if (latest?.action === 'withdrawn') {
     return (
       'This patient withdrew consent for AI processing of their encounter. ' +

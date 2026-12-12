@@ -1,3 +1,4 @@
+import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
 import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -78,6 +79,7 @@ function genRoomName() {
 }
 
 export function VideoVisitRoomView() {
+  const practice = usePracticeJurisdiction();
   const { user } = useAuth();
   const [appts, setAppts] = useState<Appt[]>([]);
   const [selected, setSelected] = useState<Appt | null>(null);
@@ -228,6 +230,10 @@ export function VideoVisitRoomView() {
     });
     if (error) toast.error(error.message);
     else toast.success("Visit note saved");
+  }
+
+  if (USING_PUBLIC_BRIDGE && (practice.loading || practice.failed || practice.code === 'US')) {
+    return <p>Public video rooms are unavailable for this practice.</p>;
   }
 
   return (

@@ -1,3 +1,4 @@
+import { practiceFeatures } from '@/lib/jurisdiction';
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,10 @@ import { fetchAccount, type SessionUser } from "@/lib/api/client";
 import { fetchOwnListing, saveOwnListing, type DirectoryListing } from "@/lib/findCare";
 import { PROVINCIAL_REGISTRIES } from "@/lib/provincialRegistries";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+
+import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
+import { validNpi } from '@/lib/usFormats';
+import { PracticeCountrySettings } from "./PracticeCountrySettings";
 
 const SPECIALTIES = [
   "Family Medicine",
@@ -44,6 +49,7 @@ type ProfileCountry = JurisdictionCode;
 
 export function ProfileSettingsView() {
   const ui = useUiTranslation();
+  const usPractice = practiceFeatures(usePracticeJurisdiction().code).usesUsDemographics;
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const region = useWorkspaceRegion();
@@ -51,10 +57,12 @@ export function ProfileSettingsView() {
   const scribeSetup = useScribeOnboarding();
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
+  const [savedCountry, setSavedCountry] = useState<ProfileCountry>('CA');
   const [profile, setProfile] = useState({
     fullName: "",
     specialty: "",
     licenseNumber: "",
+    individualNpi: "",
     country: "CA" as ProfileCountry,
   });
   // Password changes live on the Security screen only. This screen had a
@@ -134,9 +142,12 @@ export function ProfileSettingsView() {
     if (!userId) return;
     let cancelled = false;
     void supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle().then(({data}) => {
-      if (!cancelled && data) setProfile({
+      if (cancelled || !data) return;
+      setSavedCountry(jurisdictionOf(data.country).code);
+      setProfile({
         fullName: data.full_name || "",
         specialty: data.specialty || "",
+        individualNpi: data.individual_npi || "",
         licenseNumber: data.license_number || "",
         country: jurisdictionOf(data.country).code,
       });
@@ -146,6 +157,7 @@ export function ProfileSettingsView() {
 
   const handleSaveProfile = async () => {
     if (!user) return;
+    if (usPractice && profile.individualNpi && !validNpi(profile.individualNpi)) { toast.error(ui("Check the 10-digit NPI.")); return; }
     setIsLoading(true);
 
     const { error } = await supabase
@@ -154,6 +166,7 @@ export function ProfileSettingsView() {
         full_name: profile.fullName,
         specialty: profile.specialty,
         license_number: profile.licenseNumber,
+        ...(usPractice ? { individual_npi: profile.individualNpi || null } : {}),
         country: profile.country,
         updated_at: new Date().toISOString(),
       })
@@ -163,7 +176,8 @@ export function ProfileSettingsView() {
       toast.error(ui("Failed to update profile"));
     } else {
       // Units and formats follow at once, without waiting for a sign-in.
-      setCountry(profile.country, false);
+      if (!usPractice || savedCountry !== profile.country) setCountry(profile.country, false);
+      setSavedCountry(profile.country);
       region.reload();
       toast.success(ui("Profile updated successfully"));
     }
@@ -224,6 +238,7 @@ export function ProfileSettingsView() {
 
       <div className="max-w-2xl space-y-6">
         {!isDemoMode && <WorkspaceRegionSetting/>}
+        {!isDemoMode && <PracticeCountrySettings />}
         {/* Profile Information */}
         <Card>
           <CardHeader>
@@ -337,6 +352,8 @@ export function ProfileSettingsView() {
               />
             </div>
 
+            {usPractice && <div><Label htmlFor="individual-npi">{ui("Individual NPI")}</Label>
+              <Input id="individual-npi" maxLength={10} value={profile.individualNpi} onChange={e => setProfile({...profile, individualNpi: e.target.value})} /></div>}
             <Button variant="medical" onClick={handleSaveProfile} disabled={isLoading}>
               <Save className="w-4 h-4 mr-2" />
               {ui("Save Profile")}

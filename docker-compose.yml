@@ -66,6 +66,21 @@ services:
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set in .env}
       CRON_SECRET: ${CRON_SECRET:-}
+      # Pass only explicitly configured US settings. Omitted and empty allowlists differ.
+      US_PHI_ALLOWED_PROVIDERS:
+      US_PHI_CHAT_PROVIDER:
+      US_PHI_TRANSCRIBE_PROVIDER:
+      US_PHI_AWS_REGION:
+      US_BEDROCK_MODEL:
+      US_SELF_HOSTED_BASE_URL:
+      US_SELF_HOSTED_MODEL:
+      US_SELF_HOSTED_API_KEY:
+      US_SELF_HOSTED_CA_FILE:
+      US_SELF_HOSTED_ALLOW_HTTP:
+      US_OPENAI_MODEL:
+      US_OPENAI_API_KEY:
+      US_ANTHROPIC_MODEL:
+      US_ANTHROPIC_API_KEY:
       AI_GATEWAY_URL: ${AI_GATEWAY_URL:-}
       AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
       AI_MODEL_FLASH: ${AI_MODEL_FLASH:-}

@@ -143,6 +143,13 @@ export interface ChatCompletionResult {
   failover: boolean;
 }
 
+/** Shared wire format for direct OpenAI-compatible chat transports. */
+export function postCompatibleChat(url: string, key: string, body: object, signal: AbortSignal,
+  doFetch: typeof fetch, transport: RequestInit = {}): Promise<Response> {
+  return doFetch(url, { ...transport, method:'POST', redirect:'error', signal,
+    headers:{'Content-Type':'application/json', ...(key && {Authorization:'Bearer ' + key})}, body:JSON.stringify(body) });
+}
+
 /**
  * One chat call, with the one failover this deployment actually has.
  *
@@ -184,20 +191,10 @@ export async function chatCompletionWithFailover(
   let primary: Response | null = null;
   let primaryError: unknown;
   try {
-    primary = await doFetch(primaryUrl, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { Authorization: `Bearer ${primaryKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: primaryModel,
-        max_tokens: request.maxTokens,
-        messages: [
-          { role: 'system', content: request.system },
-          { role: 'user', content: request.user },
-        ],
-      }),
-    });
+    primary = await postCompatibleChat(primaryUrl, primaryKey, {
+      model:primaryModel, max_tokens:request.maxTokens,
+      messages:[{role:'system',content:request.system},{role:'user',content:request.user}],
+    }, AbortSignal.timeout(timeoutMs), doFetch);
   } catch (err) {
     primaryError = err;
   }

@@ -60,7 +60,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
 import { useWorkspaceRegion } from '@/hooks/useWorkspaceRegion';
 import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
-import { hasModule } from "@/lib/jurisdiction";
+import { hasModule, practiceFeatures } from "@/lib/jurisdiction";
 import { PersonalDictionary } from './PersonalDictionary';
 import { ScribeTemplateEditor } from "./ScribeTemplateEditor";
 import { ScribeConsent } from "./ScribeConsent";
@@ -227,7 +227,7 @@ export function VoiceNoteGenerator({
   // Coding suggestions come back in the practice's code sets; CPT exists only
   // where the practice bills it.
   const workspaceRegion = useWorkspaceRegion();
-  const { code: jurisdictionCode, jurisdiction } = usePracticeJurisdiction();
+  const { code: jurisdictionCode, jurisdiction, loading: jurisdictionLoading, failed: jurisdictionFailed } = usePracticeJurisdiction();
   const billsCpt = hasModule(jurisdictionCode, "cpt_procedure_coding");
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
   const [isCoding, setIsCoding] = useState(false);
@@ -410,7 +410,6 @@ export function VoiceNoteGenerator({
    * while the clinician is still deciding what to do about it.
    */
   const [identityError, setIdentityError] = useState<string | null>(null);
-  const aiConsented = consentCovers(consent, encounterPatientId);
   const aiConsentKindRef = useRef<ConsentKind>('cross-border');
   const wasListeningRef = useRef(false);
   const pendingAmbientRef = useRef(false);
@@ -493,6 +492,11 @@ export function VoiceNoteGenerator({
   // otherwise re-run this on every render, and each run sets a new array, which
   // causes the next render. That is an infinite fetch loop against the
   // database, not merely a wasted effect.
+  const { requiresVisitRecordingConsent, usesSignedCodingReview } = practiceFeatures(jurisdictionCode);
+  const recordingVisitId = requiresVisitRecordingConsent ? workspace.captureId ?? undefined : undefined;
+  const visitReady = !jurisdictionLoading && !jurisdictionFailed && (!requiresVisitRecordingConsent || Boolean(recordingVisitId));
+  const aiConsented = visitReady && consentCovers(consent, encounterPatientId) &&
+    (!requiresVisitRecordingConsent || consent?.recordingVisitId === recordingVisitId);
   const physicianId = user?.id ?? null;
 
   /**
@@ -1308,7 +1312,7 @@ export function VoiceNoteGenerator({
           variant: ignored ? "destructive" : undefined,
         });
         // Coding suggestions in ambient mode, where the deployment allows them.
-        if (ambientMode && aiClinicalFunctions === true) {
+        if (ambientMode && aiClinicalFunctions === true && !usesSignedCodingReview) {
           setIsCoding(true);
           try {
             const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
@@ -1341,7 +1345,7 @@ export function VoiceNoteGenerator({
     // was selected when the screen opened, including the SOAP default that is
     // in place before the templates have loaded.
   }, [
-    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, previousVisits, scribeStyleMode, visitContext, toast, transcript, turns, intakeSelection, appointmentId,
+    aiConsented, ambientMode, aiClinicalFunctions, usesSignedCodingReview, onNoteGenerated, patientContext, previousVisits, scribeStyleMode, visitContext, toast, transcript, turns, intakeSelection, appointmentId,
     activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat, mixedNeedsNoteLanguage, ui,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
@@ -1477,6 +1481,7 @@ export function VoiceNoteGenerator({
     setLocalRecoveryRefresh(n => n + 1);
     setRecoveryRefresh(value => value + 1);
     metricSessionRef.current = null;
+    if (requiresVisitRecordingConsent) setConsent(null);
     setLivePreview(false);
     setTranscript("");
     setIntakeSelection(null);
@@ -1763,21 +1768,22 @@ export function VoiceNoteGenerator({
             confirmed={callConsent} onConfirm={setCallConsent} visit={visitKind}
             disabled={encounterActive || busy || sessionStarted || phone.selected}
             recording={isRecording} levels={sourceLevels} />
-          {captureMode==='microphone'&&<PhoneMicrophone phone={phone} patientName={encounterPatientName??''} disabled={!canChangeDevice(recordingState)||busy||!encounterPatientId||!workspace.captureId||Boolean(desktop.available&&!desktop.ready)}/>}
+          {captureMode==='microphone'&&<PhoneMicrophone phone={phone} patientName={encounterPatientName??''} disabled={!canChangeDevice(recordingState)||busy||!visitReady||(requiresVisitRecordingConsent&&!aiConsented)||!encounterPatientId||!workspace.captureId||Boolean(desktop.available&&!desktop.ready)}/>}
 
           {/* Consent is not obtainable before the patient is known. Ticked with
               no patient, ScribeConsent returns early and records nothing, so
               the session would proceed on a consent that exists only in
               component state and against no chart at all. */}
           <ScribeConsent
+            recordingVisitId={recordingVisitId}
             patientId={encounterPatientId}
             consented={aiConsented}
-            disabled={isListening || busy || !encounterPatientId}
+            disabled={isListening || busy || !encounterPatientId || !visitReady}
             onConsented={(value, kind) => {
               aiConsentKindRef.current = kind;
               // Recorded against the patient it was given for, so moving the
               // encounter to anyone else withdraws it by construction.
-              setConsent(value && encounterPatientId ? { patientId: encounterPatientId, kind } : null);
+              setConsent(value && encounterPatientId ? { patientId: encounterPatientId, kind, recordingVisitId } : null);
             }}
           />
 
@@ -1845,7 +1851,7 @@ export function VoiceNoteGenerator({
               <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
               <div>
                 <Label htmlFor="scribe-ambient-mode" className="text-sm font-medium cursor-pointer">{ui("Ambient scribe mode")}</Label>
-                <p className="text-xs text-muted-foreground">{aiClinicalFunctions === true
+                <p className="text-xs text-muted-foreground">{aiClinicalFunctions === true && !usesSignedCodingReview
                     ? (billsCpt
                       ? ui("Drafts the note as you talk, then identifies speakers and suggests ICD/CPT codes when you stop.")
                       : ui("Drafts the note as you talk, then identifies speakers and suggests {system} diagnosis codes when you stop.", { system: jurisdiction.diagnosisSystem }))

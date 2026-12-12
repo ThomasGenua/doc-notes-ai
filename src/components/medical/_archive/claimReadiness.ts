@@ -1,3 +1,4 @@
+import { validNpi } from '@/lib/usFormats';
 import type { EDIValidationError } from './edi';
 
 /**
@@ -147,7 +148,7 @@ export function assessClaimReadiness(input: ClaimReadinessInput): {
   // --- Who is sending, and to whom -----------------------------------------
   // These were 'SENDER' and 'RECEIVER'. A clearinghouse rejects the file, or
   // worse routes it somewhere by coincidence.
-  if (blank(practice?.npi)) {
+  if (!validNpi(practice?.npi ?? '')) {
     errors.push(error('practice.npi', 'Practice NPI is required and is used as the sender ID'));
   }
   if (blank(practice?.tax_id)) {
@@ -217,19 +218,22 @@ export function assessClaimReadiness(input: ClaimReadinessInput): {
       error('serviceLines', 'At least one service line is required; a default procedure must never be supplied'),
     );
   } else {
+    let cents = 0;
     lines.forEach((line, index) => {
       if (procedureCodeOf(line) === null) {
         errors.push(
           error(`serviceLines[${index}].cptCode`, `Service line ${index + 1} has no procedure code`),
         );
       }
-      const charge = (line as { charge?: unknown }).charge;
-      if (charge !== undefined && charge !== null && !(Number(charge) > 0)) {
+      const charge = (line as { charge?: unknown } | null)?.charge;
+      cents += Math.round(Number(charge) * 100);
+      if (!Number.isFinite(Number(charge)) || !(Number(charge) > 0)) {
         errors.push(
           error(`serviceLines[${index}].charge`, `Service line ${index + 1} has no positive charge`),
         );
       }
     });
+    if (cents !== Math.round(claim.totalBilled * 100)) errors.push(error('claim.totalBilled','Service lines must balance to the claim total'));
   }
 
   if (!(claim.totalBilled > 0)) {

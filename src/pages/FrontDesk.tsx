@@ -1,3 +1,4 @@
+import { practiceFeatures } from '@/lib/jurisdiction';
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ReceptionRequests } from '@/components/medical/ReceptionRequests';
@@ -26,6 +27,7 @@ import {
   type FrontDeskVisit,
 } from '@/lib/api/client';
 import { clinicAppointmentTime, formatClinicTime, formatUiCalendarDate, formatUiClinicTime } from '@/lib/clinicTime';
+import { usDate, validNanp } from '@/lib/usFormats';
 import { validateHealthCard } from '@/lib/healthCard';
 import {
   DESK_ACTION_LABELS,
@@ -264,6 +266,7 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
       <DeskFollowupQueue key={practiceId} practiceId={practiceId} clinicians={overview.clinicians} refresh={refresh} onBooked={reload}/>
       {booking && (
         <BookVisitDialog
+          us={practiceFeatures(overview.practice.country).usesUsDemographics}
           practiceId={practiceId}
           clinicians={overview.clinicians}
           clinicianId={booking}
@@ -352,6 +355,7 @@ function VisitRow({ visit, practiceId, onChanged, onMove }: { visit: FrontDeskVi
 }
 
 interface BookProps {
+  us: boolean;
   practiceId: string;
   clinicians: FrontDeskOverview['clinicians'];
   clinicianId: string;
@@ -360,7 +364,7 @@ interface BookProps {
   onBooked: (visit: FrontDeskVisit) => void;
 }
 
-function BookVisitDialog({ practiceId, clinicians, clinicianId: initialClinician, day, onClose, onBooked }: BookProps) {
+function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClinician, day, onClose, onBooked }: BookProps) {
   const ui = useUiTranslation();
   const [clinicianId, setClinicianId] = useState(initialClinician);
   const [mode, setMode] = useState<'find' | 'new'>('find');
@@ -451,7 +455,7 @@ function BookVisitDialog({ practiceId, clinicians, clinicianId: initialClinician
                         <li key={p.id} className="flex items-center justify-between gap-2 p-2 text-sm">
                           <span>
                             <span className="font-medium" translate="no">{p.lastName}, {p.firstName}</span>
-                            <span className="text-muted-foreground"> · {p.dateOfBirth ?? '—'}{p.healthCardNumber ? ` · ${p.healthCardNumber}` : ''}</span>
+                            <span className="text-muted-foreground"> · {(us && p.dateOfBirth ? usDate(p.dateOfBirth) : p.dateOfBirth) ?? '—'}{!us && p.healthCardNumber ? ` · ${p.healthCardNumber}` : ''}</span>
                           </span>
                           <Button type="button" size="sm" variant="outline" onClick={() => setPatient(p)}>{ui('Select')}</Button>
                         </li>
@@ -460,7 +464,7 @@ function BookVisitDialog({ practiceId, clinicians, clinicianId: initialClinician
                   )}
                 </form>
               ) : (
-                <PatientForm
+                <PatientForm us={us}
                   submitLabel={ui('Register patient')}
                   onSubmit={async (values) => {
                     const result = await api.frontDesk.registerPatient({ practiceId, clinicianId, ...values });
@@ -483,11 +487,11 @@ function BookVisitDialog({ practiceId, clinicians, clinicianId: initialClinician
                 </div>
               </div>
               <p className="text-muted-foreground">
-                {[patient.dateOfBirth, patient.phone, patient.email, patient.healthCardNumber && `${patient.healthCardNumber} ${patient.healthCardProvince ?? ''}`.trim()].filter(Boolean).join(' · ') || ui('No contact details on file')}
+                {[us && patient.dateOfBirth ? usDate(patient.dateOfBirth) : patient.dateOfBirth, patient.phone, patient.email, !us && patient.healthCardNumber && `${patient.healthCardNumber} ${patient.healthCardProvince ?? ''}`.trim()].filter(Boolean).join(' · ') || ui('No contact details on file')}
               </p>
               <ShortNoticePreference key={practiceId+clinicianId+patient.id} practiceId={practiceId} clinicianId={clinicianId} patientId={patient.id}/>
               {editingContact && (
-                <ContactForm
+                <ContactForm us={us}
                   patient={patient}
                   onSaved={(updated) => { setPatient(updated); setEditingContact(false); toast.success(ui('Contact details saved.')); }}
                   save={(values) => api.frontDesk.updateContact(patient.id, { practiceId, ...values })}
@@ -590,7 +594,7 @@ interface PatientValues extends FrontDeskContact {
 }
 
 /** Registers a patient: who they are and how to reach them. */
-function PatientForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit: (values: PatientValues) => Promise<string | null> }) {
+function PatientForm({ us, submitLabel, onSubmit }: { us: boolean; submitLabel: string; onSubmit: (values: PatientValues) => Promise<string | null> }) {
   const ui = useUiTranslation();
   const [values, setValues] = useState({ firstName: '', lastName: '', dateOfBirth: '', phone: '', email: '', healthCardNumber: '', healthCardProvince: 'ON' });
   const [busy, setBusy] = useState(false);
@@ -600,6 +604,10 @@ function PatientForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit:
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (us && values.phone.trim() && !validNanp(values.phone)) {
+      setFailure(ui('Check the 10-digit phone number.'));
+      return;
+    }
     setFailure(null);
     setBusy(true);
     const problem = await onSubmit({
@@ -608,7 +616,7 @@ function PatientForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit:
       ...(values.dateOfBirth ? { dateOfBirth: values.dateOfBirth } : {}),
       ...(values.phone.trim() ? { phone: values.phone.trim() } : {}),
       ...(values.email.trim() ? { email: values.email.trim() } : {}),
-      ...(values.healthCardNumber.trim() ? { healthCardNumber: values.healthCardNumber.trim(), healthCardProvince: values.healthCardProvince } : {}),
+      ...(!us && values.healthCardNumber.trim() ? { healthCardNumber: values.healthCardNumber.trim(), healthCardProvince: values.healthCardProvince } : {}),
     });
     setBusy(false);
     if (problem) setFailure(problem);
@@ -621,7 +629,7 @@ function PatientForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit:
       <Field label={ui('Date of birth')} htmlFor="patient-dob"><Input id="patient-dob" type="date" value={values.dateOfBirth} onChange={set('dateOfBirth')} /></Field>
       <Field label={ui('Phone')} htmlFor="patient-phone"><Input id="patient-phone" type="tel" value={values.phone} onChange={set('phone')} autoComplete="off" /></Field>
       <Field label={ui('Email')} htmlFor="patient-email"><Input id="patient-email" type="email" value={values.email} onChange={set('email')} autoComplete="off" /></Field>
-      <Field label={ui('Health card province')} htmlFor="patient-card-province">
+      {!us && <><Field label={ui('Health card province')} htmlFor="patient-card-province">
         <Select value={values.healthCardProvince} onValueChange={(v) => setValues((s) => ({ ...s, healthCardProvince: v }))}>
           <SelectTrigger id="patient-card-province"><SelectValue /></SelectTrigger>
           <SelectContent>{PROVINCES.map((p) => <SelectItem key={p.code} value={p.code}>{p.code}</SelectItem>)}</SelectContent>
@@ -630,7 +638,7 @@ function PatientForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit:
       <div className="sm:col-span-2">
         <Field label={ui('Health card number')} htmlFor="patient-card"><Input id="patient-card" value={values.healthCardNumber} onChange={set('healthCardNumber')} autoComplete="off" /></Field>
         {card && !card.valid && <p className="mt-1 text-xs text-muted-foreground">{card.message}</p>}
-      </div>
+      </div></>}
       {failure && <p role="alert" className="text-sm text-destructive sm:col-span-2">{failure}</p>}
       <div className="sm:col-span-2">
         <Button type="submit" variant="outline" disabled={busy || !values.firstName.trim() || !values.lastName.trim()}>
@@ -642,7 +650,8 @@ function PatientForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit:
 }
 
 /** Corrects how to reach a patient, and their health card. Name and date of birth stay with the clinician. */
-function ContactForm({ patient, save, onSaved }: {
+function ContactForm({ us, patient, save, onSaved }: {
+  us: boolean;
   patient: FrontDeskPatient;
   save: (values: FrontDeskContact) => ReturnType<typeof api.frontDesk.updateContact>;
   onSaved: (patient: FrontDeskPatient) => void;
@@ -662,14 +671,18 @@ function ContactForm({ patient, save, onSaved }: {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (us && values.phone.trim() && !validNanp(values.phone)) {
+      setFailure(ui('Check the 10-digit phone number.'));
+      return;
+    }
     setFailure(null);
     setBusy(true);
     const result = await save({
       phone: values.phone,
       email: values.email,
       address: values.address,
-      healthCardNumber: values.healthCardNumber,
-      healthCardProvince: values.healthCardNumber.trim() ? values.healthCardProvince : '',
+      ...(!us ? { healthCardNumber: values.healthCardNumber,
+        healthCardProvince: values.healthCardNumber.trim() ? values.healthCardProvince : '' } : {}),
     });
     setBusy(false);
     if (result.error || !result.data) {
@@ -684,14 +697,14 @@ function ContactForm({ patient, save, onSaved }: {
       <Field label={ui('Phone')} htmlFor="contact-phone"><Input id="contact-phone" type="tel" value={values.phone} onChange={set('phone')} autoComplete="off" /></Field>
       <Field label={ui('Email')} htmlFor="contact-email"><Input id="contact-email" type="email" value={values.email} onChange={set('email')} autoComplete="off" /></Field>
       <div className="sm:col-span-2"><Field label={ui('Address')} htmlFor="contact-address"><Input id="contact-address" value={values.address} onChange={set('address')} autoComplete="off" /></Field></div>
-      <Field label={ui('Health card number')} htmlFor="contact-card"><Input id="contact-card" value={values.healthCardNumber} onChange={set('healthCardNumber')} autoComplete="off" /></Field>
+      {!us && <><Field label={ui('Health card number')} htmlFor="contact-card"><Input id="contact-card" value={values.healthCardNumber} onChange={set('healthCardNumber')} autoComplete="off" /></Field>
       <Field label={ui('Health card province')} htmlFor="contact-card-province">
         <Select value={values.healthCardProvince} onValueChange={(v) => setValues((s) => ({ ...s, healthCardProvince: v }))}>
           <SelectTrigger id="contact-card-province"><SelectValue /></SelectTrigger>
           <SelectContent>{PROVINCES.map((p) => <SelectItem key={p.code} value={p.code}>{p.code}</SelectItem>)}</SelectContent>
         </Select>
       </Field>
-      {card && !card.valid && <p className="text-xs text-muted-foreground sm:col-span-2">{card.message}</p>}
+      {card && !card.valid && <p className="text-xs text-muted-foreground sm:col-span-2">{card.message}</p>}</>}
       {failure && <p role="alert" className="text-sm text-destructive sm:col-span-2">{failure}</p>}
       <div className="sm:col-span-2">
         <Button type="submit" variant="outline" size="sm" disabled={busy}>

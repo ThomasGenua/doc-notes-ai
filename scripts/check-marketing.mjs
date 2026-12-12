@@ -1,7 +1,9 @@
+import { checkUsClaims } from './us-claims.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 for (const route of ['', 'features', 'how-it-works', 'faq', 'pricing', 'practice', 'contact', 'privacy', 'terms']) {
   const html = await readFile('dist/' + (route ? route + '/' : '') + 'index.html', 'utf8');
+  checkUsClaims(html, route || '/');
   assert.match(html, /<h1\b/, route + ' has prerendered content');
   assert.equal((html.match(/<title\b/g) ?? []).length, 1, route + ' has one initial title');
   assert.ok(!html.includes('/src/'), route + ' uses built assets');

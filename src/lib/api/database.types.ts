@@ -1,3 +1,4 @@
+export type AiProcessingConsentKind = 'in-canada' | 'cross-border' | 'us-practice';
 /** Standalone API projections: no clinical text is present in the staff queue. */
 export type VisitAccountKind = 'claim' | 'eligibility' | 'invoice' | 'excluded';
 export interface VisitAccountRow {
@@ -4768,6 +4769,8 @@ export type Database = {
           preferred_contact_method: string | null
           retention_until: string | null
           updated_at: string
+          us_state: string | null
+          us_zip: string | null
         }
         Insert: {
           address?: string | null
@@ -4801,6 +4804,8 @@ export type Database = {
           preferred_contact_method?: string | null
           retention_until?: string | null
           updated_at?: string
+          us_state?: string | null
+          us_zip?: string | null
         }
         Update: {
           address?: string | null
@@ -4834,6 +4839,8 @@ export type Database = {
           preferred_contact_method?: string | null
           retention_until?: string | null
           updated_at?: string
+          us_state?: string | null
+          us_zip?: string | null
         }
         Relationships: [
           {
@@ -5289,6 +5296,7 @@ export type Database = {
           procedure_system: string
           subdivision: string | null
           tax_id: string | null
+          taxonomy_code: string | null
           updated_at: string
           website: string | null
         }
@@ -5308,6 +5316,7 @@ export type Database = {
           procedure_system?: string
           subdivision?: string | null
           tax_id?: string | null
+          taxonomy_code?: string | null
           updated_at?: string
           website?: string | null
         }
@@ -5327,6 +5336,7 @@ export type Database = {
           procedure_system?: string
           subdivision?: string | null
           tax_id?: string | null
+          taxonomy_code?: string | null
           updated_at?: string
           website?: string | null
         }
@@ -5537,6 +5547,7 @@ export type Database = {
           id: string
           identity_verified: boolean
           identity_verified_at: string | null
+          individual_npi: string | null
           license_number: string | null
           licensing_college: string | null
           note_section_order: string[]
@@ -5564,6 +5575,7 @@ export type Database = {
           id?: string
           identity_verified?: boolean
           identity_verified_at?: string | null
+          individual_npi?: string | null
           license_number?: string | null
           licensing_college?: string | null
           note_section_order?: string[]
@@ -5591,6 +5603,7 @@ export type Database = {
           id?: string
           identity_verified?: boolean
           identity_verified_at?: string | null
+          individual_npi?: string | null
           license_number?: string | null
           licensing_college?: string | null
           note_section_order?: string[]

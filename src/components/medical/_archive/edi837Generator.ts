@@ -10,6 +10,7 @@ import {
   EDIServiceLine,
   EDIDiagnosisCode,
 } from './edi';
+import { validNpi, validEin, validTaxonomy } from '@/lib/usFormats';
 import { format } from 'date-fns';
 
 // Segment terminator and element separator
@@ -73,11 +74,38 @@ export function validateClaimForEDI(claim: EDI837ClaimData): EDIValidationResult
   const errors: EDIValidationError[] = [];
   const warnings: EDIValidationError[] = [];
 
+  const unsafeElement = (value: unknown): boolean => {
+    if (value instanceof Date) return !Number.isFinite(value.getTime());
+    if (typeof value === 'string') return /[~*:^\r\n]/.test(value);
+    return Boolean(value && typeof value === 'object' && Object.values(value).some(unsafeElement));
+  };
+  if (!/^[A-Z0-9]{2}$/.test(claim.claim.filingIndicator ?? '') ||
+      !['A','B','C'].includes(claim.claim.providerAssignmentCode ?? '') ||
+      !['Y','I'].includes(claim.claim.releaseInfoCode ?? '') ||
+      !['Y','N'].includes(claim.claim.assignmentAccepted)) {
+    errors.push({field:'claim',message:'Check filing indicator, assignment and release particulars',severity:'error'});
+  }
+  if (unsafeElement(claim)) errors.push({field:'elements',message:'Invalid date or reserved X12 separator in input',severity:'error'});
+  if (!/^\d{1,9}$/.test(claim.interchange.controlNumber) ||
+      ![claim.interchange.senderQualifier,claim.interchange.receiverQualifier].every(q => /^[A-Z0-9]{2}$/.test(q)) ||
+      ![claim.interchange.senderId,claim.interchange.receiverId].every(id => /^[\x20-\x7E]{1,15}$/.test(id))) {
+    errors.push({field:'interchange',message:'Invalid interchange control or identifier',severity:'error'});
+  }
+  if (claim.serviceLines.some(line => line.renderingProviderNpi && !validNpi(line.renderingProviderNpi))) {
+    errors.push({field:'serviceLines.renderingProviderNpi',message:'Invalid rendering provider NPI',severity:'error'});
+  }
+  if (claim.billingProvider.taxonomyCode && !validTaxonomy(claim.billingProvider.taxonomyCode)) {
+    errors.push({field:'billingProvider.taxonomyCode',message:'Invalid provider taxonomy',severity:'error'});
+  }
+  const totalCents = claim.serviceLines.reduce((sum,line) => sum + Math.round(line.charge * 100),0);
+  if (totalCents !== Math.round(claim.claim.totalCharge * 100)) {
+    errors.push({field:'claim.totalCharge',message:'Claim total must equal the sum of service line charges',severity:'error'});
+  }
   // Billing Provider validations
-  if (!claim.billingProvider.npi || claim.billingProvider.npi.length !== 10) {
+  if (!validNpi(claim.billingProvider.npi)) {
     errors.push({ field: 'billingProvider.npi', message: 'Valid 10-digit NPI is required', severity: 'error' });
   }
-  if (!claim.billingProvider.taxId) {
+  if (!validEin(claim.billingProvider.taxId)) {
     errors.push({ field: 'billingProvider.taxId', message: 'Tax ID is required', severity: 'error' });
   }
   if (!claim.billingProvider.name) {
@@ -122,7 +150,7 @@ export function validateClaimForEDI(claim: EDI837ClaimData): EDIValidationResult
   if (!claim.claim.claimId) {
     errors.push({ field: 'claim.claimId', message: 'Claim ID is required', severity: 'error' });
   }
-  if (claim.claim.totalCharge <= 0) {
+  if (!Number.isFinite(claim.claim.totalCharge) || claim.claim.totalCharge <= 0) {
     errors.push({ field: 'claim.totalCharge', message: 'Total charge must be greater than 0', severity: 'error' });
   }
 
@@ -131,7 +159,7 @@ export function validateClaimForEDI(claim: EDI837ClaimData): EDIValidationResult
     errors.push({ field: 'diagnoses', message: 'At least one diagnosis code is required', severity: 'error' });
   }
   if (claim.diagnoses.length > 12) {
-    warnings.push({ field: 'diagnoses', message: 'Maximum 12 diagnosis codes recommended', severity: 'warning' });
+    errors.push({ field: 'diagnoses', message: 'At most 12 diagnoses can be represented', severity: 'error' });
   }
 
   // Service line validations
@@ -142,13 +170,13 @@ export function validateClaimForEDI(claim: EDI837ClaimData): EDIValidationResult
     if (!line.cptCode) {
       errors.push({ field: `serviceLines[${idx}].cptCode`, message: `Service line ${idx + 1}: CPT code is required`, severity: 'error' });
     }
-    if (line.charge <= 0) {
+    if (!Number.isFinite(line.charge) || line.charge <= 0) {
       errors.push({ field: `serviceLines[${idx}].charge`, message: `Service line ${idx + 1}: Charge must be greater than 0`, severity: 'error' });
     }
-    if (line.units <= 0) {
+    if (!Number.isInteger(line.units) || line.units <= 0) {
       errors.push({ field: `serviceLines[${idx}].units`, message: `Service line ${idx + 1}: Units must be greater than 0`, severity: 'error' });
     }
-    if (line.diagnosisPointers.length === 0) {
+    if (!line.diagnosisPointers.length || line.diagnosisPointers.length > 4 || line.diagnosisPointers.some(i => !Number.isInteger(i) || i < 1 || i > claim.diagnoses.length)) {
       errors.push({ field: `serviceLines[${idx}].diagnosisPointers`, message: `Service line ${idx + 1}: At least one diagnosis pointer is required`, severity: 'error' });
     }
   });
@@ -179,7 +207,7 @@ function generateISA(claim: EDI837ClaimData): string {
     '00501',                                        // ISA12 - Version
     padLeft(claim.interchange.controlNumber, 9),   // ISA13 - Control Number
     '0',                                            // ISA14 - Ack Requested
-    'P',                                            // ISA15 - Usage Indicator (P=Production, T=Test)
+    'T',                                            // Synthetic interchange only
     ':'                                             // ISA16 - Component Separator
   );
 }
@@ -317,10 +345,10 @@ function generate2000B(claim: EDI837ClaimData, hlCounter: number, parentHL: numb
   lines.push(seg(
     'SBR',
     sub.payerResponsibilityCode,                   // SBR01 - Payer Responsibility
-    sub.relationshipCode,                          // SBR02 - Relationship Code
+    hasPatient ? '' : sub.relationshipCode,     // The dependent relationship belongs in PAT01.
     sub.groupNumber || '',                         // SBR03 - Group Number
     '', '', '', '', '',
-    ''                                             // SBR09 - Claim Filing Indicator
+    claim.claim.filingIndicator || ''              // SBR09 - Claim Filing Indicator
   ));
 
   // NM1 - Subscriber Name
@@ -424,9 +452,9 @@ function generate2300(claim: EDI837ClaimData): string[] {
     '', '',                                        // CLM03-04 - Not used
     facilityCode,                                  // CLM05 - Facility/Location
     clm.providerSignatureOnFile ? 'Y' : 'N',       // CLM06 - Provider signature
-    clm.assignmentAccepted,                        // CLM07 - Assignment accepted
-    clm.releaseInfoCode,                           // CLM08 - Benefit assignment
-    'Y'                                            // CLM09 - Release of info
+    clm.providerAssignmentCode || '',              // CLM07 - Provider assignment
+    clm.assignmentAccepted,                        // CLM08 - Benefit assignment
+    clm.releaseInfoCode || ''                      // CLM09 - Release of info
   ));
 
   // DTP - Service Date
@@ -561,18 +589,17 @@ export function generateEDI837P(claim: EDI837ClaimData): EDIExportResult {
   const subscriberHL = hlCounter;
   hlCounter++;
 
-  // 2000C - Patient (if different from subscriber)
+  // 2010BB belongs to the subscriber, before any dependent hierarchy.
+  const payerLines = generate2010BB(claim);
+  lines.push(...payerLines);
+  segmentCount += payerLines.length;
+
   const patientLines = generate2000C(claim, hlCounter, subscriberHL);
   if (patientLines.length > 0) {
     lines.push(...patientLines);
     segmentCount += patientLines.length;
     hlCounter++;
   }
-
-  // 2010BB - Payer
-  const payerLines = generate2010BB(claim);
-  lines.push(...payerLines);
-  segmentCount += payerLines.length;
 
   // 2300 - Claim Info
   const claimLines = generate2300(claim);
@@ -609,6 +636,7 @@ export function generateEDI837P(claim: EDI837ClaimData): EDIExportResult {
 export function generateBatchEDI837P(batch: EDI837BatchData): EDIExportResult {
   const errors: string[] = [];
   
+  if (!batch.claims.length || batch.claims.length > 9999) return {success:false, claimCount:0, errors:['Expected 1 to 9999 claims']};
   // Validate all claims first
   batch.claims.forEach((claim, idx) => {
     const fullClaim: EDI837ClaimData = {
@@ -705,16 +733,16 @@ export function generateBatchEDI837P(batch: EDI837BatchData): EDIExportResult {
     const subscriberHL = hlCounter;
     hlCounter++;
 
+    const payerLines = generate2010BB(fullClaim);
+    lines.push(...payerLines);
+    segmentCount += payerLines.length;
+
     const patientLines = generate2000C(fullClaim, hlCounter, subscriberHL);
     if (patientLines.length > 0) {
       lines.push(...patientLines);
       segmentCount += patientLines.length;
       hlCounter++;
     }
-
-    const payerLines = generate2010BB(fullClaim);
-    lines.push(...payerLines);
-    segmentCount += payerLines.length;
 
     const claimLines = generate2300(fullClaim);
     lines.push(...claimLines);

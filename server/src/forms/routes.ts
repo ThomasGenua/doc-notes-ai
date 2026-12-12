@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import express, { type Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -54,6 +55,7 @@ export function formDraftingRoutes(app: Express): void {
       cleaned.push({ id: item.id, kind: item.kind as SourceKind });
     }
 
+    await refuseLegacyEgress(req.actor, 'legacy gateway');
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 

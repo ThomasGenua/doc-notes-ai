@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
+const practice = vi.hoisted(() => ({ code: 'CA' }));
+vi.mock('./usePracticeJurisdiction', () => ({ usePracticeJurisdiction: () => practice }));
 const maybeSingle = vi.fn();
 const update = vi.fn();
 
@@ -22,6 +24,7 @@ const { useSecurityPreferences, resetSecurityPreferences, DEFAULT_SESSION_TIMEOU
   await import('./useSecurityPreferences');
 
 beforeEach(() => {
+  practice.code = "CA";
   resetSecurityPreferences();
   maybeSingle.mockReset();
   update.mockReset();
@@ -29,6 +32,16 @@ beforeEach(() => {
 });
 
 describe('useSecurityPreferences', () => {
+  it('defaults a US practice to fifteen minutes while respecting an explicit setting', async () => {
+    practice.code = 'US';
+    maybeSingle.mockResolvedValue({data:{session_timeout_minutes:null}});
+    const {result} = renderHook(()=>useSecurityPreferences());
+    await waitFor(()=>expect(result.current.loading).toBe(false));
+    expect(result.current.sessionTimeoutMinutes).toBe(15);
+    await act(async()=>{await result.current.save({sessionTimeoutMinutes:30});});
+    expect(result.current.sessionTimeoutMinutes).toBe(30);
+  });
+
   it('reads stored preferences', async () => {
     maybeSingle.mockResolvedValue({
       data: { session_timeout_minutes: 10, encounter_audio_retention_days: 90 },

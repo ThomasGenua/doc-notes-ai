@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
 import {config} from '../../config.js';
@@ -48,6 +49,7 @@ export async function retrieve(endpoint:'esearch'|'efetch',parameters:Record<str
   finally{await new Promise(resolve=>setTimeout(resolve,Math.max(0,500-(Date.now()-started))));}
 }
 export async function withProvider<T>(actor:Actor,fn:()=>Promise<T>){
+  await refuseLegacyEgress(actor, 'external research');
   return withActor(actor,async tx=>{if(!(await tx.query("SELECT pg_try_advisory_xact_lock(hashtext('research:pubmed')) AS available")).rows[0]?.available)throw new WorkflowError(429,'The shared research service is busy. Please retry shortly.');return fn();});
 }
 const drafts=z.object({findings:z.array(z.object({pmid,quote:z.string().min(15).max(240),interpretation:z.string().min(5).max(1200)}).strict()).max(10),questions:z.array(z.string().min(5).max(500)).max(6)}).strict();

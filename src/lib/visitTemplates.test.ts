@@ -13,6 +13,18 @@ describe('visit templates', () => {
     expect(visitTemplateLabels(inEnglish).annual.name).toBe('Annual health exam');
   });
 
+  it('offers US SOAP and office decision-making blanks only in US practices', () => {
+    const templates = visitTemplatesFor('en', false, 'US');
+    expect(templates.map(t => t.id)).toEqual(['us-soap', 'us-office']);
+    for (const template of templates) {
+      const fields = template.body.split('\n').filter(line => line && !line.endsWith(':'));
+      expect(fields.every(line => line.endsWith('***'))).toBe(true);
+      expect(unfilledBlanks(template.body)).toBe(fields.length);
+    }
+    expect(visitTemplatesFor('en', false, 'CA')).toBe(VISIT_TEMPLATES);
+    expect(visitTemplatesFor('fr', true, 'CA')).toBe(VISIT_TEMPLATES_FR);
+  });
+
   it('every starter has blanks, so it cannot be signed untouched', () => {
     for (const t of VISIT_TEMPLATES) expect(unfilledBlanks(t.body)).toBeGreaterThan(0);
   });

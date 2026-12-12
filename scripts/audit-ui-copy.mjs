@@ -1,9 +1,35 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { checkUsClaims } from './us-claims.mjs';
 import ts from 'typescript';
 
 // Read-only inventory of literal presentation text. Does not rewrite DOM,
 // patient data, field values, language codes, persistence keys or source text.
 const files = process.argv.slice(2);
+// Check literal text and static concatenations, including translated copy and JSX.
+function auditSource(file) {
+  const source = ts.createSourceFile(file, fs.readFileSync(file,'utf8'), ts.ScriptTarget.Latest, true,
+    file.endsWith('tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  function literal(node) {
+    if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) return node.text;
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) return literal(node.left) + literal(node.right);
+    return '';
+  }
+  function visit(node) {
+    const value = literal(node);
+    if (value) checkUsClaims(value, file + ':' + (1 + source.getLineAndCharacterOfPosition(node.getStart(source)).line));
+    ts.forEachChild(node,visit);
+  }
+  visit(source);
+}
+function auditDirectory(dir) {
+  for (const item of fs.readdirSync(dir,{withFileTypes:true})) {
+    const file = path.join(dir,item.name);
+    if (item.isDirectory()) { if (item.name !== '_archive') auditDirectory(file); }
+    else if (/\.tsx?$/.test(file) && !/\.(?:test|spec|d)\.tsx?$/.test(file)) auditSource(file);
+  }
+}
+if (files.length) files.forEach(auditSource); else auditDirectory('src');
 const catalogFiles = ['uiMessages', 'workflowMessages', 'authMessages', 'clinicalMessages', 'continuationMessages', 'reviewMessages', 'emrMessages'].map(name => 'src/lib/' + name + '.ts');
 const known = new Set();
 for (const file of catalogFiles.filter(file => fs.existsSync(file))) {

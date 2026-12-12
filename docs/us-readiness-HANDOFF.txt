@@ -1,0 +1,47 @@
+# US practice readiness
+
+Branch `auto/us-readiness` tracks the existing draft PR #394 at https://github.com/ThomasGenua/doc-notes-ai/pull/394. The summary below records the first pass.
+
+## Summary for the draft PR
+
+Practices retain Canada as the default. Owners and admins can confirm a country change in Profile Settings. The database records the change. US clinicians get US patient identifiers and coverage, format and unit defaults, validated NPIs, blank SOAP and office/outpatient starters, a visit-specific recording acknowledgement, and a 15-minute initial idle limit. Canadian view availability is checked against the pre-change matrix. The OHIP implementation, Canadian fee schedules, Canadian starters, pricing and model settings were left intact.
+
+## Billing evaluation
+
+The frontend requires VITE_ENABLE_US_BILLING=1 at build time. The standalone API requires ENABLE_US_BILLING=1 at runtime. Both default off. A newly signed US note is bound to its practice and signing clinician. Suggestions show supporting excerpts. Export uses the clinician-confirmed revision and includes the biller footer. The 837P and 835 screens remain archived. Local synthetic files were tested for selected interchange structures. Do not use them to submit claims.
+
+## Verification
+
+- Both npm ci installs passed in the isolated worktree. Checks used Node 22 from the CI major version.
+- Frontend npm test passed 3,862 Vitest tests and 23 diagnostic tests. Typecheck, lint, and the default build passed. Lint reported 333 warnings and zero errors.
+- The US-flag-enabled Vite build passed. Both standalone copy checks passed. The default bundle-scope check found 29 expected screens and excluded 106 others.
+- Server build and typecheck passed. Standard npm test without a DB passed 886 tests with 13 skipped. All server test files also ran against disposable local PostgreSQL 16 with the restricted application role, four workers and forced exit for open test handles. That run passed 1,836 tests with 16 skipped and zero failures. The two server runs overlap.
+- Fresh local database initialization applied 256 migrations and skipped two legacy hosted-platform jobs as designed. Schema invariants, generated types and static query checks passed. The static check listed 36 references it cannot verify. The test database container was stopped.
+- The database-backed HTTP test used a loopback mock model. React interaction tests checked unselected suggestions, confirmation and invalidation after edits. A real PDF serializer and packaged font were used for a multipage biller fixture. No live model, clinical encounter, physical printer, payer, clearinghouse or production environment was exercised. Conditional legacy integration and native-tool fixtures were skipped by their own prerequisites.
+
+## Public claims review
+
+- [x] Source-copy and prerendered-marketing checks passed.
+- [x] New public copy makes no regulatory or certification assurance and advertises no BAA.
+- [x] It promises no EHR integration, payer connection, claim submission or coding accuracy.
+- [x] CPT use is restricted to clinician-supplied candidates in the new suggestion flow. The copyright notice is present. The licensing decision remains open.
+
+## Questions for Thomas
+
+Choose the pilot clinic, signing clinician and biller for workflow acceptance. Confirm how multi-practice clinicians should select the jurisdiction per visit and whether older signatures should ever be eligible. Decide who reviews the scope of CPT use and who approves the intended installation. Agree on patient coverage details and service-date and place-of-service rules with the reviewing biller.
+
+## Before clinical rollout
+
+The clinic needs applicable BAAs for hosting, AI and other processors, a risk analysis, written policies, workforce training, an independent penetration test and an incident-response exercise. Assign responsibility for transport and storage encryption, protected audit checkpoints, backup/restore testing, retention, disposal and legal holds. Counsel must assess state recording consent, interstate telehealth and notification law. Payer enrollment and clearinghouse contracts, licensed guides and partner testing are separate prerequisites for any future interchange work. The plan and engineering safeguards describe remaining access-audit gaps, historical notes and operational decisions.
+
+## Second-pass handoff
+
+Review docs/us-phi-routing-plan.md, docs/us-pilot-hosting-aws.md and docs/legal/us-baa-template-DRAFT.md alongside the existing draft PR. US chat and transcription each require an explicit server-side selection. The default provider allowlist alone enables neither operation. Qualify the chosen model, recording formats, deployment, agreements and recovery procedure before any patient data is used. Keep PR #394 in draft for Thomas.
+
+## Second-pass verification
+
+Node 22.23.5. The existing frontend install was reused and npm ci succeeded in server. Root and server typecheck and build passed. Root lint reported 0 errors and 333 warnings. The standalone UI-copy and marketing checks passed. Compose configuration validated with synthetic variables. No deployment was performed.
+
+Root npm test passed 3,863 Vitest tests and 23 diagnostic tests. Standard server npm test without database credentials passed 916 with 13 skipped. Against disposable local PostgreSQL 16 with the restricted application role, the complete server suite passed 1,869 with 16 skipped and zero failures. The two server runs overlap. The database command from server was node --import tsx --test --test-concurrency=4 --test-force-exit "src/**/*.test.ts". Conditional legacy integration, native PDF/OCR and platform-specific fixtures account for skips. Migration 0120, schema invariants, generated type comparison and static query checks passed. The query checker listed 36 references it cannot verify. The disposable database was removed after verification.
+
+The HTTP tests used synthetic records and loopback transports, including certificate rejection, explicit trust of a temporary private CA, and US-to-CA consent invalidation. No real vendor, clinical model, email delivery, payment, production database or restore drill was exercised. The US adapters require installation-specific model, language and access qualification.

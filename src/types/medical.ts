@@ -110,6 +110,8 @@ export interface Patient {
   photoUrl?: string;
   /** Provincial health card number, normalized (no spaces). */
   healthCardNumber?: string;
+  usState?: string;
+  usZip?: string;
   /** Province that issued the card, e.g. 'ON'. */
   healthCardProvince?: string;
 }

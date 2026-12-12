@@ -21,6 +21,23 @@ describe('account emails', () => {
     ({ templates } = await import('./mailer.js'));
   });
 
+  it('constructs token mail from permitted inputs and rejects US clinical recipients before transport', async () => {
+    const {accountMail, sendClinicalMail} = await import('./mailer.js');
+    const to='clinician@example.test';
+    const token='A'.repeat(43);
+    for (const kind of ['passwordReset','verifyEmail','magicLink'] as const) {
+      const input={kind,token,text:'synthetic note',subject:'synthetic subject'};
+      const mail=accountMail(to,input);
+      assert.match(mail.text,new RegExp(token));
+      assert.doesNotMatch(JSON.stringify(mail),/synthetic/);
+    }
+    assert.throws(()=>accountMail(to,{kind:'magicLink',token:'clinical free text'}));
+    const notice={kind:'accountSuspended' as const,accountEmail:to,reason:'synthetic clinical reason'};
+    assert.doesNotMatch(accountMail(to,{...notice,country:'US'}).text,/synthetic clinical reason/);
+    assert.match(accountMail(to,{...notice,country:'CA'}).text,/synthetic clinical reason/);
+    await assert.rejects(sendClinicalMail({to:'patient@example.test',subject:'fixture',text:'fixture'},'US'),/unavailable/);
+  });
+
   const cases = [
     { name: 'verification', build: () => templates.verifyEmail('tok-v'), mode: 'verify', token: 'tok-v', english: /Confirm your email address/, french: /Confirmez votre adresse courriel/ },
     { name: 'password reset', build: () => templates.passwordReset('tok-r'), mode: 'reset', token: 'tok-r', english: /choose a new password/, french: /choisir un nouveau mot de passe/ },

@@ -192,6 +192,20 @@ describe('reminder notifications job', { skip: !HAS_DB }, () => {
     await db.pool.end();
   });
 
+  it('withholds the patient address from the mail transport for a US practice', async () => {
+    db = await import('../db.js');
+    job = await import('./job.js');
+    const f = await fixture();
+    await settings(f, { visit:true, clinicName:true });
+    const patientId=await patient(f,'synthetic-us@example.test');
+    await appointment(f,patientId,new Date(NOW.getTime()+2*3_600_000));
+    await db.withActor({userId:f.physician,email:''},tx=>tx.query("UPDATE public.practices SET country='US' WHERE id=$1",[f.practice]));
+    let attempts=0;
+    const result=await run(f,async()=>{attempts++;return {id:'unexpected'};});
+    assert.equal(result.sent,0);
+    assert.equal(attempts,0);
+  });
+
   it('sends an appointment reminder once and not again on rerun', async () => {
     db = await import('../db.js');
     job = await import('./job.js');

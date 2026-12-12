@@ -1,3 +1,7 @@
+import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
+import { routeForTransfer, unavailableProvider } from './legacy-egress.js';
+import { usTranscribe, UnsupportedAudioLanguage } from './us-adapters.js';
+import { WavReviewError } from './wav-review.js';
 import express, { Router, type Express } from 'express';
 import { dataBoundaryRefusal, deepgramBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
@@ -121,12 +125,13 @@ export async function transcribeUpstream(options: {
   log: { error: (obj: unknown, msg?: string) => void };
 }): Promise<UpstreamTranscription | UpstreamRefusal> {
   const { actor, file, filename, patientId, language, mixed, bias, purpose, signal, log } = options;
+  const route = await routeForTransfer(actor, await practiceCodingJurisdiction(actor), 'transcription');
   const MODEL = options.model ?? transcribeModel();
   const fields = transcriptionFields(MODEL, bias, language);
   const explicitGatewayUrl = process.env.AI_GATEWAY_URL?.trim() || '';
   const apiKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';
   const dgKey = deepgramApiKey();
-  const useDeepgram = Boolean(dgKey) && !explicitGatewayUrl && !options.model;
+  const useDeepgram = !route && Boolean(dgKey) && !explicitGatewayUrl && !options.model;
   const deepgramBase = deepgramApiUrl() || 'https://api.deepgram.com/v1/listen';
   if (useDeepgram) {
     // Refused before the disclosure is written and before a byte of audio is
@@ -139,7 +144,7 @@ export async function transcribeUpstream(options: {
       return { status: 503, error: deepgramRefusal };
     }
   }
-  if (!useDeepgram && !apiKey) {
+  if (!route && !useDeepgram && !apiKey) {
     log.error('AI_GATEWAY_API_KEY is not configured');
     return { status: 503, error: 'Transcription is not configured' };
   }
@@ -149,7 +154,7 @@ export async function transcribeUpstream(options: {
   const unpaid = await aiAccessRefusal(actor.userId);
   if (unpaid) return { status: unpaid.status, ...unpaid.body };
 
-  const providerLabel = useDeepgram
+  const providerLabel = route ? route.id : useDeepgram
     ? `nova-2 via ${new URL(deepgramBase).host}`
     : `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`;
 
@@ -167,7 +172,7 @@ export async function transcribeUpstream(options: {
           // patient's medication and problem list, sent as text alongside
           // their voice. It is a smaller disclosure than the audio it rides
           // with, but it is a separate one and the record says so.
-          vocabulary_chars: useDeepgram ? 0 : (fields.prompt?.length ?? 0),
+          vocabulary_chars: route || useDeepgram ? 0 : (fields.prompt?.length ?? 0),
           language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
           acoustic_diarization: useDeepgram,
         }),
@@ -179,6 +184,16 @@ export async function transcribeUpstream(options: {
   }
 
   const timeout = AbortSignal.timeout(300_000);
+  if (route?.id === 'aws-transcribe') {
+    try {
+      const text = await usTranscribe(route.region, file, mixed ? null : language, signal ? AbortSignal.any([signal, timeout]) : timeout);
+      return { text, timing: 'none', segments: null };
+    } catch (error) {
+      if (error instanceof WavReviewError) return { status: 415, error: 'AWS Transcribe requires a mono 16 kHz PCM16 WAV recording.' };
+      if (error instanceof UnsupportedAudioLanguage) return { status: 422, error: 'The US Transcribe adapter supports English, French and Spanish.' };
+      return unavailableProvider(actor, 'transcription', route.id);
+    }
+  }
   if (useDeepgram) {
     const dgUrl = new URL(deepgramBase);
     dgUrl.searchParams.set('model', 'nova-2');
@@ -342,7 +357,7 @@ export function transcribeRoutes(app: Express): void {
       // The audio being uploaded is the patient's own voice, which makes this
       // the most identifying transfer in the system — it is gated exactly as
       // the text functions are.
-      const boundary = dataBoundaryRefusal();
+      const boundary = await practiceCodingJurisdiction(request.actor) !== 'US' && dataBoundaryRefusal();
       if (boundary) {
         return void response.status(503).json({ error: boundary });
       }
