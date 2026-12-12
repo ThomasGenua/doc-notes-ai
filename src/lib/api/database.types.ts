@@ -1,4 +1,65 @@
 /** Standalone API projections: no clinical text is present in the staff queue. */
+export type VisitAccountKind = 'claim' | 'eligibility' | 'invoice' | 'excluded';
+export interface VisitAccountRow {
+  patient: string;
+  patientId: string;
+  noteId?: string | null;
+  appointmentId: string | null;
+  day: string;
+  kind?: VisitAccountKind;
+  accountId: string | null;
+  stage: string | null;
+  reason: string | null;
+  reference: string | null;
+  local?: string | null;
+  disposition?: string | null;
+  revision: number;
+  model?: string;
+  amount: number;
+  paid: number;
+  reviewMs: number;
+  age: number;
+  flag?: 'documentation' | 'conflict' | 'rejected' | 'amended' | 'difference' | 'missing' | 'closed' | 'stalled' | 'pending';
+  due?: string;
+  ruleSource?: string;
+}
+export interface ClinicBilling {
+  practice: string;
+  partner?: string;
+  direct: boolean;
+  items: VisitAccountRow[];
+  scheduled: VisitAccountRow[];
+  more: boolean;
+}
+export interface AccountReview {
+  hash: string;
+  patient: string;
+  dob: string | null;
+  day: string;
+  packet: Record<string, unknown>;
+  issues: string[];
+  checklist: string[];
+  note: string | null;
+  ruleSource?: string;
+  partner?: string;
+  prior: string | null;
+}
+export interface ContinuityItem {
+  kind: 'message' | 'referral' | 'lab' | 'prescription' | 'document' | 'research';
+  patientId: string;
+  patient: string;
+  sourceId: string;
+  label: string | null;
+  at: string;
+  detail: string | null;
+}
+export interface ContinuityTimeline {
+  patient: { first_name:string;last_name:string;date_of_birth:string|null };
+  history: { id:string;label:string;kind:string;day:string }[];
+  labs: {id:string;name:string;value:string;unit:string|null;day:string;prior:string|null;priorDay:string|null;flagged:boolean;range:string|null}[];
+  watches: {generation:string;name:string;linked:boolean;state:string}[];
+  limited: boolean;
+}
 export type FhirFilingStatus =
   | { enabled: false }
   | {

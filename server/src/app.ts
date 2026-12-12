@@ -6,6 +6,8 @@ import pino from 'pino';
 import { config, isProduction } from './config.js';
 import { authRoutes } from './auth/routes.js';
 import { oauthRoutes } from './auth/oauth.js';
+import { channelSignIn } from './auth/channel-signin.js';
+import { channelRoutes } from './billing/partners.js';
 import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
 import { rpcRoutes } from './data/rpc.js';
@@ -221,6 +223,8 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
 
   authRoutes(app);
   oauthRoutes(app);
+  channelRoutes(app);
+  channelSignIn(app);
   twoFactorRoutes(app);
   dataRoutes(app);
   rpcRoutes(app);

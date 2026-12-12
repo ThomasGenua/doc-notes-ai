@@ -21,6 +21,7 @@ const connection = z
     tokenEnv: z.string().regex(/^FHIR_TOKEN_[A-Z0-9_]+$/),
     approvalReference: z.string().trim().min(1).max(180),
     identifierSystem: z.url().optional(),
+    schedulePractitioners: z.record(z.uuid(),localId).optional(),
   })
   .strict();
 export type FhirConnection = z.infer<typeof connection>;
@@ -149,6 +150,30 @@ export class FhirTransport {
         'The EMR response could not be confirmed. Retry with the same chart and encounter.',
       );
     }
+  }
+  async schedule(patientRef:string,practitioner:string,local:{first:string;last:string;dob:string;external:string}){
+    const patientPath='Patient/'+localId.parse(patientRef);
+    const staffPath='Practitioner/'+localId.parse(practitioner);
+    const p=person.parse(await this.call(patientPath));
+    const norm=(s:string)=>s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
+    if(!this.config.identifierSystem || p.id!==patientRef || p.active===false || p.birthDate!==local.dob
+        || !p.name.some(n=>n.use!=='old' && norm(n.family??'')===norm(local.last) && norm(n.given?.join(' ')??'')===norm(local.first))
+        || !p.identifier?.some(i=>i.system===this.config.identifierSystem && i.value===local.external))
+      throw new WorkflowError(409,'Check the EMR chart identity, including its external identifier.');
+    const params=new URLSearchParams({patient:patientPath,practitioner:staffPath,status:'booked',_count:'50'});
+    const data=bundle.parse(await this.call('Appointment?'+params.toString()));
+    const booked=z.object({resourceType:z.literal('Appointment'),id:localId,status:z.literal('booked'),
+      start:z.iso.datetime({offset:true}),end:z.iso.datetime({offset:true}),participant:z.array(z.object({actor:ref.optional()}))});
+    const items=(data.entry??[]).slice(0,50).map(({resource})=>{
+      const visit=booked.parse(resource);
+      const refs=visit.participant.map(p=>p.actor?.reference??'');
+      if(!refs.some(r=>this.refersTo(r,patientPath))||!refs.some(r=>this.refersTo(r,staffPath))
+        ||refs.some(r=>/(^|\/)Patient\//.test(r)&&!this.refersTo(r,patientPath)))
+        throw new WorkflowError(409,'Check the appointment participants in the EMR.');
+      const minutes=(Date.parse(visit.end)-Date.parse(visit.start))/60000;
+      return {id:visit.id,start:visit.start,minutes};
+    });
+    return {items,more:(data.entry?.length??0)>50||!!data.link?.some(l=>l.relation==='next')};
   }
   async match(
     patientRef: string,

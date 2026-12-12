@@ -10,6 +10,7 @@ import {latestCallbackJoin} from '../clinical/connected/booking-callback-data.js
 import {deskCallbacks} from './callbacks.js';
 import {clinicDial,clinicDialRoutes} from './clinic-dial.js';
 import { arrivalRoutes } from './arrival.js';
+import { receptionRoutes } from './reception.js';
 import { staffRosterRoutes } from './staff-roster.js';
 import { digest } from '../clinical/connected/shared.js';
 import { calendarDay } from '../clinical/connected/daily-shared.js';
@@ -220,6 +221,7 @@ function databaseRefusal(error: unknown): FrontDeskRefusal | null {
 
 export function frontDeskRoutes(app: Express): void {
   app.use('/front-desk', authenticate);
+  receptionRoutes(app);
   const reads = limiter(120, 60_000);
   const writes = limiter(60, 60_000);
   app.post('/front-desk/short-notice/:action',writes,async(req,res)=>{

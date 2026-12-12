@@ -28,6 +28,7 @@ import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
 import { ChartLetterHistory } from './ChartLetterHistory';
 import { ConnectedClinicalWorkflows } from './ConnectedClinicalWorkflows';
+import { ContinuityTimelinePanel } from './ContinuityReview';
 import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 import { DecisionMemoryRecall } from './DecisionMemoryRecall';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
@@ -698,7 +699,10 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   />
                 </TabsContent>
                 <TabsContent value="letters"><ChartLetterHistory key={patient.id} patientId={patient.id} onOpenLetter={onOpenLetter} /></TabsContent>
-                <TabsContent value="connected-workflows"><ConnectedClinicalWorkflows key={`${user?.id}:${patient.id}`} patientId={patient.id} onOpenDraft={onOpenWorkbenchDraft} /></TabsContent>
+                <TabsContent value="connected-workflows">
+                  {!patient.archivedAt && <ContinuityTimelinePanel key={`${user?.id}:${patient.id}:history`} patientId={patient.id} onOpenNote={onOpenNote} />}
+                  <ConnectedClinicalWorkflows key={`${user?.id}:${patient.id}`} patientId={patient.id} onOpenDraft={onOpenWorkbenchDraft} />
+                </TabsContent>
                 <TabsContent value="communications">
                   <PatientCommunicationLog 
                     patientId={patient.id}

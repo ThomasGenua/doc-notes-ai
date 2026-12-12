@@ -1,0 +1,43 @@
+# Clinic operations and partner setup
+
+Run the API migrations through `0124_clinic_operations.sql` before enabling the new screens. End of Day includes the clinical inbox. The patient chart includes recent clinical events, lab comparisons, renewal review, links to existing followed research questions and optional schedule import. A research link stays in the local database. Use de-identified research questions. Linking a chart does not send its contents to a literature service.
+
+Ontario clinicians can review visits, document a reason to skip a claim, or record uninsured services and partial payments. The API checks the active Ontario practice and clinical role on each operation. IP location alone never authorizes billing. The date filter is a search range. Verify filing deadlines with the applicable program. A local draft still needs follow-up. An exported request is not evidence that a claim was submitted.
+
+## Register a channel
+
+No channel, identity provider, billing endpoint or fee checklist is preapproved. Set `CLINIC_PARTNERS_FILE` to the absolute path of a read-only, operator-controlled JSON file **outside the web root and source tree**. Restrict file permissions to the API service. Start with a synthetic environment and a single entry. For example, this enables registration attribution only.
+
+```json
+[
+  {
+    "code": "demo-clinic",
+    "name": "Fictional Clinic Systems",
+    "managers": ["00000000-0000-4000-8000-000000000001"],
+    "basisPoints": 1000
+  }
+]
+```
+
+Open `/auth?mode=signup&partner=demo-clinic` to check the banner, commission disclosure and link to the fictional practice visit. A new email registration stores the attribution and its basis-point rate once. Existing users and partner managers cannot be attributed through this flow. Duplicate Stripe invoice IDs do not earn twice. Only verified paid software subscription events with a single identifiable subscriber qualify. This includes clinic and staff seat subscriptions. Managers see aggregate registrations and gross amounts by month and currency in Subscription. Settle refunds, taxes and payouts separately. No portion of patient billing goes into this report.
+
+An optional `oidc` object contains `issuer`, `authorize`, `token` and `keys` (fixed HTTPS URLs), `clientId`, `secretEnv` (a server variable starting with `PARTNER_`) and `identities` (an array of `{ "subject": "issuer-specific-subject", "userId": "verified-local-user-uuid" }`). Register `<API_URL>/auth/partner/callback` for authorization-code flow with S256 PKCE and client-secret POST. Set `API_URL` and `APP_URL` to the canonical service origins. Provision only verified, active accounts. Check that a missing subject, incorrect issuer or stale nonce fails and that an enrolled second factor is still required.
+
+## Connect a billing service
+
+Add `clinics` to the channel only after privacy review and written technical approval. Each practice may appear once. Each entry requires these fields.
+
+- `practiceId` identifies the Ontario practice. `approval` records the approval reference. `account` is its billing identifier.
+- `issuerKey` is the partner's Ed25519 **public** key as PEM SPKI. For direct exchange, add `endpoint` (fixed HTTPS URL) and `tokenEnv` (the name of a server secret starting with `PARTNER_`). Omit these two to use manual request download and signed receipt import.
+- Optional `billingStaff` lists existing office staff UUIDs allowed to see billing status on the desk. An active seat and access to the selected clinician are also required.
+- `rules` contains non-overlapping date windows. Each has inclusive ISO dates `from` and `through`, a verified `source`, an `initial` window with `unit` of `days` or `months` and positive integer `value`, optional `resubmitDays`, a `rejections` map from codes to approved instructions and `codes` entries with `code` and a `requirements` array of documentation prompts. Use current reviewed rules for each program. Empty rules block claim preparation. The physician enters the fee, code, units, diagnosis and applicable referring number. The app checks literal supporting passages for each prompt. It cannot establish entitlement, calculate a capitation payment or adjudicate a claim.
+
+The integration accepts one service line per reviewed claim. Export and POST use the same JSON object with `requestId`, `requestHash` and `packet`. Keep the original hash unmodified. Direct POST uses a bearer credential and `Idempotency-Key` equal to the request ID. Implement a retry as a lookup of that same request, including after a timeout. Never create a second submission for the same key. Return JSON containing `signed`, a compact EdDSA JWT. For manual import paste the JWT alone.
+
+Sign `iss` (channel code), `aud` (`gptdoc-visit-v1`), `iat`, `exp`, the exact `requestId` and `requestHash`, a positive increasing `revision`, `reference` and `stage`. Use `eligible` or `ineligible` for card checks. Use `received`, `submitted`, `rejected`, `paid` or `adjusted` for claims. Include cumulative `paidCents` on payment or adjustment. A rejection requires `reason` and ISO `rejectedOn`, with optional `rejectionCode`. A correction uses a new ID linked to the rejected one. Test the entire cycle with synthetic patients before any live exchange.
+
+## Schedule and reception
+
+For a clinical connection in `FHIR_CONNECTIONS_FILE`, set `identifierSystem` and `schedulePractitioners` mapping each local clinician UUID to the bare R4 Practitioner ID. The connection must support Patient read and Appointment search. Check external ID, date of birth and name before reviewing the booked appointment. Import refetches the source and applies the existing duplicate and conflict checks.
+
+Reception uses the approved `CLINIC_DIAL_*` account, number, practice and public origin. Set `CLINIC_RECEPTION_ENABLED=true` and configure the carrier to POST signed form events to `/telephony/reception`. Provide clinic-approved public hours or directions in `CLINIC_RECEPTION_INFORMATION`. The optional `CLINIC_RECEPTION_SPEECH=true` enables carrier speech recognition and requires separate authorization for processing caller speech. Keypad input is sufficient. The desk receives a phone number and request category. Staff verify identity and make any appointment change. Closing the request only clears the callback. No medical triage or automatic appointment change is performed.
