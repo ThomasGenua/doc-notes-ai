@@ -20,13 +20,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Self-hosting is opt-in on main only. Use disposable Linux workers labelled
+# gptdoc-ci with Docker, AWS CLI, Chromium libraries and OCR tools installed.
+# Pull requests run on GitHub-hosted runners regardless of the repository variable.
 jobs:
   # Every job carries a timeout. GitHub's default is six hours, and a test
   # waiting on a hook that never settles (it happened: symptomChecker.test.ts
   # without a database) would hold a runner that long on every push.
   frontend:
     name: Frontend
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.USE_SELF_HOSTED_LINUX == 'true' && '["self-hosted","linux","gptdoc-ci"]' || '"ubuntu-latest"') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -80,7 +83,7 @@ jobs:
 
   server:
     name: API server
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.USE_SELF_HOSTED_LINUX == 'true' && '["self-hosted","linux","gptdoc-ci"]' || '"ubuntu-latest"') }}
     timeout-minutes: 15
     defaults:
       run:
@@ -100,7 +103,7 @@ jobs:
 
   database:
     name: Database
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.USE_SELF_HOSTED_LINUX == 'true' && '["self-hosted","linux","gptdoc-ci"]' || '"ubuntu-latest"') }}
     timeout-minutes: 30
     defaults:
       run:
@@ -138,6 +141,14 @@ jobs:
       ENFORCE_DATABASE_RLS: 'true'
     steps:
       - uses: actions/checkout@v7
+
+      # Self-hosted runners may not ship the database client tools this job calls.
+      - name: Database client tools (postgres)
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash .github/scripts/ensure-db-clients.sh postgres 16
+
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -150,6 +161,7 @@ jobs:
       # bypass RLS entirely and every isolation assertion would pass without
       # testing anything — a worse outcome than not having the job.
       - name: Install PDF tools for database integration tests
+        if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng
@@ -235,7 +247,7 @@ jobs:
 
   e2e:
     name: End-to-end
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.USE_SELF_HOSTED_LINUX == 'true' && '["self-hosted","linux","gptdoc-ci"]' || '"ubuntu-latest"') }}
     # Leave room for shipped/full-surface and three isolated storage runs.
     # A runner-level cancellation previously discarded the useful report.
     timeout-minutes: 60
@@ -312,7 +324,12 @@ jobs:
       # clinicalEndpoint(). Path-style addressing travels with it, because S3
       # puts the bucket in the hostname and one host cannot answer for
       # `patient-documents.localhost`.
-      S3_ENDPOINT: http://127.0.0.1:9000
+      # 19000/19001, not MinIO's 9000/9001: the self-hosted runners share a host with other
+      # services that already hold 9000 (deploy/object-storage.sh reads these two).
+      OBJECT_STORAGE_CONTAINER: gptdoc-object-storage-${{ github.run_id }}-${{ github.run_attempt }}
+      OBJECT_STORAGE_PORT: '19000'
+      OBJECT_STORAGE_CONSOLE_PORT: '19001'
+      S3_ENDPOINT: http://127.0.0.1:19000
       S3_BUCKET: patient-documents
       AWS_ACCESS_KEY_ID: minioadmin
       AWS_SECRET_ACCESS_KEY: minioadmin
@@ -321,12 +338,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Self-hosted runners may not ship the database client tools this job calls.
+      - name: Database client tools (postgres)
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash .github/scripts/ensure-db-clients.sh postgres 16
+
       # The shipped suite buffers a trace per test, and the runner image ships
       # toolchains this project never touches. Two runs stopped at test 173 with
       # 94 MB free and no failed assertion before it: the ceiling is the runner's
       # disk, not the suite. Reclaiming the preinstalled stacks buys tens of
       # gigabytes and changes nothing a spec observes.
       - name: Free runner disk space
+        if: runner.environment == 'github-hosted'
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
@@ -344,6 +369,7 @@ jobs:
       # Match the runtime's native extraction tools and seven language packs
       # explicitly so real document-review tests do not rely on runner extras.
       - name: Install native document extraction tools
+        if: runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr \
@@ -407,7 +433,7 @@ jobs:
       # The development container ships browsers already; a CI runner does not.
       - name: Install Chromium
         id: chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
 
       - name: Run end-to-end tests against the shipped build
         # The serial suite has grown; the old 15-minute ceiling stopped
@@ -499,7 +525,7 @@ jobs:
 
   images:
     name: Container images
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.USE_SELF_HOSTED_LINUX == 'true' && '["self-hosted","linux","gptdoc-ci"]' || '"ubuntu-latest"') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -571,7 +597,7 @@ jobs:
 
   edge-functions:
     name: Edge functions
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.USE_SELF_HOSTED_LINUX == 'true' && '["self-hosted","linux","gptdoc-ci"]' || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
