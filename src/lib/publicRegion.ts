@@ -35,5 +35,5 @@ export function usePublicMarket() {
     }
   }
   const prices = region === 'US' || region === 'GB' ? (offer.regionalPrices?.[region] ?? {}) : offer.prices;
-  return { region, automatic, selection, select, prices, trialNoteLimit: offer.trialNoteLimit };
+  return { region, automatic, selection, select, prices, homepageAnalytics: offer.homepageAnalytics, trialNoteLimit: offer.trialNoteLimit };
 }

@@ -230,6 +230,7 @@ export function subscriptionRoutes(app: Express): void {
       trialNoteLimit: config.TRIAL_NOTE_LIMIT,
       prices,
       regionalPrices,
+      ...(config.GA4_HOMEPAGE_API_SECRET && { homepageAnalytics: true }),
       ...(country && { signInCountry: country }),
     });
   });

@@ -376,6 +376,7 @@ const schema = z.object({
    * because each one is paid for by the operator. 0 turns the trial off, and
    * an account without a subscription is then refused as before.
    */
+  GA4_HOMEPAGE_API_SECRET: z.string().trim().optional(),
   TRIAL_NOTE_LIMIT: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).max(500).default(10)),
   /**
    * How long a subscriber keeps working after a renewal payment fails.

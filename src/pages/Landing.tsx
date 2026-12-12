@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { publicSiteUrl } from "@/lib/publicSite";
 import { usePublicMarket } from '@/lib/publicRegion';
+import { HomepageVisit } from '@/components/public/HomepageVisit';
 import { MarketSelector } from '@/components/public/MarketSelector';
 import { priceLabel, unconfirmedPrice } from "@/lib/publicPrices";
 import { SampleCorrection } from "@/components/public/SampleCorrection";
@@ -554,6 +555,7 @@ const Landing = () => {
               <ul className="space-y-2 text-muted-foreground">
                 <li><Link to="/privacy" className="hover:text-foreground transition-colors">{t("footer.privacy")}</Link></li>
                 <li><Link to="/terms" className="hover:text-foreground transition-colors">{t("footer.terms")}</Link></li>
+                {market.homepageAnalytics && <li><HomepageVisit french={language === 'fr'} /></li>}
               </ul>
             </div>
           </div>

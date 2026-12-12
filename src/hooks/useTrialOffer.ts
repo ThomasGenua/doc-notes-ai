@@ -8,6 +8,7 @@ type Offer = {
   prices: PublicPrices;
   regionalPrices?: { US: PublicPrices; GB: PublicPrices };
   signInCountry?: string;
+  homepageAnalytics?: boolean;
 };
 const unknown: Offer = { trialNoteLimit: null, prices: {} };
 let cached = unknown;
@@ -34,6 +35,7 @@ function ask(): Promise<Offer> {
             GB: parsePublicPrices(body.regionalPrices.GB, 'gbp'),
           },
         }),
+        ...(body?.homepageAnalytics === true && { homepageAnalytics: true }),
         ...(typeof body?.signInCountry === 'string' && { signInCountry: body.signInCountry }),
       };
     })

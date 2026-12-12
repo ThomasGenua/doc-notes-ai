@@ -52,6 +52,7 @@ import { regimenHistoryRoutes } from './clinical/regimen-history.js';
 import { workspaceRegionRoutes } from './account/workspace-region.js';
 import { oscarRoutes } from './oscar/routes.js';
 import { healthCanadaDrugRoutes } from './clinical/health-canada-drugs.js';
+import { landingAnalyticsRoutes } from './public/landing-analytics.js';
 import { guidanceRegisterRoutes } from './public/guidance-register.js';
 import { connectedWorkflowRoutes } from './clinical/connected/routes.js';
 import { documentationPreferenceRoutes } from './documentation/preferences.js';
@@ -283,6 +284,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   // safe here in a way it is not for every other route in this file.
   directorySearchRoutes(app);
   publicSymptomCheckerRoutes(app);
+  landingAnalyticsRoutes(app, config.GA4_HOMEPAGE_API_SECRET);
   cronRoutes(app);
   citationRoutes(app);
   companionRoutes(app);
