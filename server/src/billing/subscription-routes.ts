@@ -1,5 +1,4 @@
-import type { CodingJurisdiction } from '../ai/codingJurisdiction.js';
-import { practiceCodingJurisdiction } from '../ai/practiceJurisdiction.js';
+import { codingJurisdictionOf, type CodingJurisdiction } from '../ai/codingJurisdiction.js';
 import { checkoutPayload, portalPayload } from './us-payload.js';
 import express, { type Express, type Request } from 'express';
 import type Stripe from 'stripe';
@@ -69,9 +68,9 @@ function stripeFailure(error: unknown): string {
 
 const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
 
-async function accountCurrency(actor: Actor) {
+async function accountBillingCountry(actor: Actor) {
   const state = await withActor(actor, tx => accountRegion(tx, actor));
-  return billingCurrency(state.practiceCountry ?? state.profileCountry);
+  return codingJurisdictionOf(state.practiceCountry ?? state.profileCountry);
 }
 
 interface ManagedClinicRow {
@@ -265,7 +264,7 @@ export function subscriptionRoutes(app: Express): void {
     ]);
     const used = (type: string) => usage.rows.find((u) => u.usage_type === type)?.used ?? 0;
     const established = row && isPaidPlan(row.plan_key) ? row : null;
-    const prices = await checkoutPrices(plans.rows.map(p => p.key), await accountCurrency(req.actor));
+    const prices = await checkoutPrices(plans.rows.map(p => p.key), billingCurrency(await accountBillingCountry(req.actor)));
     const [clinic, staffOf] = await Promise.all([clinicStatus(userId, access.reason === 'clinic', plans.rows, prices), staffMemberships(userId)]);
 
     res.json({
@@ -469,9 +468,9 @@ export function subscriptionRoutes(app: Express): void {
       );
     }
 
-    const currency = await accountCurrency(req.actor);
+    const country = await accountBillingCountry(req.actor);
+    const currency = billingCurrency(country);
     if (!await quoteAvailable(parsed.data.plan,currency)) return void res.status(409).json(unavailableInMarket);
-    const country = await practiceCodingJurisdiction(req.actor);
     const base: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
       currency,
@@ -544,7 +543,7 @@ export function subscriptionRoutes(app: Express): void {
       return void res.status(409).json({ error: 'There is no billing account to manage yet. Subscribe first.', code: 'no_billing_account' });
     }
     try {
-      const session = await client.billingPortal.sessions.create(portalPayload(await practiceCodingJurisdiction(req.actor), {
+      const session = await client.billingPortal.sessions.create(portalPayload(await accountBillingCountry(req.actor), {
         customer: row.stripe_customer_id,
         return_url: appReturnUrl('portal'),
       }, appReturnUrl('portal')));

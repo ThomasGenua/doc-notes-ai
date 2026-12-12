@@ -8,7 +8,7 @@ const metadata = z.union([
 ]);
 const quantity = z.number().int().positive();
 const checkout = z.object({
-  mode:z.literal('subscription'), client_reference_id:z.uuid(), metadata,
+  mode:z.literal('subscription'), currency:z.literal('usd'), client_reference_id:z.uuid(), metadata,
   customer:z.string().regex(/^cus_[a-zA-Z0-9]+$/).optional(), customer_email:z.email().optional(),
   line_items:z.array(z.object({price:z.string().regex(/^price_[a-zA-Z0-9_]+$/),quantity,
     adjustable_quantity:z.object({enabled:z.literal(true),minimum:z.literal(1),maximum:z.literal(500)}).strict().optional(),
