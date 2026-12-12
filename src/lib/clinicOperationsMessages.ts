@@ -104,7 +104,7 @@ export const CLINIC_OPERATIONS_MESSAGES = {
     '依頼を終了',
     'Chiudi richiesta',
   ],
-  Commission: ['Commission', 'Comisión', 'Comissão', '佣金', '手数料', 'Commissione'],
+  Commission: ['Commission sur les abonnements', 'Comisión', 'Comissão', '佣金', '手数料', 'Commissione'],
   'Confirm completion': [
     'Confirmer l’achèvement',
     'Confirmar finalización',
