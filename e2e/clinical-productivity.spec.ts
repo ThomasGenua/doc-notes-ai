@@ -48,4 +48,7 @@ test('pilot day closeout reads the clinical commitments source successfully', as
   await expect(panel.getByText('Checking commitments…')).toHaveCount(0);
   await expect(panel.getByRole('alert')).toHaveCount(0);
   await expect(panel.getByLabel('Show commitments')).toBeVisible();
+  await page.getByText('Clinical inbox and follow-up', { exact: true }).click();
+  await page.getByRole('button', { name: 'Load recent items' }).click();
+  await expect(page.getByLabel('Filter by source', { exact: true })).toBeVisible();
 });

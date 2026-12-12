@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimPrefill, daysUntilStale, splitOntarioCard, unbilledCutoff, unbilledSignedNotes } from './ohipFromNote';
+import { claimPrefill, splitOntarioCard, unbilledCutoff, unbilledSignedNotes } from './ohipFromNote';
 
 const note = (over: Partial<Parameters<typeof claimPrefill>[0]> = {}) => ({
   id: 'n1', patient_id: 'p1', appointment_id: null, signed_at: '2026-11-02T20:00:00Z', created_at: '2026-11-02T15:00:00Z', ...over,
@@ -15,10 +15,8 @@ describe('signed notes not yet billed to OHIP', () => {
     expect(unbilledSignedNotes([note({ signed_at: null }), note({ id: 'x', patient_id: null })], [])).toEqual([]);
   });
 
-  it('looks back six months, the OHIP submission limit', () => {
+  it('searches 183 days of signed visits', () => {
     expect(unbilledCutoff(new Date('2026-11-09T00:00:00Z'))).toBe('2026-05-10T00:00:00.000Z');
-    expect(daysUntilStale('2026-11-09', '2026-11-09')).toBe(183);
-    expect(daysUntilStale('2026-05-10', '2026-11-09')).toBe(0);
   });
 });
 

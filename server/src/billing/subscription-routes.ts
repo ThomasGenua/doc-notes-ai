@@ -1,5 +1,6 @@
 import express, { type Express, type Request } from 'express';
 import type Stripe from 'stripe';
+import { recordEarning } from './partners.js';
 import { z } from 'zod';
 import { accountRegion, signInCountryHint } from '../account/workspace-region.js';
 import { billingCurrency, type QuoteCurrency } from './checkout-prices.js';
@@ -589,7 +590,13 @@ async function handleEvent(client: Stripe, event: Stripe.Event): Promise<Handled
   // Fetched now, not read from the event: events arrive more than once and
   // out of order, and what the account gets is what Stripe holds at this
   // moment. A deleted subscription is still returned, as canceled.
-  return syncSubscription(await client.subscriptions.retrieve(subscriptionId), hintedUserId);
+  const outcome = await syncSubscription(await client.subscriptions.retrieve(subscriptionId), hintedUserId);
+  if (outcome === 'synced' && event.type === 'invoice.paid') {
+    const invoice = event.data.object;
+    await recordEarning(adminPool, subscriptionId, invoice.id, invoice.currency, invoice.amount_paid,
+      invoice.status_transitions?.paid_at ?? event.created);
+  }
+  return outcome;
 }
 
 /** Outcomes that a retry cannot change. Recorded as failed, answered 200. */

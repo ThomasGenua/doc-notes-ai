@@ -1,5 +1,14 @@
 /** Workflow scaffolds, not validated instruments, scoring systems or care protocols. */
 export const SPECIALTY_STARTERS=[
+  {key:'cardiology-review',name:'Cardiology follow-up',specialty:'Cardiology',
+    questions:['What changes in symptoms or activity would you like to discuss?','Which home readings or reports are you bringing?','Which medication changes or questions would you like reviewed?'],
+    sections:['Patient goals and interval symptoms','Function and home observations','Reviewed diagnostic reports','Medication reconciliation','Assessment and follow-up owner']},
+  {key:'dermatology-review',name:'Skin concern review',specialty:'Dermatology',
+    questions:['Which areas would you like reviewed?','How has the concern changed over time?','Which products or treatments have you tried?'],
+    sections:['Location and course','Relevant exposures and prior care','Findings from this visit','Assessment','Follow-up and result tracking']},
+  {key:'psychiatry-review',name:'Psychiatry follow-up',specialty:'Psychiatry',
+    questions:['What has changed since we last met?','How have sleep and daily activities been?','Which goals, supports or treatment concerns should we review?'],
+    sections:['Priorities and functioning','Treatment response and tolerability','Current clinician observations','Safety discussion if performed','Agreed plan and responsibilities']},
   {key:'general-followup',name:'Primary care follow-up',specialty:'Primary care',
     questions:['What has changed since your last appointment?','Which concerns would you like to discuss?','What difficulties have you had following the agreed plan?']},
   {key:'function-followup',name:'Musculoskeletal function follow-up',specialty:'Musculoskeletal care',
@@ -9,7 +18,7 @@ export const SPECIALTY_STARTERS=[
 ].map(item=>({...item,version:1,status:'draft',instructions:'Share what you would like discussed at your scheduled visit. This form is not monitored for emergencies or urgent concerns; contact the clinic separately. It does not change your existing care plan.',
   questions:item.questions.map((label,i)=>({key:`q${i+1}`,label})),
   staffPreparation:'Confirm the intended patient, preferred language, accessibility needs and appointment details. Do not interpret responses or recommend treatment.',
-  noteSections:['Patient priorities','Changes since the previous visit','Findings from today only','Clinician assessment','Agreed next steps and responsibility'],
+  noteSections:item.sections??['Patient priorities','Changes since the previous visit','Findings from today only','Clinician assessment','Agreed next steps and responsibility'],
   letterChecklist:['Confirm the intended recipient and patient permission','Select only relevant reviewed findings','Confirm required attachments and record the actual transmission separately'],
   formTemplateIds:[],clinicApprovalReference:'',
   followupInstructions:'The responsible clinician reviews the attributed responses, agrees the next action with the patient and chooses a due date. No automatic triage, scoring or screening interval.',

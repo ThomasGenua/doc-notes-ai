@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { ReceptionRequests } from '@/components/medical/ReceptionRequests';
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ConciergeBell, Loader2, LogOut, Plus, Search, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -259,6 +260,7 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
         </div>
       )}
 
+      <ReceptionRequests key={practiceId+overview.clinicians.map(c=>c.id).join()} practiceId={practiceId} clinicians={overview.clinicians} onBook={setBooking}/>
       <DeskFollowupQueue key={practiceId} practiceId={practiceId} clinicians={overview.clinicians} refresh={refresh} onBooked={reload}/>
       {booking && (
         <BookVisitDialog

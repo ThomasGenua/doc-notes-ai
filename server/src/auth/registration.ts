@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { enrolPartner } from '../billing/partners.js';
 import { withoutActor } from '../db.js';
 import { send, templates } from '../email/mailer.js';
 import {
@@ -92,6 +93,7 @@ export async function register(
       [user.id, (userMetadata as { full_name?: string }).full_name ?? null, signupCountry(userMetadata)],
     );
 
+    await enrolPartner(tx, user.id, userMetadata.partner);
     await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
       send({ to: email, ...templates.verifyEmail(token) }),
     );

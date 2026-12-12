@@ -50,7 +50,7 @@ describe('patient record export collection', () => {
       assert.ok(calls.find(c => c.sql.includes(`FROM public.${table} r`))!.sql.includes(`-ARRAY['${column}']`), table);
     }
     assert.ok(calls.find(c=>c.sql.includes('FROM private.booking_issue_reviews e'))?.sql.includes('r.patient_id=$1 AND r.physician_id=$2'));
-    for (const table of ['tasks', 'referrals', 'patient_ai_consent_events', 'note_supplements', 'emr_handoffs', 'appointment_briefs', 'booking_issue_reviews']) {
+    for (const table of ['tasks', 'referrals', 'patient_ai_consent_events', 'note_supplements', 'emr_handoffs', 'appointment_briefs', 'booking_issue_reviews', 'visit_accounts', 'visit_account_events', 'clinical_actions', 'patient_watches']) {
       assert.ok(bundle.manifest.included_tables.includes(table as never), table);
     }
   });

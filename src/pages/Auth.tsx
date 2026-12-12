@@ -87,6 +87,18 @@ function AuthForm() {
   // Office staff arrive from the front desk, usually from their clinic's
   // invitation link: not a clinician's sign-up, and no clinician's plan.
   const forStaff = next === 'front-desk';
+  const channel = forStaff ? null : searchParams.get('partner');
+  const [partner, setPartner] = useState<{ code: string; name: string; sso: boolean } | null>(null);
+  useEffect(() => {
+    setPartner(null);
+    if (!channel || !/^[a-z][a-z0-9-]{1,39}$/.test(channel)) return;
+    const request = new AbortController();
+    void fetch(API_URL + '/partners/channel/' + channel, { signal: request.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (!request.signal.aborted && data?.code === channel) setPartner(data); })
+      .catch(() => undefined);
+    return () => request.abort();
+  }, [channel]);
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Set once signIn() reports the password was correct but a second factor is
@@ -442,7 +454,8 @@ function AuthForm() {
           setIsSubmitting(false);
           return;
         }
-        const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country, formData.province);
+        const args = [formData.email, formData.password, formData.fullName, formData.country, formData.province] as const;
+        const { error } = partner && partner.code === channel ? await signUp(...args, partner.code) : await signUp(...args);
         if (error) {
           toast({
             title: ui('Sign Up Failed'),
@@ -665,6 +678,17 @@ function AuthForm() {
         </div>
 
         {/* Social Sign In */}
+        {searchParams.has('partner_error') && <p role="alert">{ui('Partner sign-in failed. Check your linked account.')}</p>}
+        {partner && partner.code === channel && (
+          <section className="mb-4 space-y-2 rounded-xl border bg-card p-4 text-sm">
+            <h2 className="font-semibold" translate="no">GPTDoc × {partner.name}</h2>
+            <p>{ui('Partner registration may earn a software referral commission.')}</p>
+            <Link className="block text-primary underline" to="/practice">{ui('Try a fictional visit')}</Link>
+            {partner.sso && <Button asChild variant="outline"><a href={API_URL + '/auth/partner/start?partner=' + partner.code}>
+              {ui('Sign in through')} {partner.name}
+            </a></Button>}
+          </section>
+        )}
         {googleAvailable && (
           <div className="space-y-3">
             <GoogleSignInButton />

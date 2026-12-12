@@ -28,7 +28,7 @@ interface AuthContextType {
   user: SessionUser | null;
   session: Session | null;
   loading: boolean;
-  signUp: (email: string, password: string, fullName: string, country: Country, province?: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, fullName: string, country: Country, province?: string, partner?: string) => Promise<{ error: Error | null }>;
   signIn: (
     email: string,
     password: string,
@@ -93,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signUp = async (email: string, password: string, fullName: string, country: Country, province?: string) => {
+  const signUp = async (email: string, password: string, fullName: string, country: Country, province?: string, partner?: string) => {
     // The server stores the country on the new profile (register() in
     // server/src/auth/registration.ts). A profile upsert from here used to do
     // it, and always failed: there is no session until the address is
@@ -107,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           full_name: fullName,
           country: country,
           ...(country === 'CA' && province ? { province } : {}),
+          ...(partner ? { partner } : {}),
         },
       },
     });

@@ -1,6 +1,10 @@
 import type { Express } from 'express';
 import { z } from 'zod';
-import { authenticate, limiter } from '../../middleware.js';
+import { authenticate, limiter, requireRecordAccess, requireClinicalAccess } from '../../middleware.js';
+import {accountAction} from '../../billing/visit-accounts.js';
+import {billingBoard} from '../../billing/visit-board.js';
+import {continuity} from './continuity.js';
+import {emrContext} from './emr-context.js';
 import { connectedRateBucket } from './rate-policy.js';
 import { WorkflowError, id, parse } from './shared.js';
 import { askChart, readSources, sourceCatalog, selection } from './sources.js';
@@ -74,11 +78,19 @@ export function connectedWorkflowRoutes(app: Express) {
   app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>{
     const action=String(req.params.action),group=String(req.params.group);
     const bucket=connectedRateBucket(group,action);
-    return (bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit)(req,res,next);
+    const applyLimit = bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit;
+    if (['visit-accounts','continuity','emr-context'].includes(group)) {
+      const access = group === 'emr-context' || ['send', 'export', 'suggest'].includes(action) ? requireClinicalAccess : requireRecordAccess;
+      return access(req, res, err => err ? next(err) : applyLimit(req, res, next));
+    }
+    return applyLimit(req,res,next);
   }, async (req, res) => {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if(group==='visit-accounts')return res.json(action==='board'?await billingBoard(req.actor,body):await accountAction(req.actor,action,body));
+      if(group==='continuity')return res.json(await continuity(req.actor,action,body));
+      if(group==='emr-context')return res.json(await emrContext(req.actor,action,body));
       if(group==='held-lab')return res.json(await heldLabAction(req.actor,action,body));
       if(group==='research'&&action==='follow-up')return res.json(await researchFollowup(req.actor,body));
       if(group==='research-deep')return res.json(await researchDeepAction(req.actor,action,body));

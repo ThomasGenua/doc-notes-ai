@@ -8,6 +8,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
 import { PromiseSweep } from './PromiseSweep';
+import { VisitAccounts } from './VisitAccounts';
+import { ContinuityReview } from './ContinuityReview';
 import { ReferralAttention } from './ReferralAttention';
 import { OpenLetterDrafts } from './OpenLetterDrafts';
 import { DueTaskReminders } from './DueTaskReminders';
@@ -154,6 +156,8 @@ export function DayCloseoutView({
 
       <div className="p-4 md:p-6 space-y-4">
         <ClinicActionInbox daily onOpenPatient={onOpenPatient} onOpenNote={onOpenNote}/>
+        <VisitAccounts onOpenNote={onOpenNote} onOpenPatient={onOpenPatient}/>
+        <ContinuityReview onOpenPatient={onOpenPatient}/>
         <PromiseSweep onOpenNote={onOpenNote}/>
         <ScopeNote sources={sources} loading={loading} />
 

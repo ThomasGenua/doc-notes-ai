@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CreditCard, Loader2, RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
+import { ChannelStatements } from './ChannelStatements';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -274,6 +275,7 @@ export function SubscriptionView() {
 
         {!failed && !loading && billing?.clinic && <ClinicPlanCard clinic={billing.clinic} />}
         {!failed && !loading && billing && <OfficeStaffCard clinic={billing.clinic} staffOf={billing.frontDesk?.staffOf ?? []} />}
+        {!failed && !loading && billing && <ChannelStatements />}
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-none">
           <div className="flex items-start gap-3">
