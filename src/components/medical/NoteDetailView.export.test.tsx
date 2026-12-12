@@ -62,6 +62,19 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
+// Follow-up tasks and the document panels also load on mount. Keep their
+// reads local so an API response cannot outlive the test window.
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
+  api: (await import('@/integrations/supabase/client')).supabase,
+  fetchPatientAiConsent: async () => ({ data: { active: false }, error: null }),
+  apiPost: async (path: string) => {
+    if (path === '/clinical/letters/draft-for-note') return { data: { drafts: [], saved: [] }, error: null };
+    if (path === '/clinical/connected/visit-documents/list') return { data: { items: [] }, error: null };
+    throw new Error(`Unexpected export fixture request: ${path}`);
+  },
+}));
+
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'phys-1', user_metadata: { full_name: 'Dr Okafor' } } }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: async () => true }) }));
@@ -144,8 +157,11 @@ const signedNote: PatientNote = {
 
 const noop = () => {};
 const renderSigned = (note: PatientNote = signedNote) => render(<NoteDetailView note={note} onBack={noop} onSave={noop} />);
+const network = vi.fn().mockRejectedValue(new Error('Use a local fixture for note export tests'));
 
 beforeEach(() => {
+  network.mockClear();
+  vi.stubGlobal('fetch', network);
   seen.addendaRows = [
     { id: 'a1', body: 'Dose corrected to ramipril 2.5 mg.', reason: 'Transcription error', created_at: '2026-03-06T15:00:00Z' },
     { id: 'a2', body: 'Patient called back; no change.', reason: 'Phone follow-up', created_at: '2026-03-07T15:00:00Z' },
@@ -163,6 +179,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
+  expect(network).not.toHaveBeenCalled();
 });
 
 describe('NoteDetailView — print', () => {
