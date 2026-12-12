@@ -142,9 +142,12 @@ interface PatientRow {
   health_card_province: string | null;
 }
 
-/** The only patient columns the front desk ever reads. */
-const patientColumns = (country?: string) => `id, physician_id, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
-  phone, email, address, ${country === 'US' ? 'NULL::text AS health_card_number, NULL::text AS health_card_province' : 'health_card_number, health_card_province'}`;
+// The first bound parameter keeps provincial card data out of US responses.
+// Use the same projection for search, registration and contact edits.
+const patientColumns = `id, physician_id, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+  phone, email, address,
+  CASE WHEN $1::boolean THEN NULL ELSE health_card_number END AS health_card_number,
+  CASE WHEN $1::boolean THEN NULL ELSE health_card_province END AS health_card_province`;
 
 const patientOut = (row: PatientRow) => ({
   id: row.id,
@@ -356,18 +359,18 @@ export function frontDeskRoutes(app: Express): void {
       return void res.status(400).json({ error: 'Type at least two letters of the name, a date of birth or a health card number.', code: 'invalid_request' });
     }
     const { rows } = await adminPool.query<PatientRow>(
-      `SELECT ${patientColumns(membership.country)}
+      `SELECT ${patientColumns}
          FROM public.patients
-        WHERE physician_id = $1 AND archived_at IS NULL
+        WHERE physician_id = $2 AND archived_at IS NULL
           AND (
-            (cardinality($2::text[]) > 0
-              AND (SELECT bool_and(lower(first_name || ' ' || last_name) LIKE '%' || w || '%') FROM unnest($2::text[]) w))
-            OR ($3::text ~ '^\\d{4}-\\d{2}-\\d{2}$' AND to_char(date_of_birth, 'YYYY-MM-DD') = $3::text)
-            OR (length($4::text) >= 6 AND regexp_replace(coalesce(health_card_number, ''), '\\D', '', 'g') LIKE $4::text || '%')
+            (cardinality($3::text[]) > 0
+              AND (SELECT bool_and(lower(first_name || ' ' || last_name) LIKE '%' || w || '%') FROM unnest($3::text[]) w))
+            OR ($4::text ~ '^\\d{4}-\\d{2}-\\d{2}$' AND to_char(date_of_birth, 'YYYY-MM-DD') = $4::text)
+            OR (NOT $1::boolean AND length($5::text) >= 6 AND regexp_replace(coalesce(health_card_number, ''), '\\D', '', 'g') LIKE $5::text || '%')
           )
         ORDER BY last_name, first_name, id
         LIMIT 20`,
-      [clinicianId, words, q, membership.country === 'US' ? '' : digits],
+      [membership.country === 'US', clinicianId, words, q, digits],
     );
     await recordView(adminPool, req.actor.userId, clinicianId, 'patients', { view: 'patient_search', results: rows.length });
     res.json({ patients: rows.map(patientOut) });
@@ -384,9 +387,9 @@ export function frontDeskRoutes(app: Express): void {
       const { rows } = await tx.query<PatientRow>(
         `INSERT INTO public.patients
            (id, physician_id, first_name, last_name, date_of_birth, phone, email, address, health_card_number, health_card_province)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4::date, $5, $6, $7, $8, $9)
-         RETURNING ${patientColumns(membership.country)}`,
-        [input.clinicianId, input.firstName, input.lastName, input.dateOfBirth ?? null, input.phone ?? null, input.email ?? null,
+         VALUES (gen_random_uuid(), $2, $3, $4, $5::date, $6, $7, $8, $9, $10)
+         RETURNING ${patientColumns}`,
+        [membership.country === 'US', input.clinicianId, input.firstName, input.lastName, input.dateOfBirth ?? null, input.phone ?? null, input.email ?? null,
           input.address ?? null, input.healthCardNumber ?? null, input.healthCardProvince ?? null],
       );
       return rows[0]!;
@@ -412,10 +415,10 @@ export function frontDeskRoutes(app: Express): void {
       }
       const { rows } = await tx.query<PatientRow>(
         `UPDATE public.patients
-            SET ${changes.map((key, i) => `${CONTACT_COLUMNS[key]} = $${i + 3}`).join(', ')}
-          WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL
-          RETURNING ${patientColumns(membership.country)}`,
-        [patientId, owner.physician_id, ...changes.map((key) => input[key] ?? null)],
+            SET ${changes.map((key, i) => `${CONTACT_COLUMNS[key]} = $${i + 4}`).join(', ')}
+          WHERE id = $2 AND physician_id = $3 AND archived_at IS NULL
+          RETURNING ${patientColumns}`,
+        [membership.country === 'US', patientId, owner.physician_id, ...changes.map((key) => input[key] ?? null)],
       );
       if (!rows[0]) throw NOT_SHARED;
       return rows[0];

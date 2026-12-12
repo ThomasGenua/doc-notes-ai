@@ -56,7 +56,8 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       req.on('end', () => {
         received.push(body);
         destinations.push(req.url!);
-        res.writeHead(req.url?.startsWith('/private-model/') ? selfHostedStatus : 200, { 'Content-Type': 'application/json' });
+        if (req.url?.startsWith('/private-model/')) res.statusCode = selfHostedStatus;
+        res.setHeader('Content-Type', 'application/json');
         // Transcription is a different gateway endpoint with a different
         // response shape, so the stub answers by path. Both land in `received`,
         // which is what the ordering assertions read.

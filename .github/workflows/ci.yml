@@ -433,7 +433,12 @@ jobs:
       # The development container ships browsers already; a CI runner does not.
       - name: Install Chromium
         id: chromium
-        run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
+        run: |
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install chromium
+          fi
 
       - name: Run end-to-end tests against the shipped build
         # The serial suite has grown; the old 15-minute ceiling stopped

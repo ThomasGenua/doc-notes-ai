@@ -9,7 +9,7 @@ import { flashModel } from '../../ai/models.js';
 const pmid=z.string().regex(/^[1-9][0-9]{0,8}$/);
 const ids=z.array(pmid).min(1).max(5).refine(v=>new Set(v).size===v.length);
 const query=z.string().trim().min(5).max(1200).refine(v=>Array.from(v).every(c=>c.charCodeAt(0)>=32&&c.charCodeAt(0)!==127));
-export interface ResearchSource {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];abstract:string;notices:string[];url:string;hash:string}
+export interface ResearchSource {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];'abstract':string;notices:string[];url:string;hash:string}
 /** MEDLINE continuation lines belong to the preceding field, not a new citation. */
 export function parseMedline(text:string,requested:string[]):ResearchSource[]{
   const records:Array<Record<string,string[]>>=[];let row:Record<string,string[]>={},tag='';
