@@ -12,7 +12,9 @@ Verify the live settings before changing or migrating the rule:
 gh api repos/ThomasGenua/doc-notes-ai/branches/main/protection
 ```
 
-This repository cannot enable GitHub/Origin rules from an agent token. A human owner with admin access must apply the following **before** merging this release-candidate branch or any later work.
+The GitHub classic rule now applies these controls. The following settings are
+the required baseline; a ruleset migration or protection on a separate
+canonical host must preserve them.
 
 ## Required protections on `main`
 
