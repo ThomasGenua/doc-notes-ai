@@ -1,3 +1,4 @@
+import { RecoveryReview, TomorrowReview } from './RecoveryReview';
 import { useState } from 'react';
 import { Banknote, CheckCircle2, ChevronRight, Download, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -423,7 +424,20 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   }
   const rows = data?.items ?? [];
   const open = rows.filter((r) => r.flag !== 'closed');
-  const visible = list === 'action' ? open : list === 'precheck' ? (data?.scheduled ?? []) : rows;
+  const trackedReviews = rows.filter((r) => r.caseVersion);
+  const deadlines = open
+    .filter((r) => r.daysLeft != null && r.daysLeft <= 14)
+    .sort((a, b) => a.daysLeft! - b.daysLeft!);
+  const visible =
+    list === 'tracked'
+      ? trackedReviews
+      : list === 'deadline'
+        ? deadlines
+        : list === 'action'
+          ? open
+          : list === 'precheck'
+            ? (data?.scheduled ?? [])
+            : rows;
   const paid = rows.reduce((sum, r) => sum + r.paid, 0);
   const tracked = rows.filter((r) => r.kind === 'claim' && r.stage !== 'rejected' && r.model !== 'shadow');
   const outstanding = tracked.reduce((sum, r) => sum + Math.max(0, r.amount - r.paid), 0);
@@ -471,6 +485,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
         </Button>
       </div>
       {client.error && <p role="alert">{client.error}</p>}
+      <TomorrowReview />
       {error && <p>{ui('An Ontario practice is required.')}</p>}
       {data && (
         <div className="mt-4 space-y-4">
@@ -491,8 +506,16 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               </div>
             ))}
           </dl>
+          <p className="text-muted-foreground">
+            {ui('Receipts above the initial paid balance on tracked claims')} ·{' '}
+            <strong className="text-foreground">
+              {dollars(trackedReviews.reduce((sum, r) => sum + (r.recovered ?? 0), 0))}
+            </strong>
+          </p>
           <div className="flex flex-wrap gap-2">
             {[
+              ['deadline', ui('Overdue or due in 14 days') + ' (' + deadlines.length + ')'],
+              ['tracked', ui('Recovery reviews') + ' (' + trackedReviews.length + ')'],
               ['action', ui('Needs attention')],
               ['all', ui('All visits')],
               ['precheck', ui('Health card checks')],
@@ -559,7 +582,15 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                       {(row.reason || row.disposition) && (
                         <p className="rounded-md bg-muted p-2">{row.reason ?? row.disposition}</p>
                       )}
+                      {row.reportId && (
+                        <p className="rounded-md bg-muted p-2">
+                          {ui('Latest matched report')} ·{' '}
+                          {row.reportAt && new Date(row.reportAt).toLocaleDateString()} ·{' '}
+                          {dollars(Number(row.reportPaid))} / {dollars(Number(row.reportSubmitted))}
+                        </p>
+                      )}
                       {row.local && <p>{ui('Review the existing OHIP claim before creating another.')}</p>}
+                      <RecoveryReview row={row} board={data} done={refresh} />
                       {row.accountId && <Existing row={row} board={data} done={refresh} />}
                       {!row.local &&
                         (!row.accountId || row.flag === 'rejected') &&

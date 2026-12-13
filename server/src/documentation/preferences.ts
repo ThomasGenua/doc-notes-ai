@@ -7,7 +7,7 @@ import { SOAP_SECTIONS, readSections } from '../ai/sections.js';
 import { readLanguage } from '../ai/language.js';
 import { documentationRulesToPrompt } from '../ai/style.js';
 
-export const DOCUMENTATION_RULES = ['bullets', 'prose', 'expand-vitals', 'numbered-plan', 'concise-vitals-line'] as const;
+export const DOCUMENTATION_RULES = ['bullets', 'prose', 'expand-vitals', 'numbered-plan', 'concise-vitals-line', 'uppercase-headings','space-sections'] as const;
 export type DocumentationRule = (typeof DOCUMENTATION_RULES)[number];
 export interface DocumentationPreference {
   id: string; rule_id: DocumentationRule; enabled: boolean; previous_enabled: boolean | null; version: number;

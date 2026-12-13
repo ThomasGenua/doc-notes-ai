@@ -39,3 +39,13 @@ describe('local presentation-only observations', () => {
     expect(detectDocumentationEdits(splitVitals, oneLineVitals, 'en')).toEqual(['concise-vitals-line']);
   });
 });
+
+it('learns only exact section layout changes, preserving units, values and narrative',()=>{
+ const note='Assessment:\nNo changes.\nPlan:\nRecheck in 2 weeks.';
+ const upper=note.replace('Assessment:', 'ASSESSMENT:').replace('Plan:', 'PLAN:');
+ const spaced=note.replace('\nPlan:', '\n\nPlan:');
+ expect(detectDocumentationEdits(note,upper,'en')).toEqual(['uppercase-headings']);
+ expect(detectDocumentationEdits(note,spaced,'en')).toEqual(['space-sections']);
+ expect(detectDocumentationEdits(note,upper.replace('2','3'),'en')).toEqual([]);
+ expect(detectDocumentationEdits(note,spaced.replace('No ',''),'en')).toEqual([]);
+});

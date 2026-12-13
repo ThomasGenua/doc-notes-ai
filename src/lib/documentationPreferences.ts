@@ -5,6 +5,8 @@ export type DocumentationRule =
   | 'prose'
   | 'expand-vitals'
   | 'numbered-plan'
+  | 'uppercase-headings'
+  | 'space-sections'
   | 'concise-vitals-line';
 export interface DocumentationPreference {
   id: string; rule_id: DocumentationRule; enabled: boolean; previous_enabled: boolean | null; version: number;
@@ -19,8 +21,33 @@ export const DOCUMENTATION_RULE_LABELS: Record<DocumentationRule, string> = {
   prose: 'Use continuous prose',
   'expand-vitals': 'Write vital-sign names in full',
   'numbered-plan': 'Number plan items',
+  'uppercase-headings': 'Capitalize section headings',
+  'space-sections': 'Separate sections with a blank line',
   'concise-vitals-line': 'Keep vital signs on one summary line',
 };
+// Synthetic layout examples only. Neither the preference nor the preview
+// keeps text from an encounter.
+export const layoutExamples: Record<DocumentationRule,[string,string]>={
+ bullets:['***\n***','• ***\n• ***'],prose:['• ***\n• ***','*** ***'],
+ 'expand-vitals':['BP ***','Blood pressure ***'],
+ 'numbered-plan':['Plan:\n***\n***','Plan:\n1. ***\n2. ***'],
+ 'concise-vitals-line':['BP ***\nHR ***\nRR ***','BP ***, HR ***, RR ***'],
+ 'uppercase-headings':['Assessment:\n***\nPlan:\n***','ASSESSMENT:\n***\nPLAN:\n***'],
+ 'space-sections':['Assessment:\n***\nPlan:\n***','Assessment:\n***\n\nPlan:\n***']
+};
+const sectionHeading=/^(subjective|objective|assessment|plan|history|examination|impression|follow[- ]up|investigations|allergies|medications):$/i;
+function layoutCorrection(original:string,edited:string) {
+ const lines=original.replace(/\r\n/g,'\n').split('\n');
+ const target=edited.replace(/\r\n/g,'\n');
+ const headings=lines.filter(l=>sectionHeading.test(l));
+ if(headings.length<2||new Set(headings.map(l=>l.toLowerCase())).size<2)return [];
+ const changes:DocumentationRule[]=[];
+ const caps=lines.map(l=>sectionHeading.test(l)?l.toUpperCase():l).join('\n');
+ const spaced=lines.map((l,i)=>sectionHeading.test(l)&&i>0&&lines[i-1].trim()?'\n'+l:l).join('\n');
+ if(target===caps&&target!==lines.join('\n'))changes.push('uppercase-headings');
+ if(target===spaced&&target!==lines.join('\n'))changes.push('space-sections');
+ return changes;
+}
 const bullet = /^\s*[-*•]\s+/u;
 const numbered = /^\s*\d+\.\s+/u;
 const normalized = (text: string) => text.replace(/\s+/gu, ' ').trim();
@@ -44,7 +71,7 @@ function planSlice(text: string): string | null {
 export function detectDocumentationEdits(original: string, edited: string, language?: string): DocumentationRule[] {
   if (!original.trim() || !edited.trim() || original === edited || original.length > 100000 || edited.length > 100000) return [];
   const before = withoutBullets(original), after = withoutBullets(edited);
-  const rules: DocumentationRule[] = [];
+  const rules: DocumentationRule[] = layoutCorrection(original,edited);
   if (normalized(before) === normalized(after)) {
     const beforeCount = original.split(/\r?\n/u).filter(line => bullet.test(line)).length;
     const afterCount = edited.split(/\r?\n/u).filter(line => bullet.test(line)).length;

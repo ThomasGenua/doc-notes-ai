@@ -83,11 +83,16 @@ export function receptionRoutes(app: Express) {
   // Mounted after /front-desk authentication and before the common refusal handler.
   app.post('/front-desk/reception', limiter(90, 60000), async (req, res) => {
     const parsed = z
-      .object({ practiceId: z.uuid(), clinicianId: z.uuid(), handled: z.uuid().optional() })
+      .object({
+        practiceId: z.uuid(),
+        clinicianId: z.uuid(),
+        handled: z.uuid().optional(),
+        acknowledge: z.object({ note: z.uuid(), version: z.int().positive() }).strict().optional(),
+      })
       .strict()
       .safeParse(req.body);
     if (!parsed.success) return res.sendStatus(400);
-    const { practiceId, clinicianId, handled } = parsed.data;
+    const { practiceId, clinicianId, handled, acknowledge } = parsed.data;
     const staff = req.actor.userId;
     const data = await frontDeskTransaction(staff, async (tx) => {
       await confirmFrontDesk(tx, staff, practiceId, clinicianId);
@@ -105,6 +110,51 @@ export function receptionRoutes(app: Express) {
       const allowed = (await channels()).some((p) =>
         p.clinics.some((c) => c.practiceId === practiceId && c.billingStaff.includes(staff)),
       );
+      const followups = allowed
+        ? (
+            await tx.query(
+              `SELECT c.note_id AS note,c.version,c.reason,c.acknowledged_at AS seen,concat_ws(' ',p.first_name,p.last_name) AS patient
+        FROM private.recovery_cases c JOIN public.patient_notes n ON n.id=c.note_id AND n.physician_id=c.physician_id
+        JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=c.physician_id AND p.archived_at IS NULL
+        JOIN public.practices t ON t.id=c.practice_id AND t.country='CA' AND lower(t.subdivision) IN ('on','ontario','ca-on')
+        WHERE c.practice_id=$1 AND c.physician_id=$2 AND c.assignee_id=$3 AND c.closed_at IS NULL
+        AND NOT EXISTS(SELECT FROM public.consent_directives d WHERE d.patient_id=p.id AND d.physician_id=$2 AND d.effective_on<=public.clinic_today() AND (d.withdrawn_on IS NULL OR d.withdrawn_on>public.clinic_today()))
+        ORDER BY c.acknowledged_at NULLS FIRST,c.opened_at LIMIT 51 FOR UPDATE OF c`,
+              [practiceId, clinicianId, staff],
+            )
+          ).rows
+        : [];
+      if (acknowledge) {
+        const target = followups.find(
+          (f) => f.note === acknowledge.note && f.version === acknowledge.version && !f.seen,
+        );
+        if (!target) return null;
+        await tx.query(
+          'UPDATE private.recovery_cases SET acknowledged_at=now(),version=version+1 WHERE practice_id=$1 AND physician_id=$2 AND note_id=$3 AND assignee_id=$4',
+          [practiceId, clinicianId, target.note, staff],
+        );
+        target.seen = true;
+      }
+      const exceptions = allowed
+        ? (
+            await tx.query(
+              `WITH scheduled AS (
+        SELECT a.id,a.scheduled_at,concat_ws(' ',p.first_name,p.last_name) AS patient,
+          CASE WHEN p.date_of_birth IS NULL OR p.health_card_province IS DISTINCT FROM 'ON' OR nullif(p.health_card_number,'') IS NULL THEN 'incomplete'
+            WHEN x.packet->'patient'->>'dob' IS DISTINCT FROM p.date_of_birth::text
+             OR concat(x.packet->'patient'->>'healthNumber',x.packet->'patient'->>'versionCode') IS DISTINCT FROM upper(regexp_replace(p.health_card_number,'[ -]','','g'))
+             OR x.packet->>'day' IS DISTINCT FROM (a.scheduled_at AT TIME ZONE 'America/Toronto')::date::text THEN 'unchecked'
+            ELSE coalesce(x.stage,'unchecked') END AS stage
+        FROM public.appointments a JOIN public.patients p ON p.id=a.patient_id AND p.physician_id=a.physician_id AND p.archived_at IS NULL
+        JOIN public.practices t ON t.id=$1 AND t.country='CA' AND lower(t.subdivision) IN ('on','ontario','ca-on')
+        LEFT JOIN LATERAL (SELECT packet,stage FROM private.visit_accounts v WHERE v.appointment_id=a.id AND v.patient_id=p.id AND v.physician_id=$2 AND v.practice_id=$1 AND v.kind='eligibility' ORDER BY v.created_at DESC LIMIT 1)x ON true
+        WHERE a.physician_id=$2 AND a.status IN ('scheduled','confirmed') AND (a.scheduled_at AT TIME ZONE 'America/Toronto')::date=(now() AT TIME ZONE 'America/Toronto')::date+1
+        AND NOT EXISTS(SELECT FROM public.consent_directives d WHERE d.patient_id=p.id AND d.physician_id=$2 AND d.effective_on<=public.clinic_today() AND (d.withdrawn_on IS NULL OR d.withdrawn_on>public.clinic_today())))
+        SELECT * FROM scheduled WHERE stage<>'eligible' ORDER BY scheduled_at,id LIMIT 51`,
+              [practiceId, clinicianId],
+            )
+          ).rows
+        : [];
       const accounts = allowed
         ? (
             await tx.query(
@@ -125,17 +175,20 @@ export function receptionRoutes(app: Express) {
         [
           clinicianId,
           staff,
-          handled ? 'update' : 'view',
-          handled ?? null,
-          JSON.stringify({ billing: allowed }),
+          handled || acknowledge ? 'update' : 'view',
+          handled ?? acknowledge?.note ?? null,
+          JSON.stringify({ billing: allowed, acknowledged: !!acknowledge }),
         ],
       );
       return {
         calls: calls.slice(0, 50),
         accounts: accounts.slice(0, 50),
-        more: calls.length > 50 || accounts.length > 50,
+        followups: followups.slice(0, 50),
+        exceptions: exceptions.slice(0, 50),
+        more: exceptions.length > 50 || followups.length > 50 || calls.length > 50 || accounts.length > 50,
       };
     });
+    if (!data) return res.sendStatus(409);
     return res.json(data);
   });
 }

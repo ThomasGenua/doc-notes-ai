@@ -24,9 +24,24 @@ type Detail = {
 };
 type Classification = { quote: string; category: string; action: string };
 
-function ScheduleImport({ patientId }: TimelineProps) {
+function ScheduleImport({ patientId, identity }: TimelineProps & { identity?: string }) {
   const ui = useUiTranslation();
   const client = useWorkflowClient('schedule-' + patientId);
+  const [chart, showChart] = useState<{
+    name: string;
+    more: boolean;
+    items: {
+      kind: string;
+      id: string;
+      label: string | null;
+      date: string | null;
+      status: string | null;
+      verification: string | null;
+    }[];
+  } | null>(null);
+  const [external, reference] = useState('');
+  const [verified, verify] = useState(false);
+  const [linked, mark] = useState(false);
   const [patientRef, setRef] = useState('');
   const [data, setData] = useState<Schedule | null>(null);
   const [status, setStatus] = useState('');
@@ -43,6 +58,9 @@ function ScheduleImport({ patientId }: TimelineProps) {
             value={patientRef}
             onChange={(e) => {
               setData(null);
+              showChart(null);
+              verify(false);
+              mark(false);
               setRef(e.target.value);
               setStatus('');
             }}
@@ -60,7 +78,73 @@ function ScheduleImport({ patientId }: TimelineProps) {
         >
           {ui('Verify chart and load EMR appointments')}
         </Button>
+        <Button
+          variant="outline"
+          disabled={!patientRef.trim()}
+          onClick={async () => {
+            showChart(null);
+            showChart(await client.run<NonNullable<typeof chart>>('emr-context/chart', input));
+          }}
+        >
+          {ui('Verify and read external chart')}
+        </Button>
       </div>
+      {identity && (
+        <details className="rounded-md border p-3">
+          <summary className="cursor-pointer">{ui('Link a clinic chart identifier')}</summary>
+          <label className="block py-2">
+            {ui('External chart number')}
+            <Input
+              value={external}
+              maxLength={120}
+              onChange={(e) => {
+                reference(e.target.value);
+                verify(false);
+                mark(false);
+              }}
+            />
+          </label>
+          <label className="block">
+            <input type="checkbox" checked={verified} onChange={(e) => verify(e.target.checked)} />{' '}
+            {ui(
+              'I checked the local name and birth date against the EMR and approve linking these identifiers.',
+            )}
+          </label>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2"
+            disabled={!verified || !patientRef.trim() || !external.trim()}
+            onClick={async () => {
+              mark(false);
+              verify(false);
+              const result = await client.run<{ linked: boolean }>('emr-context/link', {
+                ...input,
+                identity,
+                external,
+              });
+              if (result?.linked) mark(true);
+            }}
+          >
+            {ui('Verify and link')}
+          </Button>
+          {linked && <p role="status">{ui('Chart identifier verified')}</p>}
+        </details>
+      )}
+      {chart && (
+        <div className="space-y-2 rounded-md border p-3">
+          <strong>{chart.name}</strong>
+          <p>{ui('Read-only chart entries. Verify status and completeness in the source EMR before use.')}</p>
+          {chart.items.map((r) => (
+            <p key={r.kind + r.id} className="break-words border-t pt-2">
+              {r.kind} / {r.id} · {r.label ?? ui('Check original')} ·{' '}
+              {[r.date, r.status, r.verification].filter(Boolean).join(' · ')}
+            </p>
+          ))}
+          {!chart.items.length && <p>{ui('No matching items')}</p>}
+          {chart.more && <p role="alert">{ui('Partial chart. Check the EMR for additional records.')}</p>}
+        </div>
+      )}
       {data && (
         <>
           <p>{data.name}</p>
@@ -77,7 +161,8 @@ function ScheduleImport({ patientId }: TimelineProps) {
                   setType('');
                 }}
               />{' '}
-              {formatClinicTime(new Date(a.start), 'yyyy-MM-dd HH:mm')} · {ui('{count} minutes', { count: a.minutes })} · {a.id}
+              {formatClinicTime(new Date(a.start), 'yyyy-MM-dd HH:mm')} ·{' '}
+              {ui('{count} minutes', { count: a.minutes })} · {a.id}
             </label>
           ))}
           {item && (
@@ -144,7 +229,10 @@ export function ContinuityTimelinePanel({ patientId, onOpenNote }: TimelineProps
           <p className="font-medium">
             {data.patient.first_name} {data.patient.last_name} · {data.patient.date_of_birth}
           </p>
-          <ScheduleImport patientId={patientId} />
+          {data.brief && data.patient && (
+            <ChartBrief key={patientId} patientId={patientId} onOpenNote={onOpenNote} brief={data.brief} />
+          )}
+          <ScheduleImport key={'emr-' + patientId} patientId={patientId} identity={data.identity} />
           <h3 className="font-semibold">{ui('Research alerts for this chart')}</h3>
           <p className="text-muted-foreground">
             {ui('Link a followed question locally. Review new citations in End of Day.')}
@@ -403,6 +491,75 @@ function Review({
         </>
       )}
     </fieldset>
+  );
+}
+
+function ChartBrief({
+  brief,
+  onOpenNote,
+  patientId,
+}: TimelineProps & { brief: NonNullable<ContinuityTimeline['brief']> }) {
+  const ui = useUiTranslation();
+  const api = useWorkflowClient('brief-' + patientId);
+  const [source, show] = useState<{ stamp: string; detail: string } | null>(null);
+  return (
+    <section className="space-y-3 rounded-lg border bg-muted/30 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">{ui('Since the last signed visit')}</h3>
+        {brief.anchor && onOpenNote && (
+          <Button size="sm" variant="outline" onClick={() => onOpenNote(brief.anchor!.id)}>
+            {ui('Open note')} · {new Date(brief.anchor.at).toLocaleDateString()}
+          </Button>
+        )}
+      </div>
+      {!brief.anchor && <p>{ui('No signed visit to compare. Showing open work only.')}</p>}
+      {[true, false].map((pending) => {
+        const rows = brief.items.filter((r) => r.pending === pending);
+        if (!rows.length) return null;
+        return (
+          <div key={String(pending)}>
+            <h4 className="font-medium">
+              {pending ? ui('Open work and investigations') : ui('New or updated records')}
+            </h4>
+            {rows.map((r) => (
+              <div key={r.stamp} className="border-t py-2">
+                <button
+                  type="button"
+                  disabled={api.busy}
+                  className="w-full text-left text-primary underline underline-offset-2"
+                  aria-expanded={source?.stamp === r.stamp}
+                  onClick={async () => {
+                    show(null);
+                    if (source?.stamp === r.stamp) return;
+                    const result = await api.run<{ detail: string }>('continuity/brief-source', {
+                      patientId,
+                      stamp: r.stamp,
+                    });
+                    if (result) show({ stamp: r.stamp, detail: result.detail });
+                  }}
+                >
+                  {r.kind} · {r.label} · {new Date(r.at).toLocaleDateString()}{' '}
+                  {r.due && ' · ' + ui('Due') + ' ' + r.due}
+                </button>
+                {source?.stamp === r.stamp && (
+                  <div className="whitespace-pre-wrap break-words rounded-md bg-background p-2">
+                    {source.detail}
+                    {r.noteId && onOpenNote && (
+                      <Button size="sm" variant="outline" onClick={() => onOpenNote(r.noteId!)}>
+                        {ui('Open note')}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {!brief.items.length && <p>{ui('No matching items')}</p>}
+      {brief.partial && <p role="status">{ui('Showing up to 20 items per group. Review the full chart.')}</p>}
+      {api.error && <p role="alert">{api.error}</p>}
+    </section>
   );
 }
 

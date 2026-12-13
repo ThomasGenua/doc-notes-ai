@@ -56,6 +56,8 @@ import { PreChartQueue } from './PreChartQueue';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { PracticeWorkPanel } from './PracticeWorkPanel';
 import { WorkbenchConsultInbox } from './WorkbenchConsultInbox';
+import {ClinicPrograms} from './ClinicPrograms';
+import {ClinicOutcomesPanel} from './ClinicOutcomesPanel';
 import {ClinicPilotPanel} from './ClinicPilotPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
 import { PracticeInvitations } from './PracticeInvitations';
@@ -434,9 +436,11 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
       {/* Onboarding checklist (first-run) */}
       {!isDemoMode && user?.id && <MorningChangeList key={user.id} onOpenPatient={onOpenPatient}/>}
+      {!isDemoMode && user?.id && <ClinicOutcomesPanel key={'outcomes-'+user.id} />}
       {!isDemoMode && <TeamHandoffPanel />}
       {!isDemoMode && <PracticeWorkPanel />}
       {!isDemoMode && <WorkbenchConsultInbox />}
+      {!isDemoMode && user?.id && <ClinicPrograms key={'protocols-'+user.id} onOpenPatient={onOpenPatient}/>}
       {!isDemoMode && <ClinicPilotPanel />}
       {!isDemoMode && <ClinicActionInbox onOpenPatient={onOpenPatient} />}
       {!isDemoMode && <PracticeInvitations />}

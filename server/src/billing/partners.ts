@@ -100,6 +100,7 @@ export async function recordEarning(
   currency: string,
   cents: number,
   paidAt: number,
+  renewal: boolean | null = null,
 ) {
   if (
     !Number.isSafeInteger(cents) ||
@@ -114,13 +115,80 @@ export async function recordEarning(
  SELECT user_id FROM public.gptdoc_subscriptions WHERE stripe_subscription_id=$1
  UNION SELECT purchased_by FROM public.practice_subscriptions WHERE stripe_subscription_id=$1
  UNION SELECT purchased_by FROM public.practice_staff_subscriptions WHERE stripe_subscription_id=$1)
- INSERT INTO private.channel_earnings(invoice_id,subscription_id,partner,basis_points,gross_cents,commission_cents,currency,paid_on)
- SELECT $2,$1,r.partner,r.basis_points,$3::bigint,round($3::numeric*r.basis_points/10000),upper($4),(to_timestamp($5) AT TIME ZONE 'UTC')::date
+ INSERT INTO private.channel_earnings(invoice_id,subscription_id,partner,basis_points,gross_cents,commission_cents,currency,paid_on,renewal)
+ SELECT $2,$1,r.partner,r.basis_points,$3::bigint,round($3::numeric*r.basis_points/10000),upper($4),(to_timestamp($5) AT TIME ZONE 'UTC')::date,$6
  FROM private.channel_referrals r JOIN subscriber s USING(user_id)
  WHERE (SELECT count(*) FROM subscriber)=1 AND r.created_at<to_timestamp($5)+interval '1 second'
  ON CONFLICT(invoice_id) DO NOTHING`,
-    [subscription, invoice, cents, currency, paidAt],
+    [subscription, invoice, cents, currency, paidAt, renewal],
   );
+}
+
+const progress = z
+  .object({
+    partner: z.string(),
+    practiceId: z.uuid(),
+    stage: z.enum(['registered', 'training', 'pilot', 'launched', 'paused']),
+    version: z.int().nonnegative(),
+  })
+  .strict();
+export async function onboarding(tx: Executor, userId: string, input: unknown) {
+  const result = progress.safeParse(input);
+  if (!result.success) return 400;
+  const b = result.data;
+  const channel = (await channels()).find(
+    (p) =>
+      p.code === b.partner &&
+      p.managers.includes(userId) &&
+      p.clinics.some((c) => c.practiceId === b.practiceId),
+  );
+  if (!channel) return 403;
+  const params = [b.partner, b.practiceId, b.stage, userId];
+  const changed =
+    b.version === 0
+      ? await tx.query(
+          `INSERT INTO private.channel_onboarding(partner,practice_id,stage,changed_by,version)
+   SELECT $1,id,$3,$4,1 FROM public.practices WHERE id=$2 ON CONFLICT DO NOTHING`,
+          params,
+        )
+      : await tx.query(
+          `UPDATE private.channel_onboarding SET stage=$3,changed_by=$4,changed_at=now(),version=version+1
+    WHERE partner=$1 AND practice_id=$2 AND version=$5`,
+          [...params, b.version],
+        );
+  return changed.rowCount ? 200 : 409;
+}
+export async function partnerPerformance(tx: Executor, p: Channel) {
+  const clinics = (
+    await tx.query(
+      `SELECT c.id,c.name,coalesce(o.stage,'registered') AS stage,coalesce(o.version,0) AS version,o.changed_at AS changed
+   FROM public.practices c LEFT JOIN private.channel_onboarding o ON o.practice_id=c.id AND o.partner=$1
+   WHERE c.id=ANY($2::uuid[]) ORDER BY c.name,c.id`,
+      [p.code, p.clinics.map((c) => c.practiceId)],
+    )
+  ).rows;
+  const periods = (
+    await tx.query(
+      `SELECT to_char(paid_on,'YYYY-MM') AS month,currency,count(*)::int AS invoices,
+   count(DISTINCT subscription_id)::int AS subscriptions,count(*) FILTER(WHERE renewal)::int AS renewals,
+   count(*) FILTER(WHERE renewal IS NULL)::int AS unclassified,sum(gross_cents)::text AS gross,sum(commission_cents)::text AS commission
+   FROM private.channel_earnings WHERE partner=$1 GROUP BY 1,2 ORDER BY 1 DESC,2`,
+      [p.code],
+    )
+  ).rows;
+  const counts = (
+    await tx.query(
+      `WITH paid AS (SELECT DISTINCT subscription_id FROM private.channel_earnings WHERE partner=$1),
+   subscriptions AS (SELECT stripe_subscription_id AS id,status,current_period_end,cancel_at_period_end FROM public.gptdoc_subscriptions
+   UNION SELECT stripe_subscription_id,status,current_period_end,cancel_at_period_end FROM public.practice_subscriptions
+   UNION SELECT stripe_subscription_id,status,current_period_end,cancel_at_period_end FROM public.practice_staff_subscriptions)
+   SELECT count(DISTINCT subscription_id)::int AS paid,count(DISTINCT id) FILTER(WHERE status='active' AND current_period_end>now())::int AS active,
+   count(DISTINCT id) FILTER(WHERE status='active' AND NOT cancel_at_period_end AND current_period_end>now() AND current_period_end<=now()+interval '30 days')::int AS upcoming
+   FROM paid LEFT JOIN subscriptions ON subscriptions.id=paid.subscription_id`,
+      [p.code],
+    )
+  ).rows[0];
+  return { ...counts, clinics, periods };
 }
 
 export function channelRoutes(app: Express) {
@@ -129,7 +197,13 @@ export function channelRoutes(app: Express) {
     if (!p) return res.sendStatus(404);
     return res.json({ name: p.name, code: p.code, sso: !!p.oidc && !!process.env[p.oidc.secretEnv] });
   });
+  app.post('/partners/onboarding', authenticate, limiter(30, 60000), async (req, res) => {
+    const status = await onboarding(adminPool, req.actor.userId, req.body);
+    if (status !== 200) return res.sendStatus(status);
+    return res.json({ saved: true });
+  });
   app.get('/partners/statements', authenticate, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const statements = [];
     for (const p of (await channels()).filter((p) => p.managers.includes(req.actor.userId))) {
       const registrations = (
@@ -138,15 +212,12 @@ export function channelRoutes(app: Express) {
           [p.code],
         )
       ).rows[0];
-      const periods = (
-        await adminPool.query(
-          `SELECT to_char(paid_on,'YYYY-MM') AS month,currency,count(*)::int AS invoices,
-    count(DISTINCT subscription_id)::int AS subscriptions,sum(gross_cents)::text AS gross,sum(commission_cents)::text AS commission
-    FROM private.channel_earnings WHERE partner=$1 GROUP BY 1,2 ORDER BY 1 DESC,2`,
-          [p.code],
-        )
-      ).rows;
-      statements.push({ code: p.code, name: p.name, ...registrations, periods });
+      statements.push({
+        code: p.code,
+        name: p.name,
+        ...registrations,
+        ...(await partnerPerformance(adminPool, p)),
+      });
     }
     res.json({ statements });
   });

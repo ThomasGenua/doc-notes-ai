@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -50,6 +51,7 @@ const clinician = (): Actor => ({ userId: randomUUID(), email: randomUUID() + '@
 describe('clinic operations with restricted database access', { skip: !hasDatabase }, () => {
   const actor = clinician(),
     other = clinician(),
+    desk = clinician(),
     practice = randomUUID(),
     patient = randomUUID(),
     note = randomUUID(),
@@ -78,11 +80,15 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         {
           code: 'sample',
           name: 'Test integration',
+          managers: [other.userId],
           basisPoints: 1200,
           clinics: [
             {
               practiceId: practice,
               approval: 'synthetic',
+              billingStaff: [desk.userId],
+              endpoint: 'https://billing-sandbox.invalid',
+              tokenEnv: 'PARTNER_SYNTHETIC_GATEWAY',
               account: 'test',
               issuerKey: keys.publicKey.export({ type: 'spki', format: 'pem' }),
               rules: [
@@ -100,7 +106,7 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       ]),
     );
     await db.withoutActor(async (tx) => {
-      for (const a of [actor, other])
+      for (const a of [actor, other, desk])
         await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [
           a.userId,
           a.email,
@@ -145,7 +151,9 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       await tx.query('DELETE FROM public.patient_notes WHERE physician_id=$1', [actor.userId]);
       await tx.query('DELETE FROM public.patients WHERE physician_id=$1', [actor.userId]);
       await tx.query('DELETE FROM public.practices WHERE id=$1', [practice]);
-      await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [[actor.userId, other.userId]]);
+      await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [
+        [actor.userId, other.userId, desk.userId],
+      ]);
     });
     await Promise.all([db.pool.end(), db.adminPool.end()]);
   });
@@ -171,7 +179,21 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         ).rows,
         [{ partner: 'sample', cents: 1440, currency: 'CAD' }],
       );
-      await tx.query('DELETE FROM private.channel_earnings WHERE invoice_id=$1', [invoice]);
+      const { channels, onboarding, partnerPerformance } = await import('./partners.js');
+      const channel = (await channels())[0]!;
+      const stage = { partner: 'sample', practiceId: practice, stage: 'training', version: 0 };
+      assert.equal(await onboarding(tx, actor.userId, stage), 403);
+      assert.equal(await onboarding(tx, other.userId, stage), 200);
+      assert.equal(await onboarding(tx, other.userId, stage), 409);
+      const renewal = randomUUID();
+      await recordEarning(tx, subscription, renewal, 'cad', 12000, paid, true);
+      const report = await partnerPerformance(tx, channel);
+      assert.equal(report.clinics[0]?.stage, 'training');
+      assert.equal(report.periods[0]?.renewals, 1);
+      assert.equal(JSON.stringify(report).includes(actor.userId), false);
+      await tx.query('DELETE FROM private.channel_earnings WHERE invoice_id=ANY($1::text[])', [
+        [invoice, renewal],
+      ]);
     });
   });
   it('detects missing billing, verifies a partner status and refuses duplicate claims', async () => {
@@ -204,8 +226,8 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       packet: unknown;
     };
     assert.equal(JSON.stringify(out).includes('encounter evidence'), false);
-    const seal = (requestHash: string) =>
-      new SignJWT({ requestId, requestHash, revision: 1, reference: 'S1', stage: 'paid', paidCents: 3800 })
+    const seal = (requestHash: string, revision = 1, paidCents = 3800) =>
+      new SignJWT({ requestId, requestHash, revision, reference: 'S1', stage: 'paid', paidCents })
         .setIssuer('sample')
         .setAudience('gptdoc-visit-v1')
         .setIssuedAt()
@@ -221,6 +243,21 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       (await billingBoard(actor, range)).billing?.items.find((r) => r.accountId === requestId)?.flag,
       'difference',
     );
+    const { recoveryAction } = await import('./visit-board.js');
+    const latest = async () =>
+      (await billingBoard(actor, range)).billing!.items.find((r) => r.noteId === note)!;
+    const track = { noteId: note, day, stamp: (await latest()).stamp, close: false, assignee: null };
+    await assert.rejects(recoveryAction(other, track));
+    await assert.rejects(recoveryAction(actor, { ...track, assignee: other.userId }));
+    await recoveryAction(actor, track);
+    await assert.rejects(recoveryAction(actor, track));
+    assert.equal((await latest()).recovered, 0);
+    const paid = await seal(out.requestHash, 2, 4000);
+    for (let i = 0; i < 2; i++) await accountAction(actor, 'receipt', { id: requestId, signed: paid });
+    assert.equal((await latest()).recovered, 200);
+    await recoveryAction(actor, { ...track, stamp: (await latest()).stamp, close: true });
+    await accountAction(actor, 'receipt', { id: requestId, signed: await seal(out.requestHash, 3, 3900) });
+    assert.equal((await latest()).recovered, 100);
   });
   it('supports partial invoice payments, exact retries and eligibility checks', async () => {
     const { accountAction } = await import('./visit-accounts.js');
@@ -324,5 +361,357 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     await assert.rejects(continuity(actor, 'track', { ...action, hash: '1'.repeat(64) }));
     await continuity(actor, 'track', action);
     await assert.rejects(continuity(actor, 'track', action));
+  });
+  it('previews Toronto tomorrow, excludes stale approvals and never assumes eligibility', async () => {
+    const { eligibilityBatch } = await import('./precheck.js');
+    const appointment = randomUUID();
+    await db.withoutActor((tx) =>
+      tx.query(
+        `INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,scheduled_at,status)
+      VALUES($1,$2,$3,'Synthetic Fixture',((now() AT TIME ZONE 'America/Toronto')::date+1+time '11:00') AT TIME ZONE 'America/Toronto','scheduled')`,
+        [appointment, actor.userId, patient],
+      ),
+    );
+    const preview = (await eligibilityBatch(actor, 'tomorrow', {})) as {
+      direct: boolean;
+      items: Array<{ id: string; hash: string; requestId: string; ending: string; issues: string[] }>;
+      day: string;
+    };
+    assert.equal(preview.direct, false);
+    assert.equal(preview.items.length, 1);
+    const { id, hash, requestId, issues, ending } = preview.items[0]!;
+    assert.equal(id, appointment);
+    assert.equal(ending, '3217');
+    assert.deepEqual(issues, []);
+    const approve = { items: [{ id, hash, requestId }], approved: true, day: preview.day };
+    await assert.rejects(eligibilityBatch(actor, 'check-cards', { ...approve, approved: false }));
+    await assert.rejects(eligibilityBatch(other, 'tomorrow', {}));
+    await db.withoutActor((tx) =>
+      tx.query("UPDATE public.appointments SET scheduled_at=scheduled_at+interval '2 days' WHERE id=$1", [
+        id,
+      ]),
+    );
+    assert.deepEqual(await eligibilityBatch(actor, 'check-cards', approve), {
+      results: [{ id, stage: 'review' }],
+    });
+    assert.equal(
+      (await db.adminPool.query('SELECT FROM private.visit_accounts WHERE id=$1', [requestId])).rowCount,
+      0,
+    );
+  });
+  it('assigns work to a covered desk, exposes minimum data and verifies tomorrow’s signed responses', async () => {
+    const { billingBoard, recoveryAction } = await import('./visit-board.js');
+    const { eligibilityBatch } = await import('./precheck.js');
+    const { buildApp } = await import('../app.js');
+    const { issueAccessToken } = await import('../auth/tokens.js');
+    const appointment = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        "INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'staff',true)",
+        [practice, desk.userId],
+      );
+      await tx.query(
+        'INSERT INTO public.practice_front_desk_access(practice_id,physician_id) VALUES($1,$2)',
+        [practice, actor.userId],
+      );
+      await tx.query(
+        "INSERT INTO public.practice_staff_subscriptions(practice_id,seats,status,current_period_start) VALUES($1,1,'active',now()-interval '1 day')",
+        [practice],
+      );
+      await tx.query(
+        `INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,scheduled_at,status)
+        VALUES($1,$2,$3,'Synthetic Fixture',((now() AT TIME ZONE 'America/Toronto')::date+1+time '10:00') AT TIME ZONE 'America/Toronto','scheduled')`,
+        [appointment, actor.userId, patient],
+      );
+    });
+    const range = { from: day, through: day };
+    const row = (await billingBoard(actor, range)).billing!.items.find((r) => r.noteId === note)!;
+    await recoveryAction(actor, { noteId: note, day, stamp: row.stamp, close: false, assignee: desk.userId });
+    const api = createServer(buildApp());
+    await new Promise<void>((ok) => api.listen(0, '127.0.0.1', ok));
+    const address = api.address();
+    assert.ok(address && typeof address !== 'string');
+    const token = await issueAccessToken(desk);
+    const inbox = async (acknowledge?: { note: string; version: number }) =>
+      fetch(`http://127.0.0.1:${address.port}/front-desk/reception`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ practiceId: practice, clinicianId: actor.userId, acknowledge }),
+      });
+    const original = globalThis.fetch;
+    const saved = process.env.PARTNER_SYNTHETIC_GATEWAY;
+    try {
+      const response = await inbox();
+      assert.equal(response.status, 200);
+      const queue = (await response.json()) as {
+        followups: { note: string; version: number }[];
+        exceptions: { id: string }[];
+      };
+      assert.ok(!JSON.stringify(queue).includes('9876543217'));
+      assert.ok(!JSON.stringify(queue).includes('encounter evidence'));
+      assert.equal(queue.exceptions[0]?.id, appointment);
+      const target = queue.followups[0]!;
+      const ack = { note: target.note, version: target.version };
+      assert.equal((await inbox(ack)).status, 200);
+      assert.equal((await inbox(ack)).status, 409);
+      process.env.PARTNER_SYNTHETIC_GATEWAY = 'synthetic';
+      const batch = (await eligibilityBatch(actor, 'tomorrow', {})) as {
+        items: { id: string; hash: string; requestId: string }[];
+        day: string;
+      };
+      const { id, hash, requestId } = batch.items[0]!;
+      const chosen = { approved: true, day: batch.day, items: [{ id, hash, requestId }] };
+      let sent = 0;
+      globalThis.fetch = async (url, init) => {
+        assert.equal(url, 'https://billing-sandbox.invalid');
+        const packet = JSON.parse(String(init?.body));
+        assert.equal(packet.requestId, requestId);
+        sent++;
+        if (sent === 1) throw Error('lost receipt');
+        const signed = await new SignJWT({
+          requestId,
+          requestHash: packet.requestHash,
+          revision: 1,
+          reference: 'OK',
+          stage: 'eligible',
+        })
+          .setIssuer('sample')
+          .setAudience('gptdoc-visit-v1')
+          .setIssuedAt()
+          .setExpirationTime('1h')
+          .setProtectedHeader({ alg: 'EdDSA' })
+          .sign(keys.privateKey);
+        return Response.json({ signed });
+      };
+      assert.deepEqual(await eligibilityBatch(actor, 'check-cards', chosen), {
+        results: [{ id, stage: 'unconfirmed' }],
+      });
+      assert.deepEqual(await eligibilityBatch(actor, 'check-cards', chosen), {
+        results: [{ id, stage: 'eligible' }],
+      });
+      await eligibilityBatch(actor, 'check-cards', chosen);
+      assert.equal(sent, 2);
+      globalThis.fetch = original;
+      assert.equal(((await (await inbox()).json()) as { exceptions: unknown[] }).exceptions.length, 0);
+      await db.adminPool.query('DELETE FROM public.practice_front_desk_access WHERE practice_id=$1', [
+        practice,
+      ]);
+      assert.equal((await inbox()).status, 404);
+    } finally {
+      globalThis.fetch = original;
+      if (saved === undefined) delete process.env.PARTNER_SYNTHETIC_GATEWAY;
+      else process.env.PARTNER_SYNTHETIC_GATEWAY = saved;
+      api.closeAllConnections();
+      await new Promise<void>((ok) => api.close(() => ok()));
+    }
+  });
+  it('routes clinical counts only to accepted coverage, invalidates acknowledgement and limits aggregate sharing', async () => {
+    const { clinicOutcomes } = await import('../clinical/connected/clinic-outcomes.js');
+    const { inboxAction } = await import('../clinical/connected/inbox.js');
+    const { coverageAction } = await import('../clinical/connected/coverage.js');
+    assert.equal((await clinicOutcomes(other, 'list', {})).clinic, null);
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        "INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'provider',true)",
+        [practice, other.userId],
+      );
+      await tx.query(
+        "INSERT INTO public.lab_results(physician_id,patient_id,patient_name,test_name,test_date,value,is_abnormal) VALUES($1,$2,'Synthetic Fixture','Abnormal marker',public.clinic_today()-2,42,true)",
+        [actor.userId, patient],
+      );
+    });
+    const list = async (a: Actor) =>
+      (await clinicOutcomes(a, 'list', {})) as {
+        alerts: { owner: string; fingerprint: string; seen: string | null }[];
+        metrics: { recovered: string }[];
+      };
+    assert.equal((await list(actor)).metrics.length, 1);
+    await clinicOutcomes(other, 'sharing', { practiceId: practice, enabled: true });
+    assert.equal((await list(actor)).metrics.length, 2);
+    assert.equal((await list(other)).metrics.length, 1);
+    await clinicOutcomes(other, 'sharing', { practiceId: practice, enabled: false });
+    assert.equal((await list(actor)).metrics.length, 1);
+    await inboxAction(actor, 'save-coverage', {
+      practiceId: practice,
+      backupId: other.userId,
+      startsOn: day,
+      endsOn: day,
+      version: 0,
+      mutationId: randomUUID(),
+      confirmed: true,
+    });
+    assert.equal((await list(other)).alerts.length, 0);
+    await coverageAction(other, 'respond', {
+      ownerId: actor.userId,
+      decision: 'accepted',
+      version: 1,
+      mutationId: randomUUID(),
+      confirmed: true,
+    });
+    const { continuity } = await import('../clinical/connected/continuity.js');
+    const chart = (await continuity(actor, 'timeline', { patientId: patient })) as {
+      brief: { anchor: { id: string }; items: Array<{ stamp: string; label: string }> };
+    };
+    assert.ok(chart.brief.anchor.id);
+    const stamp = chart.brief.items.find((i) => i.label === 'Abnormal marker')!.stamp;
+    const request = { patientId: patient, stamp };
+    await assert.rejects(continuity(other, 'brief-source', request));
+    assert.ok(JSON.stringify(await continuity(actor, 'brief-source', request)).includes('Flagged'));
+    const first = await list(other);
+    assert.ok(first.alerts.length);
+    assert.ok(!JSON.stringify(first).includes('Abnormal marker'));
+    assert.ok(!JSON.stringify(first).includes(patient));
+    const { owner, fingerprint } = first.alerts[0]!;
+    await clinicOutcomes(other, 'acknowledge', { owner, fingerprint });
+    assert.ok((await list(actor)).alerts[0]?.seen);
+    await db.withoutActor((tx) =>
+      tx.query(
+        "UPDATE public.lab_results SET is_abnormal=false WHERE physician_id=$1 AND test_name='Abnormal marker'",
+        [actor.userId],
+      ),
+    );
+    await assert.rejects(clinicOutcomes(other, 'acknowledge', { owner, fingerprint }));
+    await assert.rejects(continuity(actor, 'brief-source', request));
+  });
+  it('verifies external chart identity before linking and importing, refuses chart substitution and preserves a single booking', async () => {
+    const { emrContext } = await import('../clinical/connected/emr-context.js');
+    const { continuity } = await import('../clinical/connected/continuity.js');
+    const { identity } = (await continuity(actor, 'timeline', { patientId: patient })) as {
+      identity: string;
+    };
+    const file = process.env.FHIR_CONNECTIONS_FILE,
+      token = process.env.FHIR_TOKEN_SYNTHETIC;
+    const original = globalThis.fetch;
+    const config = {
+      mode: 'clinical',
+      profile: { product: 'epic-r4' },
+      practiceId: practice,
+      country: 'CA',
+      name: 'Synthetic EMR',
+      baseUrl: 'https://synthetic.invalid/r4',
+      approvalReference: 'synthetic only',
+      qualificationReference: 'fixture-01',
+      identifierSystem: 'urn:synthetic:mrn',
+      tokenEnv: 'FHIR_TOKEN_SYNTHETIC',
+      schedulePractitioners: { [actor.userId]: 'Doc' },
+    };
+    const start = new Date(Date.now() + 10 * 86400000);
+    start.setUTCHours(16, 0, 0, 0);
+    const end = new Date(start.getTime() + 15 * 60000);
+    try {
+      process.env.FHIR_CONNECTIONS_FILE = join(dir, 'synthetic-fhir.json');
+      process.env.FHIR_TOKEN_SYNTHETIC = 'fake-token';
+      await writeFile(process.env.FHIR_CONNECTIONS_FILE, JSON.stringify([config]));
+      globalThis.fetch = async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path.endsWith('Patient/Chart'))
+          return Response.json({
+            resourceType: 'Patient',
+            id: 'Chart',
+            name: [{ given: ['Synthetic'], family: 'Fixture' }],
+            birthDate: '1980-04-01',
+            identifier: [{ system: config.identifierSystem, value: '4711' }],
+          });
+        if (path.endsWith('Appointment'))
+          return Response.json({
+            resourceType: 'Bundle',
+            type: 'searchset',
+            entry: [
+              {
+                resource: {
+                  resourceType: 'Appointment',
+                  id: 'A',
+                  status: 'booked',
+                  participant: [
+                    { actor: { reference: 'Patient/Chart' } },
+                    { actor: { reference: 'Practitioner/Doc' } },
+                  ],
+                  start: start.toISOString(),
+                  end: end.toISOString(),
+                },
+              },
+            ],
+          });
+        return Response.json({ resourceType: 'Bundle', type: 'searchset' });
+      };
+      const input = { patientId: patient, patientRef: 'Chart', confirmed: true };
+      await assert.rejects(emrContext(actor, 'chart', input));
+      const link = { ...input, identity, external: '4711' };
+      await assert.rejects(emrContext(other, 'link', link));
+      await assert.rejects(emrContext(actor, 'link', { ...link, external: 'mismatch' }));
+      assert.deepEqual(await emrContext(actor, 'link', link), { linked: true });
+      await assert.rejects(emrContext(actor, 'link', { ...link, external: 'another' }));
+      assert.deepEqual(await emrContext(actor, 'chart', input), {
+        name: config.name,
+        items: [],
+        more: false,
+      });
+      const result = (await emrContext(actor, 'list', input)) as { items: { review: string }[] };
+      const booking = { ...input, appointment: 'A', type: 'follow-up', review: result.items[0]!.review };
+      await assert.rejects(emrContext(actor, 'import', { ...booking, review: 'x'.repeat(64) }));
+      assert.deepEqual(await emrContext(actor, 'import', booking), { status: 'imported' });
+      assert.deepEqual(await emrContext(actor, 'import', booking), { status: 'duplicate' });
+    } finally {
+      globalThis.fetch = original;
+      if (file === undefined) delete process.env.FHIR_CONNECTIONS_FILE;
+      else process.env.FHIR_CONNECTIONS_FILE = file;
+      if (token === undefined) delete process.env.FHIR_TOKEN_SYNTHETIC;
+      else process.env.FHIR_TOKEN_SYNTHETIC = token;
+    }
+  });
+  it('previews clinic-approved protocols, rechecks eligibility and queues reviewed drafts only once', async () => {
+    const { programAction } = await import('../clinical/connected/programs.js');
+    const settings = {
+      name: 'Review marker',
+      kind: 'lab',
+      match: 'Unrecorded marker',
+      minAge: 18,
+      maxAge: 80,
+      interval: 365,
+      includeMissing: true,
+      reference: 'synthetic protocol',
+      dueDays: 2,
+      draft: 'Please contact our office to review follow-up.',
+    };
+    const approved = { settings, practiceId: practice, confirmed: true };
+    await assert.rejects(programAction(other, 'approve', approved));
+    const create = async (s: object) =>
+      (
+        (await programAction(actor, 'approve', { ...approved, settings: s })) as {
+          programs: Array<{ id: string }>;
+        }
+      ).programs[0]!.id;
+    const programId = await create(settings);
+    const preview = async (programId: string) =>
+      ((await programAction(actor, 'preview', { programId })) as { items: Array<{ stamp: string }> }).items;
+    const stamps = (await preview(programId)).map((r) => r.stamp);
+    assert.equal(stamps.length, 1);
+    const queue = { programId, stamps, confirmed: true };
+    await db.withoutActor((tx) =>
+      tx.query('UPDATE public.patients SET marketing_opt_out=true WHERE id=$1', [patient]),
+    );
+    await assert.rejects(programAction(actor, 'queue', queue));
+    assert.equal((await preview(programId)).length, 0);
+    await db.withoutActor((tx) =>
+      tx.query('UPDATE public.patients SET marketing_opt_out=false WHERE id=$1', [patient]),
+    );
+    queue.stamps = (await preview(programId)).map((r) => r.stamp);
+    assert.deepEqual(await programAction(actor, 'queue', queue), { created: 1, transmitted: false });
+    await assert.rejects(programAction(actor, 'queue', queue));
+    await programAction(actor, 'retire', { programId, practiceId: practice, confirmed: true });
+    await assert.rejects(preview(programId));
+    for (const kind of ['insurance', 'letter', 'fax', 'referral', 'vaccine']) {
+      const s = {
+        kind,
+        name: 'Test ' + kind,
+        reference: 'synthetic reference',
+        draft: 'Check the original',
+        dueDays: 1,
+      };
+      const p = await create(
+        kind === 'vaccine' ? { ...settings, ...s } : kind === 'insurance' ? { ...s, match: 'Test form' } : s,
+      );
+      await preview(p);
+    }
   });
 });

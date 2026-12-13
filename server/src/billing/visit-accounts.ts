@@ -120,7 +120,14 @@ async function update(
   tx: Executor,
   actor: Actor,
   a: Entry,
-  event: { revision: number; paidCents: number; stage: string; reference: string; reason: string },
+  event: {
+    revision: number;
+    paidCents: number;
+    stage: string;
+    reference: string;
+    reason: string;
+    correctionDue?: string | null;
+  },
   hash: string,
 ) {
   const prior = (
@@ -145,8 +152,8 @@ async function update(
     [...values, hash],
   );
   await tx.query(
-    'UPDATE private.visit_accounts SET revision=$2,stage=$3,reference=$4,paid_cents=$5,reason=$6,updated_at=now() WHERE id=$1',
-    values,
+    'UPDATE private.visit_accounts SET revision=$2,stage=$3,reference=$4,paid_cents=$5,reason=$6,correction_due=$7,updated_at=now() WHERE id=$1',
+    [...values, event.correctionDue ?? null],
   );
   await audit(tx, actor, a, event.stage);
   return { stage: event.stage, id: a.id };
@@ -164,7 +171,13 @@ async function receive(actor: Actor, accountId: string, signed: string) {
     const reason = [event.rejectionCode, event.reason, explanation, due && 'Correction due ' + due]
       .filter(Boolean)
       .join(' · ');
-    return update(tx, actor, a, { ...event, reason }, digest(event));
+    return update(
+      tx,
+      actor,
+      a,
+      { ...event, reason, correctionDue: event.stage === 'rejected' ? due : null },
+      digest(event),
+    );
   });
 }
 
