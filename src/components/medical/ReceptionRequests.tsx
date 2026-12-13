@@ -3,6 +3,14 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { apiPost } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 type Data = {
+  followups?: Array<{
+    note: string;
+    version: number;
+    patient: string;
+    reason: string;
+    seen: boolean | string | null;
+  }>;
+  exceptions?: Array<{ id: string; scheduled_at: string; patient: string; stage: string }>;
   calls: Array<{ id: string; phone: string; reason: string; created_at: string }>;
   accounts: Array<{
     id: string;
@@ -29,7 +37,7 @@ export function ReceptionRequests({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [confirm, setConfirm] = useState('');
-  async function load(handled?: string) {
+  async function load(handled?: string, acknowledge?: { note: string; version: number }) {
     setBusy(true);
     setFailed(false);
     setConfirm('');
@@ -39,6 +47,7 @@ export function ReceptionRequests({
         practiceId,
         clinicianId: selected,
         handled,
+        acknowledge,
       });
       if (response.data) setResult(response.data);
       else setFailed(true);
@@ -103,12 +112,47 @@ export function ReceptionRequests({
                 )}
               </div>
             ))}
+            {!!result.exceptions?.length && (
+              <h3 className="font-semibold">{ui('Tomorrow’s health card exceptions')}</h3>
+            )}
+            {result.exceptions?.map((a) => (
+              <p key={a.id}>
+                {new Date(a.scheduled_at).toLocaleTimeString([], {
+                  timeZone: 'America/Toronto',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}{' '}
+                · {a.patient} · {a.stage}
+              </p>
+            ))}
+            {!!result.followups?.length && (
+              <h3 className="font-semibold">{ui('Assigned billing reviews')}</h3>
+            )}
+            {result.followups?.map((f) => (
+              <div className="flex flex-wrap items-center gap-2" key={f.note}>
+                {f.patient} · {f.reason}
+                {f.seen ? (
+                  ui('Acknowledged')
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => load(undefined, { note: f.note, version: f.version })}
+                  >
+                    {ui('Acknowledge')}
+                  </Button>
+                )}
+              </div>
+            ))}
             {result.accounts.map((a) => (
               <div key={a.id} className="border-t py-2">
                 {a.patient} · {a.day} · {a.kind} · {a.stage} · {a.reference ?? a.id}
               </div>
             ))}
-            {!result.calls.length && !result.accounts.length && <p>{ui('No matching items')}</p>}
+            {!result.calls.length &&
+              !result.accounts.length &&
+              !result.followups?.length &&
+              !result.exceptions?.length && <p>{ui('No matching items')}</p>}
             {result.more && <p>{ui('Up to 50 recent items per source.')}</p>}
           </>
         )}

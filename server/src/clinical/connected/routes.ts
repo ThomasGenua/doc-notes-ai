@@ -3,7 +3,10 @@ import type { Express } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter, requireRecordAccess, requireClinicalAccess } from '../../middleware.js';
 import {accountAction} from '../../billing/visit-accounts.js';
-import {billingBoard} from '../../billing/visit-board.js';
+import {programAction} from './programs.js';
+import {clinicOutcomes} from './clinic-outcomes.js';
+import {eligibilityBatch} from '../../billing/precheck.js';
+import {billingBoard,recoveryAction} from '../../billing/visit-board.js';
 import {continuity} from './continuity.js';
 import {emrContext} from './emr-context.js';
 import { connectedRateBucket } from './rate-policy.js';
@@ -80,8 +83,8 @@ export function connectedWorkflowRoutes(app: Express) {
     const action=String(req.params.action),group=String(req.params.group);
     const bucket=connectedRateBucket(group,action);
     const applyLimit = bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit;
-    if (['visit-accounts','continuity','emr-context'].includes(group)) {
-      const access = group === 'emr-context' || ['send', 'export', 'suggest'].includes(action) ? requireClinicalAccess : requireRecordAccess;
+    if (['visit-accounts','continuity','emr-context','clinic-outcomes','programs','fhir-filing'].includes(group)) {
+      const access = group === 'emr-context' || (group==='fhir-filing'&&action!=='status') || ['send', 'export', 'suggest','check-cards'].includes(action) ? requireClinicalAccess : requireRecordAccess;
       return access(req, res, err => err ? next(err) : applyLimit(req, res, next));
     }
     return applyLimit(req,res,next);
@@ -89,6 +92,10 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if(group==='programs')return res.json(await programAction(req.actor,action,body));
+      if(group==='clinic-outcomes')return res.json(await clinicOutcomes(req.actor,action,body));
+      if(group==='visit-accounts'&&action==='track')return res.json(await recoveryAction(req.actor,body));
+      if(group==='visit-accounts'&&['tomorrow','check-cards'].includes(action))return res.json(await eligibilityBatch(req.actor,action,body));
       if(group==='visit-accounts')return res.json(action==='board'?await billingBoard(req.actor,body):await accountAction(req.actor,action,body));
       if(group==='continuity')return res.json(await continuity(req.actor,action,body));
       if(group==='emr-context')return res.json(await emrContext(req.actor,action,body));

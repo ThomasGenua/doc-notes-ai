@@ -600,7 +600,7 @@ async function handleEvent(client: Stripe, event: Stripe.Event): Promise<Handled
   if (outcome === 'synced' && event.type === 'invoice.paid') {
     const invoice = event.data.object;
     await recordEarning(adminPool, subscriptionId, invoice.id, invoice.currency, invoice.amount_paid,
-      invoice.status_transitions?.paid_at ?? event.created);
+      invoice.status_transitions?.paid_at ?? event.created,invoice.billing_reason==null?null:invoice.billing_reason==='subscription_cycle');
   }
   return outcome;
 }

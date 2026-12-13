@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { apiGet } from '@/lib/api/client';
+import { apiGet, apiPost } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
@@ -8,15 +8,53 @@ type Period = {
   currency: string;
   invoices: number;
   subscriptions: number;
+  renewals: number;
+  unclassified: number;
   gross: string;
   commission: string;
 };
-type Statement = { name: string; code: string; total: number; verified: number; periods: Period[] };
+type Enrollment = { id: string; name: string; version: number; stage: string; changed: string | null };
+type Statement = {
+  clinics: Enrollment[];
+  active: number;
+  paid: number;
+  upcoming: number;
+  name: string;
+  code: string;
+  total: number;
+  verified: number;
+  periods: Period[];
+};
 export function ChannelStatements() {
   const ui = useUiTranslation();
   const [result, setResult] = useState<Statement[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const stages = {
+    registered: ui('Registered'),
+    training: ui('Training'),
+    pilot: ui('Pilot'),
+    launched: ui('Launched'),
+    paused: ui('Paused'),
+  };
+  async function progress(partner: string, clinic: Enrollment, stage: string) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const response = await apiPost<{ saved: boolean }>('/partners/onboarding', {
+        partner,
+        practiceId: clinic.id,
+        version: clinic.version,
+        stage,
+      });
+      if (response.data?.saved) await load();
+      else setFailed(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function load() {
     setBusy(true);
     setResult(null);
@@ -54,6 +92,32 @@ export function ChannelStatements() {
           <p>
             {ui('Registrations')} · {p.total} · {ui('Verified')} · {p.verified}
           </p>
+          <p>
+            {ui('Paid subscriptions')} · {p.paid} · {ui('Active')} · {p.active} ·{' '}
+            {ui('Renewing within 30 days')} · {p.upcoming}
+          </p>
+          {!!p.clinics?.length && (
+            <section className="space-y-2 rounded-lg bg-muted/40 p-3">
+              <h4 className="font-semibold">{ui('Clinic onboarding')}</h4>
+              {p.clinics.map((c) => (
+                <label key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+                  {c.name}
+                  <select
+                    className="rounded-md border bg-background p-2"
+                    value={c.stage}
+                    disabled={busy}
+                    onChange={(e) => progress(p.code, c, e.target.value)}
+                  >
+                    {Object.entries(stages).map(([k, name]) => (
+                      <option key={k} value={k}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </section>
+          )}
           <p>{ui('Gross commissions before refunds and settlement.')}</p>
           <div className="overflow-auto">
             <table className="w-full text-left">
@@ -63,6 +127,8 @@ export function ChannelStatements() {
                     ui('Month'),
                     ui('Invoices'),
                     ui('Subscriptions'),
+                    ui('Paid renewals'),
+                    ui('Unknown billing reason'),
                     ui('Amount paid'),
                     ui('Commission'),
                   ].map((v) => (
@@ -78,6 +144,8 @@ export function ChannelStatements() {
                     <td>{row.month}</td>
                     <td>{row.invoices}</td>
                     <td>{row.subscriptions}</td>
+                    <td>{row.renewals}</td>
+                    <td>{row.unclassified}</td>
                     {[row.gross, row.commission].map((v, i) => (
                       <td key={i}>
                         {row.currency} {(Number(v) / 100).toFixed(2)}

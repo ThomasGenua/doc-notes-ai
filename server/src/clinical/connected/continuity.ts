@@ -1,3 +1,4 @@
+import { changeBrief } from './change-brief.js';
 import { z } from 'zod';
 import type { Actor, Executor } from '../../db.js';
 import { config } from '../../config.js';
@@ -234,6 +235,8 @@ async function timeline(tx: Executor, actor: Actor, patientId: string) {
   await log(tx, actor, 'history', patientId);
   return {
     patient,
+    identity: digest([patientId, patient.first_name, patient.last_name, patient.date_of_birth]),
+    brief: await changeBrief(tx, actor, patientId),
     history: history.slice(0, 100),
     labs: labs.slice(0, 50),
     limited: history.length > 100 || labs.length > 50,
@@ -245,6 +248,12 @@ export async function continuity(actor: Actor, action: string, raw: unknown) {
   if (action === 'suggest') return classify(actor, raw);
   return practiceTransaction(actor, async (tx) => {
     if (action === 'list') return queue(tx, actor);
+    if (action === 'brief-source') {
+      const b = parse(scope.extend({ stamp: z.string().length(64) }), raw);
+      await chart(tx, actor, b.patientId);
+      await log(tx, actor, 'brief-source', b.patientId);
+      return changeBrief(tx, actor, b.patientId, b.stamp);
+    }
     if (action === 'timeline') return timeline(tx, actor, parse(scope, raw).patientId);
     if (action === 'link') {
       const b = parse(question, raw);

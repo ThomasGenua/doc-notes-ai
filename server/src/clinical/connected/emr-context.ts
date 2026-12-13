@@ -3,6 +3,7 @@ import type { Actor, Executor } from '../../db.js';
 import { practiceTransaction } from './practice-work.js';
 import { digest, id, parse, WorkflowError } from './shared.js';
 import { regionalPractice } from '../../account/workspace-region.js';
+import { authorizeProfile } from '../../interop/profile-access.js';
 import { fhirId, fhirConnection, FhirTransport } from '../../interop/fhir-r4.js';
 
 const input = z.object({ patientId: id, patientRef: fhirId, confirmed: z.literal(true) }).strict();
@@ -12,7 +13,8 @@ const confirm = input.extend({
   type: z.enum(['new-patient', 'follow-up', 'urgent', 'telehealth', 'annual-physical']),
 });
 
-async function local(tx: Executor, actor: Actor, patientId: string) {
+const link = input.extend({ external: z.string().trim().min(1).max(120), identity: z.string().length(64) });
+async function local(tx: Executor, actor: Actor, patientId: string, linking?: z.infer<typeof link>) {
   const p = await regionalPractice(tx, actor);
   if (!p || !['owner', 'admin', 'provider'].includes(p.role))
     throw new WorkflowError(403, 'A clinician membership is required.');
@@ -28,26 +30,76 @@ async function local(tx: Executor, actor: Actor, patientId: string) {
       [patientId, actor.userId],
     )
   ).rows[0];
+  if (linking) {
+    if (
+      !patient?.dob ||
+      !conn.profile ||
+      linking.identity !== digest([patientId, patient.first, patient.last, patient.dob]) ||
+      (patient.external && patient.external !== linking.external)
+    )
+      throw new WorkflowError(
+        409,
+        'Check the clinic connector, local identity and existing chart reference.',
+      );
+    patient.external = linking.external;
+  }
   if (!patient?.external || !patient.dob)
     throw new WorkflowError(409, 'Check consent, date of birth and external chart ID.');
+  await authorizeProfile(conn, actor, patientId, patient.external);
   return { patient, conn, practitioner };
 }
 
 export async function emrContext(actor: Actor, action: string, raw: unknown) {
-  if (!['list', 'import'].includes(action)) throw new WorkflowError(400, 'Unknown appointment action.');
+  if (!['list', 'import', 'chart', 'link'].includes(action))
+    throw new WorkflowError(400, 'Unknown appointment action.');
   const commit = action === 'import' ? parse(confirm, raw) : null;
-  const b = commit ?? parse(input, raw);
+  const linking = action === 'link' ? parse(link, raw) : undefined;
+  const b = commit ?? linking ?? parse(input, raw);
   const scope = await practiceTransaction(actor, async (tx) => {
-    const s = await local(tx, actor, b.patientId);
+    const s = await local(tx, actor, b.patientId, linking);
     await tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)', [
       actor.userId,
       b.patientId,
-      'emr:schedule',
+      linking ? 'emr:link' : action === 'chart' ? 'emr:chart' : 'emr:schedule',
       JSON.stringify({ destination: s.conn.name }),
     ]);
     return s;
   });
   const { conn, patient, practitioner } = scope;
+  if (linking) {
+    await new FhirTransport(conn, process.env[conn.tokenEnv]!).matchedPatient(b.patientRef, patient);
+    return practiceTransaction(actor, async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['emr-link:' + actor.userId]);
+      if (digest(scope) !== digest(await local(tx, actor, b.patientId, linking)))
+        throw new WorkflowError(409, 'The clinician or chart changed during verification.');
+      const updated = await tx.query(
+        `UPDATE public.patients p SET external_reference=$3 WHERE id=$1 AND physician_id=$2
+        AND archived_at IS NULL AND (nullif(external_reference,'') IS NULL OR external_reference=$3)
+        AND NOT EXISTS(SELECT FROM public.patients q WHERE q.physician_id=$2 AND q.id<>$1 AND q.external_reference=$3)`,
+        [b.patientId, actor.userId, linking.external],
+      );
+      if (!updated.rowCount)
+        throw new WorkflowError(409, 'This chart or external identifier is already linked elsewhere.');
+      await tx.query(
+        `INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
+        VALUES($1,$1,'update','patients',$2,$2,$3::jsonb)`,
+        [
+          actor.userId,
+          b.patientId,
+          JSON.stringify({ operation: 'verified_emr_link', clinic: conn.practiceId }),
+        ],
+      );
+      return { linked: true };
+    });
+  }
+  if (action === 'chart') {
+    const chart = await new FhirTransport(conn, process.env[conn.tokenEnv]!).chart(b.patientRef, patient);
+    return practiceTransaction(actor, async (tx) => {
+      if (digest(scope) !== digest(await local(tx, actor, b.patientId)))
+        throw new WorkflowError(409, 'Refresh the local chart and clinic.');
+      return { ...chart, name: conn.name };
+    });
+  }
   const data = await new FhirTransport(conn, process.env[conn.tokenEnv]!).schedule(
     b.patientRef,
     practitioner,

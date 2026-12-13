@@ -23,8 +23,21 @@ export interface VisitAccountRow {
   flag?: 'documentation' | 'conflict' | 'rejected' | 'amended' | 'difference' | 'missing' | 'closed' | 'stalled' | 'pending';
   due?: string;
   ruleSource?: string;
+  reportId?:string|null;reportPaid?:string|null;reportSubmitted?:string|null;reportAt?:string|null;reportRejected?:boolean|null;
+  correctionDue?:string|null;
+  daysLeft?:number|null;
+  stamp?:string;
+  caseVersion?:number|null;
+  caseReason?:string|null;
+  assignedTo?:string|null;
+  openedAt?:string|null;
+  seenAt?:string|null;
+  closedAt?:string|null;
+  recovered?:number;
 }
 export interface ClinicBilling {
+  practiceId?:string;
+  staff?:Array<{id:string;name:string}>;
   practice: string;
   partner?: string;
   direct: boolean;
@@ -54,7 +67,29 @@ export interface ContinuityItem {
   at: string;
   detail: string | null;
 }
+export interface ClinicProgram {
+  id:string;approved_at:string;
+  settings:{name:string;draft:string;kind:'lab'|'vaccine'|'insurance'|'fax'|'referral'|'letter';reference:string;dueDays:number;
+    match?:string;minAge?:number;maxAge?:number;includeMissing?:boolean;interval?:number};
+}
+export interface ClinicAlert {
+ owner:string; name:string;mine:boolean;covered:boolean;kind:'abnormal'|'result'|'referral'|'expected'|'task';
+ count:number;oldest:string|null;fingerprint:string;seen:string|null;
+}
+export interface ClinicMetric {
+ name:string;mine:boolean;sharing:boolean; signed:number;assisted:number;
+ outstanding:number;saved:number|null;samples:number;recovered:string|null;
+}
+export interface ClinicOutcomes {
+ clinic:{id:string;name:string;role:string}|null;
+ alerts?:ClinicAlert[];
+ metrics?:ClinicMetric[];
+}
 export interface ContinuityTimeline {
+  identity?:string;
+  brief?:{anchor:{id:string;at:string}|null;partial:boolean;items:Array<{
+    kind:string;id:string;label:string;at:string;due:string|null;pending:boolean;noteId:string|null;stamp:string;
+  }>};
   patient: { first_name:string;last_name:string;date_of_birth:string|null };
   history: { id:string;label:string;kind:string;day:string }[];
   labs: {id:string;name:string;value:string;unit:string|null;day:string;prior:string|null;priorDay:string|null;flagged:boolean;range:string|null}[];

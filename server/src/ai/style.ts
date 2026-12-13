@@ -144,6 +144,8 @@ export function documentationRulesToPrompt(rules: readonly string[]): string {
   else if (rules.includes('prose')) instructions.push(FORMAT_INSTRUCTIONS.prose!);
   if (rules.includes('expand-vitals')) instructions.push('In English notes, write blood pressure, heart rate and respiratory rate in full instead of BP, HR and RR, only when those abbreviations unambiguously mean those vital signs. Preserve the measurement and units exactly. Do not expand ambiguous abbreviations.');
   if (rules.includes('numbered-plan')) instructions.push('Format items in the Plan section as a numbered list (1., 2., 3.), keeping every documented medication, dose, test and follow-up interval intact.');
+  if (rules.includes('uppercase-headings')) instructions.push('Use uppercase letters only for the existing section headings. Preserve the heading words, order, and all clinical text, units and case-sensitive abbreviations.');
+  if (rules.includes('space-sections')) instructions.push('Separate existing sections with a blank line. Keep all text within its original section.');
   if (rules.includes('concise-vitals-line')) instructions.push('Summarize documented vital signs on a single concise line in the Objective/Examination section, preserving every stated measurement and unit verbatim.');
   if (!instructions.length) return '';
   return '\n\nClinician-approved presentation for this section structure and language (takes precedence over the general presentation format):\n' +

@@ -77,6 +77,22 @@ describe('approved presentation preferences under real RLS', { skip: !process.en
        VALUES ($1,$2,'en','bullets',$3)`, [physician, 'a'.repeat(64), 'b'.repeat(64)],
     )));
   });
+  it('applies heading and spacing corrections only after approval and restores a disabled rule on undo',async()=>{
+    for(const ruleId of ['uppercase-headings','space-sections']){
+      for(const noteId of notes.slice(0,2))await action(actor,'observe',{noteId,ruleIds:[ruleId]});
+      const context={sections:[{heading:'Plan'}],noteLanguage:'en'};
+      const message=ruleId==='space-sections'?'blank line':'uppercase';
+      assert.ok(!(await prompt(actor,context)).includes(message));
+      const save=await action(actor,'save',{noteId:notes[0],ruleId,enabled:true,expectedVersion:0,mutationId:randomUUID()});
+      const current=save.preferences.find(x=>x.rule_id===ruleId)!;
+      assert.ok((await prompt(actor,context)).includes(message));
+      const disabled=await action(actor,'save',{noteId:notes[0],ruleId,enabled:false,expectedVersion:current.version,preferenceId:current.id,mutationId:randomUUID()});
+      const updated=disabled.preferences.find(x=>x.rule_id===ruleId)!;
+      assert.ok(!(await prompt(actor,context)).includes(message));
+      await action(actor,'undo',{noteId:notes[0],ruleId,expectedVersion:updated.version,preferenceId:updated.id,mutationId:randomUUID()});
+      assert.ok((await prompt(actor,context)).includes(message));
+    }
+  });
   it('rejects a stale delete after a rule is recreated and conflicting active formats', async () => {
     for (const noteId of notes.slice(0, 2)) await action(actor, 'observe', { noteId, ruleIds: ['bullets'] });
     const create = { noteId: notes[0], ruleId: 'bullets', enabled: true, expectedVersion: 0, mutationId: randomUUID() };

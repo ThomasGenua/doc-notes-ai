@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Actor, Executor } from '../../db.js';
 import { regionalPractice } from '../../account/workspace-region.js';
+import { authorizeProfile } from '../../interop/profile-access.js';
 import { fhirConnection, FhirTransport, fhirId } from '../../interop/fhir-r4.js';
 import { digest, id, parse, WorkflowError } from './shared.js';
 import { practiceTransaction } from './practice-work.js';
@@ -103,6 +104,7 @@ export async function fhirFiling(actor: Actor, action: string, raw: unknown) {
     if (!conf || !previous?.payload_sha256 || previous.destination !== conf.baseUrl)
       throw new WorkflowError(409, 'The original filing destination is unavailable.');
     const transport = new FhirTransport(conf, process.env[conf.tokenEnv]!);
+    await authorizeProfile(conf, actor, s.patientId, s.local.external, b.noteId);
     const remoteId = await transport.find(
       previous.id,
       previous.patient_ref,
@@ -119,23 +121,28 @@ export async function fhirFiling(actor: Actor, action: string, raw: unknown) {
   }
   if (action === 'status') {
     const b = parse(z.object({ noteId: id }).strict(), raw);
-    return practiceTransaction(actor, async (tx) => {
-      const c = await regionalPractice(tx, actor);
-      if (!c || !['owner', 'provider', 'admin'].includes(c.role)) return { enabled: false };
-      const conf = await fhirConnection(c.id, c.country);
-      if (!conf) return { enabled: false };
-      const current = await source(actor, b.noteId, tx);
-      const records = (
-        await tx.query(
-          `SELECT id,remote_id AS "remoteId",verified_at AS "verifiedAt",
+    return practiceTransaction(
+      actor,
+      async (tx) => {
+        const c = await regionalPractice(tx, actor);
+        if (!c || !['owner', 'provider', 'admin'].includes(c.role)) return { enabled: false };
+        const conf = await fhirConnection(c.id, c.country);
+        if (!conf) return { enabled: false };
+        const current = await source(actor, b.noteId, tx);
+        await authorizeProfile(conf, actor, current.patientId, current.local.external, b.noteId);
+        const records = (
+          await tx.query(
+            `SELECT id,remote_id AS "remoteId",verified_at AS "verifiedAt",
         (remote_id IS NOT NULL AND verified_at IS NOT NULL AND source_hash=$5) AS "matchesCurrent"
         FROM private.fhir_filings WHERE physician_id=$1 AND
         practice_id=$2 AND note_id=$3 AND destination=$4 ORDER BY verified_at DESC NULLS FIRST,id`,
-          [actor.userId, c.id, b.noteId, conf.baseUrl, current.hash],
-        )
-      ).rows;
-      return { enabled: true, name: conf.name, records };
-    }, { repeatableRead: true });
+            [actor.userId, c.id, b.noteId, conf.baseUrl, current.hash],
+          )
+        ).rows;
+        return { enabled: true, name: conf.name, records };
+      },
+      { repeatableRead: true },
+    );
   }
   if (action !== 'preview' && action !== 'file') throw new WorkflowError(404, 'Unknown FHIR action.');
   const b =
@@ -145,6 +152,7 @@ export async function fhirFiling(actor: Actor, action: string, raw: unknown) {
   const s = await source(actor, b.noteId);
   const conf = await fhirConnection(s.clinic.id, s.clinic.country);
   if (!conf) throw new WorkflowError(409, 'No approved FHIR connection is configured for this practice.');
+  await authorizeProfile(conf, actor, s.patientId, s.local.external, b.noteId);
   const remote = new FhirTransport(conf, process.env[conf.tokenEnv]!);
   await remote.match(b.patientRef, b.encounterRef, s.local);
   const pending = await practiceTransaction(
@@ -234,6 +242,7 @@ export async function fhirFiling(actor: Actor, action: string, raw: unknown) {
   const current = await source(actor, b.noteId);
   if (current.hash !== s.hash || current.clinic.id !== s.clinic.id)
     throw new WorkflowError(409, 'The signed copy changed before transmission.');
+  await authorizeProfile(conf, actor, current.patientId, current.local.external, b.noteId);
   const remoteId = await remote.file(
     row.id,
     b.patientRef,
