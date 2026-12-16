@@ -445,7 +445,7 @@ export const OHIP_MESSAGES = {
     '料金と診断を検索',
     'Cerca tariffe e diagnosi',
   ],
-  Service: ['Service', 'Servicio', 'Serviço', '服务', '診療項目', 'Prestazione'],
+  Service: ['Acte médical', 'Servicio', 'Serviço', '服务', '診療項目', 'Prestazione'],
   'Service location': [
     'Lieu de service',
     'Lugar del servicio',
