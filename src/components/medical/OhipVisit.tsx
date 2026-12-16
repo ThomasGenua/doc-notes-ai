@@ -1,3 +1,4 @@
+import { OhipPaymentForm } from './OhipPaymentForm';
 import { useId, useState, type ReactNode } from 'react';
 import { Plus, ReceiptText, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,13 +7,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { formatCents } from '@/lib/ohip';
 import { ontarioLineRate } from '@/lib/provinces';
-import type {
-  OntarioVisit,
-  OntarioFields,
-  OntarioItem,
-  OntarioAdvice,
-  VisitAccountRow,
-} from '@/lib/api/database.types';
+import type { OntarioVisit, OntarioFields, OntarioItem, VisitAccountRow } from '@/lib/api/database.types';
 
 type Props = { noteId: string; visit: OntarioVisit; done: () => void };
 const selectStyle = 'block h-10 w-full rounded-md border bg-background px-2';
@@ -413,119 +408,6 @@ function ClaimEditor({ noteId, visit, done, update }: Props & { update: (v: Onta
   );
 }
 
-function Payment({ noteId, visit, done }: Props) {
-  const ui = useUiTranslation(),
-    client = useWorkflowClient(noteId);
-  const [reference, setReference] = useState(''),
-    [day, setDay] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
-  const [lines, setLines] = useState<
-    Array<Omit<OntarioAdvice, 'status'> & { status: OntarioAdvice['status'] | '' }>
-  >(() =>
-    visit.fields.items.map((item) => ({ feeCode: item.feeCode, status: '', paidCents: 0, reason: '' })),
-  );
-  function edit(i: number, patch: Partial<OntarioAdvice>) {
-    setLines(lines.map((l, k) => (i === k ? { ...l, ...patch } : l)));
-  }
-  async function submit() {
-    if (
-      confirmed &&
-      (await client.run('ohip/advice', { noteId, stamp: visit.stamp, reference, day, lines, confirmed }))
-    )
-      done();
-  }
-  return (
-    <details open={visit.status === 'submitted'} className="rounded-md border p-3">
-      <summary className="cursor-pointer font-semibold">{ui('Record remittance or batch error')}</summary>
-      <fieldset className="mt-2 space-y-3" disabled={client.busy}>
-        <div className="space-y-3" onChange={() => setConfirmed(false)}>
-          <div className="grid gap-2 md:grid-cols-2">
-            <label>
-              {ui('Report reference')}
-              <Input maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
-            </label>
-            <label>
-              {ui('Report date')}
-              <Input type="date" value={day} max={visit.today} onChange={(e) => setDay(e.target.value)} />
-            </label>
-          </div>
-          {lines.map((line, i) => {
-            const billed = visit.fields.items[i].feeCents;
-            return (
-              <div key={i} className="rounded-md bg-muted p-3">
-                <p className="font-medium">
-                  {line.feeCode} · {formatCents(billed)} {line.status && <>→ {formatCents(line.paidCents)}</>}
-                </p>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <label>
-                    {ui('Outcome')}
-                    <select
-                      className={selectStyle}
-                      value={line.status}
-                      onChange={(e) =>
-                        edit(i, {
-                          status: e.target.value as OntarioAdvice['status'],
-                          reason: '',
-                          paidCents: e.target.value === 'paid' ? billed : 0,
-                        })
-                      }
-                    >
-                      <option disabled value="">
-                        —
-                      </option>
-                      <option value="paid">{ui('Paid')}</option>
-                      <option value="adjusted">{ui('Adjusted')}</option>
-                      {visit.status !== 'paid' && <option value="rejected">{ui('Rejected')}</option>}
-                    </select>
-                  </label>
-                  <label>
-                    {ui('Paid in CAD cents')}
-                    <Input
-                      type="number"
-                      min={0}
-                      max={999999}
-                      readOnly={line.status !== 'adjusted'}
-                      value={line.paidCents}
-                      onChange={(e) => edit(i, { paidCents: Number(e.target.value) })}
-                    />
-                  </label>
-                  {line.status && line.status !== 'paid' && (
-                    <label>
-                      {ui('Reason code')}
-                      <Input
-                        maxLength={12}
-                        value={line.reason}
-                        onChange={(e) => edit(i, { reason: e.target.value.toUpperCase() })}
-                      />
-                    </label>
-                  )}
-                </div>
-                {line.reason && <p>{visit.schedule?.rejections[line.reason]}</p>}
-              </div>
-            );
-          })}
-        </div>
-        <label className="flex gap-2">
-          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-          {ui('I verified the full payment for each service against the report.')}
-        </label>
-        <Button
-          disabled={
-            !confirmed ||
-            !reference.trim() ||
-            !day ||
-            lines.some((l) => !l.status || (l.status !== 'paid' && !l.reason))
-          }
-          onClick={submit}
-        >
-          {ui('Record outcome')} · {formatCents(lines.reduce((n, l) => n + l.paidCents, 0))}
-        </Button>
-        {client.error && <p role="alert">{client.error}</p>}
-      </fieldset>
-    </details>
-  );
-}
-
 export function OhipVisit({
   row,
   done,
@@ -626,7 +508,16 @@ export function OhipVisit({
             </details>
           ))}
           {visit.status === 'submitted' || visit.status === 'paid' ? (
-            <Payment visit={visit} done={done} noteId={noteId} />
+            <OhipPaymentForm
+              stamp={visit.stamp}
+              key={visit.stamp}
+              items={visit.fields.items}
+              today={visit.today}
+              reasons={visit.schedule?.rejections}
+              revision={visit.status === 'paid'}
+              done={done}
+              noteId={noteId}
+            />
           ) : visit.status === 'batched' ? (
             <p>{ui('Review generated files above.')}</p>
           ) : (

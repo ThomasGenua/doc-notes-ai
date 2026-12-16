@@ -154,6 +154,73 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await button('Release reports for matching').click();
     await expect(match).toContainText('Reversed');
     await expect(deposits.getByRole('checkbox', { name: /Synthetic test advice/ })).toBeVisible();
+    // A later payment revision belongs to the original uploaded position.
+    // Tracking or closing a local inquiry must never revise that amount.
+    const follow = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'OHIP payment follow-up across all dates' }) })
+      .last();
+    const expand = () => follow.locator('summary').first().click();
+    const claim = follow.getByRole('button', { name: new RegExp(name) });
+    const filter = follow.getByRole('combobox', { name: 'Filter', exact: true });
+    const inquiry = follow.locator('summary', { hasText: 'Track a payment inquiry' });
+    const stage = follow.getByRole('combobox', { name: 'Follow-up action' });
+    const save = follow.getByRole('button', { name: 'Save follow-up' });
+    const checked = follow.getByLabel('I checked the file and the follow-up action.');
+    await expand();
+    await filter.selectOption('all');
+    await claim.click();
+    await inquiry.click();
+    await stage.selectOption('sent');
+    const due = follow.getByLabel('Next review date');
+    await due.fill((await due.getAttribute('min'))!);
+    await checked.check();
+    await expect(save).toBeDisabled();
+    await follow.getByLabel('Inquiry reference').fill('INQ-' + note);
+    await expect(checked).not.toBeChecked();
+    await checked.check();
+    await save.click();
+    await expect(claim).toContainText('Due');
+    await expect(follow.locator('summary').first()).toContainText(/Due or changed · [1-9]/);
+    await filter.selectOption('due');
+    await claim.click();
+    await expect(follow.getByText('INQ-' + note, { exact: true })).toBeVisible();
+    await follow.locator('summary', { hasText: 'Record a revised payment' }).click();
+    await follow.getByLabel('Report reference').fill('Revision-' + note);
+    const revised = follow.getByLabel('Report date');
+    await revised.fill((await revised.getAttribute('max'))!);
+    await follow.getByRole('combobox', { name: 'Outcome' }).selectOption('adjusted');
+    await follow.getByLabel('Reason code', { exact: true }).fill('AD');
+    const ack = follow.getByLabel('I verified the full payment for each service against the report.');
+    await ack.check();
+    const submit = follow.getByRole('button', { name: /Record outcome/ });
+    await expect(submit).toBeDisabled();
+    await follow.getByLabel('Paid in CAD cents').fill('3600');
+    await expect(ack).not.toBeChecked();
+    await expect(follow.getByText(/Change in payment/)).toContainText('-$1.45');
+    await ack.check();
+    await submit.click();
+    await expect(follow).not.toHaveAttribute('open', '');
+    await expand();
+    await expect(claim).toContainText('New report since last review');
+    await expect(claim).toContainText('Shortfall · $1.45');
+    await claim.click();
+    await inquiry.click();
+    await stage.selectOption('closed');
+    await checked.check();
+    await save.click();
+    await expect(claim).toHaveCount(0);
+    await filter.selectOption('closed');
+    await follow.getByRole('searchbox').fill('INQ-' + note);
+    await follow.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(claim).toContainText('Closed');
+    await expect(claim).toContainText('Shortfall · $1.45');
+    await deposits.locator('summary').first().click();
+    await expect(deposits.getByRole('checkbox', { name: new RegExp('Revision-' + note) })).toBeVisible();
+    expect(
+      (await db.query('SELECT paid_cents FROM private.ohip_reviews WHERE claim_id=$1', [id])).rows[0]
+        .paid_cents,
+    ).toBe(3600);
   } finally {
     await db.query('BEGIN');
     await db.query("SET LOCAL app.allow_destructive_purge='on'");

@@ -23,6 +23,7 @@ export type Review = {
 type Row = {
   id: string;
   revision: string;
+  health_number: string;
   status: string;
   batch_id: string | null;
   disposition: string | null;
@@ -59,7 +60,11 @@ export async function audit(s: Scope, event: string, record: string | null, pati
  VALUES($1,$1,$2,'ohip_reviews',$3,$4,$5::jsonb)`,
     [
       s.actor.userId,
-      ['export', 'download'].includes(event) ? 'export' : event === 'open' ? 'view' : 'update',
+      ['export', 'download'].includes(event)
+        ? 'export'
+        : ['open', 'payments', 'payment'].includes(event)
+          ? 'view'
+          : 'update',
       record,
       patient,
       JSON.stringify({ event }),

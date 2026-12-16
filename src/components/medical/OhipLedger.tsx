@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { OhipPayments } from './OhipPayments';
 import { OhipDeposits } from './OhipDeposits';
 import { Download, FileCheck2, BookOpen, Files } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -38,7 +39,9 @@ function BookChanges({ preview }: { preview: OntarioBookPreview }) {
   const price = (n: number | null) => (n === null ? ui('Variable rate') : formatCents(n));
   return (
     <>
-      <p className="break-all font-mono text-xs text-muted-foreground">{ui('SHA-256')} · {preview.checksum}</p>
+      <p className="break-all font-mono text-xs text-muted-foreground">
+        {ui('SHA-256')} · {preview.checksum}
+      </p>
       {preview.differences
         .filter((p) => p.rulesChanged)
         .map((p) => (
@@ -595,6 +598,7 @@ export function OhipLedger(props: Props) {
           ))}
         </details>
       )}
+      <OhipPayments done={props.done} reminders={props.board.paymentReminders} />
       <OhipDeposits />
       <FeeBook {...props} />
       <Batches {...props} />
