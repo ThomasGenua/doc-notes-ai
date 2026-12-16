@@ -21,7 +21,7 @@ const post = z
   .strict();
 const reverse = z.object({ id, reason, confirmed: z.literal(true) }).strict();
 
-type Movement = { advice: string; delta: number };
+type Movement = { advice: string; delta: number; reversals: number };
 type Report = { reference: string; day: string; entries: Movement[] };
 
 // Each advice replaces a whole attempt. Compute changes BEFORE excluding
@@ -38,17 +38,21 @@ async function unmatched(s: Scope) {
     ), movements AS (
       SELECT *,total-lag(total,1,0::bigint) OVER(PARTITION BY batch_id,claim_id ORDER BY id) AS delta
       FROM paid
+    ), allocations AS (
+      SELECT advice_id,count(*) AS reversals,bool_or(NOT released) AS active
+      FROM private.ohip_allocations WHERE physician_id=$1 GROUP BY advice_id
     )
     SELECT reference,reported_on AS day,
-        jsonb_agg(jsonb_build_object('advice',id::text,'delta',delta) ORDER BY id) AS entries
-    FROM movements m
-    WHERE delta<>0 AND NOT EXISTS (
-      SELECT 1 FROM private.ohip_allocations x WHERE x.physician_id=$1 AND x.advice_id=m.id AND NOT x.released
-    ) GROUP BY reported_on,reference ORDER BY reported_on,reference LIMIT 501`,
+        jsonb_agg(jsonb_build_object('advice',id::text,'delta',delta,
+          'reversals',coalesce(x.reversals,0)) ORDER BY id) AS entries
+    FROM movements m LEFT JOIN allocations x ON x.advice_id=m.id
+    WHERE delta<>0 AND x.active IS NOT TRUE
+    GROUP BY reported_on,reference ORDER BY reported_on,reference LIMIT 501`,
     [s.actor.userId, s.clinic],
   );
   return result.rows.map((r) => ({
     ...r,
+    // A reversed match requires a fresh review even if the amounts did not change.
     key: digest({ report: r, physician: s.actor.userId, practice: s.clinic }),
     count: r.entries.length,
     amount: r.entries.reduce((sum, e) => sum + e.delta, 0),
@@ -81,7 +85,7 @@ export async function deposits(s: Scope, action: string, raw: unknown) {
       SELECT d.id,d.reference,d.deposited_on AS day,d.actual_cents::float8 AS actual,
         d.expected_cents::float8 AS expected,d.variance_reason AS reason,
         d.reversal_reason AS reversal,d.reversed_at AS reversed,
-        (SELECT jsonb_agg(line ORDER BY line.day,line.reference) FROM (
+        (SELECT coalesce(jsonb_agg(line ORDER BY line.day,line.reference),'[]'::jsonb) FROM (
           SELECT a.reference,a.reported_on AS day,sum(x.delta_cents) AS amount,count(*) AS count
           FROM private.ohip_allocations x
           JOIN private.ohip_advice a ON a.id=x.advice_id AND a.physician_id=x.physician_id

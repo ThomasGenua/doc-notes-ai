@@ -338,6 +338,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     const restored = await list();
     assert.equal(restored.history[0]?.reversal, undo.reason);
     assert.equal(restored.reports.length, 4);
+    await assert.rejects(run('deposit', entry), /Refresh/);
     await run('deposit', {
       ...entry,
       actual: 7700,
