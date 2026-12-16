@@ -186,6 +186,21 @@ export const outcomeLine = z
   })
   .strict();
 export type OutcomeLine = z.infer<typeof outcomeLine>;
+// Rejected lines are corrected on a subsequent claim. Revising a payment
+// cannot put one of those services back into the original settlement.
+export function checkAdjustment(prior: OutcomeLine[], lines: OutcomeLine[]) {
+  if (
+    prior.length !== lines.length ||
+    !prior.some((line) => line.status !== 'rejected') ||
+    prior.some((line, i) =>
+      line.status === 'rejected' ? digest(line) !== digest(lines[i]) : lines[i]?.status === 'rejected',
+    )
+  )
+    throw new WorkflowError(422, 'Keep rejected lines unchanged. Correct them from the claim.');
+  if (digest(prior) === digest(lines))
+    throw new WorkflowError(422, 'Review the changed service amounts and reason codes.');
+}
+
 export function settle(items: OhipClaimInput['items'], lines: OutcomeLine[]) {
   if (
     items.length !== lines.length ||

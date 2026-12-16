@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { OhipWorksheet } from './OhipWorksheet';
 import { OhipPayments } from './OhipPayments';
 import { OhipDeposits } from './OhipDeposits';
 import { Download, FileCheck2, BookOpen, Files } from 'lucide-react';
@@ -6,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
-import { formatCents, ohipBalances, type GeneratedBatch } from '@/lib/ohip';
+import { downloadOhipFile as download, formatCents, ohipBalances, type GeneratedBatch } from '@/lib/ohip';
 import type {
   ClinicBilling,
   OntarioProvider,
@@ -14,21 +15,11 @@ import type {
   OntarioBook,
   OntarioBookHistory,
   OntarioBookPreview,
-  OntarioAdvice,
 } from '@/lib/api/database.types';
 
 type Props = { board: ClinicBilling; done: () => void };
 const details = 'min-w-0 space-y-3 rounded-lg border bg-card p-3';
 const summary = 'flex cursor-pointer flex-wrap items-center gap-2 font-medium';
-function download(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.download = name;
-  a.href = url;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function BookChanges({ preview }: { preview: OntarioBookPreview }) {
   const ui = useUiTranslation();
   const [term, setTerm] = useState('');
@@ -311,120 +302,6 @@ function Generated({ batch, done }: { batch: OntarioBatch; done: () => void }) {
   );
 }
 
-type WorksheetPreview = {
-  hash: string;
-  rows: Array<{ position: number; patient: string; lines: OntarioAdvice[]; paid: number; billed: number }>;
-};
-function Worksheet({ batch, done }: { batch: OntarioBatch; done: () => void }) {
-  const ui = useUiTranslation(),
-    client = useWorkflowClient(batch.id);
-  const [reference, setReference] = useState(''),
-    [day, setDay] = useState(''),
-    [csv, setCsv] = useState('');
-  const [preview, setPreview] = useState<WorksheetPreview | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  async function issue() {
-    const result = await client.run<{ download: string }>('ohip/worksheet', { batchId: batch.id });
-    if (result) download('ohip-' + batch.day + '.csv', result.download);
-  }
-  async function choose(file?: File) {
-    setCsv('');
-    setInvalid(false);
-    setPreview(null);
-    if (!file) return;
-    try {
-      if (file.size > 1024 * 1024) throw Error();
-      const text = await file.text();
-      if (!text.startsWith('batch,claim,line,fee,billed_cents,outcome,paid_cents,reason')) throw Error();
-      setCsv(text);
-    } catch {
-      setInvalid(true);
-    }
-  }
-  async function submit() {
-    const result = await client.run<{ preview?: WorksheetPreview; posted?: number }>('ohip/reconcile', {
-      batchId: batch.id,
-      reference,
-      day,
-      csv,
-      approval: preview?.hash,
-    });
-    if (result?.posted) done();
-    else setPreview(result?.preview ?? null);
-  }
-  return (
-    <details className={details}>
-      <summary className={summary}>
-        {batch.name} · {ui('Awaiting payment')} {batch.remaining}
-      </summary>
-      <fieldset disabled={client.busy} className="space-y-3">
-        <p>
-          {ui(
-            'Use the clinic worksheet only. Enter paid, adjusted or rejected and whole cents for every line. Keep the file secure.',
-          )}
-        </p>
-        <Button variant="outline" size="sm" onClick={issue}>
-          <Download />
-          {ui('Download worksheet')}
-        </Button>
-        <div className="grid gap-2 sm:grid-cols-2" onChange={() => setPreview(null)}>
-          <label>
-            {ui('Report reference')}
-            <Input maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
-          </label>
-          <label>
-            {ui('Report date')}
-            <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-          </label>
-          <label className="sm:col-span-2">
-            {ui('Completed worksheet (CSV)')}
-            <Input type="file" accept=".csv" onChange={(e) => choose(e.target.files?.[0])} />
-          </label>
-        </div>
-        {preview && (
-          <div className="max-h-80 divide-y overflow-auto rounded-md bg-muted p-2">
-            {preview.rows.map((r) => (
-              <div key={r.position} className="py-2">
-                <strong>
-                  {r.position} · {r.patient} · {formatCents(r.paid)} / {formatCents(r.billed)}
-                </strong>
-                {r.lines.map((l, index) => (
-                  <div key={index}>
-                    {l.feeCode} ·{' '}
-                    {l.status === 'paid'
-                      ? ui('Paid')
-                      : l.status === 'adjusted'
-                        ? ui('Adjusted')
-                        : ui('Rejected')}{' '}
-                    · {formatCents(l.paidCents)} {l.reason}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-        <Button
-          className="h-auto whitespace-normal"
-          disabled={!csv || !day || !reference.trim()}
-          onClick={submit}
-        >
-          {preview ? (
-            <>
-              {ui('Approve reviewed payments')} · {preview.rows.length} ·{' '}
-              {formatCents(preview.rows.reduce((n, r) => n + r.paid, 0))}
-            </>
-          ) : (
-            ui('Preview')
-          )}
-        </Button>
-        {(invalid || client.error) && (
-          <p role="alert">{client.error || ui('Check the file format and size.')}</p>
-        )}
-      </fieldset>
-    </details>
-  );
-}
-
 function Batches({ board, done }: Props) {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-batches');
@@ -594,7 +471,7 @@ export function OhipLedger(props: Props) {
             {ui('Payment worksheets across all dates')} · {props.board.submitted.length}
           </summary>
           {props.board.submitted.map((batch) => (
-            <Worksheet key={batch.id} batch={batch} done={props.done} />
+            <OhipWorksheet key={batch.id} batch={batch} done={props.done} />
           ))}
         </details>
       )}

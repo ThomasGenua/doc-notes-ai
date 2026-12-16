@@ -22,7 +22,7 @@ import {
   type Review,
   type Visit,
 } from './ohip-visit.js';
-import { claimFields, outcomeLine, readBook, scheduleFor, settle } from './ohip-schedule.js';
+import { checkAdjustment, claimFields, outcomeLine, readBook, scheduleFor, settle } from './ohip-schedule.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const note = z.object({ noteId: id }).strict();
@@ -182,23 +182,12 @@ async function postAdvice(s: Scope, v: Visit, body: z.infer<typeof advice>, file
   if (!attempt?.submitted || attempt.advice.some((a) => a.reference === body.reference)) conflict();
   const historical = attempt.id !== row.batch_id;
   const prior = attempt.advice[0];
-  // Only the attempt-specific editor can revise a mixed result. Its rejected
-  // lines belong to the correction workflow, possibly in a later file.
+  // A mixed result is revisable only against the explicitly selected file.
   const mixed = prior?.lines.some((line) => line.status === 'rejected');
   if (historical || row.status === 'rejected') {
     if (!file || !mixed || !prior) conflict();
-    if (
-      !prior.lines.some((line) => line.status !== 'rejected') ||
-      prior.lines.some((line, i) =>
-        line.status === 'rejected'
-          ? digest(line) !== digest(body.lines[i] ?? null)
-          : body.lines[i]?.status === 'rejected',
-      )
-    )
-      throw new WorkflowError(422, 'Keep rejected lines unchanged. Correct them from the claim.');
   } else if (!['submitted', 'paid'].includes(row.status)) conflict();
-  if (file && prior && digest(prior.lines) === digest(body.lines))
-    throw new WorkflowError(422, 'Review the changed service amounts and reason codes.');
+  if (file && prior) checkAdjustment(prior.lines, body.lines);
   const firstDay = attempt.items[0]!.serviceDate;
   if (body.day > s.today || body.day < (attempt.advice[0]?.day ?? firstDay))
     throw new WorkflowError(422, 'Check the report date.');
@@ -275,7 +264,7 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     if (action === 'worksheet' || action === 'reconcile') {
       const response = await worksheet(s, action, raw);
       if (response.entries) {
-        for (const entry of response.entries) await postAdvice(s, entry.v, entry.body);
+        for (const entry of response.entries) await postAdvice(s, entry.v, entry.body, entry.file);
         return { posted: response.entries.length };
       }
       return response;

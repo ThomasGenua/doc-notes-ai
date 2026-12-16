@@ -1,4 +1,37 @@
 export const OHIP_MESSAGES = {
+  'Revise payments for this file': [
+    'Réviser les paiements de ce fichier',
+    'Revisar pagos de este archivo',
+    'Revisar pagamentos deste arquivo',
+    '修订此文件中的付款',
+    'このファイルの支払額を修正',
+    'Rettifica pagamenti del file',
+  ],
+  'New report reference': [
+    'Référence du nouveau rapport',
+    'Referencia del nuevo informe',
+    'Referência do novo relatório',
+    '新报告编号',
+    '新しい報告書の参照番号',
+    'Riferimento del nuovo rapporto',
+  ],
+  'New report date': [
+    'Date du nouveau rapport',
+    'Fecha del nuevo informe',
+    'Data do novo relatório',
+    '新报告日期',
+    '新しい報告書の日付',
+    'Data del nuovo rapporto',
+  ],
+  'This worksheet covers all previously paid claims in the file. Enter full revised amounts in cents. Leave rejected services unchanged. Only changed claims will post. Keep the file secure.':
+    [
+      'Cette feuille couvre les demandes déjà payées du fichier. Saisissez les nouveaux montants complets en cents. Ne modifiez pas les services rejetés. Seules les demandes modifiées seront enregistrées. Protégez le fichier.',
+      'Esta hoja incluye todas las solicitudes ya pagadas del archivo. Introduzca los importes completos revisados en centavos. No cambie los servicios rechazados. Solo se registrarán las solicitudes modificadas. Proteja el archivo.',
+      'Esta planilha inclui todas as cobranças já pagas no arquivo. Informe os valores totais revisados em centavos. Não altere os serviços rejeitados. Somente as cobranças alteradas serão registradas. Proteja o arquivo.',
+      '此工作表包含文件中所有已付款的申报。请以分为单位输入修订后的全额。请勿更改已拒付的服务。仅保存有变动的申报。请妥善保管文件。',
+      'このシートにはファイル内の支払い済みの請求がすべて含まれます。修正後の全額をセント単位で入力してください。却下されたサービスは変更しないでください。変更した請求のみが記録されます。ファイルは安全に保管してください。',
+      'Il foglio include tutte le richieste già pagate nel file. Inserisci gli importi totali rettificati in centesimi. Lascia invariati i servizi rifiutati. Verranno registrate solo le richieste modificate. Proteggi il file.',
+    ],
   'Enter whole cents from 0 to 999999.': [
     'Saisissez un nombre entier de cents de 0 à 999999.',
     'Introduzca centavos enteros de 0 a 999999.',

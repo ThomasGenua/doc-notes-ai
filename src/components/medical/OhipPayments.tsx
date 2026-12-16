@@ -11,6 +11,7 @@ import type {
   OntarioPaymentRow,
   OntarioPayments,
 } from '@/lib/api/database.types';
+import { OhipWorksheet } from './OhipWorksheet';
 import { OhipPaymentForm } from './OhipPaymentForm';
 
 const selectStyle = 'block h-10 w-full rounded-md border bg-background px-2';
@@ -194,6 +195,9 @@ function PaymentDetail({ target, data, reload, done }: ReviewProps & { done: () 
           revision={!!latest}
           done={done}
         />
+      )}
+      {latest && revisable && (
+        <OhipWorksheet adjustments batch={{ id: target.batchId, name: data.file }} done={done} />
       )}
     </div>
   );

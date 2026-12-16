@@ -82,6 +82,15 @@ export function healthNumberValid(healthNumber: string): boolean {
   return sum % 10 === 0;
 }
 
+export function downloadOhipFile(name: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.download = name;
+  a.href = url;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** Cents to a display dollar string without float drift. */
 export function formatCents(cents: number): string {
   const dollars = Math.trunc(Math.abs(cents) / 100);

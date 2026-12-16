@@ -186,9 +186,10 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await claim.click();
     await expect(follow.getByText('INQ-' + note, { exact: true })).toBeVisible();
     await follow.locator('summary', { hasText: 'Record a revised payment' }).click();
-    await follow.getByLabel('Report reference').fill('Revision-' + note);
-    const revised = follow.getByLabel('Report date');
-    await revised.fill((await revised.getAttribute('max'))!);
+    await follow.getByLabel('Report reference', { exact: true }).fill('Revision-' + note);
+    const revised = follow.getByLabel('Report date', { exact: true });
+    const today = (await revised.getAttribute('max'))!;
+    await revised.fill(today);
     await follow.getByRole('combobox', { name: 'Outcome' }).selectOption('adjusted');
     await follow.getByLabel('Reason code', { exact: true }).fill('AD');
     const ack = follow.getByLabel('I verified the full payment for each service against the report.');
@@ -221,6 +222,43 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       (await db.query('SELECT paid_cents FROM private.ohip_reviews WHERE claim_id=$1', [id])).rows[0]
         .paid_cents,
     ).toBe(3600);
+    await claim.click();
+    const worksheet = follow
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Revise payments for this file' }) })
+      .last();
+    await worksheet.locator('summary').click();
+    const readyFile = page.waitForEvent('download');
+    await worksheet.getByRole('button', { name: 'Download worksheet' }).click();
+    const stream = await (await readyFile).createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const sheet = Buffer.concat(chunks).toString();
+    expect(sheet).toContain('payment_version,claim,line,');
+    expect(sheet).toContain('A007A,3745,adjusted,3600,AD');
+    expect(sheet).not.toContain(name);
+    expect(sheet).not.toContain('9876543217');
+    const reportRef = worksheet.getByLabel('New report reference');
+    await reportRef.fill('Review-' + note);
+    await worksheet.getByLabel('New report date').fill(today);
+    await worksheet.getByLabel('Completed worksheet (CSV)').setInputFiles({
+      name: 'review.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(sheet.replace('adjusted,3600,AD', 'paid,3745,')),
+    });
+    const preview = worksheet.getByRole('button', { name: 'Preview', exact: true });
+    const approve = worksheet.getByRole('button', { name: /Approve reviewed payments/ });
+    await preview.click();
+    await expect(approve).toContainText('Change in payment $1.45');
+    await reportRef.fill('Final-' + note);
+    await expect(approve).toHaveCount(0);
+    await preview.click();
+    await approve.click();
+    await expect(follow).not.toHaveAttribute('open', '');
+    await expand();
+    await expect(claim).toContainText('New report since last review');
+    await expect(claim).toContainText('Paid · $37.45');
+    await expect(claim).not.toContainText('Shortfall');
   } finally {
     await db.query('BEGIN');
     await db.query("SET LOCAL app.allow_destructive_purge='on'");

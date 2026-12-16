@@ -85,6 +85,15 @@ Choose **Track a payment inquiry** to schedule a review, record an inquiry made 
 
 Closing an inquiry removes it from the attention list. Financial filters still show any remaining difference. A later report brings the inquiry back for review, including one previously closed. Review the new report before scheduling another check or closing the inquiry again. **Inquiry history** retains earlier entries and the report each one referred to.
 
+### Revise several payments in one file
+
+Open a previously paid claim under **OHIP payment follow-up across all dates** and choose **Revise payments for this file**. The worksheet covers the original file, including paid services on partially rejected claims, even after a correction. It omits pending claims, fully rejected claims and archived charts.
+
+1. Download the revision worksheet. The first column, `payment_version`, ties every service to its most recent report. Keep it and the next four columns intact. The sheet excludes patient names, card numbers, chart IDs and report references. Store it securely.
+2. Compare the prefilled outcomes with the new report. Enter full revised amounts in cents. Never alter a rejected service or change a paid service to a rejection. Leave unchanged claims as they are or remove every row for those claims. Keep all lines of each claim you revise.
+3. Enter the new report date and reference, then select **Preview**. Only changed claims appear. Check the previous report and both amounts on every line. The approval button shows the net change across the file. For example, a $5 reduction and a $2 increase produce a −$3 adjustment.
+4. Approve the changes together. An incomplete claim, a stale payment version or a change after preview prevents the entire posting. If the report changed, download a fresh worksheet and compare it again. Previous reports remain in history. The deposit view receives the difference for each revised claim.
+
 ### Match deposits
 
 Open **Bank deposits across all dates**. This view is specific to the signed-in clinician and Ontario practice. It includes manually posted advice and payment worksheets. It has no bank connection.
