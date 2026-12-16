@@ -7,6 +7,7 @@
  * authority — everything here is re-validated before a file is built.
  */
 
+import type { VisitAccountRow } from './api/database.types';
 import { supabase } from '@/integrations/supabase/client';
 import { apiGet, apiPost, apiPostText } from '@/lib/api/client';
 
@@ -254,7 +255,7 @@ export const CLAIM_STATUS_LABELS: Record<OhipClaimStatus, string> = {
 
 /** Keep the first payment when a rejected line is being corrected. Count
  * each visit once, even when multiple files or adjustments are on record. */
-export function ohipBalances(visits: readonly import('./api/database.types').VisitAccountRow[]) {
+export function ohipBalances(visits: readonly VisitAccountRow[]) {
   const rows = visits.filter((v) => v.localRevision);
   const totals = { preparing: 0, submitted: 0, paid: 0, difference: 0, rejected: 0, awaiting: 0 };
   const buckets = [0, 0, 0, 0];

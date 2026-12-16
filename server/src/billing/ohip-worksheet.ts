@@ -148,7 +148,7 @@ export async function worksheet(s: Scope, action: string, raw: unknown) {
   for (const { claim, lines, paid } of rows) {
     const v = await getVisit(s, claim.note_id);
     const attempt = v.history.find((a) => a.id === batchId);
-    if (!attempt?.submitted || attempt.decision !== 'submitted') conflict();
+    if (!attempt?.submitted || attempt.decision !== 'submitted') return conflict();
     if (adjustments) {
       if (!attempt.advice.length || attempt.advice.some((a) => a.reference === input.reference)) conflict();
     } else if (v.row?.batch_id !== batchId || v.row.status !== 'submitted') conflict();
