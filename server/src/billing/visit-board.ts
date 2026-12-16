@@ -4,6 +4,7 @@ import { parse, digest, id, WorkflowError } from '../clinical/connected/shared.j
 import { practiceTransaction } from '../clinical/connected/practice-work.js';
 import { staffMemberships } from '../frontdesk/access.js';
 import { adminPool } from '../db.js';
+import { readBook, bookSummary, scheduleFor } from './ohip-schedule.js';
 import { practiceBilling, deadline, rulesFor } from './visit-review.js';
 
 export function classifyBilling(row: {
@@ -21,7 +22,7 @@ export function classifyBilling(row: {
   const stage = row.stage ?? row.local;
   if (!stage) return 'missing';
   if (stage === 'rejected') return 'rejected';
-  if (stage === 'adjusted' || (row.stage === 'paid' && row.amount !== row.paid)) return 'difference';
+  if (stage === 'adjusted' || (stage === 'paid' && row.amount !== row.paid)) return 'difference';
   if (['paid', 'excluded'].includes(stage)) return 'closed';
   if (row.age >= 7) return 'stalled';
   return 'pending';
@@ -53,6 +54,25 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
   const access = await practiceBilling(tx, actor);
   if (!access) return null;
   const { clinic, contract } = access;
+  const book = await readBook(tx, actor.userId, clinic.id);
+  const batches = (
+    await tx.query(
+      `WITH ledger AS (
+    SELECT b.id,b.file_name AS name,b.file_sha256 AS sha,b.claim_count AS count,b.total_fee_cents::float8 AS total,
+      b.provider_number AS "providerNumber",b.specialty_code AS "specialtyCode",b.moh_office_code AS "mohOfficeCode",b.group_number AS "groupNumber",
+      b.status,b.batch_date AS day,row_number() OVER(ORDER BY b.created_at DESC,b.id) AS recent,
+      count(*) FILTER(WHERE c.batch_id=b.id AND c.status='submitted')::int AS remaining
+    FROM public.ohip_claim_batches b
+    JOIN private.ohip_attempts a ON a.batch_id=b.id AND a.physician_id=b.physician_id
+    JOIN public.ohip_claims c ON c.id=a.claim_id AND c.physician_id=b.physician_id
+    JOIN private.ohip_reviews r ON r.claim_id=a.claim_id AND r.physician_id=b.physician_id
+    WHERE b.physician_id=$1 AND r.practice_id=$2
+      AND NOT EXISTS(SELECT 1 FROM private.ohip_acknowledgements ack WHERE ack.batch_id=b.id AND ack.kind='cancelled')
+    GROUP BY b.id
+  ) SELECT * FROM ledger WHERE recent=1 OR status='generated' OR remaining>0 ORDER BY recent`,
+      [actor.userId, clinic.id],
+    )
+  ).rows;
   const rows = (
     await tx.query(
       `WITH visits AS (
@@ -67,18 +87,26 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
  c.version AS "caseVersion",c.assignee_id AS "assignedTo",c.acknowledged_at AS "seenAt",c.closed_at AS "closedAt",
  c.reason AS "caseReason",c.opened_at AS "openedAt",
  CASE WHEN c.note_id IS NOT NULL AND x.kind='claim' AND x.packet->>'model'<>'shadow' AND x.stage IN ('paid','adjusted')
- THEN greatest(0,least(x.paid_cents,(x.packet->>'amount')::int)-c.baseline) ELSE 0 END AS "recovered",
+ THEN greatest(0,least(x.paid_cents,(x.packet->>'amount')::int)-c.baseline) WHEN c.note_id IS NOT NULL AND o.claim_id IS NOT NULL THEN greatest(0,least(o.total_cents,o.paid_cents)-c.baseline) ELSE 0 END AS "recovered",
  x.id AS "accountId",x.correction_due AS "correctionDue",x.stage,x.revision,x.reason,x.reference,x.packet->>'model' AS model,x.packet->>'kind' AS kind,
- coalesce((x.packet->>'amount')::int,0) AS amount,coalesce(x.paid_cents,0) AS paid,
+ coalesce((x.packet->>'amount')::int,o.total_cents,0) AS amount,coalesce(x.paid_cents,o.paid_cents,0) AS paid,
+ o.revision AS "localRevision",o.correction_due AS "localDue",o.review->>'version' AS "bookVersion",
+ EXISTS(SELECT 1 FROM private.ohip_advice d WHERE d.claim_id=o.claim_id AND d.physician_id=$1) AS "hasAdvice",
+ CASE WHEN o.claim_id IS NOT NULL THEN l.items END AS "localItems",o.carried_fee AS "carriedFee",o.carried_paid AS "carriedPaid",
+ CASE WHEN l.status='rejected' AND o.claim_id IS NOT NULL THEN
+   (SELECT coalesce(sum((l.items->(x.ord::int-1)->>'feeCents')::int),0)::int FROM
+    jsonb_array_elements((SELECT d.lines FROM private.ohip_advice d WHERE d.claim_id=l.id AND d.batch_id=l.batch_id AND d.physician_id=$1 ORDER BY d.id DESC LIMIT 1))
+    WITH ORDINALITY AS x(line,ord) WHERE x.line->>'status'='rejected') END AS "rejectedFee",
  l.status AS local,coalesce(l.count,0) AS claims,l.disposition,report.id AS "reportId",report.rejected AS "reportRejected",
  report.submitted AS "reportSubmitted",report.paid AS "reportPaid",report.received_at AS "reportAt",
- (public.clinic_today()-(coalesce(x.updated_at,l.updated_at,v.signed_at,v.service) AT TIME ZONE 'America/Toronto')::date) AS age,
+ ((now() AT TIME ZONE 'America/Toronto')::date-(coalesce(x.updated_at,l.updated_at,v.signed_at,v.service) AT TIME ZONE 'America/Toronto')::date) AS age,
  (SELECT coalesce(sum(active_ms),0)::int FROM public.note_review_sessions r WHERE r.physician_id=$1 AND r.note_id=v.note_id) AS "reviewMs",
- EXISTS(SELECT 1 FROM public.note_addenda d WHERE d.physician_id=$1 AND d.note_id=v.note_id AND d.created_at>x.created_at) AS amended
+ EXISTS(SELECT 1 FROM public.note_addenda d WHERE d.physician_id=$1 AND d.note_id=v.note_id AND d.created_at>coalesce(x.created_at,l.updated_at)) AS amended
  FROM visits v JOIN public.patients p ON p.id=v.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL
  LEFT JOIN private.recovery_cases c ON c.note_id=v.note_id AND c.physician_id=$1 AND c.practice_id=$4
  LEFT JOIN LATERAL (SELECT * FROM private.visit_accounts a WHERE a.physician_id=$1 AND a.practice_id=$4 AND a.note_id=v.note_id ORDER BY created_at DESC,id LIMIT 1) x ON true
- LEFT JOIN LATERAL (SELECT c.id,c.status,c.updated_at,c.disposition,count(*) OVER()::int FROM public.ohip_claims c WHERE c.physician_id=$1 AND c.note_id=v.note_id ORDER BY c.created_at DESC LIMIT 1) l ON true
+ LEFT JOIN LATERAL (SELECT c.id,c.batch_id,c.status,c.updated_at,c.disposition,c.items,count(*) OVER()::int FROM public.ohip_claims c WHERE c.physician_id=$1 AND c.note_id=v.note_id ORDER BY c.created_at DESC LIMIT 1) l ON true
+ LEFT JOIN private.ohip_reviews o ON o.claim_id=l.id AND o.physician_id=$1 AND o.practice_id=$4
  LEFT JOIN LATERAL (SELECT f.id,f.received_at,bool_or(nullif(btrim(d.rejection_code),'') IS NOT NULL) AS rejected,
      sum(d.submitted_cents)::text AS submitted,sum(d.paid_cents)::text AS paid
    FROM public.ohip_remittance_lines d JOIN public.ohip_remittances f ON f.id=d.remittance_id AND f.physician_id=d.physician_id
@@ -105,22 +133,29 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
   ).rows;
   const today = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
   const items = rows.slice(0, 500).map((r) => {
-    const rules = rulesFor(r.day, contract);
+    const rules =
+      r.localRevision || (!r.stage && book.version) ? scheduleFor(book, r.day) : rulesFor(r.day, contract);
     const localReport = r.claims === 1 && !r.stage && r.signed && r.reportId;
     const flag =
       localReport && r.reportRejected
         ? 'rejected'
         : localReport && Number(r.reportSubmitted) > Number(r.reportPaid)
           ? 'difference'
-          : r.amended && r.kind === 'claim'
+          : (r.amended && (r.kind === 'claim' || r.localRevision)) ||
+              (r.local === 'ready' && r.localRevision && book.version !== r.bookVersion)
             ? 'amended'
             : classifyBilling(r as Parameters<typeof classifyBilling>[0]);
     const due =
-      rules &&
+      rules?.initial &&
       !['submitted', 'paid', 'adjusted', 'rejected', 'excluded', 'invoiced'].includes(r.stage ?? r.local)
         ? deadline(r.day, rules.initial)
         : null;
-    const deadlineDay = r.stage === 'rejected' ? r.correctionDue : due;
+    const deadlineDay =
+      r.stage === 'rejected'
+        ? r.correctionDue
+        : r.localRevision && !['submitted', 'paid'].includes(r.local) && r.hasAdvice
+          ? r.localDue
+          : due;
     const daysLeft = deadlineDay ? (Date.parse(deadlineDay) - Date.parse(today)) / 86400000 : null;
     return {
       ...r,
@@ -134,6 +169,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
         account: r.accountId,
         revision: r.revision,
         local: r.local,
+        localRevision: r.localRevision,
         report: r.reportId,
         flag,
         version: r.caseVersion,
@@ -142,6 +178,10 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     };
   });
   return {
+    feeBook: bookSummary(book),
+    provider: batches[0] ?? null,
+    submitted: batches.filter((b) => b.remaining > 0),
+    generated: batches.filter((b) => b.status === 'generated'),
     practice: clinic.name,
     practiceId: clinic.id,
     staff: await roster(actor.userId, clinic.id, contract?.billingStaff ?? []),

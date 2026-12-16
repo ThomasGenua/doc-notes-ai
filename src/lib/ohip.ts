@@ -84,9 +84,11 @@ export function healthNumberValid(healthNumber: string): boolean {
 
 /** Cents to a display dollar string without float drift. */
 export function formatCents(cents: number): string {
-  const dollars = Math.trunc(cents / 100);
-  const rest = Math.abs(cents % 100).toString().padStart(2, '0');
-  return `$${dollars}.${rest}`;
+  const dollars = Math.trunc(Math.abs(cents) / 100);
+  const rest = Math.abs(cents % 100)
+    .toString()
+    .padStart(2, '0');
+  return `${cents < 0 ? '-' : ''}$${dollars}.${rest}`;
 }
 
 export function claimTotalCents(claim: Pick<OhipClaim, 'items'>): number {
@@ -201,9 +203,7 @@ export interface OhipReconciliation {
 export function fetchReconciliation(
   period: string,
 ): Promise<{ data: OhipReconciliation | null; error: { message: string } | null }> {
-  return apiGet<OhipReconciliation>(
-    `/billing/ohip/reconciliation?period=${encodeURIComponent(period)}`,
-  );
+  return apiGet<OhipReconciliation>(`/billing/ohip/reconciliation?period=${encodeURIComponent(period)}`);
 }
 
 /**
@@ -242,3 +242,28 @@ export const CLAIM_STATUS_LABELS: Record<OhipClaimStatus, string> = {
   paid: 'Paid',
   rejected: 'Rejected',
 };
+
+/** Keep the first payment when a rejected line is being corrected. Count
+ * each visit once, even when multiple files or adjustments are on record. */
+export function ohipBalances(visits: readonly import('./api/database.types').VisitAccountRow[]) {
+  const rows = visits.filter((v) => v.localRevision);
+  const totals = { preparing: 0, submitted: 0, paid: 0, difference: 0, rejected: 0, awaiting: 0 };
+  const buckets = [0, 0, 0, 0];
+  for (const v of rows) {
+    const pending = ['draft', 'ready', 'batched'].includes(v.local ?? '');
+    const sent = pending ? (v.carriedFee ?? 0) : v.amount;
+    totals.preparing += v.amount - sent;
+    totals.submitted += sent;
+    totals.paid += v.paid;
+    if (v.local === 'submitted') {
+      const balance = sent - (v.carriedFee ?? 0);
+      totals.awaiting += balance;
+      buckets[v.age < 30 ? 0 : v.age < 60 ? 1 : v.age < 90 ? 2 : 3] += balance;
+    }
+    const rejected = v.rejectedFee ?? 0;
+    totals.rejected += rejected;
+    totals.difference +=
+      sent - v.paid - rejected - (v.local === 'submitted' ? sent - (v.carriedFee ?? 0) : 0);
+  }
+  return { rows, totals, buckets };
+}

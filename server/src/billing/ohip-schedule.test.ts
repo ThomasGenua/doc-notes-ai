@@ -1,0 +1,163 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkFees, readImport, scheduleFor, settle } from './ohip-schedule.js';
+import { readWorksheet, template } from './ohip-worksheet.js';
+import { validateBatch, validateClaim, buildBatchFile, type OhipClaimInput } from './ohip.js';
+
+const schedule = {
+  from: '2028-01-01',
+  through: '2028-02-29',
+  source: 'Synthetic rates',
+  codes: [
+    {
+      code: 'A007A',
+      description: 'Synthetic assessment',
+      unitCents: 1000,
+      maxUnits: 3,
+      requires: ['referral', 'diagnosis', 'admission', 'location', 'facility'],
+      excludes: ['K030A'],
+      requirements: ['Document necessity'],
+    },
+    { code: 'K030A', description: 'Synthetic service' },
+  ],
+  diagnoses: [{ code: '250', description: 'Test' }],
+};
+const claim: OhipClaimInput = {
+  healthNumber: '9876543217',
+  versionCode: 'AB',
+  patientDob: '1980-01-01',
+  paymentProgram: 'HCP',
+  payee: 'P',
+  referringProviderNumber: '123456',
+  facilityNumber: 'AAAA',
+  admissionDate: '2028-01-01',
+  serviceLocation: 'ABC',
+  items: [
+    { feeCode: 'A007A', services: 2, serviceDate: '2028-02-29', diagnosticCode: '250', feeCents: 2000 },
+  ],
+};
+const second = { feeCode: 'K030A', feeCents: 200, services: 1, serviceDate: '2028-02-29' };
+const provider = {
+  providerNumber: '123456',
+  groupNumber: '0000',
+  specialtyCode: '00',
+  mohOfficeCode: 'P',
+  batchSequence: 1,
+  batchDate: '20280229',
+};
+const current = readImport([schedule], null, 'practice').windows;
+describe('local fee book', () => {
+  it('matches inclusive dates, invalidates old approvals and rejects overlapping or ambiguous rates', () => {
+    const book = { windows: current, version: '1' };
+    assert.equal(scheduleFor(book, '2028-01-01')?.source, schedule.source);
+    assert.equal(scheduleFor(book, '2028-02-29')?.source, schedule.source);
+    assert.equal(scheduleFor(book, '2028-03-01'), undefined);
+    assert.notEqual(
+      readImport([schedule], '1', 'practice').hash,
+      readImport([schedule], '2', 'practice').hash,
+    );
+    for (const raw of [
+      [schedule, { ...schedule, from: schedule.through }],
+      [{ ...schedule, through: '2027-01-01' }],
+      [{ ...schedule, codes: [...schedule.codes, ...schedule.codes] }],
+      [{ ...schedule, codes: [{ ...schedule.codes[0], unitCents: 1.2 }] }],
+    ])
+      assert.throws(() => readImport(raw, null, 'practice'), /fee book/);
+  });
+  it('checks unit fees, limits, conflicts and all prerequisites and keeps variable fees manual', () => {
+    const date = '2028-02-29';
+    assert.deepEqual(checkFees(claim, current[0], true, date), {
+      issues: [],
+      checklist: ['A007A · Document necessity'],
+    });
+    const item = { ...claim.items[0]!, diagnosticCode: '', services: 4 };
+    const invalid = {
+      ...claim,
+      referringProviderNumber: '',
+      facilityNumber: '',
+      admissionDate: null,
+      serviceLocation: '',
+      items: [item, second, second],
+    };
+    const issues = checkFees(invalid, current[0], true, '2028-02-28').issues.join(' ');
+    for (const msg of [
+      'Duplicate',
+      'future',
+      'unit limit',
+      'conflicts',
+      'diagnosis',
+      'admission',
+      'location',
+      'referral',
+      'facility',
+      'dated rate',
+    ])
+      assert.ok(issues.includes(msg), msg);
+    assert.equal(checkFees(claim, undefined, true, date).issues.length, 1);
+    assert.deepEqual(checkFees({ ...claim, items: [second] }, current[0], true, date).issues, []);
+    assert.deepEqual(checkFees(claim, undefined, false, date).issues, []);
+  });
+  it('rejects impossible dates, wrong types, truncated columns and overflowing trailers', () => {
+    assert.ok(validateBatch({ ...provider, batchDate: '20280230' }).length);
+    for (const input of [
+      { items: undefined },
+      { items: [null] },
+      { items: [{ ...second, serviceDate: '2027-02-29' }] },
+      { serviceLocation: 'ABC\r' },
+      { patientDob: '2028-03-01' },
+      { admissionDate: '2028-03-01' },
+      { facilityNumber: 1234 },
+    ]) {
+      assert.ok(validateClaim({ ...claim, ...input } as OhipClaimInput).length);
+    }
+    assert.throws(
+      () => buildBatchFile(provider, Array(102).fill({ ...claim, items: Array(99).fill(second) })),
+      /trailer/,
+    );
+  });
+});
+describe('line reconciliation', () => {
+  it('rejects mismatched dispositions and leaves adjusted payments out of the correction', () => {
+    const paid = { feeCode: 'A007A', status: 'paid' as const, paidCents: 2000, reason: '' };
+    for (const line of [
+      { ...paid, feeCode: 'K030A' },
+      { ...paid, paidCents: 1999 },
+      { ...paid, status: 'adjusted' as const },
+      { ...paid, status: 'rejected' as const, reason: 'AA' },
+    ])
+      assert.throws(() => settle(claim.items, [line]), /each service/);
+    assert.deepEqual(
+      settle(
+        [...claim.items, second],
+        [
+          { ...paid, status: 'adjusted', paidCents: 1900, reason: 'AD' },
+          { feeCode: second.feeCode, status: 'rejected', paidCents: 0, reason: 'AB' },
+        ],
+      ),
+      { paid: 1900, rejected: [second] },
+    );
+  });
+  it('refuses malformed, reordered identities and repeats without echoing data, permits distinct claims in any order', () => {
+    const entries = [
+      { name: 'synthetic-id', position: 1, note_id: 'n', items: claim.items },
+      { name: 'synthetic-id', position: 2, note_id: 'm', items: [second] },
+    ];
+    const [head, a, b] = template(entries)
+      .replace('2000,,,', '2000,paid,2000,')
+      .replace('200,,,', '200,adjusted,120,AD')
+      .split('\r\n');
+    assert.equal(readWorksheet([head, b, a].join('\n'), entries).length, 2);
+    for (const bad of [
+      a + ',secret',
+      a!.replace('synthetic-id', 'secret'),
+      a!.replace('2000,paid', '2001,paid'),
+      a!.replace('paid,2000', 'paid,2e3'),
+      a + '\n' + a,
+    ]) {
+      assert.throws(
+        () => readWorksheet(head + '\n' + bad, entries),
+        (e: Error) => e.message.includes('row') && !e.message.includes('secret'),
+      );
+    }
+  });
+});

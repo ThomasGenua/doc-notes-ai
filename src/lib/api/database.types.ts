@@ -13,6 +13,11 @@ export interface VisitAccountRow {
   reason: string | null;
   reference: string | null;
   local?: string | null;
+  localRevision?:string|null;
+  localItems?:OntarioItem[]|null;
+  carriedFee?:number|null;
+  carriedPaid?:number|null;
+  rejectedFee?:number|null;
   disposition?: string | null;
   revision: number;
   model?: string;
@@ -36,6 +41,10 @@ export interface VisitAccountRow {
   recovered?:number;
 }
 export interface ClinicBilling {
+  feeBook:OntarioBook;
+  generated:OntarioBatch[];
+  submitted:OntarioBatch[];
+  provider:OntarioProvider|null;
   practiceId?:string;
   staff?:Array<{id:string;name:string}>;
   practice: string;
@@ -7049,3 +7058,83 @@ export const Constants = {
 // API projection only. Reception never receives waitlist notes or any clinical fields.
 export type CancellationOffer = {id:string;entryId:string;name:string;phone:string;expiresAt:string};
 export type CancellationBoard = {available:boolean; candidates:{entryId:string;name:string}[]; mine:CancellationOffer|null; booked:boolean};
+
+/** Ontario workflow projections. Private billing tables are reachable only via the API. */
+export type OntarioItem = { feeCode: string; services: number; feeCents: number; diagnosticCode: string };
+export type OntarioFields = {
+  payee: 'P' | 'S';
+  referringProviderNumber: string;
+  facilityNumber: string;
+  admissionDate: string | null;
+  serviceLocation: string;
+  items: OntarioItem[];
+};
+export type OntarioAdvice = {
+  feeCode: string;
+  status: 'paid' | 'adjusted' | 'rejected';
+  paidCents: number;
+  reason: string;
+};
+export interface OntarioBook {
+  version: string | null;
+  periods: Array<{ source: string; from: string; through: string; fees: number; diagnoses: number }>;
+}
+export type OntarioProvider = {
+  providerNumber: string;
+  groupNumber: string;
+  specialtyCode: string;
+  mohOfficeCode: string;
+};
+export type OntarioBatch = OntarioProvider & {
+  remaining: number;
+  id: string;
+  name: string;
+  sha: string;
+  day: string;
+  count: number;
+  total: number;
+};
+export interface OntarioVisit {
+  stamp: string;
+  day: string;
+  today: string;
+  patient: string;
+  dob: string | null;
+  lastFour: string;
+  versionCode: string;
+  chartReady: boolean;
+  restricted: boolean;
+  note: string;
+  fields: OntarioFields;
+  status: string | null;
+  changed: boolean;
+  correction: boolean;
+  settled: string[];
+  hasBook: boolean;
+  schedule: null | {
+    source: string;
+    from: string;
+    through: string;
+    codes: Array<{
+      code: string;
+      description: string;
+      unitCents?: number;
+      maxUnits?: number;
+      requirements: string[];
+      requires: string[];
+    }>;
+    diagnoses: Array<{ code: string; description: string }>;
+    rejections: Record<string, string>;
+  };
+  history: Array<{
+    id: string;
+    name: string;
+    generated: string;
+    submitted: string | null;
+    decision: 'submitted' | 'cancelled' | null;
+    reference: string | null;
+    review: { source: string | null; checklist: string[] };
+    items: OntarioItem[];
+    advice: Array<{ day: string; reference: string; lines: OntarioAdvice[] }>;
+  }>;
+}

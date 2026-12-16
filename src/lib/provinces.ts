@@ -207,3 +207,23 @@ export function provinceFromUser(
   const code = typeof raw === 'string' ? raw.trim().toUpperCase() : null;
   return findProvince(code)?.code ?? DEFAULT_PROVINCE;
 }
+
+/** Look up a clinician-entered code in the effective Ontario schedule. A
+ * service with a variable price has no automatic amount. */
+export function ontarioLineRate(
+  fees: readonly { code: string; unitCents?: number }[],
+  code: string,
+  units: number,
+): number | null {
+  const rate = fees.find((f) => f.code === code)?.unitCents;
+  if (
+    rate == null ||
+    !Number.isSafeInteger(rate) ||
+    rate < 0 ||
+    !Number.isInteger(units) ||
+    units < 1 ||
+    units > 99
+  )
+    return null;
+  return rate * units;
+}

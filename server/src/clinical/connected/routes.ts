@@ -6,6 +6,7 @@ import {accountAction} from '../../billing/visit-accounts.js';
 import {programAction} from './programs.js';
 import {clinicOutcomes} from './clinic-outcomes.js';
 import {eligibilityBatch} from '../../billing/precheck.js';
+import {ohipAction} from '../../billing/ohip-workflow.js';
 import {billingBoard,recoveryAction} from '../../billing/visit-board.js';
 import {continuity} from './continuity.js';
 import {emrContext} from './emr-context.js';
@@ -83,8 +84,9 @@ export function connectedWorkflowRoutes(app: Express) {
     const action=String(req.params.action),group=String(req.params.group);
     const bucket=connectedRateBucket(group,action);
     const applyLimit = bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit;
-    if (['visit-accounts','continuity','emr-context','clinic-outcomes','programs','fhir-filing'].includes(group)) {
-      const access = group === 'emr-context' || (group==='fhir-filing'&&action!=='status') || ['send', 'export', 'suggest','check-cards'].includes(action) ? requireClinicalAccess : requireRecordAccess;
+    if (['ohip','visit-accounts','continuity','emr-context','clinic-outcomes','programs','fhir-filing'].includes(group)) {
+      const ohipRelease = group === 'ohip' && ['download','submitted','worksheet'].includes(action);
+      const access = ohipRelease || group === 'emr-context' || (group==='fhir-filing'&&action!=='status') || ['send', 'export', 'suggest','check-cards'].includes(action) ? requireClinicalAccess : requireRecordAccess;
       return access(req, res, err => err ? next(err) : applyLimit(req, res, next));
     }
     return applyLimit(req,res,next);
@@ -92,6 +94,7 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if(group==='ohip')return res.json(await ohipAction(req.actor,action,body));
       if(group==='programs')return res.json(await programAction(req.actor,action,body));
       if(group==='clinic-outcomes')return res.json(await clinicOutcomes(req.actor,action,body));
       if(group==='visit-accounts'&&action==='track')return res.json(await recoveryAction(req.actor,body));

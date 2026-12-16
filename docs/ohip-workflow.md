@@ -1,0 +1,66 @@
+# Ontario visit billing
+
+Open **End of Day → Visit billing and reconciliation**, set a service-date range and select **Review visits**. The local workflow is available to an active owner, admin or provider in an Ontario practice, for their own signed visits. It requires no billing partner. Choosing a regional display preference or connecting from an Ontario IP does not authorize access. A staff assignment on a recovery review confers no access to the local billing API.
+
+## Scope and readiness
+
+This workflow prepares Ontario HCP fee-for-service claims, produces **test files** and records manual responses. Run the complete workflow with synthetic records before any live use. The existing fixed-width writer has not passed ministry conformance testing. No live MC EDT or Health Card Validation session is created. Confirm eligibility through an authorized service. No schedule, cutoff, office code, pricing exception or filing deadline is supplied by the application.
+
+Use the separately approved [partner workflow](clinic-partners.md) for connected eligibility or the partner’s supported payment models. The new local path does not implement RMB, WSIB, capitation, shadow billing or a ministry inquiry submission. Handle uninsured services with the existing invoice option. An existing billing decision blocks a second pathway on the same note. The older full-surface [OHIP screen](ohip-reconciliation.md) keeps its separate, synthetic-only report reader.
+
+## Review an encounter
+
+1. Select a signed visit and **Prepare OHIP claim**. Check the patient, masked card, birth date, visit date and signed documentation. Correct a missing card or birth date in the chart. An active consent directive blocks file preparation.
+2. Enter the payee, referral and facility details as applicable. Add a line for each fee. Choose diagnostic and fee codes yourself. Enter the total in CAD cents for the line, including all units. A fixed rate in your fee book is multiplied by the service count.
+3. **Save draft** to resume later. **Review billing details** checks the service date, health number check digit, duplicate billing, required fields, code compatibility, units and totals. Verify every checklist item and the applicable payment rules before marking the claim ready. Every change requires a new review. Only a never-batched draft can be discarded.
+4. Select the claims under **OHIP batches**. Verify the billing, group, specialty and ministry office numbers. Check the count and total before generating a test file. Each file holds up to 100 selected claims. The file contains health numbers and dates of birth. Use only an approved secure device, and follow clinic retention rules.
+
+The board uses Toronto service dates and shows up to 500 visits. Narrow the range if the list is partial. Review open files and worksheets across **all** dates separately. A changed chart or fee book can invalidate the earlier review. Reopen and review each affected claim. For an unuploaded file, withdraw the entire file first.
+
+## Supply dated fees
+
+**My OHIP fee book** accepts a UTF-8 JSON array up to 8 MB. Each installation is specific to the signed-in clinician and practice. Preview the sources, dates and counts, then approve the replacement explicitly. Include all needed historical periods on every import. Replacing a book invalidates earlier approvals even when the price stayed the same. With no book, verify each code, amount and deadline manually. An installed book must cover the service date and include every fee used.
+
+The following is an artificial test fixture. It has no clinical or tariff authority. Obtain and review the applicable Schedule of Benefits, OHIP bulletins, diagnostic list and program requirements before configuring rates. Keep patient data out of the fee book.
+
+```json
+[
+  {
+    "from": "2028-01-01",
+    "through": "2028-12-31",
+    "source": "Synthetic example only",
+    "initial": {"unit": "days", "value": 30},
+    "resubmitDays": 7,
+    "codes": [
+      {
+        "code": "A007A",
+        "description": "Synthetic assessment",
+        "unitCents": 1000,
+        "maxUnits": 2,
+        "requires": ["diagnosis", "referral"],
+        "excludes": ["K030A"],
+        "requirements": ["Verify the documented indication"]
+      }
+    ],
+    "diagnoses": [{"code": "250", "description": "Synthetic diagnosis"}],
+    "rejections": {"EX": "Check the synthetic test record"}
+  }
+]
+```
+
+Dates are inclusive. Periods cannot overlap. Each code and diagnosis must be unique in its period. Omit `unitCents` for variable prices. A nonempty diagnosis list limits accepted diagnoses. Optional requirements include `diagnosis`, `referral`, `facility`, `admission` and `location`. The optional initial deadline is measured in days or calendar months after service. Month ends clamp to the last day of the destination month. The optional correction interval is measured in days after the recorded report date. Always check exceptions with the applicable program.
+
+## Files and responses
+
+- A generated file can be downloaded again before submission. The API reconstructs it from the ordered attempt snapshots, checks the chart and verifies the ledger’s SHA-256. Generating or downloading a file leaves claims in the batched state.
+- After an actual external upload, record the confirmation reference for the whole file. If it was never uploaded, record why it was withdrawn and discard any downloaded copies. Withdrawal returns the claims to draft while preserving the original attempt. If delivery is uncertain, check GO Secure before taking either action.
+- Enter a report date and reference under **Review OHIP claim**. Record each paid, adjusted or rejected service. A paid line must equal the submitted fee. Adjustments take the full revised payment, including zero. Rejections take zero. Both require a reason code. Each later adjustment replaces the previous amount in totals and keeps the earlier response in history. Use a distinct reference for each revision.
+- Mixed results reopen only rejected services. Review the reason, correct the rejected services and repeat the review and batch steps. Settled fees and payments carry forward. If the financial discrepancy needs follow-up rather than rebilling, use **Track recovery** and assign an authorized reviewer.
+- **Payment worksheets across all dates** lists submitted files with pending results. Download the clinic CSV for a batch. Reconcile it against the actual advice or error report in a secure workspace. The worksheet contains the internal batch ID, claim and service positions, fee codes and billed cents. The positions start at one, in file order. Patient names, chart IDs and card numbers are omitted. Treat it as sensitive.
+- Keep the first five columns unchanged. Fill `outcome` with `paid`, `adjusted` or `rejected`, `paid_cents` with an integer and `reason` with an alphanumeric reason code where required. Omit an entire claim if any service remains uncertain. Keep the header intact and save as comma-separated UTF-8. Enter the shared report date and reference in the app. Preview, compare the patient and amounts line by line, then approve. An incomplete, duplicated, already posted or changed claim prevents the entire posting. This worksheet is specific to the clinic workflow. Never load a ministry file into this control.
+
+## Balances and verification
+
+Totals follow the selected service dates. The preparation balance includes drafts, ready claims and generated files. Awaiting payment ages from the recorded upload. The submitted total counts each service once across corrections. Payments, pending amounts, rejected fees and signed payment differences reconcile to that total. Export totals for a complete range to obtain a numeric CSV without patient identifiers. Reconcile bank deposits separately.
+
+Apply migrations through `0133_ohip_batch_responses.sql`. Run the schema checks, billing tests and `e2e/ohip-billing.spec.ts` against an isolated synthetic database. Before any production billing, qualify the file writer and report formats with authorized ministry test materials. Verify pre-submission edits, mixed outcomes, rejections, corrections, advice adjustments, filing deadlines and authorized upload procedures with the clinic billing lead. Do not place real patient files in a test environment.

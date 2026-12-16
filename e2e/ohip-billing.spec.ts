@@ -1,0 +1,138 @@
+import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { test, expect, signInAs, FRONT_DESK_ACCOUNTS, API_URL } from './fixtures';
+
+const { Client } = createRequire(new URL('../server/package.json', import.meta.url))(
+  'pg',
+) as typeof import('../server/node_modules/pg');
+
+test('Ontario clinician saves a draft, reviews a test file and records a payment after reload', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  page.setDefaultTimeout(15000);
+  const url = process.env.DATABASE_ADMIN_URL;
+  if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname))
+    throw Error('Use a local synthetic database only.');
+  await signInAs(page, FRONT_DESK_ACCOUNTS.clinician);
+  const session = (await (await page.request.post(API_URL + '/auth/refresh')).json()) as {
+    user: { id: string };
+    accessToken: string;
+  };
+  const owner = session.user.id;
+  const headers = { Authorization: 'Bearer ' + session.accessToken };
+  const patient = randomUUID(),
+    note = randomUUID(),
+    name = 'Billing ' + patient.slice(0, 8);
+  const db = new Client({ connectionString: url });
+  await db.connect();
+  try {
+    await db.query(
+      "INSERT INTO public.patients (id,physician_id,first_name,last_name,date_of_birth,health_card_number,health_card_province) VALUES($1,$2,'Synthetic',$3,'1980-04-01','9876543217AB','ON')",
+      [patient, owner, name],
+    );
+    await db.query(
+      "INSERT INTO public.patient_notes (id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,'Synthetic billing visit','approved',now(),$2)",
+      [note, owner, patient, name],
+    );
+    const board = page
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Visit billing and reconciliation' }) })
+      .last();
+    const button = (text: string) => board.getByRole('button', { name: text, exact: true });
+    const visit = board.getByRole('button', { name: new RegExp(name) });
+    async function review() {
+      await page.getByRole('button', { name: 'End of Day', exact: true }).first().click();
+      await board.locator('summary').first().click();
+      await button('Review visits').click();
+      await expect(visit).toBeVisible();
+    }
+    await review();
+    await visit.click();
+    await button('Prepare OHIP claim').click();
+    const service = board.getByRole('group', { name: /Service 1/ });
+    const code = service.getByLabel('Fee code', { exact: true });
+    await expect(code).toHaveValue('');
+    await code.fill('A007A');
+    await service.getByLabel('Diagnostic code', { exact: true }).fill('250');
+    await service.getByLabel('Total in CAD cents', { exact: true }).fill('3745');
+    await button('Save draft').click();
+    await expect(visit).toContainText('draft');
+    await visit.click();
+    await button('Review OHIP claim').click();
+    await expect(code).toHaveValue('A007A');
+    await expect(service.getByLabel('Diagnostic code', { exact: true })).toHaveValue('250');
+    await expect(service.getByLabel('Total in CAD cents', { exact: true })).toHaveValue('3745');
+    await button('Review billing details').click();
+    const ready = board.getByRole('button', { name: /Mark ready/ });
+    await expect(ready).toBeDisabled();
+    await board.getByLabel('I verified the visit, codes, requirements and fees.').check();
+    await ready.click();
+    await expect(visit).toContainText('ready');
+    const id = (await db.query('SELECT id FROM public.ohip_claims WHERE note_id=$1', [note])).rows[0].id;
+    await page.request.patch(API_URL + '/data/ohip_claims?id=eq.' + id, {
+      headers,
+      data: { status: 'draft' },
+    });
+    const overwritten = await page.request.post(API_URL + '/data/ohip_claims?on_conflict=id', {
+      headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=representation' },
+      data: {
+        id,
+        physician_id: owner,
+        patient_id: patient,
+        health_number: '9876543217',
+        patient_dob: '1980-04-01',
+        status: 'draft',
+      },
+    });
+    expect(overwritten.status()).toBe(403);
+    expect((await db.query('SELECT status FROM public.ohip_claims WHERE id=$1', [id])).rows[0].status).toBe(
+      'ready',
+    );
+    await board.locator('summary', { hasText: 'OHIP batches' }).click();
+    await board.getByLabel('Billing number', { exact: true }).fill('123456');
+    await board.getByLabel('MOH office').fill('P');
+    await board.getByRole('checkbox', { name: new RegExp(name) }).check();
+    await board.getByLabel('I checked the provider and selected claims for testing.').check();
+    const downloading = page.waitForEvent('download');
+    await board.getByRole('button', { name: /Generate test file/ }).click();
+    expect((await downloading).suggestedFilename()).toMatch(/^HG123456\.\d{12}\.txt$/);
+    await expect(visit).toContainText('batched');
+    await page.reload();
+    await review();
+    await button('Record upload').click();
+    await board.getByLabel('Upload reference').fill('Synthetic test upload');
+    await button('I uploaded this entire file through GO Secure').click();
+    await expect(visit).toContainText('submitted');
+    await visit.click();
+    await button('Review OHIP claim').click();
+    const payment = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Record remittance or batch error' }) })
+      .last();
+    await payment.getByLabel('Report reference').fill('Synthetic test advice');
+    const report = payment.getByLabel('Report date');
+    await report.fill((await report.getAttribute('max'))!);
+    await payment.getByRole('combobox', { name: 'Outcome' }).selectOption('paid');
+    await board.getByLabel('I verified the full payment for each service against the report.').check();
+    await board.getByRole('button', { name: /Record outcome/ }).click();
+    await expect(visit).toHaveCount(0);
+    await button('OHIP claims').click();
+    await expect(visit).toContainText('paid');
+    await visit.click();
+    await button('Review OHIP claim').click();
+    await board.locator('summary', { hasText: 'Synthetic test upload' }).click();
+    await expect(board.getByText(/Synthetic test advice/)).toBeVisible();
+  } finally {
+    await db.query('BEGIN');
+    await db.query("SET LOCAL app.allow_destructive_purge='on'");
+    await db.query('DELETE FROM public.ohip_claims WHERE patient_id=$1 AND physician_id=$2', [
+      patient,
+      owner,
+    ]);
+    await db.query('DELETE FROM public.patient_notes WHERE id=$1 AND physician_id=$2', [note, owner]);
+    await db.query('DELETE FROM public.patients WHERE id=$1 AND physician_id=$2', [patient, owner]);
+    await db.query('COMMIT');
+    await db.end();
+  }
+});
