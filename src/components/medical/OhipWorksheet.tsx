@@ -44,7 +44,7 @@ export function OhipWorksheet({ batch, adjustments, done }: Props) {
     const result = await client.run<{ download: string }>('ohip/worksheet', target);
     if (result)
       downloadOhipFile(
-        adjustments ? 'ohip-adjustments-' + batch.id + '.csv' : 'ohip-' + batch.day + '.csv',
+        adjustments === true ? 'ohip-adjustments-' + batch.id + '.csv' : 'ohip-' + batch.day + '.csv',
         result.download,
       );
   }
@@ -83,7 +83,7 @@ export function OhipWorksheet({ batch, adjustments, done }: Props) {
     <details className="min-w-0 space-y-3 rounded-lg border bg-card p-3">
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 font-medium">
         {batch.name} ·{' '}
-        {adjustments ? (
+        {adjustments === true ? (
           ui('Revise payments for this file')
         ) : (
           <>
