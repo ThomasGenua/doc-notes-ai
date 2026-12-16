@@ -147,8 +147,9 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     await db.withoutActor(async (tx) => {
       await tx.query("SET LOCAL app.allow_destructive_purge='on'");
       await tx.query('DELETE FROM public.tasks WHERE physician_id=$1', [actor.userId]);
-      await tx.query('DELETE FROM public.appointments WHERE physician_id=$1', [actor.userId]);
+      // Deleting the appointment first would try to null a link on an immutable signed note.
       await tx.query('DELETE FROM public.patient_notes WHERE physician_id=$1', [actor.userId]);
+      await tx.query('DELETE FROM public.appointments WHERE physician_id=$1', [actor.userId]);
       await tx.query('DELETE FROM public.patients WHERE physician_id=$1', [actor.userId]);
       await tx.query('DELETE FROM public.practices WHERE id=$1', [practice]);
       await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [
@@ -276,6 +277,45 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         evidence: [],
         approved: true,
       });
+      if (kind === 'eligibility') {
+        const { ohipAction } = await import('./ohip-workflow.js');
+        const { requestHash } = (await accountAction(actor, 'export', { id: requestId })) as {
+          requestHash: string;
+        };
+        const signed = await new SignJWT({
+          requestId,
+          requestHash,
+          revision: 1,
+          reference: 'HCV-TEST',
+          stage: 'ineligible',
+        })
+          .setIssuer('sample')
+          .setAudience('gptdoc-visit-v1')
+          .setIssuedAt()
+          .setExpirationTime('1h')
+          .setProtectedHeader({ alg: 'EdDSA' })
+          .sign(keys.privateKey);
+        await accountAction(actor, 'receipt', { id: requestId, signed });
+        const visit = randomUUID();
+        await db.withoutActor(async (tx) => {
+          await tx.query(
+            "INSERT INTO public.patient_notes(id,physician_id,patient_id,appointment_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,'Synthetic Fixture','Synthetic eligibility','approved',now(),$2)",
+            [visit, actor.userId, patient, appt],
+          );
+        });
+        const opened = (await ohipAction(actor, 'open', { noteId: visit })) as ReturnType<
+          typeof import('./ohip-visit.js').displayVisit
+        >;
+        assert.equal(opened.eligibility?.method, 'partner');
+        assert.equal(opened.eligibility?.result, 'ineligible');
+        assert.equal(opened.eligibility?.reference, 'HCV-TEST');
+        const preview = (await ohipAction(actor, 'preview', {
+          noteId: visit,
+          stamp: opened.stamp,
+          fields: opened.fields,
+        })) as { issues: string[] };
+        assert.ok(preview.issues.some((issue) => issue.includes('eligibility')));
+      }
       if (kind === 'invoice') {
         const pay = { id: requestId, revision: 1, amount: 2500, reference: 'temporary-ref' };
         await accountAction(actor, 'payment', pay);

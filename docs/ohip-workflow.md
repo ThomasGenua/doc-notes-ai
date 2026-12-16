@@ -17,6 +17,12 @@ Use the separately approved [partner workflow](clinic-partners.md) for connected
 
 The board uses Toronto service dates and shows up to 500 visits. Narrow the range if the list is partial. Review open files and worksheets across **all** dates separately. A changed chart or fee book can invalidate the earlier review. Reopen and review each affected claim. For an unuploaded file, withdraw the entire file first.
 
+## Record an eligibility check
+
+In the claim editor, open **Eligibility for service date**. If a connected clinic has already received a signed eligibility result for the same appointment, the latest result appears here. To record an external check, verify the masked card and service date against the authorized service, select the result, enter the confirmation reference and attest to the check. Use letters, numbers, periods, underscores, slashes or hyphens. Omit patient details. The application records the result locally and never contacts a ministry service from this control.
+
+A format check alone says nothing about coverage. With no result recorded, the existing manual test workflow remains available. An ineligible result, a request to recheck, or a change to the health number, version, date of birth or service day requires a new eligible result before approval. A new check on a ready claim returns it to draft. Generate a fresh preview before marking it ready again. Eligibility does not guarantee payment. Submitted files retain the original review.
+
 ## Supply dated fees
 
 **My OHIP fee book** accepts a UTF-8 JSON array up to 8 MB. Each installation is specific to the signed-in clinician and practice. Preview the sources, dates and counts, then approve the replacement explicitly. Include all needed historical periods on every import. Replacing a book invalidates earlier approvals even when the price stayed the same. With no book, verify each code, amount and deadline manually. An installed book must cover the service date and include every fee used.
@@ -48,6 +54,8 @@ The following is an artificial test fixture. It has no clinical or tariff author
 ]
 ```
 
+The preview lists changed codes and prices, including additions and removals. Periods match by start date. A change to the start date displays as a removed period and a new one. Verify rules, descriptions, diagnosis lists and other terms against the source, even when prices are unchanged. Use **Fee book history** and **Preview restoration** to compare an earlier version. Approval installs a new copy and keeps every previous version. First account for any generated files by recording the actual upload or withdrawing unuploaded files. Payment entry always uses the reason codes and correction rules in effect for the original attempt.
+
 Dates are inclusive. Periods cannot overlap. Each code and diagnosis must be unique in its period. Omit `unitCents` for variable prices. A nonempty diagnosis list limits accepted diagnoses. Optional requirements include `diagnosis`, `referral`, `facility`, `admission` and `location`. The optional initial deadline is measured in days or calendar months after service. Month ends clamp to the last day of the destination month. The optional correction interval is measured in days after the recorded report date. Always check exceptions with the applicable program.
 
 ## Files and responses
@@ -61,6 +69,21 @@ Dates are inclusive. Periods cannot overlap. Each code and diagnosis must be uni
 
 ## Balances and verification
 
-Totals follow the selected service dates. The preparation balance includes drafts, ready claims and generated files. Awaiting payment ages from the recorded upload. The submitted total counts each service once across corrections. Payments, pending amounts, rejected fees and signed payment differences reconcile to that total. Export totals for a complete range to obtain a numeric CSV without patient identifiers. Reconcile bank deposits separately.
+Totals follow the selected service dates. The preparation balance includes drafts, ready claims and generated files. Awaiting payment ages from the recorded upload. The submitted total counts each service once across corrections. Payments, pending amounts, rejected fees and signed payment differences reconcile to that total. Export totals for a complete range to obtain a numeric CSV without patient identifiers. The service-date totals remain independent of bank reconciliation.
 
-Apply migrations through `0133_ohip_batch_responses.sql`. Run the schema checks, billing tests and `e2e/ohip-billing.spec.ts` against an isolated synthetic database. Before any production billing, qualify the file writer and report formats with authorized ministry test materials. Verify pre-submission edits, mixed outcomes, rejections, corrections, advice adjustments, filing deadlines and authorized upload procedures with the clinic billing lead. Do not place real patient files in a test environment.
+### Match deposits
+
+Open **Bank deposits across all dates**. This view is specific to the signed-in clinician and Ontario practice. It includes manually posted advice and payment worksheets. It has no bank connection.
+
+1. Select the reports on one deposit, up to 100 together. Each row groups currently unmatched entries by report date and reference. Use a consistent report reference across multiple worksheets. Reports posted later can appear separately under the same reference. The oldest 500 unmatched groups are displayed first.
+2. Compare the total with the bank statement. Each adjustment contributes the difference from the previous paid amount on that attempt. For example, an initial payment of $40 followed by a revised amount of $35 contributes $40 and −$5. Rejected fees and unchanged payments add no movement.
+3. Enter the deposit date, unique statement reference and signed amount in CAD cents. Use a negative amount for a debit. Explain any difference and confirm the match. Keep bank account details, patient data and clinical notes out of references and reasons. Variances remain visible and never change the payment on a claim.
+4. To correct a match, open it in **Deposit history**, select **Reverse match**, enter a reason and release the reports. This retains the original entry and makes its reports available again. It does not move funds.
+
+### Check a clinic file offline
+
+From the `server` directory, use `npm run check:ohip -- book schedule.json` to validate the fee book and print the SHA-256 of the normalized schedule. Compare it with the preview or append an independently approved checksum as a second argument. Without a supplied checksum, the comparison result is `null`. The checksum confirms content identity only. Verify the source and effective dates separately.
+
+Use `npm run check:ohip -- batch synthetic.json expected.txt` with authorized synthetic test data and an independent expected file. The JSON must contain `synthetic: true`, one `batch` matching `OhipBatchInput` and a `claims` array of 1–100 HCP `OhipClaimInput` records as defined in `server/src/billing/ohip.ts`. Preserve the exact expected bytes, including spaces and line endings. Keep both inputs outside the repository. The output gives file lengths, SHA-256 values and the first differing byte counted from one. A mismatch exits with status 1 and invalid input exits with status 2. An exact comparison does not establish ministry conformance or activate live submission.
+
+Apply migrations through `0134_ohip_eligibility_deposits.sql`. Run the schema checks, billing tests and `e2e/ohip-billing.spec.ts` against an isolated synthetic database. Before any production billing, qualify the file writer and report formats with authorized ministry test materials. Verify pre-submission edits, mixed outcomes, rejections, corrections, advice adjustments, filing deadlines and authorized upload procedures with the clinic billing lead. Do not place real patient files in a test environment.

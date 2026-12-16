@@ -18,7 +18,84 @@ type Props = { noteId: string; visit: OntarioVisit; done: () => void };
 const selectStyle = 'block h-10 w-full rounded-md border bg-background px-2';
 type Preview = { issues: string[]; checklist: string[]; total: number; hash: string };
 
-function ClaimEditor({ noteId, visit, done }: Props) {
+function Eligibility({
+  visit,
+  save,
+}: {
+  visit: OntarioVisit;
+  save: (result: string, reference: string) => Promise<void>;
+}) {
+  const ui = useUiTranslation();
+  const [result, setResult] = useState(''),
+    [reference, setReference] = useState('');
+  const [confirmed, confirm] = useState(false);
+  const check = visit.eligibility;
+  const labels = { eligible: ui('Eligible'), ineligible: ui('Ineligible'), recheck: ui('Recheck required') };
+  return (
+    <details className="rounded-md border p-3" open={!!check && check.result !== 'eligible'}>
+      <summary className="cursor-pointer font-medium">
+        {ui('Eligibility for service date')} · {check ? labels[check.result] : ui('No result recorded')}
+      </summary>
+      {check && (
+        <p className="mt-2 break-words text-sm">
+          {check.method === 'partner' ? ui('Partner') : ui('External check')} ·{' '}
+          {new Date(check.recorded).toLocaleString()} · {check.reference}
+        </p>
+      )}
+      <fieldset
+        disabled={visit.restricted || visit.day > visit.today}
+        className="mt-3 space-y-3"
+        onChange={() => confirm(false)}
+      >
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label>
+            {ui('External check')}
+            <select className={selectStyle} value={result} onChange={(e) => setResult(e.target.value)}>
+              <option value="">—</option>
+              {Object.entries(labels).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {ui('Confirmation reference')}
+            <Input
+              maxLength={64}
+              autoComplete="off"
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+            />
+          </label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {ui('Use a reference without patient or bank details.')}
+        </p>
+      </fieldset>
+      <label className="mt-2 flex gap-2">
+        <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
+        {ui('I verified the result for this card and service date.')} {visit.day}
+      </label>
+      <Button
+        className="mt-2"
+        variant="outline"
+        disabled={
+          !confirmed ||
+          !result ||
+          visit.restricted ||
+          visit.day > visit.today ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$/.test(reference.trim())
+        }
+        onClick={() => save(result, reference)}
+      >
+        {ui('Record eligibility result')}
+      </Button>
+    </details>
+  );
+}
+
+function ClaimEditor({ noteId, visit, done, update }: Props & { update: (v: OntarioVisit) => void }) {
   const ui = useUiTranslation(),
     client = useWorkflowClient(noteId);
   const [fields, set] = useState(visit.fields);
@@ -68,6 +145,22 @@ function ClaimEditor({ noteId, visit, done }: Props) {
     );
   return (
     <fieldset className="min-w-0 space-y-3" disabled={client.busy}>
+      <Eligibility
+        key={visit.stamp}
+        visit={visit}
+        save={async (result, reference) => {
+          const updated = await client.run<OntarioVisit>('ohip/eligibility', {
+            ...source,
+            result,
+            reference,
+            confirmed: true,
+          });
+          if (updated) {
+            edit({});
+            update(updated);
+          }
+        }}
+      />
       {visit.correction && (
         <p className="rounded-md bg-muted p-2 font-medium">
           {ui('Correct rejected lines only')} · {visit.settled.join(', ')}
@@ -437,7 +530,9 @@ export function OhipVisit({
   row,
   done,
   children,
+  onHold,
 }: {
+  onHold: () => void;
   row: VisitAccountRow;
   done: () => void;
   children: ReactNode;
@@ -482,9 +577,11 @@ export function OhipVisit({
           <p>
             {ui('Fee for service')} · {visit.day}
           </p>
-          <p className="text-xs text-muted-foreground">
-            {ui('Card format check only. Verify eligibility separately.')}
-          </p>
+          {!visit.eligibility && (
+            <p className="text-xs text-muted-foreground">
+              {ui('Card format check only. Verify eligibility separately.')}
+            </p>
+          )}
           {visit.history.map((h) => (
             <details
               key={h.id}
@@ -533,7 +630,15 @@ export function OhipVisit({
           ) : visit.status === 'batched' ? (
             <p>{ui('Review generated files above.')}</p>
           ) : (
-            <ClaimEditor visit={visit} done={done} noteId={noteId} />
+            <ClaimEditor
+              visit={visit}
+              done={done}
+              noteId={noteId}
+              update={(next) => {
+                setVisit(next);
+                if (visit.status === 'ready') onHold();
+              }}
+            />
           )}
         </div>
       )}

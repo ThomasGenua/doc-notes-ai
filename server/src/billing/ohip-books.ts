@@ -1,0 +1,109 @@
+import { z } from 'zod';
+import { digest, parse, WorkflowError } from '../clinical/connected/shared.js';
+import { bookSummary, readBook, readImport, type FeeWindow } from './ohip-schedule.js';
+import { audit, conflict, type Scope } from './ohip-visit.js';
+
+const approval = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .optional();
+const replacement = z.union([
+  z.object({ schedule: z.unknown(), approve: approval }).strict(),
+  z
+    .object({
+      restore: z
+        .string()
+        .regex(/^[1-9]\d{0,18}$/)
+        .refine((v) => v.length < 19 || v <= '9223372036854775807'),
+      approve: approval,
+    })
+    .strict(),
+]);
+
+// Pair periods by start date. Moving a start date is a removal and an
+// addition. Changes to non-price rules also require review.
+export function compareBooks(before: FeeWindow[], after: FeeWindow[]) {
+  const periods = new Set([...before, ...after].map((w) => w.from));
+  return [...periods]
+    .sort()
+    .map((from) => {
+      const old = before.find((w) => w.from === from);
+      const next = after.find((w) => w.from === from);
+      const oldCodes = new Map(old?.codes.map((c) => [c.code, c]));
+      const newCodes = new Map(next?.codes.map((c) => [c.code, c]));
+      const rules = (w: FeeWindow | undefined) =>
+        w && {
+          through: w.through,
+          source: w.source,
+          initial: w.initial,
+          resubmitDays: w.resubmitDays,
+          diagnoses: w.diagnoses,
+          rejections: w.rejections,
+        };
+      const changes = [];
+      for (const code of new Set([...oldCodes.keys(), ...newCodes.keys()])) {
+        const a = oldCodes.get(code),
+          b = newCodes.get(code);
+        if (a && b && digest(a) === digest(b)) continue;
+        changes.push({
+          code,
+          kind: !a ? 'added' : !b ? 'removed' : 'changed',
+          previous: a?.unitCents ?? null,
+          next: b?.unitCents ?? null,
+        });
+      }
+      return {
+        from,
+        through: next?.through ?? null,
+        previousThrough: old?.through ?? null,
+        rulesChanged: !old || !next || digest(rules(old)) !== digest(rules(next)),
+        changes,
+      };
+    })
+    .filter((p) => p.rulesChanged || p.changes.length);
+}
+
+export async function feeBooks(s: Scope, action: string, raw: unknown) {
+  const { actor, clinic, tx, book } = s;
+  if (action === 'books') {
+    const { offset = 0 } = parse(z.object({ offset: z.int().min(0).max(10000000).optional() }).strict(), raw);
+    const history = (
+      await tx.query(
+        `SELECT b.id::text AS version,b.created_at AS installed,
+      jsonb_array_length(b.schedule) AS periods,b.schedule->0->>'source' AS source
+      FROM private.ohip_books b WHERE physician_id=$1 AND practice_id=$2
+      ORDER BY b.id DESC LIMIT 11 OFFSET $3`,
+        [actor.userId, clinic, offset],
+      )
+    ).rows;
+    return { versions: history.slice(0, 10), older: history.length > 10 };
+  }
+  const body = parse(replacement, raw);
+  const prior = 'restore' in body ? await readBook(tx, actor.userId, clinic, body.restore) : null;
+  if (prior && (!prior.version || prior.version === book.version)) conflict();
+  const imp = readImport('restore' in body ? prior?.windows : body.schedule, book.version, clinic);
+  const hash = digest({ preview: imp.hash, actor: actor.userId, restore: prior?.version });
+  if (!body.approve)
+    return {
+      ...bookSummary({ version: book.version, windows: imp.windows }),
+      hash,
+      checksum: digest(imp.windows),
+      differences: compareBooks(book.windows, imp.windows),
+    };
+  if (body.approve !== hash) conflict();
+  const pending = await tx.query(
+    `SELECT 1 FROM private.ohip_reviews r
+    JOIN public.ohip_claims c ON c.id=r.claim_id AND r.physician_id=c.physician_id
+    WHERE r.physician_id=$1 AND r.practice_id=$2 AND c.status='batched' LIMIT 1`,
+    [actor.userId, clinic],
+  );
+  if (pending.rowCount)
+    throw new WorkflowError(409, 'Record the upload or withdraw pending files before changing rates.');
+  await tx.query('INSERT INTO private.ohip_books(physician_id,practice_id,schedule) VALUES($1,$2,$3)', [
+    actor.userId,
+    clinic,
+    JSON.stringify(imp.windows),
+  ]);
+  await audit(s, prior ? 'restore-book' : 'book', clinic);
+  return { saved: true };
+}

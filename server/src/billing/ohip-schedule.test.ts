@@ -1,3 +1,4 @@
+import { compareBatch, compareBook } from './ohip-qualification.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkFees, readImport, scheduleFor, settle } from './ohip-schedule.js';
@@ -46,6 +47,34 @@ const provider = {
   batchDate: '20280229',
 };
 const current = readImport([schedule], null, 'practice').windows;
+describe('offline OHIP checks', () => {
+  it('detects truncated files, altered line endings and trailing bytes without printing chart data', () => {
+    const fixture = { synthetic: true, batch: provider, claims: [claim] };
+    const expected = Buffer.from(buildBatchFile(provider, [claim]));
+    const good = compareBatch(fixture, expected);
+    assert.equal(good.matches, true);
+    assert.equal(good.firstDifferentByte, null);
+    assert.ok(!JSON.stringify(good).includes(claim.healthNumber));
+    assert.equal(compareBatch(fixture, expected.subarray(0, -1)).firstDifferentByte, expected.length);
+    assert.equal(
+      compareBatch(fixture, Buffer.concat([expected, Buffer.from(' ')])).firstDifferentByte,
+      expected.length + 1,
+    );
+    assert.equal(
+      compareBatch(fixture, Buffer.from(expected.toString().replaceAll('\r\n', '\n'))).matches,
+      false,
+    );
+    assert.throws(() => compareBatch({ ...fixture, synthetic: false }, expected));
+    assert.throws(() => compareBatch({ ...fixture, claims: [{ ...claim, unknown: 'data' }] }, expected));
+  });
+  it('compares normalized fee books to an independently supplied digest', () => {
+    const initial = compareBook([schedule]);
+    assert.equal(initial.matches, null);
+    assert.equal(compareBook(current, initial.checksum).matches, true);
+    assert.equal(compareBook([{ ...schedule, resubmitDays: 1 }], initial.checksum).matches, false);
+    assert.throws(() => compareBook([schedule], ''));
+  });
+});
 describe('local fee book', () => {
   it('matches inclusive dates, invalidates old approvals and rejects overlapping or ambiguous rates', () => {
     const book = { windows: current, version: '1' };

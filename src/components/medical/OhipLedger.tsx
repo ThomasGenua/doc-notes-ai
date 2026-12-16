@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { OhipDeposits } from './OhipDeposits';
 import { Download, FileCheck2, BookOpen, Files } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +11,8 @@ import type {
   OntarioProvider,
   OntarioBatch,
   OntarioBook,
+  OntarioBookHistory,
+  OntarioBookPreview,
   OntarioAdvice,
 } from '@/lib/api/database.types';
 
@@ -25,14 +28,91 @@ function download(name: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function BookChanges({ preview }: { preview: OntarioBookPreview }) {
+  const ui = useUiTranslation();
+  const [term, setTerm] = useState('');
+  const [limit, more] = useState(30);
+  const changes = preview.differences.flatMap((p) => p.changes.map((c) => ({ ...c, from: p.from })));
+  const matches = changes.filter((c) => c.code.includes(term.trim().toUpperCase()));
+  const labels = { added: ui('Added'), removed: ui('Removed'), changed: ui('Changed') };
+  const price = (n: number | null) => (n === null ? ui('Variable rate') : formatCents(n));
+  return (
+    <>
+      <p className="break-all font-mono text-xs text-muted-foreground">{ui('SHA-256')} · {preview.checksum}</p>
+      {preview.differences
+        .filter((p) => p.rulesChanged)
+        .map((p) => (
+          <p key={p.from} className="font-medium">
+            {p.from} ·{' '}
+            {p.through === null
+              ? ui('Period removed')
+              : p.previousThrough === null
+                ? ui('New period')
+                : ui('Dates, source or rules changed')}
+          </p>
+        ))}
+      {changes.length > 0 && (
+        <div className="space-y-2">
+          <p>
+            {Object.entries(labels)
+              .map(([key, label]) => label + ' ' + changes.filter((c) => c.kind === key).length)
+              .join(' · ')}
+          </p>
+          <label className="block">
+            {ui('Find a fee change')}
+            <Input
+              type="search"
+              value={term}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                more(30);
+              }}
+            />
+          </label>
+          <div className="max-h-52 divide-y overflow-y-auto">
+            {matches.slice(0, limit).map((c) => (
+              <div key={c.from + c.code} className="flex flex-wrap gap-2 py-1 tabular-nums">
+                <span>{c.from}</span>
+                <strong>{c.code}</strong>
+                <span>{labels[c.kind]}</span>
+                <span className="ml-auto">
+                  {c.kind === 'added' ? '—' : price(c.previous)} →{' '}
+                  {c.kind === 'removed' ? '—' : price(c.next)}
+                </span>
+              </div>
+            ))}
+            {matches.length > limit && (
+              <Button size="sm" variant="outline" onClick={() => more(limit + 30)}>
+                {ui('Show more')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function FeeBook({ board, done }: Props) {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-book');
-  const [preview, set] = useState<{
-    hash: string;
-    schedule: unknown;
-    periods: OntarioBook['periods'];
-  } | null>(null);
+  type InputBook = { schedule: unknown } | { restore: string };
+  const [preview, set] = useState<(OntarioBookPreview & { input: InputBook }) | null>(null);
+  const [history, setHistory] = useState<OntarioBookHistory | null>(null);
+  const [offset, setOffset] = useState(0);
+  async function versions(start = 0) {
+    const result = await client.run<OntarioBookHistory>('ohip/books', { offset: start });
+    if (result) {
+      setHistory(result);
+      setOffset(start);
+    }
+  }
+  async function compare(input: InputBook) {
+    set(null);
+    setError(false);
+    const result = await client.run<OntarioBookPreview>('ohip/book', input);
+    if (result) set({ ...result, input });
+  }
   const [error, setError] = useState(false);
   async function inspect(file?: File) {
     set(null);
@@ -42,8 +122,7 @@ function FeeBook({ board, done }: Props) {
     try {
       if (file.size > 8 * 1024 * 1024) throw Error();
       const schedule: unknown = JSON.parse(await file.text());
-      const result = await client.run<OntarioBook & { hash: string }>('ohip/book', { schedule });
-      if (result) set({ hash: result.hash, schedule, periods: result.periods });
+      await compare({ schedule });
     } catch {
       setError(true);
     }
@@ -104,18 +183,50 @@ function FeeBook({ board, done }: Props) {
             }}
           />
         </label>
+        {board.feeBook.version && (
+          <div className="space-y-2">
+            <Button size="sm" variant="outline" onClick={() => (history ? setHistory(null) : versions())}>
+              {ui('Fee book history')}
+            </Button>
+            {history?.versions.map((v) => (
+              <div key={v.version} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
+                <span className="min-w-0 break-words">
+                  #{v.version} · {new Date(v.installed).toLocaleString()} · {v.source} · × {v.periods}
+                </span>
+                {board.feeBook.version === v.version ? (
+                  <strong>{ui('Current')}</strong>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => compare({ restore: v.version })}>
+                    {ui('Preview restoration')}
+                  </Button>
+                )}
+              </div>
+            ))}
+            {!!history && offset > 0 && (
+              <Button size="sm" variant="outline" onClick={() => versions(offset - 10)}>
+                {ui('Newer')}
+              </Button>
+            )}
+            {history?.older && (
+              <Button size="sm" variant="outline" onClick={() => versions(offset + 10)}>
+                {ui('Older')}
+              </Button>
+            )}
+          </div>
+        )}
         {(error || client.error) && (
           <p role="alert">{client.error || ui('Check the file format and size.')}</p>
         )}
         {preview && (
           <div className="space-y-2 rounded-lg border p-2">
             <strong>{ui('Preview')}</strong>
+            {'restore' in preview.input && <span> · #{preview.input.restore}</span>}
             {periods(preview.periods)}
+            <BookChanges key={preview.hash} preview={preview} />
             <p>{ui('Replacing rates requires a new review of ready claims.')}</p>
             <Button
               onClick={async () => {
-                if (await client.run('ohip/book', { schedule: preview.schedule, approve: preview.hash }))
-                  done();
+                if (await client.run('ohip/book', { ...preview.input, approve: preview.hash })) done();
               }}
             >
               {ui('Approve and replace fee book')}
@@ -484,6 +595,7 @@ export function OhipLedger(props: Props) {
           ))}
         </details>
       )}
+      <OhipDeposits />
       <FeeBook {...props} />
       <Batches {...props} />
     </section>

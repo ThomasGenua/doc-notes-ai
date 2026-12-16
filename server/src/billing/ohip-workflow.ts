@@ -1,3 +1,6 @@
+import { feeBooks } from './ohip-books.js';
+import { externalCheck, recordEligibility } from './ohip-eligibility.js';
+import { deposits } from './ohip-deposits.js';
 import { worksheet } from './ohip-worksheet.js';
 import { z } from 'zod';
 import type { Actor } from '../db.js';
@@ -18,15 +21,7 @@ import {
   type Review,
   type Visit,
 } from './ohip-visit.js';
-import {
-  bookSummary,
-  claimFields,
-  outcomeLine,
-  readBook,
-  readImport,
-  scheduleFor,
-  settle,
-} from './ohip-schedule.js';
+import { claimFields, outcomeLine, readBook, scheduleFor, settle } from './ohip-schedule.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const note = z.object({ noteId: id }).strict();
@@ -236,6 +231,8 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     const today = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
     const book = await readBook(tx, actor.userId, clinic);
     const s: Scope = { tx, actor, clinic, book, today };
+    if (action === 'deposits' || action === 'deposit' || action === 'reverse-deposit')
+      return deposits(s, action, raw);
     if (action === 'worksheet' || action === 'reconcile') {
       const response = await worksheet(s, action, raw);
       if (response.entries) {
@@ -244,20 +241,7 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
       }
       return response;
     }
-    if (action === 'book') {
-      const body = parse(z.object({ schedule: z.unknown(), approve: hash.optional() }).strict(), raw);
-      const imp = readImport(body.schedule, book.version, clinic);
-      if (!body.approve)
-        return { ...bookSummary({ version: book.version, windows: imp.windows }), hash: imp.hash };
-      if (body.approve !== imp.hash) conflict();
-      await tx.query('INSERT INTO private.ohip_books(physician_id,practice_id,schedule) VALUES($1,$2,$3)', [
-        actor.userId,
-        clinic,
-        JSON.stringify(imp.windows),
-      ]);
-      await audit(s, 'book', clinic);
-      return { saved: true };
-    }
+    if (action === 'book' || action === 'books') return feeBooks(s, action, raw);
     if (action === 'export') {
       const body = parse(batchRequest, raw);
       if (validateBatch({ ...body.provider, batchDate: today.replaceAll('-', ''), batchSequence: 1 }).length)
@@ -283,6 +267,23 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     const target = parse(current.passthrough(), raw);
     const v = await getVisit(s, target.noteId);
     if (v.stamp !== target.stamp) conflict();
+    if (action === 'eligibility') {
+      if (v.row && !['draft', 'ready', 'rejected'].includes(v.row.status)) conflict();
+      const body = parse(current.extend(externalCheck.shape), raw);
+      await recordEligibility(s, v.src, body);
+      if (v.row?.status === 'ready') {
+        await tx.query("UPDATE public.ohip_claims SET status='draft' WHERE physician_id=$1 AND id=$2", [
+          actor.userId,
+          v.row.id,
+        ]);
+        await tx.query(
+          "UPDATE private.ohip_reviews SET revision=gen_random_uuid(),review=jsonb_set(review,'{approved}','false') WHERE physician_id=$1 AND claim_id=$2",
+          [actor.userId, v.row.id],
+        );
+      }
+      await audit(s, 'eligibility', body.noteId, v.src.p.id);
+      return displayVisit(s, await getVisit(s, body.noteId));
+    }
     if (action === 'advice') return postAdvice(s, v, parse(advice, raw));
     if (action === 'discard') {
       parse(current.extend({ confirmed: z.literal(true) }), raw);

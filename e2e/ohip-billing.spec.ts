@@ -53,6 +53,16 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     const service = board.getByRole('group', { name: /Service 1/ });
     const code = service.getByLabel('Fee code', { exact: true });
     await expect(code).toHaveValue('');
+    const checks = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Eligibility for service date' }) })
+      .last();
+    await checks.locator('summary').click();
+    await checks.getByLabel('External check').selectOption('eligible');
+    await checks.getByLabel('Confirmation reference').fill('HCV-SYNTHETIC');
+    await checks.getByRole('checkbox').check();
+    await button('Record eligibility result').click();
+    await expect(checks.locator('summary')).toContainText('Eligible');
     await code.fill('A007A');
     await service.getByLabel('Diagnostic code', { exact: true }).fill('250');
     await service.getByLabel('Total in CAD cents', { exact: true }).fill('3745');
@@ -123,9 +133,31 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await button('Review OHIP claim').click();
     await board.locator('summary', { hasText: 'Synthetic test upload' }).click();
     await expect(board.getByText(/Synthetic test advice/)).toBeVisible();
+    const deposits = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Bank deposits across all dates' }) })
+      .last();
+    await deposits.locator('summary').click();
+    await deposits.getByRole('checkbox', { name: /Synthetic test advice/ }).check();
+    await deposits.getByLabel('Deposit reference').fill(note);
+    await deposits.getByLabel('Bank amount in CAD cents').fill('3700');
+    await deposits.getByLabel('I checked the bank statement and report totals.').check();
+    await expect(button('Record deposit')).toBeDisabled();
+    await deposits.getByLabel('Reason for difference').fill('Test deduction');
+    await deposits.getByLabel('I checked the bank statement and report totals.').check();
+    await button('Record deposit').click();
+    const match = deposits.locator('summary', { hasText: note });
+    await expect(match).toContainText('-$0.45');
+    await match.click();
+    await button('Reverse match').click();
+    await deposits.getByLabel('Reason for reversal').fill('Test correction');
+    await button('Release reports for matching').click();
+    await expect(match).toContainText('Reversed');
+    await expect(deposits.getByRole('checkbox', { name: /Synthetic test advice/ })).toBeVisible();
   } finally {
     await db.query('BEGIN');
     await db.query("SET LOCAL app.allow_destructive_purge='on'");
+    await db.query('DELETE FROM private.ohip_deposits WHERE physician_id=$1 AND reference=$2', [owner, note]);
     await db.query('DELETE FROM public.ohip_claims WHERE patient_id=$1 AND physician_id=$2', [
       patient,
       owner,

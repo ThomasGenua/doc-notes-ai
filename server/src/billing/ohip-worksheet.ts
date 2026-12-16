@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { parse, id, digest, WorkflowError } from '../clinical/connected/shared.js';
-import { audit, conflict, getVisit, type Scope } from './ohip-visit.js';
+import type { Scope } from './ohip-visit.js';
 import { outcomeLine, settle, type OutcomeLine } from './ohip-schedule.js';
 import type { OhipClaimInput } from './ohip.js';
 
@@ -83,6 +83,8 @@ export function readWorksheet(csv: string, claims: Claim[]) {
 }
 
 export async function worksheet(s: Scope, action: string, raw: unknown) {
+  // The CSV parser and template also run offline, without server configuration.
+  const { audit, conflict, getVisit } = await import('./ohip-visit.js');
   const input = action === 'worksheet' ? null : parse(upload, raw);
   const { batchId } = input ?? parse(request, raw);
   const claims = (

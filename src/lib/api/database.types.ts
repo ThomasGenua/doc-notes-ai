@@ -7079,6 +7079,45 @@ export interface OntarioBook {
   version: string | null;
   periods: Array<{ source: string; from: string; through: string; fees: number; diagnoses: number }>;
 }
+export type OntarioBookHistory = {
+  versions: Array<{ version: string; installed: string; periods: number; source: string }>;
+  older: boolean;
+};
+export type OntarioBookPreview = OntarioBook & {
+  hash: string;
+  checksum: string;
+  differences: Array<{
+    from: string;
+    through: string | null;
+    previousThrough: string | null;
+    rulesChanged: boolean;
+    changes: Array<{
+      code: string;
+      kind: 'added' | 'removed' | 'changed';
+      previous: number | null;
+      next: number | null;
+    }>;
+  }>;
+};
+export type OntarioMovement = { day: string; reference: string; amount: number; count: number };
+export type OntarioDeposits = {
+  today: string;
+  totals: { actual: number; expected: number; differences: number };
+  more: boolean;
+  reports: Array<OntarioMovement & { key: string }>;
+  older: boolean;
+  history: Array<{
+    id: string;
+    day: string;
+    reference: string;
+    actual: number;
+    expected: number;
+    reason: string | null;
+    reversed: string | null;
+    reversal: string | null;
+    reports: OntarioMovement[];
+  }>;
+};
 export type OntarioProvider = {
   providerNumber: string;
   groupNumber: string;
@@ -7095,6 +7134,12 @@ export type OntarioBatch = OntarioProvider & {
   total: number;
 };
 export interface OntarioVisit {
+  eligibility: {
+    method: 'partner' | 'external';
+    result: 'eligible' | 'ineligible' | 'recheck';
+    reference: string | null;
+    recorded: string;
+  } | null;
   stamp: string;
   day: string;
   today: string;

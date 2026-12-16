@@ -144,6 +144,37 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     });
     assert.match(duplicate.issues.join(' '), /Another local/);
     await ready();
+    const card = await open();
+    const evidence = {
+      noteId,
+      confirmed: true,
+      reference: 'HCV-01',
+      stamp: card.stamp,
+      result: 'ineligible',
+    };
+    const original = await selection();
+    await assert.rejects(run('eligibility', { ...evidence, reference: '9876543217' }), /health number/);
+    await run('eligibility', evidence);
+    await assert.rejects(run('eligibility', evidence), /Refresh/);
+    const blocked = await open();
+    assert.equal(blocked.status, 'draft');
+    const blockedPreview = await run<{ issues: string[] }>('preview', {
+      noteId,
+      fields,
+      stamp: blocked.stamp,
+    });
+    assert.match(blockedPreview.issues.join(' '), /eligibility/);
+    await assert.rejects(run('export', original), /Refresh/);
+    await run('eligibility', { ...evidence, result: 'eligible', reference: 'HCV-02', stamp: blocked.stamp });
+    assert.equal((await open()).eligibility?.result, 'eligible');
+    await db.withoutActor(async (tx) => {
+      await tx.query("UPDATE public.patients SET health_card_number='9876543217CD' WHERE id=$1", [patient]);
+    });
+    const changed = await open();
+    assert.equal(changed.eligibility?.result, 'recheck');
+    assert.equal(changed.eligibility?.reference, null);
+    await run('eligibility', { ...evidence, result: 'eligible', reference: 'HCV-03', stamp: changed.stamp });
+    await ready();
     const stale = await selection();
     await install();
     await assert.rejects(run('export', stale), /Refresh/);
@@ -151,6 +182,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     const pick = await selection();
     const generated = await run<Batch>('export', pick);
     assert.equal(generated.totalFeeCents, 8000);
+    await assert.rejects(install(), /pending files/);
     assert.deepEqual(await run('download', { id: generated.batchId, confirmed: true }), generated);
     await assert.rejects(run('export', pick), /Refresh/);
     await assert.rejects(action(other, 'download', { id: generated.batchId, confirmed: true }), /Ontario/);
@@ -165,10 +197,11 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     await ready();
     const file = await run<Batch>('export', await selection());
     await run('submitted', { id: file.batchId, confirmed: true, reference: 'Synthetic upload' });
-    const updated = [{ ...schedule[0]!, resubmitDays: 18 }];
+    const updated = [{ ...schedule[0]!, resubmitDays: 18, rejections: { EX: 'Different version' } }];
     const rates = await run<{ hash: string }>('book', { schedule: updated });
     await run('book', { schedule: updated, approve: rates.hash });
     const submitted = await open();
+    assert.equal(submitted.schedule?.rejections.EX, 'Review details');
     const receipt = {
       noteId,
       stamp: submitted.stamp,
@@ -252,6 +285,97 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(history[0]?.advice.length, 2);
     assert.equal(history[2]?.decision, 'cancelled');
   });
+  it('matches only incremental payments, requires variance reasons, and allows audited corrections', async () => {
+    type Summary = {
+      reports: Array<{ key: string; amount: number }>;
+      totals: { actual: number; expected: number; differences: number };
+      history: Array<{ id: string; reversal: string | null }>;
+    };
+    const list = () => run<Summary>('deposits', {});
+    const start = await list();
+    assert.deepEqual(
+      start.reports.map((r) => r.amount).sort((a, b) => a - b),
+      [450, 1550, 6000],
+    );
+    assert.ok(!JSON.stringify(start).includes(patient));
+    const entry = {
+      reports: start.reports.map((r) => r.key),
+      day,
+      reference: 'Bank-01',
+      actual: 8000,
+      confirmed: true,
+    };
+    await assert.rejects(run('deposit', { ...entry, actual: 7999 }), /difference/);
+    await assert.rejects(
+      run('deposit', { ...entry, reports: [...entry.reports, ...entry.reports] }),
+      /Refresh/,
+    );
+    const raced = await Promise.allSettled([run('deposit', entry), run('deposit', entry)]);
+    assert.equal(raced.filter((r) => r.status === 'fulfilled').length, 1);
+    const posted = await list();
+    assert.deepEqual(posted.reports, []);
+    assert.deepEqual(posted.totals, { actual: 8000, expected: 8000, differences: 0 });
+    await run('advice', {
+      noteId,
+      stamp: (await open()).stamp,
+      day,
+      confirmed: true,
+      reference: 'Clawback',
+      lines: [{ feeCode: 'K030A', status: 'adjusted', paidCents: 1800, reason: 'AD' }],
+    });
+    const movements = await list();
+    assert.deepEqual(
+      movements.reports.map((r) => r.amount),
+      [-200],
+    );
+    await assert.rejects(
+      run('deposit', { ...entry, actual: -200, reference: 'bank-01', reports: [movements.reports[0]!.key] }),
+      /already in use/,
+    );
+    const undo = { id: posted.history[0]!.id, reason: 'Wrong statement', confirmed: true };
+    await run('reverse-deposit', undo);
+    await assert.rejects(run('reverse-deposit', undo), /Refresh/);
+    const restored = await list();
+    assert.equal(restored.history[0]?.reversal, undo.reason);
+    assert.equal(restored.reports.length, 4);
+    await run('deposit', {
+      ...entry,
+      actual: 7700,
+      reports: restored.reports.map((r) => r.key),
+      reason: 'Investigate deduction',
+    });
+    assert.deepEqual((await list()).totals, { actual: 7700, expected: 7800, differences: 1 });
+    assert.equal((await current()).paid, 7800);
+  });
+
+  it('compares fee book history and restores a copy only after a fresh review', async () => {
+    const versions = async () => run<{ versions: Array<{ version: string }> }>('books', {});
+    const restore = (await versions()).versions[1]!.version;
+    const preview = await run<{ hash: string; differences: Array<{ rulesChanged: boolean }> }>('book', {
+      restore,
+    });
+    assert.equal(preview.differences[0]?.rulesChanged, true);
+    await run('book', { restore, approve: preview.hash });
+    assert.notEqual((await versions()).versions[0]?.version, restore);
+    await assert.rejects(run('book', { restore, approve: preview.hash }), /Refresh/);
+    const changed = await run<{ differences: Array<{ changes: unknown[] }> }>('book', {
+      schedule: [
+        {
+          ...schedule[0],
+          codes: [
+            { ...schedule[0]!.codes[0], unitCents: 3200 },
+            { code: 'K031A', description: 'New' },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(changed.differences[0]?.changes, [
+      { code: 'A007A', kind: 'changed', previous: 3000, next: 3200 },
+      { code: 'K030A', kind: 'removed', previous: 2000, next: null },
+      { code: 'K031A', kind: 'added', previous: null, next: null },
+    ]);
+  });
+
   it('discards only an initial draft and denies another clinician in the same Ontario office', async () => {
     const visit = await open(second);
     const draft = await run<{ id: string }>('save', {
@@ -269,7 +393,18 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     const otherBoard = await board(other, { from: day, through: day });
     assert.equal(otherBoard.billing?.items.length, 0);
     assert.equal(otherBoard.billing?.feeBook.version, null);
+    assert.deepEqual(((await action(other, 'deposits', {})) as { history: unknown[] }).history, []);
+    assert.deepEqual(((await action(other, 'books', {})) as { versions: unknown[] }).versions, []);
     await db.withActor(other, async (tx) => {
+      assert.equal(
+        (await tx.query('SELECT 1 FROM private.ohip_eligibility WHERE note_id=$1', [noteId])).rowCount,
+        0,
+      );
+      assert.equal(
+        (await tx.query('SELECT 1 FROM private.ohip_allocations WHERE physician_id=$1', [actor.userId]))
+          .rowCount,
+        0,
+      );
       assert.equal(
         (await tx.query('SELECT 1 FROM private.ohip_reviews WHERE claim_id=$1', [draft.id])).rowCount,
         0,

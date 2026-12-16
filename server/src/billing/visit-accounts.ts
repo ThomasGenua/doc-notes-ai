@@ -160,6 +160,8 @@ async function update(
 }
 async function receive(actor: Actor, accountId: string, signed: string) {
   return practiceTransaction(actor, async (tx) => {
+    // Serialize signed eligibility changes with local claim review and file generation.
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1 || ':ohip-batch'))", [actor.userId]);
     const { a, contract } = await entry(tx, actor, accountId);
     const event = await signedResult(signed, a, destination(a, contract));
     const rules = rulesFor(a.packet.day, contract);
