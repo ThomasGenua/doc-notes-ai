@@ -32,7 +32,7 @@ test('saved encounter agenda, linked task, individual correction and follow-up i
   await desk.locator('summary').filter({hasText:'Follow-up visit mode'}).click();await desk.getByRole('button',{name:'Choose an earlier signed note'}).click();await desk.getByRole('button',{name:new RegExp(s.priorTitle)}).click();
   await desk.getByLabel('What happened since',{exact:true}).fill('Current patient report');await desk.getByLabel('Today’s findings',{exact:true}).fill('Current clinician findings');await desk.getByLabel('Next steps',{exact:true}).fill('Current next step');
   await desk.getByRole('checkbox',{name:/I confirmed this patient/}).check();await desk.getByRole('button',{name:'Save encounter preparation'}).click();
-  await expect(desk.getByRole('status')).toContainText('saved on the server');
+  await expect(desk.getByRole('status').filter({hasText:'Encounter preparation saved on the server.'})).toBeVisible();
   const [preview]=await Promise.all([
     page.waitForResponse(r=>r.url()===`${API_URL}/clinical/connected/encounter-work/insert-followup`&&r.request().method()==='POST'),
     desk.getByRole('button',{name:'Preview insertion into unsigned note'}).click(),
