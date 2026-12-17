@@ -15,6 +15,10 @@ export interface VisitAccountRow {
   local?: string | null;
   localRevision?:string|null;
   localItems?:OntarioItem[]|null;
+  missingServices?: Array<{ code: string; unitCents: number | null }>;
+  unbilled?: boolean;
+  shortCents?: number;
+  rejectedServices?: number;
   carriedFee?:number|null;
   carriedPaid?:number|null;
   rejectedFee?:number|null;
@@ -41,6 +45,7 @@ export interface VisitAccountRow {
   recovered?:number;
 }
 export interface ClinicBilling {
+  claimProtocol?: 'services-v2';
   feeBook:OntarioBook;
   paymentReminders: number;
   generated:OntarioBatch[];
@@ -7182,6 +7187,13 @@ export type OntarioBatch = OntarioProvider & {
   count: number;
   total: number;
 };
+export interface OntarioFeeMatch {
+  code: string;
+  description: string;
+  quote: string;
+  unitCents: number | null;
+  requirements: string[];
+}
 export interface OntarioVisit {
   eligibility: {
     method: 'partner' | 'external';
@@ -7214,6 +7226,7 @@ export interface OntarioVisit {
       description: string;
       unitCents?: number;
       maxUnits?: number;
+      review?: { phrases: string[]; withAny: string[] };
       requirements: string[];
       requires: string[];
     }>;

@@ -62,7 +62,7 @@ export async function audit(s: Scope, event: string, record: string | null, pati
       s.actor.userId,
       ['export', 'download'].includes(event)
         ? 'export'
-        : ['open', 'payments', 'payment'].includes(event)
+        : ['open', 'payments', 'payment', 'suggestions', 'ai-review'].includes(event)
           ? 'view'
           : 'update',
       record,
@@ -190,7 +190,7 @@ export async function assess(s: Scope, v: Visit, fields: ClaimFields) {
     paymentProgram: 'HCP',
     items: fields.items.map((i) => ({ ...i, serviceDate: src.day })),
   };
-  const { issues, checklist } = checkFees(claim, schedule, !!s.book.version, s.today);
+  const { issues, checklist } = checkFees(claim, schedule, !!s.book.version, s.today, settled);
   if (v.check && v.check.result !== 'eligible')
     issues.push('Resolve the eligibility check for this service date before billing.');
   if (src.restricted) issues.push('Resolve chart consent restrictions before preparing a file.');

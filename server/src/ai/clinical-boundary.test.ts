@@ -123,6 +123,7 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
       'drug-interaction',
       'evidence-search',
       'medical-chat',
+      'ohip-fee-review',
       'treatment-suggestions',
     ]);
   });

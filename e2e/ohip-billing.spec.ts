@@ -32,8 +32,31 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       [patient, owner, name],
     );
     await db.query(
-      "INSERT INTO public.patient_notes (id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,'Synthetic billing visit','approved',now(),$2)",
+      "INSERT INTO public.patient_notes (id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,'Synthetic assessment completed during extended visit','approved',now(),$2)",
       [note, owner, patient, name],
+    );
+    const schedule = [
+      {
+        from: '2020-01-01',
+        through: '2099-12-31',
+        source: note,
+        codes: [
+          { code: 'A007A', description: 'Synthetic assessment', unitCents: 3745 },
+          {
+            code: 'K030A',
+            description: 'Sample additional service',
+            unitCents: 500,
+            review: { phrases: ['extended visit'], withAny: ['A007A'] },
+          },
+        ],
+      },
+    ];
+    const endpoint = API_URL + '/clinical/connected/ohip/book';
+    const rates = await page.request.post(endpoint, { headers, data: { schedule } });
+    expect(rates.ok()).toBe(true);
+    const bookHash = (await rates.json()).hash;
+    expect((await page.request.post(endpoint, { headers, data: { schedule, approve: bookHash } })).ok()).toBe(
+      true,
     );
     const board = page
       .locator('details')
@@ -48,6 +71,9 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       await expect(visit).toBeVisible();
     }
     await review();
+    await board.getByRole('button', { name: /Potential missed billing/ }).click();
+    await expect(visit).toBeVisible();
+    await button('Needs attention').click();
     await visit.click();
     await button('Prepare OHIP claim').click();
     const service = board.getByRole('group', { name: /Service 1/ });
@@ -63,11 +89,19 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await checks.getByRole('checkbox').check();
     await button('Record eligibility result').click();
     await expect(checks.locator('summary')).toContainText('Eligible');
-    await code.fill('A007A');
+    await button('Find documented services').click();
+    const suggestion = button('Add reviewed service · A007A');
+    await expect(suggestion).toBeVisible();
+    await expect(code).toHaveValue('');
+    await suggestion.click();
+    await expect(code).toHaveValue('A007A');
+    await expect(service.getByLabel('Diagnostic code', { exact: true })).toHaveValue('');
+    await expect(service.getByLabel('Total in CAD cents', { exact: true })).toHaveValue('3745');
     await service.getByLabel('Diagnostic code', { exact: true }).fill('250');
-    await service.getByLabel('Total in CAD cents', { exact: true }).fill('3745');
+    await expect(service.getByLabel('Total in CAD cents', { exact: true })).not.toBeEditable();
     await button('Save draft').click();
     await expect(visit).toContainText('draft');
+    await expect(visit).toContainText('K030A');
     await visit.click();
     await button('Review OHIP claim').click();
     await expect(code).toHaveValue('A007A');
@@ -262,6 +296,10 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
   } finally {
     await db.query('BEGIN');
     await db.query("SET LOCAL app.allow_destructive_purge='on'");
+    await db.query("DELETE FROM private.ohip_books WHERE physician_id=$1 AND schedule->0->>'source'=$2", [
+      owner,
+      note,
+    ]);
     await db.query('DELETE FROM private.ohip_deposits WHERE physician_id=$1 AND reference=$2', [owner, note]);
     await db.query('DELETE FROM public.ohip_claims WHERE patient_id=$1 AND physician_id=$2', [
       patient,

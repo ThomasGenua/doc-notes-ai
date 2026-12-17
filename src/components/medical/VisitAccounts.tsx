@@ -1,3 +1,4 @@
+import { OhipFeeReview } from './OhipFeeReview';
 import { OhipLedger } from './OhipLedger';
 import { OhipVisit } from './OhipVisit';
 import { RecoveryReview, TomorrowReview } from './RecoveryReview';
@@ -20,6 +21,7 @@ const dollars = (n: number) =>
   new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n / 100);
 const blank = { code: '', diagnosis: '', referring: '', model: 'fee', amount: 0, units: 1, description: '' };
 const field = 'w-full rounded-md border bg-background p-2 text-sm';
+type PartnerLine = Pick<typeof blank, 'code' | 'diagnosis' | 'units' | 'amount'>;
 type Opening = { onOpenNote?: (id: string) => void; onOpenPatient?: (id: string) => void };
 type History = {
   packet: Record<string, unknown>;
@@ -28,6 +30,13 @@ type History = {
     stage: string;
     reference: string;
     paid_cents: number;
+    service_lines: Array<{
+      position: number;
+      code: string;
+      status: 'paid' | 'adjusted' | 'rejected';
+      reason: string;
+      paidCents: number;
+    }> | null;
     reason: string;
     created_at: string;
   }>;
@@ -44,11 +53,16 @@ function savePacket(body: unknown, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function Prepare({ row, done }: { row: VisitAccountRow; done: () => void }) {
+function Prepare({ row, done, board }: { row: VisitAccountRow; done: () => void; board: ClinicBilling }) {
+  const multi = board.claimProtocol === 'services-v2';
   const ui = useUiTranslation();
   const client = useWorkflowClient('billing-' + (row.noteId ?? row.appointmentId));
   const [kind, setKind] = useState<VisitAccountKind>(row.noteId ? 'claim' : 'eligibility');
   const [fields, setFields] = useState(blank);
+  const [additional, setAdditional] = useState<PartnerLine[]>([]);
+  const lines = [fields, ...additional];
+  const empty = lines.findIndex((l) => !l.code && !l.amount && !l.diagnosis && l.units === 1);
+  const selected = lines.map((l) => l.code.trim().toUpperCase()).filter(Boolean);
   const [preview, setPreview] = useState<AccountReview | null>(null);
   const [requestId, setRequestId] = useState('');
   const [evidence, setEvidence] = useState<string[]>([]);
@@ -59,7 +73,15 @@ function Prepare({ row, done }: { row: VisitAccountRow; done: () => void }) {
     setApproval(false);
     client.setError('');
   };
-  const subject = { id: row.noteId ?? row.appointmentId, kind, fields };
+  const subject = {
+    id: row.noteId ?? row.appointmentId,
+    kind,
+    fields: additional.length ? { ...fields, additional } : fields,
+  };
+  function changeService(index: number, patch: Partial<PartnerLine>) {
+    reset();
+    setAdditional(additional.map((line, i) => (index === i ? { ...line, ...patch } : line)));
+  }
   async function inspect() {
     reset();
     const result = await client.run<AccountReview>('visit-accounts/preview', subject);
@@ -91,6 +113,7 @@ function Prepare({ row, done }: { row: VisitAccountRow; done: () => void }) {
             onChange={(e) => {
               reset();
               setFields(blank);
+              setAdditional([]);
               setKind(e.target.value as VisitAccountKind);
             }}
           >
@@ -107,6 +130,7 @@ function Prepare({ row, done }: { row: VisitAccountRow; done: () => void }) {
               {ui('Payment model')}
               <select
                 className={field}
+                disabled={additional.length > 0}
                 value={fields.model}
                 onChange={(e) => setFields({ ...fields, model: e.target.value })}
               >
@@ -176,6 +200,98 @@ function Prepare({ row, done }: { row: VisitAccountRow; done: () => void }) {
           </label>
         )}
       </div>
+      {multi && kind === 'claim' && fields.model === 'fee' && (
+        <div className="space-y-3">
+          {row.noteId &&
+            !row.accountId &&
+            (empty >= 0 || lines.length < 20) &&
+            board.feeBook.periods.some((p) => p.from <= row.day && row.day <= p.through) &&
+            selected.every((code) => /^[A-Z]\d{3}[A-Z]$/.test(code)) && (
+              <OhipFeeReview
+                key={JSON.stringify(lines)}
+                noteId={row.noteId}
+                stamp={null}
+                selected={selected}
+                add={(code, rate) => {
+                  reset();
+                  const item = { code, units: 1, diagnosis: '', amount: rate ?? 0 };
+                  if (empty === 0) setFields({ ...fields, ...item });
+                  else if (empty > 0) changeService(empty - 1, item);
+                  else setAdditional([...additional, item]);
+                }}
+              />
+            )}
+          {additional.map((line, index) => (
+            <fieldset key={index} className="grid gap-2 rounded-md border p-3 sm:grid-cols-2">
+              <legend className="px-1 font-medium">
+                {ui('Service')} {index + 2}
+              </legend>
+              <label>
+                {ui('Fee code')}
+                <Input
+                  value={line.code}
+                  maxLength={5}
+                  onChange={(e) => changeService(index, { code: e.target.value })}
+                />
+              </label>
+              <label>
+                {ui('Diagnostic code')}
+                <Input
+                  value={line.diagnosis}
+                  maxLength={4}
+                  onChange={(e) => changeService(index, { diagnosis: e.target.value })}
+                />
+              </label>
+              <label>
+                {ui('Service count')}
+                <Input
+                  type="number"
+                  value={line.units}
+                  min={1}
+                  max={99}
+                  onChange={(e) => changeService(index, { units: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                {ui('Total in CAD cents')}
+                <Input
+                  type="number"
+                  value={line.amount}
+                  min={1}
+                  max={999999}
+                  onChange={(e) => changeService(index, { amount: Number(e.target.value) })}
+                />
+              </label>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  reset();
+                  setAdditional(additional.filter((_, i) => i !== index));
+                }}
+              >
+                {ui('Remove')}
+              </Button>
+            </fieldset>
+          ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={additional.length >= 19}
+              onClick={() => {
+                reset();
+                setAdditional([...additional, { code: '', diagnosis: '', units: 1, amount: 0 }]);
+              }}
+            >
+              {ui('Add service')}
+            </Button>
+            <strong>
+              {ui('Total')} · {dollars(additional.reduce((sum, l) => sum + l.amount, fields.amount))}
+            </strong>
+          </div>
+        </div>
+      )}
       <Button size="sm" variant="outline" onClick={inspect}>
         {kind === 'eligibility' ? ui('Review eligibility request') : ui('Review billing details')}
       </Button>
@@ -310,9 +426,23 @@ function Existing({ row, board, done }: { row: VisitAccountRow; board: ClinicBil
               ))}
             </dl>
             {history.events.map((e) => (
-              <p key={e.revision}>
-                {e.created_at.slice(0, 10)} · {e.stage} · {e.reference} · {dollars(e.paid_cents)} · {e.reason}
-              </p>
+              <div key={e.revision}>
+                <p>
+                  {e.created_at.slice(0, 10)} · {e.stage} · {e.reference} · {dollars(e.paid_cents)} ·{' '}
+                  {e.reason}
+                </p>
+                {e.service_lines?.map((l) => (
+                  <p key={l.position} className="ml-3 break-words text-sm">
+                    {l.position} · {l.code} ·{' '}
+                    {l.status === 'paid'
+                      ? ui('Paid')
+                      : l.status === 'adjusted'
+                        ? ui('Adjusted')
+                        : ui('Rejected')}{' '}
+                    · {dollars(l.paidCents)} {l.reason}
+                  </p>
+                ))}
+              </div>
             ))}
           </div>
           {invoice && (
@@ -431,18 +561,31 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   const deadlines = open
     .filter((r) => r.daysLeft != null && r.daysLeft <= 14)
     .sort((a, b) => a.daysLeft! - b.daysLeft!);
+  const opportunities = rows
+    .filter(
+      (r) =>
+        r.unbilled ||
+        r.missingServices?.length ||
+        ((r.shortCents || r.rejectedServices) && r.flag !== 'conflict' && !r.closedAt),
+    )
+    .sort(
+      (a, b) =>
+        (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity) || (b.shortCents ?? 0) - (a.shortCents ?? 0),
+    );
   const filtered =
-    list === 'ohip'
-      ? rows.filter((r) => r.localRevision)
-      : list === 'tracked'
-        ? trackedReviews
-        : list === 'deadline'
-          ? deadlines
-          : list === 'action'
-            ? open
-            : list === 'precheck'
-              ? (data?.scheduled ?? [])
-              : rows;
+    list === 'missed'
+      ? opportunities
+      : list === 'ohip'
+        ? rows.filter((r) => r.localRevision)
+        : list === 'tracked'
+          ? trackedReviews
+          : list === 'deadline'
+            ? deadlines
+            : list === 'action'
+              ? open
+              : list === 'precheck'
+                ? (data?.scheduled ?? [])
+                : rows;
   const term = query.trim().toLowerCase();
   const visible = term
     ? filtered.filter((r) =>
@@ -454,6 +597,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
           r.disposition,
           r.reference,
           ...(r.localItems ?? []).map((i) => i.feeCode),
+          ...(r.missingServices ?? []).map((i) => i.code),
         ]
           .join(' ')
           .toLowerCase()
@@ -537,6 +681,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
           <OhipLedger board={data} done={refresh} />
           <div className="flex flex-wrap gap-2">
             {[
+              ['missed', ui('Potential missed billing') + ' (' + opportunities.length + ')'],
               ['ohip', ui('OHIP claims')],
               ['deadline', ui('Overdue or due in 14 days') + ' (' + deadlines.length + ')'],
               ['tracked', ui('Recovery reviews') + ' (' + trackedReviews.length + ')'],
@@ -557,6 +702,27 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               </Button>
             ))}
           </div>
+          {list === 'missed' && (
+            <div className="space-y-1 rounded-lg border bg-muted/40 p-3 text-sm">
+              <div className="flex flex-wrap gap-x-5 gap-y-1 font-medium">
+                <span>
+                  {ui('Unbilled visits')} · {visible.filter((r) => r.unbilled).length}
+                </span>
+                <span>
+                  {ui('Possible additional services')} ·{' '}
+                  {visible.reduce((n, r) => n + (r.missingServices?.length ?? 0), 0)}
+                </span>
+                <span>
+                  {ui('Service shortfalls')} · {dollars(visible.reduce((n, r) => n + (r.shortCents ?? 0), 0))}
+                </span>
+              </div>
+              <p className="text-muted-foreground">
+                {ui(
+                  'Shortfalls compare accepted services with payments. Review adjustments before following up.',
+                )}
+              </p>
+            </div>
+          )}
           <label className="block text-muted-foreground">
             {ui('Find a visit by patient, date, fee or status')}
             <Input
@@ -588,6 +754,24 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                       {row.flag ? flags[row.flag] : ui('Eligibility')} · {row.stage ?? row.local ?? '—'}
                     </span>
                     {row.model && <span>{row.model}</span>}
+                    {!!row.missingServices?.length && (
+                      <span className="text-sm text-primary">
+                        {ui('Possible additional services')} ·{' '}
+                        {row.missingServices
+                          .map((m) => m.code + (m.unitCents == null ? '' : ' (' + dollars(m.unitCents) + ')'))
+                          .join(', ')}
+                      </span>
+                    )}
+                    {!!row.shortCents && (
+                      <span className="text-sm">
+                        {ui('Service shortfalls')} · {dollars(row.shortCents)}
+                      </span>
+                    )}
+                    {!!row.rejectedServices && (
+                      <span className="text-sm">
+                        {ui('Rejected')} · {row.rejectedServices}
+                      </span>
+                    )}
                     {row.due && (
                       <span className="text-xs font-medium">
                         {ui('Due')} {row.due}
@@ -647,7 +831,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                       >
                         {!row.local &&
                           (!row.accountId || row.flag === 'rejected') &&
-                          row.flag !== 'documentation' && <Prepare row={row} done={refresh} />}
+                          row.flag !== 'documentation' && <Prepare row={row} done={refresh} board={data} />}
                       </OhipVisit>
                     </div>
                   )}

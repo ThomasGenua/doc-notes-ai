@@ -600,6 +600,77 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
     }
   });
 
+  it('checks verified Ontario excerpts only and never returns invented fees or stale matches', async () => {
+    const db = await import('../db.js');
+    const { config } = await import('../config.js');
+    const { ohipAction } = await import('../billing/ohip-workflow.js');
+    const enabled = config.AI_CLINICAL_FUNCTIONS_ENABLED;
+    const practice = randomUUID(), noteId = randomUUID();
+    const actor = { userId: physicianId, email: 'fixture@example.test' };
+    const quote = 'Synthetic assessment completed';
+    const withoutConsent = randomUUID(), unapprovedNote = randomUUID();
+    await db.withoutActor(async tx => {
+      await tx.query("INSERT INTO public.practices(id,name,country,subdivision) VALUES($1,'Fixture','CA','ON')",[practice]);
+      await tx.query("INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'owner',true)",[practice,physicianId]);
+      await tx.query("INSERT INTO public.patient_notes(id,patient_id,physician_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Fixture',$4,'approved',now(),$3)",
+        [noteId,consentingPatientId,physicianId,quote+'\nUnrelated information']);
+      await tx.query("INSERT INTO public.patients(id, physician_id, first_name, last_name) VALUES($1,$2,'No','Consent')",[withoutConsent,physicianId]);
+      await tx.query("INSERT INTO public.patient_notes(id,patient_id,physician_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Fixture',$4,'approved',now(),$3)",
+        [unapprovedNote,withoutConsent,physicianId,quote]);
+    });
+    try {
+      config.AI_CLINICAL_FUNCTIONS_ENABLED = true;
+      const schedule = [{from:'2020-01-01',through:'2099-01-01',source:'test',
+        codes:[{code:'X001A',description:'Synthetic assessment',unitCents:4728}]}];
+      const {hash} = await ohipAction(actor,'book',{schedule}) as {hash:string};
+      await ohipAction(actor,'book',{schedule,approve:hash});
+      const {stamp} = await ohipAction(actor,'open',{noteId}) as {stamp:string};
+      const selection = {noteId,stamp,selected:[]};
+      const {fingerprint,matches} = await ohipAction(actor,'suggestions',selection) as {fingerprint:string;matches:unknown[]};
+      assert.equal(matches.length,1);
+      const input = {...selection,fingerprint,aiConsent:true};
+      const call = (body:unknown) => fetch(baseUrl+'/ai/ohip-fee-review',{
+        method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body),
+      });
+      const count = received.length, audit = await disclosureCount();
+      const unapproved = await ohipAction(actor,'open',{noteId:unapprovedNote}) as {stamp:string};
+      const other = {noteId:unapprovedNote,stamp:unapproved.stamp,selected:[]};
+      const local = await ohipAction(actor,'suggestions',other) as {fingerprint:string};
+      assert.equal((await call({...other,aiConsent:true,fingerprint:local.fingerprint})).status,403);
+      await db.withoutActor(tx=>tx.query("INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",[physicianId,withoutConsent]));
+      const held = await ohipAction(actor,'open',{noteId:unapprovedNote}) as {stamp:string};
+      await assert.rejects(ohipAction(actor,'suggestions',{...other,stamp:held.stamp}),/Refresh/);
+      assert.equal((await call({...input,aiConsent:false})).status,400);
+      assert.equal((await call({...input,patientId:randomUUID()})).status,400);
+      assert.equal((await call({...input,fingerprint:'0'.repeat(64)})).status,409);
+      assert.equal(received.length,count);
+      completion = JSON.stringify({supported:[0]});
+      const ok = await call(input);
+      assert.equal(ok.status,200);
+      assert.deepEqual(await ok.json(),{matches});
+      assert.equal(await disclosureCount(),audit+1);
+      assert.ok(received.at(-1)?.includes(quote));
+      for(const omitted of ['Unrelated information',consentingPatientId,noteId,'X001A','4728']) {
+        assert.ok(!received.at(-1)?.includes(omitted), 'Unexpected field in outbound AI review');
+      }
+      completion = JSON.stringify({supported:[0],code:'X999A'});
+      assert.equal((await call(input)).status,502);
+      completion = 'invalid';
+      assert.equal((await call(input)).status,502);
+      await ohipAction(actor,'book',{schedule,approve:(await ohipAction(actor,'book',{schedule}) as {hash:string}).hash});
+      assert.equal((await call(input)).status,409);
+      assert.equal(received.length,count+3);
+    } finally {
+      config.AI_CLINICAL_FUNCTIONS_ENABLED = enabled;
+      completion = 'ok';
+      await db.withoutActor(async tx => {
+        await tx.query("SET LOCAL app.allow_destructive_purge='on'");
+        await tx.query('DELETE FROM public.patient_notes WHERE id=ANY($1::uuid[])',[[noteId,unapprovedNote]]);
+        await tx.query('DELETE FROM public.practices WHERE id=$1',[practice]);
+      });
+    }
+  });
+
   it('uses the signed US chart and filters a mock response before showing suggestions', async () => {
     const db = await import('../db.js');
     const practice = randomUUID(), note = randomUUID();
