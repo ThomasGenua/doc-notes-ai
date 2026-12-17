@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { importSPKI, jwtVerify } from 'jose';
+import { signedResult, type ServiceOutcome } from './partner-receipt.js';
 import type { Actor, Executor } from '../db.js';
 import { digest, id, parse, WorkflowError } from '../clinical/connected/shared.js';
 import { practiceTransaction } from '../clinical/connected/practice-work.js';
@@ -11,6 +11,7 @@ import {
   deadline,
   rulesFor,
   type Agreement,
+  type PartnerService,
 } from './visit-review.js';
 
 const prepare = z
@@ -23,52 +24,13 @@ const save = prepare.extend({
   evidence: z.array(z.string().trim().min(1).max(1200)).max(20),
 });
 const target = z.object({ id }).strict();
-const receiptInput = target.extend({ signed: z.string().min(40).max(12000) });
+// Leave room for 20 UTF-8 line reasons after JWT encoding.
+const receiptInput = target.extend({ signed: z.string().min(40).max(24000) });
 const payment = target.extend({
   revision: z.int().positive(),
   amount: z.int().positive(),
   reference: z.string().trim().min(1).max(100),
 });
-const receipt = z.object({
-  requestId: id,
-  requestHash: z.string().length(64),
-  revision: z.int().positive().max(2147483647),
-  reference: z.string().trim().min(1).max(120),
-  stage: z.enum(['eligible', 'ineligible', 'received', 'submitted', 'rejected', 'paid', 'adjusted']),
-  paidCents: z.int().nonnegative().max(999999).default(0),
-  reason: z.string().trim().max(260).default(''),
-  rejectionCode: z.string().trim().max(32).optional(),
-  rejectedOn: z.iso.date().optional(),
-});
-
-export async function signedResult(
-  jwt: string,
-  account: { id: string; request_hash: string; kind: string },
-  partner: Agreement,
-) {
-  try {
-    const key = await importSPKI(partner.issuerKey, 'EdDSA');
-    const result = await jwtVerify(jwt, key, {
-      issuer: partner.partner,
-      audience: 'gptdoc-visit-v1',
-      algorithms: ['EdDSA'],
-      requiredClaims: ['iat', 'exp'],
-    });
-    const event = receipt.parse(result.payload);
-    if (
-      event.requestId !== account.id ||
-      event.requestHash !== account.request_hash ||
-      (account.kind === 'eligibility') !== ['eligible', 'ineligible'].includes(event.stage) ||
-      (!['paid', 'adjusted'].includes(event.stage) && event.paidCents !== 0) ||
-      (event.stage === 'rejected' && (!event.rejectedOn || !event.reason))
-    )
-      throw Error();
-    return event;
-  } catch {
-    throw new WorkflowError(422, 'Verify the signed response, destination and request.');
-  }
-}
-
 type Entry = {
   id: string;
   patient_id: string;
@@ -82,7 +44,14 @@ type Entry = {
   stage: string;
   revision: number;
   paid_cents: number;
-  packet: { amount?: number; day: string; partner?: string; account?: string };
+  packet: {
+    amount?: number;
+    day: string;
+    partner?: string;
+    account?: string;
+    protocol?: string;
+    services?: PartnerService[];
+  };
   reference: string | null;
 };
 async function audit(tx: Executor, actor: Actor, a: Pick<Entry, 'id' | 'patient_id'>, event: string) {
@@ -111,6 +80,7 @@ function destination(a: Entry, c: Agreement | undefined) {
     !c ||
     !['claim', 'eligibility'].includes(a.kind) ||
     c.partner !== a.packet.partner ||
+    (a.packet.protocol && c.claimProtocol !== a.packet.protocol) ||
     c.account !== a.packet.account
   )
     throw new WorkflowError(409, 'The original billing destination is unavailable.');
@@ -127,6 +97,7 @@ async function update(
     reference: string;
     reason: string;
     correctionDue?: string | null;
+    services?: ServiceOutcome[] | undefined;
   },
   hash: string,
 ) {
@@ -148,8 +119,8 @@ async function update(
     throw new WorkflowError(409, 'This item changed. Check the current status and receipt.');
   const values = [a.id, event.revision, event.stage, event.reference, event.paidCents, event.reason];
   await tx.query(
-    'INSERT INTO private.visit_account_events(account_id,revision,stage,reference,paid_cents,reason,event_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',
-    [...values, hash],
+    'INSERT INTO private.visit_account_events(account_id,revision,stage,reference,paid_cents,reason,event_hash,service_lines) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)',
+    [...values, hash, event.services ? JSON.stringify(event.services) : null],
   );
   await tx.query(
     'UPDATE private.visit_accounts SET revision=$2,stage=$3,reference=$4,paid_cents=$5,reason=$6,correction_due=$7,updated_at=now() WHERE id=$1',
@@ -280,7 +251,7 @@ export async function accountAction(actor: Actor, action: string, raw: unknown) 
       await audit(tx, actor, a, action === 'invoice' ? 'release' : 'history');
       const events = (
         await tx.query(
-          'SELECT revision,stage,reference,paid_cents,reason,created_at FROM private.visit_account_events WHERE account_id=$1 ORDER BY revision',
+          'SELECT revision,stage,reference,paid_cents,reason,created_at,service_lines FROM private.visit_account_events WHERE account_id=$1 ORDER BY revision',
           [a.id],
         )
       ).rows;

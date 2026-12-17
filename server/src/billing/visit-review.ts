@@ -40,14 +40,20 @@ export function rulesFor(day: string, contract: Agreement | undefined) {
   return matches[0];
 }
 
-export const reviewFields = z
+const serviceFields = z
   .object({
-    model: z.enum(['fee', 'FHO', 'FHN', 'shadow', 'incentive']),
     code: z.string().trim().toUpperCase().max(5),
     diagnosis: z.string().trim().toUpperCase().max(4),
-    referring: z.string().trim().max(6),
     amount: z.int().nonnegative().max(999999),
     units: z.int().min(1).max(99),
+  })
+  .strict();
+export type PartnerService = z.infer<typeof serviceFields>;
+export const reviewFields = serviceFields
+  .extend({
+    model: z.enum(['fee', 'FHO', 'FHN', 'shadow', 'incentive']),
+    referring: z.string().trim().max(6),
+    additional: z.array(serviceFields).min(1).max(19).optional(),
     description: z.string().trim().max(180),
   })
   .strict();
@@ -157,9 +163,24 @@ export function inspect(
     issues.push('This visit already has a local OHIP claim. Review the existing claim first.');
   if (previous && previous.stage !== 'rejected')
     issues.push('A billing decision already exists. Open it to check progress.');
-  const checklist =
-    kind === 'claim' ? (rules?.codes.find((c) => c.code === fields.code)?.requirements ?? []) : [];
+  const multi = kind === 'claim' && contract?.claimProtocol === 'services-v2' && fields.model === 'fee';
+  if (fields.additional && !multi)
+    issues.push('Additional services require a configured fee-for-service connection.');
+  const { code, diagnosis, amount, units } = fields;
+  const services = [{ code, diagnosis, amount, units }, ...(fields.additional ?? [])];
+  const total = services.reduce((sum, service) => sum + service.amount, 0);
+  const checklist: string[] = [];
   if (kind === 'claim') {
+    if (new Set(services.map((service) => service.code)).size !== services.length)
+      issues.push('Duplicate fee code. Review the units for this service.');
+    if (multi && (total > 999999 || services.some((service) => !service.amount)))
+      issues.push('Check service amounts and total in cents.');
+    for (const service of services) {
+      const rule = rules?.codes.find((c) => c.code === service.code);
+      if (!rule) issues.push('A current clinic checklist is required for this code.');
+      else checklist.push(...rule.requirements.map((text) => (multi ? service.code + ' · ' + text : text)));
+    }
+    if (checklist.length > 20) issues.push('This request exceeds the limit of 20 supporting passages.');
     issues.push(
       ...validateClaim({
         healthNumber: patient.healthNumber,
@@ -168,19 +189,15 @@ export function inspect(
         paymentProgram: 'HCP',
         payee: 'P',
         referringProviderNumber: fields.referring,
-        items: [
-          {
-            feeCode: fields.code,
-            services: fields.units,
-            diagnosticCode: fields.diagnosis,
-            feeCents: fields.amount,
-            serviceDate: day,
-          },
-        ],
+        items: services.map((service) => ({
+          feeCode: service.code,
+          services: service.units,
+          diagnosticCode: service.diagnosis,
+          feeCents: service.amount,
+          serviceDate: day,
+        })),
       }),
     );
-    if (!rules?.codes.some((c) => c.code === fields.code))
-      issues.push('A current clinic checklist is required for this code.');
   }
   if (kind === 'eligibility' && (!patient.dob || !healthNumberValid(patient.healthNumber)))
     issues.push('Check Ontario card and birth date.');
@@ -194,10 +211,9 @@ export function inspect(
     ...(external ? { account: contract?.account, partner: contract?.partner, patient } : {}),
     ...(kind === 'claim'
       ? {
-          code: fields.code,
-          diagnosis: fields.diagnosis,
-          amount: fields.amount,
-          units: fields.units,
+          ...(multi
+            ? { protocol: 'services-v2', services, amount: total }
+            : { code, diagnosis, amount, units }),
           model: fields.model,
           referring: fields.referring,
           ...(previous ? { corrects: previous.id, priorReference: previous.reference } : {}),

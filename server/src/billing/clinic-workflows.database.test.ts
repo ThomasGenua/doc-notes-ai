@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Actor } from '../db.js';
@@ -752,6 +752,147 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         kind === 'vaccine' ? { ...settings, ...s } : kind === 'insurance' ? { ...s, match: 'Test form' } : s,
       );
       await preview(p);
+    }
+  });
+
+  it('opts into multi-service handoff and reconciles partial rejection on the same signed request', async () => {
+    const { accountAction } = await import('./visit-accounts.js');
+    const { billingBoard } = await import('./visit-board.js');
+    const file = process.env.CLINIC_PARTNERS_FILE!;
+    const original = await readFile(file, 'utf8');
+    const config = JSON.parse(original);
+    const contract = config[0].clinics[0];
+    const id = randomUUID(),
+      requestId = randomUUID();
+    await db.withoutActor((tx) =>
+      tx.query(
+        "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Fixture','Test service and premium','approved',now(),$2)",
+        [id, actor.userId, patient],
+      ),
+    );
+    const extra = { code: 'K100A', diagnosis: '123', amount: 1000, units: 1 };
+    const input = { id, kind: 'claim', fields: { ...fields, additional: [extra] } };
+    const preview = (data: unknown) =>
+      accountAction(actor, 'preview', data) as Promise<{
+        issues: string[];
+        hash: string;
+        checklist: string[];
+      }>;
+    assert.ok((await preview(input)).issues.length);
+    const beforeFetch = globalThis.fetch,
+      beforeToken = process.env.PARTNER_SYNTHETIC_GATEWAY;
+    try {
+      contract.claimProtocol = 'services-v2';
+      contract.rules[0].codes.push({ code: extra.code, requirements: ['Second check'] });
+      await writeFile(file, JSON.stringify(config));
+      const { ohipAction } = await import('./ohip-workflow.js');
+      const schedule = [
+        {
+          from: '2020-01-01',
+          through: '2100-01-01',
+          source: 'Test partner book',
+          codes: [
+            { code: 'K100A', description: 'Test service', unitCents: 1000 },
+            { code: 'X900A', description: 'Test service', unitCents: 500 },
+          ],
+        },
+      ];
+      const { hash } = (await ohipAction(actor, 'book', { schedule })) as { hash: string };
+      await ohipAction(actor, 'book', { schedule, approve: hash });
+      const ask = () =>
+        ohipAction(actor, 'suggestions', { noteId: id, partner: true, selected: [] }) as Promise<{
+          matches: { code: string; requirements: string[] }[];
+        }>;
+      const recommendations = await ask();
+      assert.deepEqual(
+        recommendations.matches.map((m) => m.code),
+        ['K100A'],
+      );
+      assert.deepEqual(recommendations.matches[0]?.requirements, ['Second check']);
+      const p = await preview(input);
+      assert.deepEqual(p.issues, []);
+      assert.deepEqual(p.checklist, ['A007A · Test evidence', 'K100A · Second check']);
+      assert.ok((await preview({ ...input, fields: { ...input.fields, model: 'shadow' } })).issues.length);
+      assert.ok((await preview({ ...input, fields: { ...input.fields, code: extra.code } })).issues.length);
+      const commit = { ...input, requestId, hash: p.hash, approved: true };
+      await assert.rejects(accountAction(actor, 'prepare', { ...commit, evidence: ['Test service'] }));
+      await accountAction(actor, 'prepare', { ...commit, evidence: ['Test service', 'premium'] });
+      await assert.rejects(ask(), /Refresh/);
+      const target = { id: requestId };
+      const out = (await accountAction(actor, 'export', target)) as {
+        requestHash: string;
+        packet: { amount: number; services: unknown[] };
+      };
+      assert.equal(out.packet.amount, 5000);
+      assert.deepEqual(out.packet.services[1], extra);
+      assert.ok(!JSON.stringify(out).includes('premium'));
+      const first = { position: 1, code: fields.code, status: 'adjusted', paidCents: 3800, reason: 'test' };
+      const last = { position: 2, code: extra.code, status: 'rejected', paidCents: 0, reason: 'review' };
+      const seal = (services: unknown[], patch = {}, aud = 'gptdoc-visit-v2') =>
+        new SignJWT({
+          requestId,
+          requestHash: out.requestHash,
+          revision: 1,
+          reference: 'receipt',
+          stage: 'adjusted',
+          paidCents: 3800,
+          services,
+          ...patch,
+        })
+          .setIssuer('sample')
+          .setAudience(aud)
+          .setProtectedHeader({ alg: 'EdDSA' })
+          .setIssuedAt()
+          .setExpirationTime('5m')
+          .sign(keys.privateKey);
+      const receive = (signed: string) => accountAction(actor, 'receipt', { ...target, signed });
+      for (const lines of [[first], [last, first], [first, first], [first, { ...last, paidCents: 100 }]]) {
+        await assert.rejects(receive(await seal(lines)), /signed response/);
+      }
+      await assert.rejects(receive(await seal([first, last], {}, 'gptdoc-visit-v1')), /signed response/);
+      await assert.rejects(receive(await seal([first, last], { paidCents: 4000 })), /signed response/);
+      await assert.rejects(receive(await seal([first, last], { stage: 'paid' })), /signed response/);
+      const signed = await seal([first, last]);
+      process.env.PARTNER_SYNTHETIC_GATEWAY = 'synthetic';
+      globalThis.fetch = async (url, init) => {
+        assert.equal(url, 'https://billing-sandbox.invalid');
+        assert.equal(new Headers(init?.headers).get('Idempotency-Key'), requestId);
+        assert.deepEqual(JSON.parse(String(init?.body)), out);
+        return Response.json({ signed });
+      };
+      await accountAction(actor, 'send', target);
+      await receive(signed);
+      const board = async () =>
+        (await billingBoard(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === id)!;
+      const mixed = await board();
+      assert.equal(mixed.shortCents, 200);
+      assert.equal(mixed.rejectedServices, 1);
+      assert.equal(mixed.stage, 'adjusted');
+      assert.ok((await preview(input)).issues.length);
+      const h = (await accountAction(actor, 'history', target)) as { events: { service_lines: unknown[] }[] };
+      assert.deepEqual(
+        h.events.map((e) => e.service_lines),
+        [[first, last]],
+      );
+      await writeFile(file, original);
+      await assert.rejects(accountAction(actor, 'export', target), /destination/);
+      await writeFile(file, JSON.stringify(config));
+      await receive(
+        await seal(
+          [
+            { ...first, status: 'paid', paidCents: 4000 },
+            { ...last, status: 'paid', paidCents: 1000 },
+          ],
+          { revision: 2, stage: 'paid', paidCents: 5000 },
+        ),
+      );
+      assert.equal((await board()).flag, 'closed');
+      assert.equal((await board()).shortCents, 0);
+    } finally {
+      globalThis.fetch = beforeFetch;
+      if (beforeToken === undefined) delete process.env.PARTNER_SYNTHETIC_GATEWAY;
+      else process.env.PARTNER_SYNTHETIC_GATEWAY = beforeToken;
+      await writeFile(file, original);
     }
   });
 });

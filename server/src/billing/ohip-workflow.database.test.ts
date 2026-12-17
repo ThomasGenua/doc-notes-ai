@@ -337,9 +337,11 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       });
     await reviseMixed(5500);
     assert.equal((await current()).paid, 5500);
+    assert.equal((await current()).shortCents, 500);
     assert.equal((await current()).daysLeft, 7);
     assert.equal((await queue('short')).short, 500);
     await reviseMixed(6000);
+    assert.equal((await current()).shortCents, 0);
     assert.equal((await current()).daysLeft, 7);
     const fix = await open();
     assert.deepEqual(fix.fields.items, [lines[1]]);
@@ -641,7 +643,12 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
         codes: [
           ...schedule[0]!.codes,
           { code: 'A008A', description: 'Example one', unitCents: 1000 },
-          { code: 'K031A', description: 'Example two', unitCents: 1000 },
+          {
+            code: 'K031A',
+            description: 'Example two',
+            unitCents: 1000,
+            review: { phrases: ['Synthetic encounter'], withAny: ['A008A'] },
+          },
         ],
       },
     ];
@@ -652,7 +659,25 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       ...visit.fields,
       items: ['A008A', 'K031A'].map((feeCode) => ({ ...line, feeCode, services: 1, feeCents: 1000 })),
     };
-    const edit = { noteId: second, fields, stamp: visit.stamp };
+    const find = async () =>
+      (await board(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === second)!;
+    assert.equal((await find()).unbilled, true);
+    const input = { noteId: second, stamp: visit.stamp, selected: ['A008A'] };
+    const { matches } = await run<{ matches: { code: string; quote: string }[] }>('suggestions', input);
+    assert.equal(matches[0]?.code, 'K031A');
+    assert.equal(matches[0]?.quote, 'Synthetic encounter');
+    assert.equal((await open(second)).fields.items[0]?.feeCode, '');
+    await assert.rejects(run('suggestions', { ...input, note: 'injected' }));
+    await run('save', {
+      noteId: second,
+      fields: { ...fields, items: fields.items.slice(0, 1) },
+      stamp: visit.stamp,
+    });
+    await assert.rejects(run('suggestions', input), /Refresh/);
+    const draft = await find();
+    assert.deepEqual(draft.missingServices, [{ code: 'K031A', unitCents: 1000 }]);
+    assert.ok(!JSON.stringify(draft).includes('Synthetic encounter'));
+    const edit = { noteId: second, fields, stamp: (await open(second)).stamp };
     const review = await run<{ hash: string; issues: string[] }>('preview', edit);
     assert.deepEqual(review.issues, []);
     await run('save', { ...edit, approval: review.hash });
@@ -685,6 +710,10 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(result.count, 1);
     assert.equal(result.items[0]?.paid, 2000);
     assert.equal(result.short, 200);
+    const posted = await find();
+    assert.deepEqual(posted.missingServices, []);
+    assert.equal(posted.shortCents, 200);
+    assert.equal(posted.flag, 'difference');
     assert.equal(result.excess, 200);
     assert.equal(result.awaiting, 0);
     assert.equal((await queue('excess', 'diff')).count, 1);

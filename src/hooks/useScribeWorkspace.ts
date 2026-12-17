@@ -129,17 +129,17 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
     s.desired = payload;
     s.dirty = workspaceSignature(payload) !== s.saved;
     setDirty(s.dirty);
-    if (!s.dirty || s.saving || (!payload.transcript && !payload.note && !s.current)) return;
+    if (!s.dirty || s.saving || (!payload.transcript && !payload.note && !payload.markers?.length && !s.current)) return;
     setStatus('unsaved');
     const timer = setTimeout(() => { void save().catch(() => undefined); }, 1000);
     return () => clearTimeout(timer);
   }, [identity, payload, save, reconnected]);
   // With no server copy, closing the tab loses whatever is on screen.
-  const unsavedLocally = status === 'unavailable' && Boolean(payload.transcript.trim() || payload.note.trim());
+  const unsavedLocally = status === 'unavailable' && Boolean(payload.transcript.trim() || payload.note.trim() || payload.markers?.length);
   useUnsavedWork(identity, {
     dirty: () => {
       const s = session.current;
-      return !!s && !s.abandoned && (s.dirty || (s.localOnly && Boolean(latestPayload.current.transcript.trim() || latestPayload.current.note.trim())));
+      return !!s && !s.abandoned && (s.dirty || (s.localOnly && Boolean(latestPayload.current.transcript.trim() || latestPayload.current.note.trim() || latestPayload.current.markers?.length)));
     },
     save: async () => Boolean(await save()) && !session.current?.dirty,
     discard: async () => {

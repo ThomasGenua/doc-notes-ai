@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { aiFeeReview } from '../billing/ohip-suggestions.js';
+import { evidencePrompt, supportedFees } from '../billing/ohip-evidence.js';
 import { cptCode, signedReview, supportedSuggestions, usBillingEnabled, auditReview } from './usSignedReview.js';
 import { US_SIGNED_CODING_PROMPT } from './codingJurisdiction.js';
 import { Router, type Express } from 'express';
@@ -87,6 +89,19 @@ export function aiRoutes(app: Express): void {
       if (!usRoute && !apiKey) return void response.status(503).json({ error: 'AI service is not configured' });
 
       let body = (request.body ?? {}) as Record<string, any>;
+      let fees: Awaited<ReturnType<typeof aiFeeReview>> | undefined;
+      if (name === 'ohip-fee-review') {
+        // Refuse before reading a signed chart on documentation-only deployments.
+        if (!config.AI_CLINICAL_FUNCTIONS_ENABLED) return void response.status(403).json({ error: 'AI fee review is disabled.' });
+        if (jurisdiction !== 'CA' || usRoute) return void response.sendStatus(404);
+        try {
+          fees = await aiFeeReview(request.actor, body);
+        } catch (err) {
+          if (err instanceof WorkflowError) return void response.status(err.status).json({ error: err.message });
+          throw err;
+        }
+        body = { patientId: fees.patientId, aiConsent: true, candidates: evidencePrompt(fees.matches) };
+      }
       let usCoding: { note: string; candidates: string[] } | undefined;
       if (name === 'ai-coding-suggestions' && jurisdiction === 'US') {
         if (!usBillingEnabled()) return void response.sendStatus(404);
@@ -315,6 +330,20 @@ export function aiRoutes(app: Express): void {
       const content = data.choices?.[0]?.message?.content ?? '';
 
       if (!spec.json) return void response.json({ content });
+
+      if (fees) {
+        let result: unknown;
+        try { result = JSON.parse(stripFence(content)); } catch { result = null; }
+        const matches = supportedFees(result, fees.matches);
+        if (!matches) return void response.status(502).json({ error: 'Fee review could not be verified.' });
+        try {
+          await aiFeeReview(request.actor, request.body, true);
+        } catch (err) {
+          if (err instanceof WorkflowError) return void response.status(err.status).json({ error: err.message });
+          throw err;
+        }
+        return void response.json({ matches });
+      }
 
       try {
         const parsed = JSON.parse(stripFence(content));

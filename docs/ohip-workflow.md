@@ -17,6 +17,39 @@ Use the separately approved [partner workflow](clinic-partners.md) for connected
 
 The board uses Toronto service dates and shows up to 500 visits. Narrow the range if the list is partial. Review open files and worksheets across **all** dates separately. A changed chart or fee book can invalidate the earlier review. Reopen and review each affected claim. For an unuploaded file, withdraw the entire file first.
 
+## Review possible missed billing
+
+Select **Potential missed billing** to work through the loaded visits in deadline order. The counts respect the search box. Check for a partial list before interpreting the totals.
+
+- **Unbilled visits** are signed visits through today without a billing decision. Open each visit and choose the appropriate billing path or document why no claim is needed. No dollar amount is assigned.
+- **Possible additional services** are matches against explicit clinic rules on local drafts and ready claims before submission. The displayed price, when available, is for one unit. Alternative codes can overlap. Check coverage and the actual services performed before choosing a code.
+- **Service shortfalls** compare each accepted service with its latest recorded payment. A larger payment on one service cannot hide a smaller payment on another. The calculation uses local payment reports and fee-for-service partner receipts. Legacy receipts support one service. A rejected line is separate. Verify adjustments and resolve any rejected lines with the appropriate billing service before following up. A payment difference alone does not establish a debt.
+
+In the claim editor, **Find documented services** checks signed documentation and addenda against the fee book effective on the service date. The results show up to 20 exact excerpts. The matcher skips long lines, common negations and indications of past or future service. It can miss relevant documentation or misread context. Inspect the whole note, eligibility, exclusions, time requirements and the applicable Schedule of Benefits. **Add reviewed service** adds one unit to the unsaved draft. Enter the diagnosis manually. Adding a service clears the previous review. Repeat the search to check for related fees. Corrections stay manual.
+
+### Configure review phrases
+
+On a dated fee entry, add an optional `review` object. Keep all review phrases generic and free of patient data. This synthetic example belongs in a period that also contains `X901A`.
+
+```json
+{
+  "code": "X902A",
+  "description": "Synthetic extended visit",
+  "unitCents": 1200,
+  "review": {
+    "phrases": ["Extended visit completed", "Séance prolongée effectuée"],
+    "withAny": ["X901A"]
+  },
+  "requirements": ["Verify the supporting record for this test service"]
+}
+```
+
+Use 1–10 phrases of 5–100 characters. Matching is case insensitive. Omitting `withAny` allows a standalone service. When supplied, at least one listed base code must appear in the claim or have settled on a previous attempt for this visit. This requirement also applies to manually entered services. The board uses explicit phrases only. The visit assistant can also match a full multi-word fee description when the entry has no review rule. Check rule changes during the normal book replacement review.
+
+### Optional AI review
+
+Local matching requires no model. On a deployment with clinical AI enabled, confirm the patient's permission for this use before selecting **Check matches with AI**. The server verifies the practice, signed chart, fee book, current match list and recorded AI consent. Its normal AI transfer, audit and spend controls apply. The model receives matched excerpts, service descriptions and checklist text. Excerpts can contain identifiable health information. Review the actual excerpts and the approved processor before authorizing disclosure. The model can select a subset by index. It cannot supply new text, codes, prices or diagnoses. The server rechecks the review before returning any selection. Repeat the local search to see all matches again.
+
 ## Record an eligibility check
 
 In the claim editor, open **Eligibility for service date**. If a connected clinic has already received a signed eligibility result for the same appointment, the latest result appears here. To record an external check, verify the masked card and service date against the authorized service, select the result, enter the confirmation reference and attest to the check. Use letters, numbers, periods, underscores, slashes or hyphens. Omit patient details. The application records the result locally and never contacts a ministry service from this control.

@@ -5,7 +5,9 @@ import { practiceTransaction } from '../clinical/connected/practice-work.js';
 import { staffMemberships } from '../frontdesk/access.js';
 import { adminPool } from '../db.js';
 import { paymentReminders } from './ohip-payments.js';
-import { readBook, bookSummary, scheduleFor } from './ohip-schedule.js';
+import { evidenceIndex } from './ohip-evidence.js';
+import { feesElsewhere } from './ohip-suggestions.js';
+import { readBook, bookSummary, scheduleFor, type Book, type FeeWindow } from './ohip-schedule.js';
 import { practiceBilling, deadline, rulesFor } from './visit-review.js';
 
 export function classifyBilling(row: {
@@ -50,6 +52,46 @@ async function roster(physician: string, practice: string, staff: string[]) {
   return active;
 }
 
+// Only scan editable local claims for clinic-defined cues. The visit list
+// never returns a note or quotation. Opening a suggestion rechecks the chart.
+async function missedServices(
+  tx: Executor,
+  physician: string,
+  book: Book,
+  visits: { note: string; patient: string; day: string; selected: string[] }[],
+) {
+  const matches = new Map<string, { code: string; unitCents: number | null }[]>();
+  const indexes = new Map<FeeWindow, ReturnType<typeof evidenceIndex>>();
+  const periods = new Set(visits.map((v) => scheduleFor(book, v.day)));
+  for (const period of periods)
+    if (period?.codes.some((f) => f.review)) indexes.set(period, evidenceIndex(period, true));
+  const targets = visits.filter((v) => {
+    const period = scheduleFor(book, v.day);
+    return period && indexes.has(period);
+  });
+  if (!targets.length) return matches;
+  const elsewhere = await feesElsewhere(tx, physician, targets);
+  const notes = await tx.query<{ id: string; content: string }>(
+    `SELECT n.id,concat_ws(E'\n',n.notes,
+      (SELECT string_agg(x.body,E'\n' ORDER BY x.created_at,x.id) FROM public.note_addenda x
+        WHERE x.note_id=n.id AND x.physician_id=$1)) AS content
+     FROM public.patient_notes n WHERE n.physician_id=$1 AND n.id=ANY($2::uuid[]) AND n.signed_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM public.consent_directives d WHERE d.patient_id=n.patient_id AND d.physician_id=$1
+         AND effective_on<=public.clinic_today() AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today()))`,
+    [physician, targets.map((v) => v.note)],
+  );
+  const byNote = new Map(targets.map((t) => [t.note, t]));
+  for (const { id, content } of notes.rows) {
+    const visit = byNote.get(id)!;
+    const match = indexes.get(scheduleFor(book, visit.day)!)!;
+    matches.set(
+      id,
+      match(content, visit.selected, elsewhere.get(id)).map(({ code, unitCents }) => ({ code, unitCents })),
+    );
+  }
+  return matches;
+}
+
 async function visits(tx: Executor, actor: Actor, from: string, through: string) {
   // Pull by service date, including completed appointments for which a chart note was never started.
   const access = await practiceBilling(tx, actor);
@@ -91,6 +133,20 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
  THEN greatest(0,least(x.paid_cents,(x.packet->>'amount')::int)-c.baseline) WHEN c.note_id IS NOT NULL AND o.claim_id IS NOT NULL THEN greatest(0,least(o.total_cents,o.paid_cents)-c.baseline) ELSE 0 END AS "recovered",
  x.id AS "accountId",x.correction_due AS "correctionDue",x.stage,x.revision,x.reason,x.reference,x.packet->>'model' AS model,x.packet->>'kind' AS kind,
  coalesce((x.packet->>'amount')::int,o.total_cents,0) AS amount,coalesce(x.paid_cents,o.paid_cents,0) AS paid,
+ CASE WHEN o.claim_id IS NOT NULL THEN (
+   SELECT coalesce(sum(greatest((item->>'feeCents')::int-(line->>'paidCents')::int,0)),0)::int
+   FROM private.ohip_attempts a
+   JOIN LATERAL (SELECT lines FROM private.ohip_advice d WHERE d.claim_id=a.claim_id AND d.batch_id=a.batch_id
+     AND d.physician_id=$1 ORDER BY d.id DESC LIMIT 1) latest ON true
+   CROSS JOIN LATERAL jsonb_array_elements(a.payload->'items') WITH ORDINALITY fees(item,ord)
+   CROSS JOIN LATERAL (SELECT latest.lines->(ord::int-1) AS line) outcome
+   WHERE a.claim_id=o.claim_id AND a.physician_id=$1 AND line->>'status'<>'rejected')
+ WHEN x.kind='claim' AND x.packet->>'model'='fee' AND x.stage IN ('paid','adjusted') THEN
+   CASE WHEN e.service_lines IS NULL THEN greatest((x.packet->>'amount')::int-x.paid_cents,0)
+   ELSE (SELECT coalesce(sum(greatest((x.packet->'services'->(ord::int-1)->>'amount')::int-(line->>'paidCents')::int,0)),0)::int
+     FROM jsonb_array_elements(e.service_lines) WITH ORDINALITY outcomes(line,ord) WHERE line->>'status'<>'rejected') END
+ ELSE 0 END AS "shortCents",
+ (SELECT count(*)::int FROM jsonb_array_elements(e.service_lines) line WHERE line->>'status'='rejected') AS "rejectedServices",
  o.revision AS "localRevision",o.correction_due AS "localDue",o.review->>'version' AS "bookVersion",
  EXISTS(SELECT 1 FROM private.ohip_advice d WHERE d.claim_id=o.claim_id AND d.physician_id=$1) AS "hasAdvice",
  CASE WHEN o.claim_id IS NOT NULL THEN l.items END AS "localItems",o.carried_fee AS "carriedFee",o.carried_paid AS "carriedPaid",
@@ -106,6 +162,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
  FROM visits v JOIN public.patients p ON p.id=v.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL
  LEFT JOIN private.recovery_cases c ON c.note_id=v.note_id AND c.physician_id=$1 AND c.practice_id=$4
  LEFT JOIN LATERAL (SELECT * FROM private.visit_accounts a WHERE a.physician_id=$1 AND a.practice_id=$4 AND a.note_id=v.note_id ORDER BY created_at DESC,id LIMIT 1) x ON true
+ LEFT JOIN private.visit_account_events e ON e.account_id=x.id AND e.revision=x.revision
  LEFT JOIN LATERAL (SELECT c.id,c.batch_id,c.status,c.updated_at,c.disposition,c.items,count(*) OVER()::int FROM public.ohip_claims c WHERE c.physician_id=$1 AND c.note_id=v.note_id ORDER BY c.created_at DESC LIMIT 1) l ON true
  LEFT JOIN private.ohip_reviews o ON o.claim_id=l.id AND o.physician_id=$1 AND o.practice_id=$4
  LEFT JOIN LATERAL (SELECT f.id,f.received_at,bool_or(nullif(btrim(d.rejection_code),'') IS NOT NULL) AS rejected,
@@ -133,14 +190,40 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     )
   ).rows;
   const today = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
-  const items = rows.slice(0, 500).map((r) => {
+  const page = rows.slice(0, 500);
+  const cues = await missedServices(
+    tx,
+    actor.userId,
+    book,
+    page
+      .filter(
+        (r) =>
+          r.noteId &&
+          r.signed &&
+          r.day <= today &&
+          r.claims === 1 &&
+          !r.stage &&
+          r.localRevision &&
+          !r.hasAdvice &&
+          !r.reportId &&
+          ['draft', 'ready'].includes(r.local),
+      )
+      .map((r) => ({
+        note: r.noteId,
+        patient: r.patientId,
+        day: r.day,
+        selected: r.localItems.map((i: { feeCode: string }) => i.feeCode),
+      })),
+  );
+  const items = page.map((r) => {
     const rules =
       r.localRevision || (!r.stage && book.version) ? scheduleFor(book, r.day) : rulesFor(r.day, contract);
     const localReport = r.claims === 1 && !r.stage && r.signed && r.reportId;
     const flag =
       localReport && r.reportRejected
         ? 'rejected'
-        : localReport && Number(r.reportSubmitted) > Number(r.reportPaid)
+        : (localReport && Number(r.reportSubmitted) > Number(r.reportPaid)) ||
+            (r.shortCents > 0 && (r.stage ?? r.local) === 'paid')
           ? 'difference'
           : (r.amended && (r.kind === 'claim' || r.localRevision)) ||
               (r.local === 'ready' && r.localRevision && book.version !== r.bookVersion)
@@ -160,6 +243,8 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     const daysLeft = deadlineDay ? (Date.parse(deadlineDay) - Date.parse(today)) / 86400000 : null;
     return {
       ...r,
+      missingServices: cues.get(r.noteId) ?? [],
+      unbilled: flag === 'missing' && r.day <= today,
       flag,
       due: deadlineDay,
       daysLeft,
@@ -180,7 +265,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
   });
   return {
     feeBook: bookSummary(book),
-    paymentReminders: await paymentReminders({tx,actor,clinic:clinic.id,today}),
+    paymentReminders: await paymentReminders({ tx, actor, clinic: clinic.id, today }),
     provider: batches[0] ?? null,
     submitted: batches.filter((b) => b.remaining > 0),
     generated: batches.filter((b) => b.status === 'generated'),
@@ -188,6 +273,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     practiceId: clinic.id,
     staff: await roster(actor.userId, clinic.id, contract?.billingStaff ?? []),
     partner: contract?.name,
+    claimProtocol: contract?.claimProtocol,
     direct: !!contract?.endpoint && !!contract.tokenEnv && !!process.env[contract.tokenEnv],
     items,
     scheduled: scheduled

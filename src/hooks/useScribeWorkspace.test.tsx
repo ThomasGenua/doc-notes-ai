@@ -61,6 +61,17 @@ it('security exit suppresses a late save and cancels queued navigation',async()=
   expect(leave).not.toHaveBeenCalled();expect(restore).not.toHaveBeenCalled();
   expect(post.mock.calls.filter(([path])=>path.endsWith('/save'))).toHaveLength(1);
 });
+it('autosaves a live bookmark before the first transcript arrives', async () => {
+  const hook = mount();
+  await waitFor(() => expect(hook.result.current.writable).toBe(true));
+  const markers = [{id:crypto.randomUUID(),kind:'question' as const,recording:{capture:crypto.randomUUID(),second:7},range:null,reviewed:false}];
+  hook.rerender({value:{...empty,markers}});
+  expect(hook.result.current.dirty).toBe(true);
+  await waitFor(() => expect(hook.result.current.status).toBe('saved'),{timeout:4000});
+  expect(post.mock.calls.find(([path])=>path.endsWith('/save'))?.[1]).toMatchObject({
+    patientId:'patient',expectedVersion:0,payload:{transcript:'',note:'',markers},
+  });
+});
 it('saves complete text and locks on the scoped server, never in browser storage', async () => {
   const storage = vi.spyOn(Storage.prototype, 'setItem');
   const hook = mount(); await waitFor(() => expect(hook.result.current.writable).toBe(true));

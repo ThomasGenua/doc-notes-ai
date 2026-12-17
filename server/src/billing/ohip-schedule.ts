@@ -9,6 +9,23 @@ const diagnosis = z.string().regex(/^[A-Z0-9]{1,4}$/);
 const description = z.string().trim().min(1).max(200);
 const unitLimit = z.int().min(1).max(99);
 const money = z.int().min(0).max(999999);
+const review = z
+  .object({
+    phrases: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(5)
+          .max(100)
+          .regex(/^[\p{L}\p{N}][^\r\n]*[\p{L}\p{N}]$/u),
+      )
+      .min(1)
+      .max(10),
+    withAny: z.array(code).max(50).default([]),
+  })
+  .strict();
+
 const window = z
   .object({
     from: z.iso.date(),
@@ -31,6 +48,7 @@ const window = z
               .array(z.enum(['diagnosis', 'referral', 'facility', 'admission', 'location']))
               .max(5)
               .default([]),
+            review: review.optional(),
             excludes: z.array(code).max(200).default([]),
             requirements: z.array(description).max(20).default([]),
           })
@@ -51,6 +69,23 @@ export const scheduleSchema = z
   .max(40)
   .refine((rows) => {
     const ordered = [...rows].sort((a, b) => a.from.localeCompare(b.from));
+    for (const period of ordered) {
+      const codes = new Map(period.codes.map((c) => [c.code, c]));
+      for (const fee of period.codes) {
+        const base = fee.review?.withAny ?? [];
+        if (
+          base.some(
+            (c) =>
+              c === fee.code ||
+              !codes.has(c) ||
+              fee.excludes.includes(c) ||
+              codes.get(c)?.excludes.includes(fee.code),
+          ) ||
+          new Set(base).size !== base.length
+        )
+          return false;
+      }
+    }
     return ordered.every(
       (r, i) =>
         r.from <= r.through &&
@@ -95,7 +130,7 @@ export function readImport(raw: unknown, version: string | null, practiceId: str
   if (!validated.success)
     throw new WorkflowError(
       400,
-      'Check fee book dates, unique codes, descriptions and whole-cent prices. Periods cannot overlap.',
+      'Check fee book dates, unique codes, descriptions, review phrases, compatible base codes and whole-cent prices. Periods cannot overlap.',
     );
   const windows = validated.data;
   return { windows, hash: digest({ windows, version, practiceId }) };
@@ -130,6 +165,7 @@ export function checkFees(
   schedule: FeeWindow | undefined,
   hasBook: boolean,
   today: string,
+  settled: string[] = [],
 ) {
   const issues = validateClaim(claim);
   const checklist: string[] = [];
@@ -166,8 +202,13 @@ export function checkFees(
       !schedule.diagnoses.some((d) => d.code === item.diagnosticCode)
     )
       issues.push(name + ' diagnosis is absent from this fee book.');
-    if (entry.excludes.some((other) => codes.has(other)))
+    if (entry.excludes.some((other) => codes.has(other) || settled.includes(other)))
       issues.push(name + ' conflicts with another fee on the claim.');
+    if (
+      entry.review?.withAny.length &&
+      !entry.review.withAny.some((c) => codes.has(c) || settled.includes(c))
+    )
+      issues.push(name + ' requires one of ' + entry.review.withAny.join(', ') + '.');
     for (const text of entry.requirements) checklist.push(entry.code + ' · ' + text);
   }
   return { issues, checklist };

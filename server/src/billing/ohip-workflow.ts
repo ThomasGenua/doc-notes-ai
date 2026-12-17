@@ -1,3 +1,4 @@
+import { visitSuggestions } from './ohip-suggestions.js';
 import { payment, paymentContext, payments, report } from './ohip-payments.js';
 import { feeBooks } from './ohip-books.js';
 import { externalCheck, recordEligibility } from './ohip-eligibility.js';
@@ -286,6 +287,10 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     if (action === 'download') {
       const body = parse(z.object({ id, confirmed: z.literal(true) }).strict(), raw);
       return handleBatch(s, body.id);
+    }
+    if (action === 'suggestions') {
+      const { matches, fingerprint } = await visitSuggestions(s, raw, 'suggestions');
+      return { matches, fingerprint };
     }
     if (action === 'open') {
       const v = await getVisit(s, parse(note, raw).noteId);

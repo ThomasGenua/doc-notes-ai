@@ -539,11 +539,17 @@ test.describe('the scribe workflow', () => {
     });
     await expect(page.getByText('Recording…')).toBeVisible();
     await page.waitForTimeout(3_000);
+    await page.getByRole('button', {name:/Mark this moment/}).click();
+    const bookmark = page.getByRole('checkbox', {name:/Review · \d+:\d\d/});
+    await expect(bookmark).toBeVisible();
     await page.getByRole('button', { name: 'Finish Recording' }).click();
 
     await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
       timeout: 45_000,
     });
+    await page.getByRole('button', {name:'Play from here'}).click();
+    await expect.poll(() => page.locator('audio').evaluate((player: HTMLAudioElement) => player.currentTime)).toBeGreaterThan(0);
+    await bookmark.check();
 
     await page.getByRole('button', { name: /Generate .* Note/ }).click();
     await expect(page.getByRole('button', { name: 'Attach to encounter' })).toBeEnabled({
@@ -551,6 +557,7 @@ test.describe('the scribe workflow', () => {
     });
     await page.getByRole('button', { name: 'Attach to encounter' }).click();
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 30_000 });
+    await expect(bookmark).toHaveCount(0);
 
     // The note carries the recording, and the recording comes back. Until the
     // end-to-end job had a bucket, uploadAudio() signed a PUT at AWS, got a

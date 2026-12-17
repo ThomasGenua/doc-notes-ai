@@ -1,3 +1,4 @@
+import { OhipFeeReview } from './OhipFeeReview';
 import { OhipPaymentForm } from './OhipPaymentForm';
 import { useId, useState, type ReactNode } from 'react';
 import { Plus, ReceiptText, Trash2 } from 'lucide-react';
@@ -121,6 +122,10 @@ function ClaimEditor({ noteId, visit, done, update }: Props & { update: (v: Onta
     items[index] = item;
     edit({ items });
   }
+  const empty = fields.items.findIndex(
+    (i) => !i.feeCode && !i.diagnosticCode && !i.feeCents && i.services === 1,
+  );
+  const selected = fields.items.map((i) => i.feeCode).filter(Boolean);
   const source = { noteId, stamp: visit.stamp };
   async function review() {
     confirm(false);
@@ -169,6 +174,35 @@ function ClaimEditor({ noteId, visit, done, update }: Props & { update: (v: Onta
           {visit.note}
         </div>
       </details>
+      {visit.schedule &&
+        !visit.restricted &&
+        !visit.correction &&
+        visit.day <= visit.today &&
+        (!visit.eligibility || visit.eligibility.result === 'eligible') &&
+        (!visit.status || ['draft', 'ready'].includes(visit.status)) &&
+        (empty >= 0 || fields.items.length < 99) &&
+        selected.every((code) => /^[A-Z]\d{3}[A-Z]$/.test(code)) && (
+          <OhipFeeReview
+            key={visit.stamp + JSON.stringify(fields.items)}
+            {...source}
+            selected={selected}
+            add={(feeCode) => {
+              if (empty >= 0) change(empty, { feeCode });
+              else
+                edit({
+                  items: [
+                    ...fields.items,
+                    {
+                      feeCode,
+                      services: 1,
+                      diagnosticCode: '',
+                      feeCents: ontarioLineRate(fees, feeCode, 1) ?? 0,
+                    },
+                  ],
+                });
+            }}
+          />
+        )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label>
           {ui('Payee')}

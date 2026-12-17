@@ -35,6 +35,7 @@ const partner = z
             approval: z.string().trim().min(1),
             account: z.string().trim().min(1).max(100),
             issuerKey: z.string().min(30),
+            claimProtocol: z.literal('services-v2').optional(),
             endpoint: endpoint.optional(),
             tokenEnv: key.optional(),
             billingStaff: z.array(z.uuid()).default([]),
