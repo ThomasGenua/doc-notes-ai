@@ -158,7 +158,7 @@ the DPA or the Canadian-resident inference option — those remain procurement.
 | Audit | Database triggers record create/update/delete on PHI tables regardless of how the write arrived. Views, exports and disclosures are recorded from the application, since PostgreSQL cannot trigger on `SELECT`. |
 | Audit integrity | Hash-chained (`server/src/authz/audit-chain.test.ts`). |
 | Object storage | Pre-signed URLs only; objects are never proxied through the server. Keys are prefixed with the owning physician's id and refused otherwise. |
-| Transport | `compose.production.yml` terminates HTTPS with Caddy, redirects/serves only the named production origins, and renews certificates automatically. `deploy/qualify-production.sh --run` verifies public TLS and refuses a certificate expiring within 14 days. **NEEDS INPUT:** production DNS and successful qualification record. |
+| Transport | `compose.production.yml` terminates HTTPS with Caddy, redirects/serves only the named production origins, and renews certificates automatically. `deploy/monitor.mjs` checks TLS for configured HTTPS origins and fails by default with fewer than 14 days left on a certificate. **NEEDS INPUT:** production DNS and successful qualification record. |
 | Encryption at rest | **NEEDS INPUT.** The code requires the bucket be private, Canadian and encrypted, but nothing verifies it, and the database's at-rest encryption depends on a host that does not yet exist. |
 
 ## Retention
@@ -204,8 +204,9 @@ separate, and attach to the note rather than the audio.
 ## Breach
 
 - Detection: audit tables and a hash chain exist. `/ops/status` and
-  `deploy/monitor.sh` alert on availability, overdue backup/restore jobs,
-  failed-login spikes and TLS expiry. **NEEDS INPUT:** the external schedule,
+  `deploy/monitor.mjs` cover availability, overdue backup/restore jobs,
+  failed-login spikes and TLS expiry. The monitor needs `CRON_SECRET` to read
+  `/ops/status` over HTTPS. **NEEDS INPUT:** the external schedule,
   alert destination and named responder.
 - Notification: **NEEDS INPUT.** PHIPA requires notification to affected
   individuals in defined circumstances and reporting to the Information and
