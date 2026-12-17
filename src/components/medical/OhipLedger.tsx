@@ -1,38 +1,112 @@
 import { useState } from 'react';
+import { OhipWorksheet } from './OhipWorksheet';
+import { OhipPayments } from './OhipPayments';
+import { OhipDeposits } from './OhipDeposits';
 import { Download, FileCheck2, BookOpen, Files } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
-import { formatCents, ohipBalances, type GeneratedBatch } from '@/lib/ohip';
+import { downloadOhipFile as download, formatCents, ohipBalances, type GeneratedBatch } from '@/lib/ohip';
 import type {
   ClinicBilling,
   OntarioProvider,
   OntarioBatch,
   OntarioBook,
-  OntarioAdvice,
+  OntarioBookHistory,
+  OntarioBookPreview,
 } from '@/lib/api/database.types';
 
 type Props = { board: ClinicBilling; done: () => void };
 const details = 'min-w-0 space-y-3 rounded-lg border bg-card p-3';
 const summary = 'flex cursor-pointer flex-wrap items-center gap-2 font-medium';
-function download(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.download = name;
-  a.href = url;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function BookChanges({ preview }: { preview: OntarioBookPreview }) {
+  const ui = useUiTranslation();
+  const [term, setTerm] = useState('');
+  const [limit, more] = useState(30);
+  const changes = preview.differences.flatMap((p) => p.changes.map((c) => ({ ...c, from: p.from })));
+  const matches = changes.filter((c) => c.code.includes(term.trim().toUpperCase()));
+  const labels = { added: ui('Added'), removed: ui('Removed'), changed: ui('Changed') };
+  const price = (n: number | null) => (n === null ? ui('Variable rate') : formatCents(n));
+  return (
+    <>
+      <p className="break-all font-mono text-xs text-muted-foreground">
+        {ui('SHA-256')} · {preview.checksum}
+      </p>
+      {preview.differences
+        .filter((p) => p.rulesChanged)
+        .map((p) => (
+          <p key={p.from} className="font-medium">
+            {p.from} ·{' '}
+            {p.through === null
+              ? ui('Period removed')
+              : p.previousThrough === null
+                ? ui('New period')
+                : ui('Dates, source or rules changed')}
+          </p>
+        ))}
+      {changes.length > 0 && (
+        <div className="space-y-2">
+          <p>
+            {Object.entries(labels)
+              .map(([key, label]) => label + ' ' + changes.filter((c) => c.kind === key).length)
+              .join(' · ')}
+          </p>
+          <label className="block">
+            {ui('Find a fee change')}
+            <Input
+              type="search"
+              value={term}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                more(30);
+              }}
+            />
+          </label>
+          <div className="max-h-52 divide-y overflow-y-auto">
+            {matches.slice(0, limit).map((c) => (
+              <div key={c.from + c.code} className="flex flex-wrap gap-2 py-1 tabular-nums">
+                <span>{c.from}</span>
+                <strong>{c.code}</strong>
+                <span>{labels[c.kind]}</span>
+                <span className="ml-auto">
+                  {c.kind === 'added' ? '—' : price(c.previous)} →{' '}
+                  {c.kind === 'removed' ? '—' : price(c.next)}
+                </span>
+              </div>
+            ))}
+            {matches.length > limit && (
+              <Button size="sm" variant="outline" onClick={() => more(limit + 30)}>
+                {ui('Show more')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 function FeeBook({ board, done }: Props) {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-book');
-  const [preview, set] = useState<{
-    hash: string;
-    schedule: unknown;
-    periods: OntarioBook['periods'];
-  } | null>(null);
+  type InputBook = { schedule: unknown } | { restore: string };
+  const [preview, set] = useState<(OntarioBookPreview & { input: InputBook }) | null>(null);
+  const [history, setHistory] = useState<OntarioBookHistory | null>(null);
+  const [offset, setOffset] = useState(0);
+  async function versions(start = 0) {
+    const result = await client.run<OntarioBookHistory>('ohip/books', { offset: start });
+    if (result) {
+      setHistory(result);
+      setOffset(start);
+    }
+  }
+  async function compare(input: InputBook) {
+    set(null);
+    setError(false);
+    const result = await client.run<OntarioBookPreview>('ohip/book', input);
+    if (result) set({ ...result, input });
+  }
   const [error, setError] = useState(false);
   async function inspect(file?: File) {
     set(null);
@@ -42,8 +116,7 @@ function FeeBook({ board, done }: Props) {
     try {
       if (file.size > 8 * 1024 * 1024) throw Error();
       const schedule: unknown = JSON.parse(await file.text());
-      const result = await client.run<OntarioBook & { hash: string }>('ohip/book', { schedule });
-      if (result) set({ hash: result.hash, schedule, periods: result.periods });
+      await compare({ schedule });
     } catch {
       setError(true);
     }
@@ -104,18 +177,50 @@ function FeeBook({ board, done }: Props) {
             }}
           />
         </label>
+        {board.feeBook.version && (
+          <div className="space-y-2">
+            <Button size="sm" variant="outline" onClick={() => (history ? setHistory(null) : versions())}>
+              {ui('Fee book history')}
+            </Button>
+            {history?.versions.map((v) => (
+              <div key={v.version} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
+                <span className="min-w-0 break-words">
+                  #{v.version} · {new Date(v.installed).toLocaleString()} · {v.source} · × {v.periods}
+                </span>
+                {board.feeBook.version === v.version ? (
+                  <strong>{ui('Current')}</strong>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => compare({ restore: v.version })}>
+                    {ui('Preview restoration')}
+                  </Button>
+                )}
+              </div>
+            ))}
+            {!!history && offset > 0 && (
+              <Button size="sm" variant="outline" onClick={() => versions(offset - 10)}>
+                {ui('Newer')}
+              </Button>
+            )}
+            {history?.older && (
+              <Button size="sm" variant="outline" onClick={() => versions(offset + 10)}>
+                {ui('Older')}
+              </Button>
+            )}
+          </div>
+        )}
         {(error || client.error) && (
           <p role="alert">{client.error || ui('Check the file format and size.')}</p>
         )}
         {preview && (
           <div className="space-y-2 rounded-lg border p-2">
             <strong>{ui('Preview')}</strong>
+            {'restore' in preview.input && <span> · #{preview.input.restore}</span>}
             {periods(preview.periods)}
+            <BookChanges key={preview.hash} preview={preview} />
             <p>{ui('Replacing rates requires a new review of ready claims.')}</p>
             <Button
               onClick={async () => {
-                if (await client.run('ohip/book', { schedule: preview.schedule, approve: preview.hash }))
-                  done();
+                if (await client.run('ohip/book', { ...preview.input, approve: preview.hash })) done();
               }}
             >
               {ui('Approve and replace fee book')}
@@ -194,120 +299,6 @@ function Generated({ batch, done }: { batch: OntarioBatch; done: () => void }) {
       )}
       {client.error && <p role="alert">{client.error}</p>}
     </fieldset>
-  );
-}
-
-type WorksheetPreview = {
-  hash: string;
-  rows: Array<{ position: number; patient: string; lines: OntarioAdvice[]; paid: number; billed: number }>;
-};
-function Worksheet({ batch, done }: { batch: OntarioBatch; done: () => void }) {
-  const ui = useUiTranslation(),
-    client = useWorkflowClient(batch.id);
-  const [reference, setReference] = useState(''),
-    [day, setDay] = useState(''),
-    [csv, setCsv] = useState('');
-  const [preview, setPreview] = useState<WorksheetPreview | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  async function issue() {
-    const result = await client.run<{ download: string }>('ohip/worksheet', { batchId: batch.id });
-    if (result) download('ohip-' + batch.day + '.csv', result.download);
-  }
-  async function choose(file?: File) {
-    setCsv('');
-    setInvalid(false);
-    setPreview(null);
-    if (!file) return;
-    try {
-      if (file.size > 1024 * 1024) throw Error();
-      const text = await file.text();
-      if (!text.startsWith('batch,claim,line,fee,billed_cents,outcome,paid_cents,reason')) throw Error();
-      setCsv(text);
-    } catch {
-      setInvalid(true);
-    }
-  }
-  async function submit() {
-    const result = await client.run<{ preview?: WorksheetPreview; posted?: number }>('ohip/reconcile', {
-      batchId: batch.id,
-      reference,
-      day,
-      csv,
-      approval: preview?.hash,
-    });
-    if (result?.posted) done();
-    else setPreview(result?.preview ?? null);
-  }
-  return (
-    <details className={details}>
-      <summary className={summary}>
-        {batch.name} · {ui('Awaiting payment')} {batch.remaining}
-      </summary>
-      <fieldset disabled={client.busy} className="space-y-3">
-        <p>
-          {ui(
-            'Use the clinic worksheet only. Enter paid, adjusted or rejected and whole cents for every line. Keep the file secure.',
-          )}
-        </p>
-        <Button variant="outline" size="sm" onClick={issue}>
-          <Download />
-          {ui('Download worksheet')}
-        </Button>
-        <div className="grid gap-2 sm:grid-cols-2" onChange={() => setPreview(null)}>
-          <label>
-            {ui('Report reference')}
-            <Input maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
-          </label>
-          <label>
-            {ui('Report date')}
-            <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-          </label>
-          <label className="sm:col-span-2">
-            {ui('Completed worksheet (CSV)')}
-            <Input type="file" accept=".csv" onChange={(e) => choose(e.target.files?.[0])} />
-          </label>
-        </div>
-        {preview && (
-          <div className="max-h-80 divide-y overflow-auto rounded-md bg-muted p-2">
-            {preview.rows.map((r) => (
-              <div key={r.position} className="py-2">
-                <strong>
-                  {r.position} · {r.patient} · {formatCents(r.paid)} / {formatCents(r.billed)}
-                </strong>
-                {r.lines.map((l, index) => (
-                  <div key={index}>
-                    {l.feeCode} ·{' '}
-                    {l.status === 'paid'
-                      ? ui('Paid')
-                      : l.status === 'adjusted'
-                        ? ui('Adjusted')
-                        : ui('Rejected')}{' '}
-                    · {formatCents(l.paidCents)} {l.reason}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-        <Button
-          className="h-auto whitespace-normal"
-          disabled={!csv || !day || !reference.trim()}
-          onClick={submit}
-        >
-          {preview ? (
-            <>
-              {ui('Approve reviewed payments')} · {preview.rows.length} ·{' '}
-              {formatCents(preview.rows.reduce((n, r) => n + r.paid, 0))}
-            </>
-          ) : (
-            ui('Preview')
-          )}
-        </Button>
-        {(invalid || client.error) && (
-          <p role="alert">{client.error || ui('Check the file format and size.')}</p>
-        )}
-      </fieldset>
-    </details>
   );
 }
 
@@ -480,10 +471,12 @@ export function OhipLedger(props: Props) {
             {ui('Payment worksheets across all dates')} · {props.board.submitted.length}
           </summary>
           {props.board.submitted.map((batch) => (
-            <Worksheet key={batch.id} batch={batch} done={props.done} />
+            <OhipWorksheet key={batch.id} batch={batch} done={props.done} />
           ))}
         </details>
       )}
+      <OhipPayments done={props.done} reminders={props.board.paymentReminders} />
+      <OhipDeposits />
       <FeeBook {...props} />
       <Batches {...props} />
     </section>

@@ -1,3 +1,4 @@
+import { compareBatch, compareBook } from './ohip-qualification.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkFees, readImport, scheduleFor, settle } from './ohip-schedule.js';
@@ -46,6 +47,34 @@ const provider = {
   batchDate: '20280229',
 };
 const current = readImport([schedule], null, 'practice').windows;
+describe('offline OHIP checks', () => {
+  it('detects truncated files, altered line endings and trailing bytes without printing chart data', () => {
+    const fixture = { synthetic: true, batch: provider, claims: [claim] };
+    const expected = Buffer.from(buildBatchFile(provider, [claim]));
+    const good = compareBatch(fixture, expected);
+    assert.equal(good.matches, true);
+    assert.equal(good.firstDifferentByte, null);
+    assert.ok(!JSON.stringify(good).includes(claim.healthNumber));
+    assert.equal(compareBatch(fixture, expected.subarray(0, -1)).firstDifferentByte, expected.length);
+    assert.equal(
+      compareBatch(fixture, Buffer.concat([expected, Buffer.from(' ')])).firstDifferentByte,
+      expected.length + 1,
+    );
+    assert.equal(
+      compareBatch(fixture, Buffer.from(expected.toString().replaceAll('\r\n', '\n'))).matches,
+      false,
+    );
+    assert.throws(() => compareBatch({ ...fixture, synthetic: false }, expected));
+    assert.throws(() => compareBatch({ ...fixture, claims: [{ ...claim, unknown: 'data' }] }, expected));
+  });
+  it('compares normalized fee books to an independently supplied digest', () => {
+    const initial = compareBook([schedule]);
+    assert.equal(initial.matches, null);
+    assert.equal(compareBook(current, initial.checksum).matches, true);
+    assert.equal(compareBook([{ ...schedule, resubmitDays: 1 }], initial.checksum).matches, false);
+    assert.throws(() => compareBook([schedule], ''));
+  });
+});
 describe('local fee book', () => {
   it('matches inclusive dates, invalidates old approvals and rejects overlapping or ambiguous rates', () => {
     const book = { windows: current, version: '1' };
@@ -117,6 +146,61 @@ describe('local fee book', () => {
   });
 });
 describe('line reconciliation', () => {
+  it('binds each revised worksheet row to its prior payment and skips unchanged claims', () => {
+    const entries = [1, 2, 3].map((position) => ({
+      name: 'batch-uuid',
+      position,
+      note_id: 'private-note',
+      items: claim.items,
+      reportId: String(100 + position),
+      previous: [{ feeCode: 'A007A', status: 'paid' as const, paidCents: 2000, reason: '' }],
+    }));
+    const csv = template(entries);
+    assert.ok(csv.startsWith('payment_version,claim,line,'));
+    assert.ok(!csv.includes('private-note') && !csv.includes('batch-uuid'));
+    assert.deepEqual(readWorksheet(csv, entries), []);
+    const updated = csv.replace('paid,2000,', 'adjusted,1500,AD').replace('paid,2000,', 'adjusted,2100,AD');
+    assert.deepEqual(
+      readWorksheet(updated, entries).map((r) => [r.claim.position, r.paid]),
+      [
+        [1, 1500],
+        [2, 2100],
+      ],
+    );
+    for (const changes of [{ name: 'other-batch' }, { reportId: 'new-report' }]) {
+      assert.throws(
+        () =>
+          readWorksheet(
+            updated,
+            entries.map((c) => ({ ...c, ...changes })),
+          ),
+        /row/,
+      );
+    }
+    assert.throws(() => readWorksheet(updated.replace('payment_version,', 'batch,'), entries), /worksheet/);
+    assert.throws(
+      () => readWorksheet(updated.replace('adjusted,1500,AD', 'rejected,0,EX'), entries),
+      /unchanged/,
+    );
+  });
+  it('fits 9,900 revised services with the longest allowed values in the worksheet limit', () => {
+    const entries = Array.from({ length: 100 }, (_, i) => ({
+      name: 'batch-uuid',
+      position: i + 1,
+      note_id: 'private-note',
+      items: Array(99).fill({ ...second, feeCents: 999999 }),
+      reportId: String(i + 1),
+      previous: Array(99).fill({
+        feeCode: second.feeCode,
+        status: 'adjusted',
+        paidCents: 999999,
+        reason: 'ABCDEFGHIJKL',
+      }),
+    }));
+    const file = template(entries);
+    assert.ok(Buffer.byteLength(file) < 1024 * 1024);
+    assert.equal(readWorksheet(file.replace('adjusted,999999', 'adjusted,999998'), entries).length, 1);
+  });
   it('rejects mismatched dispositions and leaves adjusted payments out of the correction', () => {
     const paid = { feeCode: 'A007A', status: 'paid' as const, paidCents: 2000, reason: '' };
     for (const line of [

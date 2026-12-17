@@ -1,7 +1,15 @@
 import type { Actor, Executor } from '../db.js';
 import { digest, WorkflowError } from '../clinical/connected/shared.js';
+import { eligibility } from './ohip-eligibility.js';
 import { billingSource } from './visit-review.js';
-import { checkFees, scheduleFor, type ClaimFields, type Book, type OutcomeLine } from './ohip-schedule.js';
+import {
+  checkFees,
+  readBook,
+  scheduleFor,
+  type ClaimFields,
+  type Book,
+  type OutcomeLine,
+} from './ohip-schedule.js';
 import { healthNumberValid, totalFeeCents, type OhipClaimInput } from './ohip.js';
 
 export type Scope = { tx: Executor; actor: Actor; clinic: string; today: string; book: Book };
@@ -10,10 +18,12 @@ export type Review = {
   checklist: string[];
   approved: boolean;
   version: string | null;
+  eligibility?: string;
 };
 type Row = {
   id: string;
   revision: string;
+  health_number: string;
   status: string;
   batch_id: string | null;
   disposition: string | null;
@@ -50,7 +60,11 @@ export async function audit(s: Scope, event: string, record: string | null, pati
  VALUES($1,$1,$2,'ohip_reviews',$3,$4,$5::jsonb)`,
     [
       s.actor.userId,
-      ['export', 'download'].includes(event) ? 'export' : event === 'open' ? 'view' : 'update',
+      ['export', 'download'].includes(event)
+        ? 'export'
+        : ['open', 'payments', 'payment'].includes(event)
+          ? 'view'
+          : 'update',
       record,
       patient,
       JSON.stringify({ event }),
@@ -88,7 +102,9 @@ export async function getVisit(s: Scope, noteId: string) {
   const settled = history.flatMap(
     (a) => a.advice[0]?.lines.filter((l) => l.status !== 'rejected').map((l) => l.feeCode) ?? [],
   );
+  const check = await eligibility(s, src);
   const source = digest({
+    eligibility: check?.token,
     record: src.recordHash,
     clinic,
     restricted: src.restricted,
@@ -102,8 +118,15 @@ export async function getVisit(s: Scope, noteId: string) {
     status: row?.status,
     batch: row?.batch_id,
   });
-  const schedule = scheduleFor(book, src.day);
-  return { src, row, history, stamp, source, settled, schedule };
+  const posted =
+    row && ['submitted', 'paid'].includes(row.status)
+      ? history.find((a) => a.id === row.batch_id)
+      : undefined;
+  const version = posted ? posted.review.version : book.version;
+  const effective =
+    version && version !== book.version ? await readBook(tx, actor.userId, clinic, version) : book;
+  const schedule = version ? scheduleFor(effective, posted?.items[0]?.serviceDate ?? src.day) : undefined;
+  return { src, row, history, stamp, source, settled, schedule, check };
 }
 export type Visit = Awaited<ReturnType<typeof getVisit>>;
 export function editFields(v: Visit): ClaimFields {
@@ -136,6 +159,12 @@ export function displayVisit(s: Scope, v: Visit) {
     patient: p.first_name + ' ' + p.last_name,
     dob: patient.dob,
     lastFour: patient.healthNumber.slice(-4),
+    eligibility: v.check && {
+      result: v.check.result,
+      method: v.check.method,
+      recorded: v.check.recorded,
+      reference: v.check.reference,
+    },
     versionCode: patient.versionCode,
     chartReady: !!patient.dob && healthNumberValid(patient.healthNumber),
     restricted: src.restricted,
@@ -162,6 +191,8 @@ export async function assess(s: Scope, v: Visit, fields: ClaimFields) {
     items: fields.items.map((i) => ({ ...i, serviceDate: src.day })),
   };
   const { issues, checklist } = checkFees(claim, schedule, !!s.book.version, s.today);
+  if (v.check && v.check.result !== 'eligible')
+    issues.push('Resolve the eligibility check for this service date before billing.');
   if (src.restricted) issues.push('Resolve chart consent restrictions before preparing a file.');
   if (fields.items.some((i) => settled.includes(i.feeCode)))
     issues.push('A previous payment already accounts for this code.');
@@ -193,6 +224,7 @@ export async function assess(s: Scope, v: Visit, fields: ClaimFields) {
   const review: Review = {
     source: schedule?.source ?? null,
     version: s.book.version,
+    ...(v.check ? { eligibility: v.check.token } : {}),
     checklist,
     approved: true,
   };

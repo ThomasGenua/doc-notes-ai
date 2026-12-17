@@ -1,3 +1,7 @@
+import { payment, paymentContext, payments, report } from './ohip-payments.js';
+import { feeBooks } from './ohip-books.js';
+import { externalCheck, recordEligibility } from './ohip-eligibility.js';
+import { deposits } from './ohip-deposits.js';
 import { worksheet } from './ohip-worksheet.js';
 import { z } from 'zod';
 import type { Actor } from '../db.js';
@@ -18,15 +22,7 @@ import {
   type Review,
   type Visit,
 } from './ohip-visit.js';
-import {
-  bookSummary,
-  claimFields,
-  outcomeLine,
-  readBook,
-  readImport,
-  scheduleFor,
-  settle,
-} from './ohip-schedule.js';
+import { checkAdjustment, claimFields, outcomeLine, readBook, scheduleFor, settle } from './ohip-schedule.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const note = z.object({ noteId: id }).strict();
@@ -178,18 +174,26 @@ async function handleBatch(
   };
 }
 
-async function postAdvice(s: Scope, v: Visit, body: z.infer<typeof advice>) {
+async function postAdvice(s: Scope, v: Visit, body: z.infer<typeof advice>, file?: string) {
   const { tx, actor } = s;
   const { row, src, history } = v;
-  if (!row?.batch_id || !['submitted', 'paid'].includes(row.status)) conflict();
-  const attempt = history.find((h) => h.id === row.batch_id);
+  if (!row) conflict();
+  const attempt = history.find((h) => h.id === (file ?? row.batch_id));
   if (!attempt?.submitted || attempt.advice.some((a) => a.reference === body.reference)) conflict();
+  const historical = attempt.id !== row.batch_id;
+  const prior = attempt.advice[0];
+  // A mixed result is revisable only against the explicitly selected file.
+  const mixed = prior?.lines.some((line) => line.status === 'rejected');
+  if (historical || row.status === 'rejected') {
+    if (!file || !mixed || !prior) conflict();
+  } else if (!['submitted', 'paid'].includes(row.status)) conflict();
+  if (file && prior) checkAdjustment(prior.lines, body.lines);
   const firstDay = attempt.items[0]!.serviceDate;
   if (body.day > s.today || body.day < (attempt.advice[0]?.day ?? firstDay))
     throw new WorkflowError(422, 'Check the report date.');
   const result = settle(attempt.items, body.lines);
   const rejected = result.rejected.length > 0;
-  if (rejected && row.status === 'paid')
+  if (!historical && rejected && row.status === 'paid')
     throw new WorkflowError(422, 'Record a subsequent adjustment against the existing payment.');
   const status = rejected ? 'rejected' : 'paid';
   // Use the approved rules for this exact file, even if the clinic has
@@ -210,8 +214,19 @@ async function postAdvice(s: Scope, v: Visit, body: z.infer<typeof advice>) {
       : null;
   await tx.query(
     `INSERT INTO private.ohip_advice(physician_id,batch_id,claim_id,reference,reported_on,lines) VALUES($1,$2,$3,$4,$5,$6)`,
-    [actor.userId, row.batch_id, row.id, body.reference, body.day, JSON.stringify(body.lines)],
+    [actor.userId, attempt.id, row.id, body.reference, body.day, JSON.stringify(body.lines)],
   );
+  if (historical && prior) {
+    // Settled lines from previous attempts are already in both balances.
+    // Leave the resubmission, its deadline and its own advice untouched.
+    const delta = result.paid - prior.lines.reduce((sum, l) => sum + l.paidCents, 0);
+    await tx.query(
+      'UPDATE private.ohip_reviews SET revision=gen_random_uuid(),paid_cents=paid_cents+$3,carried_paid=carried_paid+$3 WHERE claim_id=$1 AND physician_id=$2',
+      [row.id, actor.userId, delta],
+    );
+    await audit(s, 'adjust-previous-payment', row.id, src.p.id);
+    return { status: row.status, paid: row.paid_cents + delta };
+  }
   await tx.query('UPDATE public.ohip_claims SET status=$3,disposition=$4 WHERE id=$1 AND physician_id=$2', [
     row.id,
     actor.userId,
@@ -219,8 +234,8 @@ async function postAdvice(s: Scope, v: Visit, body: z.infer<typeof advice>) {
     reasons.join(' / ') || null,
   ]);
   await tx.query(
-    'UPDATE private.ohip_reviews SET revision=gen_random_uuid(),paid_cents=carried_paid+$3,correction_due=$4 WHERE claim_id=$1 AND physician_id=$2',
-    [row.id, actor.userId, result.paid, due],
+    'UPDATE private.ohip_reviews SET revision=gen_random_uuid(),paid_cents=carried_paid+$3,correction_due=CASE WHEN $5 THEN correction_due ELSE $4 END WHERE claim_id=$1 AND physician_id=$2',
+    [row.id, actor.userId, result.paid, due, !!mixed],
   );
   await audit(s, status, row.id, src.p.id);
   return { status, paid: row.carried_paid + result.paid };
@@ -236,28 +251,25 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     const today = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
     const book = await readBook(tx, actor.userId, clinic);
     const s: Scope = { tx, actor, clinic, book, today };
+    if (action === 'payments') return payments(s, raw);
+    if (action === 'payment' || action === 'follow-up') return payment(s, action, raw);
+    if (action === 'payment-report') {
+      const body = parse(report, raw);
+      const context = await paymentContext(s, body);
+      if (context.stamp !== body.stamp) conflict();
+      return postAdvice(s, context.v, body, body.batchId);
+    }
+    if (action === 'deposits' || action === 'deposit' || action === 'reverse-deposit')
+      return deposits(s, action, raw);
     if (action === 'worksheet' || action === 'reconcile') {
       const response = await worksheet(s, action, raw);
       if (response.entries) {
-        for (const entry of response.entries) await postAdvice(s, entry.v, entry.body);
+        for (const entry of response.entries) await postAdvice(s, entry.v, entry.body, entry.file);
         return { posted: response.entries.length };
       }
       return response;
     }
-    if (action === 'book') {
-      const body = parse(z.object({ schedule: z.unknown(), approve: hash.optional() }).strict(), raw);
-      const imp = readImport(body.schedule, book.version, clinic);
-      if (!body.approve)
-        return { ...bookSummary({ version: book.version, windows: imp.windows }), hash: imp.hash };
-      if (body.approve !== imp.hash) conflict();
-      await tx.query('INSERT INTO private.ohip_books(physician_id,practice_id,schedule) VALUES($1,$2,$3)', [
-        actor.userId,
-        clinic,
-        JSON.stringify(imp.windows),
-      ]);
-      await audit(s, 'book', clinic);
-      return { saved: true };
-    }
+    if (action === 'book' || action === 'books') return feeBooks(s, action, raw);
     if (action === 'export') {
       const body = parse(batchRequest, raw);
       if (validateBatch({ ...body.provider, batchDate: today.replaceAll('-', ''), batchSequence: 1 }).length)
@@ -283,6 +295,23 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     const target = parse(current.passthrough(), raw);
     const v = await getVisit(s, target.noteId);
     if (v.stamp !== target.stamp) conflict();
+    if (action === 'eligibility') {
+      if (v.row && !['draft', 'ready', 'rejected'].includes(v.row.status)) conflict();
+      const body = parse(current.extend(externalCheck.shape), raw);
+      await recordEligibility(s, v.src, body);
+      if (v.row?.status === 'ready') {
+        await tx.query("UPDATE public.ohip_claims SET status='draft' WHERE physician_id=$1 AND id=$2", [
+          actor.userId,
+          v.row.id,
+        ]);
+        await tx.query(
+          "UPDATE private.ohip_reviews SET revision=gen_random_uuid(),review=jsonb_set(review,'{approved}','false') WHERE physician_id=$1 AND claim_id=$2",
+          [actor.userId, v.row.id],
+        );
+      }
+      await audit(s, 'eligibility', body.noteId, v.src.p.id);
+      return displayVisit(s, await getVisit(s, body.noteId));
+    }
     if (action === 'advice') return postAdvice(s, v, parse(advice, raw));
     if (action === 'discard') {
       parse(current.extend({ confirmed: z.literal(true) }), raw);

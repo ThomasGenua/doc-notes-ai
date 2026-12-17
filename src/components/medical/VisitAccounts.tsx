@@ -630,7 +630,21 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                       )}
                       <RecoveryReview row={row} board={data} done={refresh} />
                       {row.accountId && <Existing row={row} board={data} done={refresh} />}
-                      <OhipVisit row={row} done={refresh}>
+                      <OhipVisit
+                        row={row}
+                        done={refresh}
+                        onHold={() =>
+                          setData(
+                            (board) =>
+                              board && {
+                                ...board,
+                                items: board.items.map((item) =>
+                                  item.noteId === row.noteId ? { ...item, local: 'draft' } : item,
+                                ),
+                              },
+                          )
+                        }
+                      >
                         {!row.local &&
                           (!row.accountId || row.flag === 'rejected') &&
                           row.flag !== 'documentation' && <Prepare row={row} done={refresh} />}

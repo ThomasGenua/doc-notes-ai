@@ -4,6 +4,7 @@ import { parse, digest, id, WorkflowError } from '../clinical/connected/shared.j
 import { practiceTransaction } from '../clinical/connected/practice-work.js';
 import { staffMemberships } from '../frontdesk/access.js';
 import { adminPool } from '../db.js';
+import { paymentReminders } from './ohip-payments.js';
 import { readBook, bookSummary, scheduleFor } from './ohip-schedule.js';
 import { practiceBilling, deadline, rulesFor } from './visit-review.js';
 
@@ -179,6 +180,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
   });
   return {
     feeBook: bookSummary(book),
+    paymentReminders: await paymentReminders({tx,actor,clinic:clinic.id,today}),
     provider: batches[0] ?? null,
     submitted: batches.filter((b) => b.remaining > 0),
     generated: batches.filter((b) => b.status === 'generated'),

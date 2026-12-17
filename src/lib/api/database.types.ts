@@ -42,6 +42,7 @@ export interface VisitAccountRow {
 }
 export interface ClinicBilling {
   feeBook:OntarioBook;
+  paymentReminders: number;
   generated:OntarioBatch[];
   submitted:OntarioBatch[];
   provider:OntarioProvider|null;
@@ -7075,10 +7076,97 @@ export type OntarioAdvice = {
   paidCents: number;
   reason: string;
 };
+export type OntarioFollowupStage = 'planned' | 'sent' | 'closed';
+export interface OntarioPaymentRow {
+  noteId: string;
+  batchId: string;
+  position: number;
+  file: string;
+  patient: string;
+  day: string;
+  submitted: string;
+  age: number;
+  report: string | null;
+  pending: boolean;
+  billed: number;
+  paid: number | null;
+  rejected: number;
+  short: number;
+  excess: number;
+  stage: OntarioFollowupStage | null;
+  nextDay: string | null;
+  changed: boolean;
+  closed: boolean;
+}
+export interface OntarioPayments {
+  today: string;
+  reminders: number;
+  count: number;
+  awaiting: number;
+  short: number;
+  excess: number;
+  items: OntarioPaymentRow[];
+}
+export interface OntarioPayment {
+  stamp: string;
+  today: string;
+  patient: string;
+  file: string;
+  day: string;
+  upload: string;
+  items: Array<Pick<OntarioItem, 'feeCode' | 'feeCents' | 'services'>>;
+  advice: Array<{ day: string; reference: string; lines: OntarioAdvice[] }>;
+  history: Array<{
+    stage: OntarioFollowupStage;
+    nextDay: string | null;
+    reference: string | null;
+    recorded: string;
+    report: string | null;
+  }>;
+}
 export interface OntarioBook {
   version: string | null;
   periods: Array<{ source: string; from: string; through: string; fees: number; diagnoses: number }>;
 }
+export type OntarioBookHistory = {
+  versions: Array<{ version: string; installed: string; periods: number; source: string }>;
+  older: boolean;
+};
+export type OntarioBookPreview = OntarioBook & {
+  hash: string;
+  checksum: string;
+  differences: Array<{
+    from: string;
+    through: string | null;
+    previousThrough: string | null;
+    rulesChanged: boolean;
+    changes: Array<{
+      code: string;
+      kind: 'added' | 'removed' | 'changed';
+      previous: number | null;
+      next: number | null;
+    }>;
+  }>;
+};
+export type OntarioMovement = { day: string; reference: string; amount: number; count: number };
+export type OntarioDeposits = {
+  today: string;
+  totals: { actual: number; expected: number; differences: number };
+  more: boolean;
+  reports: Array<OntarioMovement & { key: string }>;
+  older: boolean;
+  history: Array<{
+    id: string;
+    day: string;
+    reference: string;
+    actual: number;
+    expected: number;
+    reason: string | null;
+    reversed: string | null;
+    reversal: string | null;
+    reports: OntarioMovement[];
+  }>;
+};
 export type OntarioProvider = {
   providerNumber: string;
   groupNumber: string;
@@ -7095,6 +7183,12 @@ export type OntarioBatch = OntarioProvider & {
   total: number;
 };
 export interface OntarioVisit {
+  eligibility: {
+    method: 'partner' | 'external';
+    result: 'eligible' | 'ineligible' | 'recheck';
+    reference: string | null;
+    recorded: string;
+  } | null;
   stamp: string;
   day: string;
   today: string;

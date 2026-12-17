@@ -53,6 +53,16 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     const service = board.getByRole('group', { name: /Service 1/ });
     const code = service.getByLabel('Fee code', { exact: true });
     await expect(code).toHaveValue('');
+    const checks = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Eligibility for service date' }) })
+      .last();
+    await checks.locator('summary').click();
+    await checks.getByLabel('External check').selectOption('eligible');
+    await checks.getByLabel('Confirmation reference').fill('HCV-SYNTHETIC');
+    await checks.getByRole('checkbox').check();
+    await button('Record eligibility result').click();
+    await expect(checks.locator('summary')).toContainText('Eligible');
     await code.fill('A007A');
     await service.getByLabel('Diagnostic code', { exact: true }).fill('250');
     await service.getByLabel('Total in CAD cents', { exact: true }).fill('3745');
@@ -123,9 +133,136 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await button('Review OHIP claim').click();
     await board.locator('summary', { hasText: 'Synthetic test upload' }).click();
     await expect(board.getByText(/Synthetic test advice/)).toBeVisible();
+    const deposits = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Bank deposits across all dates' }) })
+      .last();
+    await deposits.locator('summary').click();
+    await deposits.getByRole('checkbox', { name: /Synthetic test advice/ }).check();
+    await deposits.getByLabel('Deposit reference').fill(note);
+    await deposits.getByLabel('Bank amount in CAD cents').fill('3700');
+    await deposits.getByLabel('I checked the bank statement and report totals.').check();
+    await expect(button('Record deposit')).toBeDisabled();
+    await deposits.getByLabel('Reason for difference').fill('Test deduction');
+    await deposits.getByLabel('I checked the bank statement and report totals.').check();
+    await button('Record deposit').click();
+    const match = deposits.locator('summary', { hasText: note });
+    await expect(match).toContainText('-$0.45');
+    await match.click();
+    await button('Reverse match').click();
+    await deposits.getByLabel('Reason for reversal').fill('Test correction');
+    await button('Release reports for matching').click();
+    await expect(match).toContainText('Reversed');
+    await expect(deposits.getByRole('checkbox', { name: /Synthetic test advice/ })).toBeVisible();
+    // A later payment revision belongs to the original uploaded position.
+    // Tracking or closing a local inquiry must never revise that amount.
+    const follow = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'OHIP payment follow-up across all dates' }) })
+      .last();
+    const expand = () => follow.locator('summary').first().click();
+    const claim = follow.getByRole('button', { name: new RegExp(name) });
+    const filter = follow.getByRole('combobox', { name: 'Filter', exact: true });
+    const inquiry = follow.locator('summary', { hasText: 'Track a payment inquiry' });
+    const stage = follow.getByRole('combobox', { name: 'Follow-up action' });
+    const save = follow.getByRole('button', { name: 'Save follow-up' });
+    const checked = follow.getByLabel('I checked the file and the follow-up action.');
+    await expand();
+    await filter.selectOption('all');
+    await claim.click();
+    await inquiry.click();
+    await stage.selectOption('sent');
+    const due = follow.getByLabel('Next review date');
+    await due.fill((await due.getAttribute('min'))!);
+    await checked.check();
+    await expect(save).toBeDisabled();
+    await follow.getByLabel('Inquiry reference').fill('INQ-' + note);
+    await expect(checked).not.toBeChecked();
+    await checked.check();
+    await save.click();
+    await expect(claim).toContainText('Due');
+    await expect(follow.locator('summary').first()).toContainText(/Due or changed · [1-9]/);
+    await filter.selectOption('due');
+    await claim.click();
+    await expect(follow.getByText('INQ-' + note, { exact: true })).toBeVisible();
+    await follow.locator('summary', { hasText: 'Record a revised payment' }).click();
+    await follow.getByLabel('Report reference', { exact: true }).fill('Revision-' + note);
+    const revised = follow.getByLabel('Report date', { exact: true });
+    const today = (await revised.getAttribute('max'))!;
+    await revised.fill(today);
+    await follow.getByRole('combobox', { name: 'Outcome' }).selectOption('adjusted');
+    await follow.getByLabel('Reason code', { exact: true }).fill('AD');
+    const ack = follow.getByLabel('I verified the full payment for each service against the report.');
+    await ack.check();
+    const submit = follow.getByRole('button', { name: /Record outcome/ });
+    await expect(submit).toBeDisabled();
+    await follow.getByLabel('Paid in CAD cents').fill('3600');
+    await expect(ack).not.toBeChecked();
+    await expect(follow.getByText(/Change in payment/)).toContainText('-$1.45');
+    await ack.check();
+    await submit.click();
+    await expect(follow).not.toHaveAttribute('open', '');
+    await expand();
+    await expect(claim).toContainText('New report since last review');
+    await expect(claim).toContainText('Shortfall · $1.45');
+    await claim.click();
+    await inquiry.click();
+    await stage.selectOption('closed');
+    await checked.check();
+    await save.click();
+    await expect(claim).toHaveCount(0);
+    await filter.selectOption('closed');
+    await follow.getByRole('searchbox').fill('INQ-' + note);
+    await follow.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(claim).toContainText('Closed');
+    await expect(claim).toContainText('Shortfall · $1.45');
+    await deposits.locator('summary').first().click();
+    await expect(deposits.getByRole('checkbox', { name: new RegExp('Revision-' + note) })).toBeVisible();
+    expect(
+      (await db.query('SELECT paid_cents FROM private.ohip_reviews WHERE claim_id=$1', [id])).rows[0]
+        .paid_cents,
+    ).toBe(3600);
+    await claim.click();
+    const worksheet = follow
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Revise payments for this file' }) })
+      .last();
+    await worksheet.locator('summary').click();
+    const readyFile = page.waitForEvent('download');
+    await worksheet.getByRole('button', { name: 'Download worksheet' }).click();
+    const stream = await (await readyFile).createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const sheet = Buffer.concat(chunks).toString();
+    expect(sheet).toContain('payment_version,claim,line,');
+    expect(sheet).toContain('A007A,3745,adjusted,3600,AD');
+    expect(sheet).not.toContain(name);
+    expect(sheet).not.toContain('9876543217');
+    const reportRef = worksheet.getByLabel('New report reference');
+    await reportRef.fill('Review-' + note);
+    await worksheet.getByLabel('New report date').fill(today);
+    await worksheet.getByLabel('Completed worksheet (CSV)').setInputFiles({
+      name: 'review.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(sheet.replace('adjusted,3600,AD', 'paid,3745,')),
+    });
+    const preview = worksheet.getByRole('button', { name: 'Preview', exact: true });
+    const approve = worksheet.getByRole('button', { name: /Approve reviewed payments/ });
+    await preview.click();
+    await expect(approve).toContainText('Change in payment $1.45');
+    await reportRef.fill('Final-' + note);
+    await expect(approve).toHaveCount(0);
+    await preview.click();
+    await approve.click();
+    await expect(follow).not.toHaveAttribute('open', '');
+    await expand();
+    await expect(claim).toContainText('New report since last review');
+    await expect(claim).toContainText('Paid · $37.45');
+    await expect(claim).not.toContainText('Shortfall');
   } finally {
     await db.query('BEGIN');
     await db.query("SET LOCAL app.allow_destructive_purge='on'");
+    await db.query('DELETE FROM private.ohip_deposits WHERE physician_id=$1 AND reference=$2', [owner, note]);
     await db.query('DELETE FROM public.ohip_claims WHERE patient_id=$1 AND physician_id=$2', [
       patient,
       owner,
