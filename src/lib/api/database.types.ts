@@ -1,3 +1,12 @@
+export type ReadingEntry = { pmid: string; hash: string; title: string; starred: boolean; read: boolean };
+export interface ResearchCollection {
+  id: string;
+  title: string;
+  version: number;
+  entries: ReadingEntry[];
+  updated_at: string;
+}
+
 export type AiProcessingConsentKind = 'in-canada' | 'cross-border' | 'us-practice';
 /** Standalone API projections: no clinical text is present in the staff queue. */
 export type VisitAccountKind = 'claim' | 'eligibility' | 'invoice' | 'excluded';

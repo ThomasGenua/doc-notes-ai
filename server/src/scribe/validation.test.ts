@@ -12,6 +12,18 @@ before(async () => {
 });
 export const emptyWorkspace = { transcript: '', note: '', aiDraft: '', turns: [], preferences: { templateId: null, encounterLanguage: 'mul', noteLanguage: 'fr' },
   sections: [{ heading: 'Plan', role: 'plan' }], templateName: null, isDraft: false, lockedSections: [], includedRecordingIds: [], review: null };
+it('validates visit bookmarks against the actual transcript and never accepts duplicated text', () => {
+  const id = '12345678-1234-4abc-babc-123456789012';
+  const marker = { id, kind: 'review', reviewed: false, recording: { capture: id, second: 12 }, range: { start: 0, end: 6 } };
+  const draft = { ...emptyWorkspace, transcript: 'Sample transcript' };
+  assert.deepEqual(workspacePayload.parse({ ...draft, markers: [marker] }).markers, [marker]);
+  assert.ok(workspacePayload.safeParse({ ...emptyWorkspace, markers: [{ ...marker, range: null }] }).success);
+  for (const markers of [[marker, marker], [{ ...marker, text: 'Sample' }], [{ ...marker, range: { start: 6, end: 6 } }],
+    [{ ...marker, range: { start: 0, end: 99 } }], [{ ...marker, recording: { capture: id, second: -1 } }],
+    Array.from({ length: 51 }, (_, i) => ({ ...marker, id: id.slice(0, -2) + String(i).padStart(2, '0') }))]) {
+    assert.equal(workspacePayload.safeParse({ ...draft, markers }).success, false);
+  }
+});
 it('bounds workspaces and accepts supported encounter language choices', () => {
   assert.ok(workspacePayload.safeParse(emptyWorkspace).success);
   assert.ok(workspacePayload.safeParse({ ...emptyWorkspace, preferences: { ...emptyWorkspace.preferences, encounterLanguage: 'pa' } }).success);

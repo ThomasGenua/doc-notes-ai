@@ -53,6 +53,8 @@ import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
+import { ScribeMoments } from './ScribeMoments';
+import { reanchorMarkers, type VisitMarker } from '@/lib/visitMarkers';
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeSettings } from "./ScribeSettings";
 import { MIXED_LANGUAGE } from '@/lib/languages';
@@ -195,6 +197,10 @@ export function VoiceNoteGenerator({
   const { logAction } = useAuditLog();
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
+  const [markers,setMarkers] = useState<VisitMarker[]>([]);
+  const transcriptEditor = useRef<HTMLTextAreaElement>(null);
+  const retainedPlayer = useRef<HTMLAudioElement>(null);
+  const [transcriptTab,setTranscriptTab] = useState('raw');
   const [intakeSelection, setIntakeSelection] = useState<IntakeSelection | null>(null);
   const [scribeStyleMode, setScribeStyleMode] = useState<ScribeCaptureMode>('ambient');
   const [visitContext, setVisitContext] = useState<VisitContextData>({ scratchpad: '', sources: [] });
@@ -466,9 +472,11 @@ export function VoiceNoteGenerator({
     isDraft, lockedSections, includedRecordingIds, includedSegments, review: reviewCheckpoint, intakeSelection,
     ...(scribeStyleMode !== 'ambient' ? { captureMode: scribeStyleMode } : {}),
     ...(visitContext.scratchpad.trim() || visitContext.sources.length ? { visitContext } : {}),
+    ...(markers.length ? {markers}:{}),
     ...(speakerManaged?{speakerFork}:{}),...(previousSpeakerDrafts.length?{previousSpeakerDrafts}:{}) }),
-  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems, intakeSelection, scribeStyleMode, visitContext, speakerFork, speakerManaged, previousSpeakerDrafts]);
+  [markers, transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems, intakeSelection, scribeStyleMode, visitContext, speakerFork, speakerManaged, previousSpeakerDrafts]);
   const workspace = useScribeWorkspace(encounterPatientId, appointmentId, user?.id ?? null, workspacePayload, value => {
+    setMarkers(value.markers??[]); setTranscriptTab('raw');
     setTranscript(value.transcript); setGeneratedNote(value.note); setOriginalAiDraft(value.aiDraft); setTurns(value.turns);
     setIntakeSelection(value.intakeSelection ?? null);
     setScribeStyleMode(value.captureMode ?? 'ambient');
@@ -645,6 +653,7 @@ export function VoiceNoteGenerator({
     interruption,
     lowInput,
     capturedSeconds,
+    currentCaptureId,
     elapsedSeconds,
     previewUnavailableForDevice,
     pauseListening,
@@ -711,7 +720,7 @@ export function VoiceNoteGenerator({
    * belong to whoever was in the room, and repointing the session would file
    * their words to someone else's chart.
    */
-  const sessionStarted = Boolean(patientLocked(recordingState) || transcript.trim() || generatedNote || audio || flushFailed || isSavingRecovery || recovering || discarding || isAttaching);
+  const sessionStarted = Boolean(markers.length || patientLocked(recordingState) || transcript.trim() || generatedNote || audio || flushFailed || isSavingRecovery || recovering || discarding || isAttaching);
   useReloadBlocker(() => isGenerating || isDiarizing || isTranscribing || isSavingRecovery || recovering || discarding || isAttaching || localRecoveryBusy);
   /**
    * The audio source follows the kind of visit until anything is captured: a
@@ -838,7 +847,7 @@ export function VoiceNoteGenerator({
       setIncludedRecordingIds(previous => [...new Set([...previous, source.id])]);
       setIncludedSegments(previous => ({ ...previous, [source.id]: source.segment_keys.length }));
       setHasRecoveredSources(true);
-      setTranscript((prev) => (prev.trim() ? `${prev.trim()}\n\n${data}` : data));
+      setTranscript((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${data}` : data));
       settledRecordingsRef.current.add(source.id);
       setRecoverable(null);
       // A quiet part is not a failure, but it is named: the transcript has
@@ -1010,6 +1019,7 @@ export function VoiceNoteGenerator({
       isActiveEncounter(recordingState) || isTranscribing || isSavingRecovery) return;
     const patientId = encounterPatientId;
     const patientName = encounterPatientName;
+    if (markers.some(m=>!m.reviewed) && !window.confirm(ui('Attaching closes your bookmarks. Continue with unreviewed items?'))) return;
     // Checked before anything is written, and again by the database after.
     // This one gives the clinician a reason; the trigger is what makes the
     // rule true when the application is not the thing writing.
@@ -1468,7 +1478,7 @@ export function VoiceNoteGenerator({
 
   const handleClear = async () => {
     if (attachingRef.current || recoveryOperationRef.current || isActiveEncounter(recordingState) || isSavingRecovery) return;
-    if ((transcript || generatedNote) && !attachedId && !window.confirm(ui('Discard this unfinished visit workspace? Retained recording recovery is kept separately.'))) return;
+    if ((transcript || generatedNote || markers.length) && !attachedId && !window.confirm(ui('Discard this unfinished visit workspace? Retained recording recovery is kept separately.'))) return;
     try { if (workspace.status !== 'closed' && !workspace.localOnly) await workspace.close('discard'); }
     catch (error) { toast({ title: ui('Could not clear saved workspace'), description: error instanceof Error ? error.message : '', variant: 'destructive' }); return; }
     // Clear discards the editor contents, not the server recovery copy. A new
@@ -1484,6 +1494,7 @@ export function VoiceNoteGenerator({
     if (requiresVisitRecordingConsent) setConsent(null);
     setLivePreview(false);
     setTranscript("");
+    setMarkers([]); setTranscriptTab('raw');
     setIntakeSelection(null);
     setScribeStyleMode('ambient');
     setVisitContext({ scratchpad: '', sources: [] });
@@ -2062,14 +2073,31 @@ export function VoiceNoteGenerator({
                   {formatDuration(audio.durationSeconds)}
                 </span>
               </div>
-              <audio controls src={audioUrl} className="w-full" />
+              <audio ref={retainedPlayer} controls src={audioUrl} className="w-full" />
               <p className="text-xs text-muted-foreground">{ui("Saved with the note when you attach it, so the note can be checked against what was said.")}</p>
             </div>
           )}
 
           <PersonalDictionary disabled={encounterActive || busy} />
+          {!attachedId && <ScribeMoments
+            key={JSON.stringify(['bookmarks',user?.id,encounterPatientId,appointmentId,workspace.captureId])}
+            raw={transcriptEditor} text={transcript} audio={audio} player={retainedPlayer}
+            active={encounterActive} markers={markers} change={setMarkers}
+            disabled={busy || !!speakerFork || !!workspace.pendingClose}
+            live={isRecording && currentCaptureId ? {capture:currentCaptureId,second:Math.floor(capturedSeconds)}:null}
+            show={({start,end})=>{
+              setTranscriptTab('raw');
+              requestAnimationFrame(()=>{
+                const editor=transcriptEditor.current;
+                if(!editor || editor.value!==transcript) return;
+                editor.focus();
+                editor.setSelectionRange(start,end);
+                editor.scrollTop = Math.max(0,editor.scrollHeight * start / Math.max(1,transcript.length) - editor.clientHeight/2);
+              });
+            }}
+          />}
           {/* Transcript */}
-          <Tabs defaultValue="raw" className="space-y-2">
+          <Tabs value={transcriptTab} onValueChange={setTranscriptTab} className="space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <Label>{ui("Transcript")}</Label>
               <div className="flex items-center gap-2">
@@ -2110,10 +2138,13 @@ export function VoiceNoteGenerator({
             <TabsContent value="raw" className="mt-0">
               <Textarea
                 id="transcript"
+                ref={transcriptEditor}
                 value={transcript}
                 disabled={isAttaching || isDiarizing || isGenerating}
                 onChange={(e) => {
-                  setTranscript(e.target.value);
+                  const next = e.target.value;
+                  setMarkers(previous=>reanchorMarkers(previous,transcript,next));
+                  setTranscript(next);
                   // Turns describe the text they were derived from; once it is
                   // edited they no longer do.
                   if (turns.length) setTurns([]);

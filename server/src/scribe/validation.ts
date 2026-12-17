@@ -26,7 +26,15 @@ const reviewCheckpoint = z.object({
 }).strict();
 const roleChange=z.object({index:z.number().int().min(0).max(1999),speaker:z.enum(['clinician','patient','interpreter','other']),participant:z.string().trim().min(1).max(80).optional()}).strict();
 const roleChanges=z.array(roleChange).max(2000).refine(a=>new Set(a.map(c=>c.index)).size===a.length);
+const marker = z.object({
+  id:z.uuid(),
+  kind:z.enum(['review','medication','followup','question']),
+  reviewed:z.boolean(),
+  recording:z.object({capture:z.uuid(),second:z.int().min(0).max(86400)}).strict().nullable(),
+  range:z.object({start:z.int().min(0),end:z.int().positive()}).strict().nullable(),
+}).strict();
 export const workspacePayload = z.object({
+  markers:z.array(marker).max(50).refine(rows=>new Set(rows.map(m=>m.id)).size===rows.length).optional(),
   speakerFork:z.object({changes:roleChanges,edited:z.string().max(100000).optional()}).strict().nullable().optional(),
   previousSpeakerDrafts:z.array(z.object({note:z.string().min(1).max(100000),changes:roleChanges}).strict()).max(5).optional(),
   intakeSelection: intakeSelection.nullable().optional(),
@@ -54,6 +62,8 @@ export const workspacePayload = z.object({
     .refine(value => Object.keys(value).length <= 30, 'Too many recordings').optional(),
   review: reviewCheckpoint.nullable(),
 }).strict().refine(v=>!v.speakerFork||(v.note.trim().length>0&&v.turns.length>0&&v.speakerFork.changes.every(c=>c.index<v.turns.length)),'Invalid correction source')
+  .refine(v=>!v.markers || v.markers.every(({range:r})=>!r || (r.end>r.start && r.end<=v.transcript.length &&
+    r.end-r.start<=600 && !!v.transcript.slice(r.start,r.end).trim())), 'Invalid transcript marker')
   .refine(value => Buffer.byteLength(JSON.stringify(value)) <= MAX_WORKSPACE_BYTES, 'Workspace is too large');
 
 export const phraseInput = z.object({

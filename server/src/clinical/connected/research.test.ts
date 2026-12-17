@@ -26,3 +26,27 @@ it('cannot change the retrieval host through the query and bounds streaming resp
   const url=pubmedUrl('esearch',{term:'https://127.0.0.1/secret?db=other',db:'other'});assert.equal(url.hostname,'eutils.ncbi.nlm.nih.gov');assert.equal(url.searchParams.get('db'),'pubmed');
   assert.equal(await boundedText(new Response('safe'),5),'safe');await assert.rejects(()=>boundedText(new Response('too large'),5),/size/);await assert.rejects(()=>boundedText(new Response('error',{status:500})),/failed/);
 });
+
+it('only refreshes explicitly confirmed IDs and retains publication notices and order',async t=>{
+  const {readCitations,researchDeepAction} = await import('./research-deep.js');
+  const owner = {userId:'00000000-0000-4000-a000-000000000111',email:'example@test.invalid'};
+  const body={ids:['111','222'],includePmcOpenAccess:false,confirmed:true};
+  const urls:URL[]=[];
+  const first='PMID- 111\nTI  - First\nAB  - Synthetic abstract';
+  const second='PMID- 222\nTI  - Second\nAB  - Synthetic abstract\nPT  - Retracted Publication\nRIN - Later publication';
+  t.mock.method(globalThis,'fetch',async (url:URL)=>{
+    urls.push(new URL(String(url)));
+    return new Response(urls.length===1?second+'\n\n'+first:first);
+  });
+  for (const invalid of [{ids:['111','111']},{confirmed:false},{question:'Unexpected question'},{ids:['111','bad']}]) {
+    await assert.rejects(researchDeepAction(owner,'reload-sources',{...body,...invalid}),{status:400});
+  }
+  assert.equal(urls.length,0);
+  const refreshed=await readCitations(body.ids,false);
+  assert.equal(urls.length,1);
+  assert.equal(urls[0]?.searchParams.get('id'),'111,222');
+  assert.equal(urls[0]?.searchParams.has('term'),false);
+  assert.deepEqual(refreshed.map(s=>s.pmid),body.ids);
+  assert.ok(refreshed[1]?.notices.length);
+  await assert.rejects(readCitations(body.ids,false),{status:502});
+});

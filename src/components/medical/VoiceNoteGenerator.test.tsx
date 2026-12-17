@@ -382,6 +382,15 @@ async function applyDictation(patch: Partial<typeof dictation>, rerender: () => 
 }
 
 describe('VoiceNoteGenerator — ambient pipeline', () => {
+  it('keeps a single capture style control when the visit and bookmark workspace change', async () => {
+    const view = render(<VoiceNoteGenerator />);
+    for (const id of ['first', 'second', 'third']) {
+      await act(async () => {
+        view.rerender(<VoiceNoteGenerator patientContext={{id, name: 'Test patient'}} />);
+      });
+      expect(screen.getAllByRole('group', {name:'Capture style'})).toHaveLength(1);
+    }
+  });
   it('keeps the cross-app clipboard handoff out of the web experience', () => {
     render(<VoiceNoteGenerator {...ENCOUNTER} />);
     expect(screen.queryByRole('button', { name: /Copy transcript for another app/i })).toBeNull();

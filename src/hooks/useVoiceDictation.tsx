@@ -123,6 +123,8 @@ const LOW_INPUT_RMS = 0.004;
 const LOW_INPUT_GRACE_MS = 12_000;
 
 export interface CapturedAudio {
+  /** Local identity only. A new capture can have the same duration as a previous one. */
+  captureId?: string;
   blob: Blob;
   durationSeconds: number;
 }
@@ -332,6 +334,7 @@ export function useVoiceDictation({
   const nodeRef = useRef<AudioNode | null>(null);
   const disposeCaptureRef = useRef<(() => void) | null>(null);
   const captureEpochRef = useRef(0);
+  const activeCaptureId = useRef<string | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const pcmRef = useRef<Int16Array[]>([]);
   const captureFailedRef = useRef(false);
@@ -588,6 +591,7 @@ export function useVoiceDictation({
       const source = ctx.createMediaStreamSource(stream);
       sourceRef.current = source;
       if (resetBuffer) {
+        activeCaptureId.current = globalThis.crypto?.randomUUID?.() ?? null;
         ++captureEpochRef.current;
         flushQueueRef.current?.cancel();
         pcmRef.current = [];
@@ -685,7 +689,8 @@ export function useVoiceDictation({
       return null;
     }
     setAudioTooLarge(false);
-    return { blob: encodeWav(chunks), durationSeconds: seconds };
+    return { blob: encodeWav(chunks), durationSeconds: seconds,
+      ...(activeCaptureId.current ? { captureId: activeCaptureId.current } : {}) };
   }, [cleanupRecorder]);
 
   /** Holds a failed recording's samples so the upload can be attempted again. */
@@ -1237,6 +1242,7 @@ export function useVoiceDictation({
     lowInput,
     /** Seconds of audio actually captured — does not advance while paused. */
     capturedSeconds,
+    currentCaptureId: activeCaptureId.current,
     /** Seconds since the encounter began, including time spent paused. */
     elapsedSeconds,
     /**

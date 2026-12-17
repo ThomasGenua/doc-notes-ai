@@ -15,6 +15,7 @@ export interface VisitContextData {
 }
 
 export interface ScribeWorkspacePayload {
+  markers?: import('./visitMarkers').VisitMarker[];
   speakerFork?: SpeakerFork|null;
   previousSpeakerDrafts?: PreviousSpeakerDraft[];
   intakeSelection?: { id: string; appointmentId: string; hash: string; fields: Array<'concerns'|'timeline'|'medications'|'allergies'|'changes'|'questions'> } | null;

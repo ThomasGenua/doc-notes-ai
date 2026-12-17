@@ -278,8 +278,11 @@ describe('pause and resume', () => {
     await act(async () => { result.current.pauseListening(); });
 
     expect(flushed).toEqual([expect.closeTo(4, 1)]);
+    const capture = result.current.currentCaptureId;
+    expect(capture).toBeTruthy();
 
     await act(async () => { await result.current.resumeListening(); });
+    expect(result.current.currentCaptureId).toBe(capture);
     expect(result.current.recordingState).toBe('recording');
     act(() => { feedAudio(3); });
 
@@ -289,6 +292,7 @@ describe('pause and resume', () => {
 
     await act(async () => { result.current.stopListening(); });
 
+    expect(result.current.audio?.captureId).toBe(capture);
     // The second flush carries only what came after the first: no segment is
     // written twice, and the two are in the order they were spoken.
     expect(flushed).toEqual([expect.closeTo(4, 1), expect.closeTo(3, 1)]);
