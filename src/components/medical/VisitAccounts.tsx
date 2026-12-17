@@ -1,3 +1,5 @@
+import { OhipLedger } from './OhipLedger';
+import { OhipVisit } from './OhipVisit';
 import { RecoveryReview, TomorrowReview } from './RecoveryReview';
 import { useState } from 'react';
 import { Banknote, CheckCircle2, ChevronRight, Download, RefreshCw } from 'lucide-react';
@@ -411,6 +413,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   const [error, setError] = useState(false);
   const [active, setActive] = useState('');
   const [list, setList] = useState('action');
+  const [query, setQuery] = useState('');
   if (region.clinicalRegion !== 'CA' || region.province !== 'ON') return null;
   async function refresh() {
     setActive('');
@@ -428,16 +431,35 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   const deadlines = open
     .filter((r) => r.daysLeft != null && r.daysLeft <= 14)
     .sort((a, b) => a.daysLeft! - b.daysLeft!);
-  const visible =
-    list === 'tracked'
-      ? trackedReviews
-      : list === 'deadline'
-        ? deadlines
-        : list === 'action'
-          ? open
-          : list === 'precheck'
-            ? (data?.scheduled ?? [])
-            : rows;
+  const filtered =
+    list === 'ohip'
+      ? rows.filter((r) => r.localRevision)
+      : list === 'tracked'
+        ? trackedReviews
+        : list === 'deadline'
+          ? deadlines
+          : list === 'action'
+            ? open
+            : list === 'precheck'
+              ? (data?.scheduled ?? [])
+              : rows;
+  const term = query.trim().toLowerCase();
+  const visible = term
+    ? filtered.filter((r) =>
+        [
+          r.patient,
+          r.day,
+          r.local,
+          r.stage,
+          r.disposition,
+          r.reference,
+          ...(r.localItems ?? []).map((i) => i.feeCode),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(term),
+      )
+    : filtered;
   const paid = rows.reduce((sum, r) => sum + r.paid, 0);
   const tracked = rows.filter((r) => r.kind === 'claim' && r.stage !== 'rejected' && r.model !== 'shadow');
   const outstanding = tracked.reduce((sum, r) => sum + Math.max(0, r.amount - r.paid), 0);
@@ -512,8 +534,10 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               {dollars(trackedReviews.reduce((sum, r) => sum + (r.recovered ?? 0), 0))}
             </strong>
           </p>
+          <OhipLedger board={data} done={refresh} />
           <div className="flex flex-wrap gap-2">
             {[
+              ['ohip', ui('OHIP claims')],
               ['deadline', ui('Overdue or due in 14 days') + ' (' + deadlines.length + ')'],
               ['tracked', ui('Recovery reviews') + ' (' + trackedReviews.length + ')'],
               ['action', ui('Needs attention')],
@@ -533,6 +557,18 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               </Button>
             ))}
           </div>
+          <label className="block text-muted-foreground">
+            {ui('Find a visit by patient, date, fee or status')}
+            <Input
+              type="search"
+              autoComplete="off"
+              value={query}
+              onChange={(e) => {
+                setActive('');
+                setQuery(e.target.value);
+              }}
+            />
+          </label>
           {visible.length === 0 && <p>{ui('No matching visits')}</p>}
           <div className="divide-y">
             {visible.map((row) => {
@@ -572,7 +608,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                             {ui('Open note')}
                           </Button>
                         )}
-                        {row.accountId && row.flag && (
+                        {(row.accountId || row.localRevision) && row.flag && (
                           <span>
                             {dollars(row.paid)} / {dollars(row.amount)}
                           </span>
@@ -589,12 +625,30 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                           {dollars(Number(row.reportPaid))} / {dollars(Number(row.reportSubmitted))}
                         </p>
                       )}
-                      {row.local && <p>{ui('Review the existing OHIP claim before creating another.')}</p>}
+                      {row.local && !row.localRevision && (
+                        <p>{ui('Review the existing OHIP claim before creating another.')}</p>
+                      )}
                       <RecoveryReview row={row} board={data} done={refresh} />
                       {row.accountId && <Existing row={row} board={data} done={refresh} />}
-                      {!row.local &&
-                        (!row.accountId || row.flag === 'rejected') &&
-                        row.flag !== 'documentation' && <Prepare row={row} done={refresh} />}
+                      <OhipVisit
+                        row={row}
+                        done={refresh}
+                        onHold={() =>
+                          setData(
+                            (board) =>
+                              board && {
+                                ...board,
+                                items: board.items.map((item) =>
+                                  item.noteId === row.noteId ? { ...item, local: 'draft' } : item,
+                                ),
+                              },
+                          )
+                        }
+                      >
+                        {!row.local &&
+                          (!row.accountId || row.flag === 'rejected') &&
+                          row.flag !== 'documentation' && <Prepare row={row} done={refresh} />}
+                      </OhipVisit>
                     </div>
                   )}
                 </div>

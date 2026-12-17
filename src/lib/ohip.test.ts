@@ -1,5 +1,6 @@
+import type { VisitAccountRow } from './api/database.types';
 import { describe, expect, it } from 'vitest';
-import { claimTotalCents, formatCents, healthNumberValid } from './ohip';
+import { ohipBalances, claimTotalCents, formatCents, healthNumberValid } from './ohip';
 
 /**
  * The client-side mirror of the server's checks. Same algorithm, same
@@ -39,5 +40,57 @@ describe('money', () => {
       }),
     ).toBe(7745);
     expect(claimTotalCents({ items: [] })).toBe(0);
+  });
+});
+
+describe('local OHIP balances', () => {
+  const visit: VisitAccountRow = {
+    patient: 'Synthetic',
+    patientId: 'fixture',
+    appointmentId: null,
+    accountId: null,
+    day: '2029-01-01',
+    revision: 0,
+    stage: null,
+    reference: null,
+    reason: null,
+    reviewMs: 0,
+    age: 30,
+    localRevision: 'v',
+    local: 'submitted',
+    amount: 3500,
+    paid: 1400,
+    carriedFee: 1500,
+  };
+  it('reports prior adjustments once, excludes draft corrections and separates other workflows', () => {
+    expect(
+      ohipBalances([
+        { ...visit, local: 'draft' },
+        { ...visit, localRevision: null },
+      ]).totals,
+    ).toEqual({
+      preparing: 2000,
+      submitted: 1500,
+      paid: 1400,
+      difference: 100,
+      rejected: 0,
+      awaiting: 0,
+    });
+    const report = ohipBalances([{ ...visit, local: 'rejected', rejectedFee: 2000 }]);
+    expect(report.totals).toEqual({
+      preparing: 0,
+      submitted: 3500,
+      paid: 1400,
+      difference: 100,
+      rejected: 2000,
+      awaiting: 0,
+    });
+    expect(formatCents(-17)).toBe('-$0.17');
+  });
+  it('ages only the currently outstanding lines from the upload date', () => {
+    const report = ohipBalances([29, 30, 59, 60, 89, 90].map((age) => ({ ...visit, age })));
+    expect(report.buckets).toEqual([2000, 4000, 4000, 2000]);
+    expect(report.totals.awaiting).toBe(12000);
+    expect(report.totals.difference).toBe(600);
   });
 });

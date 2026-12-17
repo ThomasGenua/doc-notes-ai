@@ -613,7 +613,7 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onOp
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-                            <div className="min-w-0 text-sm text-muted-foreground">
+                            <div className="min-w-0 text-sm text-muted-foreground dark:text-foreground">
                               <div className="flex items-center gap-4">
                                 <span>{ui('{count} min', { count: appointment.durationMinutes })}</span>
                                 {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}

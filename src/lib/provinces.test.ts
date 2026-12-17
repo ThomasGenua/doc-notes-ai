@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { billingCodeHint, defaultBillingCode, LAB_COVERAGE_NOTES, labCoverageNote, labRequisitionRule, licenseLabel, PROVINCES, provinceFromUser, requisitionPaymentLabel, scheduleBillingCode, suggestedBillingCode } from './provinces';
+import { ontarioLineRate, billingCodeHint, defaultBillingCode, LAB_COVERAGE_NOTES, labCoverageNote, labRequisitionRule, licenseLabel, PROVINCES, provinceFromUser, requisitionPaymentLabel, scheduleBillingCode, suggestedBillingCode } from './provinces';
 
 describe('regional billing defaults', () => {
   it('suggests OHIP K738 for Ontario e-consults', () => {
@@ -125,4 +125,12 @@ describe('clinician province from account metadata', () => {
     expect(provinceFromUser({ user_metadata: { province: 42 } })).toBe('ON');
     expect(provinceFromUser({ user_metadata: { province: 'XX' } })).toBe('ON');
   });
+});
+
+it('uses the exact selected Ontario code and integer units for fixed rates only', () => {
+  const fees = [{ code: 'A007A', unitCents: 1501 }, { code: 'K030A' }];
+  expect(ontarioLineRate(fees, 'A007A', 3)).toBe(4503);
+  expect(ontarioLineRate(fees, 'A007', 2)).toBeNull();
+  expect(ontarioLineRate(fees, 'K030A', 2)).toBeNull();
+  expect(ontarioLineRate(fees, 'A007A', 2.5)).toBeNull();
 });

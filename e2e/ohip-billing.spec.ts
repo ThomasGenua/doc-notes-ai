@@ -1,0 +1,275 @@
+import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { test, expect, signInAs, FRONT_DESK_ACCOUNTS, API_URL } from './fixtures';
+
+const { Client } = createRequire(new URL('../server/package.json', import.meta.url))(
+  'pg',
+) as typeof import('../server/node_modules/pg');
+
+test('Ontario clinician saves a draft, reviews a test file and records a payment after reload', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  page.setDefaultTimeout(15000);
+  const url = process.env.DATABASE_ADMIN_URL;
+  if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname))
+    throw Error('Use a local synthetic database only.');
+  await signInAs(page, FRONT_DESK_ACCOUNTS.clinician);
+  const session = (await (await page.request.post(API_URL + '/auth/refresh')).json()) as {
+    user: { id: string };
+    accessToken: string;
+  };
+  const owner = session.user.id;
+  const headers = { Authorization: 'Bearer ' + session.accessToken };
+  const patient = randomUUID(),
+    note = randomUUID(),
+    name = 'Billing ' + patient.slice(0, 8);
+  const db = new Client({ connectionString: url });
+  await db.connect();
+  try {
+    await db.query(
+      "INSERT INTO public.patients (id,physician_id,first_name,last_name,date_of_birth,health_card_number,health_card_province) VALUES($1,$2,'Synthetic',$3,'1980-04-01','9876543217AB','ON')",
+      [patient, owner, name],
+    );
+    await db.query(
+      "INSERT INTO public.patient_notes (id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,$4,'Synthetic billing visit','approved',now(),$2)",
+      [note, owner, patient, name],
+    );
+    const board = page
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Visit billing and reconciliation' }) })
+      .last();
+    const button = (text: string) => board.getByRole('button', { name: text, exact: true });
+    const visit = board.getByRole('button', { name: new RegExp(name) });
+    async function review() {
+      await page.getByRole('button', { name: 'End of Day', exact: true }).first().click();
+      await board.locator('summary').first().click();
+      await button('Review visits').click();
+      await expect(visit).toBeVisible();
+    }
+    await review();
+    await visit.click();
+    await button('Prepare OHIP claim').click();
+    const service = board.getByRole('group', { name: /Service 1/ });
+    const code = service.getByLabel('Fee code', { exact: true });
+    await expect(code).toHaveValue('');
+    const checks = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Eligibility for service date' }) })
+      .last();
+    await checks.locator('summary').click();
+    await checks.getByLabel('External check').selectOption('eligible');
+    await checks.getByLabel('Confirmation reference').fill('HCV-SYNTHETIC');
+    await checks.getByRole('checkbox').check();
+    await button('Record eligibility result').click();
+    await expect(checks.locator('summary')).toContainText('Eligible');
+    await code.fill('A007A');
+    await service.getByLabel('Diagnostic code', { exact: true }).fill('250');
+    await service.getByLabel('Total in CAD cents', { exact: true }).fill('3745');
+    await button('Save draft').click();
+    await expect(visit).toContainText('draft');
+    await visit.click();
+    await button('Review OHIP claim').click();
+    await expect(code).toHaveValue('A007A');
+    await expect(service.getByLabel('Diagnostic code', { exact: true })).toHaveValue('250');
+    await expect(service.getByLabel('Total in CAD cents', { exact: true })).toHaveValue('3745');
+    await button('Review billing details').click();
+    const ready = board.getByRole('button', { name: /Mark ready/ });
+    await expect(ready).toBeDisabled();
+    await board.getByLabel('I verified the visit, codes, requirements and fees.').check();
+    await ready.click();
+    await expect(visit).toContainText('ready');
+    const id = (await db.query('SELECT id FROM public.ohip_claims WHERE note_id=$1', [note])).rows[0].id;
+    await page.request.patch(API_URL + '/data/ohip_claims?id=eq.' + id, {
+      headers,
+      data: { status: 'draft' },
+    });
+    const overwritten = await page.request.post(API_URL + '/data/ohip_claims?on_conflict=id', {
+      headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=representation' },
+      data: {
+        id,
+        physician_id: owner,
+        patient_id: patient,
+        health_number: '9876543217',
+        patient_dob: '1980-04-01',
+        status: 'draft',
+      },
+    });
+    expect(overwritten.status()).toBe(403);
+    expect((await db.query('SELECT status FROM public.ohip_claims WHERE id=$1', [id])).rows[0].status).toBe(
+      'ready',
+    );
+    await board.locator('summary', { hasText: 'OHIP batches' }).click();
+    await board.getByLabel('Billing number', { exact: true }).fill('123456');
+    await board.getByLabel('MOH office').fill('P');
+    await board.getByRole('checkbox', { name: new RegExp(name) }).check();
+    await board.getByLabel('I checked the provider and selected claims for testing.').check();
+    const downloading = page.waitForEvent('download');
+    await board.getByRole('button', { name: /Generate test file/ }).click();
+    expect((await downloading).suggestedFilename()).toMatch(/^HG123456\.\d{12}\.txt$/);
+    await expect(visit).toContainText('batched');
+    await page.reload();
+    await review();
+    await button('Record upload').click();
+    await board.getByLabel('Upload reference').fill('Synthetic test upload');
+    await button('I uploaded this entire file through GO Secure').click();
+    await expect(visit).toContainText('submitted');
+    await visit.click();
+    await button('Review OHIP claim').click();
+    const payment = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Record remittance or batch error' }) })
+      .last();
+    await payment.getByLabel('Report reference').fill('Synthetic test advice');
+    const report = payment.getByLabel('Report date');
+    await report.fill((await report.getAttribute('max'))!);
+    await payment.getByRole('combobox', { name: 'Outcome' }).selectOption('paid');
+    await board.getByLabel('I verified the full payment for each service against the report.').check();
+    await board.getByRole('button', { name: /Record outcome/ }).click();
+    await expect(visit).toHaveCount(0);
+    await button('OHIP claims').click();
+    await expect(visit).toContainText('paid');
+    await visit.click();
+    await button('Review OHIP claim').click();
+    await board.locator('summary', { hasText: 'Synthetic test upload' }).click();
+    await expect(board.getByText(/Synthetic test advice/)).toBeVisible();
+    const deposits = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Bank deposits across all dates' }) })
+      .last();
+    await deposits.locator('summary').click();
+    await deposits.getByRole('checkbox', { name: /Synthetic test advice/ }).check();
+    await deposits.getByLabel('Deposit reference').fill(note);
+    await deposits.getByLabel('Bank amount in CAD cents').fill('3700');
+    await deposits.getByLabel('I checked the bank statement and report totals.').check();
+    await expect(button('Record deposit')).toBeDisabled();
+    await deposits.getByLabel('Reason for difference').fill('Test deduction');
+    await deposits.getByLabel('I checked the bank statement and report totals.').check();
+    await button('Record deposit').click();
+    const match = deposits.locator('summary', { hasText: note });
+    await expect(match).toContainText('-$0.45');
+    await match.click();
+    await button('Reverse match').click();
+    await deposits.getByLabel('Reason for reversal').fill('Test correction');
+    await button('Release reports for matching').click();
+    await expect(match).toContainText('Reversed');
+    await expect(deposits.getByRole('checkbox', { name: /Synthetic test advice/ })).toBeVisible();
+    // A later payment revision belongs to the original uploaded position.
+    // Tracking or closing a local inquiry must never revise that amount.
+    const follow = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'OHIP payment follow-up across all dates' }) })
+      .last();
+    const expand = () => follow.locator('summary').first().click();
+    const claim = follow.getByRole('button', { name: new RegExp(name) });
+    const filter = follow.getByRole('combobox', { name: 'Filter', exact: true });
+    const inquiry = follow.locator('summary', { hasText: 'Track a payment inquiry' });
+    const stage = follow.getByRole('combobox', { name: 'Follow-up action' });
+    const save = follow.getByRole('button', { name: 'Save follow-up' });
+    const checked = follow.getByLabel('I checked the file and the follow-up action.');
+    await expand();
+    await filter.selectOption('all');
+    await claim.click();
+    await inquiry.click();
+    await stage.selectOption('sent');
+    const due = follow.getByLabel('Next review date');
+    await due.fill((await due.getAttribute('min'))!);
+    await checked.check();
+    await expect(save).toBeDisabled();
+    await follow.getByLabel('Inquiry reference').fill('INQ-' + note);
+    await expect(checked).not.toBeChecked();
+    await checked.check();
+    await save.click();
+    await expect(claim).toContainText('Due');
+    await expect(follow.locator('summary').first()).toContainText(/Due or changed · [1-9]/);
+    await filter.selectOption('due');
+    await claim.click();
+    await expect(follow.getByText('INQ-' + note, { exact: true })).toBeVisible();
+    await follow.locator('summary', { hasText: 'Record a revised payment' }).click();
+    await follow.getByLabel('Report reference', { exact: true }).fill('Revision-' + note);
+    const revised = follow.getByLabel('Report date', { exact: true });
+    const today = (await revised.getAttribute('max'))!;
+    await revised.fill(today);
+    await follow.getByRole('combobox', { name: 'Outcome' }).selectOption('adjusted');
+    await follow.getByLabel('Reason code', { exact: true }).fill('AD');
+    const ack = follow.getByLabel('I verified the full payment for each service against the report.');
+    await ack.check();
+    const submit = follow.getByRole('button', { name: /Record outcome/ });
+    await expect(submit).toBeDisabled();
+    await follow.getByLabel('Paid in CAD cents').fill('3600');
+    await expect(ack).not.toBeChecked();
+    await expect(follow.getByText(/Change in payment/)).toContainText('-$1.45');
+    await ack.check();
+    await submit.click();
+    await expect(follow).not.toHaveAttribute('open', '');
+    await expand();
+    await expect(claim).toContainText('New report since last review');
+    await expect(claim).toContainText('Shortfall · $1.45');
+    await claim.click();
+    await inquiry.click();
+    await stage.selectOption('closed');
+    await checked.check();
+    await save.click();
+    await expect(claim).toHaveCount(0);
+    await filter.selectOption('closed');
+    await follow.getByRole('searchbox').fill('INQ-' + note);
+    await follow.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(claim).toContainText('Closed');
+    await expect(claim).toContainText('Shortfall · $1.45');
+    await deposits.locator('summary').first().click();
+    await expect(deposits.getByRole('checkbox', { name: new RegExp('Revision-' + note) })).toBeVisible();
+    expect(
+      (await db.query('SELECT paid_cents FROM private.ohip_reviews WHERE claim_id=$1', [id])).rows[0]
+        .paid_cents,
+    ).toBe(3600);
+    await claim.click();
+    const worksheet = follow
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Revise payments for this file' }) })
+      .last();
+    await worksheet.locator('summary').click();
+    const readyFile = page.waitForEvent('download');
+    await worksheet.getByRole('button', { name: 'Download worksheet' }).click();
+    const stream = await (await readyFile).createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    const sheet = Buffer.concat(chunks).toString();
+    expect(sheet).toContain('payment_version,claim,line,');
+    expect(sheet).toContain('A007A,3745,adjusted,3600,AD');
+    expect(sheet).not.toContain(name);
+    expect(sheet).not.toContain('9876543217');
+    const reportRef = worksheet.getByLabel('New report reference');
+    await reportRef.fill('Review-' + note);
+    await worksheet.getByLabel('New report date').fill(today);
+    await worksheet.getByLabel('Completed worksheet (CSV)').setInputFiles({
+      name: 'review.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(sheet.replace('adjusted,3600,AD', 'paid,3745,')),
+    });
+    const preview = worksheet.getByRole('button', { name: 'Preview', exact: true });
+    const approve = worksheet.getByRole('button', { name: /Approve reviewed payments/ });
+    await preview.click();
+    await expect(approve).toContainText('Change in payment $1.45');
+    await reportRef.fill('Final-' + note);
+    await expect(approve).toHaveCount(0);
+    await preview.click();
+    await approve.click();
+    await expect(follow).not.toHaveAttribute('open', '');
+    await expand();
+    await expect(claim).toContainText('New report since last review');
+    await expect(claim).toContainText('Paid · $37.45');
+    await expect(claim).not.toContainText('Shortfall');
+  } finally {
+    await db.query('BEGIN');
+    await db.query("SET LOCAL app.allow_destructive_purge='on'");
+    await db.query('DELETE FROM private.ohip_deposits WHERE physician_id=$1 AND reference=$2', [owner, note]);
+    await db.query('DELETE FROM public.ohip_claims WHERE patient_id=$1 AND physician_id=$2', [
+      patient,
+      owner,
+    ]);
+    await db.query('DELETE FROM public.patient_notes WHERE id=$1 AND physician_id=$2', [note, owner]);
+    await db.query('DELETE FROM public.patients WHERE id=$1 AND physician_id=$2', [patient, owner]);
+    await db.query('COMMIT');
+    await db.end();
+  }
+});

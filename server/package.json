@@ -21,6 +21,7 @@
     "eval:languages:capture": "tsx scripts/capture-languages.ts",
     "check:language-release": "tsx scripts/check-language-release.ts",
     "check:pilot-release": "tsx scripts/check-pilot-release.ts",
+    "check:ohip": "tsx scripts/check-ohip.ts",
     "check:ontario-readiness": "tsx scripts/check-ontario-readiness.ts",
     "check:formulary": "tsx scripts/check-formulary-snapshot.ts",
     "qualify:fhir": "tsx --env-file-if-exists=.env scripts/qualify-fhir.ts",
