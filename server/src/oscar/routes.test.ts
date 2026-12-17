@@ -219,6 +219,10 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
     return { syncId, noteId: seededNoteId, patientId: seededPatientId, consultationId: linkId };
   };
 
+  it('requires authentication when the test adapter is mounted', async () => {
+    assert.equal((await fetch(`${baseUrl}/oscar/integrations`)).status, 401);
+  });
+
   it('requires an active subscription even for the test adapter', async () => {
     await db.adminPool.query(`UPDATE public.gptdoc_subscriptions SET status='canceled' WHERE user_id=$1`, [doctor.id]);
     try { assert.equal((await call(doctor.token, '/oscar/integrations')).status, 402); }
