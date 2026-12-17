@@ -72,6 +72,23 @@ describe('asking whether the EMR helper is installed', () => {
     expect(await pingEmrHelper(20)).toBeNull();
   });
 
+  it('removes the listener and timeout immediately when the card cancels its ping', async () => {
+    const controller = new AbortController();
+    const added = vi.spyOn(window, 'addEventListener');
+    const removed = vi.spyOn(window, 'removeEventListener');
+    const timer = vi.spyOn(window, 'setTimeout');
+    const cleared = vi.spyOn(window, 'clearTimeout');
+    const pending = pingEmrHelper(500, controller.signal);
+    const listener = added.mock.calls.find(([type]) => type === 'message')?.[1];
+    expect(listener).toBeTypeOf('function');
+    expect(timer).toHaveBeenCalledOnce();
+    controller.abort();
+    expect(removed).toHaveBeenCalledWith('message', listener);
+    expect(cleared).toHaveBeenCalledWith(timer.mock.results[0].value);
+    arrive(pong(lastId()));
+    expect(await pending).toBeNull();
+  });
+
   it('asks this page only, never every window', async () => {
     const asked = pingEmrHelper(20);
     expect(posted).toHaveLength(1);
