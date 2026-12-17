@@ -1,4 +1,4 @@
-import {apiPost} from './api/client';
+import {apiPost,type Result} from './api/client';
 import {createPcmCapture,pcmResampler} from './pcmCapture';
 import type {CompanionOfflineQueue,QueueUsage} from './companion/offlineQueue';
 import {companionBuildRefusal} from './companion/gate';
@@ -10,7 +10,7 @@ export interface Pairing {id:string;participant:string;code:string;expiresAt:str
  * screen never has to infer "did it drop?" from a missing word. */
 export type CompanionState='waiting'|'joined'|'approved'|'sharing'|'reconnecting'|'offline-queued'|'connected'|'ended';
 interface Exchange {approved:boolean;phoneJoined:boolean;description:RTCSessionDescriptionInit|null;revision?:number;expiresAt:string}
-type Request=<T>(path:string,body:unknown)=>Promise<{data:T|null;error:{message:string}|null}>;
+type Request=<T>(path:string,body:unknown)=>Promise<Result<T>>;
 interface CaptureGraph{dispose:()=>void}
 export interface OfflineHandoffResult{recordingId:string;uploaded:number;verified:true}
 
@@ -59,6 +59,12 @@ export class PhoneCompanion {
     try{
       const result=await Promise.race([this.request<T>(`/companion/${action}`,body),new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(Error('Pairing connection timed out.')),8000);})]);
       if(this.ended)throw Error('Pairing ended.');
+      // A closed or expired pairing returns 404 on the next exchange. Stop
+      // both audio and retries without sending another close for that pair.
+      if(this.pair&&result.error?.status===404){
+        this.pair=null;
+        this.close();
+      }
       if(result.error||!result.data)throw Error(result.error?.message??'Pairing response unavailable.');
       this.lastReply=Date.now();return result.data;
     }finally{clearTimeout(timeout);}
