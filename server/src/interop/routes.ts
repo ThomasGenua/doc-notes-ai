@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import { createHash } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
@@ -203,6 +204,7 @@ export function interopRoutes(app: Express): void {
   });
 
   app.post('/interop/lab-orders/:id/send', authenticate, requirePaidSubscription, limiter(30, 60_000), async (req, res) => {
+    await refuseLegacyEgress(req.actor, 'outbound lab integration');
     const orderId = typeof req.params.id === 'string' ? req.params.id : '';
     if (!isUuid(orderId)) {
       return res.status(400).json({ error: 'Malformed order id' });

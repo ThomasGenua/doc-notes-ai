@@ -1,16 +1,23 @@
+import { checkUsClaims } from './us-claims.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 for (const route of ['', 'features', 'how-it-works', 'faq', 'pricing', 'practice', 'contact', 'privacy', 'terms']) {
   const html = await readFile('dist/' + (route ? route + '/' : '') + 'index.html', 'utf8');
+  checkUsClaims(html, route || '/');
   assert.match(html, /<h1\b/, route + ' has prerendered content');
   assert.equal((html.match(/<title\b/g) ?? []).length, 1, route + ' has one initial title');
   assert.ok(!html.includes('/src/'), route + ' uses built assets');
+  assert.doesNotMatch(html, /Loading GPTDoc/, route + ' is prerendered, not the SPA shell');
 }
 const faq = await readFile('dist/faq/index.html', 'utf8');
 const landing = await readFile('dist/index.html', 'utf8');
 assert.match(landing, /Finish the note/);
 assert.match(landing, /while the visit is still fresh\./);
 assert.match(landing, /About three weeks/);
+const appShell = await readFile('dist/app.html', 'utf8');
+assert.notEqual(landing, appShell, 'root index.html is the prerendered landing, not the SPA fallback shell');
+assert.equal((landing.match(/rel="canonical"/g) ?? []).length, 1, 'landing has exactly one canonical');
+assert.equal((landing.match(/property="og:image"/g) ?? []).length, 1, 'landing has exactly one og:image');
 assert.match(landing, /href="\/practice"[^>]*>[\s\S]*?Try a sample visit/);
 assert.match(landing, /When AI is used for real visits, audio and relevant encounter data are processed outside Canada by default/);
 assert.match(landing, /Any free-note offer has not yet been confirmed/);

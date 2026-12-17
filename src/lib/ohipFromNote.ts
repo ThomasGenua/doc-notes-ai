@@ -9,10 +9,8 @@
  * or, worse, paid for a service that was not provided.
  */
 
-/** OHIP must receive a claim within six months of the service date. */
-export const OHIP_STALE_DAYS = 183;
-/** Warn when fewer than this many days remain before the six-month limit. */
-export const OHIP_STALE_WARNING_DAYS = 30;
+/** Search range only. Filing windows depend on the applicable program and service date. */
+const REVIEW_LOOKBACK_DAYS = 183;
 
 export interface SignedNoteRow {
   id: string;
@@ -45,9 +43,9 @@ export function ontarioDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
 }
 
-/** Earliest signed-at instant still inside the six-month window from `now`. */
+/** Earliest signed-at instant still inside the review window from `now`. */
 export function unbilledCutoff(now: Date): string {
-  return new Date(now.getTime() - OHIP_STALE_DAYS * DAY_MS).toISOString();
+  return new Date(now.getTime() - REVIEW_LOOKBACK_DAYS * DAY_MS).toISOString();
 }
 
 /** Signed notes with a patient and no OHIP claim linked to them, oldest first. */
@@ -56,12 +54,6 @@ export function unbilledSignedNotes(notes: readonly SignedNoteRow[], claims: rea
   return notes
     .filter((n) => n.signed_at && n.patient_id && !billed.has(n.id))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
-}
-
-/** Days left before OHIP stops accepting a claim for this service date (negative when past). */
-export function daysUntilStale(serviceDate: string, today: string): number {
-  const service = Date.parse(`${serviceDate}T00:00:00Z`), now = Date.parse(`${today}T00:00:00Z`);
-  return OHIP_STALE_DAYS - Math.round((now - service) / DAY_MS);
 }
 
 /** An Ontario card on file is stored as 10 digits plus an optional 2-letter version code. */

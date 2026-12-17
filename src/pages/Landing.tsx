@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { publicSiteUrl } from "@/lib/publicSite";
 import { usePublicMarket } from '@/lib/publicRegion';
+import { HomepageVisit } from '@/components/public/HomepageVisit';
 import { MarketSelector } from '@/components/public/MarketSelector';
 import { priceLabel, unconfirmedPrice } from "@/lib/publicPrices";
 import { SampleCorrection } from "@/components/public/SampleCorrection";
@@ -119,7 +120,7 @@ const Landing = () => {
 
   const faqsEn = [
     { question: "What is GPTDoc?", answer: "An ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." },
-    { question: "Is GPTDoc HIPAA or GDPR compliant?", answer: "No such claim is made. Before using patient data, your clinic must review the applicable provider agreements, hosting, retention and privacy safeguards. The privacy policy explains the processing boundaries; software features alone do not establish compliance." },
+    { question: "What should our clinic review before using patient data?", answer: "Before using patient data, your clinic must review the applicable provider agreements, hosting, retention and privacy safeguards. The privacy policy explains the processing boundaries; software features alone do not establish compliance." },
     { question: "Does it diagnose or suggest treatment?", answer: copy.ai },
     { question: "Where does the recording go, and does the patient have to consent?", answer: "To transcribe and draft, the visit audio is sent to an AI service. The app will not transcribe or draft until you confirm that the patient consented, and the wording you confirm says whether that service is hosted in Canada or processes data outside Canada. By default it processes outside Canada; a Canadian-resident or self-hosted service can be configured instead. Every such disclosure is written to the audit log before the data is sent. The privacy policy has the detail." },
     { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Your existing clinical history stays in your EMR. Signed-note filing through FHIR depends on the connection your clinic has approved." },
@@ -130,7 +131,7 @@ const Landing = () => {
 
   const faqsFr = [
     { question: "Qu'est-ce que GPTDoc ?", answer: "Un compagnon de documentation ambiante destiné aux cliniciennes et cliniciens indépendants. Il enregistre une visite, rédige une note, permet de la réviser et de l'approuver, et suit sa remise au DME existant. Ce n'est pas un DME de remplacement, ni un dispositif de diagnostic, ni une solution certifiée." },
-    { question: "GPTDoc est-il conforme HIPAA ou RGPD ?", answer: "Aucune conformité de ce type n’est revendiquée. Avant d’utiliser des données patient, votre clinique doit examiner les accords avec les fournisseurs, l’hébergement, la conservation et les mesures de confidentialité. Les fonctions logicielles seules n’établissent pas la conformité." },
+    { question: "Que doit vérifier notre clinique avant d’utiliser des données patient ?", answer: "Avant d’utiliser des données patient, votre clinique doit examiner les accords avec les fournisseurs, l’hébergement, la conservation et les mesures de confidentialité. Les fonctions logicielles seules n’établissent pas la conformité." },
     { question: "Est-ce qu'il diagnostique ou propose un traitement ?", answer: copy.ai },
     { question: "Où va l'enregistrement, et le patient doit-il y consentir ?", answer: "Pour transcrire et rédiger, l'audio de la visite est envoyé à un service d'IA. L'application ne transcrit ni ne rédige tant que vous n'avez pas confirmé le consentement du patient, et le texte que vous confirmez indique si ce service est hébergé au Canada ou traite les données hors du Canada. Par défaut, le traitement se fait hors du Canada; un service résidant au Canada ou auto-hébergé peut être configuré à la place. Chaque divulgation de ce type est consignée dans le journal d'audit avant l'envoi des données. La politique de confidentialité donne le détail." },
     { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. Votre historique clinique reste dans votre DME. La transmission de notes signées par FHIR dépend de la connexion approuvée par votre clinique." },
@@ -163,9 +164,12 @@ const Landing = () => {
         <meta property="og:description" content="Ambient documentation for independent clinicians. The clinic EMR remains the system of record." />
         <meta property="og:url" content={publicSiteUrl('/')} />
         <meta property="og:type" content="website" />
-        <meta property="og:image" content={publicSiteUrl('/favicon.png')} />
-        <meta name="twitter:card" content="summary" />
-        <meta name="twitter:image" content={publicSiteUrl('/favicon.png')} />
+        <meta property="og:image" content={publicSiteUrl('/og-image.png')} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="GPTDoc" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:image" content={publicSiteUrl('/og-image.png')} />
         <meta name="twitter:title" content="GPTDoc — Ambient documentation companion" />
         <meta name="twitter:description" content="Ambient documentation for independent clinicians. Not a replacement EMR." />
       </Helmet>
@@ -551,6 +555,7 @@ const Landing = () => {
               <ul className="space-y-2 text-muted-foreground">
                 <li><Link to="/privacy" className="hover:text-foreground transition-colors">{t("footer.privacy")}</Link></li>
                 <li><Link to="/terms" className="hover:text-foreground transition-colors">{t("footer.terms")}</Link></li>
+                {market.homepageAnalytics && <li><HomepageVisit french={language === 'fr'} /></li>}
               </ul>
             </div>
           </div>

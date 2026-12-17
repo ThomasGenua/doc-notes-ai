@@ -6,12 +6,29 @@ Added across the standalone API (`server/migrations/0112_heidi_openevidence.sql`
 
 `server/src/clinical/patient-export-data.ts` assembles the PHIPA access bundle from `EXPORT_TABLES` and `VISIT_EXPORT_QUERIES`. It includes what the clinic actually issued or filed for the patient: signed notes and their revisions, addenda and cosignatures, prescriptions, lab orders and results, patient instructions and their versions and reviews, visit intake and its amendments and reviews, and filed documents with their review and filing records.
 
-Two working stores are deliberately **not** in the bundle:
+The export omits three private working stores.
 
 - `private.visit_document_drafts` — multi-document visit drafts that have not been issued. A draft is working material, not part of the signed chart; carrying it would give a patient a document their clinician never signed or sent.
-- `private.research_threads` — the physician's own literature search threads. They are patient-free working material and belong to the clinician, not to the patient record.
+- `private.research_threads` holds a clinician’s patient-free research discussions.
+- `private.research_collections` holds a clinician’s reading lists and public citation metadata.
 
 The exclusion is pinned by a database test in `server/src/clinical/patient-export.test.ts`, so it cannot drift back in silently.
+
+## Visit bookmarks
+
+In **Consultations**, choose a bookmark type and use **Mark this moment** while recording. For a written passage, select up to 600 characters in the raw transcript and choose **Pin selection**. Search with **Find in transcript**. Enter and Shift+Enter move forward and back through literal matches. Use **Link selection** to associate the current selection with an existing bookmark.
+
+The active visit workspace saves up to 50 bookmarks. It stores character offsets, capture identifiers, timestamps, categories and review state. If a passage disappears or an edit makes its location ambiguous, review it again. **Play from here** starts five seconds before the mark when the original audio is still loaded. A saved timestamp alone cannot restore audio. Attaching or discarding the draft closes its bookmarks. They never become chart text, orders or tasks.
+
+## Reading lists and saved discussions
+
+1. In **Research**, search PubMed with a patient-free question. Select the relevant articles, open **Private reading lists**, enter a title and confirm that it contains no patient information. Each clinician can keep 50 lists of up to 100 citations. The list stores the PMID, title, source hash, read status and star. Adding an updated record preserves the star and marks it unread.
+2. Combine references from several searches. Select up to ten from one list and choose **Open selected references**, or open **Saved literature threads**. Opening either reads only the clinician’s saved data. **Retrieve and check saved references** asks NCBI for those public IDs. The optional PMC lookup tries up to three open-access records. No list title or earlier question goes out in that request.
+3. Review changed records, publication notices and missing quotations. If a check fails, **Start with current records** opens a separate discussion and preserves the original. Flagged records and papers without an abstract are excluded from synthesis and RIS export.
+4. Ask a question locally with **Find verbatim passages**. **View passage in context** highlights the matched text in its source. The match verifies the wording only. Check the interpretation against the study. New claims record whether the words came from an abstract or a PMC excerpt. Older saved claims are checked against either.
+5. Where enabled by `AI_RESEARCH_FOLLOWUPS_ENABLED` and practice policy, clinicians can separately approve a model question over one to five selected abstracts. The model receives that question, up to two prior model questions and the selected public abstracts. Changes to the question or selection clear approval. A discussion holds up to 20 turns. Save it privately or archive and restore it later.
+
+Apply `server/migrations/0137_research_collections.sql` with the normal API migration command before using lists. The existing research provider and regional restrictions still apply. The application does not fetch saved citations in the background.
 
 ## Scribe & Visit Productivity (Heidi-inspired)
 

@@ -23,6 +23,7 @@ import { staffSeatState, type StaffSeatState } from './seat-rule.js';
 export interface StaffMembership {
   practiceId: string;
   practiceName: string;
+  country?: string;
   state: StaffSeatState;
   covered: boolean;
   /**
@@ -35,6 +36,7 @@ export interface StaffMembership {
 
 interface MembershipRow {
   practice_id: string;
+  country: string;
   name: string;
   status: string | null;
   seats: number | null;
@@ -46,7 +48,7 @@ interface MembershipRow {
 /** The practices this account works in as office staff, each with whether its seat is covered. */
 export async function staffMemberships(userId: string, executor: Executor = adminPool, now: Date = new Date()): Promise<StaffMembership[]> {
   const { rows } = await executor.query<MembershipRow>(
-    `SELECT me.practice_id, p.name, ss.status, ss.seats, ss.current_period_start,
+    `SELECT me.practice_id, p.name, p.country, ss.status, ss.seats, ss.current_period_start,
             (SELECT r.seat FROM (
                SELECT o.user_id, row_number() OVER (ORDER BY o.joined_at, o.user_id) AS seat
                  FROM public.practice_members o
@@ -73,6 +75,7 @@ export async function staffMemberships(userId: string, executor: Executor = admi
     return {
       practiceId: row.practice_id,
       practiceName: row.name,
+      ...(row.country === 'US' ? { country: 'US' } : {}),
       state: decided.state,
       covered: decided.covered,
       twoFactorMissing: row.two_factor_missing === true,
@@ -157,7 +160,7 @@ export function chooseMembership(memberships: StaffMembership[], practiceId: str
  * cancelled or two-factor required while the request was on its way is
  * refused, not raced.
  */
-export async function confirmFrontDesk(tx: Executor, staffUserId: string, practiceId: string, clinicianId: string): Promise<void> {
+export async function confirmFrontDesk(tx: Executor, staffUserId: string, practiceId: string, clinicianId: string): Promise<StaffMembership> {
   await tx.query(
     `SELECT 1 FROM public.practice_members
       WHERE practice_id = $1 AND user_id = ANY($2::uuid[])
@@ -174,4 +177,5 @@ export async function confirmFrontDesk(tx: Executor, staffUserId: string, practi
   if (!membership.covered) throw NO_SEAT;
   if (membership.twoFactorMissing) throw TWO_FACTOR_REQUIRED;
   if (!(await allowedClinicians(practiceId, tx)).some((c) => c.id === clinicianId)) throw NOT_SHARED;
+  return membership;
 }

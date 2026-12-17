@@ -1,7 +1,9 @@
+import { collectionAction } from './research-collections.js';
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { config } from '../../config.js';
-import { dataBoundaryRefusal, gatewayUrl } from '../../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayHost, gatewayUrl } from '../../ai/boundary.js';
 import { AiProviderNotConfiguredError, chatCompletionWithFailover } from '../../ai/providers.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { accountRegion } from '../../account/workspace-region.js';
@@ -130,7 +132,7 @@ export async function loadBriefSources(selected: { pmid: string; hash: string; o
     if (!requested || source.hash !== requested.hash || !source.abstract) {
       throw new WorkflowError(409, 'A selected source changed or lacks an abstract. Retrieve the current sources again.');
     }
-    if (source.notices.length || source.publicationTypes.some(t => /erratum|retract|expression of concern/i.test(t))) {
+    if (source.notices.length || source.publicationTypes.some(t => /erratum|retract|expression of concern|corrected and republished/i.test(t))) {
       throw new WorkflowError(409, 'A selected source carries a publication notice. Review or deselect it before synthesizing.');
     }
     const pmcid = pmcIds[source.pmid] ?? null;
@@ -165,10 +167,42 @@ async function fetchPmcExcerpt(pmcid: string): Promise<string | null> {
   }
 }
 
+// Only explicitly reviewed public identifiers reach the provider. Saved
+// titles, previous answers, collection names and questions stay local.
+export async function readCitations(ids: string[], includeOa: boolean) {
+  const medlineText = await retrieve('efetch', {
+    id: ids.join(','),
+    rettype: 'medline',
+    retmode: 'text',
+  });
+  const baseSources = parseMedline(medlineText, ids);
+  const pmcMap = extractPmcIdsFromMedline(medlineText);
+  const sources: DeepResearchSource[] = [];
+  let oaFetched = 0;
+
+  for (const src of baseSources) {
+    const pmcid = pmcMap[src.pmid] ?? null;
+    let openAccessExcerpt: string | null = null;
+    if (includeOa && pmcid && oaFetched < 3) {
+      oaFetched += 1;
+      openAccessExcerpt = await fetchPmcExcerpt(pmcid);
+    }
+    sources.push({
+      ...src,
+      pmcid,
+      openAccessExcerpt,
+      evidenceTier: classifyEvidenceTier(src.publicationTypes),
+    });
+  }
+
+  return ids.map(id => sources.find(source => source.pmid === id)!);
+}
+
 const threadPayloadSchema = z
   .object({
     question: plainQuestionSchema,
     queryUsed: z.string().trim().min(1).max(1600),
+    selected: z.array(pmidSchema).max(10).refine(ids => new Set(ids).size === ids.length).optional(),
     sources: z
       .array(
         z
@@ -198,6 +232,7 @@ const threadPayloadSchema = z
                   .object({
                     pmid: pmidSchema,
                     quote: z.string().max(1500),
+                    sourceType: z.enum(['abstract','pmc_oa']).optional(),
                     answer: z.string().max(1000).optional(),
                   })
                   .strict(),
@@ -210,7 +245,23 @@ const threadPayloadSchema = z
   })
   .strict();
 
+function followupProvider() {
+  return config.AI_RESEARCH_FOLLOWUPS_ENABLED ? gatewayHost() : null;
+}
+
 export async function researchDeepAction(actor: Actor, action: string, raw: unknown): Promise<unknown> {
+  if (action.startsWith('collection-')) return collectionAction(actor, action, raw);
+  if (action === 'reload-sources') {
+    const body = parse(z.object({
+      ids: z.array(pmidSchema).min(1).max(10).refine(values => new Set(values).size === values.length),
+      includePmcOpenAccess: z.boolean(), confirmed: z.literal(true),
+    }).strict(), raw);
+    return withProvider(actor, async () => ({
+      sources: await readCitations(body.ids, body.includePmcOpenAccess),
+      followupProvider: followupProvider(),
+      retrievedAt: new Date().toISOString(),
+    }));
+  }
   if (action === 'canadian-index') {
     const body = parse(
       z
@@ -231,6 +282,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
   if (action === 'odb-badges') {
     const body = parse(odbBadgesRequest, raw);
     if (!await hasCanadianPractice(actor)) throw new WorkflowError(403, 'Canadian formulary lookup requires a Canadian practice or profile.');
+    await refuseLegacyEgress(actor, 'external drug lookup');
     return { badges: await odbBadgeResults(body.terms, body.province) };
   }
 
@@ -286,35 +338,12 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
         };
       }
 
-      const medlineText = await retrieve('efetch', {
-        id: found.idlist.join(','),
-        rettype: 'medline',
-        retmode: 'text',
-      });
-      const baseSources = parseMedline(medlineText, found.idlist);
-      const pmcMap = extractPmcIdsFromMedline(medlineText);
-      const sources: DeepResearchSource[] = [];
-      let oaFetched = 0;
-
-      for (const src of baseSources) {
-        const pmcid = pmcMap[src.pmid] ?? null;
-        let openAccessExcerpt: string | null = null;
-        if (body.includePmcOpenAccess && pmcid && oaFetched < 3) {
-          openAccessExcerpt = await fetchPmcExcerpt(pmcid);
-          if (openAccessExcerpt) oaFetched += 1;
-        }
-        sources.push({
-          ...src,
-          pmcid,
-          openAccessExcerpt,
-          evidenceTier: classifyEvidenceTier(src.publicationTypes),
-        });
-      }
-
+      const sources = await readCitations(found.idlist, body.includePmcOpenAccess);
       return {
         queryUsed,
         queryTranslation: found.querytranslation ?? queryUsed,
         total: found.count,
+        followupProvider: followupProvider(),
         sources,
         retrievedAt: new Date().toISOString(),
       };
@@ -353,6 +382,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
         'AI deep evidence briefs are disabled pending validation. Retrieved abstracts, PMC Open Access excerpts and local passage search remain available.',
       );
     }
+    await refuseLegacyEgress(actor, 'legacy research model');
     const refusal = dataBoundaryRefusal();
     if (refusal) throw new WorkflowError(503, refusal);
     await assertAiAccess(actor.userId);
@@ -481,6 +511,11 @@ Rules:
         .strict(),
       raw,
     );
+    const pmids = new Set(body.payload.sources.map(s => s.pmid));
+    if (pmids.size !== body.payload.sources.length || body.payload.selected?.some(p => !pmids.has(p)) ||
+        body.payload.turns.some(t => t.claims.some(c => !pmids.has(c.pmid)))) {
+      throw new WorkflowError(400, 'Check the selected sources and cited identifiers.');
+    }
     const hash = digest({ id: body.id, title: body.title, mode: body.mode, payload: body.payload });
     return withActor(actor, async (tx) => {
       await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`research-thread:${actor.userId}:${body.id}`]);

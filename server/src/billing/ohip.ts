@@ -16,6 +16,8 @@
  * screen that generates the file, not just here.
  */
 
+import { z } from 'zod';
+
 export interface OhipServiceItem {
   /** Fee schedule code: letter, three digits, suffix letter — e.g. A007A. */
   feeCode: string;
@@ -80,7 +82,12 @@ export function healthNumberValid(healthNumber: string): boolean {
 }
 
 const FEE_CODE = /^[A-Z]\d{3}[A-Z]$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isoDate = z.iso.date();
+const validDate = (day: string) => isoDate.safeParse(day).success && day.slice(0, 4) !== '0000';
+
+function invalidOptional(value: unknown, pattern: RegExp) {
+  return value != null && value !== '' && (typeof value !== 'string' || !pattern.test(value));
+}
 
 function isoToYyyymmdd(iso: string): string {
   return iso.replaceAll('-', '');
@@ -90,26 +97,31 @@ function isoToYyyymmdd(iso: string): string {
 export function validateClaim(claim: OhipClaimInput): string[] {
   const issues: string[] = [];
 
-  if (!/^\d{10}$/.test(claim.healthNumber)) {
+  if (!['HCP', 'RMB'].includes(claim.paymentProgram) || !['P', 'S'].includes(claim.payee))
+    issues.push('Check payment program and payee');
+  if (typeof claim.healthNumber !== 'string' || !/^\d{10}$/.test(claim.healthNumber)) {
     issues.push('Health number must be exactly 10 digits');
   } else if (!healthNumberValid(claim.healthNumber)) {
     issues.push('Health number fails its check digit — re-read the card');
   }
-  if (!/^[A-Z]{0,2}$/.test(claim.versionCode)) {
+  if (typeof claim.versionCode !== 'string' || !/^[A-Z]{0,2}$/.test(claim.versionCode)) {
     issues.push('Version code must be zero to two uppercase letters');
   }
-  if (!ISO_DATE.test(claim.patientDob)) {
+  if (!validDate(claim.patientDob)) {
     issues.push('Patient date of birth is required (YYYY-MM-DD)');
   }
-  if (claim.referringProviderNumber && !/^\d{6}$/.test(claim.referringProviderNumber)) {
+  if (invalidOptional(claim.referringProviderNumber, /^\d{6}$/)) {
     issues.push('Referring provider number must be 6 digits when present');
   }
-  if (claim.facilityNumber && !/^[0-9A-Z]{1,4}$/.test(claim.facilityNumber)) {
+  if (invalidOptional(claim.facilityNumber, /^[0-9A-Z]{1,4}$/)) {
     issues.push('Facility (master) number must be up to 4 characters');
   }
-  if (claim.admissionDate && !ISO_DATE.test(claim.admissionDate)) {
+  if (claim.admissionDate && !validDate(claim.admissionDate)) {
     issues.push('Admission date must be YYYY-MM-DD when present');
   }
+  if (invalidOptional(claim.serviceLocation, /^[A-Z]{1,4}$/))
+    issues.push('Service location must be up to four letters');
+  if (!Array.isArray(claim.items)) return [...issues, 'Claim items are required'];
   if (claim.items.length === 0) {
     issues.push('A claim needs at least one service item');
   }
@@ -118,7 +130,11 @@ export function validateClaim(claim: OhipClaimInput): string[] {
   }
   claim.items.forEach((item, index) => {
     const at = `Item ${index + 1}`;
-    if (!FEE_CODE.test(item.feeCode)) {
+    if (!item || typeof item !== 'object') {
+      issues.push(at + ' is missing');
+      return;
+    }
+    if (typeof item.feeCode !== 'string' || !FEE_CODE.test(item.feeCode)) {
       issues.push(`${at}: fee code must look like A007A`);
     }
     if (!Number.isInteger(item.feeCents) || item.feeCents < 0 || item.feeCents > 999999) {
@@ -127,10 +143,14 @@ export function validateClaim(claim: OhipClaimInput): string[] {
     if (!Number.isInteger(item.services) || item.services < 1 || item.services > 99) {
       issues.push(`${at}: number of services must be 1–99`);
     }
-    if (!ISO_DATE.test(item.serviceDate)) {
+    if (!validDate(item.serviceDate)) {
       issues.push(`${at}: service date must be YYYY-MM-DD`);
-    }
-    if (item.diagnosticCode && !/^[0-9A-Z]{1,4}$/.test(item.diagnosticCode)) {
+    } else if (
+      item.serviceDate < claim.patientDob ||
+      (claim.admissionDate && item.serviceDate < claim.admissionDate)
+    )
+      issues.push(at + ' precedes birth or admission');
+    if (invalidOptional(item.diagnosticCode, /^[0-9A-Z]{1,4}$/)) {
       issues.push(`${at}: diagnostic code must be 1–4 characters when present`);
     }
   });
@@ -140,20 +160,25 @@ export function validateClaim(claim: OhipClaimInput): string[] {
 
 export function validateBatch(batch: OhipBatchInput): string[] {
   const issues: string[] = [];
-  if (!/^\d{8}$/.test(batch.batchDate)) issues.push('Batch date must be YYYYMMDD');
+  if (
+    typeof batch.batchDate !== 'string' ||
+    !/^\d{8}$/.test(batch.batchDate) ||
+    !validDate(batch.batchDate.replace(/^(....)(..)(..)$/, '$1-$2-$3'))
+  )
+    issues.push('Batch date must be YYYYMMDD');
   if (!Number.isInteger(batch.batchSequence) || batch.batchSequence < 1 || batch.batchSequence > 9999) {
     issues.push('Batch sequence must be 1–9999');
   }
-  if (!/^[0-9A-Z]{4}$/.test(batch.groupNumber)) {
+  if (typeof batch.groupNumber !== 'string' || !/^[0-9A-Z]{4}$/.test(batch.groupNumber)) {
     issues.push('Group number must be 4 characters (0000 for solo practice)');
   }
-  if (!/^\d{6}$/.test(batch.providerNumber)) {
+  if (typeof batch.providerNumber !== 'string' || !/^\d{6}$/.test(batch.providerNumber)) {
     issues.push('Provider (billing) number must be 6 digits');
   }
-  if (!/^\d{2}$/.test(batch.specialtyCode)) {
+  if (typeof batch.specialtyCode !== 'string' || !/^\d{2}$/.test(batch.specialtyCode)) {
     issues.push('Specialty code must be 2 digits (00 for family practice)');
   }
-  if (!/^[A-Z]$/.test(batch.mohOfficeCode)) {
+  if (typeof batch.mohOfficeCode !== 'string' || !/^[A-Z]$/.test(batch.mohOfficeCode)) {
     issues.push('MOH office code must be a single letter');
   }
   return issues;
@@ -175,7 +200,7 @@ function record(...fields: string[]): string {
   const body = fields.join('');
   if (body.length > RECORD_LENGTH) {
     // A field wider than its column is a bug in this file, not in the claim.
-    throw new Error(`record overflows ${RECORD_LENGTH} chars: ${body.slice(0, 20)}…`);
+    throw new Error(`record overflows ${RECORD_LENGTH} chars: field too wide`);
   }
   return body.padEnd(RECORD_LENGTH, ' ');
 }
@@ -195,6 +220,8 @@ export function buildBatchFile(batch: OhipBatchInput, claims: OhipClaimInput[]):
     if (issues.length) throw new Error(`invalid claim ${i + 1}: ${issues.join('; ')}`);
   }
 
+  if (claims.length > 9999 || claims.reduce((n, c) => n + c.items.length, 0) > 9999)
+    throw new Error('invalid batch: too many items for the trailer');
   const lines: string[] = [];
 
   // Batch header — HEB: who is billing, and which file this is.
@@ -256,19 +283,14 @@ export function buildBatchFile(batch: OhipBatchInput, claims: OhipClaimInput[]):
   }
 
   // Batch trailer — HEE: the counts the ministry reconciles against.
-  lines.push(
-    record('HEE', num(headerCount, 4), num(rmbCount, 4), num(itemCount, 4), num(0, 4)),
-  );
+  lines.push(record('HEE', num(headerCount, 4), num(rmbCount, 4), num(itemCount, 4), num(0, 4)));
 
   return lines.join('\r\n') + '\r\n';
 }
 
 /** Total submitted across a set of claims, for the batch ledger row. */
 export function totalFeeCents(claims: OhipClaimInput[]): number {
-  return claims.reduce(
-    (sum, claim) => sum + claim.items.reduce((s, item) => s + item.feeCents, 0),
-    0,
-  );
+  return claims.reduce((sum, claim) => sum + claim.items.reduce((s, item) => s + item.feeCents, 0), 0);
 }
 
 /**

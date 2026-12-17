@@ -36,7 +36,7 @@ const TEST_DEADLINE_MS = 5_000;
 
 describe('mail delivery is bounded', () => {
   const realFetch = globalThis.fetch;
-  let send: typeof import('./mailer.js').send;
+  let send: typeof import('./mailer.js').sendClinicalMail;
 
   /** Set per test: what the stubbed Resend endpoint does. */
   let respond: (signal: AbortSignal | null | undefined) => Promise<Response>;
@@ -62,7 +62,7 @@ describe('mail delivery is bounded', () => {
       return realFetch(...args);
     }) as typeof fetch;
 
-    ({ send } = await import('./mailer.js'));
+    ({ sendClinicalMail: send } = await import('./mailer.js'));
   });
 
   after(() => {
@@ -105,7 +105,7 @@ describe('mail delivery is bounded', () => {
     respond = hang;
 
     const started = Date.now();
-    await assert.rejects(send(mail), /timed out/);
+    await assert.rejects(send(mail, 'CA'), /timed out/);
     const elapsed = Date.now() - started;
 
     // The claim is the bound, not the wording. Without it this call sits until
@@ -119,7 +119,7 @@ describe('mail delivery is bounded', () => {
     // wrong system; one naming the mail provider and the bound does not.
     respond = hang;
 
-    await assert.rejects(send(mail), (err: Error) => {
+    await assert.rejects(send(mail, 'CA'), (err: Error) => {
       assert.match(err.message, new RegExp(`timed out after ${TIMEOUT_MS}ms`));
       return true;
     });
@@ -128,7 +128,7 @@ describe('mail delivery is bounded', () => {
   it('distinguishes a refusal from a stall', async () => {
     respond = async () => new Response('domain not verified', { status: 403 });
 
-    await assert.rejects(send(mail), (err: Error) => {
+    await assert.rejects(send(mail, 'CA'), (err: Error) => {
       assert.match(err.message, /Mail delivery failed: 403/);
       assert.doesNotMatch(err.message, /timed out/);
       return true;
@@ -140,7 +140,7 @@ describe('mail delivery is bounded', () => {
     // rejected would put a sign-in token and a clinician's address there.
     respond = async () => new Response('x'.repeat(10_000), { status: 400 });
 
-    await assert.rejects(send(mail), (err: Error) => {
+    await assert.rejects(send(mail, 'CA'), (err: Error) => {
       assert.ok(err.message.length < 400, `error was ${err.message.length} chars`);
       return true;
     });
@@ -157,7 +157,7 @@ describe('mail delivery is bounded', () => {
         { status: 500 },
       );
 
-    await assert.rejects(send(mail), /Mail delivery failed: 500/);
+    await assert.rejects(send(mail, 'CA'), /Mail delivery failed: 500/);
   });
 
   it('ignores an override that would remove the bound', async () => {
@@ -185,7 +185,7 @@ describe('mail delivery is bounded', () => {
   it('succeeds normally, and still arms the bound when it does', async () => {
     respond = async () => new Response('{"id":"abc"}', { status: 200 });
 
-    await send(mail);
+    await send(mail, 'CA');
     assert.ok(sawSignal, 'the delivery went out with no deadline on it');
   });
 });

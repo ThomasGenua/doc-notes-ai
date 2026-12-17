@@ -12,10 +12,12 @@ import { RateLimitNotice } from '@/components/RateLimitNotice';
 import { UnsavedWorkGuard } from '@/components/UnsavedWorkGuard';
 import { DeploymentUpdateNotice } from '@/components/DeploymentUpdateNotice';
 
+import { PracticeJurisdictionProvider } from './PracticeJurisdictionProvider';
+
 const client = new QueryClient();
 export default function ClinicalProviders() {
-  return <QueryClientProvider client={client}><AuthProvider><DesktopProvider><CountryProvider><WorkspaceRegionProvider><TooltipProvider>
+  return <QueryClientProvider client={client}><AuthProvider><DesktopProvider><PracticeJurisdictionProvider><CountryProvider><WorkspaceRegionProvider><TooltipProvider>
     <Toaster /><Sonner /><RateLimitNotice /><UnsavedWorkGuard /><DeploymentUpdateNotice />
     <Suspense fallback={<p role="status" className="p-8">Loading your workspace…</p>}><Outlet /></Suspense>
-  </TooltipProvider></WorkspaceRegionProvider></CountryProvider></DesktopProvider></AuthProvider></QueryClientProvider>;
+  </TooltipProvider></WorkspaceRegionProvider></CountryProvider></PracticeJurisdictionProvider></DesktopProvider></AuthProvider></QueryClientProvider>;
 }

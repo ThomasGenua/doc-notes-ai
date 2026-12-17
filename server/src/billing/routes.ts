@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
+import { persistBatch } from './batch-ledger.js';
 import express, { type Express } from 'express';
 import { authenticate, requireRecordAccess } from '../middleware.js';
 import { withActor } from '../db.js';
 import {
-  batchFileName,
-  buildBatchFile,
-  totalFeeCents,
   validateBatch,
   validateClaim,
   type OhipBatchInput,
@@ -120,7 +118,8 @@ export function billingRoutes(app: Express): void {
                   admission_date::text AS admission_date, service_location, items, status
              FROM public.ohip_claims
             WHERE id = ANY($1) AND physician_id = $2
-            ORDER BY created_at
+              AND NOT EXISTS (SELECT 1 FROM private.ohip_reviews r WHERE r.claim_id=ohip_claims.id)
+            ORDER BY created_at,id
               FOR UPDATE`,
           [claimIds, req.actor.userId],
         );
@@ -143,71 +142,7 @@ export function billingRoutes(app: Express): void {
           return { status: 400 as const, error: claimIssues.join('; ') };
         }
 
-        // Date and sequence from the same clock in the same statement.
-        const { rows: seqRows } = await tx.query<{ next: number; batch_date: string }>(
-          `SELECT COALESCE(MAX(batch_sequence), 0) + 1 AS next,
-                  to_char(CURRENT_DATE, 'YYYYMMDD') AS batch_date
-             FROM public.ohip_claim_batches
-            WHERE physician_id = $1 AND batch_date = CURRENT_DATE`,
-          [req.actor.userId],
-        );
-        const batchSequence = Number(seqRows[0]?.next ?? 1);
-        const batchDate = seqRows[0]!.batch_date;
-        const batch: OhipBatchInput = { ...provider, batchDate, batchSequence };
-
-        const content = buildBatchFile(batch, inputs);
-        const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
-        const fileName = batchFileName(batch);
-
-        const { rows: batchRows } = await tx.query<{ id: string }>(
-          `INSERT INTO public.ohip_claim_batches
-             (physician_id, batch_date, batch_sequence, group_number, provider_number,
-              specialty_code, moh_office_code, file_name, file_sha256, claim_count,
-              total_fee_cents)
-           VALUES ($1, CURRENT_DATE, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           RETURNING id`,
-          [
-            req.actor.userId,
-            batchSequence,
-            batch.groupNumber,
-            batch.providerNumber,
-            batch.specialtyCode,
-            batch.mohOfficeCode,
-            fileName,
-            sha256,
-            rows.length,
-            totalFeeCents(inputs),
-          ],
-        );
-        const batchId = batchRows[0]!.id;
-
-        // status = 'ready' repeated here even though every row was just read
-        // as ready under FOR UPDATE: if this ever moves fewer rows than the
-        // file names, the whole transaction — ledger row included — aborts
-        // rather than leave a file on record that disagrees with the claims.
-        const { rowCount } = await tx.query(
-          `UPDATE public.ohip_claims
-              SET status = 'batched', batch_id = $1
-            WHERE id = ANY($2) AND physician_id = $3 AND status = 'ready'`,
-          [batchId, claimIds, req.actor.userId],
-        );
-        if (rowCount !== claimIds.length) {
-          throw new Error(
-            `ohip batch ${batchId}: expected to move ${claimIds.length} claims, moved ${rowCount ?? 0}`,
-          );
-        }
-
-        return {
-          status: 200 as const,
-          payload: {
-            batchId,
-            fileName,
-            fileSha256: sha256,
-            content,
-            claimCount: rows.length,
-            totalFeeCents: totalFeeCents(inputs),
-          },
-        };
+        return persistBatch(tx,req.actor,provider,rows.map(r=>r.id),inputs);
       });
 
       if (result.status !== 200) {
@@ -227,7 +162,8 @@ export function billingRoutes(app: Express): void {
         const { rowCount } = await tx.query(
           `UPDATE public.ohip_claim_batches
               SET status = 'submitted', submitted_at = now()
-            WHERE id = $1 AND physician_id = $2 AND status = 'generated'`,
+            WHERE id = $1 AND physician_id = $2 AND status = 'generated'
+              AND NOT EXISTS (SELECT 1 FROM private.ohip_attempts a WHERE a.batch_id=ohip_claim_batches.id)`,
           [batchId, req.actor.userId],
         );
         if (!rowCount) return false;
@@ -317,7 +253,8 @@ export function billingRoutes(app: Express): void {
                  FROM public.ohip_claims
                 WHERE physician_id = $1
                   AND status IN ('batched', 'submitted', 'paid', 'rejected')
-                  AND health_number = ANY($2)`,
+                  AND health_number = ANY($2)
+                  AND NOT EXISTS (SELECT 1 FROM private.ohip_reviews r WHERE r.claim_id=ohip_claims.id)`,
               [req.actor.userId, healthNumbers],
             );
             candidates = rows.map((row) => ({

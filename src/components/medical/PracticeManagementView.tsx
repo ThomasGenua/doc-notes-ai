@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Building2, Plus, Users, UserPlus, Crown, Shield, User, Trash2, Settings } from 'lucide-react';
+import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
 import { DEFAULT_JURISDICTION, JURISDICTIONS, type JurisdictionCode } from '@/lib/jurisdiction';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
@@ -33,6 +34,7 @@ interface PracticeMember {
 
 export default function PracticeManagementView() {
   const { user } = useAuth();
+  const { refresh: refreshJurisdiction } = usePracticeJurisdiction();
   const [practices, setPractices] = useState<Practice[]>([]);
   const [members, setMembers] = useState<PracticeMember[]>([]);
   const [selectedPractice, setSelectedPractice] = useState<Practice | null>(null);
@@ -142,6 +144,7 @@ export default function PracticeManagementView() {
     setNewPracticeSubdivision('');
     setIsCreating(false);
     window.dispatchEvent(new Event('workspace-region-changed'));
+    await refreshJurisdiction();
     fetchPractices();
   };
 

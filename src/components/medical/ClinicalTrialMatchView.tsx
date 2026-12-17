@@ -1,3 +1,4 @@
+import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,7 @@ async function searchTrials(condition: string, age?: number, gender?: string): P
 }
 
 export function ClinicalTrialMatchView() {
+  const practice = usePracticeJurisdiction();
   const { user } = useAuth();
   const [patients, setPatients] = useState<PatientLite[]>([]);
   const [selected, setSelected] = useState<string>("");
@@ -135,6 +137,9 @@ export function ClinicalTrialMatchView() {
     }
   }
 
+  if (practice.loading || practice.failed || practice.code === 'US') {
+    return <p>External clinical trial searches are unavailable for this practice.</p>;
+  }
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div className="flex items-center gap-3">

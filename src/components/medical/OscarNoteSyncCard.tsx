@@ -77,7 +77,7 @@ export function OscarNoteSyncCard({ noteId }: { noteId: string }) {
 
       {state.mode === 'live' ? (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-          Live write-back remains disabled until the request schema for this OSCAR installation's note endpoint has been verified. GPTDoc will not invent a clinical payload.
+          Direct OSCAR note write-back is disabled. If this clinic has a qualified OSCAR FHIR bridge, use the clinic FHIR filing panel and verify the destination receipt.
         </p>
       ) : status === 'UNKNOWN' ? (
         <p className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">

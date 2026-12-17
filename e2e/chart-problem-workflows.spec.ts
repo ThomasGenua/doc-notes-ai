@@ -1,15 +1,4 @@
-import type { Page } from '@playwright/test';
-import { test, expect, openApp, openTool, listName } from './fixtures';
-
-async function addPatient(page: Page, first: string) {
-  const patient = { first, last: `CASE-${Date.now()}` };
-  await page.getByRole('button', { name: 'Patients', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Add Patient', exact: true }).first().click();
-  await page.locator('#firstName').fill(patient.first); await page.locator('#lastName').fill(patient.last);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText(listName(patient)).first()).toBeVisible();
-  return patient;
-}
+import { test, expect, addPatient, openApp, openTool, listName } from './fixtures';
 
 test('edited work and referral letters survive navigation as exact read-only chart snapshots', async ({ bobPage: page }) => {
   test.setTimeout(120000);

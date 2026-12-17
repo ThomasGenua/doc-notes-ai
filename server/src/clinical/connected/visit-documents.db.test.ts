@@ -139,9 +139,42 @@ describe('visit document drafts and research threads — restricted database',{s
     assert.deepEqual(role,{rolsuper:false,rolbypassrls:false});
   });
 
+  it('stores only private public-reference lists with replay and stale-edit protection', async () => {
+    const id=randomUUID();
+    const entry={pmid:'123',title:'Synthetic paper',hash:hash64(),starred:true,read:false};
+    const body={id,title:'Reading list',entries:[entry],mutationId:randomUUID(),expectedVersion:0,noPatientData:true};
+    for (const invalid of [{noPatientData:false},{entries:[entry,entry]},{entries:[{...entry,abstract:'unexpected'}]}]) {
+      await assert.rejects(research(owner,'collection-save',{...body,...invalid}),{status:400});
+    }
+    assert.deepEqual(await research(owner,'collection-save',body),{id,version:1});
+    assert.deepEqual(await research(owner,'collection-save',body),{id,version:1});
+    await assert.rejects(research(owner,'collection-save',{...body,title:'Changed replay'}),{status:409});
+    assert.deepEqual(await research(peer,'collection-list',{}),{items:[]});
+    assert.equal((await db.withActor(peer,tx=>tx.query('SELECT id FROM private.research_collections WHERE id=$1',[id]))).rowCount,0);
+    const update={...body,entries:[{...entry,read:true}],expectedVersion:1,mutationId:randomUUID()};
+    await assert.rejects(research(peer,'collection-save',update),{status:409});
+    const edits=await Promise.allSettled([research(owner,'collection-save',update),
+      research(owner,'collection-save',{...update,mutationId:randomUUID()})]);
+    assert.equal(edits.filter(e=>e.status==='fulfilled').length,1);
+    assert.equal(edits.find(e=>e.status==='rejected')?.reason.status,409);
+    const lists=await research(owner,'collection-list',{}) as {items:{entries:unknown;version:number}[]};
+    assert.deepEqual(lists.items[0]?.entries,update.entries);
+    assert.equal(lists.items[0]?.version,2);
+    await assert.rejects(research(owner,'collection-delete',{id,confirmed:true,expectedVersion:1}),{status:409});
+    await assert.rejects(research(peer,'collection-delete',{id,confirmed:true,expectedVersion:2}),{status:409});
+    await research(owner,'collection-delete',{id,confirmed:true,expectedVersion:2});
+    assert.deepEqual(await research(owner,'collection-list',{}),{items:[]});
+  });
+
+  it('rejects a saved selection outside the thread and duplicate selections',async()=>{
+    for(const selected of [['12345678','12345678'],['999']]) {
+      await assert.rejects(research(owner,'thread-save',threadBody(randomUUID(),{payload:threadPayload({selected})})),{status:400});
+    }
+  });
+
   // F. researchDeepAction threads
   it('saves, replays, refuses stale versions, archives and hides research threads',async()=>{
-    const id=randomUUID(),body=threadBody(id);
+    const id=randomUUID(),body=threadBody(id,{payload:threadPayload({selected:['12345678']})});
     assert.deepEqual(await research(owner,'thread-save',body),{id,version:1});
     assert.deepEqual(await research(owner,'thread-save',body),{id,version:1});
     await assert.rejects(research(owner,'thread-save',{...threadBody(id),expectedVersion:0,mutationId:randomUUID(),title:'Synthetic renamed thread'}),

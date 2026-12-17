@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -57,6 +58,7 @@ export function preChartBriefRoutes(app: Express): void {
     };
     if (!appointmentId) return res.status(400).json({ error: 'appointmentId is required' });
 
+    await refuseLegacyEgress(req.actor, 'legacy gateway');
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 

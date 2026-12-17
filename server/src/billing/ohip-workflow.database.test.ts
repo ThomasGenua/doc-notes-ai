@@ -1,0 +1,807 @@
+import { after, before, describe, it } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
+import type { Actor } from '../db.js';
+import type { displayVisit } from './ohip-visit.js';
+
+const configured = !!(
+  process.env.DATABASE_URL &&
+  process.env.DATABASE_ADMIN_URL &&
+  process.env.JWT_SIGNING_KEY
+);
+const person = (): Actor => ({ userId: randomUUID(), email: randomUUID() + '@example.invalid' });
+describe('Ontario signed-visit fee-for-service workflow', { skip: !configured }, () => {
+  const actor = person(),
+    other = person(),
+    patient = randomUUID(),
+    noteId = randomUUID(),
+    second = randomUUID(),
+    practice = randomUUID();
+  let db: typeof import('../db.js');
+  let action: typeof import('./ohip-workflow.js').ohipAction;
+  let board: typeof import('./visit-board.js').billingBoard;
+  let day: string;
+  const run = <T = unknown>(a: string, b: unknown) => action(actor, a, b) as Promise<T>;
+  const open = (note = noteId) => run<ReturnType<typeof displayVisit>>('open', { noteId: note });
+  async function current() {
+    const data = (await board(actor, { from: day, through: day })).billing!;
+    return data.items.find((i) => i.noteId === noteId)!;
+  }
+  type Queue = {
+    today: string;
+    count: number;
+    short: number;
+    excess: number;
+    awaiting: number;
+    items: Array<{
+      file: string;
+      batchId: string;
+      day: string;
+      age: number;
+      changed: boolean;
+      nextDay: string | null;
+      report: string | null;
+      paid: number | null;
+      rejected: number;
+    }>;
+  };
+  const queue = (filter = 'open', search = '', offset = 0) =>
+    run<Queue>('payments', { filter, search, offset });
+  const inspect = (batchId: string, note = noteId) =>
+    run<{
+      stamp: string;
+      history: Array<{ stage: string; report: string | null; reference: string | null }>;
+      advice: Array<{ reference: string; lines: unknown[] }>;
+    }>('payment', { batchId, noteId: note });
+  const provider = { providerNumber: '123456', groupNumber: '0000', specialtyCode: '00', mohOfficeCode: 'P' };
+  const line = { feeCode: 'A007A', diagnosticCode: '250', services: 2, feeCents: 6000 };
+  const lines = [line, { ...line, feeCode: 'K030A', services: 1, feeCents: 2000 }];
+  const schedule = [
+    {
+      from: '2000-01-01',
+      through: '2099-12-31',
+      source: 'Synthetic fixture',
+      initial: { unit: 'days', value: 30 },
+      resubmitDays: 7,
+      codes: [
+        {
+          code: 'A007A',
+          description: 'Synthetic assessment',
+          unitCents: 3000,
+          requires: ['diagnosis'],
+          requirements: ['Verify evidence'],
+        },
+        { code: 'K030A', description: 'Synthetic premium', unitCents: 2000 },
+      ],
+      rejections: { EX: 'Review details' },
+    },
+  ];
+  const install = async () => {
+    const { hash } = await run<{ hash: string }>('book', { schedule });
+    await run('book', { schedule, approve: hash });
+  };
+  async function ready() {
+    const { stamp, fields } = await open();
+    const payload = { noteId, stamp, fields };
+    const p = await run<{ hash: string; issues: string[] }>('preview', payload);
+    assert.deepEqual(p.issues, []);
+    return run('save', { ...payload, approval: p.hash });
+  }
+  async function selection() {
+    return { provider, confirmed: true, claims: [{ noteId, revision: (await current()).localRevision }] };
+  }
+  type Batch = {
+    batchId: string;
+    fileSha256: string;
+    fileName: string;
+    content: string;
+    totalFeeCents: number;
+  };
+  before(async () => {
+    db = await import('../db.js');
+    action = (await import('./ohip-workflow.js')).ohipAction;
+    board = (await import('./visit-board.js')).billingBoard;
+    await db.withoutActor(async (tx) => {
+      for (const p of [actor, other])
+        await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [
+          p.userId,
+          p.email,
+        ]);
+      await tx.query(
+        "INSERT INTO public.practices(id,name,country,subdivision,created_by) VALUES($1,'Synthetic fee office','CA','ON',$2)",
+        [practice, actor.userId],
+      );
+      await tx.query(
+        "INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'owner',true)",
+        [practice, actor.userId],
+      );
+      await tx.query(
+        "INSERT INTO public.patients(id,physician_id,first_name,last_name,date_of_birth,health_card_number,health_card_province) VALUES($1,$2,'Synthetic','Fixture','1980-04-01','9876543217AB','ON')",
+        [patient, actor.userId],
+      );
+      for (const n of [noteId, second])
+        await tx.query(
+          "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Fixture','Synthetic encounter','approved',now(),$2)",
+          [n, actor.userId, patient],
+        );
+      day = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
+    });
+  });
+  after(async () => {
+    if (!db) return;
+    await db.withoutActor(async (tx) => {
+      await tx.query("SET LOCAL app.allow_destructive_purge='on'");
+      await tx.query('DELETE FROM public.ohip_claims WHERE physician_id=$1', [actor.userId]);
+      await tx.query('DELETE FROM public.ohip_claim_batches WHERE physician_id=$1', [actor.userId]);
+      await tx.query('DELETE FROM public.patient_notes WHERE physician_id=$1', [actor.userId]);
+      await tx.query('DELETE FROM public.patients WHERE physician_id=$1', [actor.userId]);
+      await tx.query('DELETE FROM public.practices WHERE id=$1', [practice]);
+      await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [[actor.userId, other.userId]]);
+    });
+    await Promise.all([db.pool.end(), db.adminPool.end()]);
+  });
+  it('keeps coding manual, rejects stale approvals, protects duplicate bills, withdrawals and chart access', async () => {
+    await assert.rejects(action(other, 'open', { noteId }), /Ontario/);
+    const first = await open();
+    assert.equal(first.fields.items[0]?.feeCode, '');
+    assert.equal(first.fields.items[0]?.diagnosticCode, '');
+    assert.equal(first.lastFour, '3217');
+    assert.ok(!JSON.stringify(first).includes('9876543217'));
+    await install();
+    const fields = { ...first.fields, items: lines };
+    await assert.rejects(run('save', { noteId, stamp: first.stamp, fields }), /Refresh/);
+    const { stamp } = await open();
+    const payload = { noteId, fields, stamp };
+    const races = await Promise.allSettled([run('save', payload), run('save', payload)]);
+    assert.equal(races.filter((r) => r.status === 'fulfilled').length, 1);
+    const draft = await open();
+    assert.equal(draft.status, 'draft');
+    assert.deepEqual(draft.fields.items, lines);
+    const p = await run<{ hash: string; checklist: string[] }>('preview', { ...payload, stamp: draft.stamp });
+    assert.equal(p.checklist.length, 1);
+    await assert.rejects(
+      run('save', { ...payload, stamp: draft.stamp, fields: { ...fields, payee: 'S' }, approval: p.hash }),
+      /Refresh/,
+    );
+    const duplicate = await run<{ issues: string[] }>('preview', {
+      noteId: second,
+      fields,
+      stamp: (await open(second)).stamp,
+    });
+    assert.match(duplicate.issues.join(' '), /Another local/);
+    await ready();
+    const card = await open();
+    const evidence = {
+      noteId,
+      confirmed: true,
+      reference: 'HCV-01',
+      stamp: card.stamp,
+      result: 'ineligible',
+    };
+    const original = await selection();
+    await assert.rejects(run('eligibility', { ...evidence, reference: '9876543217' }), /health number/);
+    await run('eligibility', evidence);
+    await assert.rejects(run('eligibility', evidence), /Refresh/);
+    const blocked = await open();
+    assert.equal(blocked.status, 'draft');
+    const blockedPreview = await run<{ issues: string[] }>('preview', {
+      noteId,
+      fields,
+      stamp: blocked.stamp,
+    });
+    assert.match(blockedPreview.issues.join(' '), /eligibility/);
+    await assert.rejects(run('export', original), /Refresh/);
+    await run('eligibility', { ...evidence, result: 'eligible', reference: 'HCV-02', stamp: blocked.stamp });
+    assert.equal((await open()).eligibility?.result, 'eligible');
+    await db.withoutActor(async (tx) => {
+      await tx.query("UPDATE public.patients SET health_card_number='9876543217CD' WHERE id=$1", [patient]);
+    });
+    const changed = await open();
+    assert.equal(changed.eligibility?.result, 'recheck');
+    assert.equal(changed.eligibility?.reference, null);
+    await run('eligibility', { ...evidence, result: 'eligible', reference: 'HCV-03', stamp: changed.stamp });
+    await ready();
+    const stale = await selection();
+    await install();
+    await assert.rejects(run('export', stale), /Refresh/);
+    await ready();
+    const pick = await selection();
+    const generated = await run<Batch>('export', pick);
+    assert.equal(generated.totalFeeCents, 8000);
+    assert.equal((await queue('all')).count, 0);
+    await assert.rejects(inspect(generated.batchId), /Refresh/);
+    await assert.rejects(install(), /pending files/);
+    assert.deepEqual(await run('download', { id: generated.batchId, confirmed: true }), generated);
+    await assert.rejects(run('export', pick), /Refresh/);
+    await assert.rejects(action(other, 'download', { id: generated.batchId, confirmed: true }), /Ontario/);
+    await run('cancelled', { id: generated.batchId, confirmed: true, reference: 'Never uploaded' });
+    await assert.rejects(
+      run('submitted', { id: generated.batchId, confirmed: true, reference: 'Late upload' }),
+      /Refresh/,
+    );
+    assert.equal((await open()).status, 'draft');
+  });
+  it('preserves previously settled lines across a correction and replaces a payment on adjustment', async () => {
+    await ready();
+    const file = await run<Batch>('export', await selection());
+    await run('submitted', { id: file.batchId, confirmed: true, reference: 'Synthetic upload' });
+    const pending = await queue();
+    assert.equal(pending.count, 1);
+    assert.equal(pending.awaiting, 8000);
+    assert.equal((await run<Queue>('payments', { minAge: 30 })).count, 0);
+    assert.equal((await queue('awaiting', 'Synthetic upload')).count, 1);
+    await assert.rejects(run('payments', { minAge: -30 }), /Invalid/);
+    assert.equal(pending.items[0]?.age, 0);
+    assert.equal(pending.items[0]?.paid, null);
+    assert.equal((await queue('awaiting', 'a007a')).count, 1);
+    assert.equal((await queue('all', '%')).count, 0);
+    const laterPage = await queue('all', '', 25);
+    assert.equal(laterPage.count, 1);
+    assert.deepEqual(laterPage.items, []);
+    const target = { batchId: file.batchId, noteId, confirmed: true };
+    const plan = { ...target, stamp: (await inspect(file.batchId)).stamp, stage: 'planned', nextDay: day };
+    await assert.rejects(run('follow-up', { ...plan, nextDay: '2000-01-01' }), /future/);
+    await assert.rejects(
+      run('follow-up', { ...plan, stage: 'sent', reference: '9876543217' }),
+      /health number/,
+    );
+    await assert.rejects(run('follow-up', { ...plan, stage: 'sent' }), /Invalid/);
+    await assert.rejects(run('follow-up', { ...target, stamp: plan.stamp, stage: 'closed' }), /Refresh/);
+    const concurrent = await Promise.allSettled([run('follow-up', plan), run('follow-up', plan)]);
+    assert.equal(concurrent.filter((a) => a.status === 'fulfilled').length, 1);
+    assert.equal((await queue('due')).count, 1);
+    const outside = { from: '2001-01-01', through: '2001-01-02' };
+    const distant = (await board(actor, outside)).billing!;
+    assert.equal(distant.items.length, 0);
+    assert.equal(distant.paymentReminders, 1);
+    const sent = {
+      ...plan,
+      stamp: (await inspect(file.batchId)).stamp,
+      stage: 'sent',
+      reference: 'INQ-01',
+      nextDay: '2099-01-01',
+    };
+    await run('follow-up', sent);
+    assert.equal((await queue('tracked', 'inq-01')).count, 1);
+    assert.equal((await queue('due')).count, 0);
+    assert.equal((await board(actor, outside)).billing?.paymentReminders, 0);
+    const beforeReport = await inspect(file.batchId);
+    assert.equal(beforeReport.history.length, 2);
+    assert.ok(!JSON.stringify([beforeReport, pending]).includes('9876543217'));
+    assert.ok(!JSON.stringify([beforeReport, pending]).includes('Synthetic encounter'));
+    const updated = [{ ...schedule[0]!, resubmitDays: 18, rejections: { EX: 'Different version' } }];
+    const rates = await run<{ hash: string }>('book', { schedule: updated });
+    await run('book', { schedule: updated, approve: rates.hash });
+    const submitted = await open();
+    assert.equal(submitted.schedule?.rejections.EX, 'Review details');
+    const receipt = {
+      noteId,
+      stamp: submitted.stamp,
+      confirmed: true,
+      day,
+      reference: 'Test report',
+      lines: [
+        { feeCode: line.feeCode, status: 'paid', paidCents: 6000, reason: '' },
+        { feeCode: 'K030A', status: 'rejected', paidCents: 0, reason: 'EX' },
+      ],
+    };
+    await assert.rejects(run('advice', { ...receipt, lines: receipt.lines.slice(0, 1) }), /each service/);
+    const { download } = await run<{ download: string }>('worksheet', { batchId: file.batchId });
+    assert.ok(
+      !download.includes(patient) && !download.includes('9876543217') && !download.includes('Synthetic'),
+    );
+    const csv = download.replace('6000,,,', '6000,paid,6000,').replace('2000,,,', '2000,rejected,0,EX');
+    const worksheet = { batchId: file.batchId, day, reference: receipt.reference, csv };
+    await assert.rejects(
+      run('reconcile', { ...worksheet, csv: csv.replace('6000,paid', '6001,paid') }),
+      /row 2/,
+    );
+    await assert.rejects(
+      run('reconcile', { ...worksheet, csv: csv.split('\r\n').slice(0, 2).join('\r\n') }),
+      /every line/,
+    );
+    const { preview } = await run<{ preview: { hash: string; rows: { paid: number }[] } }>(
+      'reconcile',
+      worksheet,
+    );
+    assert.equal(preview.rows[0]?.paid, 6000);
+    await assert.rejects(
+      run('reconcile', { ...worksheet, reference: 'Changed', approval: preview.hash }),
+      /Refresh/,
+    );
+    assert.equal((await current()).paid, 0);
+    assert.deepEqual(await run('reconcile', { ...worksheet, approval: preview.hash }), { posted: 1 });
+    await assert.rejects(run('reconcile', { ...worksheet, approval: preview.hash }), /Refresh/);
+    await assert.rejects(run('advice', receipt), /Refresh/);
+    await assert.rejects(
+      run('follow-up', { ...target, stamp: beforeReport.stamp, stage: 'closed' }),
+      /Refresh/,
+    );
+    const changed = await queue('due');
+    assert.equal((await board(actor, outside)).billing?.paymentReminders, 1);
+    assert.equal(changed.items[0]?.changed, true);
+    assert.equal(changed.short, 0);
+    assert.equal(changed.items[0]?.rejected, 2000);
+    const row = await current();
+    assert.equal(row.flag, 'rejected');
+    assert.equal(row.paid, 6000);
+    assert.equal(row.rejectedFee, 2000);
+    assert.equal(row.daysLeft, 7);
+    const reviseMixed = async (paidCents: number) =>
+      run('payment-report', {
+        ...receipt,
+        batchId: file.batchId,
+        stamp: (await inspect(file.batchId)).stamp,
+        reference: 'Partial ' + paidCents,
+        lines: [{ ...receipt.lines[0], status: 'adjusted', paidCents, reason: 'AD' }, receipt.lines[1]],
+      });
+    await reviseMixed(5500);
+    assert.equal((await current()).paid, 5500);
+    assert.equal((await current()).shortCents, 500);
+    assert.equal((await current()).daysLeft, 7);
+    assert.equal((await queue('short')).short, 500);
+    await reviseMixed(6000);
+    assert.equal((await current()).shortCents, 0);
+    assert.equal((await current()).daysLeft, 7);
+    const fix = await open();
+    assert.deepEqual(fix.fields.items, [lines[1]]);
+    assert.deepEqual(fix.settled, ['A007A']);
+    const double = await run<{ issues: string[] }>('preview', {
+      noteId,
+      stamp: fix.stamp,
+      fields: { ...fix.fields, items: [line] },
+    });
+    assert.match(double.issues.join(' '), /previous payment/);
+    await ready();
+    const otherNote = await open(second);
+    const alreadyPaid = await run<{ issues: string[] }>('preview', {
+      noteId: second,
+      stamp: otherNote.stamp,
+      fields: { ...otherNote.fields, items: [line] },
+    });
+    assert.match(alreadyPaid.issues.join(' '), /Another local/);
+    const correction = await run<Batch>('export', await selection());
+    assert.ok(!correction.content.includes('A007A'));
+    assert.equal(correction.totalFeeCents, 2000);
+    await run('submitted', { id: correction.batchId, confirmed: true, reference: 'Test correction' });
+    const amount = async (paidCents: number) =>
+      run('advice', {
+        ...receipt,
+        stamp: (await open()).stamp,
+        reference: 'Adjustment ' + paidCents,
+        lines: [{ feeCode: 'K030A', status: 'adjusted', paidCents, reason: 'AD' }],
+      });
+    await amount(1550);
+    assert.equal((await current()).flag, 'difference');
+    assert.equal((await current()).paid, 7550);
+    await amount(2000);
+    assert.equal((await current()).paid, 8000);
+    assert.equal((await current()).flag, 'closed');
+    const history = (await open()).history;
+    assert.equal(history.length, 3);
+    assert.equal(history[0]?.advice.length, 2);
+    assert.equal(history[2]?.decision, 'cancelled');
+  });
+  it('matches only incremental payments, requires variance reasons, and allows audited corrections', async () => {
+    type Summary = {
+      reports: Array<{ key: string; amount: number }>;
+      totals: { actual: number; expected: number; differences: number };
+      history: Array<{ id: string; reversal: string | null }>;
+    };
+    const list = () => run<Summary>('deposits', {});
+    const start = await list();
+    assert.deepEqual(
+      start.reports.map((r) => r.amount).sort((a, b) => a - b),
+      [-500, 450, 500, 1550, 6000],
+    );
+    assert.ok(!JSON.stringify(start).includes(patient));
+    const entry = {
+      reports: start.reports.map((r) => r.key),
+      day,
+      reference: 'Bank-01',
+      actual: 8000,
+      confirmed: true,
+    };
+    await assert.rejects(run('deposit', { ...entry, actual: 7999 }), /difference/);
+    await assert.rejects(
+      run('deposit', { ...entry, reports: [...entry.reports, ...entry.reports] }),
+      /Refresh/,
+    );
+    const raced = await Promise.allSettled([run('deposit', entry), run('deposit', entry)]);
+    assert.equal(raced.filter((r) => r.status === 'fulfilled').length, 1);
+    const posted = await list();
+    assert.deepEqual(posted.reports, []);
+    assert.deepEqual(posted.totals, { actual: 8000, expected: 8000, differences: 0 });
+    await run('advice', {
+      noteId,
+      stamp: (await open()).stamp,
+      day,
+      confirmed: true,
+      reference: 'Clawback',
+      lines: [{ feeCode: 'K030A', status: 'adjusted', paidCents: 1800, reason: 'AD' }],
+    });
+    const movements = await list();
+    assert.deepEqual(
+      movements.reports.map((r) => r.amount),
+      [-200],
+    );
+    await assert.rejects(
+      run('deposit', { ...entry, actual: -200, reference: 'bank-01', reports: [movements.reports[0]!.key] }),
+      /already in use/,
+    );
+    const undo = { id: posted.history[0]!.id, reason: 'Wrong statement', confirmed: true };
+    await run('reverse-deposit', undo);
+    await assert.rejects(run('reverse-deposit', undo), /Refresh/);
+    const restored = await list();
+    assert.equal(restored.history[0]?.reversal, undo.reason);
+    assert.equal(restored.reports.length, 6);
+    await assert.rejects(run('deposit', entry), /Refresh/);
+    await run('deposit', {
+      ...entry,
+      actual: 7700,
+      reports: restored.reports.map((r) => r.key),
+      reason: 'Investigate deduction',
+    });
+    assert.deepEqual((await list()).totals, { actual: 7700, expected: 7800, differences: 1 });
+    assert.equal((await current()).paid, 7800);
+  });
+
+  it('revises the original accepted line after resubmission without duplicating the correction or reopening a rejected line', async () => {
+    const all = await queue('all');
+    assert.equal(all.count, 2);
+    const original = all.items.find((r) => r.rejected === 2000)!;
+    const correction = all.items.find((r) => r.rejected === 0)!;
+    assert.equal(correction.paid, 1800);
+    assert.equal(all.short, 200);
+    const target = { noteId, batchId: original.batchId, confirmed: true };
+    const read = () => inspect(original.batchId);
+    const close = { ...target, stage: 'closed', stamp: (await read()).stamp };
+    await run('follow-up', close);
+    assert.equal((await queue('closed', 'INQ-01')).count, 1);
+    assert.equal((await queue()).count, 1);
+    const originalReport = await read();
+    assert.equal(originalReport.history[0]?.report, 'Partial 6000');
+    const adjustment = {
+      ...target,
+      day,
+      reference: 'Late revision',
+      stamp: originalReport.stamp,
+      lines: [
+        { feeCode: 'A007A', status: 'adjusted', paidCents: 5400, reason: 'AD' },
+        { feeCode: 'K030A', status: 'rejected', paidCents: 0, reason: 'EX' },
+      ],
+    };
+    await assert.rejects(run('payment-report', { ...adjustment, reference: 'Partial 5500' }), /Refresh/);
+    await assert.rejects(run('payment-report', { ...adjustment, batchId: correction.batchId }), /Refresh/);
+    await assert.rejects(
+      run('payment-report', {
+        ...adjustment,
+        lines: [adjustment.lines[0], { ...adjustment.lines[1], reason: 'ZZ' }],
+      }),
+      /unchanged/,
+    );
+    await assert.rejects(
+      run('payment-report', {
+        ...adjustment,
+        lines: [adjustment.lines[0], { feeCode: 'K030A', status: 'paid', paidCents: 2000, reason: '' }],
+      }),
+      /unchanged/,
+    );
+    await run('payment-report', adjustment);
+    await assert.rejects(run('payment-report', adjustment), /Refresh/);
+    assert.equal((await current()).paid, 7200);
+    assert.equal((await current()).carriedPaid, 5400);
+    assert.equal((await current()).local, 'paid');
+    assert.equal((await queue('short')).short, 800);
+    assert.equal((await queue('due')).items[0]?.batchId, original.batchId);
+    assert.equal((await queue('closed')).count, 0);
+    const revision = await read();
+    assert.equal(revision.history.length, 3);
+    assert.equal(revision.advice.length, 4);
+    assert.equal((await inspect(correction.batchId)).advice[0]?.reference, 'Clawback');
+    assert.deepEqual(
+      (await run<{ reports: { amount: number }[] }>('deposits', {})).reports.map((r) => r.amount),
+      [-600],
+    );
+    await run('follow-up', { ...close, stamp: revision.stamp });
+    assert.equal((await queue()).count, 1);
+    await run('follow-up', { ...target, stamp: (await read()).stamp, stage: 'planned', nextDay: day });
+    assert.equal((await queue('due')).count, 1);
+    await run('advice', {
+      noteId,
+      day,
+      confirmed: true,
+      stamp: (await open()).stamp,
+      reference: 'Correction settled',
+      lines: [{ feeCode: 'K030A', status: 'paid', paidCents: 2000, reason: '' }],
+    });
+    assert.equal((await current()).paid, 7400);
+  });
+
+  it('protects the corrected claim and rejected lines on a versioned revision worksheet', async () => {
+    const { batchId } = (await queue('all', 'Late revision')).items[0]!;
+    const file = { batchId, adjustments: true };
+    await assert.rejects(run('worksheet', { batchId }), /Refresh/);
+    const { download } = await run<{ download: string }>('worksheet', file);
+    assert.ok(download.includes('adjusted,5400,AD') && download.includes('rejected,0,EX'));
+    for (const privateData of [batchId, noteId, '9876543217', 'Late revision', 'Synthetic Fixture'])
+      assert.ok(!download.includes(privateData));
+    const edit = {
+      ...file,
+      csv: download.replace('adjusted,5400,AD', 'adjusted,5100,AD'),
+      day,
+      reference: 'Sheet revision',
+    };
+    await assert.rejects(run('reconcile', { ...edit, csv: download }), /changed service/);
+    await assert.rejects(run('reconcile', { ...edit, reference: 'Late revision' }), /Refresh/);
+    await assert.rejects(run('reconcile', { ...edit, day: '2001-01-01' }), /report date/);
+    await assert.rejects(
+      run('reconcile', { ...edit, csv: edit.csv.replace('rejected,0,EX', 'paid,2000,') }),
+      /unchanged/,
+    );
+    const { preview } = await run<{
+      preview: { hash: string; rows: { previous: { reference: string }; paid: number }[] };
+    }>('reconcile', edit);
+    assert.equal(preview.rows[0]?.previous.reference, 'Late revision');
+    assert.equal(preview.rows[0]?.paid, 5100);
+    assert.equal((await current()).paid, 7400);
+    const post = { ...edit, approval: preview.hash };
+    await assert.rejects(
+      run('reconcile', { ...post, csv: edit.csv.replace('5100,AD', '5300,AD') }),
+      /Refresh/,
+    );
+    assert.deepEqual(await run('reconcile', post), { posted: 1 });
+    await assert.rejects(run('reconcile', post), /worksheet row/);
+    assert.equal((await current()).paid, 7100);
+    assert.equal((await current()).carriedPaid, 5100);
+    assert.equal((await current()).local, 'paid');
+    assert.equal((await queue('due', 'Sheet revision')).items[0]?.changed, true);
+  });
+
+  it('compares fee book history and restores a copy only after a fresh review', async () => {
+    const versions = async () => run<{ versions: Array<{ version: string }> }>('books', {});
+    const restore = (await versions()).versions[1]!.version;
+    const preview = await run<{ hash: string; differences: Array<{ rulesChanged: boolean }> }>('book', {
+      restore,
+    });
+    assert.equal(preview.differences[0]?.rulesChanged, true);
+    await run('book', { restore, approve: preview.hash });
+    assert.notEqual((await versions()).versions[0]?.version, restore);
+    await assert.rejects(run('book', { restore, approve: preview.hash }), /Refresh/);
+    const changed = await run<{ differences: Array<{ changes: unknown[] }> }>('book', {
+      schedule: [
+        {
+          ...schedule[0],
+          codes: [
+            { ...schedule[0]!.codes[0], unitCents: 3200 },
+            { code: 'K031A', description: 'New' },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(changed.differences[0]?.changes, [
+      { code: 'A007A', kind: 'changed', previous: 3000, next: 3200 },
+      { code: 'K030A', kind: 'removed', previous: 2000, next: null },
+      { code: 'K031A', kind: 'added', previous: null, next: null },
+    ]);
+  });
+
+  it('discards only an initial draft and denies another clinician in the same Ontario office', async () => {
+    const visit = await open(second);
+    const draft = await run<{ id: string }>('save', {
+      noteId: second,
+      stamp: visit.stamp,
+      fields: visit.fields,
+    });
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        "INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'provider',true)",
+        [practice, other.userId],
+      );
+    });
+    await assert.rejects(action(other, 'open', { noteId: second }), /signed visit/);
+    const otherBoard = await board(other, { from: day, through: day });
+    assert.equal(otherBoard.billing?.items.length, 0);
+    assert.equal(((await action(other, 'payments', { filter: 'all' })) as Queue).count, 0);
+    await assert.rejects(
+      action(other, 'payment', { batchId: (await queue('all')).items[0]!.batchId, noteId }),
+      /signed visit/,
+    );
+    assert.equal(otherBoard.billing?.feeBook.version, null);
+    assert.deepEqual(((await action(other, 'deposits', {})) as { history: unknown[] }).history, []);
+    assert.deepEqual(((await action(other, 'books', {})) as { versions: unknown[] }).versions, []);
+    await db.withActor(other, async (tx) => {
+      assert.equal(
+        (await tx.query('SELECT 1 FROM private.ohip_followups WHERE physician_id=$1', [actor.userId]))
+          .rowCount,
+        0,
+      );
+      assert.equal(
+        (await tx.query('SELECT 1 FROM private.ohip_eligibility WHERE note_id=$1', [noteId])).rowCount,
+        0,
+      );
+      assert.equal(
+        (await tx.query('SELECT 1 FROM private.ohip_allocations WHERE physician_id=$1', [actor.userId]))
+          .rowCount,
+        0,
+      );
+      assert.equal(
+        (await tx.query('SELECT 1 FROM private.ohip_reviews WHERE claim_id=$1', [draft.id])).rowCount,
+        0,
+      );
+    });
+    const reopened = await open(second);
+    await run('discard', { noteId: second, stamp: reopened.stamp, confirmed: true });
+    assert.equal((await open(second)).status, null);
+    await assert.rejects(run('discard', { noteId, stamp: (await open()).stamp, confirmed: true }), /Refresh/);
+  });
+
+  it('keeps balancing overpayments and shortfalls visible on a net-paid file', async () => {
+    const book = [
+      {
+        ...schedule[0]!,
+        codes: [
+          ...schedule[0]!.codes,
+          { code: 'A008A', description: 'Example one', unitCents: 1000 },
+          {
+            code: 'K031A',
+            description: 'Example two',
+            unitCents: 1000,
+            review: { phrases: ['Synthetic encounter'], withAny: ['A008A'] },
+          },
+        ],
+      },
+    ];
+    const { hash } = await run<{ hash: string }>('book', { schedule: book });
+    await run('book', { schedule: book, approve: hash });
+    const visit = await open(second);
+    const fields = {
+      ...visit.fields,
+      items: ['A008A', 'K031A'].map((feeCode) => ({ ...line, feeCode, services: 1, feeCents: 1000 })),
+    };
+    const find = async () =>
+      (await board(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === second)!;
+    assert.equal((await find()).unbilled, true);
+    const input = { noteId: second, stamp: visit.stamp, selected: ['A008A'] };
+    const { matches } = await run<{ matches: { code: string; quote: string }[] }>('suggestions', input);
+    assert.equal(matches[0]?.code, 'K031A');
+    assert.equal(matches[0]?.quote, 'Synthetic encounter');
+    assert.equal((await open(second)).fields.items[0]?.feeCode, '');
+    await assert.rejects(run('suggestions', { ...input, note: 'injected' }));
+    await run('save', {
+      noteId: second,
+      fields: { ...fields, items: fields.items.slice(0, 1) },
+      stamp: visit.stamp,
+    });
+    await assert.rejects(run('suggestions', input), /Refresh/);
+    const draft = await find();
+    assert.deepEqual(draft.missingServices, [{ code: 'K031A', unitCents: 1000 }]);
+    assert.ok(!JSON.stringify(draft).includes('Synthetic encounter'));
+    const edit = { noteId: second, fields, stamp: (await open(second)).stamp };
+    const review = await run<{ hash: string; issues: string[] }>('preview', edit);
+    assert.deepEqual(review.issues, []);
+    await run('save', { ...edit, approval: review.hash });
+    const row = (await board(actor, { from: day, through: day })).billing!.items.find(
+      (r) => r.noteId === second,
+    )!;
+    const { batchId } = await run<Batch>('export', {
+      provider,
+      confirmed: true,
+      claims: [{ noteId: second, revision: row.localRevision }],
+    });
+    await run('submitted', { id: batchId, confirmed: true, reference: 'Testing split' });
+    const payment = {
+      noteId: second,
+      batchId,
+      stamp: (await inspect(batchId, second)).stamp,
+      confirmed: true,
+      reference: 'Split payment',
+      day,
+      lines: fields.items.map(({ feeCode }, i) => ({
+        feeCode,
+        status: 'adjusted',
+        paidCents: i ? 1200 : 800,
+        reason: 'DIFF',
+      })),
+    };
+    await run('payment-report', payment);
+    await assert.rejects(run('payment-report', payment), /Refresh/);
+    const result = await queue('open', 'K031A');
+    assert.equal(result.count, 1);
+    assert.equal(result.items[0]?.paid, 2000);
+    assert.equal(result.short, 200);
+    const posted = await find();
+    assert.deepEqual(posted.missingServices, []);
+    assert.equal(posted.shortCents, 200);
+    assert.equal(posted.flag, 'difference');
+    assert.equal(result.excess, 200);
+    assert.equal(result.awaiting, 0);
+    assert.equal((await queue('excess', 'diff')).count, 1);
+    assert.equal((await queue('short', 'Split payment')).count, 1);
+  });
+
+  it('applies only reviewed revisions across a file and refuses every row if one payment has changed', async () => {
+    const notes = [randomUUID(), randomUUID()];
+    const codes = ['A101A', 'A102A'];
+    const fresh = [
+      { ...schedule[0]!, codes: codes.map((code) => ({ code, description: 'Test item', unitCents: 1000 })) },
+    ];
+    const book = await run<{ hash: string }>('book', { schedule: fresh });
+    await run('book', { schedule: fresh, approve: book.hash });
+    for (const [i, n] of notes.entries()) {
+      await db.withoutActor(async (tx) => {
+        await tx.query(
+          "INSERT INTO public.patient_notes (id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Fixture','Synthetic encounter','approved',now(),$2)",
+          [n, actor.userId, patient],
+        );
+      });
+      const visit = await open(n);
+      const payload = {
+        noteId: n,
+        stamp: visit.stamp,
+        fields: { ...visit.fields, items: [{ ...line, feeCode: codes[i]!, services: 1, feeCents: 1000 }] },
+      };
+      const preview = await run<{ hash: string; issues: string[] }>('preview', payload);
+      assert.deepEqual(preview.issues, []);
+      await run('save', { ...payload, approval: preview.hash });
+    }
+    const visits = (await board(actor, { from: day, through: day })).billing!.items;
+    const claims = notes.map((n) => ({
+      noteId: n,
+      revision: visits.find((v) => v.noteId === n)!.localRevision,
+    }));
+    const { batchId } = await run<Batch>('export', { provider, confirmed: true, claims });
+    await run('submitted', { id: batchId, confirmed: true, reference: 'Test paired upload' });
+    const sheet = async (adjustments?: true) =>
+      (await run<{ download: string }>('worksheet', { batchId, adjustments })).download;
+    const preview = async (input: unknown) =>
+      (await run<{ preview: { hash: string; rows: unknown[] } }>('reconcile', input)).preview;
+    const first = {
+      batchId,
+      csv: (await sheet()).replaceAll('1000,,,', '1000,paid,1000,'),
+      day,
+      reference: 'Paired initial payment',
+    };
+    assert.deepEqual(await run('reconcile', { ...first, approval: (await preview(first)).hash }), {
+      posted: 2,
+    });
+    const original = await sheet(true);
+    const edits = {
+      batchId,
+      adjustments: true,
+      day,
+      reference: 'Paired revision',
+      csv: original
+        .replace('A101A,1000,paid,1000,', 'A101A,1000,adjusted,750,AD')
+        .replace('A102A,1000,paid,1000,', 'A102A,1000,adjusted,1100,AD'),
+    };
+    const approval = await preview(edits);
+    assert.equal(approval.rows.length, 2);
+    await assert.rejects(action(other, 'worksheet', { batchId, adjustments: true }), /Refresh/);
+    const intermediate = {
+      ...edits,
+      reference: 'Interim revision',
+      csv: original.replace('A102A,1000,paid,1000,', 'A102A,1000,adjusted,950,AD'),
+    };
+    const interim = await preview(intermediate);
+    assert.equal(interim.rows.length, 1);
+    assert.deepEqual(await run('reconcile', { ...intermediate, approval: interim.hash }), { posted: 1 });
+    await assert.rejects(run('reconcile', { ...edits, approval: approval.hash }), /worksheet row/);
+    assert.equal((await inspect(batchId, notes[0]!)).advice.length, 1);
+    const updated = {
+      ...edits,
+      csv: (await sheet(true))
+        .replace('A101A,1000,paid,1000,', 'A101A,1000,adjusted,750,AD')
+        .replace('adjusted,950,AD', 'adjusted,1100,AD'),
+    };
+    assert.deepEqual(await run('reconcile', { ...updated, approval: (await preview(updated)).hash }), {
+      posted: 2,
+    });
+    const rows = await queue('all', 'Paired revision');
+    assert.equal(rows.count, 2);
+    assert.equal(rows.short, 250);
+    assert.equal(rows.excess, 100);
+    const { reports } = await run<{ reports: { reference: string; amount: number }[] }>('deposits', {});
+    assert.equal(reports.find((r) => r.reference === 'Paired revision')?.amount, -100);
+  });
+});

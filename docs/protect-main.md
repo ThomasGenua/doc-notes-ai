@@ -1,10 +1,22 @@
 # Protect main — required before any further merges
 
-`main` currently has **no branch protection or rulesets**. Agent-generated changes have been able to land while CI is red. That is a release-control defect, not a process preference.
+`main` is protected by GitHub classic branch protection (verified 2026-12-12).
+The active rule requires pull requests, all seven current CI/analysis checks,
+an up-to-date branch, and one approval; stale approvals are dismissed and
+administrators are subject to the rule. Force-push and branch deletion are
+disabled. No GitHub ruleset is configured.
 
-This repository cannot enable GitHub/Origin rules from an agent token. A human owner with admin access must apply the following **before** merging this release-candidate branch or any later work.
+Verify the live settings before changing or migrating the rule:
 
-## Required ruleset on `main`
+```sh
+gh api repos/ThomasGenua/doc-notes-ai/branches/main/protection
+```
+
+The GitHub classic rule now applies these controls. The following settings are
+the required baseline; a ruleset migration or protection on a separate
+canonical host must preserve them.
+
+## Required protections on `main`
 
 | Control | Setting |
 | --- | --- |
@@ -34,31 +46,37 @@ with those names exist. Do not configure nonexistent contexts, substitute local
 results for hosted checks, or accept jobs that never started because of an
 Actions budget. Restore runner capacity and confirm the actual contexts first.
 
-### GitHub rulesets (preferred)
+### GitHub rulesets (optional migration)
 
-Create a ruleset targeting `main` with the same constraints. Include a bypass list of **zero** bots.
+If migrating the classic rule to a ruleset, target `main` with the same
+constraints. Keep the bypass list empty, including for administrators and bots.
 
 ### Origin
 
-If the canonical remote is Origin (`origin.cursor.com`), apply the equivalent ruleset there and keep the GitHub mirror in lockstep. `origin ruleset` requires an admin-scoped token this agent does not have.
+If the canonical remote is Origin (`origin.cursor.com`), apply equivalent
+protection there and keep the GitHub mirror in lockstep.
 
 ## CodeQL results in the Security tab (tracker #20)
 
-The CodeQL workflow detects whether code scanning is enabled (its `Detect code scanning` step queries the code scanning API) and uploads SARIF to the Security tab only when it is. Until then the job stays green, emits a warning annotation, and saves the SARIF as the `codeql-sarif` build artifact.
+The CodeQL workflow runs on GitHub and `Analyze` is a required `main` check.
+Code scanning is not enabled, so CodeQL emits a warning and stores SARIF as the
+`codeql-sarif` Actions artifact instead of uploading findings to the Security
+tab. The code-scanning API currently returns HTTP 403 for this repository.
 
 Code scanning on this repository needs GitHub Code Security (Advanced Security), because the repository is private and owned by a personal account. Enabling it through the API currently fails with `Advanced security has not been purchased`. Choose one of these:
 
 - make the repository public, where code scanning is free, or
 - move it to an organization with GitHub Code Security, then turn it on under Settings → Code security.
 
-After that:
+After an eligible GitHub Code Security plan is available:
 
 1. Settings → Code security → Code scanning → choose **Advanced** setup. This repository has its own workflow, and *Default* setup would conflict with it.
 2. Re-run CodeQL and confirm that the `Detect code scanning` step no longer warns and that alerts appear under the Security tab.
-3. Keep the actual CodeQL analysis check context required on `main`.
+3. Keep the actual CodeQL analysis check context required on `main`, and verify
+   that a new run uploads results to the Security tab before attesting this gate.
 
 No repository variable is needed. `GPTDOC_CODEQL_UPLOAD` is no longer read.
 
 The [pilot evidence report](./pilot-release-report.md) can record the owner's
-confirmation. It neither applies these settings nor independently verifies
-the current remote configuration.
+confirmation. The report does not apply settings or independently verify the
+current remote configuration.

@@ -2,9 +2,11 @@ const reads=new Set(['list','read','prepare','patients','candidates','sources','
 
 /** Budget by operation cost, not by HTTP method. Global auth limits still apply. */
 export function connectedRateBucket(group:string,action:string):'autosave'|'read'|'workflow' {
+  if((group==='clinic-outcomes'&&action==='alerts')||(group==='continuity'&&action==='brief-source'))return 'read';
+  if(group==='ohip')return ['open','preview','books','deposits','payments','payment'].includes(action)?'read':'workflow';
   if(group==='paperwork')return ['preview','verify'].includes(action)?'read':'workflow';
   if((group==='result-communication'&&action==='callback-prepare')||(group==='visit-scan'&&action==='verify'))return 'read';
-  if((group==='visit-booking'&&action==='mine')||(group==='coverage-paperwork'&&['draft-status','draft-load'].includes(action))||(group==='visit-documents'&&['list','ground-check'].includes(action))||(group==='research-deep'&&['canadian-index','odb-badges','thread-list'].includes(action)))return 'read';
+  if((group==='visit-booking'&&action==='mine')||(group==='coverage-paperwork'&&['draft-status','draft-load'].includes(action))||(group==='visit-documents'&&['list','ground-check'].includes(action))||(group==='research-deep'&&['canadian-index','odb-badges','thread-list','collection-list'].includes(action)))return 'read';
   if((group==='pdf'&&action==='save-draft')||(['conversations','document-messages','document-intake'].includes(group)&&action==='save')||(group==='document-intake'&&action==='position'))return 'autosave';
   // These two PDF actions only read draft metadata/history. Unlike inspection,
   // preview, export and reexport, they do not parse or render PDF bytes.

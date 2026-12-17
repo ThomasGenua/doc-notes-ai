@@ -220,6 +220,8 @@ describe('the inventory itself', () => {
     // it. Each such write is listed with where its keys are accounted for, and
     // a new one fails here until someone does the same for it.
     expect(computed.sort()).toEqual([
+      // Per-user/practice display-unit preference. The value is a country code only.
+      "src/hooks/useCountry.tsx: usPreferenceKey",
       // gptdoc.evidenceSnippet.{cds,treatment}: PURGED_SESSION_KEYS, and the
       // bus-level test above proves the two agree.
       'src/utils/evidenceSnippetBus.ts: KEY(target)',

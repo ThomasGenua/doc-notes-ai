@@ -20,7 +20,16 @@ test('saved visit, phrases and locks survive reload and explicit cross-tab takeo
   await expect(page.getByText(listName(patient)).first()).toBeVisible();
   await openVisit(page, patient);
   await page.getByRole('checkbox', { name: /I have obtained/ }).check();
-  await page.locator('#transcript').fill(`The patient reports cough today. ${marker}. Follow up was discussed.`);
+  const transcript = page.locator('#transcript');
+  await transcript.fill(`The patient reports cough today. ${marker}. Follow up was discussed.`);
+  const find = page.getByLabel('Find in transcript');
+  await find.fill('cough today');
+  await find.press('Enter');
+  await expect.poll(() => transcript.evaluate((el:HTMLTextAreaElement) => el.value.substring(el.selectionStart, el.selectionEnd))).toBe('cough today');
+  await page.getByLabel('Bookmark type').selectOption('question');
+  await page.getByRole('button',{name:'Pin selection'}).click();
+  await expect(page.getByRole('button',{name:'cough today',exact:true})).toBeVisible();
+  await page.getByRole('checkbox',{name:'Question',exact:true}).check();
   await page.getByRole('button', { name: /Generate .* Note/ }).click();
   const editor = page.getByRole('textbox', { name: 'Edit generated note' });
   await expect(editor).toBeVisible();
@@ -46,6 +55,8 @@ test('saved visit, phrases and locks survive reload and explicit cross-tab takeo
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Confirm patient and resume here' }).click();
   await expect(editor).toHaveValue(saved);
+  await expect(page.getByRole('button',{name:'cough today',exact:true})).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:'Question',exact:true})).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Subjective', exact: true })).toBeChecked();
   const other = await page.context().newPage();
   try {
@@ -55,6 +66,8 @@ test('saved visit, phrases and locks survive reload and explicit cross-tab takeo
     await expect(other.getByRole('textbox', { name: 'Edit generated note' })).toHaveValue(saved);
     await expect(page.getByText('Visit workspace: Another device changed this visit')).toBeVisible({ timeout: 20000 });
     await expect(editor).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Pin selection'})).toBeDisabled();
+    await expect(other.getByRole('checkbox',{name:'Question',exact:true})).toBeChecked();
     await other.getByRole('button', { name: 'Check live EMR readiness' }).click();
     await expect(other.getByText(/No live EMR connection is configured/)).toBeVisible();
     if (process.env.E2E_SCREENSHOT_DIR) await other.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/scribe-workspace.png`, fullPage: true });

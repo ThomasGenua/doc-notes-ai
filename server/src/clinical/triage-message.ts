@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -56,6 +57,7 @@ const TOOL = {
  */
 export function triageMessageRoutes(app: Express): void {
   app.post('/clinical/triage-messages', authenticate, async (req, res) => {
+    await refuseLegacyEgress(req.actor, 'legacy gateway');
     const boundary = dataBoundaryRefusal();
     if (boundary) return res.status(503).json({ error: boundary });
 

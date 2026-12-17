@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
 import {config} from '../../config.js';
@@ -8,7 +9,7 @@ import { flashModel } from '../../ai/models.js';
 const pmid=z.string().regex(/^[1-9][0-9]{0,8}$/);
 const ids=z.array(pmid).min(1).max(5).refine(v=>new Set(v).size===v.length);
 const query=z.string().trim().min(5).max(1200).refine(v=>Array.from(v).every(c=>c.charCodeAt(0)>=32&&c.charCodeAt(0)!==127));
-export interface ResearchSource {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];abstract:string;notices:string[];url:string;hash:string}
+export interface ResearchSource {pmid:string;title:string;journal:string;date:string;authors:string[];publicationTypes:string[];'abstract':string;notices:string[];url:string;hash:string}
 /** MEDLINE continuation lines belong to the preceding field, not a new citation. */
 export function parseMedline(text:string,requested:string[]):ResearchSource[]{
   const records:Array<Record<string,string[]>>=[];let row:Record<string,string[]>={},tag='';
@@ -48,6 +49,7 @@ export async function retrieve(endpoint:'esearch'|'efetch',parameters:Record<str
   finally{await new Promise(resolve=>setTimeout(resolve,Math.max(0,500-(Date.now()-started))));}
 }
 export async function withProvider<T>(actor:Actor,fn:()=>Promise<T>){
+  await refuseLegacyEgress(actor, 'external research');
   return withActor(actor,async tx=>{if(!(await tx.query("SELECT pg_try_advisory_xact_lock(hashtext('research:pubmed')) AS available")).rows[0]?.available)throw new WorkflowError(429,'The shared research service is busy. Please retry shortly.');return fn();});
 }
 const drafts=z.object({findings:z.array(z.object({pmid,quote:z.string().min(15).max(240),interpretation:z.string().min(5).max(1200)}).strict()).max(10),questions:z.array(z.string().min(5).max(500)).max(6)}).strict();

@@ -49,7 +49,11 @@ The product work for a **scribing-focused Ontario solo-clinician pilot** is in t
    - Generated types must match applied migrations (`npm run check:types` in `server/`).
    - `storage/config.test.ts` must not import configuration before test env vars exist (ESM static imports hoist).
    - Refresh-token reuse must not revoke the session family on ordinary multi-tab / network-retry traffic. In-window unused refreshes **resume** without rotation; reuse within `REFRESH_REUSE_GRACE_SECONDS` (default 15) mints a successor without family revoke; reuse after the grace window still revokes (theft).
-2. **Protect `main`** — see [protect-main.md](./protect-main.md). This agent cannot apply rulesets.
+2. **Protect `main`** — configured with GitHub classic branch protection:
+   required PRs, up-to-date branches, one approval, stale-review dismissal,
+   admin enforcement, and the six CI job checks plus CodeQL `Analyze`. See
+   [protect-main.md](./protect-main.md) for verification and the remaining
+   code-scanning limitation.
 3. **Honest public offer** — landing, sitemap, robots, and canonical URLs describe an Ontario-first ambient documentation companion. Production origin is `https://gptdoc.ai` (override with `VITE_PUBLIC_SITE_URL`). HIPAA BAAs, GDPR contracts, paid plans, multi-provider practices, telehealth, 24/7 support, and AI diagnosis/treatment are **not** claimed. `/find-care` is a doctor directory. The symptom checker is not on that page, and `POST /public/symptom-checker` stays refused unless `PUBLIC_SYMPTOM_CHECKER_ENABLED=true`.
 
 Use [the pilot release report](./pilot-release-report.md) to retain one
@@ -99,8 +103,13 @@ and authentication rate limits respectively.
 
 Deployment and scheduling remain [operational](./ops/deployment-checklist.md)
 [checklists](./ops/cron-jobs.md), not new medical modules. Clinical AI remains
-disabled outside its approved scope. CodeQL still needs working hosted execution
-and confirmed result upload; the existence of its workflow is not that evidence.
+disabled outside its approved scope. Hosted CodeQL analysis runs and its check
+is required on `main`, but this private personal-account repository does not
+have code scanning enabled: GitHub returns HTTP 403 and the SARIF remains an
+Actions artifact rather than appearing in the Security tab. Issue #20 remains
+blocked on an eligible GitHub Code Security plan (or a deliberate repository
+visibility/ownership decision); do not attest the code-scanning release gate
+until result upload is confirmed.
 
 # Multilingual release evidence requirement
 

@@ -39,6 +39,18 @@ export function listName(p: { first: string; last: string }): string {
   return `${p.last}, ${p.first}`;
 }
 
+// Visit text and recording settings can autosave. Give workflows that need
+// a clean chart their own patient through the UI.
+export async function addPatient(page: Page, first: string) {
+  const patient = { first, last: `CASE-${Date.now()}` };
+  await page.getByRole('button', { name: 'Patients', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Add Patient', exact: true }).first().click();
+  await page.locator('#firstName').fill(patient.first); await page.locator('#lastName').fill(patient.last);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(listName(patient)).first()).toBeVisible();
+  return patient;
+}
+
 /**
  * Accounts the pilot-acceptance specs sign in to for real, in a context of
  * their own. Not in PHYSICIANS on purpose: auth.setup.ts saves a session for

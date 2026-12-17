@@ -1016,6 +1016,15 @@ export function scopeFor(
   // table whose delete is refused would otherwise gain a grantee arm).
   if (registered === denyAll) return registered(alias, actor, params);
   const base = registered(alias, actor, params);
+  if (table.startsWith('ohip_')) {
+    const currentCountry = 'SELECT country FROM private.preferred_practice(' + params.add(actor.userId) + ')';
+    // Reviewed claims and their batches are edited only through the signed-visit workflow.
+    // Apply this to insert too, since /data uses the post-write scope for upserts.
+    const legacy = table === 'ohip_claims'
+      ? ` AND NOT EXISTS(SELECT 1 FROM private.ohip_reviews r WHERE r.claim_id=${alias}.id)`
+      : table === 'ohip_claim_batches' ? ` AND NOT EXISTS(SELECT 1 FROM private.ohip_attempts a WHERE a.batch_id=${alias}.id)` : '';
+    return '(' + base + legacy + " AND COALESCE((" + currentCountry + "), 'CA') = 'CA')";
+  }
   const coverage = chartCoverageScope(table, action, alias, actor, params);
   return coverage ? `(${base} OR ${coverage})` : base;
 }

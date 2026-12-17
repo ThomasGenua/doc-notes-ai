@@ -153,7 +153,7 @@ const Privacy = () => {
             <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
 
             <h2>4. HIPAA</h2>
-            <p>GPTDoc does not claim HIPAA compliance. Before use in the United States, the clinic must arrange a review of the required agreements, including a Business Associate Agreement, hosting and security practices. Technical safeguards are not a certification.</p>
+            <p>Before use in the United States, the clinic must arrange a review of the required agreements, including a Business Associate Agreement, hosting and security practices. Technical safeguards are not a certification.</p>
 
             <h2>5. Canadian privacy (PIPEDA and provincial health information laws)</h2>
             <p>GPTDoc is built to support the obligations of the federal <em>Personal Information Protection and Electronic Documents Act</em> (PIPEDA) and, where applicable, provincial health-information legislation (e.g., Ontario's <em>Personal Health Information Protection Act</em> [PHIPA], Alberta's <em>Health Information Act</em>, and the equivalent statutes in Manitoba and Nova Scotia): accountability, limiting collection, consent, safeguards, openness, and individual access and correction. GPTDoc does not claim certified or completed compliance with PIPEDA or PHIPA.</p>

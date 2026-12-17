@@ -1,5 +1,7 @@
 # OHIP reconciliation
 
+The separate [Ontario visit billing workflow](ohip-workflow.md) in End of Day records manually verified outcomes and clinic worksheets. This page describes the legacy full-surface screen and its synthetic report importer.
+
 The OHIP loop now has both halves in code: claims go out as a deterministic v03
 MC EDT batch file, and the ministry's answer is imported back into a
 reconciliation the billing screen can read.

@@ -141,3 +141,78 @@ test('the local identifier scrubber strips a seeded health card and the Canadian
   expect(body).not.toContain(phone);
   await page.unroute('**/clinical/connected/research-notebook/list');
 });
+
+test('reading lists and citation rechecks persist privately across sessions',async({alicePage:page,bobPage})=>{
+  test.setTimeout(90000);
+  await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));
+  const listName = 'Journal club '+randomUUID();
+  const question = 'Which participants were enrolled '+randomUUID()+'?';
+  const paper = {pmid:'557799',title:'Synthetic enrollment study',journal:'Journal',date:'2025',authors:[],
+    publicationTypes:[],abstract:'The study enrolled 100 adults.',notices:[],url:'https://pubmed.ncbi.nlm.nih.gov/557799/',
+    hash:'a'.repeat(64),pmcid:null,openAccessExcerpt:null,evidenceTier:'randomized_trial'};
+  const requests:unknown[]=[];
+  // The public records are synthetic. List and thread persistence go through the real API.
+  await page.route('**/clinical/connected/research-deep/deep-search',route=>route.fulfill({
+    json:{queryUsed:'enrollment[Title]',sources:[paper]}
+  }));
+  await page.route('**/clinical/connected/research-deep/reload-sources',route=>{
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({json:{sources:[paper],retrievedAt:new Date().toISOString()}});
+  });
+  await hub(page);
+  const work=page.getByRole('region',{name:'Cited clinical literature search and deep brief'});
+  await work.getByLabel('Clinical literature question').fill(question);
+  await work.getByLabel(/I confirmed this general clinical question/).check();
+  await work.getByRole('button',{name:'Search PubMed & PMC Open Access'}).click();
+  await expect(work.getByRole('link',{name:paper.title})).toBeVisible();
+  await work.locator('summary').filter({hasText:'Private reading lists'}).click();
+  // A returning clinician may already have a starred copy of this study.
+  // Create a fresh list instead of renaming their most recently edited list.
+  const title=work.getByLabel('Title',{exact:true});
+  await expect(title).toBeVisible();
+  await work.getByRole('combobox',{name:'Private reading lists'}).selectOption({label:'New reading list'});
+  await expect(title).toHaveValue('');
+  await title.fill(listName);
+  await work.getByLabel(/This list contains public references only/).check();
+  await work.getByRole('button',{name:/Save list with selected sources/}).click();
+  const star=work.getByRole('button',{name:'Starred 557799'});
+  await expect(star).toHaveAttribute('aria-pressed','false');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed','true');
+  await work.getByLabel('Multi-turn literature follow-up').fill('Which adults enrolled?');
+  await work.getByRole('button',{name:'Find verbatim passages'}).click();
+  await expect(work.locator('blockquote')).toContainText(paper.abstract);
+  await work.getByRole('button',{name:'Save thread privately'}).click();
+  await expect(work.getByText('Research thread saved privately.')).toBeVisible();
+  await page.reload();
+  await hub(page);
+  await work.locator('summary').filter({hasText:'Private reading lists'}).click();
+  await expect(work.getByLabel('Title',{exact:true})).toHaveValue(listName);
+  await expect(star).toHaveAttribute('aria-pressed','true');
+  await work.locator('summary').filter({hasText:'Saved literature threads'}).click();
+  await work.getByRole('button',{name:question,exact:true}).click();
+  await expect(work.getByText(/Saved copy\./)).toBeVisible();
+  expect(requests).toEqual([]);
+  await work.getByRole('button',{name:'Retrieve and check saved references'}).click();
+  await expect(work.getByText('Quote matched')).toBeVisible();
+  await work.locator('summary').filter({hasText:'View passage in context'}).click();
+  await expect(work.locator('mark')).toHaveText(paper.abstract);
+  expect(requests).toEqual([{ids:[paper.pmid],confirmed:true,includePmcOpenAccess:true}]);
+  const downloadPromise=page.waitForEvent('download');
+  await work.getByRole('button',{name:'Export selected citations (RIS)'}).click();
+  const download=await downloadPromise;
+  const data=await readFile(await download.path(),'utf8');
+  expect(data).toContain(paper.url);
+  expect(data).not.toContain(listName);
+  expect(data).not.toContain(question);
+  const bob=await (await bobPage.context().request.post(`${API_URL}/auth/refresh`)).json();
+  for (const action of ['collection-list','thread-list']) {
+    const response=await bobPage.context().request.post(`${API_URL}/clinical/connected/research-deep/${action}`,{
+      headers:{Authorization:`Bearer ${bob.accessToken}`},data:action==='thread-list'?{archived:false}:{}
+    });
+    expect(response.ok()).toBeTruthy();
+    const body=await response.text();
+    expect(body).not.toContain(listName);
+    expect(body).not.toContain(question);
+  }
+});

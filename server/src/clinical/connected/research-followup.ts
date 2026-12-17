@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import type {Actor} from '../../db.js';
 import {config} from '../../config.js';
@@ -31,6 +32,7 @@ const instructions='Answer the last general research question only from the sele
 export async function researchFollowup(actor:Actor,raw:unknown){
   const body=parse(input,raw);
   if(!config.AI_RESEARCH_FOLLOWUPS_ENABLED)throw new WorkflowError(503,'Model-assisted follow-ups are disabled. You can still find passages in the selected abstracts.');
+  await refuseLegacyEgress(actor, 'external research');
   const refusal=dataBoundaryRefusal();if(refusal)throw new WorkflowError(503,refusal);
   const key=process.env.AI_GATEWAY_API_KEY;if(!key)throw new WorkflowError(503,'The research model is not configured.');
   await assertAiAccess(actor.userId);

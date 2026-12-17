@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, PATIENTS, listName, openApp, openTool } from './fixtures';
+import { test, expect, addPatient, listName, openApp, openTool } from './fixtures';
 
 /**
  * The whole workflow, through real Postgres, on a synthetic encounter:
@@ -79,24 +79,23 @@ function uniqueComplaint() {
  * it is the same path a clinician takes, and a fixture that bypassed it could
  * pass while the real gate was broken.
  */
-async function recordConsent(page: Page) {
+async function writeNoteWithConsent(page: Page, complaint: string, body: string) {
+  const patient = await addPatient(page, 'Followup');
   await page.getByRole('button', { name: 'Consultations' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
     timeout: 15_000,
   });
   await page.locator('#scribe-patient').click();
-  await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
+  await page.getByRole('option', { name: listName(patient) }).click();
   const box = page.getByRole('checkbox', { name: /I have obtained/i });
   await expect(box).toBeEnabled({ timeout: 15_000 });
   await box.check();
   await expect(box).toBeChecked();
-}
 
-async function writeNote(page: Page, complaint: string, body: string) {
   await page.getByRole('button', { name: 'Clinical Notes' }).first().click();
   await page.getByRole('button', { name: 'New Note' }).first().click();
   await page.locator('#note-patient').click();
-  await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
+  await page.getByRole('option', { name: listName(patient) }).click();
   await page.locator('#chiefComplaint').fill(complaint);
   await page.locator('#notes').fill(body);
   await page.getByRole('button', { name: 'Save Note' }).click();
@@ -139,8 +138,7 @@ async function openNoteByComplaint(page: Page, complaint: string) {
  */
 async function createFollowUpTasks(page: Page, complaint: string) {
   await openApp(page);
-  await recordConsent(page);
-  await writeNote(page, complaint, PLAN);
+  await writeNoteWithConsent(page, complaint, PLAN);
   await openNoteByComplaint(page, complaint);
 
   await page.getByRole('button', { name: 'Review follow-up actions' }).click();
@@ -167,8 +165,7 @@ test.describe('follow-up tasks from a documented plan', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await recordConsent(page);
-    await writeNote(page, complaint, PLAN);
+    await writeNoteWithConsent(page, complaint, PLAN);
     await openNoteByComplaint(page, complaint);
 
     await page.getByRole('button', { name: 'Review follow-up actions' }).click();
@@ -259,8 +256,7 @@ test.describe('follow-up tasks from a documented plan', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await recordConsent(page);
-    await writeNote(page, complaint, PLAN);
+    await writeNoteWithConsent(page, complaint, PLAN);
     await openNoteByComplaint(page, complaint);
 
     await page.getByRole('button', { name: 'Review follow-up actions' }).click();
@@ -301,8 +297,7 @@ test.describe('follow-up tasks from a documented plan', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
-    await recordConsent(page);
-    await writeNote(page, complaint, PLAN);
+    await writeNoteWithConsent(page, complaint, PLAN);
     await openNoteByComplaint(page, complaint);
 
     await page.getByRole('button', { name: 'Review follow-up actions' }).click();

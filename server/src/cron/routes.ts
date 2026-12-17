@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import { timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool, connectWithoutActor } from '../db.js';
@@ -106,6 +107,7 @@ export function cronRoutes(app: Express): void {
 
       for (const appt of needs) {
         try {
+          await refuseLegacyEgress({userId:appt.physician_id,email:''}, 'scheduled gateway');
           const [patient, problems, meds, labs, vitals, notes] = await Promise.all([
             client.query(
               `SELECT first_name, last_name, date_of_birth, gender, allergies, medical_history, current_medications
@@ -262,6 +264,8 @@ export function cronRoutes(app: Express): void {
       );
 
       for (const m of messages) {
+        try { await refuseLegacyEgress({userId:m.physician_id,email:''}, 'scheduled gateway'); }
+        catch { errors.push('Scheduled transfer refused'); continue; }
         if (await aiSpendRefusal(m.physician_id, spending.get(m.physician_id)!)) continue;
         try {
           await client.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [

@@ -1,6 +1,7 @@
+import { practiceCodingJurisdiction } from '../ai/practiceJurisdiction.js';
 import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
-import { mailDeliveryConfigured, send } from '../email/mailer.js';
+import { mailDeliveryConfigured, sendClinicalMail } from '../email/mailer.js';
 
 const MAX_LETTER_LENGTH = 50_000;
 
@@ -31,8 +32,10 @@ export function referralEmailRoutes(app: Express): void {
         });
       }
 
+      const country = await practiceCodingJurisdiction(request.actor);
+      if (country === 'US') return void response.status(503).json({error:'Clinical email is unavailable for US practices.'});
       try {
-        await send({
+        await sendClinicalMail({
           to: request.actor.email,
           subject: 'Your GPTDoc referral letter',
           text: [
@@ -41,7 +44,7 @@ export function referralEmailRoutes(app: Express): void {
             'This message contains clinical documentation.',
             'Do not reply to this automated message with patient data.',
           ].join('\n'),
-        });
+        }, country);
         return void response.json({ ok: true, sentTo: request.actor.email });
       } catch (error) {
         request.log?.error({ err: error }, 'referral letter email failed');

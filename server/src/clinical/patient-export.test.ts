@@ -96,10 +96,10 @@ describe('patient export HTTP and database boundaries', { skip: !process.env.DAT
   // from EXPORT_TABLES on purpose; this test makes that a decision rather than
   // an omission. It needs the admin role only to remove the research thread,
   // whose policy deliberately grants no DELETE to the clinician.
-  it('excludes working visit document drafts and patient-free research threads', { skip: !process.env.DATABASE_ADMIN_URL }, async () => {
+  it('excludes working visit document drafts, patient-free research threads and reading lists', { skip: !process.env.DATABASE_ADMIN_URL }, async () => {
     const { EXPORT_TABLES, VISIT_EXPORT_QUERIES } = await import('./patient-export-data.js');
     const tables = EXPORT_TABLES.map(([, table]) => table as string);
-    for (const table of ['visit_document_drafts', 'research_threads']) {
+    for (const table of ['visit_document_drafts', 'research_threads', 'research_collections']) {
       assert.equal(tables.includes(table), false, `${table} must not be an export table`);
       assert.equal(
         Object.values(VISIT_EXPORT_QUERIES).some(sql => sql.includes(table)),
@@ -111,6 +111,8 @@ describe('patient export HTTP and database boundaries', { skip: !process.env.DAT
     const noteId = randomUUID();
     const draftId = randomUUID();
     const threadId = randomUUID();
+    const collectionId = randomUUID();
+    const collectionMarker = `READING-LIST-${randomUUID()}`;
     const draftMarker = `UNSIGNED-DRAFT-${randomUUID()}`;
     const threadMarker = `RESEARCH-THREAD-${randomUUID()}`;
     try {
@@ -126,6 +128,11 @@ describe('patient export HTTP and database boundaries', { skip: !process.env.DAT
           [draftId, actor.userId, patient, noteId, draftMarker, 'a'.repeat(64)],
         );
         await tx.query(
+          `INSERT INTO private.research_collections(id,physician_id,title,entries,mutation_id,request_hash)
+           VALUES($1,$2,$3,$4::jsonb,$1,$5)`,
+          [collectionId, actor.userId, collectionMarker, JSON.stringify([{ pmid:'12345',hash:'a'.repeat(64),title:'Synthetic',read:true,starred:false }]), 'a'.repeat(64)],
+        );
+        await tx.query(
           `INSERT INTO private.research_threads(id,physician_id,title,mode,payload,mutation_id,request_hash)
            VALUES($1,$2,$3,'cited_chat',$4::jsonb,$1,$5)`,
           [threadId, actor.userId, threadMarker, JSON.stringify({ question: 'Synthetic patient-free question', sources: [], turns: [] }), 'b'.repeat(64)],
@@ -137,17 +144,19 @@ describe('patient export HTTP and database boundaries', { skip: !process.env.DAT
       const bundle = await response.json() as Record<string, unknown> & {
         manifest: { included_tables: string[] };
       };
-      for (const key of ['visit_document_drafts', 'research_threads']) {
+      for (const key of ['visit_document_drafts', 'research_threads', 'research_collections']) {
         assert.equal(key in bundle, false, `${key} must not be a section of the bundle`);
         assert.equal(bundle.manifest.included_tables.includes(key), false, `${key} must not be listed as included`);
       }
       const serialized = JSON.stringify(bundle);
       assert.equal(serialized.includes(draftMarker), false, 'an unsigned visit draft must not reach the patient');
+      assert.equal(serialized.includes(collectionMarker), false, 'a private reading list must not reach the patient');
       assert.equal(serialized.includes(threadMarker), false, 'a patient-free research thread must not reach the patient');
     } finally {
       await db.withoutActor(async tx => {
         await tx.query("SET LOCAL app.allow_destructive_purge='on'");
         await tx.query('DELETE FROM private.visit_document_drafts WHERE id=$1', [draftId]);
+        await tx.query('DELETE FROM private.research_collections WHERE id=$1', [collectionId]);
         await tx.query('DELETE FROM private.research_threads WHERE id=$1', [threadId]);
         await tx.query('DELETE FROM public.patient_notes WHERE id=$1', [noteId]);
       });

@@ -15,7 +15,7 @@ import type { Translate } from './uiMessages';
  * template names and descriptions follow the interface language.
  */
 
-export type VisitTemplateId = 'annual' | 'follow-up' | 'acute' | 'mental-health' | 'prenatal';
+export type VisitTemplateId = 'annual' | 'follow-up' | 'acute' | 'mental-health' | 'prenatal' | 'us-soap' | 'us-office';
 
 export interface VisitTemplate {
   id: VisitTemplateId;
@@ -80,9 +80,20 @@ export const VISIT_TEMPLATES: VisitTemplate[] = [
   },
 ];
 
+const US_VISIT_TEMPLATES: VisitTemplate[] = [
+  { id: 'us-soap', body: soap(['History: ***'], ['Findings: ***'], ['Assessment: ***'], ['Plan: ***']) },
+  { id: 'us-office', body: soap(
+    ['History: ***'], ['Findings: ***'],
+    ['Number and complexity of problems addressed: ***', 'Data reviewed, analyzed or ordered: ***', 'Risk of patient management: ***'],
+    ['Management plan: ***', 'Total clinician time on the date of service, if used (minutes and activities): ***'],
+  ) },
+];
+
 /** Names and one-line descriptions in the interface language. Literal keys so the catalog check can see them. */
 export function visitTemplateLabels(ui: Translate): Record<VisitTemplateId, { name: string; description: string }> {
   return {
+    'us-soap': { name: ui('SOAP'), description: ui('History, findings, assessment and plan') },
+    'us-office': { name: ui('Office / outpatient E/M'), description: ui('Medical decision making and optional total time') },
     annual: { name: ui('Annual health exam'), description: ui('History, preventive care discussed, exam and plan') },
     'follow-up': { name: ui('Follow-up visit'), description: ui('Interval change, medications, status and plan') },
     acute: { name: ui('Acute visit'), description: ui('Presenting complaint, exam, plan and return precautions') },
@@ -170,7 +181,8 @@ export const VISIT_TEMPLATES_FR: VisitTemplate[] = [
 export const TEMPLATES_FR_APPROVED = false;
 
 /** The starters offered in this interface language. French needs both fr and the review flag. */
-export function visitTemplatesFor(language: Language, approved: boolean = TEMPLATES_FR_APPROVED): VisitTemplate[] {
+export function visitTemplatesFor(language: Language, approved: boolean = TEMPLATES_FR_APPROVED, country = 'CA'): VisitTemplate[] {
+  if (country === 'US') return US_VISIT_TEMPLATES;
   return language === 'fr' && approved ? VISIT_TEMPLATES_FR : VISIT_TEMPLATES;
 }
 

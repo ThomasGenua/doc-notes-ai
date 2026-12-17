@@ -367,6 +367,8 @@ const schema = z.object({
    * staff account reaches the front desk.
    */
   STRIPE_CLINIC_STAFF_MONTHLY_PRICE_ID: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /** Optional Measurement Protocol secret. Enables explicit single-visit opt-in on the public homepage. */
+  GA4_HOMEPAGE_API_SECRET: z.string().trim().optional(),
   /**
    * How many notes a new account may write before it has to subscribe.
    *

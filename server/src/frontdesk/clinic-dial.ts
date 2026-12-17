@@ -5,7 +5,7 @@ import {limiter} from '../middleware.js';
 import {digest} from '../clinical/connected/shared.js';
 import {bookingJoin,bookingState,noDirective} from '../clinical/connected/visit-booking.js';
 import {confirmFrontDesk,frontDeskTransaction,FrontDeskRefusal,NOT_SHARED} from './access.js';
-import {bridgeXml,dialSettings,patientNumber,ringDesk,validateDialWebhook,type Settings} from './clinic-dial-provider.js';
+import {requireDialCountry,bridgeXml,dialSettings,patientNumber,ringDesk,validateDialWebhook,type Settings} from './clinic-dial-provider.js';
 import {connectResultCall} from './result-dial.js';
 import {dispatchReservedCall} from './clinic-dial-dispatch.js';
 
@@ -14,6 +14,8 @@ const start=scope.extend({id:uuid,contactHash:z.string().regex(/^[a-f0-9]{64}$/)
 const stale=()=>new FrontDeskRefusal(409,'dial_changed','Refresh and verify the callback details before calling.');
 type Scope=z.infer<typeof scope>;
 async function contact(tx:Executor,actor:string,b:Scope,s:Settings){
+  const practice = (await tx.query('SELECT country FROM public.practices WHERE id=$1',[s.practice])).rows[0];
+  requireDialCountry(practice?.country);
   if(b.practiceId!==s.practice)throw NOT_SHARED;
   await confirmFrontDesk(tx,actor,b.practiceId,b.clinicianId);
   const row=(await tx.query(`SELECT p.id,p.first_name,p.last_name,p.date_of_birth::text AS date_of_birth,p.phone,p.preferred_contact_method

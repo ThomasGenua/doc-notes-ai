@@ -1,3 +1,5 @@
+import { OHIP_MESSAGES } from './ohipMessages';
+import { US_PRACTICE_MESSAGES } from './usPracticeMessages';
 import type { Language } from './uiLanguage';
 import {EVERYDAY_WORKFLOW_MESSAGES} from './everydayWorkflowMessages';
 import {BEDSIDE_VISIT_MESSAGES} from './bedsideVisitMessages';
@@ -61,6 +63,8 @@ import {CONNECTED_VISIT_MESSAGES} from './connectedVisitMessages';
 import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages';
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import { CLINICAL_EXCHANGE_MESSAGES } from './clinicalExchangeMessages';
+import { CLINIC_PROGRAM_MESSAGES } from './clinicProgramMessages';
+import { CLINIC_OPERATIONS_MESSAGES } from './clinicOperationsMessages';
 import { WORKSPACE_REGION_MESSAGES } from './workspaceRegionMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 import {CONSULTATION_TOOL_MESSAGES} from './consultationToolMessages';
@@ -95,6 +99,8 @@ import { HEIDI_OPENEVIDENCE_MESSAGES } from './heidiOpenevidenceMessages';
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
   ...EVERYDAY_WORKFLOW_MESSAGES,
+  ...US_PRACTICE_MESSAGES,
+  ...OHIP_MESSAGES,
   ...BEDSIDE_VISIT_MESSAGES,
   ...CLINICAL_WORKFLOW_SAFETY_MESSAGES,
   ...APPOINTMENT_IMPORT_MESSAGES,
@@ -162,6 +168,8 @@ export const UI_MESSAGES = {
   ...RESEARCH_LIBRARY_MESSAGES,
   ...RESEARCH_HUB_MESSAGES,
   ...CLINICAL_EXCHANGE_MESSAGES,
+  ...CLINIC_OPERATIONS_MESSAGES,
+  ...CLINIC_PROGRAM_MESSAGES,
   ...WORKSPACE_REGION_MESSAGES,
   ...CONSULTATION_TOOL_MESSAGES,
   ...CLINIC_FOLLOWTHROUGH_MESSAGES,

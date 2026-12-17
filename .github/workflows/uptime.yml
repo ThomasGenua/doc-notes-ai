@@ -34,7 +34,7 @@ concurrency:
 jobs:
   check:
     if: ${{ vars.MONITOR_APP_URL != '' || vars.MONITOR_API_URL != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.USE_SELF_HOSTED_LINUX == 'true' && '["self-hosted","linux","gptdoc-ci"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7

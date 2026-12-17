@@ -1,3 +1,4 @@
+import { codingJurisdictionOf } from '../ai/codingJurisdiction.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
@@ -15,7 +16,7 @@ import { normalizeOscarBaseUrl } from '../oscar/url.js';
 import { initialOscarCapabilities } from '../oscar/capabilities.js';
 import { recordPlatformAudit } from './audit.js';
 import { requireSuperadmin } from './authorization.js';
-import { send, templates } from '../email/mailer.js';
+import { sendAccountMail } from '../email/mailer.js';
 import { accessForAccounts, type AccountAccess } from '../billing/access.js';
 
 const uuid = z.string().uuid();
@@ -75,13 +76,11 @@ function isTimeZone(value: string): boolean {
   }
 }
 
-async function sendSuspensionEmail(email: string, name: string | null, reason: string): Promise<void> {
-  const body = templates.accountSuspended({
-    doctorName: name || '',
-    accountEmail: email,
-    reason,
-  });
-  await send({ to: email, ...body });
+async function sendSuspensionEmail(userId: string, email: string, reason: string): Promise<void> {
+  // The target may already be suspended. Use the platform actor's lookup of the same preferred membership.
+  const {rows} = await adminPool.query('SELECT country FROM private.preferred_practice($1)',[userId]);
+  const country = codingJurisdictionOf(rows[0]?.country);
+  await sendAccountMail(email,{kind:'accountSuspended',accountEmail:email,reason,country});
 }
 
 /**
@@ -374,7 +373,7 @@ app.get('/admin/users', async (req, res) => {
     if (!input.active) {
       await revokeAllSessions(targetId, 'platform_admin_suspension');
       try {
-        await sendSuspensionEmail(prior.rows[0].email, prior.rows[0].name, input.reason);
+        await sendSuspensionEmail(targetId, prior.rows[0].email, input.reason);
       } catch (err) {
         console.error('suspension email failed', err);
       }
@@ -444,7 +443,7 @@ app.get('/admin/users', async (req, res) => {
     }
     if (input.status === 'suspended') {
       await revokeAllSessions(targetId, 'professional_verification_suspended');
-      try { await sendSuspensionEmail(changed.email, changed.name, input.reason); } catch (err) { console.error('suspension email failed', err); }
+      try { await sendSuspensionEmail(targetId, changed.email, input.reason); } catch (err) { console.error('suspension email failed', err); }
     }
     // Rejected doctors may sign in again to resubmit credentials — do not revoke on reject.
     const eventType =

@@ -1,3 +1,4 @@
+import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import {config} from '../../config.js';
 import {withActor,type Actor} from '../../db.js';
@@ -63,6 +64,7 @@ export async function careDraftAction(actor:Actor,action:string,raw:unknown){
   const body=parse(input,raw);
   if(body.kind==='discrepancy'&&!config.AI_DISCREPANCY_DRAFTS_ENABLED)throw new WorkflowError(503,'Discrepancy suggestions are disabled pending validation. Manual comparison remains available.');
   if(action==='verify')return withActor(actor,async tx=>{await current(tx,actor,body);await requireConsent(tx,body.patientId);return {current:true};});
+  await refuseLegacyEgress(actor, 'legacy gateway');
   const key=process.env.AI_GATEWAY_API_KEY;
   if(!key)throw new WorkflowError(503,'AI service is not configured. Manual review remains available.');
   // Before the disclosure below: an account that may not spend sends nothing.

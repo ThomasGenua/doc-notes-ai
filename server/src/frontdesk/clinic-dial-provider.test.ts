@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import twilio from 'twilio';
-import {dialSettings,patientNumber,validateDialWebhook,connectPath,bridgeXml,ringDesk} from './clinic-dial-provider.js';
+import {requireDialCountry,dialSettings,patientNumber,validateDialWebhook,connectPath,bridgeXml,ringDesk} from './clinic-dial-provider.js';
 const s={from:'+14165550101',desk:'+14165550102',practice:'00000000-0000-4000-8000-000000000001',origin:'https://example.invalid',account:'AC'+'a'.repeat(32),token:'synthetic-token-long-enough-for-test'};
 test('calling is off by default, with no client-supplied destination or extension',()=>{
   assert.equal(dialSettings({}),null);assert.equal(patientNumber('(416) 555-0133'),'+14165550133');
@@ -25,4 +25,9 @@ test('the first carrier request contains only clinic numbers, requires a keypad 
     return Response.json({sid});
   });
   assert.equal(await ringDesk(s,s.practice),sid);assert.equal(fake.mock.callCount(),1);
+});
+
+test('refuses US or unresolved practices before reserving or bridging a call',()=>{
+  for (const country of ['US',undefined]) assert.throws(()=>requireDialCountry(country),/CLINIC_DIAL_ENABLED=false/);
+  for (const country of ['CA','GB']) assert.doesNotThrow(()=>requireDialCountry(country));
 });

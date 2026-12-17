@@ -21,6 +21,14 @@ const connection = z
     tokenEnv: z.string().regex(/^FHIR_TOKEN_[A-Z0-9_]+$/),
     approvalReference: z.string().trim().min(1).max(180),
     identifierSystem: z.url().optional(),
+    profile: z
+      .discriminatedUnion('product', [
+        z.object({ product: z.literal('epic-r4') }).strict(),
+        z.object({ product: z.literal('oscar-bridge-r4'), integrationId: z.uuid() }).strict(),
+      ])
+      .optional(),
+    qualificationReference: z.string().trim().min(1).max(160).optional(),
+    schedulePractitioners: z.record(z.uuid(), localId).optional(),
   })
   .strict();
 export type FhirConnection = z.infer<typeof connection>;
@@ -38,7 +46,15 @@ export async function fhirConnection(
       .parse(JSON.parse(await readFile(file, 'utf8')));
     const match = rows.filter((c) => c.practiceId === practiceId && c.country === country && c.mode === mode);
     if (match.length !== 1 || !process.env[match[0]!.tokenEnv]) return null;
-    return match[0]!;
+    const chosen = match[0]!;
+    if (
+      chosen.profile &&
+      (!chosen.identifierSystem ||
+        !chosen.schedulePractitioners ||
+        (mode === 'clinical' && !chosen.qualificationReference))
+    )
+      return null;
+    return chosen;
   } catch {
     throw new WorkflowError(503, 'The clinic FHIR connection could not be loaded.');
   }
@@ -150,6 +166,134 @@ export class FhirTransport {
       );
     }
   }
+  async matchedPatient(
+    patientRef: string,
+    local: { first: string; last: string; dob: string; external: string },
+  ) {
+    const patientPath = 'Patient/' + localId.parse(patientRef);
+    const p = person.parse(await this.call(patientPath));
+    const norm = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (
+      !this.config.identifierSystem ||
+      p.id !== patientRef ||
+      p.active === false ||
+      p.birthDate !== local.dob ||
+      !p.name.some(
+        (n) =>
+          n.use !== 'old' &&
+          norm(n.family ?? '') === norm(local.last) &&
+          norm(n.given?.join(' ') ?? '') === norm(local.first),
+      ) ||
+      !p.identifier?.some((i) => i.system === this.config.identifierSystem && i.value === local.external)
+    )
+      throw new WorkflowError(409, 'Check the EMR chart identity, including its external identifier.');
+    return patientPath;
+  }
+  async chart(patientRef: string, local: { first: string; last: string; dob: string; external: string }) {
+    if (!this.config.profile) throw new WorkflowError(409, 'Qualify chart retrieval for this clinic first.');
+    const patientPath = await this.matchedPatient(patientRef, local);
+    const coding = z.object({ code: z.string().optional(), display: z.string().optional() });
+    const concept = z.object({ text: z.string().optional(), coding: z.array(coding).optional() });
+    const labels = (c: z.infer<typeof concept> | undefined) =>
+      c?.text?.trim() || c?.coding?.[0]?.display || c?.coding?.[0]?.code;
+    const entry = z.object({
+      resourceType: z.enum(['Condition', 'AllergyIntolerance', 'MedicationRequest']),
+      id: localId,
+      patient: ref.optional(),
+      subject: ref.optional(),
+      code: concept.optional(),
+      medicationCodeableConcept: concept.optional(),
+      medicationReference: z.object({ display: z.string().optional() }).optional(),
+      status: z.string().optional(),
+      clinicalStatus: concept.optional(),
+      verificationStatus: concept.optional(),
+      recordedDate: z.string().optional(),
+      authoredOn: z.string().optional(),
+    });
+    const parts = await Promise.all(
+      (['Condition', 'AllergyIntolerance', 'MedicationRequest'] as const).map(async (kind) => {
+        const params = new URLSearchParams({ patient: patientPath, _count: '25' });
+        const data = bundle.safeParse(await this.call(kind + '?' + params.toString()));
+        if (!data.success) throw new WorkflowError(409, 'Check the chart search response in the EMR.');
+        const rows = (data.data.entry ?? []).slice(0, 25).flatMap(({ resource }) => {
+          const parsed = entry.safeParse(resource);
+          if (!parsed.success) throw new WorkflowError(409, 'Review the chart resource in the EMR.');
+          const r = parsed.data;
+          const owner = kind === 'AllergyIntolerance' ? r.patient : r.subject;
+          if (
+            r.resourceType !== kind ||
+            !owner ||
+            !this.refersTo(owner.reference, patientPath) ||
+            [r.patient, r.subject].some((ref) => ref && !this.refersTo(ref.reference, patientPath))
+          )
+            throw new WorkflowError(409, 'The EMR returned a record for an unexpected chart.');
+          if (
+            r.status === 'entered-in-error' ||
+            r.verificationStatus?.coding?.some((x) => x.code === 'entered-in-error')
+          )
+            return [];
+          const label =
+            kind === 'MedicationRequest'
+              ? (labels(r.medicationCodeableConcept) ?? r.medicationReference?.display)
+              : labels(r.code);
+          return [
+            {
+              kind,
+              id: r.id,
+              label: label ?? null,
+              status: r.status ?? labels(r.clinicalStatus) ?? null,
+              verification: labels(r.verificationStatus) ?? null,
+              date: r.recordedDate ?? r.authoredOn ?? null,
+            },
+          ];
+        });
+        return {
+          rows,
+          more:
+            (data.data.entry?.length ?? 0) > 25 ||
+            (data.data.total ?? 0) > 25 ||
+            !!data.data.link?.some((l) => l.relation === 'next'),
+        };
+      }),
+    );
+    return { items: parts.flatMap((p) => p.rows), more: parts.some((p) => p.more) };
+  }
+  async schedule(
+    patientRef: string,
+    practitioner: string,
+    local: { first: string; last: string; dob: string; external: string },
+  ) {
+    const patientPath = await this.matchedPatient(patientRef, local);
+    const staffPath = 'Practitioner/' + localId.parse(practitioner);
+    const params = new URLSearchParams({
+      patient: patientPath,
+      practitioner: staffPath,
+      status: 'booked',
+      _count: '50',
+    });
+    const data = bundle.parse(await this.call('Appointment?' + params.toString()));
+    const booked = z.object({
+      resourceType: z.literal('Appointment'),
+      id: localId,
+      status: z.literal('booked'),
+      start: z.iso.datetime({ offset: true }),
+      end: z.iso.datetime({ offset: true }),
+      participant: z.array(z.object({ actor: ref.optional() })),
+    });
+    const items = (data.entry ?? []).slice(0, 50).map(({ resource }) => {
+      const visit = booked.parse(resource);
+      const refs = visit.participant.map((p) => p.actor?.reference ?? '');
+      if (
+        !refs.some((r) => this.refersTo(r, patientPath)) ||
+        !refs.some((r) => this.refersTo(r, staffPath)) ||
+        refs.some((r) => /(^|\/)Patient\//.test(r) && !this.refersTo(r, patientPath))
+      )
+        throw new WorkflowError(409, 'Check the appointment participants in the EMR.');
+      const minutes = (Date.parse(visit.end) - Date.parse(visit.start)) / 60000;
+      return { id: visit.id, start: visit.start, minutes };
+    });
+    return { items, more: (data.entry?.length ?? 0) > 50 || !!data.link?.some((l) => l.relation === 'next') };
+  }
   async match(
     patientRef: string,
     encounterRef: string,
@@ -173,6 +317,27 @@ export class FhirTransport {
     if (
       !caps.success ||
       !caps.data.fhirVersion.startsWith('4.0.') ||
+      (this.config.profile &&
+        !caps.data.rest.some(
+          (r) =>
+            r.mode === 'server' &&
+            [
+              'Patient',
+              'Encounter',
+              'Appointment',
+              'Condition',
+              'AllergyIntolerance',
+              'MedicationRequest',
+            ].every((type) =>
+              r.resource?.some(
+                (v) =>
+                  v.type === type &&
+                  v.interaction?.some(
+                    (x) => x.code === (['Patient', 'Encounter'].includes(type) ? 'read' : 'search-type'),
+                  ),
+              ),
+            ),
+        )) ||
       !caps.data.rest.some(
         (r) =>
           r.mode === 'server' &&

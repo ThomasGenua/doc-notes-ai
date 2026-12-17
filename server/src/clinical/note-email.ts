@@ -1,7 +1,8 @@
+import { practiceCodingJurisdiction } from '../ai/practiceJurisdiction.js';
 import { Router, type Express } from 'express';
 import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
-import { send } from '../email/mailer.js';
+import { sendClinicalMail } from '../email/mailer.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -27,6 +28,8 @@ export function noteEmailRoutes(app: Express): void {
         return void response.status(400).json({ error: 'A valid recipient email is required' });
       }
 
+      const country = await practiceCodingJurisdiction(request.actor);
+      if (country === 'US') return void response.status(503).json({error:'Clinical email is unavailable for US practices.'});
       try {
         const note = await withActor(request.actor, async (tx) => {
           const result = await tx.query(
@@ -70,7 +73,7 @@ export function noteEmailRoutes(app: Express): void {
           .filter((line) => line !== '')
           .join('\n');
 
-        await send({ to, subject, text });
+        await sendClinicalMail({ to, subject, text }, country);
         return void response.json({ ok: true });
       } catch (error) {
         request.log?.error({ err: error }, 'note email failed');

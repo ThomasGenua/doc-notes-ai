@@ -1,12 +1,19 @@
+import { z } from 'zod';
+import { aiFeeReview } from '../billing/ohip-suggestions.js';
+import { evidencePrompt, supportedFees } from '../billing/ohip-evidence.js';
+import { cptCode, signedReview, supportedSuggestions, usBillingEnabled, auditReview } from './usSignedReview.js';
+import { US_SIGNED_CODING_PROMPT } from './codingJurisdiction.js';
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
-import { boundaryPublicState, dataBoundaryRefusal, gatewayUrl } from './boundary.js';
+import { dataBoundaryRefusal, gatewayUrl } from './boundary.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
-import { dependsOnJurisdiction, type CodingJurisdiction } from './codingJurisdiction.js';
+import { routeForTransfer, unavailableProvider } from './legacy-egress.js';
+import { usChat, type ChatBody } from './us-adapters.js';
+import { practiceBoundary } from './us-boundary.js';
 import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
 import { terminologyHint } from '../terminology/routes.js';
 import { documentationPreferencePrompt } from '../documentation/preferences.js';
@@ -54,8 +61,8 @@ export function aiRoutes(app: Express): void {
    * global authenticated limiter that stacks with this one (see
    * `globalLimiters` in ../middleware.ts). See docs/ai-boundary-and-consent.md.
    */
-  router.get('/ai/boundary', authenticate, limiter(120, 60_000), (_request, response) => {
-    response.json(boundaryPublicState());
+  router.get('/ai/boundary', authenticate, limiter(120, 60_000), async (request, response) => {
+    response.json(practiceBoundary(await practiceCodingJurisdiction(request.actor)));
   });
 
   router.post('/ai/:function', authenticate, limiter(60, 60_000), async (request, response) => {
@@ -74,28 +81,40 @@ export function aiRoutes(app: Express): void {
         return void response.status(unpaid.status).json(unpaid.body);
       }
 
-      const boundary = dataBoundaryRefusal();
-      if (boundary) {
-        return void response.status(503).json({ error: boundary });
-      }
-
+      const jurisdiction = await practiceCodingJurisdiction(request.actor);
+      const usRoute = await routeForTransfer(request.actor, jurisdiction, 'chat');
+      const boundary = !usRoute && dataBoundaryRefusal();
+      if (boundary) return void response.status(503).json({ error: boundary });
       const apiKey = process.env.AI_GATEWAY_API_KEY;
-      if (!apiKey) {
-        request.log.error('AI_GATEWAY_API_KEY is not configured');
-        return void response.status(503).json({ error: 'AI service is not configured' });
-      }
+      if (!usRoute && !apiKey) return void response.status(503).json({ error: 'AI service is not configured' });
 
-      const body = (request.body ?? {}) as Record<string, any>;
-      // Coding prompts ask for the practice's code sets, never the client's
-      // claim about them (issue #10).
-      let jurisdiction: CodingJurisdiction | undefined;
-      if (dependsOnJurisdiction(name)) {
+      let body = (request.body ?? {}) as Record<string, any>;
+      let fees: Awaited<ReturnType<typeof aiFeeReview>> | undefined;
+      if (name === 'ohip-fee-review') {
+        // Refuse before reading a signed chart on documentation-only deployments.
+        if (!config.AI_CLINICAL_FUNCTIONS_ENABLED) return void response.status(403).json({ error: 'AI fee review is disabled.' });
+        if (jurisdiction !== 'CA' || usRoute) return void response.sendStatus(404);
         try {
-          jurisdiction = await practiceCodingJurisdiction(request.actor);
+          fees = await aiFeeReview(request.actor, body);
         } catch (err) {
-          request.log.error({ err }, `${name}: could not read the practice jurisdiction`);
-          return void response.status(503).json({ error: "Could not read the practice's jurisdiction. Try again." });
+          if (err instanceof WorkflowError) return void response.status(err.status).json({ error: err.message });
+          throw err;
         }
+        body = { patientId: fees.patientId, aiConsent: true, candidates: evidencePrompt(fees.matches) };
+      }
+      let usCoding: { note: string; candidates: string[] } | undefined;
+      if (name === 'ai-coding-suggestions' && jurisdiction === 'US') {
+        if (!usBillingEnabled()) return void response.sendStatus(404);
+        const parsed = z.object({ noteId: z.uuid(), candidates: z.array(cptCode).max(20), aiConsent: z.literal(true) }).strict().safeParse(body);
+        if (!parsed.success) return void response.status(400).json({ error: 'A signed note and CPT candidates are required.' });
+        const saved = await withActor(request.actor, async tx => {
+          const row = await signedReview(tx, request.actor, parsed.data.noteId);
+          if (row) await auditReview(tx, request.actor, row.note_id, row.patient_id, 'view', 'suggestions_requested', row.revision);
+          return row;
+        });
+        if (!saved) return void response.sendStatus(404);
+        usCoding = { note: saved.notes, candidates: parsed.data.candidates };
+        body = { patientId: saved.patient_id, aiConsent: true, noteText: saved.notes };
       }
       const spec = resolveSpec(name, body, jurisdiction);
 
@@ -153,7 +172,7 @@ export function aiRoutes(app: Express): void {
         return void response.status(400).json({ error: invalid });
       }
 
-      let userMessage = spec.buildUserMessage(body);
+      let userMessage = usCoding ? JSON.stringify({ signedNote: usCoding.note, cptCandidates: usCoding.candidates }) : spec.buildUserMessage(body);
       if (body.intakeSelection != null && body.intakeNoteId != null) return void response.status(400).json({ error: 'Choose either a saved note context or an appointment intake, not both.' });
       if (body.intakeSelection != null) {
         if (!['voice-to-note', 'refine-note', 'verify-note-grounding'].includes(name) || typeof userMessage !== 'string') return void response.status(400).json({ error: 'Intake selection is supported only when drafting, reviewing or revising a visit note.' });
@@ -203,7 +222,7 @@ export function aiRoutes(app: Express): void {
               spec.patientIdFrom(body),
               `ai:${name}`,
               JSON.stringify({
-                provider: `${spec.model} via ${new URL(GATEWAY).host}`,
+                provider: usRoute?.id ?? `${spec.model} via ${new URL(GATEWAY).host}`,
                 // Every character that leaves, not just the ones this
                 // function composed. History used to be spread into the
                 // request without ever being counted, so the audit understated
@@ -222,32 +241,41 @@ export function aiRoutes(app: Express): void {
           .json({ error: 'Unable to record disclosure; request refused' });
       }
 
-      const upstream = await fetch(GATEWAY, {
-        method: 'POST',
-        // Generous because medical-chat streams its answer through this same
-        // response; the cap is for a gateway that never answers, not a slow one.
-        signal: AbortSignal.timeout(120_000),
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: spec.model,
-          messages: [
-            { role: 'system', content: spec.systemPrompt },
-            ...history,
-            { role: 'user', content: userMessage },
-          ],
-          ...(spec.stream ? { stream: true } : {}),
-          ...(spec.json ? { response_format: { type: 'json_object' } } : {}),
-          ...(spec.tool
-            ? {
-                tools: [{ type: 'function', function: spec.tool }],
-                tool_choice: { type: 'function', function: { name: spec.tool.name } },
-              }
-            : {}),
-        }),
-      });
+      const chatBody = {
+        model: spec.model,
+        messages: [
+          { role: 'system', content: usCoding ? US_SIGNED_CODING_PROMPT : spec.systemPrompt },
+          ...history,
+          { role: 'user', content: userMessage },
+        ],
+        ...(spec.stream ? { stream: true } : {}),
+        ...(spec.json ? { response_format: { type: 'json_object' } } : {}),
+        ...(spec.tool
+          ? {
+              tools: [{ type: 'function', function: spec.tool }],
+              tool_choice: { type: 'function', function: { name: spec.tool.name } },
+            }
+          : {}),
+      } satisfies ChatBody;
+      const signal = AbortSignal.timeout(120_000);
+      let upstream: Response;
+      if (usRoute) {
+        try { upstream = await usChat(usRoute, chatBody, signal); }
+        catch { await unavailableProvider(request.actor, 'chat', usRoute.id); return; }
+        if (upstream.status === 401 || upstream.status === 403) {
+          await upstream.body?.cancel();
+          await unavailableProvider(request.actor, 'chat', usRoute.id);
+          return;
+        }
+        if (upstream.status === 422) {
+          return void response.status(422).json({error:'The selected US provider cannot process this input format.'});
+        }
+      } else {
+        upstream = await fetch(GATEWAY, {
+          method: 'POST', signal, headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(chatBody),
+        });
+      }
 
       if (!upstream.ok) {
         // Pass through the two the frontend already handles specially; collapse
@@ -258,7 +286,7 @@ export function aiRoutes(app: Express): void {
         if (upstream.status === 402) {
           return void response.status(402).json({ error: 'AI credits exhausted.' });
         }
-        request.log.error(await describeUpstreamFailure(upstream), 'AI gateway error');
+        request.log.error(usRoute ? {provider:usRoute.id,status:upstream.status} : await describeUpstreamFailure(upstream), 'AI gateway error');
         return void response.status(502).json({ error: 'AI service error' });
       }
 
@@ -303,12 +331,28 @@ export function aiRoutes(app: Express): void {
 
       if (!spec.json) return void response.json({ content });
 
+      if (fees) {
+        let result: unknown;
+        try { result = JSON.parse(stripFence(content)); } catch { result = null; }
+        const matches = supportedFees(result, fees.matches);
+        if (!matches) return void response.status(502).json({ error: 'Fee review could not be verified.' });
+        try {
+          await aiFeeReview(request.actor, request.body, true);
+        } catch (err) {
+          if (err instanceof WorkflowError) return void response.status(err.status).json({ error: err.message });
+          throw err;
+        }
+        return void response.json({ matches });
+      }
+
       try {
         const parsed = JSON.parse(stripFence(content));
+        if (usCoding) return void response.json({ suggestions: supportedSuggestions(parsed, usCoding.note, usCoding.candidates) });
         return void response.json(spec.postProcess ? spec.postProcess(parsed) : parsed);
       } catch {
         // Models occasionally return prose despite response_format. Surface the
         // raw content rather than a parse error so the caller can decide.
+        if (usCoding) return void response.status(502).json({ error: "Coding suggestions could not be read." });
         return void response.json({ raw: content });
       }
   });

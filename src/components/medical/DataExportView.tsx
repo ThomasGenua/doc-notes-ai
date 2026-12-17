@@ -172,7 +172,7 @@ export function DataExportView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Shield className="w-5 h-5 text-primary" />
-              HIPAA-Compliant Export
+              Data export
             </CardTitle>
             <CardDescription>
               Your data is exported securely and contains PHI. Handle with care.

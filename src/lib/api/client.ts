@@ -1,3 +1,4 @@
+import type { AiProcessingConsentKind } from './database.types';
 /**
  * Compatibility layer replacing supabase-js.
  *
@@ -176,7 +177,7 @@ export interface FrontDeskAccount {
 export interface FrontDeskOverview {
   practices: Array<{ id: string; name: string; state: StaffSeatState; covered: boolean; twoFactorNeeded?: boolean }>;
   /** `twoFactorNeeded`: the clinic requires two-factor at its front desk and this account has not turned it on. */
-  practice: { id: string; name: string; state: StaffSeatState; covered: boolean; twoFactorNeeded?: boolean };
+  practice: { id: string; country?: 'US'; name: string; state: StaffSeatState; covered: boolean; twoFactorNeeded?: boolean };
   /** The clinicians who opened their schedule to the front desk. Empty when the seat is not covered, or two-factor is needed. */
   clinicians: Array<{ id: string; name: string }>;
   timeZone: string;
@@ -830,11 +831,12 @@ export async function streamAi(
  * likelier places for an access token to expire mid-request.
  */
 export type AiBoundary = {
+  routingIssues?: string[];
   gatewayHost: string;
   residesInCanada: boolean;
   acknowledged: boolean;
   defaultGateway: boolean;
-  consentKind: 'in-canada' | 'cross-border';
+  consentKind: AiProcessingConsentKind;
   consentNotice: string;
   consentNoticeVersion: string;
   /** False in the pilot: the server refuses the clinical-decision AI functions. */
@@ -939,7 +941,7 @@ export type PatientAiConsentEvent = {
   patient_id: string;
   recorded_by: string | null;
   action: 'granted' | 'withdrawn';
-  consent_kind: 'in-canada' | 'cross-border' | null;
+  consent_kind: AiProcessingConsentKind | null;
   notice_version: string;
   notice_text: string;
   gateway_host: string | null;
@@ -950,7 +952,7 @@ export type PatientAiConsentEvent = {
 
 export type PatientAiConsentStatus = {
   active: boolean;
-  requiredKind: 'in-canada' | 'cross-border';
+  requiredKind: AiProcessingConsentKind;
   latest: PatientAiConsentEvent | null;
   history: PatientAiConsentEvent[];
 };
@@ -965,6 +967,7 @@ export function recordPatientAiConsent(
   patientId: string,
   action: 'granted' | 'withdrawn',
   currentNotice?: Pick<AiBoundary, 'consentKind' | 'consentNoticeVersion'>,
+  recordingVisitId?: string,
 ): Promise<Result<PatientAiConsentEvent>> {
   return request<PatientAiConsentEvent>(`/patients/${encodeURIComponent(patientId)}/ai-consent`, {
     method: 'POST',
@@ -972,6 +975,7 @@ export function recordPatientAiConsent(
       action,
       expectedKind: currentNotice?.consentKind,
       expectedNoticeVersion: currentNotice?.consentNoticeVersion,
+      ...(recordingVisitId ? {recordingVisitId} : {}),
     }),
   });
 }

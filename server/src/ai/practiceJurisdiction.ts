@@ -1,4 +1,4 @@
-import { regionalPractice } from '../account/workspace-region.js';
+import { RoutingRefusal } from './us-routing.js';
 import { withActor, type Actor } from '../db.js';
 import { codingJurisdictionOf, type CodingJurisdiction } from './codingJurisdiction.js';
 
@@ -13,6 +13,16 @@ import { codingJurisdictionOf, type CodingJurisdiction } from './codingJurisdict
  * server prompts for the same country the client is showing screens for.
  */
 export async function practiceCodingJurisdiction(actor: Actor): Promise<CodingJurisdiction> {
-  const practice = await withActor(actor, tx => regionalPractice(tx, actor));
-  return codingJurisdictionOf(practice?.country);
+  const country = await withActor(actor, async (tx) => {
+    const { rows } = await tx.query<{ country: string | null }>(
+      `SELECT country FROM private.preferred_practice($1)`,
+      [actor.userId],
+    );
+    return rows[0]?.country ?? null;
+  }).catch(() => {
+    const refusal = new RoutingRefusal('transfer', 'unknown practice', 'Restore access to practice jurisdiction before retrying.');
+    refusal.log();
+    throw refusal;
+  });
+  return codingJurisdictionOf(country);
 }

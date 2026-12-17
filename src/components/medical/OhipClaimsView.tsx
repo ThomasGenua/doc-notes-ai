@@ -33,9 +33,7 @@ import {
   type OhipServiceItem,
 } from '@/lib/ohip';
 import {
-  OHIP_STALE_WARNING_DAYS,
   claimPrefill,
-  daysUntilStale,
   ontarioDate,
   serviceDateFor,
   unbilledCutoff,
@@ -116,7 +114,7 @@ export function OhipClaimsView() {
   // Batch file content exists only at generation time; the ledger keeps the
   // hash. Kept here so the download button works until the screen unmounts.
   const [lastFile, setLastFile] = useState<{ batchId: string; fileName: string; content: string } | null>(null);
-  // Signed notes in the last six months with no claim yet, and what the chart
+  // Signed notes in the last 183 days with no claim yet, and what the chart
   // holds to pre-fill a claim for each.
   const [unbilled, setUnbilled] = useState<SignedNoteRow[]>([]);
   const [claimPatients, setClaimPatients] = useState<Map<string, ClaimPatient>>(new Map());
@@ -437,7 +435,7 @@ export function OhipClaimsView() {
         <CardHeader>
           <CardTitle className="text-base">Signed visits not billed yet</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Signed notes from the last six months with no OHIP claim. Start claim fills in the patient,
+            Signed notes from the last 183 days with no OHIP claim. Start claim fills in the patient,
             health card and visit date from the chart; you add the fee and diagnostic codes.
           </p>
         </CardHeader>
@@ -445,12 +443,11 @@ export function OhipClaimsView() {
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : unbilled.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Every signed note from the last six months has a claim.</p>
+            <p className="text-sm text-muted-foreground">Every signed note from the last 183 days has a claim.</p>
           ) : (
             <ul className="divide-y divide-border" aria-label="Signed visits not billed yet">
               {unbilled.map((note) => {
                 const serviceDate = serviceDateFor(note, note.appointment_id ? visitTimes.get(note.appointment_id) : null);
-                const left = daysUntilStale(serviceDate, ontarioDate(new Date().toISOString()));
                 const patient = note.patient_id ? claimPatients.get(note.patient_id) : undefined;
                 const noCard = !patient?.health_card_number || patient.health_card_province !== 'ON';
                 return (
@@ -460,7 +457,6 @@ export function OhipClaimsView() {
                       <p className="text-xs text-muted-foreground">
                         Visit {serviceDate}
                         {noCard && ' · no Ontario health card on file'}
-                        {left <= OHIP_STALE_WARNING_DAYS && <span className="text-destructive"> · {left} days left to bill</span>}
                       </p>
                     </div>
                     <Button size="sm" variant="outline" className="min-h-11" disabled={!patient} onClick={() => startClaimFromNote(note)}>

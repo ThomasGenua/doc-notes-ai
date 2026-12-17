@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import {
-  DOCUMENTATION_RULE_LABELS, detectDocumentationEdits, documentationPreferenceAction,
+  DOCUMENTATION_RULE_LABELS, layoutExamples, detectDocumentationEdits, documentationPreferenceAction,
   type DocumentationPreference, type DocumentationRule, type DocumentationState,
 } from '@/lib/documentationPreferences';
 
@@ -72,7 +72,7 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
     <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(value => !value)}>{ui('Documentation preferences')}</Button>
     {open && <>
       <p className="text-sm text-muted-foreground">{ui('Check repeated presentation edits, then approve a preference for future drafts with this section structure and language. Existing notes stay as written.')}</p>
-      <p className="text-xs text-muted-foreground">{ui('Only bullet layout and English vital-sign expansions are checked. Note text and patient facts are never stored as preferences. Spelling and reusable phrases remain in Settings.')}</p>
+      <p className="text-xs text-muted-foreground">{ui('Layout and vital-sign formatting are checked. Preferences store only a rule name. Examples use placeholders.')}</p>
       {busy && <p role="status">{ui('Loading…')}</p>}
       {/* Translated where they are set, so the catalog check can see each one. */}
       {error && <p role="alert" className="text-sm text-destructive">{error === LOAD_FAILED ? ui('Could not load documentation preferences.') : error}</p>}
@@ -87,6 +87,7 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
         const count = state?.observations.find(item => item.rule_id === id)?.count ?? 0;
         return <div key={id} className="rounded border border-border p-3 space-y-2">
           <p className="text-sm font-medium">{ui(DOCUMENTATION_RULE_LABELS[id])}</p>
+          <div className="grid grid-cols-2 gap-2 text-xs">{layoutExamples[id].map((example,i)=><div className="rounded bg-muted p-2" key={i}><strong>{i?ui('Preview'):ui('Before')}</strong><pre className="mt-1 whitespace-pre-wrap break-words">{example}</pre></div>)}</div>
           <p className="text-xs text-muted-foreground">{ui('Observed in {count} different notes', { count })} · {ui(row?.enabled ? 'Enabled' : row ? 'Disabled' : 'Awaiting approval')}</p>
           <div className="flex flex-wrap gap-2">
             {!row && count >= 2 && <Button type="button" size="sm" disabled={busy} onClick={() => void run('save', id, undefined, true)}>{ui('Approve for this structure')}</Button>}

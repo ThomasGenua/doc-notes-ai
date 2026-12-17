@@ -59,7 +59,7 @@ describe('account deletion covers every table that holds a physician’s rows', 
     const covered = new Set([...reached.map((r) => r.t.replace(/^public\./, '')), ...RETAINED_AFTER_DELETION]);
     for(const t of ['private.guidance_topic_requests','private.protocol_source_links','private.protocol_review_tasks'])
       assert.ok(covered.has(t),t+' must be reached by account erasure');
-    for (const t of ['private.visit_document_drafts', 'private.research_threads'])
+    for (const t of ['private.visit_document_drafts', 'private.research_threads', 'private.research_collections'])
       assert.ok(covered.has(t), t + ' must be reached by account erasure');
 
     const unaccounted = holders.map((h) => h.t).filter((t) => !covered.has(t)).sort();
@@ -89,7 +89,7 @@ describe('account deletion covers every table that holds a physician’s rows', 
    * visit drafts and research threads behind while the first walk still passed
    * for any table reached some other way. Assert the mechanism itself.
    */
-  it('reaches clinical drafts and research threads through an ON DELETE CASCADE foreign key', async () => {
+  it('reaches clinical drafts, research threads and reading lists through an ON DELETE CASCADE foreign key', async () => {
     const { rows } = await db.withoutActor((tx) =>
       tx.query<{ t: string; column: string; referenced_column: string; on_delete: string }>(
         `SELECT rel.relname AS t,
@@ -104,10 +104,10 @@ describe('account deletion covers every table that holds a physician’s rows', 
           WHERE con.contype = 'f' AND n.nspname = 'private' AND rel.relname = ANY($1::text[])
             AND fn.nspname = 'public' AND frel.relname = 'users'
           ORDER BY rel.relname`,
-        [['research_threads', 'visit_document_drafts']],
+        [['research_collections', 'research_threads', 'visit_document_drafts']],
       ),
     );
-    assert.deepEqual(rows.map((r) => r.t), ['research_threads', 'visit_document_drafts']);
+    assert.deepEqual(rows.map((r) => r.t), ['research_collections', 'research_threads', 'visit_document_drafts']);
     for (const fk of rows) {
       assert.equal(fk.column, 'physician_id', `${fk.t} must key on the physician row`);
       assert.equal(fk.referenced_column, 'id');

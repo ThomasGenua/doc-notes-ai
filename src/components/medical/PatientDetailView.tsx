@@ -1,3 +1,4 @@
+import { practiceFeatures } from '@/lib/jurisdiction';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useGuardedState } from '@/hooks/useGuardedState';
 import { useState, useEffect, useRef } from 'react';
@@ -17,6 +18,8 @@ import { Badge } from '@/components/ui/badge';
 import { Patient, PatientNote, LabResult, Prescription } from '@/types/medical';
 import { parseCalendarDate, ageFromCalendarDate } from '@/lib/calendarDate';
 import { buildPatientWrite, formFromPatient, healthCardProblem, type PatientFormState } from '@/lib/patientForm';
+import { usePracticeJurisdiction } from '@/hooks/usePracticeJurisdiction';
+import { usDate, validNanp, validState, validZip } from '@/lib/usFormats';
 import { PROVINCES } from '@/lib/provinces';
 import { isViewEnabled } from '@/lib/viewReadiness';
 import { useAiClinicalFunctions } from '@/hooks/useAiClinicalFunctions';
@@ -28,6 +31,7 @@ import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
 import { ChartLetterHistory } from './ChartLetterHistory';
 import { ConnectedClinicalWorkflows } from './ConnectedClinicalWorkflows';
+import { ContinuityTimelinePanel } from './ContinuityReview';
 import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 import { DecisionMemoryRecall } from './DecisionMemoryRecall';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
@@ -68,6 +72,7 @@ interface PatientDetailViewProps {
 
 export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter,onOpenWorkbenchDraft, onDocumentVisit }: PatientDetailViewProps) {
   const ui = useUiTranslation();
+  const us = practiceFeatures(usePracticeJurisdiction().code).usesUsDemographics;
   const [activeTab,setActiveTab]=useGuardedState('details');
   const { user } = useAuth();
   const { toast } = useToast();
@@ -99,7 +104,12 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       });
       return;
     }
-    const cardProblem = healthCardProblem(formData, ui);
+    if (us && ((formData.phone && formData.phone !== patient?.phone && !validNanp(formData.phone)) ||
+      (formData.usState && !validState(formData.usState)) || (formData.usZip && !validZip(formData.usZip)))) {
+      toast({ title: ui("Check the phone, two-letter state and ZIP code."), variant: 'destructive' });
+      return;
+    }
+    const cardProblem = !us && healthCardProblem(formData, ui);
     if (cardProblem) {
       toast({ title: ui("Check the health card"), description: cardProblem, variant: 'destructive' });
       return;
@@ -576,6 +586,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="dob">{ui("Date of Birth")}</Label>
+                    {us && formData.dateOfBirth && <span className="ml-2 text-sm">{usDate(formData.dateOfBirth)}</span>}
                     <Input id="dob" type="date" value={formData.dateOfBirth} onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })} />
                   </div>
                   <div className="space-y-2">
@@ -602,7 +613,11 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   <Label htmlFor="address">{ui("Address")}</Label>
                   <Input id="address" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} />
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {us ? <div className="grid grid-cols-2 gap-4">
+                  <div><Label htmlFor="us-state">{ui('State')}</Label><Input id="us-state" maxLength={2} value={formData.usState} onChange={e => setFormData({...formData, usState: e.target.value.toUpperCase()})} /></div>
+                  <div><Label htmlFor="us-zip">{ui('ZIP code')}</Label><Input id="us-zip" maxLength={10} value={formData.usZip} onChange={e => setFormData({...formData, usZip: e.target.value})} /></div>
+                  {!isNew && <Button variant="outline" onClick={() => setActiveTab('insurance')}>{ui('Insurance / member ID')}</Button>}
+                </div> : <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="hc-province">{ui("Health card province")}</Label>
                     <Select value={formData.healthCardProvince} onValueChange={(v) => setFormData({ ...formData, healthCardProvince: v })}>
@@ -621,7 +636,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                       <p className="text-xs text-destructive">{healthCardProblem(formData, ui)}</p>
                     )}
                   </div>
-                </div>
+                </div>}
               </div>
 
               {!isNew && patient && <PatientAiConsent patientId={patient.id} />}
@@ -698,7 +713,10 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   />
                 </TabsContent>
                 <TabsContent value="letters"><ChartLetterHistory key={patient.id} patientId={patient.id} onOpenLetter={onOpenLetter} /></TabsContent>
-                <TabsContent value="connected-workflows"><ConnectedClinicalWorkflows key={`${user?.id}:${patient.id}`} patientId={patient.id} onOpenDraft={onOpenWorkbenchDraft} /></TabsContent>
+                <TabsContent value="connected-workflows">
+                  {!patient.archivedAt && <ContinuityTimelinePanel key={`${user?.id}:${patient.id}:history`} patientId={patient.id} onOpenNote={onOpenNote} />}
+                  <ConnectedClinicalWorkflows key={`${user?.id}:${patient.id}`} patientId={patient.id} onOpenDraft={onOpenWorkbenchDraft} />
+                </TabsContent>
                 <TabsContent value="communications">
                   <PatientCommunicationLog 
                     patientId={patient.id}

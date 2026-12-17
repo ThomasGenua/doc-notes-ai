@@ -520,6 +520,7 @@ async function twoFactorEnabled(tx: Pick<PoolClient, 'query'>, userId: string): 
 export async function createSessionFor(
   userId: string,
   ctx: RequestContext,
+  proof: 'mailbox' | 'partner' = 'mailbox',
 ): Promise<LoginOutcome & { passwordCleared: boolean }> {
   return withoutActor(async (tx) => {
     const { rows } = await tx.query<UserRow>(
@@ -529,6 +530,9 @@ export async function createSessionFor(
     );
     const user = rows[0];
     if (!user || !user.is_active) throw INVALID_CREDENTIALS();
+
+    // A pre-linked partner subject authenticates the user but cannot verify their mailbox.
+    if (proof === 'partner' && !user.email_confirmed_at) throw INVALID_CREDENTIALS();
 
     // Following a link from the address on file proves control of it, so this
     // doubles as verification for an account that had not confirmed yet.

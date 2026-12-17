@@ -1,10 +1,11 @@
-import { test, expect, openApp, PATIENTS, listName } from './fixtures';
+import { test, expect, addPatient, openApp, PATIENTS, listName } from './fixtures';
 
 test('mixed-language recording mode requires a separate note language before drafting', async ({ alicePage: page }) => {
   await openApp(page);
+  const patient = await addPatient(page, 'Bilingual');
   await page.getByRole('button', { name: 'Consultations' }).first().click();
   await page.locator('#scribe-patient').click();
-  await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
+  await page.getByRole('option', { name: listName(patient) }).click();
   await page.locator('#scribe-ai-consent').check();
   await page.locator('#scribe-spoken-language').click();
   await page.getByRole('option', { name: 'Mixed languages (auto-detect)', exact: true }).click();

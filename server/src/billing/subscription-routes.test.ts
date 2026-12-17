@@ -396,6 +396,17 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       assert.equal((await post(doctor.token,'/billing/checkout',{plan:'pro_monthly'})).status,409);
     });
 
+    it('uses one US practice selection for both the quote and the checkout allowlist', async () => {
+      const doctor = await account();
+      const practice = randomUUID();
+      await db.adminPool.query("INSERT INTO public.profiles(user_id,country) VALUES($1,'CA') ON CONFLICT(user_id) DO UPDATE SET country='CA'", [doctor.id]);
+      await db.adminPool.query("INSERT INTO public.practices(id,name,country) VALUES($1,'Synthetic clinic','US')", [practice]);
+      await db.adminPool.query("INSERT INTO public.practice_members(practice_id,user_id,role) VALUES($1,$2,'owner')", [practice, doctor.id]);
+      assert.equal((await status(doctor.token)).plans.find(plan => plan.key === 'pro_monthly')?.currency, 'usd');
+      assert.equal((await post(doctor.token, '/billing/checkout', { plan: 'pro_monthly' })).status, 200);
+      assert.equal(requests.find(r => r.path === '/v1/checkout/sessions')!.form.get('currency'), 'usd');
+    });
+
     it('charges the monthly price unless the yearly one is asked for, and refuses anything else', async () => {
       const doctor = await account();
       assert.equal((await post(doctor.token, '/billing/checkout', {})).status, 200);
