@@ -52,38 +52,45 @@ function post(type: string, id: string, payload?: unknown): void {
 }
 
 /** Posts one message and resolves with the helper's answer to it, or null when none comes in time. */
-function ask(type: string, answer: string, timeoutMs: number, payload?: unknown): Promise<HelperReply | null> {
-  if (typeof window === 'undefined') return Promise.resolve(null);
+function ask(
+  type: string, answer: string, timeoutMs: number,
+  { payload, signal }: { payload?: unknown; signal?: AbortSignal } = {},
+): Promise<HelperReply | null> {
+  if (typeof window === 'undefined' || signal?.aborted) return Promise.resolve(null);
+  const page = window;
   const id = newId();
   return new Promise((resolve) => {
     const finish = (reply: HelperReply | null) => {
-      window.removeEventListener('message', onMessage);
-      window.clearTimeout(timer);
+      page.removeEventListener('message', onMessage);
+      page.clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
       resolve(reply);
     };
+    const cancel = () => finish(null);
     const onMessage = (event: MessageEvent) => {
       // Only this page's own helper script: not a frame, not another window.
-      if (event.source !== window || event.origin !== window.location.origin) return;
+      if (event.source !== page || event.origin !== page.location.origin) return;
       const data = event.data as (HelperReply & { source?: string; version?: number }) | null;
       if (!data || typeof data !== 'object') return;
       if (data.source !== HELPER_SOURCE || data.version !== PROTOCOL_VERSION || data.type !== answer || data.id !== id) return;
       finish(data);
     };
-    const timer = window.setTimeout(() => finish(null), timeoutMs);
-    window.addEventListener('message', onMessage);
+    const timer = page.setTimeout(cancel, timeoutMs);
+    page.addEventListener('message', onMessage);
+    signal?.addEventListener('abort', cancel);
     post(type, id, payload);
   });
 }
 
 /** The installed helper's version, or null when this browser has none. */
-export async function pingEmrHelper(timeoutMs = 500): Promise<string | null> {
-  const reply = await ask('emr-helper/ping', 'emr-helper/pong', timeoutMs);
+export async function pingEmrHelper(timeoutMs = 500, signal?: AbortSignal): Promise<string | null> {
+  const reply = await ask('emr-helper/ping', 'emr-helper/pong', timeoutMs, { signal });
   return reply ? reply.helperVersion ?? 'unknown' : null;
 }
 
 /** True once the helper holds the note. False when it refused it or did not answer. */
 export async function offerToEmrHelper(offer: EmrHelperOffer, timeoutMs = 3000): Promise<boolean> {
-  const reply = await ask('emr-helper/offer', 'emr-helper/ack', timeoutMs, offer);
+  const reply = await ask('emr-helper/offer', 'emr-helper/ack', timeoutMs, { payload: offer });
   return reply?.ok === true;
 }
 

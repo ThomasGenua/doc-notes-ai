@@ -122,13 +122,11 @@ export function EmrHandoffCard({
 
   // Asked once when the card appears. No helper means no answer and no button.
   useEffect(() => {
-    let cancelled = false;
-    void pingEmrHelper().then((version) => {
-      if (!cancelled) setHelperInstalled(version !== null);
+    const controller = new AbortController();
+    void pingEmrHelper(undefined, controller.signal).then((version) => {
+      if (!controller.signal.aborted) setHelperInstalled(version !== null);
     });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   const load = useCallback(async () => {

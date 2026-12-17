@@ -377,6 +377,14 @@ describe('EmrHandoffCard', () => {
 
   const sentToHelper = () => offerToEmrHelper.mock.calls.map((call) => call[0] as EmrHelperOffer);
 
+  it('cancels the helper check when leaving the note', () => {
+    const view = render(<EmrHandoffCard noteId="note-1" />);
+    const signal: AbortSignal = pingEmrHelper.mock.calls[0][1];
+    expect(signal.aborted).toBe(false);
+    view.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
   it('offers nothing new in a browser without the EMR helper', async () => {
     render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
     await waitFor(() => expect(screen.getByRole('button', { name: /Copy for/ })).toBeTruthy());
