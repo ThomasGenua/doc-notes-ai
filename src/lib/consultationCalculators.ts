@@ -6,7 +6,19 @@ export type CalculatorCategory =
   | 'thromboembolism_respiratory'
   | 'mental_health'
   | 'hepatic_electrolytes'
+  | 'acute_critical'
   | 'dosing_conversions';
+
+export const CALCULATOR_CATEGORY_LABELS: Record<'all' | CalculatorCategory, string> = {
+  all: 'All calculators',
+  anthropometrics_renal: 'Anthropometrics & renal',
+  cardiovascular: 'Cardiology & lipids',
+  thromboembolism_respiratory: 'Pulmonary & VTE',
+  mental_health: 'Mental health & sleep',
+  hepatic_electrolytes: 'Hepatic & electrolytes',
+  acute_critical: 'Acute & critical care',
+  dosing_conversions: 'Dosing & conversions',
+};
 
 export const consultationEquations = {
   bmi: {
@@ -163,6 +175,62 @@ export const consultationEquations = {
     url: 'https://www.ncbi.nlm.nih.gov/books/NBK531462/',
     caution: 'Anti-inflammatory glucocorticoid equivalence only — mineralocorticoid activity, duration of action and individual patient dosing must be verified separately.',
   },
+  fib4: {
+    label: 'FIB-4 index (liver fibrosis screen)',
+    category: 'hepatic_electrolytes' as CalculatorCategory,
+    source: 'Sterling et al. (2006)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/16729309/',
+    caution: 'Non-invasive fibrosis screen for adults with MASLD or chronic liver disease; less reliable under age 35 and requires age-adjusted interpretation at ≥65 years.',
+  },
+  stopbang: {
+    label: 'STOP-BANG score (sleep apnea screen)',
+    category: 'mental_health' as CalculatorCategory,
+    source: 'Chung et al. (2008)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/18431116/',
+    caution: 'Obstructive sleep apnea screening questionnaire only; formal diagnosis requires polysomnography or approved home sleep apnea testing.',
+  },
+  osmolality: {
+    label: 'Calculated serum osmolality & osmolar gap',
+    category: 'hepatic_electrolytes' as CalculatorCategory,
+    source: 'Standard SI formula (mmol/L)',
+    url: 'https://www.ncbi.nlm.nih.gov/books/NBK544365/',
+    caution: 'Uses Canadian SI units (mmol/L). An elevated osmolar gap warrants urgent assessment for toxic alcohols or other unmeasured osmoles; a normal gap does not exclude late presentation.',
+  },
+  corrected_na: {
+    label: 'Corrected sodium in hyperglycemia',
+    category: 'hepatic_electrolytes' as CalculatorCategory,
+    source: 'Katz (1973) · Hillier et al. (1999)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/4763428/',
+    caution: 'Estimate for hyperglycemic dilution (glucose ≥ 5.6 mmol/L); monitor serial sodium and potassium closely during insulin and fluid therapy.',
+  },
+  winters: {
+    label: 'Winter’s formula (metabolic acidosis)',
+    category: 'acute_critical' as CalculatorCategory,
+    source: 'Albert et al. (1967)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/6018725/',
+    caution: 'Estimates expected respiratory compensation in primary metabolic acidosis (HCO₃ ≤ 24 mmol/L); interpret alongside blood gas pH and clinical ventilation.',
+  },
+  qsofa: {
+    label: 'qSOFA score (bedside sepsis screen)',
+    category: 'acute_critical' as CalculatorCategory,
+    source: 'Seymour et al. (2016)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/26903335/',
+    caution: 'Identifies patients with suspected infection at higher risk of poor outcomes; never use a low qSOFA score alone to rule out sepsis.',
+  },
+  gcs: {
+    label: 'Glasgow Coma Scale (GCS)',
+    category: 'acute_critical' as CalculatorCategory,
+    source: 'Teasdale & Jennett (1974)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/4136544/',
+    caution: 'Always record individual Eye, Verbal and Motor subscores alongside total GCS and note confounders such as sedation or intubation.',
+  },
+  ldl_friedewald: {
+    label: 'LDL-C (Friedewald) & Non-HDL-C (CCS)',
+    category: 'cardiovascular' as CalculatorCategory,
+    source: 'Friedewald et al. (1972) · CCS Lipids',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/4337382/',
+    caution: 'Canadian SI lipid calculation (mmol/L). Friedewald LDL-C is invalid when triglycerides exceed 4.5 mmol/L; use Non-HDL-C or ApoB per CCS dyslipidemia guidance.',
+  },
 } as const;
 
 export type ConsultEquation = keyof typeof consultationEquations;
@@ -184,12 +252,21 @@ export type ConsultInputs = {
   dbp: string;
   totalChol: string;
   hdlChol: string;
+  triglycerides: string;
   bpTreated: boolean;
   smoker: boolean;
   diabetes: boolean;
   sodium: string;
   chloride: string;
   bicarbonate: string;
+  glucose: string;
+  glucUnit: 'mmol/L' | 'mg/dL';
+  urea: string;
+  measuredOsm: string;
+  measuredPaco2: string;
+  ast: string;
+  alt: string;
+  platelets: string;
   calcium: string;
   caUnit: 'mmol/L' | 'mg/dL';
   albumin: string;
@@ -221,12 +298,21 @@ export const emptyConsultInputs = (): ConsultInputs => ({
   dbp: '',
   totalChol: '',
   hdlChol: '',
+  triglycerides: '',
   bpTreated: false,
   smoker: false,
   diabetes: false,
   sodium: '',
   chloride: '',
   bicarbonate: '',
+  glucose: '',
+  glucUnit: 'mmol/L',
+  urea: '',
+  measuredOsm: '',
+  measuredPaco2: '',
+  ast: '',
+  alt: '',
+  platelets: '',
   calcium: '',
   caUnit: 'mmol/L',
   albumin: '',
@@ -379,6 +465,21 @@ export const CHECKLIST_CRITERIA: Partial<Record<ConsultEquation, readonly ScoreC
     { id: 'bp', label: 'SBP < 90 mmHg or DBP ≤ 60 mmHg (+1)', points: 1 },
     { id: 'age65', label: 'Age ≥ 65 years (+1)', points: 1 },
   ],
+  stopbang: [
+    { id: 'snoring', label: 'Snoring loudly (louder than talking or heard through closed doors) (+1)', points: 1 },
+    { id: 'tired', label: 'Tired, fatigued or sleepy during daytime (+1)', points: 1 },
+    { id: 'observed', label: 'Observed stopping breathing or choking/gasping during sleep (+1)', points: 1 },
+    { id: 'pressure', label: 'High blood pressure (treated or untreated) (+1)', points: 1 },
+    { id: 'bmi35', label: 'BMI > 35 kg/m² (+1)', points: 1 },
+    { id: 'age50', label: 'Age > 50 years (+1)', points: 1 },
+    { id: 'neck40', label: 'Neck circumference > 40 cm (+1)', points: 1 },
+    { id: 'male', label: 'Male sex (+1)', points: 1 },
+  ],
+  qsofa: [
+    { id: 'rr22', label: 'Respiratory rate ≥ 22 /min (+1)', points: 1 },
+    { id: 'mentation', label: 'Altered mentation (GCS < 15) (+1)', points: 1 },
+    { id: 'sbp100', label: 'Systolic BP ≤ 100 mmHg (+1)', points: 1 },
+  ],
 };
 
 export interface SelectScoreDomain {
@@ -426,6 +527,11 @@ export const DOMAIN_SCORES: Partial<Record<ConsultEquation, readonly SelectScore
     { id: 'a1', label: '1. Frequency of alcohol-containing drinks', options: [{ value: 0, label: '0 Never' }, { value: 1, label: '1 Monthly or less' }, { value: 2, label: '2 2–4×/month' }, { value: 3, label: '3 2–3×/week' }, { value: 4, label: '4 ≥4×/week' }] },
     { id: 'a2', label: '2. Typical drinks on a drinking day', options: [{ value: 0, label: '0 1–2 drinks' }, { value: 1, label: '1 3–4 drinks' }, { value: 2, label: '2 5–6 drinks' }, { value: 3, label: '3 7–9 drinks' }, { value: 4, label: '4 ≥10 drinks' }] },
     { id: 'a3', label: '3. Frequency of ≥ 6 drinks on one occasion', options: [{ value: 0, label: '0 Never' }, { value: 1, label: '1 Less than monthly' }, { value: 2, label: '2 Monthly' }, { value: 3, label: '3 Weekly' }, { value: 4, label: '4 Daily or almost daily' }] },
+  ],
+  gcs: [
+    { id: 'eye', label: 'Eye opening (E)', options: [{ value: 1, label: '1 None' }, { value: 2, label: '2 To pressure / pain' }, { value: 3, label: '3 To sound / speech' }, { value: 4, label: '4 Spontaneous' }] },
+    { id: 'verbal', label: 'Verbal response (V)', options: [{ value: 1, label: '1 None' }, { value: 2, label: '2 Sounds' }, { value: 3, label: '3 Words' }, { value: 4, label: '4 Confused' }, { value: 5, label: '5 Oriented' }] },
+    { id: 'motor', label: 'Motor response (M)', options: [{ value: 1, label: '1 None' }, { value: 2, label: '2 Extension' }, { value: 3, label: '3 Abnormal flexion' }, { value: 4, label: '4 Normal flexion' }, { value: 5, label: '5 Localizing' }, { value: 6, label: '6 Obeys commands' }] },
   ],
 };
 
@@ -544,6 +650,81 @@ export function calculateConsultation(kind: ConsultEquation, v: ConsultInputs, t
     const equiv = (dose / STEROID_EQUIV_MG[v.fromSteroid]) * STEROID_EQUIV_MG[v.toSteroid];
     value = `${equiv < 10 ? equiv.toFixed(2) : equiv.toFixed(1)} mg ${v.toSteroid}`;
     inputs = `${dose} mg ${v.fromSteroid} converted to equivalent anti-inflammatory glucocorticoid dose of ${v.toSteroid}`;
+  } else if (kind === 'fib4') {
+    const age = num(v.age);
+    const ast = num(v.ast);
+    const alt = num(v.alt);
+    const plt = num(v.platelets);
+    if (!Number.isInteger(age) || age < 18 || age > 120 || !(ast > 0 && ast <= 5000) || !(alt > 0 && alt <= 5000) || !(plt >= 10 && plt <= 1500)) return null;
+    const score = (age * ast) / (plt * Math.sqrt(alt));
+    const lowCutoff = age >= 65 ? 2.0 : 1.3;
+    band = score < lowCutoff ? `Low fibrosis risk (<${lowCutoff.toFixed(1)})` : score <= 2.67 ? 'Indeterminate (consider elastography)' : 'High risk for advanced fibrosis (>2.67)';
+    value = `${score.toFixed(2)} (${band})`;
+    inputs = `age ${age} years; AST ${ast} U/L; ALT ${alt} U/L; platelets ${plt} ×10⁹/L`;
+  } else if (kind === 'osmolality') {
+    const na = num(v.sodium);
+    const gluc = num(v.glucose);
+    const urea = num(v.urea);
+    if (!(na >= 90 && na <= 200 && gluc >= 0.5 && gluc <= 120 && urea >= 0.5 && urea <= 100)) return null;
+    const calc = 2 * na + gluc + urea;
+    const meas = v.measuredOsm.trim() ? num(v.measuredOsm) : NaN;
+    if (!Number.isNaN(meas)) {
+      if (!(meas >= 180 && meas <= 500)) return null;
+      const gap = meas - calc;
+      const sign = gap >= 0 ? '+' : '';
+      band = gap > 10 ? 'Elevated osmolar gap (>10 mOsm/kg)' : 'Within typical gap range (≤10 mOsm/kg)';
+      value = `${calc.toFixed(1)} mOsm/kg (osmolar gap ${sign}${gap.toFixed(1)} mOsm/kg)`;
+      inputs = `Na ${na} mmol/L; glucose ${gluc} mmol/L; urea ${urea} mmol/L; measured osmolality ${meas} mOsm/kg`;
+      if (gap > 10) alert = 'Osmolar gap exceeds 10 mOsm/kg — evaluate promptly for unmeasured osmoles (e.g., ethanol, toxic alcohols, mannitol).';
+    } else {
+      value = `${calc.toFixed(1)} mOsm/kg`;
+      inputs = `Na ${na} mmol/L; glucose ${gluc} mmol/L; urea ${urea} mmol/L`;
+    }
+  } else if (kind === 'corrected_na') {
+    const na = num(v.sodium);
+    const gluc = num(v.glucose);
+    const glucMg = v.glucUnit === 'mmol/L' ? gluc * 18.0182 : gluc;
+    if (!(na >= 90 && na <= 200 && glucMg >= 100 && glucMg <= 2500)) return null;
+    const katz = na + 1.6 * ((glucMg - 100) / 100);
+    if (glucMg > 400) {
+      const hillier = na + 2.4 * ((glucMg - 100) / 100);
+      value = `${katz.toFixed(1)} mmol/L (Katz 1.6) · ${hillier.toFixed(1)} mmol/L (Hillier 2.4 for glucose >22.2 mmol/L)`;
+    } else {
+      value = `${katz.toFixed(1)} mmol/L (Katz 1.6)`;
+    }
+    inputs = `measured Na ${na} mmol/L; glucose ${gluc} ${v.glucUnit}`;
+  } else if (kind === 'winters') {
+    const hco3 = num(v.bicarbonate);
+    if (!(hco3 >= 2 && hco3 <= 24)) return null;
+    const expected = 1.5 * hco3 + 8;
+    const low = expected - 2;
+    const high = expected + 2;
+    const meas = v.measuredPaco2.trim() ? num(v.measuredPaco2) : NaN;
+    if (!Number.isNaN(meas)) {
+      if (!(meas >= 10 && meas <= 120)) return null;
+      band = meas < low ? 'Concomitant respiratory alkalosis' : meas > high ? 'Concomitant respiratory acidosis' : 'Appropriate respiratory compensation';
+      value = `Expected PaCO₂ ${low.toFixed(1)}–${high.toFixed(1)} mmHg (${band})`;
+      inputs = `HCO₃ ${hco3} mmol/L; measured PaCO₂ ${meas} mmHg`;
+    } else {
+      value = `Expected PaCO₂ ${low.toFixed(1)}–${high.toFixed(1)} mmHg (midpoint ${expected.toFixed(1)} mmHg)`;
+      inputs = `HCO₃ ${hco3} mmol/L`;
+    }
+  } else if (kind === 'ldl_friedewald') {
+    const tc = num(v.totalChol);
+    const hdl = num(v.hdlChol);
+    const tg = num(v.triglycerides);
+    if (!(tc >= 1 && tc <= 25 && hdl >= 0.2 && hdl <= 6 && tg >= 0.2 && tg <= 50 && tc > hdl)) return null;
+    const nonHdl = tc - hdl;
+    if (tg > 4.5) {
+      band = 'Friedewald LDL-C invalid (TG > 4.5 mmol/L)';
+      value = `Non-HDL-C ${nonHdl.toFixed(2)} mmol/L (Friedewald LDL-C withheld at TG > 4.5 mmol/L)`;
+      alert = 'Triglycerides exceed 4.5 mmol/L — Friedewald LDL-C is unreliable; use Non-HDL-C or ApoB per CCS Lipids guidance.';
+    } else {
+      const ldl = tc - hdl - tg / 2.2;
+      if (ldl < 0) return null;
+      value = `LDL-C ${ldl.toFixed(2)} mmol/L · Non-HDL-C ${nonHdl.toFixed(2)} mmol/L`;
+    }
+    inputs = `TC ${tc} mmol/L; HDL-C ${hdl} mmol/L; TG ${tg} mmol/L`;
   } else if (kind === 'centor') {
     const age = num(v.age);
     if (!Number.isInteger(age) || age < 3 || age > 120) return null;
@@ -566,6 +747,11 @@ export function calculateConsultation(kind: ConsultEquation, v: ConsultInputs, t
     else if (kind === 'wells_pe') band = total > 4 ? 'PE likely (>4)' : 'PE unlikely (≤4)';
     else if (kind === 'perc') band = total === 0 ? 'PERC negative (0/8)' : `PERC positive (${total}/8)`;
     else if (kind === 'curb65') band = total <= 1 ? 'Low severity (0–1)' : total === 2 ? 'Moderate severity (2)' : 'High severity (3–5)';
+    else if (kind === 'stopbang') band = total <= 2 ? 'Low OSA risk (0–2)' : total <= 4 ? 'Intermediate OSA risk (3–4)' : 'High OSA risk (5–8)';
+    else if (kind === 'qsofa') {
+      band = total >= 2 ? 'High risk (≥2)' : 'Lower immediate risk (0–1)';
+      if (total >= 2) alert = 'qSOFA ≥ 2 — assess urgently for organ dysfunction and sepsis workup per local pathway.';
+    }
     value = `${total}${band ? ` (${band})` : ''}`;
     inputs = `criteria selected: ${effective.length ? effective.map((c) => c.id).join(', ') : 'none'}`;
   } else if (DOMAIN_SCORES[kind]) {
@@ -587,6 +773,20 @@ export function calculateConsultation(kind: ConsultEquation, v: ConsultInputs, t
       band = total <= 4 ? 'Minimal (0–4)' : total <= 9 ? 'Mild (5–9)' : total <= 14 ? 'Moderate (10–14)' : 'Severe (15–21)';
     } else if (kind === 'auditc') {
       band = total >= 4 ? 'Positive screen (≥4 men / ≥3 women)' : total === 3 ? 'Positive screen for women (≥3)' : 'Negative screen';
+    } else if (kind === 'gcs') {
+      const e = v.scores.eye;
+      const vr = v.scores.verbal;
+      const m = v.scores.motor;
+      band = total >= 13 ? 'Mild (13–15)' : total >= 9 ? 'Moderate (9–12)' : 'Severe (3–8)';
+      if (total <= 8) alert = 'GCS ≤ 8 — assess airway protection and urgent resuscitation immediately.';
+      value = `${total}/15 (E${e} V${vr} M${m} · ${band})`;
+      inputs = `E${e}, V${vr}, M${m}`;
+      return {
+        value,
+        band,
+        alert,
+        note: `${consultationEquations[kind].label}: ${value}. Manually entered measurements (${v.date}): ${inputs}.`,
+      };
     }
     value = `${total}${band ? ` (${band})` : ''}`;
     inputs = parts.join(', ');
@@ -603,7 +803,10 @@ export function calculateConsultation(kind: ConsultEquation, v: ConsultInputs, t
 }
 
 export interface CalculatorPrefillSuggestion {
-  field: keyof Pick<ConsultInputs, 'age' | 'weight' | 'height' | 'sbp' | 'dbp' | 'creatinine' | 'sodium' | 'chloride' | 'bicarbonate' | 'calcium' | 'albumin'>;
+  field: keyof Pick<
+    ConsultInputs,
+    'age' | 'weight' | 'height' | 'sbp' | 'dbp' | 'creatinine' | 'sodium' | 'chloride' | 'bicarbonate' | 'calcium' | 'albumin' | 'glucose' | 'urea' | 'ast' | 'alt' | 'platelets' | 'totalChol' | 'hdlChol' | 'triglycerides'
+  >;
   value: string;
   matchedText: string;
 }
@@ -637,6 +840,14 @@ export function extractCalculatorSuggestions(noteText: string): CalculatorPrefil
   push('bicarbonate', /\b(?:hco3|bicarb(?:onate)?)\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\b/i.exec(noteText));
   push('calcium', /\b(?:ca|calcium)\s*[:=]?\s*([1-3]\.\d{1,2})\b/i.exec(noteText));
   push('albumin', /\b(?:alb|albumin)\s*[:=]?\s*(\d{2}(?:\.\d+)?)\s*(?:g\/L)?\b/i.exec(noteText));
+  push('glucose', /\b(?:glucose|bg|blood glucose)\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\s*mmol\/L\b/i.exec(noteText));
+  push('urea', /\burea\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\s*(?:mmol\/L)?\b/i.exec(noteText));
+  push('ast', /\bast\s*[:=]?\s*(\d{1,4})\s*(?:U\/L)?\b/i.exec(noteText));
+  push('alt', /\balt\s*[:=]?\s*(\d{1,4})\s*(?:U\/L)?\b/i.exec(noteText));
+  push('platelets', /\b(?:plt|platelets?)\s*[:=]?\s*(\d{2,4})\b/i.exec(noteText));
+  push('totalChol', /\b(?:total\s+cholesterol|tc)\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\s*mmol\/L\b/i.exec(noteText));
+  push('hdlChol', /\bhdl(?:-c)?\s*[:=]?\s*(\d(?:\.\d+)?)\s*mmol\/L\b/i.exec(noteText));
+  push('triglycerides', /\b(?:triglycerides|tg)\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\s*mmol\/L\b/i.exec(noteText));
 
   return suggestions;
 }

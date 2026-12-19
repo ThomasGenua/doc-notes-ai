@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, ExternalLink, Layers, Loader2, Save, ShieldCheck, Sparkles } from 'lucide-react';
+import { BookOpen, Copy, ExternalLink, GraduationCap, Layers, Loader2, Printer, Save, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
@@ -8,6 +8,13 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { findResearchPassages, type FollowupClaim } from '@/lib/researchPassages';
 import { deidentifyCaseText, type DeidentifyResult } from '@/lib/deidentifyCase';
+import {
+  formatDeepBriefCpdStarter,
+  formatDeepBriefMarkdown,
+  formatDeepBriefPrintHtml,
+  RESEARCH_STARTER_PROMPTS,
+  summarizeEvidencePyramid,
+} from '@/lib/researchBriefExport';
 import { type ProvinceCode } from '@/lib/provinces';
 
 import { ResearchCollections } from './ResearchCollections';
@@ -193,6 +200,8 @@ export function ResearchDeepWorkbench({
     setSelectedPmids([]);
     setTurns([]);
     setBrief(null);
+    setBriefNotice('');
+    setTierFilter('all');
     setCoverage(null);
     setQueryUsed('');
     setQuestion('');
@@ -228,7 +237,10 @@ export function ResearchDeepWorkbench({
   const [archived, setArchived] = useState(false);
   const [threadTerm, findThread] = useState('');
   const [sourceTerm, findSource] = useState('');
+  const [tierFilter, setTierFilter] = useState<'all' | EvidenceTier>('all');
+  const [briefNotice, setBriefNotice] = useState('');
   const selected = sources.filter((s) => selectedPmids.includes(s.pmid) && usable(s));
+  const pyramid = summarizeEvidencePyramid(sources);
   const prior = turns
     .filter((t) => t.mode === 'model')
     .slice(-2)
@@ -253,11 +265,13 @@ export function ResearchDeepWorkbench({
       .toLowerCase()
       .includes(threadTerm.trim().toLowerCase()),
   );
-  const visible = sources.filter((s) =>
-    [s.title, s.journal, s.pmid, s.abstract, s.openAccessExcerpt]
-      .join(' ')
-      .toLowerCase()
-      .includes(sourceTerm.trim().toLowerCase()),
+  const visible = sources.filter(
+    (s) =>
+      (tierFilter === 'all' || s.evidenceTier === tierFilter) &&
+      [s.title, s.journal, s.pmid, s.abstract, s.openAccessExcerpt]
+        .join(' ')
+        .toLowerCase()
+        .includes(sourceTerm.trim().toLowerCase()),
   );
 
   async function askModel() {
@@ -309,6 +323,8 @@ export function ResearchDeepWorkbench({
     setPending(null);
     setSnapshotOnly(false);
     setBrief(null);
+    setBriefNotice('');
+    setTierFilter('all');
     setCoverage(null);
     setSaveNotice('');
     setActiveCitation(null);
@@ -381,6 +397,8 @@ export function ResearchDeepWorkbench({
     );
     setSelectedPmids(refs.map((s) => s.pmid));
     setBrief(null);
+    setBriefNotice('');
+    setTierFilter('all');
     setCoverage(null);
     setConfirmed(false);
     setTurns([]);
@@ -426,6 +444,8 @@ export function ResearchDeepWorkbench({
     findSource('');
     setUnsaved(false);
     setBrief(null);
+    setBriefNotice('');
+    setTierFilter('all');
     setCoverage(null);
     setSaveNotice('');
     setQueryUsed(res.queryUsed);
@@ -576,6 +596,8 @@ export function ResearchDeepWorkbench({
     );
     setSelectedPmids(t.payload.selected ?? t.payload.sources.map((s) => s.pmid));
     setBrief(null);
+    setBriefNotice('');
+    setTierFilter('all');
     setCoverage(null);
     setConfirmed(false);
     setSaveNotice('');
@@ -674,6 +696,28 @@ export function ResearchDeepWorkbench({
       />
       {/* Main plain-question search */}
       <div className="space-y-2">
+        <details className="rounded border bg-muted/15 px-3 py-2 text-xs">
+          <summary className="cursor-pointer font-medium">
+            {ui('Example patient-free clinical questions')}
+          </summary>
+          <div className="flex flex-wrap gap-1.5 pt-2">
+            {RESEARCH_STARTER_PROMPTS.map((starter) => (
+              <Button
+                key={starter.topic}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={client.busy}
+                onClick={() => {
+                  setQuestion(starter.question);
+                  setConfirmed(false);
+                }}
+              >
+                <span translate="no">{starter.topic}: {starter.question}</span>
+              </Button>
+            ))}
+          </div>
+        </details>
         <Textarea
           rows={2}
           maxLength={800}
@@ -856,8 +900,65 @@ export function ResearchDeepWorkbench({
         <div className="space-y-3 rounded-md border border-primary/30 bg-primary/5 p-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h4 className="text-sm font-semibold">{ui('Deep Evidence Brief (verbatim quote-verified)')}</h4>
-            <Badge variant="outline">{ui('Not a patient treatment order')}</Badge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline">{ui('Not a patient treatment order')}</Badge>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(formatDeepBriefMarkdown(question, brief, sources));
+                    setBriefNotice(ui('Deep Evidence Brief copied as Markdown with citations.'));
+                  } catch {
+                    setBriefNotice(ui('Could not copy. Please try again.'));
+                  }
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {ui('Copy brief')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1"
+                onClick={() => {
+                  const win = window.open('', '_blank', 'noopener,noreferrer');
+                  if (!win) {
+                    setBriefNotice(ui('Pop-up blocked. Allow pop-ups or copy the brief instead.'));
+                    return;
+                  }
+                  win.document.write(formatDeepBriefPrintHtml(question, brief, sources));
+                  win.document.close();
+                  win.focus();
+                  win.print();
+                }}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                {ui('Print / PDF')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(formatDeepBriefCpdStarter(question, brief, sources));
+                    setBriefNotice(ui('Canadian CPD reflection starter copied — review and paste into your Personal Learning Journal.'));
+                  } catch {
+                    setBriefNotice(ui('Could not copy. Please try again.'));
+                  }
+                }}
+              >
+                <GraduationCap className="h-3.5 w-3.5" />
+                {ui('Copy CPD starter')}
+              </Button>
+            </div>
           </div>
+          {briefNotice && <p role="status" className="text-xs text-muted-foreground">{briefNotice}</p>}
           <p className="text-sm whitespace-pre-wrap leading-relaxed" translate="no">
             {brief.summary}
           </p>
@@ -1186,6 +1287,31 @@ export function ResearchDeepWorkbench({
           <p className="text-xs text-muted-foreground">
             {ui('PubMed query')}: <span translate="no">{queryUsed}</span>
           </p>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={ui('Filter by evidence level')}>
+            <Button
+              type="button"
+              size="sm"
+              variant={tierFilter === 'all' ? 'default' : 'outline'}
+              aria-pressed={tierFilter === 'all'}
+              onClick={() => setTierFilter('all')}
+            >
+              {ui('All levels')} ({sources.length})
+            </Button>
+            {(['guideline', 'systematic_review', 'randomized_trial', 'observational_or_other'] as const)
+              .filter((tier) => pyramid[tier] > 0)
+              .map((tier) => (
+                <Button
+                  key={tier}
+                  type="button"
+                  size="sm"
+                  variant={tierFilter === tier ? 'default' : 'outline'}
+                  aria-pressed={tierFilter === tier}
+                  onClick={() => setTierFilter(tier)}
+                >
+                  {ui(TIER_LABELS[tier])} ({pyramid[tier]})
+                </Button>
+              ))}
+          </div>
           <input
             type="search"
             aria-label={ui('Search within retrieved studies')}

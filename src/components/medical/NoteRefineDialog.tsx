@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
+import { compareRevisionNumbers } from "@/lib/noteRefineNumbers";
 import { straySections } from "@/lib/noteRefineScope";
 import { extractSoapNote, gatewayErrorMessage } from "@/lib/scribe";
 import type { NoteFormat, NoteLength } from "@/lib/noteStyle";
@@ -197,6 +198,10 @@ export function NoteRefineDialog({
   const strayed = proposed !== null ? straySections(note, proposed, headings, section) : [];
   const chunks = proposed === null ? [] : revisionChunks(note, proposed);
   const selectedRevision = selectRevision(chunks, accepted);
+  const numberCheck = useMemo(
+    () => (proposed !== null ? compareRevisionNumbers(note, selectedRevision, transcript) : { dropped: [], addedUnverified: [] }),
+    [note, proposed, selectedRevision, transcript],
+  );
   const stale = proposalIdentity !== null && proposalIdentity !== identity;
 
   return (
@@ -297,6 +302,24 @@ export function NoteRefineDialog({
                 <p>
                   {ui('Requested section: {section}. Other changed sections: {others}. Review them before applying.', { section: section ?? '', others: strayed.join(', ') })}
                 </p>
+              </div>
+            )}
+            {(numberCheck.dropped.length > 0 || numberCheck.addedUnverified.length > 0) && (
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs space-y-1">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
+                <div className="space-y-1">
+                  <p className="font-medium">{ui('Numeric dose or measurement check:')}</p>
+                  {numberCheck.dropped.length > 0 && (
+                    <p>
+                      {ui('Removed from original note:')} <span translate="no">{numberCheck.dropped.join(', ')}</span>
+                    </p>
+                  )}
+                  {numberCheck.addedUnverified.length > 0 && (
+                    <p>
+                      {ui('Added and not found in note or transcript:')} <span translate="no">{numberCheck.addedUnverified.join(', ')}</span>
+                    </p>
+                  )}
+                </div>
               </div>
             )}
             {unchanged ? (

@@ -1,6 +1,6 @@
 import { useEffect,useRef, useState } from 'react';
 import {VisitScanReview} from './VisitScanReview';
-import { FilePlus2, FileUp, Mic, NotebookPen, Trash2, Users } from 'lucide-react';
+import { ClipboardList, FilePlus2, FileUp, History, Mic, NotebookPen, Trash2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -43,6 +43,8 @@ export function VisitContextPane({
 }: VisitContextPaneProps) {
   const ui = useUiTranslation();
   const [loadingLabs, setLoadingLabs] = useState(false);
+  const [loadingPriorVisit, setLoadingPriorVisit] = useState(false);
+  const [loadingChartSummary, setLoadingChartSummary] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [manualLabel, setManualLabel] = useState('');
   const [manualExcerpt, setManualExcerpt] = useState('');
@@ -98,6 +100,86 @@ export function VisitContextPane({
     addSource({
       label: `Recent chart labs (${data.length})`,
       kind: 'lab',
+      excerpt: lines.join('\n').slice(0, MAX_EXCERPT_CHARS),
+    });
+  };
+
+  const importLastSignedVisit = async () => {
+    if (!patientId || loadingPriorVisit || disabled) return;
+    const requestedPatient = patientId;
+    setLoadingPriorVisit(true);
+    setLoadError(null);
+    const { data, error } = await supabase
+      .from('patient_notes')
+      .select('created_at, chief_complaint, notes, template_name')
+      .eq('patient_id', requestedPatient)
+      .eq('status', 'signed')
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (!alive.current || current.current.patientId !== requestedPatient) return;
+    setLoadingPriorVisit(false);
+    if (error) {
+      setLoadError(ui('Prior signed visit could not be loaded for visit context.'));
+      return;
+    }
+    const latest = data?.[0];
+    if (!latest || !latest.notes?.trim()) {
+      setLoadError(ui('No prior signed visit is recorded on this chart.'));
+      return;
+    }
+    const dateStamp = latest.created_at ? String(latest.created_at).slice(0, 10) : 'undated';
+    const header = [
+      latest.template_name ? `Template: ${latest.template_name}` : '',
+      latest.chief_complaint ? `Chief complaint: ${latest.chief_complaint}` : '',
+    ].filter(Boolean).join(' · ');
+    const body = header ? `${header}\n${latest.notes.trim()}` : latest.notes.trim();
+    addSource({
+      label: `Prior signed visit (${dateStamp})`,
+      kind: 'note',
+      excerpt: body.slice(0, MAX_EXCERPT_CHARS),
+    });
+  };
+
+  const importChartSummary = async () => {
+    if (!patientId || loadingChartSummary || disabled) return;
+    const requestedPatient = patientId;
+    setLoadingChartSummary(true);
+    setLoadError(null);
+    const [patientRes, problemsRes] = await Promise.all([
+      supabase
+        .from('patients')
+        .select('allergies, current_medications')
+        .eq('id', requestedPatient)
+        .maybeSingle(),
+      supabase
+        .from('patient_problems')
+        .select('problem_name')
+        .eq('patient_id', requestedPatient)
+        .eq('status', 'active')
+        .is('resolution_date', null)
+        .order('updated_at', { ascending: false })
+        .limit(20),
+    ]);
+    if (!alive.current || current.current.patientId !== requestedPatient) return;
+    setLoadingChartSummary(false);
+    if (patientRes.error || problemsRes.error) {
+      setLoadError(ui('Chart medications and problems could not be loaded for visit context.'));
+      return;
+    }
+    const allergies = (patientRes.data?.allergies ?? []).map((s) => String(s).trim()).filter(Boolean);
+    const meds = (patientRes.data?.current_medications ?? []).map((s) => String(s).trim()).filter(Boolean);
+    const problems = (problemsRes.data ?? []).map((r) => String(r.problem_name ?? '').trim()).filter(Boolean);
+    const lines: string[] = [];
+    if (allergies.length) lines.push(`Allergies: ${allergies.join(', ')}`);
+    if (meds.length) lines.push(`Active medications: ${meds.join(', ')}`);
+    if (problems.length) lines.push(`Active problems: ${problems.join(', ')}`);
+    if (!lines.length) {
+      setLoadError(ui('No allergies, active medications or active problems are recorded on this chart.'));
+      return;
+    }
+    addSource({
+      label: 'Chart summary (meds, allergies & active problems)',
+      kind: 'other',
       excerpt: lines.join('\n').slice(0, MAX_EXCERPT_CHARS),
     });
   };
@@ -247,6 +329,28 @@ export function VisitContextPane({
           >
             <FilePlus2 className="h-3.5 w-3.5" />
             {ui(loadingLabs ? 'Loading recent labs…' : 'Attach recent chart labs')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled || !patientId || loadingPriorVisit || context.sources.length >= MAX_SOURCES}
+            onClick={() => void importLastSignedVisit()}
+            className="gap-1.5"
+          >
+            <History className="h-3.5 w-3.5" />
+            {ui(loadingPriorVisit ? 'Loading prior visit…' : 'Attach last signed visit')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled || !patientId || loadingChartSummary || context.sources.length >= MAX_SOURCES}
+            onClick={() => void importChartSummary()}
+            className="gap-1.5"
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            {ui(loadingChartSummary ? 'Loading chart summary…' : 'Attach active meds & problems')}
           </Button>
           {loadError && <span role="alert" className="text-xs text-destructive">{loadError}</span>}
         </div>

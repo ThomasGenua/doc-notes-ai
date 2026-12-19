@@ -77,6 +77,8 @@ const INVARIANT_IN_FRENCH = new Set([
   'Kroenke et al. (2001)', 'Lim et al. (2003)', 'McIsaac et al. (1998)', 'Payne et al. (1973)',
   'Pisters et al. (2010)', 'Pugh et al. (1973)', 'Six et al. (2008)', 'Spitzer et al. (2006)',
   'Wells et al. (2000)', 'Wells et al. (2003)',
+  'Albert et al. (1967)', 'Chung et al. (2008)', 'Katz (1973) · Hillier et al. (1999)',
+  'Seymour et al. (2016)', 'Sterling et al. (2006)', 'Teasdale & Jennett (1974)',
   'via {method}', '{name} ({relationship})', '{time} · {source} · correction', 'Correction — {reason}',
   '{title} — {language}, {date}', '· version',
 ]);
