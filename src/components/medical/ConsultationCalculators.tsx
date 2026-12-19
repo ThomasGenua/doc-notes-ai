@@ -5,17 +5,30 @@ import { Badge } from '@/components/ui/badge';
 import { clinicTodayDate } from '@/lib/followUpDates';
 import {
   calculateConsultation,
+  CALCULATOR_CATEGORY_LABELS,
   CHECKLIST_CRITERIA,
   consultationEquations,
   DOMAIN_SCORES,
   emptyConsultInputs,
   extractCalculatorSuggestions,
   type Calculation,
+  type CalculatorCategory,
   type CalculatorPrefillSuggestion,
   type ConsultEquation,
   type ConsultInputs,
   type SteroidAgent,
 } from '@/lib/consultationCalculators';
+
+const CATEGORY_ORDER: readonly ('all' | CalculatorCategory)[] = [
+  'all',
+  'anthropometrics_renal',
+  'cardiovascular',
+  'thromboembolism_respiratory',
+  'mental_health',
+  'hepatic_electrolytes',
+  'acute_critical',
+  'dosing_conversions',
+];
 
 const input = 'block w-full rounded border bg-background p-2';
 const STEROID_AGENTS: readonly SteroidAgent[] = [
@@ -35,6 +48,7 @@ type Props = {
 
 export function ConsultationCalculators({ onInsert, note, standalone = false, initialKind = 'bmi' }: Props) {
   const ui = useUiTranslation();
+  const [category, setCategory] = useState<'all' | CalculatorCategory>('all');
   const [kind, setKind] = useState<ConsultEquation>(initialKind);
   const [v, setV] = useState<ConsultInputs>(emptyConsultInputs);
   const [result, setResult] = useState<Calculation | null>(null);
@@ -43,6 +57,9 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
   const [prefilled, setPrefilled] = useState<CalculatorPrefillSuggestion[]>([]);
   const [prefillConfirmed, setPrefillConfirmed] = useState(true);
 
+  const visibleEquations = (Object.keys(consultationEquations) as ConsultEquation[]).filter(
+    (key) => category === 'all' || consultationEquations[key].category === category,
+  );
   const spec = consultationEquations[kind];
 
   function reset() {
@@ -57,7 +74,31 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
   }
 
   function field(
-    name: 'height' | 'weight' | 'creatinine' | 'age' | 'sbp' | 'dbp' | 'totalChol' | 'hdlChol' | 'sodium' | 'chloride' | 'bicarbonate' | 'calcium' | 'albumin' | 'bilirubin' | 'inr' | 'steroidDoseMg',
+    name:
+      | 'height'
+      | 'weight'
+      | 'creatinine'
+      | 'age'
+      | 'sbp'
+      | 'dbp'
+      | 'totalChol'
+      | 'hdlChol'
+      | 'triglycerides'
+      | 'sodium'
+      | 'chloride'
+      | 'bicarbonate'
+      | 'glucose'
+      | 'urea'
+      | 'measuredOsm'
+      | 'measuredPaco2'
+      | 'ast'
+      | 'alt'
+      | 'platelets'
+      | 'calcium'
+      | 'albumin'
+      | 'bilirubin'
+      | 'inr'
+      | 'steroidDoseMg',
     label: string,
   ) {
     return (
@@ -104,6 +145,32 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
       {!standalone && (
         <>
           <summary className="cursor-pointer font-semibold">{ui('Consultation calculators')}</summary>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={ui('Calculator category')}>
+            {CATEGORY_ORDER.map((cat) => (
+              <Button
+                key={cat}
+                type="button"
+                size="sm"
+                variant={category === cat ? 'default' : 'outline'}
+                aria-pressed={category === cat}
+                onClick={() => {
+                  setCategory(cat);
+                  const nextList = (Object.keys(consultationEquations) as ConsultEquation[]).filter(
+                    (key) => cat === 'all' || consultationEquations[key].category === cat,
+                  );
+                  if (nextList.length && !nextList.includes(kind)) {
+                    setKind(nextList[0]!);
+                    setV(emptyConsultInputs());
+                    setPrefilled([]);
+                    setPrefillConfirmed(true);
+                    reset();
+                  }
+                }}
+              >
+                {ui(CALCULATOR_CATEGORY_LABELS[cat])}
+              </Button>
+            ))}
+          </div>
           <label className="block">
             {ui('Calculator')}
             <select
@@ -117,7 +184,7 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
                 reset();
               }}
             >
-              {(Object.keys(consultationEquations) as ConsultEquation[]).map((key) => (
+              {visibleEquations.map((key) => (
                 <option key={key} value={key}>
                   {ui(consultationEquations[key].label)}
                 </option>
@@ -320,6 +387,53 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
                 {STEROID_AGENTS.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
             </label>
+          </>
+        )}
+
+        {kind === 'fib4' && (
+          <>
+            {field('age', ui('Age (years)'))}
+            {field('ast', ui('AST (U/L)'))}
+            {field('alt', ui('ALT (U/L)'))}
+            {field('platelets', ui('Platelets (×10⁹/L)'))}
+          </>
+        )}
+
+        {kind === 'osmolality' && (
+          <>
+            {field('sodium', ui('Serum sodium (mmol/L)'))}
+            {field('glucose', ui('Serum glucose (mmol/L)'))}
+            {field('urea', ui('Serum urea (mmol/L)'))}
+            {field('measuredOsm', ui('Measured osmolality (mOsm/kg, optional)'))}
+          </>
+        )}
+
+        {kind === 'corrected_na' && (
+          <>
+            {field('sodium', ui('Serum sodium (mmol/L)'))}
+            <label>
+              {ui('Glucose unit')}
+              <select className={input} value={v.glucUnit} onChange={(e) => change({ glucUnit: e.target.value as ConsultInputs['glucUnit'], glucose: '' })}>
+                <option value="mmol/L">{ui('mmol/L')}</option>
+                <option value="mg/dL">{ui('mg/dL')}</option>
+              </select>
+            </label>
+            {field('glucose', ui('Serum glucose ({unit})', { unit: v.glucUnit }))}
+          </>
+        )}
+
+        {kind === 'winters' && (
+          <>
+            {field('bicarbonate', ui('Serum bicarbonate (mmol/L)'))}
+            {field('measuredPaco2', ui('Measured PaCO₂ (mmHg, optional)'))}
+          </>
+        )}
+
+        {kind === 'ldl_friedewald' && (
+          <>
+            {field('totalChol', ui('Total cholesterol (mmol/L)'))}
+            {field('hdlChol', ui('HDL cholesterol (mmol/L)'))}
+            {field('triglycerides', ui('Triglycerides (mmol/L)'))}
           </>
         )}
 

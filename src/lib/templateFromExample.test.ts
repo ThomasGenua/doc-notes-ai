@@ -51,8 +51,8 @@ describe('template from example parser & sharing', () => {
 });
 
 describe('specialty visit presets', () => {
-  it('provides six valid zero-fabrication specialty templates within engine limits', () => {
-    expect(SPECIALTY_VISIT_PRESETS).toHaveLength(6);
+  it('provides ten valid zero-fabrication specialty templates within engine limits', () => {
+    expect(SPECIALTY_VISIT_PRESETS).toHaveLength(10);
     for (const p of SPECIALTY_VISIT_PRESETS) {
       const sections = presetSections(p, p.optionalSections.map((s) => s.heading));
       expect(sections.length).toBeLessThanOrEqual(MAX_SECTIONS);

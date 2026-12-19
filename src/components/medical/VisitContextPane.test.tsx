@@ -116,4 +116,74 @@ describe('visit context PDF import', () => {
     expect(db.from).not.toHaveBeenCalled();
     expect(db.upload).not.toHaveBeenCalled();
   });
+
+  it('attaches the latest signed visit and active chart summary on explicit click', async () => {
+    db.from.mockImplementation((table: string) => {
+      if (table === 'patient_notes') {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                order: () => ({
+                  limit: async () => ({
+                    data: [{ created_at: '2026-11-10T14:00:00Z', chief_complaint: 'Hypertension follow-up', notes: 'BP 134/82 mmHg. Continue ramipril 5 mg.', template_name: 'SOAP' }],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'patients') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { allergies: ['Penicillin'], current_medications: ['Ramipril 5 mg'] },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'patient_problems') {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                is: () => ({
+                  order: () => ({
+                    limit: async () => ({
+                      data: [{ problem_name: 'Essential hypertension' }],
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    });
+
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Attach last signed visit' }));
+    await waitFor(() => expect(sources()).toHaveLength(1));
+    expect(sources()[0]).toMatchObject({
+      label: 'Prior signed visit (2026-11-10)',
+      kind: 'note',
+    });
+    expect(sources()[0].excerpt).toContain('Continue ramipril 5 mg.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach active meds & problems' }));
+    await waitFor(() => expect(sources()).toHaveLength(2));
+    expect(sources()[1]).toMatchObject({
+      label: 'Chart summary (meds, allergies & active problems)',
+      kind: 'other',
+    });
+    expect(sources()[1].excerpt).toContain('Penicillin');
+    expect(sources()[1].excerpt).toContain('Essential hypertension');
+  });
 });

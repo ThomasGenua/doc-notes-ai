@@ -112,4 +112,68 @@ export const SPECIALTY_VISIT_PRESETS: VisitPreset[] = [
     ],
     example: 'Fictional structure example only:\nExamination and results: Do not document an examination unless explicitly performed and stated.',
   },
+  {
+    id: 'pediatrics-well-child',
+    name: 'Pediatrics / well-child visit',
+    description: 'Capture caregiver concerns, stated growth and development milestones, exam findings and immunization discussions.',
+    sections: [
+      section('Caregiver concerns and interval history', 'Record feeding, sleep, elimination, behaviour and interval illnesses attributed to the caregiver or child.', 'subjective'),
+      section('Development and milestones', 'Include only developmental domains or milestones explicitly reviewed during the visit.', 'subjective'),
+      section('Growth and physical exam', 'Document only stated weight, length/height, head circumference percentiles and physical exam findings.', 'objective'),
+      section('Assessment', 'Record clinical assessment and growth/development impression as stated.', 'assessment'),
+      section('Immunizations and anticipatory guidance', 'Record vaccines discussed or given with consent, safety guidance and follow-up interval.', 'plan'),
+    ],
+    optionalSections: [
+      section('School and daycare context', 'Include school, daycare or family support context only when explicitly discussed.'),
+    ],
+    example: 'Fictional structure example only:\nGrowth and physical exam: Quote only measurements explicitly read aloud during the visit.',
+  },
+  {
+    id: 'geriatrics-comprehensive',
+    name: 'Geriatrics / memory & falls assessment',
+    description: 'Organize cognition, functional status, falls history, polypharmacy review and documented goals of care.',
+    sections: [
+      section('Presenting and collateral history', 'Record patient and family/caregiver observations on memory, mood, mobility and daily function, clearly attributing speakers.', 'subjective'),
+      section('Functional status and falls', 'Document ADLs, IADLs, gait aids, falls and home safety details only as stated.', 'subjective'),
+      section('Medication and exam findings', 'Record stated vitals, orthostatics, cognitive screen scores and medication adherence or side effects.', 'objective'),
+      section('Geriatric impression', 'Record clinical impression, contributing factors and diagnostic uncertainty as stated.', 'assessment'),
+      section('Care and deprescribing plan', 'Record medication changes with exact doses, home care or rehab referrals, driving discussions and follow-up.', 'plan'),
+    ],
+    optionalSections: [
+      section('Goals of care and substitute decision-maker', 'Record advance care planning or substitute decision-maker discussions only when explicitly held.'),
+    ],
+    example: 'Fictional structure example only:\nMedication and exam findings: Never infer normal cognitive scores or absence of falls unless stated.',
+  },
+  {
+    id: 'palliative-goals-of-care',
+    name: 'Palliative & goals-of-care consult',
+    description: 'Document symptom burden, illness understanding, values, substitute decision-maker and comfort plan.',
+    sections: [
+      section('Symptom assessment', 'Record pain, dyspnea, nausea, fatigue, anxiety and symptom scores only as reported by the patient or caregiver.', 'subjective'),
+      section('Illness understanding and values', 'Summarize what the patient and family understand and express as priorities without paraphrasing beyond stated words.', 'subjective'),
+      section('Focused observations', 'Document only stated performance status, vitals or physical examination findings.', 'objective'),
+      section('Clinical impression', 'Record symptom etiology, prognosis discussions if held and clinical assessment as stated.', 'assessment'),
+      section('Symptom and care plan', 'Record exact medication regimens, breakthrough doses, home palliative supports and after-hours contacts.', 'plan'),
+    ],
+    optionalSections: [
+      section('Advance care planning', 'Record code status, preferred place of care and named substitute decision-maker only if explicitly confirmed.'),
+    ],
+    example: 'Fictional structure example only:\nAdvance care planning: Leave blank unless goals of care were explicitly discussed in this visit.',
+  },
+  {
+    id: 'prenatal-obstetrics',
+    name: 'Prenatal / obstetrics follow-up',
+    description: 'Track gestational age as stated, prenatal symptoms, measured exam findings, screening labs and birth plan.',
+    sections: [
+      section('Gestational age and interval history', 'Record stated gestational age, fetal movement, contractions, bleeding or fluid loss as reported.', 'subjective'),
+      section('Prenatal examination', 'Document only measured blood pressure, weight, fundal height, fetal heart rate and presentation if explicitly stated.', 'objective'),
+      section('Screening and imaging reviewed', 'Summarize ultrasounds, glucose screen, GBS or prenatal labs only as stated.', 'objective'),
+      section('Obstetric assessment', 'Record maternal and fetal assessment and any stated risk factors.', 'assessment'),
+      section('Prenatal plan and precautions', 'Record upcoming tests, vaccines discussed, return precautions and next prenatal visit timing.', 'plan'),
+    ],
+    optionalSections: [
+      section('Birth preferences and postpartum plan', 'Include delivery preferences, feeding plans or postpartum contraception only when discussed.'),
+    ],
+    example: 'Fictional structure example only:\nPrenatal examination: Never fill in fetal heart rate or fundal height unless explicitly measured and stated.',
+  },
 ];

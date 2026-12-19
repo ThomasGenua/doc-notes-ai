@@ -76,3 +76,22 @@ it('sends only the saved note identity for the server to resolve its immutable i
   await waitFor(() => expect(invoke).toHaveBeenCalled());
   expect(invoke.mock.calls[0]![1].body.intakeNoteId).toBe('note-1');
 });
+it('warns when a revision drops a documented dose or adds an unverified number', async () => {
+  invoke.mockResolvedValue({ data: { content: 'History:\nReviewed history.\nPlan:\nStart ramipril 10 mg daily.' }, error: null });
+  render(
+    <NoteRefineDialog
+      aiConsented
+      open
+      onOpenChange={vi.fn()}
+      note="History:\nReviewed history.\nPlan:\nContinue ramipril 5 mg daily."
+      transcript="Keep ramipril 5 mg daily."
+      sections={sections}
+      onApply={vi.fn()}
+    />,
+  );
+  fireEvent.change(screen.getByPlaceholderText('Describe the revision you want.'), { target: { value: 'Tighten plan' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Revise' }));
+  await screen.findByText('Numeric dose or measurement check:');
+  expect(screen.getByText('5 mg')).toBeTruthy();
+  expect(screen.getByText('10 mg')).toBeTruthy();
+});

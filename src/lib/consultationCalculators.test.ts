@@ -33,8 +33,8 @@ it('refuses malformed, out-of-range, missing or future-dated inputs',()=>{
   for(const patch of [{weight:''},{weight:'-7'},{weight:'Infinity'},{height:'1.8'},{height:'170cm'},{date:''},{date:'2026-02-30'},{date:'2026-11-21'}])
     expect(calculateConsultation('bmi',{...base,height:'170',weight:'65',...patch},today)).toBeNull();
 });
-it('computes all 22 validated clinical calculators accurately with safety alerts',()=>{
-  expect(Object.keys(consultationEquations)).toHaveLength(22);
+it('computes all 30 validated clinical calculators accurately with safety alerts',()=>{
+  expect(Object.keys(consultationEquations)).toHaveLength(30);
   expect(cockcroftGault(1,60,72,'male')).toBeCloseTo(80,5);
   expect(calculateConsultation('crcl',{...base,age:'60',sex:'male',weight:'72',creatinine:'88.4'},today)?.value).toBe('80 mL/min');
   expect(calculateConsultation('map',{...base,sbp:'120',dbp:'80'},today)?.value).toBe('93 mmHg');
@@ -59,9 +59,35 @@ it('computes all 22 validated clinical calculators accurately with safety alerts
   expect(calculateConsultation('corrected_ca',{...base,calcium:'2.00',albumin:'30'},today)?.value).toBe('2.20 mmol/L');
   expect(calculateConsultation('anion_gap',{...base,sodium:'140',chloride:'102',bicarbonate:'22',albumin:'28'},today)?.value).toBe('16.0 mmol/L (albumin-corrected 19.0 mmol/L)');
   expect(calculateConsultation('steroid_equiv',{...base,fromSteroid:'prednisone',toSteroid:'dexamethasone',steroidDoseMg:'40'},today)?.value).toBe('6.00 mg dexamethasone');
+  // Wave 2 Canadian clinical calculators (23–30)
+  expect(calculateConsultation('fib4',{...base,age:'55',ast:'45',alt:'36',platelets:'180'},today)?.value).toContain('2.29');
+  expect(calculateConsultation('fib4',{...base,age:'70',ast:'30',alt:'36',platelets:'200'},today)?.value).toContain('Low fibrosis risk (<2.0)');
+  expect(calculateConsultation('stopbang',{...base,checks:{snoring:true,tired:true,observed:true,pressure:true,bmi35:true}},today)?.value).toContain('High OSA risk');
+  const osm=calculateConsultation('osmolality',{...base,sodium:'140',glucose:'5.5',urea:'5.0',measuredOsm:'310'},today);
+  expect(osm?.value).toContain('290.5 mOsm/kg');
+  expect(osm?.value).toContain('+19.5 mOsm/kg');
+  expect(osm?.alert).toContain('Osmolar gap');
+  const corrNa=calculateConsultation('corrected_na',{...base,sodium:'130',glucose:'28',glucUnit:'mmol/L'},today);
+  expect(corrNa?.value).toContain('Katz 1.6');
+  expect(corrNa?.value).toContain('Hillier 2.4');
+  expect(calculateConsultation('corrected_na',{...base,sodium:'132',glucose:'4.5',glucUnit:'mmol/L'},today)).toBeNull();
+  const winters=calculateConsultation('winters',{...base,bicarbonate:'12',measuredPaco2:'32'},today);
+  expect(winters?.value).toContain('24.0–28.0 mmHg');
+  expect(winters?.value).toContain('respiratory acidosis');
+  expect(calculateConsultation('winters',{...base,bicarbonate:'28'},today)).toBeNull();
+  const qsofa=calculateConsultation('qsofa',{...base,checks:{rr22:true,sbp100:true}},today);
+  expect(qsofa?.value).toContain('High risk');
+  expect(qsofa?.alert).toContain('qSOFA');
+  const gcs=calculateConsultation('gcs',{...base,scores:{eye:2,verbal:2,motor:4}},today);
+  expect(gcs?.value).toBe('8/15 (E2 V2 M4 · Severe (3–8))');
+  expect(gcs?.alert).toContain('airway');
+  expect(calculateConsultation('ldl_friedewald',{...base,totalChol:'5.2',hdlChol:'1.2',triglycerides:'2.2'},today)?.value).toBe('LDL-C 3.00 mmol/L · Non-HDL-C 4.00 mmol/L');
+  const highTg=calculateConsultation('ldl_friedewald',{...base,totalChol:'6.4',hdlChol:'1.0',triglycerides:'5.2'},today);
+  expect(highTg?.value).toContain('Non-HDL-C 5.40 mmol/L');
+  expect(highTg?.alert).toContain('4.5 mmol/L');
 });
 it('extracts deterministic unconfirmed measurement suggestions from draft text',()=>{
-  const hits=extractCalculatorSuggestions('62-year-old male. Weight: 82 kg, Height: 178 cm, BP 138/84. Labs: Cr 96 µmol/L, Na 139, Cl 101, HCO3 24, Ca 2.15, albumin 32 g/L.');
+  const hits=extractCalculatorSuggestions('62-year-old male. Weight: 82 kg, Height: 178 cm, BP 138/84. Labs: Cr 96 µmol/L, Na 139, Cl 101, HCO3 24, Ca 2.15, albumin 32 g/L, glucose 11.4 mmol/L, urea 6.2 mmol/L, AST 42 U/L, ALT 38 U/L, platelets 210, TC 5.4 mmol/L, HDL 1.1 mmol/L, TG 2.0 mmol/L.');
   const map=Object.fromEntries(hits.map(h=>[h.field,h.value]));
   expect(map.age).toBe('62');
   expect(map.weight).toBe('82');
@@ -71,4 +97,12 @@ it('extracts deterministic unconfirmed measurement suggestions from draft text',
   expect(map.creatinine).toBe('96');
   expect(map.sodium).toBe('139');
   expect(map.albumin).toBe('32');
+  expect(map.glucose).toBe('11.4');
+  expect(map.urea).toBe('6.2');
+  expect(map.ast).toBe('42');
+  expect(map.alt).toBe('38');
+  expect(map.platelets).toBe('210');
+  expect(map.totalChol).toBe('5.4');
+  expect(map.hdlChol).toBe('1.1');
+  expect(map.triglycerides).toBe('2.0');
 });
