@@ -1,0 +1,13 @@
+# Served by Apache from dist/ (site config has AllowOverride All).
+# No rewrite rules here: they would replace the site's SPA fallback.
+<IfModule mod_headers.c>
+  # The app page must be re-checked on every visit so a release reaches
+  # users immediately instead of an older cached copy.
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  # Built JS/CSS files have a content hash in their name and never change.
+  <FilesMatch "\.(js|css|woff2?)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>
