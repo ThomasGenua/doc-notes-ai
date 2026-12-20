@@ -11,7 +11,7 @@ import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
 import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavailable";
-import { ViewUnavailable } from "@/components/medical/ViewUnavailable";
+import { normalizeRequestedView } from "@/components/medical/v1Navigation";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
 import { useAuth } from "@/hooks/useAuth";
@@ -241,13 +241,13 @@ export default function Index() {
     timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
-  const [currentView, setCurrentViewState] = useState<ViewType>(() => {
-    const requested = new URLSearchParams(window.location.search).get("view");
-    return requested ? requested as ViewType : "dashboard";
-  });
+  const [currentView, setCurrentViewState] = useState(() =>
+    normalizeRequestedView(new URLSearchParams(window.location.search).get("view")),
+  );
 
   const [notesPatientId, setNotesPatientId] = useState<string | null>(null);
-  const setCurrentView = useCallback((view: ViewType) => {
+  const setCurrentView = useCallback((requested: ViewType) => {
+    const view = normalizeRequestedView(requested);
     setNotesPatientId(null);
     setCurrentViewState((current) => {
       if (current === view) return current;
@@ -260,9 +260,16 @@ export default function Index() {
 
   useEffect(() => {
     const syncViewFromHistory = () => {
-      const requested = new URLSearchParams(window.location.search).get("view");
-      setCurrentViewState(requested ? requested as ViewType : "dashboard");
+      const url = new URL(window.location.href);
+      const requested = url.searchParams.get("view");
+      const view = normalizeRequestedView(requested);
+      if (requested !== null && requested !== view) {
+        url.searchParams.set("view", view);
+        window.history.replaceState({ ...window.history.state, gptdocView: view }, "", url);
+      }
+      setCurrentViewState(view);
     };
+    syncViewFromHistory();
     window.addEventListener("popstate", syncViewFromHistory);
     return () => window.removeEventListener("popstate", syncViewFromHistory);
   }, []);
@@ -332,13 +339,6 @@ export default function Index() {
     // A reload of an editor URL without a selected note returns to the saved list.
     if (currentView === 'note-detail' && !isNewNote && !selectedNote) setCurrentView('notes');
   }, [currentView, isNewNote, selectedNote, setCurrentView]);
-
-  useEffect(() => {
-    // patients / patient-detail removed from V1 product surface
-    if (currentView === 'patients' || currentView === 'patient-detail') {
-      setCurrentView('dashboard');
-    }
-  }, [currentView]);
 
   useEffect(() => {
     if (user && hasActiveSubscription) {
@@ -868,7 +868,6 @@ export default function Index() {
               The sidebar filters its own links, which hides a route without
               refusing it — a dashboard widget, the global search or any in-app
               button sets currentView directly. */}
-          {!isViewEnabled(currentView) && <ViewUnavailable viewKey={currentView} />}
           {/* Permissions are decided here as well as in the sidebar, because
               only this refuses to render. Held until the role has loaded:
               permissions start empty, so deciding early would flash "not

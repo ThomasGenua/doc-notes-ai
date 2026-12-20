@@ -49,7 +49,7 @@ export function ChatView({
   const [input, setInput] = useState("");
   const [patientId, setPatientId] = useState<string>(NO_PATIENT);
   const [pendingFiles, setPendingFiles] = useState<ChatAttachment[]>([]);
-  const [selectedNoteId, setSelectedNoteId] = useState<string>("__none__");
+  const [selectedNoteId, setSelectedNoteId] = useState(consultationContext ? "__live__" : "");
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -68,13 +68,10 @@ export function ChatView({
     }
   }, [fullTranscript, clearTranscript]);
 
-  // Prefer an explicit consultation pick. Live encounter is only used when
-  // the clinician chooses "Current consultation" — never force-lock the menu.
   useEffect(() => {
-    if (liveAvailable && selectedNoteId === "__none__") {
+    if (liveAvailable && selectedNoteId === "") {
       setSelectedNoteId("__live__");
-    }
-    if (!liveAvailable && selectedNoteId === "__live__") {
+    } else if (!liveAvailable && selectedNoteId === "__live__") {
       setSelectedNoteId("__none__");
     }
   }, [liveAvailable, selectedNoteId]);
@@ -245,10 +242,10 @@ export function ChatView({
           <label className="text-xs text-muted-foreground">Ask about</label>
           <Select
             value={selectedNoteId}
-            onValueChange={(value) => setSelectedNoteId(value)}
+            onValueChange={setSelectedNoteId}
           >
             <SelectTrigger className="min-w-0 max-w-full sm:w-80">
-              <SelectValue placeholder="Choose a consultation" />
+              <SelectValue placeholder="General clinical question" />
             </SelectTrigger>
             <SelectContent>
               {liveAvailable && (

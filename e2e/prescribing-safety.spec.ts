@@ -20,11 +20,11 @@ test('the V1 Drug Checker submits only the lookup term and renders its result', 
 
 async function prescriptionForm(page: Page, patient: { first: string; last: string }) {
   await page.goto('/app?view=prescriptions');
-  const gate = page.getByText('Feature unavailable', { exact: true });
+  const today = page.getByRole('heading', { name: /^Hello, Dr\./ });
   const create = page.getByRole('button', { name: 'New Prescription', exact: true }).first();
-  await expect(gate.or(create)).toBeVisible();
-  if (await gate.isVisible()) {
-    await expect(page.getByText('PrescriptionsListView', { exact: true })).toBeVisible();
+  await expect(today.or(create)).toBeVisible();
+  if (await today.isVisible()) {
+    await expect(page).toHaveURL(/\?view=dashboard$/);
     test.skip(process.env.E2E_REQUIRE_PRESCRIBING !== 'true', 'The prescription editor requires VITE_ENABLE_LEGACY_VIEWS=true.');
   }
   await create.click();

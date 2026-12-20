@@ -2,7 +2,9 @@ import { caseMarker, expect, nav, noteRow, openApp, PHYSICIANS, test, writeNote 
 
 test('tablet keeps primary navigation and header actions usable', async ({ bobPage: page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
-  await openApp(page);
+  await page.goto('/app?view=consultations&source=fixture#workspace');
+  await expect(nav(page, 'Consultations')).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/\?view=voice-notes&source=fixture#workspace$/);
   for (const label of ['Today', 'Schedule', 'Consultations', 'Notes', 'AI Assistant']) {
     await expect(nav(page, label)).toBeVisible();
   }
@@ -10,6 +12,14 @@ test('tablet keeps primary navigation and header actions usable', async ({ bobPa
   await expect(header.getByRole('button', { name: 'Start Consultation' })).toBeVisible();
   await expect(header.getByRole('button', { name: 'New Note' })).toBeVisible();
   await expect(header.getByRole('button', { name: 'Open menu' })).toBeHidden();
+
+  await page.evaluate(() => history.replaceState(history.state, '', '?view=old-bookmark&source=fixture#workspace'));
+  await nav(page, 'Notes').click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\?view=dashboard&source=fixture#workspace$/);
+  await expect(nav(page, 'Today')).toHaveAttribute('aria-current', 'page');
+  await page.goForward();
+  await expect(nav(page, 'Notes')).toHaveAttribute('aria-current', 'page');
 });
 
 test('desktop exposes the profile menu and paid subscription', async ({ bobPage: page }) => {

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { VIEW_READINESS, PILOT_VIEWS, isViewEnabled } from './viewReadiness';
+import { normalizeRequestedView } from '@/components/medical/v1Navigation';
 import { VIEW_PERMISSIONS, hasViewPermission } from '@/hooks/useRoleAccess';
 
 /**
@@ -47,7 +48,7 @@ describe('the view readiness inventory', () => {
     ).toEqual(['patient-detail', 'patients']);
     for (const key of stale) {
       expect(isViewEnabled(key)).toBe(false);
-      expect(index).toContain(`currentView === '${key}'`);
+      expect(normalizeRequestedView(key)).toBe('dashboard');
     }
   });
 

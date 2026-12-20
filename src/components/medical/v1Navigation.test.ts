@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { V1_ACCOUNT_NAVIGATION, V1_CONTEXTUAL_TOOLS, V1_NAVIGATION_IDS, V1_PRIMARY_NAVIGATION } from "./v1Navigation";
+import { normalizeRequestedView, V1_ACCOUNT_NAVIGATION, V1_CONTEXTUAL_TOOLS, V1_NAVIGATION_IDS, V1_PRIMARY_NAVIGATION } from "./v1Navigation";
 
 describe("GPTDoc V1 navigation", () => {
   it("keeps the primary clinical journey with Schedule reinstated", () => {
@@ -32,5 +32,24 @@ describe("GPTDoc V1 navigation", () => {
     expect(V1_NAVIGATION_IDS.has("billing-dashboard")).toBe(false);
     expect(V1_NAVIGATION_IDS.has("claims-management")).toBe(false);
     expect(V1_NAVIGATION_IDS.has("fhir-subscriptions")).toBe(false);
+  });
+});
+
+describe("requested workspace view", () => {
+  it.each([
+    ["consultations", "voice-notes"], ["consultation", "voice-notes"],
+    ["today", "dashboard"], ["schedule", "appointment-calendar"], ["AI Assistant", "chat"],
+    ["clinical-calculators", "calculators"], ["ohip-code-lookup", "code-lookup"],
+    ["drug-checker", "drug-interactions"], ["referral-letters", "referral-letter"],
+  ])("maps %s to the sidebar destination %s", (requested, expected) => {
+    expect(normalizeRequestedView(requested)).toBe(expected);
+  });
+
+  it.each([null, "", "no-such-view", "device-integrations", "prescriptions"])("opens Today for %s in V1", (requested) => {
+    expect(normalizeRequestedView(requested)).toBe("dashboard");
+  });
+
+  it.each(["voice-notes", "reports", "calculators", "chat", "vitals-form"])("preserves the enabled ID %s", (requested) => {
+    expect(normalizeRequestedView(requested)).toBe(requested);
   });
 });

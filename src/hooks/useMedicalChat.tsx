@@ -3,6 +3,7 @@ import { ChatMessage } from '@/types/medical';
 import { streamAi } from '@/lib/api/client';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
+type ScopedChatMessage = ChatMessage & { hasClinicalContext: boolean };
 
 /** Optional, and explicitly chosen — see sendMessage. */
 export interface ChatPatientContext {
@@ -135,7 +136,7 @@ async function streamChat({
 }
 
 export function useMedicalChat() {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ScopedChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -145,11 +146,14 @@ export function useMedicalChat() {
     consultationContext?: ChatConsultationContext | null,
     attachments?: ChatAttachment[],
   ) => {
-    const userMsg: ChatMessage = {
+    const hasClinicalContext = Boolean(patientContext || consultationContext);
+    const history = hasClinicalContext ? messages : messages.filter(message => !message.hasClinicalContext);
+    const userMsg: ScopedChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
       content: input || (attachments?.length ? '(Attached clinical file(s) for review)' : ''),
       timestamp: new Date(),
+      hasClinicalContext,
     };
     setMessages(prev => [...prev, userMsg]);
     setIsLoading(true);
@@ -163,12 +167,12 @@ export function useMedicalChat() {
         if (last?.role === 'assistant') {
           return prev.map((m, i) => (i === prev.length - 1 ? { ...m, content: assistantSoFar } : m));
         }
-        return [...prev, { id: crypto.randomUUID(), role: 'assistant', content: assistantSoFar, timestamp: new Date() }];
+        return [...prev, { id: crypto.randomUUID(), role: 'assistant', content: assistantSoFar, timestamp: new Date(), hasClinicalContext }];
       });
     };
 
     await streamChat({
-      history: messages.map(m => ({ role: m.role, content: m.content })),
+      history: history.map(({ role, content }) => ({ role, content })),
       message: input,
       patientContext,
       consultationContext,
