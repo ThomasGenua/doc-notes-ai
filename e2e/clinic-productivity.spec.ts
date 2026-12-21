@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { DocumentQueuePage } from '../src/lib/documentReviewQueue';
 import { createRequire } from 'node:module';
 import { test, expect, API_URL, openApp, PATIENTS } from './fixtures';
 const { Client } = createRequire(new URL('../server/package.json', import.meta.url))('pg') as {
@@ -64,8 +65,29 @@ test('explicit team handoff round trip and metadata-only document review inbox',
     await page.getByRole('button', { name: 'End of Day', exact: true }).first().click();
     await page.locator('summary').filter({ hasText: /^Document review inbox$/ }).click();
     await expect(page.getByRole('button', { name: new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).toBeVisible();
+    // The same clinic may already have approved files from an earlier exercise.
+    // Check the real filtered response and all visible rows, including the empty state.
+    const approved = page.waitForResponse(response =>
+      response.url() === API_URL + '/clinical/document-text/queue' &&
+      response.request().method() === 'POST' &&
+      response.request().postDataJSON()?.filter === 'approved');
     await page.getByRole('combobox', { name: 'Document review status', exact: true }).selectOption('approved');
-    await expect(page.getByText('No documents on this page match the selected status.')).toBeVisible();
+    const response = await approved;
+    expect(response.ok()).toBe(true);
+    const { items } = await response.json() as DocumentQueuePage;
+    expect(items.every(row => row.state === 'approved' && row.id !== documentId)).toBe(true);
+    const inbox = page.locator('summary').filter({ hasText: /^Document review inbox$/ }).locator('..');
+    const rows = inbox.getByRole('listitem');
+    await expect(rows).toHaveCount(items.length);
+    if (!items.length) {
+      await expect(inbox.getByText('No documents on this page match the selected status.')).toBeVisible();
+    } else {
+      for (const [index, item] of items.entries()) {
+        await expect(rows.nth(index)).toContainText(item.fileName);
+        await expect(rows.nth(index)).toContainText('Approved copy');
+      }
+    }
+    await expect(inbox.getByRole('button', { name: file })).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Document review status', exact: true }).selectOption('not_started');
     await expect(page.getByRole('button', { name: new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).toBeVisible();
     finished = true;
