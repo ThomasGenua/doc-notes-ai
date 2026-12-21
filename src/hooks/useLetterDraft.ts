@@ -68,7 +68,9 @@ export function useLetterDraft(options: {
   onRestore: (payload: LetterDraftPayload) => void;
 }) {
   const { patientId, kind, payload, onRestore } = options;
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'failed' | {
+    patientId: string; kind: typeof kind; saved: string | null;
+  }>('idle');
   const [draftId, setDraftId] = useState<string | null>(null);
   const [available, setAvailable] = useState<Array<{ id: string; title: string; updated_at: string }>>([]);
   const [notice, setNotice] = useState<LetterDraftNotice | null>(null);
@@ -109,7 +111,7 @@ export function useLetterDraft(options: {
     attempt.current = null;
     setNotice(warnings ?? null);
     setConflict(false);
-    setStatus('saved');
+    setStatus({ patientId, kind, saved: savedKey.current });
     onRestore(next);
   };
 
@@ -146,7 +148,9 @@ export function useLetterDraft(options: {
         acknowledged.current = request.payload; savedKey.current = JSON.stringify(request.payload); attempt.current = null;
         setAvailable(items => items.some(item => item.id === request.id) ? items : [{ id: request.id, title: request.payload.title, updated_at: new Date().toISOString() }, ...items]);
       }
-      setConflict(false); setStatus('saved'); return true;
+      setConflict(false);
+      setStatus({ patientId, kind, saved: savedKey.current });
+      return true;
     };
     const promise = run().catch(() => { if (mine === generation.current && !abandoned.current) setStatus('failed'); return false; });
     saving.current = promise;
@@ -163,7 +167,7 @@ export function useLetterDraft(options: {
       attempt.current = null;
       payloadRef.current = acknowledged.current;
       if (acknowledged.current) onRestore(acknowledged.current);
-      setStatus(blocked.current ? 'failed' : idRef.current ? 'saved' : 'idle');
+      setStatus(blocked.current ? 'failed' : idRef.current ? { patientId, kind, saved: savedKey.current } : 'idle');
     },
     abandon: () => { abandoned.current = true; blocked.current = true; generation.current++; },
   });
@@ -196,6 +200,10 @@ export function useLetterDraft(options: {
 
   // The previous acknowledgement applies only to that exact draft. During
   // the debounce a newer edit must agree with the navigation guard immediately.
-  const displayedStatus = status === 'saved' && isDirty() ? 'unsaved' as const : status;
+  // Store the acknowledged snapshot in React state as well as the async
+  // guard. A fast save can batch "saving" and its response in a single render.
+  const displayedStatus = typeof status === 'string' ? status
+    : status.patientId !== patientId || status.kind !== kind ? 'idle' as const
+    : JSON.stringify(payload) === status.saved ? 'saved' as const : 'unsaved' as const;
   return { status: displayedStatus, draftId, available, notice, conflict, resume, retry: () => save(), flush, discard, reload: () => draftId && resume(draftId) };
 }
