@@ -17,7 +17,7 @@ import { initialOscarCapabilities } from '../oscar/capabilities.js';
 import { recordPlatformAudit } from './audit.js';
 import { requireSuperadmin } from './authorization.js';
 import { sendAccountMail } from '../email/mailer.js';
-import { accessForAccounts, type AccountAccess } from '../billing/access.js';
+import { accessForAccounts, CLINIC_SEAT_JOIN, type AccountAccess } from '../billing/access.js';
 
 const uuid = z.string().uuid();
 const accountStatus = z.object({ active: z.boolean(), reason: z.string().trim().min(3).max(240) });
@@ -96,15 +96,34 @@ const WHERE_THEY_PRACTISE = `
 const HAS_LICENCE_NUMBER = `(NULLIF(btrim(prof.license_number), '') IS NOT NULL)`;
 
 /**
+ * An account that is a clinic's office staff and nothing else: a place in a
+ * clinic as staff, none as a clinician, no finished clinician setup and no
+ * licence number. `u` is the account.
+ *
+ * Every account's role is "doctor" unless it is an administrator, so without
+ * this a receptionist is a doctor who gave no licence and never subscribed.
+ * These are the signs that decide where an account starts (frontdesk/
+ * arrival-rule.ts), without the one about keeping patients: nothing here asks
+ * about a patient.
+ */
+const OFFICE_STAFF = `(
+  EXISTS (SELECT 1 FROM public.practice_members sm WHERE sm.user_id=u.id AND sm.role='staff')
+  AND NOT EXISTS (SELECT 1 FROM public.practice_members cm WHERE cm.user_id=u.id AND cm.is_active AND cm.role<>'staff')
+  AND NOT EXISTS (SELECT 1 FROM public.onboarding_progress op WHERE op.user_id=u.id AND op.completed #>> '{scribe_v1,status}' = 'completed')
+  AND NOT EXISTS (SELECT 1 FROM public.profiles sp WHERE sp.user_id=u.id AND NULLIF(btrim(sp.license_number), '') IS NOT NULL)
+)`;
+
+/**
  * Which accounts a licence filter names. `to_review` is what there is to do:
  * waiting, with a number to check. `no_number` is waiting with nothing to
- * check, because the number is optional at setup. Any other value is the
- * stored status itself, and `all` is everything.
+ * check, because the number is optional at setup; office staff are not in it,
+ * having no licence to give. Any other value is the stored status itself, and
+ * `all` is everything.
  */
 const LICENCE_FILTER = `(
   $1='all'
   OR ($1='to_review' AND u.professional_verification_status='pending' AND ${HAS_LICENCE_NUMBER})
-  OR ($1='no_number' AND u.professional_verification_status='pending' AND NOT ${HAS_LICENCE_NUMBER})
+  OR ($1='no_number' AND u.professional_verification_status='pending' AND NOT ${HAS_LICENCE_NUMBER} AND NOT ${OFFICE_STAFF})
   OR u.professional_verification_status=$1
 )`;
 
@@ -157,17 +176,26 @@ export function dashboardMetrics(db: Executor) {
       (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_monthly' AND status='active') AS monthly_subscriptions,
       (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_yearly' AND status='active') AS annual_subscriptions,
       (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status='active' AND plan_key IN ('pro_monthly','pro_yearly')) AS pro_users,
-      (SELECT count(*)::int FROM public.users u
-        WHERE u.platform_role='doctor'
+      (SELECT count(*)::int FROM public.users u ${CLINIC_SEAT_JOIN}
+        WHERE u.platform_role='doctor' AND NOT ${OFFICE_STAFF}
+          AND COALESCE(c.clinic_status, '') NOT IN ('active','past_due')
           AND NOT EXISTS (SELECT 1 FROM public.gptdoc_subscriptions s
                            WHERE s.user_id=u.id AND s.plan_key IN ('pro_monthly','pro_yearly')
                              AND s.status NOT IN ('incomplete','incomplete_expired'))) AS never_subscribed,
+      (SELECT count(DISTINCT paying.practice_id)::int FROM (
+         SELECT practice_id FROM public.practice_subscriptions WHERE status IN ('active','past_due')
+         UNION ALL
+         SELECT practice_id FROM public.practice_staff_subscriptions WHERE status IN ('active','past_due')) paying) AS paying_clinics,
+      (SELECT COALESCE(sum(seats), 0)::int FROM public.practice_subscriptions WHERE status IN ('active','past_due')) AS clinician_seats,
+      (SELECT COALESCE(sum(seats), 0)::int FROM public.practice_staff_subscriptions WHERE status IN ('active','past_due')) AS staff_seats,
+      ((SELECT count(*) FROM public.practice_subscriptions WHERE status='past_due')
+        + (SELECT count(*) FROM public.practice_staff_subscriptions WHERE status='past_due'))::int AS past_due_clinic_plans,
       (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key IN ('pro_monthly','pro_yearly') AND status='past_due') AS past_due_subscriptions,
       (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key IN ('pro_monthly','pro_yearly') AND status IN ('canceled','unpaid','paused')) AS ended_subscriptions,
       (SELECT count(*)::int FROM public.users u LEFT JOIN public.profiles prof ON prof.user_id=u.id
         WHERE u.platform_role='doctor' AND u.professional_verification_status='pending' AND ${HAS_LICENCE_NUMBER}) AS pending_verifications,
       (SELECT count(*)::int FROM public.users u LEFT JOIN public.profiles prof ON prof.user_id=u.id
-        WHERE u.platform_role='doctor' AND u.professional_verification_status='pending' AND NOT ${HAS_LICENCE_NUMBER}) AS no_licence_number,
+        WHERE u.platform_role='doctor' AND u.professional_verification_status='pending' AND NOT ${HAS_LICENCE_NUMBER} AND NOT ${OFFICE_STAFF}) AS no_licence_number,
       (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='verified') AS verified_doctors,
       (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='rejected') AS rejected_doctors,
       (SELECT count(*)::int FROM public.users WHERE professional_verification_status='suspended' OR is_active=false) AS suspended_doctors
@@ -199,11 +227,13 @@ export function platformAdminRoutes(app: Express): void {
     const [{ rows: metricRows }, { rows: issues }] = await Promise.all([
       dashboardMetrics(adminPool),
       adminPool.query(`
-        SELECT source, category, occurred_at FROM (
-          SELECT 'stripe'::text source, 'webhook_failure'::text category, received_at occurred_at
+        SELECT source, category, reason, occurred_at FROM (
+          -- A webhook's reason is a code (billing/subscription-routes.ts), never
+          -- a message. A job's error can be one, so only that it failed is said.
+          SELECT 'stripe'::text source, 'webhook_failure'::text category, last_error reason, received_at occurred_at
             FROM public.stripe_webhook_events WHERE status='failed'
           UNION ALL
-          SELECT 'scheduler', 'job_failure', started_at
+          SELECT 'scheduler', 'job_failure', NULL, started_at
             FROM public.scheduled_job_runs WHERE outcome='failure'
         ) issue ORDER BY occurred_at DESC LIMIT 12
       `),
@@ -275,7 +305,7 @@ app.get('/admin/users', async (req, res) => {
       `SELECT u.id, u.email, u.user_metadata->>'full_name' AS name, u.is_active,
               u.platform_role, u.professional_verification_status,
               u.professional_verification_deadline,u.professional_verified_at,u.created_at,
-              u.email_confirmed_at,
+              u.email_confirmed_at, ${OFFICE_STAFF} AS office_staff,
               prof.specialty,${WHERE_THEY_PRACTISE},
               prof.licensing_college,prof.license_number,
               verified.license_number AS last_verified_license_number,
@@ -315,7 +345,7 @@ app.get('/admin/users', async (req, res) => {
               u.platform_role, u.professional_verification_status,
               u.professional_verification_deadline, u.professional_verified_at,
               u.professional_verification_notes, u.created_at, u.last_sign_in_at,
-              u.email_confirmed_at,
+              u.email_confirmed_at, ${OFFICE_STAFF} AS office_staff,
               prof.specialty, ${WHERE_THEY_PRACTISE},
               prof.licensing_college, prof.license_number,
               verified.license_number AS last_verified_license_number,
@@ -483,7 +513,7 @@ app.get('/admin/users', async (req, res) => {
               u.professional_verification_status AS verification_status,
               u.professional_verification_deadline AS submitted_or_deadline,
               u.professional_verified_at, u.professional_verification_notes,
-              u.created_at, u.is_active,
+              u.created_at, u.is_active, ${OFFICE_STAFF} AS office_staff,
               prof.specialty, ${WHERE_THEY_PRACTISE},
               prof.licensing_college, prof.license_number,
               verified.license_number AS last_verified_license_number,
@@ -509,7 +539,7 @@ app.get('/admin/users', async (req, res) => {
       SELECT u.id AS user_id,u.email,u.user_metadata->>'full_name' AS name,
              COALESCE(s.plan_key,'none') AS plan_key,COALESCE(s.status,'inactive') AS status,
              s.current_period_start,s.current_period_end,s.cancel_at_period_end,
-             s.stripe_customer_id,s.stripe_subscription_id
+             s.stripe_customer_id,s.stripe_subscription_id, ${OFFICE_STAFF} AS office_staff
         FROM public.users u LEFT JOIN public.gptdoc_subscriptions s ON s.user_id=u.id
        ORDER BY u.created_at DESC
        LIMIT $1 OFFSET $2
@@ -517,12 +547,50 @@ app.get('/admin/users', async (req, res) => {
     res.json({ subscriptions: await withAccess(rows, (row) => row.user_id as string), total: countResult.rows[0]?.total ?? 0, page, pageSize });
   });
 
+  /**
+   * The clinics, and what each one pays for: its clinic plan (a seat per
+   * clinician) and its office staff seats, next to how many of each it has.
+   * Those that pay for something first. A clinic's plans belong to the clinic
+   * and not to an account, so the subscriptions list above has neither.
+   */
+  app.get('/admin/clinics', async (req, res) => {
+    const { page, pageSize, offset } = pagination(req);
+    const [countResult, { rows }] = await Promise.all([
+      adminPool.query<{ total: number }>(`SELECT count(*)::int AS total FROM public.practices`),
+      adminPool.query(`
+        SELECT p.id, p.name, p.country, p.created_at,
+               owner.email AS owner_email, owner.name AS owner_name,
+               (SELECT count(*)::int FROM public.practice_members m
+                 WHERE m.practice_id=p.id AND m.is_active AND m.role<>'staff') AS clinicians,
+               (SELECT count(*)::int FROM public.practice_members m
+                 WHERE m.practice_id=p.id AND m.is_active AND m.role='staff') AS office_staff,
+               ps.status AS clinic_status, ps.seats AS clinic_seats,
+               ps.current_period_end AS clinic_period_end, ps.cancel_at_period_end AS clinic_cancels,
+               ss.status AS staff_status, ss.seats AS staff_seats,
+               ss.current_period_end AS staff_period_end, ss.cancel_at_period_end AS staff_cancels,
+               COALESCE(ps.stripe_customer_id, ss.stripe_customer_id) AS stripe_customer_id
+          FROM public.practices p
+          LEFT JOIN public.practice_subscriptions ps ON ps.practice_id=p.id
+          LEFT JOIN public.practice_staff_subscriptions ss ON ss.practice_id=p.id
+          LEFT JOIN LATERAL (
+            SELECT u.email, u.user_metadata->>'full_name' AS name
+              FROM public.practice_members m JOIN public.users u ON u.id=m.user_id
+             WHERE m.practice_id=p.id AND m.is_active AND m.role='owner'
+             ORDER BY m.joined_at, m.user_id LIMIT 1
+          ) owner ON true
+         ORDER BY (COALESCE(ps.status, ss.status) IS NULL), p.created_at DESC, p.id
+         LIMIT $1 OFFSET $2`,
+        [pageSize, offset]),
+    ]);
+    res.json({ clinics: rows, total: countResult.rows[0]?.total ?? 0, page, pageSize });
+  });
+
   app.get('/admin/system', async (req, res) => {
     const { page, pageSize, offset } = pagination(req, 15);
     const [{ rows: jobs }, { rows: jobsCount }, { rows: webhooks }, { rows: webhooksCount }] = await Promise.all([
       adminPool.query(`SELECT job,started_at,finished_at,outcome,(error IS NOT NULL) AS has_error FROM public.scheduled_job_runs ORDER BY started_at DESC LIMIT $1 OFFSET $2`, [pageSize, offset]),
       adminPool.query(`SELECT count(*)::int AS total FROM public.scheduled_job_runs`),
-      adminPool.query(`SELECT event_id,event_type,status,received_at,processed_at,(last_error IS NOT NULL) AS has_error FROM public.stripe_webhook_events ORDER BY received_at DESC LIMIT $1 OFFSET $2`, [pageSize, offset]),
+      adminPool.query(`SELECT event_id,event_type,status,received_at,processed_at,(last_error IS NOT NULL) AS has_error,last_error AS reason FROM public.stripe_webhook_events ORDER BY received_at DESC LIMIT $1 OFFSET $2`, [pageSize, offset]),
       adminPool.query(`SELECT count(*)::int AS total FROM public.stripe_webhook_events`),
     ]);
     res.json({

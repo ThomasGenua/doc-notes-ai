@@ -1,10 +1,9 @@
-import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, CalendarDays, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PublicMeta } from '@/components/public/PublicMeta';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
-import { publicSiteUrl } from '@/lib/publicSite';
 import { publicProductCopy } from '@/lib/publicProductCopy';
 
 export default function Features() {
@@ -23,7 +22,13 @@ export default function Features() {
       : ['Open Research in the app navigation', 'PubMed search with source links', 'Evidence appraisal and personal library; do not enter patient data'] },
   ];
   return <PublicShell>
-    <Helmet><title>Features — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/features')} /></Helmet>
+    <PublicMeta
+      path="/features"
+      title={fr ? 'Fonctionnalités' : 'Features'}
+      description={fr
+        ? 'Transcription avec consentement, brouillons à réviser et à signer, journée clinique et recherche PubMed : ce qui est inclus, et ce qui ne l’est pas.'
+        : 'Consented transcription, draft notes you review and sign, your clinic day and PubMed search: what is included, and what is not.'}
+    />
     <main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-7xl">
       <div className="max-w-3xl">
         <p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr ? 'Fonctionnalités' : 'Features'}</p>

@@ -66,6 +66,9 @@ const Landing = () => {
   const { trialNoteLimit: freeNotes, prices } = market;
   const monthly = priceLabel(language, prices, 'pro_monthly');
   const priceSentence = monthly ? monthly + '.' : unconfirmedPrice(language);
+  const clinicPrice = priceLabel(language, prices, 'clinic_monthly');
+  const staffPrice = priceLabel(language, prices, 'clinic_staff_monthly');
+  const hasClinicPrices = Boolean(clinicPrice || staffPrice);
   const copy = publicProductCopy(language);
 
   // The full navigation bar needs more room in French, whose labels run about a
@@ -125,7 +128,8 @@ const Landing = () => {
     { question: "Where does the recording go, and does the patient have to consent?", answer: "To transcribe and draft, the visit audio is sent to an AI service. The app will not transcribe or draft until you confirm that the patient consented, and the wording you confirm says whether that service is hosted in Canada or processes data outside Canada. By default it processes outside Canada; a Canadian-resident or self-hosted service can be configured instead. Every such disclosure is written to the audit log before the data is sent. The privacy policy has the detail." },
     { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Your existing clinical history stays in your EMR. Signed-note filing through FHIR depends on the connection your clinic has approved." },
     { question: "What does it cost? Is there 24/7 support?", answer: `${priceSentence} ${publicOfferCopy(language, freeNotes)} ${copy.verification} There is no 24/7 support line. See Pricing for the scope and Contact for help.` },
-    { question: "Can I use it with several providers in one clinic?", answer: "Not as shared charts. Each chart belongs to one clinician, and colleagues cannot open it. If we set your clinic up as a practice, which we do on request, you can hand a task's written instructions to a colleague or staff member, name a backup for your away dates, and share blank forms." },
+    { question: "Can I use it with several providers in one clinic?", answer: `${copy.clinic}${clinicPrice ? ` ${clinicPrice}.` : ''}` },
+    { question: "Can our front desk use it?", answer: `${copy.officeStaff}${staffPrice ? ` ${staffPrice}.` : ''}` },
     { question: "Can I use GPTDoc on mobile devices?", answer: "The scribe is meant to run on a phone in the room. The clinic day — dashboard, today's book, recording, patients, notes, and vitals — works in the mobile browser. This is not a native app, and some denser screens are still easier on a tablet or desktop." },
   ];
 
@@ -136,7 +140,8 @@ const Landing = () => {
     { question: "Où va l'enregistrement, et le patient doit-il y consentir ?", answer: "Pour transcrire et rédiger, l'audio de la visite est envoyé à un service d'IA. L'application ne transcrit ni ne rédige tant que vous n'avez pas confirmé le consentement du patient, et le texte que vous confirmez indique si ce service est hébergé au Canada ou traite les données hors du Canada. Par défaut, le traitement se fait hors du Canada; un service résidant au Canada ou auto-hébergé peut être configuré à la place. Chaque divulgation de ce type est consignée dans le journal d'audit avant l'envoi des données. La politique de confidentialité donne le détail." },
     { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. Votre historique clinique reste dans votre DME. La transmission de notes signées par FHIR dépend de la connexion approuvée par votre clinique." },
     { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: `${priceSentence} ${publicOfferCopy(language, freeNotes)} ${copy.verification} Il n’y a pas de ligne 24/7. Consultez Tarifs et Contact pour en savoir plus.` },
-    { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas sous forme de dossiers partagés. Chaque dossier appartient à un seul clinicien, et ses collègues ne peuvent pas l'ouvrir. Si nous configurons votre clinique comme cabinet, ce que nous faisons sur demande, vous pouvez confier les consignes écrites d'une tâche à un collègue ou à un membre du personnel, désigner un remplaçant pour vos absences et partager des formulaires vierges." },
+    { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: `${copy.clinic}${clinicPrice ? ` ${clinicPrice}.` : ''}` },
+    { question: "Notre réception peut-elle l'utiliser ?", answer: `${copy.officeStaff}${staffPrice ? ` ${staffPrice}.` : ''}` },
     { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Le scribe est conçu pour tourner sur un téléphone dans la salle. La journée de clinique — tableau de bord, agenda du jour, enregistrement, patients, notes et signes vitaux — fonctionne dans le navigateur mobile. Ce n'est pas une application native, et certains écrans plus denses restent plus faciles sur tablette ou ordinateur." },
   ];
 
@@ -152,6 +157,18 @@ const Landing = () => {
         "Ambient documentation for one independent clinician",
         "No diagnosis or treatment recommendations",
         "The clinic's certified EMR remains the system of record",
+      ];
+
+  const clinicPoints = language === "fr"
+    ? [
+        "Une seule facture pour la clinique; le propriétaire choisit le nombre de places",
+        "Chaque clinicien garde ses propres dossiers",
+        "Le personnel de bureau tient l’horaire et ne voit jamais les notes",
+      ]
+    : [
+        "One bill for the clinic; the owner chooses the number of seats",
+        "Each clinician keeps their own charts",
+        "Office staff run the schedule and never see notes",
       ];
 
   return (
@@ -446,14 +463,15 @@ const Landing = () => {
           whether anyone relies on it. Restore this section when there are real
           customers willing to be quoted — the layout is in git history. */}
 
-      {/* Pilot offer — one honest product, not paid tiers */}
+      {/* One product. A clinic pays for it by the seat, and only once checkout
+          confirms what a seat costs: no amount here is written by hand. */}
       <section id="pilot" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
         <div className="max-w-[1600px] mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("pricing.title")}</h2>
             <p className="text-xl text-muted-foreground max-w-2xl mx-auto">{t("pricing.subtitle")}</p>
           </div>
-          <div className="max-w-xl mx-auto">
+          <div className={hasClinicPrices ? "mx-auto grid max-w-5xl gap-6 lg:grid-cols-2" : "max-w-xl mx-auto"}>
             <Card className="border-primary shadow-lg">
               <CardContent className="p-6">
                 <h3 className="text-xl font-semibold text-foreground mb-2">{t("pricing.pilot.name")}</h3>
@@ -475,6 +493,39 @@ const Landing = () => {
                 </Button>
               </CardContent>
             </Card>
+            {hasClinicPrices && (
+              <Card>
+                <CardContent className="flex h-full flex-col p-6">
+                  <h3 className="text-xl font-semibold text-foreground mb-2">{language === "fr" ? "Pour votre clinique" : "For your clinic"}</h3>
+                  <p className="text-muted-foreground mb-4">{language === "fr" ? "Une place pour chaque clinicien et chaque membre du personnel de bureau." : "A seat for each clinician and each member of your office staff."}</p>
+                  <dl className="mb-6 space-y-3">
+                    {clinicPrice && (
+                      <div>
+                        <dt className="text-sm text-muted-foreground">{language === "fr" ? "Cliniciens" : "Clinicians"}</dt>
+                        <dd className="text-xl font-semibold text-foreground">{clinicPrice}</dd>
+                      </div>
+                    )}
+                    {staffPrice && (
+                      <div>
+                        <dt className="text-sm text-muted-foreground">{language === "fr" ? "Personnel de bureau" : "Office staff"}</dt>
+                        <dd className="text-xl font-semibold text-foreground">{staffPrice}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  <ul className="space-y-3 mb-6">
+                    {clinicPoints.map((item) => (
+                      <li key={item} className="flex items-start gap-2 text-muted-foreground">
+                        <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Button variant="outline" className="mt-auto w-full" asChild>
+                    <a href="/pricing">{language === "fr" ? "Voir ce que paierait votre clinique" : "See what your clinic would pay"}</a>
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
           </div>
         </div>
       </section>

@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 import { apiPost } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
+import { formatUiClinicDayTime } from '@/lib/clinicTime';
+import { DESK_CALL_REASONS } from '@/lib/officeStaff';
 type Data = {
   followups?: Array<{
     note: string;
@@ -32,6 +34,7 @@ export function ReceptionRequests({
   onBook: (id: string) => void;
 }) {
   const ui = useUiTranslation();
+  const language = useUiLanguage();
   const [selected, setSelected] = useState(clinicians[0]?.id ?? '');
   const [result, setResult] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
@@ -94,7 +97,7 @@ export function ReceptionRequests({
                   {c.phone}
                 </a>
                 <span>
-                  {c.reason} · {new Date(c.created_at).toLocaleString()}
+                  {ui(DESK_CALL_REASONS[c.reason] ?? 'Asked for a call back')} · {formatUiClinicDayTime(new Date(c.created_at), language)}
                 </span>
                 {c.reason === 'book' && (
                   <Button size="sm" variant="outline" onClick={() => onBook(selected)}>

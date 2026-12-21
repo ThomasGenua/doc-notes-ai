@@ -34,13 +34,14 @@ A platform administrator has full access without a plan.
 | **The public pages state the free notes only when the server offers them**, with the number the server gives (`GET /billing/offer`). | The number is a server setting and can be zero; a page that printed its own would be wrong the day it changed. | — |
 | **The account's subscription is only ever written from a subscription fetched from Stripe with the secret key**: never from the browser, and never from the body of a webhook event. | Events arrive more than once and out of order. A "payment failed" delivered after the retry succeeded must not take access away again. | `subscription-routes.test.ts` |
 | **A webhook event is applied once.** One that could not be applied is recorded with the reason (`stripe_webhook_events.last_error`) and applied when Stripe sends it again. | Stripe retries, and an operator can resend an event from the dashboard after fixing the cause. | `subscription-routes.test.ts` |
-| **A subscription that has ended, or one paid for by a different Stripe customer, does not replace the one in use.** | A clinician who cancels and subscribes again has two, and the first one's late events must not overwrite the second. | `subscription-routes.test.ts` |
+| **A subscription that has ended, is set to end, or is paid for by a different Stripe customer does not replace the one in use.** | A clinician who cancels and subscribes again has two, and the first one's late events must not overwrite the second. One who paid twice and cancels one keeps the other: followed to its end, the cancelled one would have closed a paid account. | `subscription-routes.test.ts` |
 | **An account that has a subscription is not sold a second.** Changing the plan, or paying what is owed, is done in Stripe's portal. | A second subscription is a second charge every month. | `subscription-routes.test.ts` |
+| **Two paid subscriptions for one thing are reported**, to the person on their return from checkout and to the operator (`duplicate_subscription`). The account or clinic keeps its access. The same purchase started again within half an hour is answered with the checkout page already open, which can be paid once. | Two pages opened before either is paid can both be, and nobody was told: with a second Stripe customer the second payment was ignored in silence, every month. | `subscription-routes.test.ts`, `SubscriptionView.test.tsx` |
 | **A payment is applied when the clinician returns from checkout**, without waiting for the webhook. The session is fetched from Stripe and must name the signed-in account. | The webhook can lag the redirect, and a doctor who has just paid would be looking at "no plan". | `subscription-routes.test.ts` |
 
 ## Clinic plan
 
-One subscription for a practice, charged per seat (CAD 79.00 per doctor seat per month). The practice and its colleagues already exist: a practice is created in setup, and colleagues join through **Clinic invitations** on the dashboard (`practice_invitations`, migration 0049). The clinic plan is what the practice pays for (`practice_subscriptions`, migration 0085).
+One subscription for a practice, charged per seat (CAD 79.00 per doctor seat per month). A practice is created in setup, from the practice name. The name is optional there and setup is saved once, so a clinician who left it blank names their clinic on the Subscription screen instead (**Your clinic**, `POST /billing/clinic`): it is offered to an account that is in no clinic, while the clinic plan or staff seats are on sale. Colleagues join through **Clinic invitations** on the dashboard (`practice_invitations`, migration 0049). The clinic plan is what the practice pays for (`practice_subscriptions`, migration 0085).
 
 | Rule | Why | Kept by |
 |---|---|---|
@@ -73,8 +74,9 @@ A seat for each member of a practice's office staff (an admin/assistant seat), C
 | `GET /billing/offer` | anyone | The number of free notes on offer. |
 | `GET /billing/status` | signed in | Plans and prices, the subscription, this month's usage, what the account may do and why, the trial, whether checkout and the portal are available. |
 | `POST /billing/checkout` | signed in | A Stripe Checkout address for the monthly plan (the yearly plan only on a deployment that still sells it). |
-| `POST /billing/checkout/confirm` | signed in | Applies a completed checkout on return. |
+| `POST /billing/checkout/confirm` | signed in | Applies a completed checkout on return. `duplicate: true` when there was an active subscription for the same thing already. |
 | `POST /billing/portal` | signed in | A Stripe customer portal address. |
+| `POST /billing/clinic` | signed in, in no clinic | Creates the clinic `name` names, in the account's country, with the account as its owner. `409 already_in_clinic` for a member of any clinic. |
 | `POST /billing/clinic/checkout` | practice owner | A Stripe Checkout address for the practice's clinic plan (`practiceId`, `seats` — doctor seats; seats can be changed on Stripe's page). |
 | `POST /billing/clinic/portal` | practice owner | Stripe's portal for the clinic plan and the office staff seats: seats, card, cancellation. |
 | `POST /billing/clinic/staff/checkout` | practice owner | A Stripe Checkout address for the practice's office staff seats (`practiceId`, `seats` — assistant seats). |
@@ -104,6 +106,7 @@ A restricted key works in place of the secret key if it can write Checkout Sessi
 - `unknown_user`: the subscription names no account. That happens for a subscription created by hand in the dashboard: set `user_id` in the subscription's metadata to the account's id and resend.
 - `unknown_practice`: a clinic plan or office staff seats whose metadata names no practice (or one since deleted). Set `practice_id` in the subscription's metadata and resend.
 - `conflict`: its Stripe customer or subscription is already recorded against another account.
+- `duplicate_subscription`: the account or clinic has two active subscriptions for the same thing, and both will be charged. Cancel one in Stripe, and refund it if it was a mistake.
 - Nothing arriving at all: the endpoint's address or signing secret is wrong. Stripe's dashboard shows each delivery and the status this server answered.
 
 ## Not done

@@ -11,7 +11,7 @@ import { findProvince } from '@/lib/provinces';
  */
 
 /** The console's sections, in the order the navigation lists them. */
-export const ADMIN_SECTIONS = ['dashboard', 'users', 'verifications', 'subscriptions', 'system', 'audit', 'settings'] as const;
+export const ADMIN_SECTIONS = ['dashboard', 'users', 'verifications', 'subscriptions', 'clinics', 'system', 'audit', 'settings'] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 
 /**
@@ -53,9 +53,11 @@ const PLAN_NAMES: Record<string, string> = { pro_monthly: 'Monthly plan', pro_ye
 
 /** What an account may do right now, as the console says it. */
 export function accessSummary(
-  row: AccountAccessColumns & { plan_key?: string | null },
+  row: AccountAccessColumns & { plan_key?: string | null; office_staff?: boolean },
   formatDate: (iso: string) => string,
 ): AccessSummary {
+  // Their free notes are not what they are here for: the clinic's seat is.
+  if (row.office_staff) return { label: 'Office staff', detail: 'Their seat is the clinic’s: see Clinics', tone: 'neutral' };
   switch (row.access_reason) {
     case 'superadmin':
       return { label: 'Administrator', detail: null, tone: 'neutral' };
@@ -86,6 +88,40 @@ export function accessSummary(
     default:
       return { label: 'No plan', detail: 'Cannot document', tone: 'stopped' };
   }
+}
+
+/**
+ * One of a clinic's plans: whether it is paid for, and whether it is enough
+ * for the members it is for. `members` is how many the clinic has now.
+ */
+export function clinicSeats(status: string | null, seats: number | null, members: number): AccessSummary {
+  const paidFor = seats ?? 0;
+  const used = `${Math.min(members, paidFor)} of ${paidFor} ${paidFor === 1 ? 'seat' : 'seats'} used`;
+  if (!status || status === 'incomplete' || status === 'incomplete_expired') {
+    return { label: 'Not bought', detail: members > 0 ? `${members} in the clinic` : null, tone: 'neutral' };
+  }
+  if (status === 'past_due') return { label: 'Payment failed', detail: used, tone: 'attention' };
+  if (status !== 'active') return { label: 'Ended', detail: `Had ${paidFor} ${paidFor === 1 ? 'seat' : 'seats'}`, tone: 'stopped' };
+  if (members > paidFor) return { label: 'Paying', detail: `${paidFor} ${paidFor === 1 ? 'seat' : 'seats'} for ${members}: ${members - paidFor} not covered`, tone: 'attention' };
+  return { label: 'Paying', detail: used, tone: 'paying' };
+}
+
+/**
+ * Why a Stripe event was not applied, and what to do about it. The codes are
+ * the server's (server/src/billing/subscription-sync.ts); one this list does
+ * not know is Stripe's or the database's own, and is shown as it is.
+ */
+const STRIPE_REASONS: Record<string, string> = {
+  unknown_price: 'For a price this server does not sell. Set the price id, then resend the event from Stripe.',
+  unknown_user: 'Names no account. Set user_id in the subscription’s metadata, then resend.',
+  unknown_practice: 'Names no clinic. Set practice_id in the subscription’s metadata, then resend.',
+  conflict: 'Its Stripe customer or subscription is already another account’s.',
+  duplicate_subscription: 'Two active subscriptions for one thing: both are charged. Cancel one in Stripe.',
+};
+
+export function stripeReason(code: unknown): string {
+  if (typeof code !== 'string' || !code) return '—';
+  return STRIPE_REASONS[code] ?? code;
 }
 
 export interface LicenceColumns {

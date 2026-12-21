@@ -88,21 +88,30 @@ export interface FrontDeskClinician {
   name: string;
 }
 
-/** The clinicians of a practice who have allowed its front desk, by name. */
+/** An active clinician of practice $1 who has allowed its front desk. */
+const ALLOWED_CLINICIAN = `
+  SELECT m.user_id AS id,
+         COALESCE(NULLIF(btrim(prof.full_name), ''), NULLIF(btrim(u.user_metadata->>'full_name'), ''), u.email) AS name
+    FROM public.practice_members m
+    JOIN public.practice_front_desk_access a ON a.practice_id = m.practice_id AND a.physician_id = m.user_id
+    JOIN public.users u ON u.id = m.user_id AND u.is_active
+    LEFT JOIN public.profiles prof ON prof.user_id = m.user_id
+   WHERE m.practice_id = $1 AND m.is_active AND m.role IN ('owner', 'admin', 'provider')`;
+
+/** The clinicians of a practice who have allowed its front desk, by name. As many as a clinic plan has seats. */
 export async function allowedClinicians(practiceId: string, executor: Executor = adminPool): Promise<FrontDeskClinician[]> {
-  const { rows } = await executor.query<FrontDeskClinician>(
-    `SELECT m.user_id AS id,
-            COALESCE(NULLIF(btrim(prof.full_name), ''), NULLIF(btrim(u.user_metadata->>'full_name'), ''), u.email) AS name
-       FROM public.practice_members m
-       JOIN public.practice_front_desk_access a ON a.practice_id = m.practice_id AND a.physician_id = m.user_id
-       JOIN public.users u ON u.id = m.user_id AND u.is_active
-       LEFT JOIN public.profiles prof ON prof.user_id = m.user_id
-      WHERE m.practice_id = $1 AND m.is_active AND m.role IN ('owner', 'admin', 'provider')
-      ORDER BY 2, 1
-      LIMIT 100`,
-    [practiceId],
-  );
+  const { rows } = await executor.query<FrontDeskClinician>(`${ALLOWED_CLINICIAN} ORDER BY 2, 1 LIMIT 500`, [practiceId]);
   return rows;
+}
+
+/**
+ * One of them, or null when that clinician has not allowed it. Asked for
+ * directly: looked up in the list above, a clinician past the end of it was
+ * refused at every booking.
+ */
+export async function allowedClinician(practiceId: string, clinicianId: string, executor: Executor = adminPool): Promise<FrontDeskClinician | null> {
+  const { rows } = await executor.query<FrontDeskClinician>(`${ALLOWED_CLINICIAN} AND m.user_id = $2`, [practiceId, clinicianId]);
+  return rows[0] ?? null;
 }
 
 /**
@@ -176,6 +185,6 @@ export async function confirmFrontDesk(tx: Executor, staffUserId: string, practi
   const membership = chooseMembership(await staffMemberships(staffUserId, tx), practiceId);
   if (!membership.covered) throw NO_SEAT;
   if (membership.twoFactorMissing) throw TWO_FACTOR_REQUIRED;
-  if (!(await allowedClinicians(practiceId, tx)).some((c) => c.id === clinicianId)) throw NOT_SHARED;
+  if (!(await allowedClinician(practiceId, clinicianId, tx))) throw NOT_SHARED;
   return membership;
 }

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import Features from './Features';
+import Contact from './Contact';
 import FAQ from './FAQ';
 import HowItWorks from './HowItWorks';
 import Pricing from './Pricing';
@@ -14,6 +15,7 @@ vi.mock('@/components/ThemeToggle', () => ({ ThemeToggle: () => null }));
 const offer = vi.hoisted(() => ({ prices: {} as Record<string, unknown> }));
 vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => 10, usePublicOffer: () => ({ trialNoteLimit: 10, prices: offer.prices }) }));
 afterEach(cleanup);
+const monthly = (amount: number) => ({ amount, currency: 'cad', interval: 'month' });
 const show = (element: React.ReactNode) => render(<HelmetProvider><MemoryRouter>{element}</MemoryRouter></HelmetProvider>);
 describe('public claims match the shipped product', () => {
   it('identifies the available research and drug directory without promising interactions or live filing', () => {
@@ -60,5 +62,56 @@ describe('public claims match the shipped product', () => {
     show(<Pricing />);
     expect(screen.getByText(/Current price unavailable/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\$\d/);
+    // Nor a clinic plan, or a sum, that checkout has no price for.
+    expect(screen.queryByRole('heading', { name: 'Clinic' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'What your clinic would pay' })).toBeNull();
+  });
+  it('adds up what a clinic would pay for its clinicians and office staff', () => {
+    offer.prices = { pro_monthly: monthly(79), clinic_monthly: monthly(79), clinic_staff_monthly: monthly(49) };
+    show(<Pricing />);
+    expect(screen.getByRole('heading', { name: 'Office staff' })).toBeTruthy();
+    expect(screen.getByText('CAD $49 per staff member/month')).toBeTruthy();
+    expect(screen.getByText('CAD $207/month')).toBeTruthy();
+    // Cleared and typed again: the box keeps what is typed, so 5 is five and not fifteen.
+    const clinicians = screen.getByLabelText<HTMLInputElement>('Clinicians');
+    fireEvent.change(clinicians, { target: { value: '' } });
+    expect(clinicians.value).toBe('');
+    fireEvent.change(clinicians, { target: { value: '5' } });
+    expect(clinicians.value).toBe('5');
+    expect(screen.getByText('CAD $444/month')).toBeTruthy();
+    const staff = screen.getByLabelText<HTMLInputElement>('Office staff');
+    fireEvent.change(staff, { target: { value: '' } });
+    fireEvent.blur(staff);
+    expect(staff.value).toBe('0');
+    expect(screen.getByText('CAD $395/month')).toBeTruthy();
+  });
+  it('answers whether a clinic and its front desk can use it, with the price only when it is confirmed', () => {
+    offer.prices = { pro_monthly: monthly(79), clinic_monthly: monthly(79), clinic_staff_monthly: monthly(49) };
+    show(<FAQ />);
+    fireEvent.click(screen.getByRole('button', { name: 'Can our front desk use it?' }));
+    const answer = screen.getByText(/It opens a front desk/).textContent;
+    expect(answer).toContain('Office staff never see notes, recordings, prescriptions or results');
+    expect(answer).toContain('CAD $49 per staff member/month');
+    fireEvent.click(screen.getByRole('button', { name: 'Can several clinicians use it in one clinic?' }));
+    expect(screen.getByText(/colleagues cannot open it/).textContent).toContain('CAD $79 per clinician/month');
+    cleanup();
+    offer.prices = {};
+    show(<FAQ />);
+    expect(screen.getByText(/It opens a front desk/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\$\d/);
+  });
+  it.each([
+    ['Pricing', '/pricing', <Pricing key="pricing" />],
+    ['FAQ', '/faq', <FAQ key="faq" />],
+    ['Contact', '/contact', <Contact key="contact" />],
+  ])('describes %s to a search result and a shared link', async (_name, path, page) => {
+    offer.prices = {};
+    show(page);
+    await waitFor(() => expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toMatch(new RegExp(`${path}$`)));
+    const content = (selector: string) => document.querySelector(selector)?.getAttribute('content') ?? '';
+    expect(document.title).toMatch(/ — GPTDoc$/);
+    expect(content('meta[name="description"]').length).toBeGreaterThan(40);
+    expect(content('meta[property="og:title"]')).toBe(document.title);
+    expect(content('meta[property="og:image"]')).toMatch(/\/og-image\.png$/);
   });
 });

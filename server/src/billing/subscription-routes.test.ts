@@ -40,7 +40,10 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
   /** What the stand-in holds, and what it was asked. */
   const subscriptions = new Map<string, Json>();
   const sessions = new Map<string, Json>();
-  const requests: Array<{ method: string; path: string; form: URLSearchParams }> = [];
+  const requests: Array<{ method: string; path: string; form: URLSearchParams; idempotencyKey: string | undefined }> = [];
+  /** Set to have the next checkout fail on Stripe's side. The failure is kept under its idempotency key, as Stripe keeps it. */
+  let failNextCheckout = false;
+  const failedKeys = new Set<string>();
 
   const readBody = async (req: IncomingMessage) => {
     const chunks: Buffer[] = [];
@@ -63,7 +66,9 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       void (async () => {
         const path = (req.url ?? '').split('?')[0]!;
         const form = new URLSearchParams(await readBody(req));
-        requests.push({ method: req.method ?? '', path, form });
+        const header = req.headers['idempotency-key'];
+        const idempotencyKey = typeof header === 'string' ? header : undefined;
+        requests.push({ method: req.method ?? '', path, form, idempotencyKey });
         const send = (status: number, body: Json) => {
           res.writeHead(status, { 'content-type': 'application/json', 'request-id': `req_${randomUUID()}` });
           res.end(JSON.stringify(body));
@@ -81,6 +86,11 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
         }
 
         if (req.method === 'POST' && path === '/v1/checkout/sessions') {
+          if (failNextCheckout && idempotencyKey) {
+            failNextCheckout = false;
+            failedKeys.add(idempotencyKey);
+          }
+          if (idempotencyKey && failedKeys.has(idempotencyKey)) return send(500, { error: { type: 'api_error', message: 'Something went wrong on our side' } });
           const customer = form.get('customer');
           if (customer === 'cus_deleted') return missing();
           const id = `cs_test_${randomUUID().replaceAll('-', '')}`;
@@ -386,6 +396,67 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       assert.equal(sent.get('cancel_url'), 'http://localhost:5173/app?billing=cancelled');
     });
 
+    it('asks Stripe for the page already open when the same purchase is started again', async () => {
+      const doctor = await account();
+      const other = await account();
+      const keys = async (who: TestAccount, plan: string) => {
+        requests.length = 0;
+        assert.equal((await post(who.token, '/billing/checkout', { plan })).status, 200);
+        return requests.find((r) => r.path === '/v1/checkout/sessions')!.idempotencyKey;
+      };
+      const first = await keys(doctor, 'pro_monthly');
+      assert.match(first ?? '', /^checkout-[0-9a-f]{64}$/);
+      // The half hour it is good for can turn over between two calls; the next two are then alike.
+      const second = await keys(doctor, 'pro_monthly');
+      assert.ok(second === first || (await keys(doctor, 'pro_monthly')) === second);
+      // Another plan, or another account, is another page.
+      assert.notEqual(await keys(doctor, 'pro_yearly'), second);
+      assert.notEqual(await keys(other, 'pro_monthly'), second);
+    });
+
+    it('says so when two subscriptions for one account were both paid, and keeps the account covered', async () => {
+      const doctor = await account();
+      const paidOnce = subscription(`sub_first_${randomUUID()}`, doctor.id);
+      assert.equal((await deliver('customer.subscription.created', paidOnce)).body.outcome, 'synced');
+
+      // The page left open in another tab is paid as well, by a second Stripe customer.
+      const paidTwice = subscription(`sub_second_${randomUUID()}`, doctor.id);
+      const reported = await deliver('customer.subscription.created', paidTwice);
+      assert.equal(reported.body.outcome, 'duplicate_subscription');
+      assert.deepEqual(await ledger(reported.eventId), { status: 'failed', last_error: 'duplicate_subscription' });
+      const sessionId = `cs_test_${randomUUID().replaceAll('-', '')}`;
+      sessions.set(sessionId, { id: sessionId, object: 'checkout.session', mode: 'subscription', status: 'complete', client_reference_id: doctor.id, subscription: paidTwice.id });
+      assert.deepEqual(await (await post(doctor.token, '/billing/checkout/confirm', { sessionId })).json(), { confirmed: true, duplicate: true });
+      assert.equal((await status(doctor.token)).access.reason, 'subscription');
+
+      // By the same Stripe customer the newer one is followed, and it is still two.
+      const sameCustomer = subscription(`sub_third_${randomUUID()}`, doctor.id, { customer: paidOnce.customer });
+      assert.equal((await deliver('customer.subscription.created', sameCustomer)).body.outcome, 'duplicate_subscription');
+
+      // One of them set to end is one that will be charged, as when somebody changes over by hand.
+      subscription(String(sameCustomer.id), doctor.id, { customer: paidOnce.customer, cancel_at_period_end: true });
+      assert.equal((await deliver('customer.subscription.updated', sameCustomer)).body.outcome, 'synced');
+      const replacement = subscription(`sub_fourth_${randomUUID()}`, doctor.id, { customer: paidOnce.customer });
+      assert.equal((await deliver('customer.subscription.created', replacement)).body.outcome, 'synced');
+
+      // Cancelling the extra one does not put it in front of the one that goes on, and end the account with it.
+      const cancelled = subscription(String(paidOnce.id), doctor.id, { customer: paidOnce.customer, cancel_at_period_end: true });
+      assert.equal((await deliver('customer.subscription.updated', cancelled)).body.outcome, 'ignored_stale');
+      const kept = (await db.adminPool.query<{ stripe_subscription_id: string; cancel_at_period_end: boolean }>(
+        'SELECT stripe_subscription_id, cancel_at_period_end FROM public.gptdoc_subscriptions WHERE user_id = $1', [doctor.id],
+      )).rows[0]!;
+      assert.deepEqual([kept.stripe_subscription_id, kept.cancel_at_period_end], [replacement.id, false]);
+    });
+
+    it('opens a page after Stripe failed on its own side, instead of repeating the failure for half an hour', async () => {
+      const doctor = await account();
+      failNextCheckout = true;
+      assert.equal((await post(doctor.token, '/billing/checkout', { plan: 'pro_monthly' })).status, 200);
+      const asked = requests.filter((r) => r.path === '/v1/checkout/sessions').map((r) => r.idempotencyKey);
+      assert.ok(asked.length >= 2);
+      assert.notEqual(asked[asked.length - 1], asked[0]);
+    });
+
     it('uses the actual account country and requires a configured regional price',async()=>{
       const doctor=await account();
       await db.withoutActor(tx=>tx.query("INSERT INTO public.profiles(user_id,country) VALUES($1,'US') ON CONFLICT(user_id) DO UPDATE SET country='US'",[doctor.id]));
@@ -599,7 +670,8 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       const pointed = await deliver('checkout.session.completed', {
         id: 'cs_test_foreign', object: 'checkout.session', mode: 'subscription', subscription: foreign.id, client_reference_id: doctor.id,
       });
-      assert.equal(pointed.body.outcome, 'ignored_stale');
+      // Two are being paid for this account, so it is reported. The one in use stays.
+      assert.equal(pointed.body.outcome, 'duplicate_subscription');
       const row = (await db.adminPool.query<{ stripe_subscription_id: string }>(
         'SELECT stripe_subscription_id FROM public.gptdoc_subscriptions WHERE user_id = $1', [doctor.id],
       )).rows[0]!;
@@ -670,7 +742,7 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
         ...over,
       });
     const clinicOf = async (token: string) => ((await (await call(token, '/billing/status')).json()) as { clinic: Json & {
-      coveredBy: string | null; checkoutAvailable: boolean; plan: Json | null;
+      coveredBy: string | null; checkoutAvailable: boolean; plan: Json | null; inClinic: boolean;
       practices: Array<{ id: string; role: string; seatsUsed: number; subscription: Json | null }>;
     } }).clinic;
 
@@ -788,6 +860,39 @@ describe('subscription, trial and Stripe webhook', { skip: !HAS_DB }, () => {
       await deliver('customer.subscription.deleted', seats);
       const ended = (await (await call(c.staff.token, '/billing/status')).json()) as { frontDesk: { staffOf: Json[] } };
       assert.deepEqual(ended.frontDesk.staffOf.map((m) => [m.state, m.covered]), [['ended', false]]);
+    });
+
+    it('can be bought by a clinician who gave no clinic name at setup, once they name one', async () => {
+      const doctor = await account();
+      await db.adminPool.query("INSERT INTO public.profiles (user_id, country) VALUES ($1, 'CA') ON CONFLICT (user_id) DO UPDATE SET country = 'CA'", [doctor.id]);
+      const before = await clinicOf(doctor.token);
+      assert.deepEqual([before.inClinic, before.practices], [false, []]);
+
+      assert.equal((await post(doctor.token, '/billing/clinic', { name: ' ' })).status, 400);
+      assert.equal((await post(doctor.token, '/billing/clinic', { name: 'Birch Clinic', country: 'US' })).status, 400);
+      assert.equal((await fetch(`${base}/billing/clinic`, { method: 'POST' })).status, 401);
+
+      // Pressed twice: one clinic.
+      const made = await Promise.all([post(doctor.token, '/billing/clinic', { name: ' Birch Clinic ' }), post(doctor.token, '/billing/clinic', { name: 'Birch Clinic' })]);
+      assert.deepEqual(made.map((r) => r.status).sort(), [201, 409]);
+      const clinicMade = (await made.find((r) => r.status === 201)!.json()) as { id: string; name: string };
+      assert.equal(clinicMade.name, 'Birch Clinic');
+      const after = await clinicOf(doctor.token);
+      assert.equal(after.inClinic, true);
+      assert.deepEqual(after.practices.map((p) => [p.id, p.role, p.seatsUsed]), [[clinicMade.id, 'owner', 1]]);
+      const row = (await db.adminPool.query<{ country: string; created_by: string }>('SELECT country, created_by FROM public.practices WHERE id = $1', [clinicMade.id])).rows[0]!;
+      assert.deepEqual([row.country, row.created_by], ['CA', doctor.id]);
+
+      // And there is something to buy both plans for.
+      assert.equal((await post(doctor.token, '/billing/clinic/checkout', { practiceId: clinicMade.id })).status, 200);
+      assert.equal((await post(doctor.token, '/billing/clinic/staff/checkout', { practiceId: clinicMade.id })).status, 200);
+
+      // A member of somebody else's clinic, office staff included, does not make another here.
+      const c = await clinic();
+      for (const who of [c.provider, c.staff]) {
+        assert.equal((await clinicOf(who.token)).inClinic, true);
+        assert.equal((await post(who.token, '/billing/clinic', { name: 'Another Clinic' })).status, 409);
+      }
     });
 
     it('records a clinic plan that names no practice, and grants nothing', async () => {

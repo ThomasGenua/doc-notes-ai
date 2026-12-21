@@ -162,4 +162,40 @@ describe('two-factor at the front desk', { skip: !HAS_DB }, () => {
     assert.equal(rule.rowCount, 0);
     assert.equal((await schedule()).status, 200);
   });
+
+  // Last: it adds a second staff member, whom the lists above do not expect.
+  it('gives a call back only to a colleague who can open the desk, and never blames the caller for theirs', async () => {
+    const colleague = await account('Second Desk');
+    await db.adminPool.query(
+      `INSERT INTO public.practice_members (practice_id, user_id, role, joined_at) VALUES ($1, $2, 'staff', now() - interval '10 days')`,
+      [practiceId, colleague.id],
+    );
+    await db.adminPool.query('UPDATE public.practice_staff_subscriptions SET seats = 2 WHERE practice_id = $1', [practiceId]);
+    await db.adminPool.query('UPDATE public.profiles SET two_factor_enabled = true WHERE user_id = $1', [staff.id]);
+    assert.equal((await setRule(owner, true)).status, 200);
+
+    const noteId = randomUUID(), requestId = randomUUID();
+    await db.adminPool.query(
+      `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, notes, status, signed_at, signed_by)
+       VALUES ($1, $2, $3, 'Marisol Ortega', 'Synthetic', 'approved', now(), $2)`,
+      [noteId, provider.id, patientId],
+    );
+    const post = (who: Account, path: string, body: Json) => call(who, path, { method: 'POST', body: JSON.stringify(body) });
+    assert.equal((await post(provider, '/clinical/connected/visit-booking/send', {
+      patientId, noteId, id: requestId, practiceId, fromDay: day, throughDay: day, confirmed: true,
+    })).status, 200);
+    const request = { practiceId, clinicianId: provider.id, requestId };
+    const members = async () => ((await (await post(staff, '/front-desk/followups/history', request)).json()) as { members: Array<{ id: string }> }).members.map((m) => m.id);
+    const giveTo = (ownerId: string) => post(staff, '/front-desk/followups/callback', {
+      ...request, bookingRevision: 0, sequence: 0, mutationId: randomUUID(), calledAt: new Date().toISOString(),
+      outcome: 'voicemail', ownerId, nextDay: day, confirmed: true,
+    });
+
+    assert.deepEqual(await members(), [staff.id]);
+    assert.deepEqual(await refusal(await giveTo(colleague.id)), [400, 'callback_invalid']);
+
+    await db.adminPool.query('UPDATE public.profiles SET two_factor_enabled = true WHERE user_id = $1', [colleague.id]);
+    assert.deepEqual(await members(), [staff.id, colleague.id]);
+    assert.equal((await giveTo(colleague.id)).status, 200);
+  });
 });

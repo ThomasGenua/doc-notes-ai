@@ -61,6 +61,14 @@ turns it off). **Run exactly one instance with the scheduler enabled, or accept
 that the advisory locks are what stop two of them purging simultaneously** —
 they do, but the cheaper arrangement is one worker.
 
+The frontend's web server decides two things a static host has to be told
+(`deploy/nginx-frontend.conf`). The application answers only at the addresses
+it lists: one missing from the list opens from a link inside the app and is a
+404 when it is refreshed or opened from a bookmark, as `/mobile-transfer` was.
+And `X-Frame-Options` with `frame-ancestors 'self'` keeps other sites from
+showing the app inside their own page. `server/src/release/container-layout.test.ts`
+checks both against the app's routes.
+
 ## The role split is not optional
 
 Two database logins, and the distinction is the security model:

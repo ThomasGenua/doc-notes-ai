@@ -194,6 +194,21 @@ export interface FrontDeskVisit {
   status: string;
 }
 
+/** One day at the front desk, as one answer. */
+export interface FrontDeskDay {
+  date: string;
+  timeZone: string;
+  visits: FrontDeskVisit[];
+  /** Names exactly what was answered, so a desk left open can ask whether anything is new. Absent from an older server. */
+  version?: string;
+  /** Nothing has changed since the `known` version asked about. `visits` is then empty, and is not the day. */
+  unchanged?: boolean;
+  /** The day has more visits than one answer carries. */
+  more?: boolean;
+  /** Whose schedules are open to the desk now, which may have changed since the page was opened. Absent from an older server, and from an unchanged answer. */
+  clinicians?: FrontDeskOverview['clinicians'];
+}
+
 export interface FrontDeskPatient {
   id: string;
   clinicianId: string;
@@ -258,6 +273,8 @@ export interface ClinicBilling {
   checkoutAvailable: boolean;
   /** The clinic whose plan covers this account, when one does. */
   coveredBy: string | null;
+  /** The account is in a clinic, in any role. False: it can make its own. Absent from an older server, which cannot make one here. */
+  inClinic?: boolean;
   /** Practices this account owns or administers. */
   practices: ClinicPracticeBilling[];
   /** Per office staff member. Null (or absent, from an older server) when staff seats are not on sale. */
@@ -333,8 +350,13 @@ export interface AdminDashboardData {
     suspended_doctors: number;
     monthly_subscriptions?: number;
     annual_subscriptions?: number;
+    /** Clinics paying for a clinic plan or office staff seats, and the seats they pay for. Absent from an older server. */
+    paying_clinics?: number;
+    clinician_seats?: number;
+    staff_seats?: number;
+    past_due_clinic_plans?: number;
   };
-  recentSystemIssues: Array<{ source: string; category: string; occurred_at: string }>;
+  recentSystemIssues: Array<{ source: string; category: string; reason?: string | null; occurred_at: string }>;
   formulary?: {state:'current'|'refresh'|'unavailable'; effective:string|null; lastUsable:string|null};
 }
 
@@ -360,7 +382,7 @@ export interface AdminUserDetailResponse {
  */
 export interface AdminAccountAccess {
   access_level: 'full' | 'finishing' | 'read_only' | 'none';
-  access_reason: 'superadmin' | 'subscription' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
+  access_reason: 'superadmin' | 'subscription' | 'clinic' | 'trial' | 'trial_ended' | 'lapsed' | 'no_plan';
   trial_note_limit: number | null;
   trial_notes_used: number | null;
   trial_finish_until: string | null;
@@ -388,6 +410,32 @@ export interface AdminUserSummary extends AdminAccountAccess {
   last_sign_in_at: string | null;
   plan_key: string;
   subscription_status: string;
+  /** A clinic's office staff and nothing else: no licence to check, and no plan of their own to sell. Absent from an older server. */
+  office_staff?: boolean;
+  /** The clinics the account is in, by name. */
+  organizations?: string[];
+}
+
+/** A clinic, and what it pays for. Null statuses are plans it never bought. */
+export interface AdminClinic {
+  id: string;
+  name: string;
+  country: string | null;
+  created_at: string;
+  owner_email: string | null;
+  owner_name: string | null;
+  /** Active members who are not staff, and those who are. */
+  clinicians: number;
+  office_staff: number;
+  clinic_status: string | null;
+  clinic_seats: number | null;
+  clinic_period_end: string | null;
+  clinic_cancels: boolean | null;
+  staff_status: string | null;
+  staff_seats: number | null;
+  staff_period_end: string | null;
+  staff_cancels: boolean | null;
+  stripe_customer_id: string | null;
 }
 
 /** A row of the licence queue: the same account, with its status under the queue's name. */
@@ -407,13 +455,15 @@ export interface AdminSubscriptionSummary extends AdminAccountAccess {
   cancel_at_period_end: boolean | null;
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
+  office_staff?: boolean;
 }
 
 export interface AdminSystemData {
   database: 'reachable';
   jobs: Array<{ job: string; started_at: string; finished_at: string | null; outcome: string; has_error: boolean }>;
   jobsTotal: number;
-  stripeWebhooks: Array<{ event_id: string; event_type: string; status: string; received_at: string; processed_at: string | null; has_error: boolean }>;
+  /** `reason`: the code a failed event was recorded with (docs/subscription-and-trial.md). Absent from an older server. */
+  stripeWebhooks: Array<{ event_id: string; event_type: string; status: string; received_at: string; processed_at: string | null; has_error: boolean; reason?: string | null }>;
   stripeWebhooksTotal: number;
 }
 
@@ -1587,12 +1637,19 @@ export const api = {
     portal(): Promise<Result<{ url: string }>> {
       return request<{ url: string }>('/billing/portal', { method: 'POST' });
     },
-    /** On return from checkout: has the server apply the payment now, without waiting for Stripe's own report. */
-    confirm(sessionId: string): Promise<Result<{ confirmed: boolean }>> {
-      return request<{ confirmed: boolean }>('/billing/checkout/confirm', {
+    /**
+     * On return from checkout: has the server apply the payment now, without waiting for Stripe's own report.
+     * `duplicate`: there was an active subscription for the same thing already, and both will be charged.
+     */
+    confirm(sessionId: string): Promise<Result<{ confirmed: boolean; duplicate?: boolean }>> {
+      return request<{ confirmed: boolean; duplicate?: boolean }>('/billing/checkout/confirm', {
         method: 'POST',
         body: JSON.stringify({ sessionId }),
       });
+    },
+    /** Makes a clinic for an account that is in none, so there is one to buy the clinic plan and staff seats for. */
+    createClinic(name: string): Promise<Result<{ id: string; name: string }>> {
+      return request<{ id: string; name: string }>('/billing/clinic', { method: 'POST', body: JSON.stringify({ name }) });
     },
     /** Checkout for a practice's clinic plan, one seat per clinician. Owner only. */
     clinicCheckout(practiceId: string, seats: number): Promise<Result<{ url: string }>> {
@@ -1624,13 +1681,19 @@ export const api = {
     overview(practiceId?: string): Promise<Result<FrontDeskOverview>> {
       return request<FrontDeskOverview>(`/front-desk${practiceId ? `?practiceId=${encodeURIComponent(practiceId)}` : ''}`);
     },
-    schedule(practiceId: string, date: string): Promise<Result<{ date: string; timeZone: string; visits: FrontDeskVisit[] }>> {
-      return request(`/front-desk/schedule?practiceId=${encodeURIComponent(practiceId)}&date=${encodeURIComponent(date)}`);
+    /** One day's visits. With `known`, the version already on screen, a day that has not changed is answered without them. */
+    schedule(practiceId: string, date: string, known?: string): Promise<Result<FrontDeskDay>> {
+      return request(`/front-desk/schedule?practiceId=${encodeURIComponent(practiceId)}&date=${encodeURIComponent(date)}${known ? `&known=${encodeURIComponent(known)}` : ''}`);
     },
-    findPatients(practiceId: string, clinicianId: string, q: string): Promise<Result<{ patients: FrontDeskPatient[] }>> {
+    /** `more`: the search matched more patients than were sent, so a name that is missing may still be on the list. */
+    findPatients(practiceId: string, clinicianId: string, q: string): Promise<Result<{ patients: FrontDeskPatient[]; more?: boolean }>> {
       return request(`/front-desk/patients?practiceId=${encodeURIComponent(practiceId)}&clinicianId=${encodeURIComponent(clinicianId)}&q=${encodeURIComponent(q)}`);
     },
-    registerPatient(input: { practiceId: string; clinicianId: string; firstName: string; lastName: string; dateOfBirth?: string } & FrontDeskContact): Promise<Result<{ patient: FrontDeskPatient }>> {
+    /**
+     * Registers a patient. When they may already be on the clinician's list nobody is registered: `patient` is null and
+     * `matches` says who it may be. `confirmedNew` says it is somebody else.
+     */
+    registerPatient(input: { practiceId: string; clinicianId: string; firstName: string; lastName: string; dateOfBirth?: string; confirmedNew?: boolean } & FrontDeskContact): Promise<Result<{ patient: FrontDeskPatient | null; matches?: FrontDeskPatient[] }>> {
       return request('/front-desk/patients', { method: 'POST', body: JSON.stringify(input) });
     },
     updateContact(patientId: string, input: { practiceId: string } & FrontDeskContact): Promise<Result<{ patient: FrontDeskPatient }>> {
@@ -1729,6 +1792,14 @@ export const api = {
       if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
       const suffix = query.toString() ? `?${query.toString()}` : '';
       return request(`/admin/subscriptions${suffix}`);
+    },
+    /** The clinics, those that pay for something first. */
+    clinics(filters: { page?: number; pageSize?: number } = {}): Promise<Result<{ clinics: AdminClinic[]; total: number; page: number; pageSize: number }>> {
+      const query = new URLSearchParams();
+      if (filters.page) query.set('page', String(filters.page));
+      if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return request(`/admin/clinics${suffix}`);
     },
     system(filters: { page?: number; pageSize?: number } = {}): Promise<Result<AdminSystemData>> {
       const query = new URLSearchParams();

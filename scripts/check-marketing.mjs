@@ -8,6 +8,10 @@ for (const route of ['', 'features', 'how-it-works', 'faq', 'pricing', 'practice
   assert.equal((html.match(/<title\b/g) ?? []).length, 1, route + ' has one initial title');
   assert.ok(!html.includes('/src/'), route + ' uses built assets');
   assert.doesNotMatch(html, /Loading GPTDoc/, route + ' is prerendered, not the SPA shell');
+  if (route === 'practice') continue; // Not indexed: an exercise, not a page about the product.
+  for (const [what, tag] of [['description', /name="description"/g], ['address', /rel="canonical"/g], ['link preview title', /property="og:title"/g], ['link preview image', /property="og:image"/g]]) {
+    assert.equal((html.match(tag) ?? []).length, 1, (route || 'landing') + ' has exactly one ' + what);
+  }
 }
 const faq = await readFile('dist/faq/index.html', 'utf8');
 const landing = await readFile('dist/index.html', 'utf8');

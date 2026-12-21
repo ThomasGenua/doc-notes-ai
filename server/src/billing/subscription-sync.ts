@@ -18,8 +18,16 @@ import { clinicPriceId, monthlyPriceId, staffPriceId, yearlyPriceId } from './st
  *   unknown_price  it is for a price this deployment does not sell.
  *   conflict       its customer or subscription is already on another account.
  *   unknown_practice  a clinic plan or office staff seats naming no practice that exists.
+ *   duplicate_subscription  the account or clinic now has two subscriptions for
+ *                  the same thing, both active and both renewing: it is charged
+ *                  twice. It keeps its access. Somebody has to cancel one.
  */
-export type SyncOutcome = 'synced' | 'ignored_stale' | 'unknown_user' | 'unknown_price' | 'conflict' | 'unknown_practice';
+export type SyncOutcome = 'synced' | 'ignored_stale' | 'unknown_user' | 'unknown_price' | 'conflict' | 'unknown_practice' | 'duplicate_subscription';
+
+/** What a write below answers: whether the row now shows this subscription, and whether another one was being paid for. */
+interface Written { written: number; second: boolean }
+const outcomeOf = (row: Written | undefined): SyncOutcome =>
+  row?.second ? 'duplicate_subscription' : row?.written === 1 ? 'synced' : 'ignored_stale';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -70,18 +78,30 @@ export async function syncSubscription(
   const { start, end } = period(subscription);
   try {
     // An account's row follows one subscription. Another one may take its
-    // place unless the one on file is active and the newcomer either is not
-    // active or belongs to a different Stripe customer:
+    // place unless the one on file is active and the newcomer is not active,
+    // is ending while the one on file goes on, or belongs to a different
+    // Stripe customer:
     //
     //   * a clinician who cancelled and subscribed again has two, and the
     //     ended one's late events must not overwrite the one being paid for;
+    //   * one who was charged twice and cancels one of them keeps the other:
+    //     followed to its end, the cancelled one would close a paid account;
     //   * a payment made by somebody else and pointed at this account must
     //     not replace, and later cancel, a subscription its owner is paying.
     //
     // A row with no Stripe subscription on it (seeded, or from before billing
     // was connected) is always replaced.
-    const { rowCount } = await adminPool.query(
-      `INSERT INTO public.gptdoc_subscriptions AS s
+    //
+    // Whichever of them the row follows, two that are both active and both
+    // renewing are one person charged twice, and it is reported: checkout is
+    // not opened for an account that has a plan, but two pages opened before
+    // either was paid can both be.
+    const { rows } = await adminPool.query<Written>(
+      `WITH on_file AS (
+         SELECT stripe_subscription_id FROM public.gptdoc_subscriptions
+          WHERE user_id = $1 AND status = 'active' AND NOT COALESCE(cancel_at_period_end, false)
+       ), written AS (
+       INSERT INTO public.gptdoc_subscriptions AS s
          (user_id, plan_key, stripe_customer_id, stripe_subscription_id, stripe_price_id, status,
           current_period_start, current_period_end, cancel_at_period_end, canceled_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7), to_timestamp($8), $9, to_timestamp($10), now())
@@ -100,7 +120,13 @@ export async function syncSubscription(
                   AND s.stripe_subscription_id <> EXCLUDED.stripe_subscription_id
                   AND s.status = 'active'
                   AND (EXCLUDED.status <> 'active'
-                       OR s.stripe_customer_id IS DISTINCT FROM EXCLUDED.stripe_customer_id))`,
+                       OR (EXCLUDED.cancel_at_period_end AND NOT s.cancel_at_period_end)
+                       OR s.stripe_customer_id IS DISTINCT FROM EXCLUDED.stripe_customer_id))
+       RETURNING 1
+       )
+       SELECT (SELECT count(*)::int FROM written) AS written,
+              ($6::text = 'active' AND NOT $9::boolean
+                AND EXISTS (SELECT 1 FROM on_file WHERE stripe_subscription_id <> $4::text)) AS second`,
       [
         userId,
         planKey,
@@ -114,7 +140,7 @@ export async function syncSubscription(
         subscription.canceled_at ?? null,
       ],
     );
-    return rowCount === 1 ? 'synced' : 'ignored_stale';
+    return outcomeOf(rows[0]);
   } catch (error) {
     // The customer or the subscription is recorded against another account.
     // Retrying cannot change that; it is reported for an operator to resolve.
@@ -156,8 +182,8 @@ async function practiceFor(subscription: Stripe.Subscription, customerId: string
 /**
  * Writes a clinic plan, or a practice's office staff seats, onto its practice.
  * The same rules as an account's own subscription: fetched from Stripe, and an
- * active one is not replaced by one that has ended or is paid for by a
- * different customer. The number of seats is the subscription's quantity,
+ * active one is not replaced by one that has ended, is ending, or is paid for
+ * by a different customer. The number of seats is the subscription's quantity,
  * which the owner changes in Stripe's portal.
  */
 async function syncPracticeSubscription(
@@ -172,8 +198,12 @@ async function syncPracticeSubscription(
   const seats = Math.min(500, Math.max(1, Math.floor(subscription.items?.data?.[0]?.quantity ?? 1)));
   const { start, end } = period(subscription);
   try {
-    const { rowCount } = await adminPool.query(
-      `INSERT INTO public.${target.table} AS s
+    const { rows } = await adminPool.query<Written>(
+      `WITH on_file AS (
+         SELECT stripe_subscription_id FROM public.${target.table}
+          WHERE practice_id = $1 AND status = 'active' AND NOT COALESCE(cancel_at_period_end, false)
+       ), written AS (
+       INSERT INTO public.${target.table} AS s
          (practice_id, plan_key, seats, purchased_by, stripe_customer_id, stripe_subscription_id, stripe_price_id, status,
           current_period_start, current_period_end, cancel_at_period_end, canceled_at, updated_at)
        VALUES ($1, '${target.planKey}', $2, (SELECT id FROM public.users WHERE id::text = $3), $4, $5, $6, $7,
@@ -194,7 +224,13 @@ async function syncPracticeSubscription(
                   AND s.stripe_subscription_id <> EXCLUDED.stripe_subscription_id
                   AND s.status = 'active'
                   AND (EXCLUDED.status <> 'active'
-                       OR s.stripe_customer_id IS DISTINCT FROM EXCLUDED.stripe_customer_id))`,
+                       OR (EXCLUDED.cancel_at_period_end AND NOT s.cancel_at_period_end)
+                       OR s.stripe_customer_id IS DISTINCT FROM EXCLUDED.stripe_customer_id))
+       RETURNING 1
+       )
+       SELECT (SELECT count(*)::int FROM written) AS written,
+              ($7::text = 'active' AND NOT $10::boolean
+                AND EXISTS (SELECT 1 FROM on_file WHERE stripe_subscription_id <> $5::text)) AS second`,
       [
         practiceId,
         seats,
@@ -209,7 +245,7 @@ async function syncPracticeSubscription(
         subscription.canceled_at ?? null,
       ],
     );
-    return rowCount === 1 ? 'synced' : 'ignored_stale';
+    return outcomeOf(rows[0]);
   } catch (error) {
     if ((error as { code?: string }).code === '23505') return 'conflict';
     throw error;

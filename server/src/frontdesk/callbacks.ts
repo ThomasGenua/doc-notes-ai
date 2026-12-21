@@ -15,10 +15,13 @@ const changed=()=>new FrontDeskRefusal(409,'callback_changed','Refresh the reque
 const invalid=()=>new FrontDeskRefusal(400,'callback_invalid','Check the call time, next attempt date and responsible staff member.');
 async function roster(tx:Executor,practice:string) {
   // Same seat ordering used by staffMemberships. Do not disclose other practices' staff.
+  // Where the clinic requires two-factor, somebody without it cannot open the desk, so a call is not theirs to be given.
   return (await tx.query<{id:string;name:string}>(`SELECT m.id,coalesce(nullif(trim(p.full_name),''),nullif(trim(u.user_metadata->>'full_name'),''),'Staff '||left(m.id::text,8)) AS name
     FROM (SELECT user_id AS id,row_number() OVER(ORDER BY joined_at,user_id) AS seat FROM public.practice_members
       WHERE practice_id=$1 AND is_active AND role='staff') m JOIN public.practice_staff_subscriptions s ON s.practice_id=$1 AND m.seat<=s.seats
-    JOIN public.users u ON u.id=m.id AND u.is_active LEFT JOIN public.profiles p ON p.user_id=m.id ORDER BY m.seat`,[practice])).rows;
+    JOIN public.users u ON u.id=m.id AND u.is_active LEFT JOIN public.profiles p ON p.user_id=m.id
+    LEFT JOIN public.practice_front_desk_policy pol ON pol.practice_id=$1
+    WHERE NOT coalesce(pol.require_two_factor,false) OR coalesce(p.two_factor_enabled,false) ORDER BY m.seat`,[practice])).rows;
 }
 export async function deskCallbacks(actor:string,raw:unknown,write:boolean) {
   const input=write?attempt.parse(raw):null;
@@ -48,7 +51,10 @@ export async function deskCallbacks(actor:string,raw:unknown,write:boolean) {
     if(!state.valid||(input.outcome==='declined'?(input.ownerId!==null||input.nextDay!==null):(!input.ownerId||!input.nextDay)))throw invalid();
     const caller=members.find(m=>m.id===actor),owner=members.find(m=>m.id===input.ownerId);
     if(!caller||input.ownerId&&!owner)throw invalid();
-    if(owner&&owner.id!==actor)await confirmFrontDesk(tx,owner.id,b.practiceId,b.clinicianId);
+    // Taken again under the lock. A refusal here is about the colleague named, not about the person recording the
+    // call: passed on as it is, it told them to turn on their own two-factor, or that they had no seat.
+    if(owner&&owner.id!==actor)await confirmFrontDesk(tx,owner.id,b.practiceId,b.clinicianId)
+      .catch((error:unknown)=>{throw error instanceof FrontDeskRefusal?invalid():error;});
     await tx.query(`INSERT INTO private.booking_callbacks(request_id,sequence,booking_revision,actor_id,actor_name,called_at,outcome,next_day,owner_id,owner_name,mutation_id,fingerprint)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,[b.requestId,input.sequence+1,state.rev,actor,caller.name,input.calledAt,input.outcome,input.nextDay,input.ownerId,owner?.name??null,input.mutationId,hash]);
     await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id)

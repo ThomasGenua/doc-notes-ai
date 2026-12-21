@@ -1,10 +1,9 @@
-import { Helmet } from 'react-helmet-async';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PublicMeta } from '@/components/public/PublicMeta';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
-import { publicSiteUrl } from '@/lib/publicSite';
 import { publicProductCopy } from '@/lib/publicProductCopy';
 
 export default function HowItWorks() {
@@ -23,5 +22,13 @@ export default function HowItWorks() {
     ['Review and sign', 'Saving keeps a draft in GPTDoc. Verify and edit the text, then sign to lock the note. Signing does not file it in your EMR.'],
     ['File the note in your EMR', copy.emr],
   ];
-  return <PublicShell><Helmet><title>How it works — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/how-it-works')} /></Helmet><main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-5xl"><div className="max-w-2xl"><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr?'Fonctionnement':'How it works'}</p><h1 className="mt-3 text-4xl font-bold sm:text-5xl">{fr?'Du rendez-vous à la note approuvée':'From appointment to approved note'}</h1></div><div className="mt-14 space-y-4">{steps.map(([title,text],i)=><article key={title} className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-[64px_1fr]"><div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{i+1}</div><div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-2 leading-7 text-muted-foreground">{text}</p></div></article>)}</div><div className="mt-10 rounded-2xl bg-primary/10 p-6"><p className="flex gap-2 font-medium"><CheckCircle2 className="h-5 w-5 text-primary" />{fr?'Votre jugement clinique reste toujours l’étape finale.':'Your clinical judgment always remains the final step.'}</p></div><Button className="mt-10" size="lg" asChild><Link to="/auth?mode=signup">{fr?'Créer un compte':'Create account'}<ArrowRight className="ml-2 h-5 w-5" /></Link></Button></div></main></PublicShell>;
+  return <PublicShell>
+    <PublicMeta
+      path="/how-it-works"
+      title={fr ? 'Fonctionnement' : 'How it works'}
+      description={fr
+        ? 'D’un rendez-vous à une note signée : préparer la journée, enregistrer avec consentement, réviser, signer, puis classer la note dans votre DME.'
+        : 'From an appointment to a signed note: set up the day, record with consent, review, sign, then file the note in your EMR.'}
+    />
+    <main className="px-4 py-20 sm:px-6"><div className="mx-auto max-w-5xl"><div className="max-w-2xl"><p className="text-sm font-semibold uppercase tracking-[.18em] text-primary">{fr?'Fonctionnement':'How it works'}</p><h1 className="mt-3 text-4xl font-bold sm:text-5xl">{fr?'Du rendez-vous à la note approuvée':'From appointment to approved note'}</h1></div><div className="mt-14 space-y-4">{steps.map(([title,text],i)=><article key={title} className="grid gap-4 rounded-2xl border border-border bg-card p-6 sm:grid-cols-[64px_1fr]"><div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground">{i+1}</div><div><h2 className="text-xl font-semibold">{title}</h2><p className="mt-2 leading-7 text-muted-foreground">{text}</p></div></article>)}</div><div className="mt-10 rounded-2xl bg-primary/10 p-6"><p className="flex gap-2 font-medium"><CheckCircle2 className="h-5 w-5 text-primary" />{fr?'Votre jugement clinique reste toujours l’étape finale.':'Your clinical judgment always remains the final step.'}</p></div><Button className="mt-10" size="lg" asChild><Link to="/auth?mode=signup">{fr?'Créer un compte':'Create account'}<ArrowRight className="ml-2 h-5 w-5" /></Link></Button></div></main></PublicShell>;
 }

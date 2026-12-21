@@ -8,9 +8,9 @@ import { LanguageProvider } from '@/hooks/useLanguage';
 import { DemoModeProvider } from '@/hooks/useDemoMode';
 import { UI_LANGUAGE_KEY } from '@/lib/uiLanguage';
 import Landing from '@/pages/Landing';
-const offer = vi.hoisted(() => ({ limit: 10 as number | null }));
+const offer = vi.hoisted(() => ({ limit: 10 as number | null, clinic: {} as Record<string, unknown> }));
 vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => offer.limit, usePublicOffer: () => ({
-  trialNoteLimit: offer.limit, prices: { pro_monthly: { amount: 62.50, currency: 'cad', interval: 'month' } },
+  trialNoteLimit: offer.limit, prices: { pro_monthly: { amount: 62.50, currency: 'cad', interval: 'month' }, ...offer.clinic },
 }) }));
 
 beforeAll(() => {
@@ -29,7 +29,7 @@ beforeAll(() => {
   });
 });
 
-beforeEach(() => { window.localStorage.clear(); offer.limit = 10; });
+beforeEach(() => { window.localStorage.clear(); offer.limit = 10; offer.clinic = {}; });
 afterEach(cleanup);
 
 function renderLanding(language: 'en' | 'fr' = 'en') {
@@ -173,6 +173,44 @@ describe('landing page answers', () => {
     expect(text).not.toMatch(/One honest offer|Questions we can actually answer|What this software actually is/);
     // Nor developer vocabulary in front of a clinician.
     expect(text).not.toMatch(/RLS|view gate|repository|Clinical AI is off|That is the product/);
+  });
+});
+
+describe('landing page for a clinic', () => {
+  const seats = {
+    clinic_monthly: { amount: 79, currency: 'cad', interval: 'month' },
+    clinic_staff_monthly: { amount: 49, currency: 'cad', interval: 'month' },
+  };
+
+  it('shows what a seat costs for a clinician and for office staff, and where to add it up', () => {
+    offer.clinic = seats;
+    renderLanding();
+    expect(screen.getByRole('heading', { name: 'For your clinic' })).toBeTruthy();
+    expect(screen.getByText('CAD $79 per clinician/month')).toBeTruthy();
+    expect(screen.getByText('CAD $49 per staff member/month')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'See what your clinic would pay' }).getAttribute('href')).toBe('/pricing');
+  });
+
+  it('offers no clinic plan that checkout has not confirmed a price for', () => {
+    renderLanding();
+    expect(screen.queryByRole('heading', { name: 'For your clinic' })).toBeNull();
+  });
+
+  it('answers a clinic that asks about colleagues and its front desk', async () => {
+    renderLanding();
+    fireEvent.click(screen.getByRole('button', { name: 'Can our front desk use it?' }));
+    expect((await screen.findByText(/It opens a front desk/)).textContent).toContain('Office staff never see notes');
+    fireEvent.click(screen.getByRole('button', { name: 'Can I use it with several providers in one clinic?' }));
+    // A clinic sets itself up; it used to say that we did it on request.
+    expect((await screen.findByText(/colleagues cannot open it/)).textContent).toContain('Name your clinic when you set up your account');
+  });
+
+  it('says the same in French', () => {
+    offer.clinic = seats;
+    renderLanding('fr');
+    expect(screen.getByRole('heading', { name: 'Pour votre clinique' })).toBeTruthy();
+    expect(screen.getByText('49 $ CAD par membre du personnel/mois')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Notre réception peut-elle l.utiliser/ })).toBeTruthy();
   });
 });
 
