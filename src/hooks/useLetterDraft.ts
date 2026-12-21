@@ -194,5 +194,8 @@ export function useLetterDraft(options: {
   /** Saves pending edits now rather than after the pause; resolves at once when nothing is pending. */
   const flush = (): Promise<boolean> => (isDirty() || attempt.current || saving.current ? save() : Promise.resolve(true));
 
-  return { status, draftId, available, notice, conflict, resume, retry: () => save(), flush, discard, reload: () => draftId && resume(draftId) };
+  // The previous acknowledgement applies only to that exact draft. During
+  // the debounce a newer edit must agree with the navigation guard immediately.
+  const displayedStatus = status === 'saved' && isDirty() ? 'unsaved' as const : status;
+  return { status: displayedStatus, draftId, available, notice, conflict, resume, retry: () => save(), flush, discard, reload: () => draftId && resume(draftId) };
 }

@@ -26,8 +26,11 @@ test('finish my day lists today’s unsaved work note and opening it does not se
   await page.getByRole('option', { name: 'School', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Excuse the patient for a period' }).uncheck();
   await page.getByLabel('Anything else to include (optional)').fill(reason);
+  // Acknowledging the form must not acknowledge the letter generated afterwards.
+  const saved = page.getByRole('status').filter({ hasText: 'Draft saved' });
+  await expect(saved).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Write the note', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Draft saved' })).toBeVisible({ timeout: 15_000 });
+  await expect(saved).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole('button', { name: 'End of Day', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Finish my day', level: 1 })).toBeVisible();

@@ -44,7 +44,7 @@ export function LetterTemplateInsert({ templates, patient, canInsert, onInsert }
 }
 
 export function DraftBanner({ status, conflict, notice, available, onResume, onRetry, onDiscard, onReload }: {
-  status: 'idle' | 'saving' | 'saved' | 'failed';
+  status: 'idle' | 'unsaved' | 'saving' | 'saved' | 'failed';
   conflict: boolean;
   notice: LetterDraftNotice | null;
   available: Array<{ id: string; title: string; updated_at: string }>;
@@ -54,7 +54,10 @@ export function DraftBanner({ status, conflict, notice, available, onResume, onR
   onReload: () => void;
 }) {
   const ui = useUiTranslation();
-  const label = status === 'saving' ? ui('Saving draft…') : status === 'saved' ? ui('Draft saved') : status === 'failed' ? ui('Draft could not be saved') : '';
+  const label = status === 'unsaved' ? ui('Unsaved changes')
+    : status === 'saving' ? ui('Saving draft…')
+    : status === 'saved' ? ui('Draft saved')
+    : status === 'failed' ? ui('Draft could not be saved') : '';
   return <div className="space-y-2 text-sm">
     {label && <p role="status">{label}</p>}
     {status === 'failed' && !conflict && <Button type="button" size="sm" variant="outline" onClick={onRetry}>{ui('Retry draft save')}</Button>}

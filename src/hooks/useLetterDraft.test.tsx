@@ -59,6 +59,26 @@ it('does not publish a late save into another patient session',async()=>{
   await act(async()=>{finish(reply(body));expect(await saving).toBe(false);});
   await waitFor(()=>expect(hook.result.current.draftId).toBe(null));expect(unsavedWork.hasDirty()).toBe(false);
 });
+it('withdraws a prior saved label as soon as the text changes, before autosave starts', async () => {
+  const hook = mount();
+  const initial = { payload: { ...blank, recipient: 'School' }, patientId: 'patient' };
+  hook.rerender(initial);
+  await act(async () => { expect(await hook.result.current.flush()).toBe(true); });
+  expect(hook.result.current.status).toBe('saved');
+
+  const composed = { ...initial, payload: { ...initial.payload, text: 'New letter' } };
+  hook.rerender(composed);
+  expect(unsavedWork.hasDirty()).toBe(true);
+  expect(hook.result.current.status).toBe('unsaved');
+  expect(post.mock.calls.filter(([path]) => path.endsWith('draft-save'))).toHaveLength(1);
+  hook.rerender(initial);
+  expect(hook.result.current.status).toBe('saved');
+  hook.rerender(composed);
+  await act(async () => { expect(await hook.result.current.flush()).toBe(true); });
+  expect(hook.result.current.status).toBe('saved');
+  expect(unsavedWork.hasDirty()).toBe(false);
+});
+
 it('flushes pending edits at once and sends nothing when there are none',async()=>{
   const hook=mount();
   await act(async()=>{expect(await hook.result.current.flush()).toBe(true);});
