@@ -9,6 +9,7 @@ import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { manifestFor } from '../src/ai/evals/note-quality.js';
 import { clinicReviewPacket, renderClinicReviewPacket } from '../src/release/clinic-review-packet.js';
 import { workflowWorksheet } from '../src/release/workflow-exercises.js';
+import { billingPilot } from '../src/release/billing-pilot.js';
 import { pairedPilot } from '../src/release/paired-scribe-pilot.js';
 
 try {
@@ -26,10 +27,12 @@ try {
   if (workflow.fixtureHash !== packet.manifest.fixtureHash ||
       !workflow.encounters.every(row => packet.cases.some(c => row.fixture === c.id))) throw new Error();
   await writeFile(join(values.output, 'workflow-review.json'), JSON.stringify(workflow, null, 2), { flag: 'wx', mode: 0o600 });
+  const billing = billingPilot(packet.manifest.revision);
+  await writeFile(join(values.output, 'billing-pilot.json'), JSON.stringify(billing, null, 2), { flag: 'wx', mode: 0o600 });
   const pilot=pairedPilot(packet.manifest.revision,packet.manifest.fixtureHash);
   if (!pilot.sessions.every(s=>packet.cases.some(c=>c.id===s.fixture))) throw new Error('Unknown pilot fixture');
   await writeFile(join(values.output,'paired-pilot.json'),JSON.stringify(pilot,null,2),{ flag:'wx',mode:0o600 });
-  console.log(JSON.stringify({ revision: packet.manifest.revision, caseCount: packet.cases.length, workflowEncounters: workflow.encounters.length, deviceExercises: packet.deviceExercises.length, providerCallsMade: 0, clinicalReleaseReady: false, status: 'PREPARED_NOT_REVIEWED' }, null, 2));
+  console.log(JSON.stringify({ revision: packet.manifest.revision, caseCount: packet.cases.length, workflowEncounters: workflow.encounters.length, billingExercises: billing.exercises.length, deviceExercises: packet.deviceExercises.length, providerCallsMade: 0, clinicalReleaseReady: false, status: 'PREPARED_NOT_REVIEWED' }, null, 2));
 } catch {
   console.error('Packet not completed. Use a clean committed checkout and --output NEW_DIRECTORY with an existing parent. No model calls or clinical approval were recorded.');
   process.exitCode = 2;

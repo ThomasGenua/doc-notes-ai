@@ -51,6 +51,7 @@
     "clinical:exchange": "tsx --env-file-if-exists=.env scripts/clinical-exchange.ts",
     "guidance:register": "tsx --env-file-if-exists=.env scripts/guidance-register.ts",
     "pilot:review-packet": "tsx scripts/prepare-clinic-review.ts",
+    "pilot:billing-summary": "tsx scripts/summarize-billing-pilot.ts",
     "pilot:workflow-summary": "tsx scripts/summarize-workflows.ts",
     "pilot:paired-summary": "tsx scripts/summarize-paired-pilot.ts",
     "lab-key:create": "tsx --env-file-if-exists=.env scripts/create-lab-integration-key.ts"

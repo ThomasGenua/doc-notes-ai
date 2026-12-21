@@ -4,7 +4,9 @@ This is a proposed GPTDoc interface for discussion. HYPE Systems has yet to conf
 
 ## Demonstrate the handoff
 
-From `server/` run `npm run demo:hype`. The script uses invented data, an invalid test card and temporary signing keys. It makes no network requests. The proposed request includes two services worth $62 in total. A signed receipt pays $50 and rejects the second service. A later signed revision records the full $62 for the same request. The demo also verifies that a receipt for a different request hash fails.
+From `server/` run `npm run demo:hype`. The script uses invented data, an invalid test card and temporary signing keys. It makes no network requests. The proposed request includes two services worth $62 in total. A signed receipt pays $50 and rejects the second service. A later signed revision records the full $62 for the same request. Replaying either receipt leaves the balance at $62. The same checks used by signed imports refuse a conflicting revision, a different request hash and an inconsistent line total. Storage is simulated in memory.
+
+For a printable one-page meeting proposal, run `npm --prefix server run demo:hype -- --output /tmp/hype-brief.html` from the repository root. Use a new file. The handout contains the synthetic amounts, discussion points and pilot measures. It excludes keys, tokens and request identifiers.
 
 For a clinic walkthrough, use synthetic data in an isolated Ontario test practice. Follow [partner setup](clinic-partners.md) and the [fee review workflow](ohip-workflow.md). Use different visits for local drafts and partner requests. Each visit has one billing path.
 
@@ -34,6 +36,38 @@ Return a JSON object with a `signed` EdDSA JWT using the configured issuer, audi
 ```
 
 Paid lines match the requested amount. Adjusted and rejected lines require a reason. Rejected lines have zero payment. Set the overall stage to `paid` for complete payment, `rejected` for complete rejection or `adjusted` otherwise. Complete rejection also needs the overall reason and `rejectedOn` date. Only complete rejection allows a replacement request. Identical revisions are idempotent. A different outcome at the same revision fails.
+
+## Measure the billing workflow
+
+In an Ontario practice, open **End of Day → Visit billing and reconciliation**, select service dates and choose **Review visits → First report and current payments**. The panel covers the current clinician’s signed visits in this practice across the full selected range. Search and queue filters only change the list below it. If the board is partial, narrow the dates before measuring. No summary or outcome export is available from a partial list.
+
+| Measure | Interpretation |
+| --- | --- |
+| Awaiting first report | A recorded local upload or signed partner submission has no payment decision yet. A prepared request, generated file or receipt acknowledging delivery alone stays outside the cohort. |
+| No rejections on first report | Visits with no rejected service divided by visits with a first payment decision. Includes adjustments without rejection. This describes recorded outcomes. It does not prove acceptance by the ministry. |
+| Paid as billed on first report | Visits paid as billed on every service divided by visits with a first decision. A payment adjustment stays separate even if the totals balance. |
+| Payment change | Current cumulative recorded payment less the first recorded payment on the same visits. Reductions count as negative amounts. Differences may reflect corrections to billing or payment. They do not establish cash collected or revenue attributable to GPTDoc. |
+
+A single rejected service counts as a rejection for that visit. Select **First report with rejections** to review those visits, including ones later corrected. Each local visit keeps its first submitted file and earliest recorded advice. Partner visits keep their first fee-for-service request with a submission or decision and its earliest decision. A revision or linked replacement can change the balance while preserving the original result. Shadow billing, private invoices, excluded or conflicting visits, legacy claims without reviewed local attempts and eligibility checks stay outside this comparison.
+
+**Export monthly outcomes** saves counts and CAD cents by service month for local OHIP and partner claims. The dates identify the requested range, including partial months. Pending reports have no payment values. The file omits people, claim IDs, service codes and free text. Treat small groups as sensitive and follow clinic disclosure rules. The separate fee-code rejection history counts attempts over 365 days using the latest report for each attempt.
+
+### Paired sandbox exercise
+
+From a clean candidate checkout, run the following commands with a new private directory. The second command should initially report eight unperformed observations and exit 1.
+
+```sh
+npm --prefix server run pilot:review-packet -- --output /tmp/billing-review
+npm --prefix server run pilot:billing-summary -- /tmp/billing-review/billing-pilot.json
+```
+
+Use the four scenarios in `review.html` with fresh synthetic visits. Compare the clinic’s usual workflow with the proposed handoff. Alternate which workflow goes first. Use a fresh worksheet for each environment. Set `environment` to `LOCAL_REHEARSAL` or `PARTNER_SANDBOX` according to the actual setting. A partner sandbox requires authorization and independent verification. Never enter names, patient details, reference numbers, notes or credentials in this file.
+
+- For each `usual` and `handoff` observation, set `outcome` to `OBSERVED` only after checking the intended visit and the full payment history. Record whole active `entrySeconds` and `reconciliationSeconds` separately. Exclude unattended waiting. Count fields manually re-entered in `retypedFields`.
+- Record `firstPaidCents`, `currentPaidCents` and `decisions`. Count distinct recorded payment outcomes, including complete rejections. Exclude acknowledgements and exact replays.
+- Keep numbers null for `NOT_RUN` or `BLOCKED`. If a wrong visit, duplicate claim or accepted invalid receipt occurs, stop and record `WRONG_VISIT`, `DUPLICATE_CLAIM` or `INVALID_RECEIPT_ACCEPTED` with null numbers. Stop on a ledger mismatch too. Preserve actual measured values for that observed mismatch.
+
+Run the summary again. It reports the number of matched pairs and total usual minus handoff measurements across those pairs. Negative values mean the handoff took more time or more re-entry. A safety failure or ledger mismatch suppresses the comparison. Exit 2 indicates invalid input or a different commit. Exit 1 indicates unresolved work or a local rehearsal. Exit 0 means all four pairs were recorded against the expected results in a declared sandbox. The declaration alone gives no deployment, clinical or partner approval.
 
 ## Confirm with HYPE before a live pilot
 

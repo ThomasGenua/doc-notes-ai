@@ -1,3 +1,4 @@
+import { BILLING_EXERCISES } from './billing-pilot.js';
 import { ENCOUNTERS, EXTERNAL_EXERCISES } from './workflow-exercises.js';
 import type { EvalCase } from '../ai/evals/score.js';
 import { blankReview, hash, LIMITATION, type Manifest } from '../ai/evals/note-quality.js';
@@ -46,6 +47,10 @@ export function renderClinicReviewPacket(packet: ReturnType<typeof clinicReviewP
   <p>Each check awaits external verification. Use only approved test environments and synthetic records. Keep evidence in a controlled location. Leave unavailable checks open.</p>
   ${EXTERNAL_EXERCISES.map(([area,task]) => `<section><h3>${escape(area)}</h3><p>${escape(task)}</p>${field(area+' outcome, owner, date and evidence reference')}</section>`).join('')}</article>
   <article><h2>Real-device and manual EMR exercises</h2><p>NOT RUN. Record exact OS, browser, microphone, candidate and operator for each exercise. Agree expected outcomes before running; retain synthetic evidence and deviations.</p>${packet.deviceExercises.map(row => `<section><h3>${escape(row.id)}</h3><p>${escape(row.instruction)}</p>${field(`${row.id}: operator / date / OS / browser / microphone / duration`)}${field(`${row.id}: expected and actual result / pass, fail or not run / evidence / blocking defects`)}</section>`).join('')}</article>
+  <article><h2>Ontario billing handoff pilot — NOT RUN</h2>
+  <p>Use billing-pilot.json for each comparison. In a local rehearsal or authorized partner sandbox, use two invented services at CAD 50 and CAD 12. Use fresh synthetic visits. Alternate which workflow goes first. Time data entry and reconciliation separately in whole seconds. Count retyped fields and distinct payment decisions including rejections. Stop on a wrong visit, duplicate claim, invalid receipt acceptance or ledger mismatch. See docs/hype-pilot.md for scoring.</p>
+  ${BILLING_EXERCISES.map(row => `<section><h3>${escape(row.id)}</h3><p>${escape(row.task)}</p></section>`).join('')}
+  </article>
   <article><h2>Paired time-to-filing pilot — NOT RUN</h2><p>Give the coordinator paired-pilot.json. Two clinicians (A and B) each use their usual workflow and GPTDoc on the three indexed synthetic fixtures, in the supplied order. Start on a fresh test chart each time. Time active writing, review/correction and filing separately in seconds and count clinically important corrections. Confirm the intended chart and final contents in the test destination before marking CONFIRMED_TEST_CHART. Failed or wrong-chart attempts stay in the denominator; stop and investigate a wrong chart. Keep signed reviews and identities separately. This first batch is not clinical or vendor qualification.</p></article>
   <article><h2>Clinical review and pilot decision</h2><p>No approval is supplied by GPTDoc, this packet or automated tests. Resolve safety-relevant defects, processing/privacy questions and device gaps before an authorized clinic decision. A manual EMR exercise does not establish vendor API integration or provincial qualification.</p>${field('Authorized reviewer / scope reviewed / unresolved defects / decision / signature / date (NOT SIGNED)')}</article></body></html>`;
 }

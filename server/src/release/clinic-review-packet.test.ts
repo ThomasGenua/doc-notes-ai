@@ -15,6 +15,8 @@ it('prepares all 15 fixtures without fabricated outputs, reviews or device resul
   assert.ok(packet.deviceExercises.every(row => row.status === 'NOT_RUN' && row.actualResult === null));
   const html = renderClinicReviewPacket(packet);
   assert.equal((html.match(/data-case-id=/g) ?? []).length, 15);
+  assert.match(html, /billing-pilot\.json/);
+  assert.match(html, /duplicate-and-conflict/);
   assert.ok(!html.includes('<script')); assert.ok(!html.includes('<iframe')); assert.match(html, /no scripts, autosave or network calls/);
   assert.throws(() => clinicReviewPacket(EVAL_CASES.slice(1), manifest));
 });
