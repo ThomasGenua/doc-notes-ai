@@ -51,3 +51,19 @@ describe('explicit documentation preference review', () => {
     expect(call.mock.calls[1][1]).toEqual(call.mock.calls[2][1]);
   });
 });
+
+it('previews only approved layout operations and changes the draft on explicit application',async()=>{
+  const onApply = vi.fn();
+  call.mockResolvedValueOnce({...empty,preferences:[
+    {id:'r',rule_id:'uppercase-headings',enabled:true,version:1,previous_enabled:null},
+    {id:'q',rule_id:'space-sections',enabled:false,version:1,previous_enabled:true},
+  ]});
+  const draft = 'History:\nSynthetic visit.\nPlan:\nContinue 5 mg.';
+  render(<DocumentationPreferencesPanel noteId="note-a" original={draft} edited={draft} language="en" locked={false} onApply={onApply}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Documentation preferences'}));
+  fireEvent.click(await screen.findByText('Preview approved layout on this draft'));
+  expect(onApply).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'Apply layout to draft'}));
+  expect(onApply).toHaveBeenCalledWith('HISTORY:\nSynthetic visit.\nPLAN:\nContinue 5 mg.');
+  expect(call.mock.calls).toEqual([['list',{noteId:'note-a'}]]);
+});

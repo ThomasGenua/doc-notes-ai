@@ -19,8 +19,8 @@ const Care=lazy(()=>import('./CareCaseWorkspace').then(m=>({default:m.CareCaseWo
 const Practice=lazy(()=>import('./PracticeWorkPanel').then(m=>({default:m.PracticeWorkPanel})));
 const Workbench=lazy(()=>import('./ClinicalWorkbench').then(m=>({default:m.ClinicalWorkbench})));
 const Consult=lazy(()=>import('./WorkbenchConsultInbox').then(m=>({default:m.WorkbenchConsultInbox})));
-interface Row {kind:'result'|'referral'|'task'|'handoff'|'conversation'|'expected'|'correction'|'document'|'note'|'care'|'practice'|'workbench'|'workbench_consult';id:string;patient_id:string|null;title:string;state:string;due_date:string|null;source_stamp:string|null;updated_at:string|null;letter_id:string|null;is_owner:boolean;handoff_id:string|null;linked_task_id:string|null;link_id:string|null;source_changed:boolean;needs_attention:boolean;needs_coverage:boolean;overdue:boolean;first_name?:string;last_name?:string}
-interface Page {items:Row[];nextCursor:{due:string;kind:Row['kind'];id:string}|null}
+interface Row {followup_gap?:boolean;linked_attention?:boolean;kind:'result'|'referral'|'task'|'handoff'|'conversation'|'expected'|'correction'|'document'|'note'|'care'|'practice'|'workbench'|'workbench_consult';id:string;patient_id:string|null;title:string;state:string;due_date:string|null;source_stamp:string|null;updated_at:string|null;letter_id:string|null;is_owner:boolean;handoff_id:string|null;linked_task_id:string|null;link_id:string|null;source_changed:boolean;needs_attention:boolean;needs_coverage:boolean;overdue:boolean;first_name?:string;last_name?:string}
+interface Page {items:Row[];nextCursor:{rank?:number;due:string;kind:Row['kind'];id:string}|null}
 interface Options {members:Array<{practice_id:string;practice_name:string;user_id:string;display_name:string}>;coverage:{practice_id:string;backup_id:string;starts_on:string;ends_on:string;version:number;enabled:boolean;response:string}|null}
 type TaskDetail=LifecycleTask & {description:string;handoff_id:string|null;source_current:boolean};
 type ReferralDetail={id:string;reason:string;notes:string|null;report_summary:string|null;source_stamp:string};
@@ -30,13 +30,14 @@ export function ClinicActionInbox({onOpenPatient,onOpenNote,daily=false}:{onOpen
 }
 function Inbox({owner,onOpenPatient,onOpenNote,daily}:{owner:string;onOpenPatient?:(id:string)=>void;onOpenNote?:(id:string)=>void;daily:boolean}) {
   const ui=useUiTranslation(),client=useWorkflowClient(owner);
+  const [prioritize,setPrioritize]=useState(false),[gapsOnly,setGapsOnly]=useState(false);
   const [page,setPage]=useState<Page|null>(null),[kind,setKind]=useState(''),[overdue,setOverdue]=useState(false),[attention,setAttention]=useState(false),[selected,setSelected]=useState<Row|null>(null);
   const [task,setTask]=useState<TaskDetail|null>(null),[taskTitle,setTaskTitle]=useState(''),[instructions,setInstructions]=useState(''),[due,setDue]=useState(''),[confirmed,setConfirmed]=useState(false);
   const [options,setOptions]=useState<Options|null>(null),[backup,setBackup]=useState(''),[starts,setStarts]=useState(''),[ends,setEnds]=useState(''),[coverageConfirmed,setCoverageConfirmed]=useState(false);
   const retry=useRef<{signature:string;id:string}|null>(null);
   const selection=useRef(0),[referral,setReferral]=useState<ReferralDetail|null>(null);
   const mutation=(body:unknown)=>{const signature=JSON.stringify(body);if(retry.current?.signature!==signature)retry.current={signature,id:crypto.randomUUID()};return retry.current.id;};
-  async function load(cursor?:Page['nextCursor']){setPage(null);const data=await client.run<Page>('inbox/list',{...(kind?{kind}:{}),...(daily?{daily:true}:{}),overdueOnly:overdue,attentionOnly:attention,...(cursor?{cursor}:{})});if(data)setPage(data);}
+  async function load(cursor?:Page['nextCursor']){setPage(null);const data=await client.run<Page>('inbox/list',{...(kind?{kind}:{}),...(daily?{daily:true}:{}),overdueOnly:overdue,attentionOnly:attention,...(prioritize?{prioritize}:{}),...(gapsOnly?{gapsOnly}:{}),...(cursor?{cursor}:{})});if(data)setPage(data);}
   async function readTask(id:string){const data=await client.run<{task:TaskDetail}>('inbox/read-task',{id});if(data)setTask(data.task);}
   async function choose(row:Row){
     if(unsavedWork.hasDirty()&&!await unsavedWork.request(()=>{}))return;
@@ -57,12 +58,16 @@ function Inbox({owner,onOpenPatient,onOpenNote,daily}:{owner:string;onOpenPatien
     <div className="flex flex-wrap gap-3 items-center"><label>{ui('Work type')}<select aria-label={ui('Work type')} disabled={client.busy} className="ml-2 border bg-background p-1" value={kind} onChange={e=>{setKind(e.target.value);setPage(null);}}><option value="">{ui('All types')}</option>{(['result','referral','task','handoff'] as const).map(k=><option key={k} value={k}>{ui({result:'Results',referral:'Referrals',task:'Tasks',handoff:'Team handoffs'}[k])}</option>)}{daily&&<><option value="conversation">{ui('Patient conversation inbox')}</option><option value="expected">{ui('Expected results register')}</option><option value="document">{ui('Document review inbox')}</option><option value="correction">{ui('Correction resolution')}</option><option value="note">{ui('Unfinished note')}</option><option value="care">{ui('Clinical workspaces')}</option><option value="workbench">{ui('Clinical workbench')}</option><option value="workbench_consult">{ui('Selected consultation packets')}</option><option value="practice">{ui('Practice follow-through')}</option></>}</select></label>
       <label><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setPage(null);}}/> {ui('Overdue only')}</label>
       <label><input type="checkbox" checked={attention} onChange={e=>{setAttention(e.target.checked);setPage(null);}}/> {ui('Needs attention or coverage')}</label>
+      <label><input type="checkbox" disabled={client.busy} checked={prioritize} onChange={e=>{setPrioritize(e.target.checked);setPage(null);}}/> {ui('Overdue first, then attention requests and reports')}</label>
+      <label><input type="checkbox" disabled={client.busy} checked={gapsOnly} onChange={e=>{setGapsOnly(e.target.checked);setPage(null);}}/> {ui('Results and referrals without a linked task')}</label>
       <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Refresh clinic inbox')}</Button>
     </div>
     {page && !page.items.length && <p>{ui('No matching work on this page.')}</p>}
     {page?.items.map(row=><article key={`${row.kind}:${row.id}`} className="rounded border p-3 space-y-2"><h3 className="font-medium" translate={['note','correction'].includes(row.kind)?undefined:'no'}>{row.kind==='note'?ui('Unfinished note'):row.kind==='correction'?ui('Filing correction'):row.title}</h3>
       {row.is_owner && <p translate="no">{row.first_name} {row.last_name}</p>}
       <p>{ui(row.is_owner?'You are the accountable clinician':'Shared instructions only — no chart access')} · {ui(stateLabels[row.state] ?? row.state)}{row.due_date&&` · ${row.due_date}`}</p>
+      {row.followup_gap && <p className="font-medium text-primary">{ui('Check whether follow-up is needed')}</p>}
+      {prioritize && (row.needs_attention || row.linked_attention) && <p>{ui('Clinician attention requested')}</p>}
       {row.overdue&&<p>{ui('Overdue')}</p>}{row.needs_coverage&&<p>{ui('Assigned colleague has active away dates. Arrange coverage explicitly; nothing is reassigned automatically.')}</p>}
       {row.source_changed&&<p role="status">{ui('The linked source changed. Staff access is paused until you review the source, refresh the task and share it again.')}</p>}
       {daily&&row.linked_task_id&&<p>{ui('Linked task included in this action')}</p>}
@@ -98,6 +103,12 @@ function Inbox({owner,onOpenPatient,onOpenNote,daily}:{owner:string;onOpenPatien
       {selected.kind==='result'&&!selected.source_stamp&&<p role="alert">{ui('The result source is unavailable or no longer approved. Review the original source before linking or refreshing a task.')}</p>}
       {(selected.kind==='result'||selected.kind==='referral')&&selected.source_stamp&&selected.patient_id&&(!selected.linked_task_id||selected.source_changed)&&<fieldset disabled={client.busy||(selected.kind==='referral'&&referral?.source_stamp!==selected.source_stamp)} className="space-y-2">
         <legend>{ui(selected.linked_task_id?'Refresh linked task after source review':'Create a linked follow-up task')}</legend>
+        {selected.is_owner && !selected.linked_task_id && <Button type="button" variant="outline" disabled={!!taskTitle || !!instructions}
+          onClick={()=>{
+            setConfirmed(false);
+            setTaskTitle(selected.kind==='result' ? ui('Review result and confirm follow-up') : ui('Verify referral and report status'));
+            setInstructions(selected.kind==='result' ? ui('Check the source, record contact and review any remaining actions.') : ui('Confirm receipt and check for outstanding reports before closure.'));
+          }}>{ui('Prepare follow-up draft')}</Button>}
         <label className="block">{ui('Task title')}<input className="block w-full border bg-background p-2" maxLength={180} value={taskTitle} onChange={e=>{setTaskTitle(e.target.value);setConfirmed(false);}}/></label>
         <label className="block">{ui('Task instructions')}<textarea className="block w-full border bg-background p-2" maxLength={3000} value={instructions} onChange={e=>{setInstructions(e.target.value);setConfirmed(false);}}/></label>
         {!selected.linked_task_id&&<label className="block">{ui('Due date')}<input className="ml-2 border bg-background p-1" type="date" value={due} onChange={e=>{setDue(e.target.value);setConfirmed(false);}}/></label>}

@@ -30,7 +30,7 @@ function Workbench({scope,standalone,showGuidance,province,region}:{scope:string
     {showGuidance && <section className="space-y-2"><h3>{ui('Reference sources')} · {ui(REGION_LABELS[region])}</h3><RegionalReferences region={region}/></section>}
     {showGuidance && region === 'CA' && <><AskCanadianGuidance standalone={standalone}/><CanadianGuidelineComparison/><CanadianGuidelinesDirectory/></>}
     <LicensedResearch key={scope} scope={scope} />
-    <ResearchDeepWorkbench scope={scope} province={region === 'CA' ? province ?? null : null}/>
+    <ResearchDeepWorkbench scope={scope} region={region} province={region === 'CA' ? province ?? null : null}/>
     <p>{ui('Build a general research question. No chart text is included. PubMed opens only when you choose; do not enter patient identifiers or identifying details.')}</p>
     <div className="grid gap-3 sm:grid-cols-2">{([
       ['population','Population or condition'],['intervention','Intervention or exposure'],['comparison','Comparison (optional)'],['outcome','Outcome (optional)'],

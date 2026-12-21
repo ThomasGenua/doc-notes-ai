@@ -1,4 +1,5 @@
 import { useEffect,useRef, useState } from 'react';
+import { VisitCourseReview } from './VisitCourseReview';
 import {VisitScanReview} from './VisitScanReview';
 import { ClipboardList, FilePlus2, FileUp, History, Mic, NotebookPen, Trash2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -33,7 +34,12 @@ interface VisitContextPaneProps {
   disabled?: boolean;
 }
 
-export function VisitContextPane({
+// Keep unfinished uploads and late chart reads scoped to a single chart opening.
+export function VisitContextPane(props: VisitContextPaneProps) {
+  return <ChartContextPane key={props.patientId ?? 'unassigned'} {...props} />;
+}
+
+function ChartContextPane({
   patientId,
   captureMode,
   onCaptureModeChange,
@@ -77,10 +83,11 @@ export function VisitContextPane({
     setLoadError(null);
     const { data, error } = await supabase
       .from('lab_results')
-      .select('test_name, result_value, unit, reference_range, is_abnormal, test_date')
+      .select('test_name, value, unit, reference_range, is_abnormal, test_date')
       .eq('patient_id', patientId)
       .order('test_date', { ascending: false })
       .limit(8);
+    if (!alive.current || current.current.patientId !== patientId) return;
     setLoadingLabs(false);
     if (error) {
       setLoadError(ui('Recent labs could not be loaded for visit context.'));
@@ -91,7 +98,7 @@ export function VisitContextPane({
       return;
     }
     const lines = data.map((row) => {
-      const value = `${row.result_value}${row.unit ? ` ${row.unit}` : ''}`;
+      const value = `${row.value ?? '—'}${row.unit ? ` ${row.unit}` : ''}`;
       const range = row.reference_range ? ` (ref ${row.reference_range})` : '';
       const flag = row.is_abnormal ? ' [ABNORMAL]' : '';
       const date = row.test_date ? ` · ${row.test_date}` : '';
@@ -113,8 +120,8 @@ export function VisitContextPane({
       .from('patient_notes')
       .select('created_at, chief_complaint, notes, template_name')
       .eq('patient_id', requestedPatient)
-      .eq('status', 'signed')
-      .order('created_at', { ascending: false })
+      .not('signed_at', 'is', null)
+      .order('signed_at', { ascending: false })
       .limit(1);
     if (!alive.current || current.current.patientId !== requestedPatient) return;
     setLoadingPriorVisit(false);
@@ -355,6 +362,7 @@ export function VisitContextPane({
           {loadError && <span role="alert" className="text-xs text-destructive">{loadError}</span>}
         </div>
 
+        {patientId && !disabled && <VisitCourseReview patientId={patientId} />}
         <div
           data-testid="visit-context-pdf-drop"
           className="space-y-2 rounded-md border border-dashed border-border bg-background p-3"

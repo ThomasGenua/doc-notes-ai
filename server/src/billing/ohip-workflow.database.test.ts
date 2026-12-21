@@ -23,6 +23,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
   let day: string;
   const run = <T = unknown>(a: string, b: unknown) => action(actor, a, b) as Promise<T>;
   const open = (note = noteId) => run<ReturnType<typeof displayVisit>>('open', { noteId: note });
+  const denials = async () => (await board(actor, { from: day, through: day })).billing?.denials;
   async function current() {
     const data = (await board(actor, { from: day, through: day })).billing!;
     return data.items.find((i) => i.noteId === noteId)!;
@@ -326,6 +327,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(row.flag, 'rejected');
     assert.equal(row.paid, 6000);
     assert.equal(row.rejectedFee, 2000);
+    assert.deepEqual(await denials(), [{code:'K030A',total:1,rejected:1,reasons:[{code:'EX',count:1}]}]);
     assert.equal(row.daysLeft, 7);
     const reviseMixed = async (paidCents: number) =>
       run('payment-report', {
@@ -498,6 +500,8 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     const revision = await read();
     assert.equal(revision.history.length, 3);
     assert.equal(revision.advice.length, 4);
+    // Corrections count as separate attempts, revisions never count twice.
+    assert.deepEqual(await denials(), [{code:'K030A',total:2,rejected:1,reasons:[{code:'EX',count:1}]}]);
     assert.equal((await inspect(correction.batchId)).advice[0]?.reference, 'Clawback');
     assert.deepEqual(
       (await run<{ reports: { amount: number }[] }>('deposits', {})).reports.map((r) => r.amount),

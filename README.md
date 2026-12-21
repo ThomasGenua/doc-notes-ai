@@ -13,6 +13,10 @@ rehearsal. [Phone capture](docs/phone-capture.md) describes the configured-TURN,
 reconnecting, encrypted-offline-queue path and the real-device checks that remain.
 PS Suite support remains manual export; no live TELUS connector is enabled.
 
+[Clinical review and clinic outcomes](docs/clinic-review.md) covers note checks,
+recent visits, specialty workflows, evidence comparison, the daily inbox,
+Ontario rejection history and the ten-encounter synthetic worksheet.
+
 **This is not production software.** `main` is not currently pilot-ready.
 See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
 that has to pass before real patients, and [Before anyone sees a patient with

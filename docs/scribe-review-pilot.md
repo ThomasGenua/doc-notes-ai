@@ -18,6 +18,10 @@ not enter live patient information into a test environment.
 
 ## Preparation
 
+The [ten-encounter worksheet](clinic-review.md#ten-encounter-exercise) is included
+in the same packet. It records workflow checks separately from paired timing,
+partner qualification and clinician approval.
+
 ### First paired clinic session (NOT RUN)
 
 Ask the clinic contact to schedule **two clinicians, an observer and a test

@@ -18,13 +18,29 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
     });
   });
   after(async()=>{
-    await db?.withoutActor(async tx=>{await tx.query("SET LOCAL app.allow_destructive_purge='on'");await tx.query('DELETE FROM public.clinic_pdf_copies WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.clinic_pdf_templates WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.patients WHERE id=$1',[patient]);await tx.query('DELETE FROM public.practices WHERE id=$1',[practice]);await tx.query('DELETE FROM public.users WHERE id=ANY($1)',[actors.map(a=>a.userId)]);});
+    await db?.withoutActor(async tx=>{await tx.query("SET LOCAL app.allow_destructive_purge='on'");await tx.query('DELETE FROM public.clinic_pdf_copies WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.clinic_pdf_templates WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.patient_notes WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.patients WHERE id=$1',[patient]);await tx.query('DELETE FROM public.practices WHERE id=$1',[practice]);await tx.query('DELETE FROM public.users WHERE id=ANY($1)',[actors.map(a=>a.userId)]);});
     await db?.pool.end();if(db?.adminPool!==db?.pool)await db?.adminPool.end();
   });
   const create=(email:string,role='staff',actor=owner)=>invite.invitationAction(actor,'create',{id:randomUUID(),practiceId:practice,email,role,confirmed:true}) as Promise<{id:string}>;
   const change=(actor:typeof owner,action:string,id:string)=>invite.invitationAction(actor,action,{id,confirmed:true});
   it('runs as an RLS-constrained non-superuser',async()=>{
     const role=(await db.pool.query('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0];assert.equal(role.rolsuper,false);assert.equal(role.rolbypassrls,false);
+  });
+  it('limits review to signed visits in the active clinician chart and audits the read', async () => {
+    const { continuity } = await import('./continuity.js');
+    await db.withoutActor(async tx => {
+      await tx.query(`INSERT INTO public.patient_notes(physician_id,patient_id,patient_name,notes,status,signed_at,signed_by)
+        VALUES($1,$2,'Fixture','Prior visit','approved',now(),$1),
+              ($1,$2,'Fixture','Draft only','soap_pending',null,null)`, [owner.userId,patient]);
+    });
+    const read = () => continuity(owner,'course',{patientId:patient});
+    const data = await read() as {visits: {body:string}[]};
+    assert.deepEqual(data.visits.map(v=>v.body), ['Prior visit']);
+    await assert.rejects(continuity(outsider,'course',{patientId:patient}), /Active chart/);
+    await assert.rejects(continuity(owner,'course',{patientId:patient,actor:outsider.userId}), /Invalid workflow/);
+    const logs=await db.withoutActor(tx=>tx.query(
+      "SELECT new_values FROM public.audit_logs WHERE patient_id=$1 AND new_values->>'event'='course'",[patient]));
+    assert.deepEqual(logs.rows.map(r=>r.new_values),[{event:'course'}]);
   });
   it('creates no membership until the verified intended recipient accepts',async()=>{
     const body={id:randomUUID(),practiceId:practice,email:recipient.email.toUpperCase(),role:'staff',confirmed:true};

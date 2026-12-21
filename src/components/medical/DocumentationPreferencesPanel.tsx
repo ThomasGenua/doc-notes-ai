@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import {
-  DOCUMENTATION_RULE_LABELS, layoutExamples, detectDocumentationEdits, documentationPreferenceAction,
+  applyApprovedLayout, DOCUMENTATION_RULE_LABELS, layoutExamples, detectDocumentationEdits, documentationPreferenceAction,
   type DocumentationPreference, type DocumentationRule, type DocumentationState,
 } from '@/lib/documentationPreferences';
 
@@ -11,7 +11,8 @@ import {
 // Set inside the loading effect, translated where it is shown: the effect does not
 // depend on the translator, so it must not call it.
 const LOAD_FAILED = '\u0000load-failed';
-export function DocumentationPreferencesPanel({ noteId, original, edited, language, locked }: {
+export function DocumentationPreferencesPanel({ noteId, original, edited, language, locked, onApply }: {
+  onApply?: (next:string) => void;
   noteId: string; original: string; edited: string; language?: string; locked: boolean;
 }) {
   const ui = useUiTranslation();
@@ -67,6 +68,8 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
     }
   };
 
+  const activeRules = state?.preferences.filter(p => p.enabled).map(p => p.rule_id) ?? [];
+  const proposal = open && !locked && onApply ? applyApprovedLayout(edited, activeRules) : edited;
   const knownRules = [...new Set([...candidates, ...(state?.observations.map(row => row.rule_id) ?? []), ...(state?.preferences.map(row => row.rule_id) ?? [])])];
   return <div className="rounded-lg border border-border p-3 space-y-3">
     <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(value => !value)}>{ui('Documentation preferences')}</Button>
@@ -82,6 +85,11 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run('list')}>{ui('Reload')}</Button>
       </div>
       {!locked && !candidates.length && <p className="text-xs text-muted-foreground">{ui('No supported presentation-only edit found. Clinical wording changes are not learned.')}</p>}
+      {onApply && proposal !== edited && <details className="rounded border p-3 space-y-2">
+        <summary className="cursor-pointer font-medium">{ui('Preview approved layout on this draft')}</summary>
+        <pre translate="no" className="max-h-60 whitespace-pre-wrap break-words overflow-auto text-sm">{proposal}</pre>
+        <Button type="button" size="sm" disabled={busy || locked || !!error} onClick={()=>onApply(proposal)}>{ui('Apply layout to draft')}</Button>
+      </details>}
       {knownRules.map(id => {
         const row = state?.preferences.find(item => item.rule_id === id);
         const count = state?.observations.find(item => item.rule_id === id)?.count ?? 0;

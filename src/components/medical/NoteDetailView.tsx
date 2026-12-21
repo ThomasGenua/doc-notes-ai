@@ -86,6 +86,9 @@ import { SignedVisitBooking } from './SignedVisitBooking';
 import {ChartExpectedTest} from './ChartExpectedTest';
 import { setLetterHandoff } from '@/lib/letterHandoff';
 import { CriticalFactsTray } from "./CriticalFactsTray";
+import { SpecialtyReview } from './SpecialtyReview';
+import { RevisionReview } from './RevisionReview';
+import { checkChanges } from '@/lib/noteRefineNumbers';
 import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { WriteFromVisitCard } from "./WriteFromVisitCard";
@@ -1830,7 +1833,7 @@ export function NoteDetailView({
           is what catches the wrong chart, which is the error that actually
           reaches a patient. */}
       <Dialog open={showSignDialog} onOpenChange={(open) => !open && setShowSignDialog(false)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{ui("Sign and lock this note")}</DialogTitle>
             <DialogDescription>{ui("Check that this is the right patient and encounter before signing.")}</DialogDescription>
@@ -1901,6 +1904,7 @@ export function NoteDetailView({
             );
           })()}
 
+          {showSignDialog && <RevisionReview check={checkChanges(note?.aiDraft || formData.notes, formData.notes, sourceTranscript)} />}
           {signBlanks > 0 && (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm space-y-2">
               <p className="font-medium text-foreground">
@@ -2534,10 +2538,17 @@ export function NoteDetailView({
             </div>
           </div>
 
+          {!isLocked && formData.notes.trim() && <SpecialtyReview key={note?.id ?? notePatientId ?? 'new'} body={formData.notes} editor={notesRef} template={note?.templateName} />}
+
           {note?.id && note.aiDraft && <DocumentationPreferencesPanel
             key={note.id}
             noteId={note.id}
             original={note.aiDraft}
+            onApply={next => {
+              if (isLocked) return;
+              setPreviousSoap(formData.notes);
+              setNotesText(next);
+            }}
             edited={formData.notes}
             language={note.noteLanguage}
             locked={isLocked}

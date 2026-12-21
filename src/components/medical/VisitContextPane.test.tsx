@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,6 +64,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('discards unsaved excerpts and late lab results when leaving and reopening a chart', async () => {
+  let complete!: (response: unknown) => void;
+  const pending = new Promise(resolve => { complete = resolve; });
+  db.from.mockReturnValue({
+    select: () => ({eq: () => ({order: () => ({limit: () => pending})})}),
+  });
+  const attach = vi.fn();
+  const pane = (patientId:string) => <VisitContextPane patientId={patientId} captureMode="ambient"
+    onCaptureModeChange={() => {}} context={{sources:[], scratchpad:''}} onContextChange={attach} />;
+  const {rerender} = render(pane('A'));
+  fireEvent.change(screen.getByLabelText('Context excerpt'), {target:{value:'Chart A'}});
+  fireEvent.click(screen.getByRole('button', {name:'Attach recent chart labs'}));
+  expect(db.from).toHaveBeenCalledWith('lab_results');
+  rerender(pane('B'));
+  expect(screen.queryByDisplayValue('Chart A')).toBeNull();
+  rerender(pane('A'));
+  await act(async () => { complete({data:[{test_name:'Late A',value:'100'}],error:null}); await pending; });
+  expect(attach).not.toHaveBeenCalled();
+});
+
 describe('visit context PDF import', () => {
   it('adds one document source labelled with the file name', async () => {
     fakePdf([['Chest', 'clear.'], ['Impression:', 'no', 'acute', 'finding.']]);
@@ -123,14 +143,16 @@ describe('visit context PDF import', () => {
         return {
           select: () => ({
             eq: () => ({
-              eq: () => ({
+              not: (field:string, operator:string, target:null) => {
+                expect([field,operator,target]).toEqual(['signed_at','is',null]);
+                return {
                 order: () => ({
                   limit: async () => ({
                     data: [{ created_at: '2026-11-10T14:00:00Z', chief_complaint: 'Hypertension follow-up', notes: 'BP 134/82 mmHg. Continue ramipril 5 mg.', template_name: 'SOAP' }],
                     error: null,
                   }),
                 }),
-              }),
+              };},
             }),
           }),
         };

@@ -17,6 +17,8 @@ import {
 } from '@/lib/researchBriefExport';
 import { type ProvinceCode } from '@/lib/provinces';
 
+import type { ResourceRegion } from '@/lib/workspaceRegion';
+import { EvidenceDifferences } from './EvidenceDifferences';
 import { ResearchCollections } from './ResearchCollections';
 import {
   citationRis,
@@ -154,8 +156,10 @@ function PassageContext({
 export function ResearchDeepWorkbench({
   scope,
   province = null,
+  region = 'international',
 }: {
   scope: string;
+  region?: ResourceRegion;
   province?: ProvinceCode | null;
 }) {
   const ui = useUiTranslation();
@@ -694,6 +698,7 @@ export function ResearchDeepWorkbench({
         busy={client.busy}
         open={openList}
       />
+      <EvidenceDifferences key={JSON.stringify([scope, region])} region={region} sources={current ? selected : []} />
       {/* Main plain-question search */}
       <div className="space-y-2">
         <details className="rounded border bg-muted/15 px-3 py-2 text-xs">

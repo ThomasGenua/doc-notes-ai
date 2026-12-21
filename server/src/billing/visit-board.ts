@@ -1,3 +1,4 @@
+import { denialHistory } from './denial-history.js';
 import { z } from 'zod';
 import type { Actor, Executor } from '../db.js';
 import { parse, digest, id, WorkflowError } from '../clinical/connected/shared.js';
@@ -157,7 +158,9 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
  l.status AS local,coalesce(l.count,0) AS claims,l.disposition,report.id AS "reportId",report.rejected AS "reportRejected",
  report.submitted AS "reportSubmitted",report.paid AS "reportPaid",report.received_at AS "reportAt",
  ((now() AT TIME ZONE 'America/Toronto')::date-(coalesce(x.updated_at,l.updated_at,v.signed_at,v.service) AT TIME ZONE 'America/Toronto')::date) AS age,
- (SELECT coalesce(sum(active_ms),0)::int FROM public.note_review_sessions r WHERE r.physician_id=$1 AND r.note_id=v.note_id) AS "reviewMs",
+ (SELECT r.duration_ms FROM public.pilot_metric_events r
+  WHERE r.physician_id=$1 AND r.note_id=v.note_id AND r.event='note_approved'
+  ORDER BY r.created_at,r.id LIMIT 1) AS "reviewMs",
  EXISTS(SELECT 1 FROM public.note_addenda d WHERE d.physician_id=$1 AND d.note_id=v.note_id AND d.created_at>coalesce(x.created_at,l.updated_at)) AS amended
  FROM visits v JOIN public.patients p ON p.id=v.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL
  LEFT JOIN private.recovery_cases c ON c.note_id=v.note_id AND c.physician_id=$1 AND c.practice_id=$4
@@ -264,6 +267,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     };
   });
   return {
+    denials: await denialHistory(tx, actor.userId, clinic.id),
     feeBook: bookSummary(book),
     paymentReminders: await paymentReminders({ tx, actor, clinic: clinic.id, today }),
     provider: batches[0] ?? null,

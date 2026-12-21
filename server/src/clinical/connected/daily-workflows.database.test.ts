@@ -101,7 +101,11 @@ describe('daily clinician workflows',{skip:!process.env.DATABASE_URL},()=>{
     await resultAction(owner,'save-response',response);await resultAction(owner,'save-response',response);
     const current=await resultAction(owner,'read',{id:tracked.item.id,patientId:patient}) as Tracked;assert.equal(current.responseDraft.version,1);assert.equal(current.item.state,'received');
     await assert.rejects(resultAction(other,'save-response',response),{status:404});await assert.rejects(resultAction(owner,'save-response',{...response,mutationId:randomUUID()}),{status:409});
+    const gaps = async () => (await inboxAction(owner,'list',{daily:true,prioritize:true,gapsOnly:true}) as Page).items;
+    assert.ok((await gaps()).some(r=>r.id===tracked.item.id));
+    await assert.rejects(inboxAction(owner,'list',{prioritize:true,cursor:{due:'2026-01-01',kind:'result',id:tracked.item.id}}));
     const link=await inboxAction(owner,'link-task',{id:randomUUID(),patientId:patient,kind:'result',sourceId:tracked.item.id,sourceStamp:current.sourceStamp,title:'Synthetic linked follow-up',instructions:'Contact through the approved workflow.',dueDate:new Date(Date.now()+3*86400000).toISOString().slice(0,10),confirmed:true}) as {taskId:string};
+    assert.equal((await gaps()).some(r=>r.id===tracked.item.id),false);
     const daily=await inboxAction(owner,'list',{daily:true,attentionOnly:false}) as Page;
     assert.ok(daily.items.some(r=>r.kind==='result'&&r.linked_task_id===link.taskId));assert.ok(!daily.items.some(r=>r.kind==='task'&&r.id===link.taskId));
     assert.ok((await inboxAction(owner,'list',{daily:true,kind:'task'}) as Page).items.some(r=>r.id===link.taskId));

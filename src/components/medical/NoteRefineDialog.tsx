@@ -10,7 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
-import { compareRevisionNumbers } from "@/lib/noteRefineNumbers";
+import { RevisionReview } from './RevisionReview';
+import { checkChanges } from '@/lib/noteRefineNumbers';
 import { straySections } from "@/lib/noteRefineScope";
 import { extractSoapNote, gatewayErrorMessage } from "@/lib/scribe";
 import type { NoteFormat, NoteLength } from "@/lib/noteStyle";
@@ -104,6 +105,7 @@ export function NoteRefineDialog({
   const [error, setError] = useState<string | null>(null);
   const [proposed, setProposed] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [reviewed, setReviewed] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<Set<number>>(new Set());
   const [commandBusy, setCommandBusy] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
@@ -130,6 +132,7 @@ export function NoteRefineDialog({
     setError(null);
     setBusy(false);
     setVoiceEnabled(false);
+    setReviewed(null);
     setAccepted(new Set());
     setProposalIdentity(null);
     generation.current++;
@@ -178,6 +181,7 @@ export function NoteRefineDialog({
       // Scope is enforced as well as requested: preserve exact original bytes.
       const locks = [...new Set([...lockedSections, ...(section ? headings.filter(h => h !== section) : [])])];
       const protectedNote = preserveLockedSections(note, split.note, headings, locks);
+      setReviewed(null);
       setProposed(protectedNote);
       setProposalIdentity(requestIdentity);
       setAccepted(new Set(revisionChunks(note, protectedNote).flatMap((chunk, i) => chunk.changed ? [i] : [])));
@@ -198,8 +202,8 @@ export function NoteRefineDialog({
   const strayed = proposed !== null ? straySections(note, proposed, headings, section) : [];
   const chunks = proposed === null ? [] : revisionChunks(note, proposed);
   const selectedRevision = selectRevision(chunks, accepted);
-  const numberCheck = useMemo(
-    () => (proposed !== null ? compareRevisionNumbers(note, selectedRevision, transcript) : { dropped: [], addedUnverified: [] }),
+  const check = useMemo(
+    () => (proposed !== null ? checkChanges(note, selectedRevision, transcript) : null),
     [note, proposed, selectedRevision, transcript],
   );
   const stale = proposalIdentity !== null && proposalIdentity !== identity;
@@ -281,7 +285,7 @@ export function NoteRefineDialog({
           <div className="space-y-3 overflow-y-auto">
             {stale && <p role="alert" className="text-destructive">{ui('The note or source changed. Request a new revision.')}</p>}
             <div className="space-y-2">{chunks.map((chunk, i) => chunk.changed && <label key={i} className="flex gap-2 rounded border p-2 text-xs">
-              <input type="checkbox" checked={accepted.has(i)} onChange={e => setAccepted(previous => { const next = new Set(previous); if (e.target.checked) next.add(i); else next.delete(i); return next; })} />
+              <input type="checkbox" checked={accepted.has(i)} onChange={e => { const enabled = e.target.checked; setReviewed(null); setAccepted(previous => { const next = new Set(previous); if (enabled) next.add(i); else next.delete(i); return next; }); }} />
               <span><span className="block line-through whitespace-pre-wrap">{chunk.before.join('\n')}</span><span className="block whitespace-pre-wrap">{chunk.after.join('\n') || ui('(Remove this text)')}</span></span>
             </label>)}</div>
             {refusal && (
@@ -304,23 +308,13 @@ export function NoteRefineDialog({
                 </p>
               </div>
             )}
-            {(numberCheck.dropped.length > 0 || numberCheck.addedUnverified.length > 0) && (
-              <div role="alert" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs space-y-1">
-                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
-                <div className="space-y-1">
-                  <p className="font-medium">{ui('Numeric dose or measurement check:')}</p>
-                  {numberCheck.dropped.length > 0 && (
-                    <p>
-                      {ui('Removed from original note:')} <span translate="no">{numberCheck.dropped.join(', ')}</span>
-                    </p>
-                  )}
-                  {numberCheck.addedUnverified.length > 0 && (
-                    <p>
-                      {ui('Added and not found in note or transcript:')} <span translate="no">{numberCheck.addedUnverified.join(', ')}</span>
-                    </p>
-                  )}
-                </div>
-              </div>
+            <RevisionReview check={check} />
+            {check && !stale && selectedRevision !== note && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={reviewed === selectedRevision}
+                  onChange={e => setReviewed(e.target.checked ? selectedRevision : null)} />
+                {ui('I checked these changes against the source.')}
+              </label>
             )}
             {unchanged ? (
               <p className="text-sm text-muted-foreground">{ui("The revision came back identical to the current note. Nothing to apply.")}</p>
@@ -358,7 +352,7 @@ export function NoteRefineDialog({
               <Button variant="outline" onClick={() => close(false)}>{ui("Discard")}</Button>
               <Button
                 variant="medical"
-                disabled={unchanged || stale || selectedRevision === note}
+                disabled={unchanged || stale || selectedRevision === note || (!!check && reviewed !== selectedRevision)}
                 onClick={() => {
                   if (stale) return;
                   try { onApply(preserveLockedSections(note, selectedRevision, headings, [...new Set([...lockedSections, ...(section ? headings.filter(h => h !== section) : [])])])); close(false); }

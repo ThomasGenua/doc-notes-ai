@@ -104,7 +104,33 @@ async function metrics(tx: Executor, actor: Actor, practice: string, manager: bo
    WHERE o.workflow='note' AND NOT o.abandoned AND o.observed_on BETWEEN public.clinic_today()-29 AND public.clinic_today()
     AND NOT EXISTS(SELECT FROM public.clinic_pilot_observations stop WHERE stop.pilot_id=o.pilot_id AND stop.safety_stop)
    GROUP BY o.physician_id,o.pilot_id
+ ), approvals AS (
+    SELECT DISTINCT ON (p.physician_id,p.note_id) p.physician_id,p.duration_ms,p.edited_sections
+    FROM public.pilot_metric_events p JOIN members m ON m.physician=p.physician_id
+    JOIN public.patient_notes n ON n.physician_id=p.physician_id AND n.id=p.note_id
+    WHERE p.event='note_approved' AND n.signed_at>=public.clinic_today()-29
+    ORDER BY p.physician_id,p.note_id,p.created_at,p.id
+ ), practice AS (
+    SELECT country='CA' AND lower(trim(subdivision)) IN ('on','ontario','ca-on') AS ontario
+    FROM public.practices WHERE id=$2
  ) SELECT m.name,m.physician=$1 AS mine,m.sharing,
+   (SELECT count(duration_ms)::int FROM approvals WHERE physician_id=m.physician) AS measured,
+   (SELECT round(sum(duration_ms)/60000.0,2)::float FROM approvals WHERE physician_id=m.physician) AS "reviewedMinutes",
+   (SELECT count(edited_sections)::int FROM approvals WHERE physician_id=m.physician) AS "editsMeasured",
+   (SELECT count(*)::int FROM approvals WHERE physician_id=m.physician AND edited_sections<>0) AS edited,
+   CASE WHEN (SELECT ontario FROM practice) THEN (
+     SELECT count(*)::int FROM public.patient_notes n JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=n.physician_id AND p.archived_at IS NULL
+     WHERE n.physician_id=m.physician AND n.signed_at>=public.clinic_today()-29 AND n.signed_at<=now()
+       AND NOT EXISTS(SELECT FROM private.visit_accounts a WHERE a.physician_id=m.physician AND a.note_id=n.id)
+       AND NOT EXISTS(SELECT FROM public.ohip_claims h WHERE h.physician_id=m.physician AND h.note_id=n.id)
+   ) END AS unbilled,
+   CASE WHEN (SELECT ontario FROM practice) THEN (
+     SELECT coalesce(sum(greatest(0,least(r.paid_cents,r.total_cents)-c.baseline)),0)::bigint::text
+     FROM private.recovery_cases c JOIN private.ohip_reviews r
+       ON r.practice_id=c.practice_id AND r.note_id=c.note_id AND r.physician_id=c.physician_id
+     WHERE c.physician_id=m.physician AND c.practice_id=$2 AND c.opened_at>=public.clinic_today()-29
+       AND NOT EXISTS(SELECT FROM private.visit_accounts a WHERE a.physician_id=c.physician_id AND a.note_id=c.note_id AND a.stage IN ('paid','adjusted'))
+   ) END AS "localRecovery",
    (SELECT count(*)::int FROM public.patient_notes n WHERE n.physician_id=m.physician AND n.signed_at>=public.clinic_today()-29) AS signed,
    (SELECT count(*)::int FROM public.patient_notes n WHERE n.physician_id=m.physician AND n.signed_at>=public.clinic_today()-29 AND nullif(btrim(n.ai_draft),'') IS NOT NULL) AS assisted,
    (SELECT count(*)::int FROM public.tasks t WHERE t.physician_id=m.physician AND t.status NOT IN ('cancelled','completed')) AS outstanding,

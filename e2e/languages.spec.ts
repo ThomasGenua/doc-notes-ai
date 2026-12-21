@@ -2,10 +2,12 @@ import { test, expect } from '@playwright/test';
 import { UI_LANGUAGES } from '../src/lib/uiLanguage';
 import { uiMessage } from '../src/lib/uiMessages';
 
+const apiOrigin = new URL(process.env.VITE_API_URL ?? 'http://localhost:8080').origin;
+
 for (const { code } of UI_LANGUAGES) {
   test(`${code} auth locale preserves form fields across sign-in, signup and password reset`, async ({ page }) => {
     // No real authentication, account creation or mail delivery in this smoke test.
-    await page.route('http://localhost:8080/**', route => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Not signed in"}' }));
+    await page.route(apiOrigin + '/**', route => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Not signed in"}' }));
     await page.addInitScript(language => localStorage.setItem('gptdoc-lang', language), code);
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto('/auth');
@@ -34,7 +36,7 @@ for (const { code } of UI_LANGUAGES) {
       const clinicalRequests: string[] = [];
       const errors: string[] = [];
       page.on('request', request => {
-        if (request.url().startsWith('http://localhost:8080')) clinicalRequests.push(request.url());
+        if (new URL(request.url()).origin === apiOrigin) clinicalRequests.push(request.url());
       });
       page.on('websocket', socket => clinicalRequests.push(socket.url()));
       page.on('pageerror', error => errors.push(error.message));

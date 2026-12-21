@@ -1,3 +1,4 @@
+import { DenialReview } from './DenialReview';
 import { OhipFeeReview } from './OhipFeeReview';
 import { OhipPaymentForm } from './OhipPaymentForm';
 import { useId, useState, type ReactNode } from 'react';
@@ -8,7 +9,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { formatCents } from '@/lib/ohip';
 import { ontarioLineRate } from '@/lib/provinces';
-import type { OntarioVisit, OntarioFields, OntarioItem, VisitAccountRow } from '@/lib/api/database.types';
+import type { DenialSummary, OntarioVisit, OntarioFields, OntarioItem, VisitAccountRow } from '@/lib/api/database.types';
 
 type Props = { noteId: string; visit: OntarioVisit; done: () => void };
 const selectStyle = 'block h-10 w-full rounded-md border bg-background px-2';
@@ -91,7 +92,7 @@ function Eligibility({
   );
 }
 
-function ClaimEditor({ noteId, visit, done, update }: Props & { update: (v: OntarioVisit) => void }) {
+function ClaimEditor({ noteId, visit, done, update, denials }: Props & { denials?: DenialSummary[]; update: (v: OntarioVisit) => void }) {
   const ui = useUiTranslation(),
     client = useWorkflowClient(noteId);
   const [fields, set] = useState(visit.fields);
@@ -298,6 +299,7 @@ function ClaimEditor({ noteId, visit, done, update }: Props & { update: (v: Onta
             : ui('Manual rates. Verify codes, prices and filing dates.')}
         </p>
       )}
+      <DenialReview codes={selected} history={denials} reasons={visit.schedule?.rejections} />
       {fields.items.map((item, index) => {
         const fee = fees.find((f) => f.code === item.feeCode);
         return (
@@ -447,7 +449,9 @@ export function OhipVisit({
   done,
   children,
   onHold,
+  denials,
 }: {
+  denials?: DenialSummary[];
   onHold: () => void;
   row: VisitAccountRow;
   done: () => void;
@@ -556,6 +560,7 @@ export function OhipVisit({
             <p>{ui('Review generated files above.')}</p>
           ) : (
             <ClaimEditor
+              denials={denials}
               visit={visit}
               done={done}
               noteId={noteId}

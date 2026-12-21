@@ -95,3 +95,19 @@ it('warns when a revision drops a documented dose or adds an unverified number',
   expect(screen.getByText('5 mg')).toBeTruthy();
   expect(screen.getByText('10 mg')).toBeTruthy();
 });
+
+it('requires acknowledgement of the selected unit change before application', async()=>{
+  const original = 'Plan:\nTest drug 10 mg.';
+  const revised = 'Plan:\nTest drug 10 mcg.';
+  invoke.mockResolvedValue({data:{content:revised},error:null});
+  const apply = vi.fn();
+  render(<NoteRefineDialog aiConsented open onOpenChange={vi.fn()} note={original} sections={sections} onApply={apply}/>);
+  fireEvent.change(screen.getByPlaceholderText('Describe the revision you want.'),{target:{value:'Tighten wording'}});
+  fireEvent.click(screen.getByRole('button',{name:'Revise'}));
+  const action = await screen.findByRole('button',{name:'Apply revision'}) as HTMLButtonElement;
+  expect(action.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox',{name:'I checked these changes against the source.'}));
+  expect(action.disabled).toBe(false);
+  fireEvent.click(action);
+  expect(apply).toHaveBeenCalledWith(revised);
+});

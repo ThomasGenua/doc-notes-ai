@@ -546,6 +546,7 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     }
   });
   it('routes clinical counts only to accepted coverage, invalidates acknowledgement and limits aggregate sharing', async () => {
+    const { billingBoard } = await import('./visit-board.js');
     const { clinicOutcomes } = await import('../clinical/connected/clinic-outcomes.js');
     const { inboxAction } = await import('../clinical/connected/inbox.js');
     const { coverageAction } = await import('../clinical/connected/coverage.js');
@@ -560,12 +561,22 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         [actor.userId, patient],
       );
     });
+    await db.withoutActor(tx => tx.query(
+      `INSERT INTO public.pilot_metric_events(physician_id,note_id,event,duration_ms,edited_sections)
+       VALUES($1,$2,'note_approved',120000,8),($1,$2,'note_approved',120000,8)`, [actor.userId,note]));
     const list = async (a: Actor) =>
       (await clinicOutcomes(a, 'list', {})) as {
         alerts: { owner: string; fingerprint: string; seen: string | null }[];
-        metrics: { recovered: string }[];
+        metrics: { recovered: string; measured:number; edited:number; reviewedMinutes:number; unbilled:number }[];
       };
-    assert.equal((await list(actor)).metrics.length, 1);
+    const own = (await list(actor)).metrics;
+    assert.equal(own.length, 1);
+    assert.equal(own[0]?.measured, 1);
+    assert.equal(own[0]?.edited, 1);
+    assert.equal(own[0]?.reviewedMinutes, 2);
+    const { billing } = await billingBoard(actor, {from:day,through:day});
+    assert.equal(billing?.items.find(row => row.noteId === note)?.reviewMs,120000);
+    assert.equal(typeof own[0]?.unbilled, 'number');
     await clinicOutcomes(other, 'sharing', { practiceId: practice, enabled: true });
     assert.equal((await list(actor)).metrics.length, 2);
     assert.equal((await list(other)).metrics.length, 1);
@@ -867,6 +878,9 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       const mixed = await board();
       assert.equal(mixed.shortCents, 200);
       assert.equal(mixed.rejectedServices, 1);
+      const rejected = async () => (await billingBoard(actor, { from: day, through: day })).billing!.denials
+        .find(d => d.code === extra.code);
+      assert.deepEqual(await rejected(), {code:extra.code, total:1, rejected:1, reasons:[]});
       assert.equal(mixed.stage, 'adjusted');
       assert.ok((await preview(input)).issues.length);
       const h = (await accountAction(actor, 'history', target)) as { events: { service_lines: unknown[] }[] };
@@ -888,6 +902,7 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       );
       assert.equal((await board()).flag, 'closed');
       assert.equal((await board()).shortCents, 0);
+      assert.equal(await rejected(), undefined);
     } finally {
       globalThis.fetch = beforeFetch;
       if (beforeToken === undefined) delete process.env.PARTNER_SYNTHETIC_GATEWAY;

@@ -54,3 +54,18 @@ describe('clinic action inbox',()=>{
     expect(screen.getByRole('button',{name:'Save linked task'}).closest('fieldset')?.disabled).toBe(true);
   });
 });
+
+it('orders by operational priority and prepares a follow-up without committing anything',async()=>{
+  render(<ClinicActionInbox daily/>);
+  api.post.mockResolvedValueOnce({data:{items:[{id:'r',kind:'result',title:'Synthetic report',state:'received',
+    patient_id:'p',source_stamp:'s',followup_gap:true,is_owner:true}],nextCursor:null}});
+  fireEvent.click(screen.getByLabelText('Results and referrals without a linked task'));
+  fireEvent.click(screen.getByLabelText('Overdue first, then attention requests and reports'));
+  fireEvent.click(screen.getByRole('button',{name:'Refresh clinic inbox'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Open action'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Prepare follow-up draft'}));
+  expect((screen.getByLabelText('Task title') as HTMLInputElement).value).toBe('Review result and confirm follow-up');
+  expect((screen.getByRole('button',{name:'Save linked task'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(api.post.mock.calls[0][1]).toMatchObject({daily:true,gapsOnly:true,prioritize:true});
+});

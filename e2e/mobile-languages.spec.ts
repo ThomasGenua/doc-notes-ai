@@ -1,4 +1,4 @@
-import { test, expect, PHYSICIANS, openApp } from './fixtures';
+import { test, expect, PHYSICIANS, openApp, API_URL } from './fixtures';
 import { UI_LANGUAGES, type Language } from '../src/lib/uiLanguage';
 import { uiMessage } from '../src/lib/uiMessages';
 
@@ -32,7 +32,7 @@ const PHONE = { width: 393, height: 851 };
 
 /** Resolves once no API request has been in flight for `quietMs`, or after `timeoutMs`. */
 async function apiQuiet(page: import('@playwright/test').Page, quietMs = 750, timeoutMs = 15_000) {
-  const api = (r: import('@playwright/test').Request) => r.url().startsWith('http://localhost:8080');
+  const api = (r: import('@playwright/test').Request) => new URL(r.url()).origin === new URL(API_URL).origin;
   let inflight = 0;
   let last = Date.now();
   const started = (r: import('@playwright/test').Request) => {
@@ -91,7 +91,7 @@ for (const { code } of UI_LANGUAGES) {
     const before = await page.evaluate(() => localStorage.getItem('scribe_preferences_v1'));
     const writes: string[] = [];
     page.on('request', (request) => {
-      if (request.url().startsWith('http://localhost:8080') && request.method() !== 'GET') {
+      if (new URL(request.url()).origin === new URL(API_URL).origin && request.method() !== 'GET') {
         writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
       }
     });

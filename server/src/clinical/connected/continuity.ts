@@ -244,6 +244,38 @@ async function timeline(tx: Executor, actor: Actor, patientId: string) {
   };
 }
 
+// Reviewed locally in the consultation. Preserve original wording and addenda,
+// never treat absence from a later note as clinical resolution.
+async function visitCourse(tx: Executor, actor: Actor, patientId: string) {
+  await chart(tx, actor, patientId);
+  const args = [actor.userId, patientId];
+  const notes = (await tx.query<{id:string; at:Date; label:string; body:string}>(
+    `WITH signed AS (
+       SELECT id,signed_at,chief_complaint,notes FROM public.patient_notes
+       WHERE physician_id=$1 AND patient_id=$2 AND signed_at IS NOT NULL
+       ORDER BY signed_at DESC,id LIMIT 6
+     ) SELECT n.id,n.signed_at AS at,coalesce(n.chief_complaint,'') AS label,
+       concat_ws(E'\\n',n.notes,(SELECT string_agg(concat_ws(' · ',a.created_at::date,a.reason,a.body),E'\\n' ORDER BY a.created_at,a.id)
+         FROM public.note_addenda a WHERE a.physician_id=$1 AND a.note_id=n.id)) AS body
+       FROM signed n ORDER BY n.signed_at DESC,n.id`, args,
+  )).rows;
+  const prescriptions = (await tx.query(
+    `SELECT id,created_at AS at,medication_name AS name,dosage,frequency,status
+       FROM public.prescriptions WHERE physician_id=$1 AND patient_id=$2 ORDER BY created_at DESC,id LIMIT 41`, args,
+  )).rows;
+  const brief = await changeBrief(tx, actor, patientId);
+  if (!('items' in brief)) throw new WorkflowError(409, 'Refresh chart history.');
+  const visits = notes.slice(0,5);
+  if (visits.reduce((n,v)=>n+v.body.length,0)>120000)
+    throw new WorkflowError(413,'Review the full notes in the chart. These visits exceed the comparison limit.');
+  await log(tx, actor, 'course', patientId);
+  return {
+    visits, prescriptions: prescriptions.slice(0,40),
+    pending: brief.items.filter(item => item.pending),
+    partial: brief.partial || notes.length>5 || prescriptions.length>40,
+  };
+}
+
 export async function continuity(actor: Actor, action: string, raw: unknown) {
   if (action === 'suggest') return classify(actor, raw);
   return practiceTransaction(actor, async (tx) => {
@@ -254,6 +286,7 @@ export async function continuity(actor: Actor, action: string, raw: unknown) {
       await log(tx, actor, 'brief-source', b.patientId);
       return changeBrief(tx, actor, b.patientId, b.stamp);
     }
+    if (action === 'course') return visitCourse(tx, actor, parse(scope, raw).patientId);
     if (action === 'timeline') return timeline(tx, actor, parse(scope, raw).patientId);
     if (action === 'link') {
       const b = parse(question, raw);

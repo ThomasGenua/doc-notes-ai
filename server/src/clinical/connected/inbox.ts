@@ -3,7 +3,7 @@ import { withActor,type Actor } from '../../db.js';
 import { audit,chart,digest,id,parse,WorkflowError,writing } from './shared.js';
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
 const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note','care','practice','workbench','workbench_consult'] as const;
-const cursor=z.object({due:day,kind:z.enum(kinds),id}).strict();
+const cursor=z.object({due:day,kind:z.enum(kinds),id,rank:z.int().min(0).max(3).optional()}).strict();
 export async function inboxAction(actor:Actor,action:string,raw:unknown) {
   if(action==='read-referral') {
     const body=parse(z.object({id,patientId:id}).strict(),raw);
@@ -31,7 +31,9 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
     });
   }
   if(action==='list') {
-    const body=parse(z.object({kind:z.enum(kinds).optional(),daily:z.boolean().default(false),overdueOnly:z.boolean().default(false),attentionOnly:z.boolean().default(false),cursor:cursor.optional()}).strict(),raw);
+    const body=parse(z.object({kind:z.enum(kinds).optional(),daily:z.boolean().default(false),overdueOnly:z.boolean().default(false),attentionOnly:z.boolean().default(false),
+      prioritize:z.boolean().default(false),gapsOnly:z.boolean().default(false),cursor:cursor.optional()})
+      .strict().refine(b => !b.cursor || b.prioritize === (b.cursor.rank !== undefined)),raw);
     return withActor(actor,async tx=>{
       await tx.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:actor.userId,role:'authenticated'})]);
       const rows=(await tx.query(`WITH items AS (
@@ -122,14 +124,29 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
         LEFT JOIN public.task_handoffs linked_handoff ON linked_handoff.task_id=t.id AND linked_handoff.state NOT IN ('accepted','cancelled')
         LEFT JOIN public.clinic_work_coverage c ON c.enabled AND c.physician_id=coalesce(linked_handoff.assignee_id,i.assigned_id) AND private.is_practice_member(c.backup_id,c.practice_id)
         LEFT JOIN public.patients p ON p.id=i.patient_id AND p.physician_id=$1
+      ), ranked AS (
+        SELECT *,
+          (kind IN ('result','referral') AND is_owner AND linked_task_id IS NULL
+            AND state NOT IN ('completed','cancelled','communicated')) AS followup_gap,
+          CASE WHEN NOT $9::boolean THEN 0
+               WHEN effective_due<public.clinic_today() THEN 0
+               WHEN source_changed OR needs_attention OR linked_attention OR needs_coverage THEN 1
+               WHEN kind IN ('expected','document') OR (kind IN ('result','referral') AND linked_task_id IS NULL) THEN 2
+               ELSE 3 END AS work_rank
+        FROM enriched
       ) SELECT *,effective_due::text AS due_date,(effective_due<public.clinic_today()) AS overdue,
-        coalesce(effective_due,'9999-12-31'::date)::text AS cursor_due FROM enriched
+        coalesce(effective_due,'9999-12-31'::date)::text AS cursor_due FROM ranked
       WHERE ($2::text IS NULL OR kind=$2) AND (NOT $3 OR effective_due<public.clinic_today())
-        AND (NOT $8 OR $2='task' OR kind<>'task' OR NOT EXISTS(SELECT 1 FROM public.clinic_action_links l JOIN items s ON s.kind=l.source_kind AND s.id=l.source_id WHERE l.physician_id=$1 AND l.task_id=enriched.id))
+        AND (NOT $8 OR $2='task' OR kind<>'task' OR NOT EXISTS(SELECT 1 FROM public.clinic_action_links l JOIN items s ON s.kind=l.source_kind AND s.id=l.source_id WHERE l.physician_id=$1 AND l.task_id=ranked.id))
         AND (NOT $4 OR needs_attention OR linked_attention OR needs_coverage OR source_changed)
-        AND ($5::date IS NULL OR (coalesce(effective_due,'9999-12-31'::date),kind,id)>($5::date,$6::text,$7::uuid))
-      ORDER BY coalesce(effective_due,'9999-12-31'::date),kind,id LIMIT 21`,[actor.userId,body.kind ?? null,body.overdueOnly,body.attentionOnly,body.cursor?.due ?? null,body.cursor?.kind ?? null,body.cursor?.id ?? null,body.daily])).rows;
-      const last=rows[19];return {items:rows.slice(0,20),nextCursor:rows.length>20?{due:last!.cursor_due,kind:last!.kind,id:last!.id}:null};
+        AND (NOT $10::boolean OR followup_gap)
+        AND ($5::date IS NULL OR (work_rank,coalesce(effective_due,'9999-12-31'::date),kind,id)>($11::int,$5::date,$6::text,$7::uuid))
+      ORDER BY work_rank,coalesce(effective_due,'9999-12-31'::date),kind,id LIMIT 21`,
+        [actor.userId,body.kind ?? null,body.overdueOnly,body.attentionOnly,body.cursor?.due ?? null,
+          body.cursor?.kind ?? null,body.cursor?.id ?? null,body.daily,body.prioritize,body.gapsOnly,body.cursor?.rank ?? 0])).rows;
+      const last=rows[19];
+      return {items:rows.slice(0,20),nextCursor:rows.length>20?{due:last!.cursor_due,kind:last!.kind,id:last!.id,
+        ...(body.prioritize?{rank:last!.work_rank}:{})}:null};
     });
   }
   if(action==='clear-coverage') {

@@ -5,23 +5,14 @@ import { apiPost } from '@/lib/api/client';
 import type { ClinicOutcomes, ClinicMetric } from '@/lib/api/database.types';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
-function summary(rows: ClinicMetric[]) {
-  const baseline = rows.filter((r) => r.saved != null);
-  return {
-    clinicians: rows.length,
-    signed: rows.reduce((n, r) => n + r.signed, 0),
-    assisted: rows.reduce((n, r) => n + r.assisted, 0),
-    open: rows.reduce((n, r) => n + r.outstanding, 0),
-    recovered: rows.reduce((n, r) => n + Number(r.recovered), 0),
-    minutes: baseline.length ? baseline.reduce((n, r) => n + Number(r.saved), 0).toFixed(1) : '',
-    samples: rows.reduce((n, r) => n + r.samples, 0),
-  };
-}
+import { practiceValue as summary } from '@/lib/practiceValue';
+import { PracticeValue } from './PracticeValue';
+
 function exportSummary(rows: ClinicMetric[]) {
   const m = summary(rows);
   const content = [
-    'as_of_utc,days,clinicians,signed,assisted,open_tasks_now,observed_minutes_saved,paired_assisted_samples' +
-      (rows[0]?.recovered == null ? '' : ',recovered_cad_cents'),
+    'as_of_utc,days,clinicians,signed,assisted,open_tasks_now,observed_minutes_saved,paired_assisted_samples,active_review_minutes,notes_timed,edited,edits_measured' +
+      (rows[0]?.recovered == null ? '' : ',recovered_cad_cents,without_billing_decision'),
     [
       new Date().toISOString(),
       30,
@@ -31,7 +22,11 @@ function exportSummary(rows: ClinicMetric[]) {
       m.open,
       m.minutes,
       m.samples,
-      ...(rows[0]?.recovered == null ? [] : [m.recovered]),
+      m.review,
+      m.measured,
+      m.edited,
+      m.editsMeasured,
+      ...(rows[0]?.recovered == null ? [] : [m.recovered, m.unbilled ?? '']),
     ].join(','),
   ].join('\r\n');
   const url = URL.createObjectURL(new Blob([content], { type: 'text/csv' }));
@@ -169,6 +164,7 @@ export function ClinicOutcomesPanel() {
               </div>
             ))}
           </dl>
+          <PracticeValue key={data.clinic.id} total={total} />
           <div className="overflow-auto">
             <table className="w-full text-left">
               <thead>
@@ -197,7 +193,11 @@ export function ClinicOutcomesPanel() {
                     <td>{r.outstanding}</td>
                     <td>{r.saved ?? '—'}</td>
                     <td>{r.samples}</td>
-                    {showRecovery && <td>{'CAD ' + (Number(r.recovered) / 100).toFixed(2)}</td>}
+                    {showRecovery && (
+                      <td>
+                        {'CAD ' + ((Number(r.recovered) + Number(r.localRecovery ?? 0)) / 100).toFixed(2)}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

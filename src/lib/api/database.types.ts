@@ -36,7 +36,7 @@ export interface VisitAccountRow {
   model?: string;
   amount: number;
   paid: number;
-  reviewMs: number;
+  reviewMs: number | null;
   age: number;
   flag?: 'documentation' | 'conflict' | 'rejected' | 'amended' | 'difference' | 'missing' | 'closed' | 'stalled' | 'pending';
   due?: string;
@@ -53,7 +53,14 @@ export interface VisitAccountRow {
   closedAt?:string|null;
   recovered?:number;
 }
+export interface DenialSummary {
+  code: string;
+  total: number;
+  rejected: number;
+  reasons: Array<{code: string; count: number}>;
+}
 export interface ClinicBilling {
+  denials?: DenialSummary[];
   claimProtocol?: 'services-v2';
   feeBook:OntarioBook;
   paymentReminders: number;
@@ -103,6 +110,8 @@ export interface ClinicAlert {
 export interface ClinicMetric {
  name:string;mine:boolean;sharing:boolean; signed:number;assisted:number;
  outstanding:number;saved:number|null;samples:number;recovered:string|null;
+ measured?:number; reviewedMinutes?:number|null; editsMeasured?:number; edited?:number;
+ unbilled?:number|null; localRecovery?:string|null;
 }
 export interface ClinicOutcomes {
  clinic:{id:string;name:string;role:string}|null;

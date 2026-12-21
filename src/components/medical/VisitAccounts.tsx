@@ -1,3 +1,4 @@
+import { DenialReview } from './DenialReview';
 import { OhipFeeReview } from './OhipFeeReview';
 import { OhipLedger } from './OhipLedger';
 import { OhipVisit } from './OhipVisit';
@@ -200,6 +201,9 @@ function Prepare({ row, done, board }: { row: VisitAccountRow; done: () => void;
           </label>
         )}
       </div>
+      {kind === 'claim' && fields.model === 'fee' && (
+        <DenialReview history={board.denials} codes={multi ? selected : [fields.code]} />
+      )}
       {multi && kind === 'claim' && fields.model === 'fee' && (
         <div className="space-y-3">
           {row.noteId &&
@@ -607,7 +611,8 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   const paid = rows.reduce((sum, r) => sum + r.paid, 0);
   const tracked = rows.filter((r) => r.kind === 'claim' && r.stage !== 'rejected' && r.model !== 'shadow');
   const outstanding = tracked.reduce((sum, r) => sum + Math.max(0, r.amount - r.paid), 0);
-  const review = rows.reduce((sum, r) => sum + r.reviewMs, 0);
+  const timed = rows.filter((r) => r.reviewMs != null);
+  const review = timed.reduce((sum, r) => sum + (r.reviewMs ?? 0), 0);
   const flags = {
     missing: ui('Missing billing decision'),
     stalled: ui('Stalled'),
@@ -664,7 +669,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               [ui('Needs attention'), open.length],
               [ui('Partner balance'), dollars(outstanding)],
               [ui('Payments recorded'), dollars(paid)],
-              [ui('Note review time'), ui('{count} minutes', { count: Math.round(review / 60000) })],
+              [ui('Note review time'), timed.length ? ui('{count} minutes', { count: Math.round(review / 60000) }) + ' · ' + timed.length + ' ' + ui('Notes') : '—'],
             ].map(([label, value]) => (
               <div className="rounded-lg border p-3" key={label}>
                 <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -678,6 +683,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               {dollars(trackedReviews.reduce((sum, r) => sum + (r.recovered ?? 0), 0))}
             </strong>
           </p>
+          <DenialReview history={data.denials} />
           <OhipLedger board={data} done={refresh} />
           <div className="flex flex-wrap gap-2">
             {[
@@ -815,6 +821,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                       <RecoveryReview row={row} board={data} done={refresh} />
                       {row.accountId && <Existing row={row} board={data} done={refresh} />}
                       <OhipVisit
+                        denials={data.denials}
                         row={row}
                         done={refresh}
                         onHold={() =>
