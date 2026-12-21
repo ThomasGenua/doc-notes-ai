@@ -259,6 +259,7 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     await recoveryAction(actor, { ...track, stamp: (await latest()).stamp, close: true });
     await accountAction(actor, 'receipt', { id: requestId, signed: await seal(out.requestHash, 3, 3900) });
     assert.equal((await latest()).recovered, 100);
+    assert.deepEqual((await latest()).firstReport, { channel: 'partner', status: 'adjusted', paidCents: 3800 });
   });
   it('supports partial invoice payments, exact retries and eligibility checks', async () => {
     const { accountAction } = await import('./visit-accounts.js');
@@ -372,15 +373,34 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         .setExpirationTime('1h')
         .setProtectedHeader({ alg: 'EdDSA' })
         .sign(keys.privateKey);
-    await accountAction(actor, 'receipt', { id: requestId, signed: await response(1, 'rejected') });
+    const { billingBoard } = await import('./visit-board.js');
+    const first = async () =>
+      (await billingBoard(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === id)!.firstReport;
+    assert.equal(await first(), undefined);
+    await accountAction(actor, 'receipt', { id: requestId, signed: await response(1, 'received') });
+    assert.equal(await first(), undefined);
+    await accountAction(actor, 'receipt', { id: requestId, signed: await response(2, 'submitted') });
+    assert.deepEqual(await first(), { channel: 'partner', status: 'pending', paidCents: null });
+    await accountAction(actor, 'receipt', { id: requestId, signed: await response(3, 'rejected') });
     await assert.rejects(
-      accountAction(actor, 'receipt', { id: requestId, signed: await response(2, 'submitted') }),
+      accountAction(actor, 'receipt', { id: requestId, signed: await response(4, 'submitted') }),
     );
     const replacement = await preview();
     assert.equal(replacement.packet.corrects, requestId);
     assert.equal(replacement.packet.priorReference, 'R1');
     assert.deepEqual(replacement.issues, []);
-    await accountAction(actor, 'prepare', { ...submit, requestId: randomUUID(), hash: replacement.hash });
+    const corrected = randomUUID();
+    await accountAction(actor, 'prepare', { ...submit, requestId: corrected, hash: replacement.hash });
+    const original = { channel: 'partner', status: 'rejected', paidCents: 0 };
+    assert.deepEqual(await first(), original);
+    const packet = (await accountAction(actor, 'export', { id: corrected })) as { requestHash: string };
+    const signed = await new SignJWT({
+      requestId: corrected, requestHash: packet.requestHash, revision: 1,
+      reference: 'R2', stage: 'paid', paidCents: fields.amount,
+    }).setIssuer('sample').setAudience('gptdoc-visit-v1').setIssuedAt()
+      .setExpirationTime('1h').setProtectedHeader({ alg: 'EdDSA' }).sign(keys.privateKey);
+    await accountAction(actor, 'receipt', { id: corrected, signed });
+    assert.deepEqual(await first(), original);
   });
   it('binds inbox tasks to a particular version of a source and chart', async () => {
     const { continuity } = await import('../clinical/connected/continuity.js');
@@ -878,6 +898,7 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       const mixed = await board();
       assert.equal(mixed.shortCents, 200);
       assert.equal(mixed.rejectedServices, 1);
+      assert.deepEqual(mixed.firstReport, { channel: 'partner', status: 'rejected', paidCents: 3800 });
       const rejected = async () => (await billingBoard(actor, { from: day, through: day })).billing!.denials
         .find(d => d.code === extra.code);
       assert.deepEqual(await rejected(), {code:extra.code, total:1, rejected:1, reasons:[]});
@@ -903,6 +924,8 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       assert.equal((await board()).flag, 'closed');
       assert.equal((await board()).shortCents, 0);
       assert.equal(await rejected(), undefined);
+      assert.deepEqual((await board()).firstReport, mixed.firstReport);
+      assert.equal((await board()).paid, 5000);
     } finally {
       globalThis.fetch = beforeFetch;
       if (beforeToken === undefined) delete process.env.PARTNER_SYNTHETIC_GATEWAY;

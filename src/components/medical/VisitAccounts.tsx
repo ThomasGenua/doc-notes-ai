@@ -1,9 +1,10 @@
+import { FirstReportReview, ReportFilterLabel, type ReportFilter } from './FirstReportReview';
 import { DenialReview } from './DenialReview';
 import { OhipFeeReview } from './OhipFeeReview';
 import { OhipLedger } from './OhipLedger';
 import { OhipVisit } from './OhipVisit';
 import { RecoveryReview, TomorrowReview } from './RecoveryReview';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Banknote, CheckCircle2, ChevronRight, Download, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -546,7 +547,8 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   const [data, setData] = useState<ClinicBilling | null>(null);
   const [error, setError] = useState(false);
   const [active, setActive] = useState('');
-  const [list, setList] = useState('action');
+  const [list, setList] = useState<string | ReportFilter>('action');
+  const results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   if (region.clinicalRegion !== 'CA' || region.province !== 'ON') return null;
   async function refresh() {
@@ -577,19 +579,21 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
         (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity) || (b.shortCents ?? 0) - (a.shortCents ?? 0),
     );
   const filtered =
-    list === 'missed'
-      ? opportunities
-      : list === 'ohip'
-        ? rows.filter((r) => r.localRevision)
-        : list === 'tracked'
-          ? trackedReviews
-          : list === 'deadline'
-            ? deadlines
-            : list === 'action'
-              ? open
-              : list === 'precheck'
-                ? (data?.scheduled ?? [])
-                : rows;
+    typeof list !== 'string'
+      ? rows.filter((r) => r.firstReport?.channel === list.channel && r.firstReport.status === list.status)
+      : list === 'missed'
+        ? opportunities
+        : list === 'ohip'
+          ? rows.filter((r) => r.localRevision)
+          : list === 'tracked'
+            ? trackedReviews
+            : list === 'deadline'
+              ? deadlines
+              : list === 'action'
+                ? open
+                : list === 'precheck'
+                  ? (data?.scheduled ?? [])
+                  : rows;
   const term = query.trim().toLowerCase();
   const visible = term
     ? filtered.filter((r) =>
@@ -640,6 +644,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               disabled={client.busy}
               onChange={(e) => {
                 setRange({ ...range, [k]: e.target.value });
+                if (typeof list !== 'string') setList('action');
                 setData(null);
                 setActive('');
               }}
@@ -669,7 +674,16 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               [ui('Needs attention'), open.length],
               [ui('Partner balance'), dollars(outstanding)],
               [ui('Payments recorded'), dollars(paid)],
-              [ui('Note review time'), timed.length ? ui('{count} minutes', { count: Math.round(review / 60000) }) + ' · ' + timed.length + ' ' + ui('Notes') : '—'],
+              [
+                ui('Note review time'),
+                timed.length
+                  ? ui('{count} minutes', { count: Math.round(review / 60000) }) +
+                    ' · ' +
+                    timed.length +
+                    ' ' +
+                    ui('Notes')
+                  : '—',
+              ],
             ].map(([label, value]) => (
               <div className="rounded-lg border p-3" key={label}>
                 <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -683,9 +697,24 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               {dollars(trackedReviews.reduce((sum, r) => sum + (r.recovered ?? 0), 0))}
             </strong>
           </p>
+          <FirstReportReview
+            board={data}
+            range={range}
+            onFilter={(filter) => {
+              setActive('');
+              setQuery('');
+              setList(filter);
+              results.current?.focus();
+            }}
+          />
           <DenialReview history={data.denials} />
           <OhipLedger board={data} done={refresh} />
-          <div className="flex flex-wrap gap-2">
+          <div ref={results} tabIndex={-1} className="flex scroll-mt-20 flex-wrap gap-2">
+            {typeof list !== 'string' && (
+              <p className="w-full font-semibold" role="status">
+                <ReportFilterLabel filter={list} /> ({filtered.length})
+              </p>
+            )}
             {[
               ['missed', ui('Potential missed billing') + ' (' + opportunities.length + ')'],
               ['ohip', ui('OHIP claims')],

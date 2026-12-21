@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
 import { test, expect, signInAs, FRONT_DESK_ACCOUNTS, API_URL } from './fixtures';
 
 const { Client } = createRequire(new URL('../server/package.json', import.meta.url))(
@@ -148,6 +149,14 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await board.getByLabel('Upload reference').fill('Synthetic test upload');
     await button('I uploaded this entire file through GO Secure').click();
     await expect(visit).toContainText('submitted');
+    const reports = board.locator('summary', { hasText: 'First report and current payments' });
+    await reports.click();
+    const local = board
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Local OHIP' }) })
+      .last();
+    await local.getByRole('button', { name: /Awaiting first report/ }).click();
+    await expect(visit).toBeVisible();
     await visit.click();
     await button('Review OHIP claim').click();
     const payment = board
@@ -163,6 +172,24 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await expect(visit).toHaveCount(0);
     await button('OHIP claims').click();
     await expect(visit).toContainText('paid');
+    // Compare the same clinic population before and after a revision. Other
+    // visits may already be present in this synthetic database.
+    async function exportMonth() {
+      const download = button('Export monthly outcomes');
+      if (!(await download.isVisible())) await reports.click();
+      const received = page.waitForEvent('download');
+      await download.click();
+      const file = await received;
+      expect(file.suggestedFilename()).toBe('billing-outcomes.csv');
+      const csv = await readFile(await file.path(), 'utf8');
+      for (const secret of [name, note, patient, '9876543217', 'A007A', 'Synthetic test advice'])
+        expect(csv).not.toContain(secret);
+      const [header, ...lines] = csv.trim().split(/\r?\n/);
+      const row = lines.find((line) => line.includes(',ohip,'))!.split(',');
+      return Object.fromEntries(header.split(',').map((key, i) => [key, row[i]]));
+    }
+    const first = await exportMonth();
+    expect(Number(first.first_paid_as_billed)).toBeGreaterThan(0);
     await visit.click();
     await button('Review OHIP claim').click();
     await board.locator('summary', { hasText: 'Synthetic test upload' }).click();
@@ -236,6 +263,12 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await ack.check();
     await submit.click();
     await expect(follow).not.toHaveAttribute('open', '');
+    const corrected = await exportMonth();
+    expect(corrected).toEqual({
+      ...first,
+      current_paid_cad_cents: String(Number(first.current_paid_cad_cents) - 145),
+      change_cad_cents: String(Number(first.change_cad_cents) - 145),
+    });
     await expand();
     await expect(claim).toContainText('New report since last review');
     await expect(claim).toContainText('Shortfall · $1.45');

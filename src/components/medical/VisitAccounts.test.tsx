@@ -107,3 +107,57 @@ it('adds a reviewed partner service once and invalidates approval after a change
   expect(screen.queryByText('Save decision for this visit')).toBeNull();
   expect(screen.getAllByLabelText('Fee code')).toHaveLength(1);
 });
+
+it('opens corrected rejections and pending visits for the chosen channel despite an earlier search', async () => {
+  const row = {
+    day: '2026-01-10',
+    patient: 'Corrected',
+    noteId: 'visit',
+    flag: 'closed',
+    amount: 6200,
+    paid: 6200,
+    firstReport: { channel: 'partner', status: 'rejected', paidCents: 5000 },
+  };
+  run.mockResolvedValueOnce({
+    billing: {
+      items: [
+        row,
+        {
+          ...row,
+          noteId: 'other',
+          patient: 'Local visit',
+          firstReport: { channel: 'ohip', status: 'paid', paidCents: 6200 },
+        },
+        {
+          ...row,
+          noteId: 'waiting',
+          patient: 'Waiting',
+          flag: 'pending',
+          paid: 0,
+          firstReport: { channel: 'partner', status: 'pending', paidCents: null },
+        },
+      ],
+      scheduled: [],
+      generated: [],
+      submitted: [],
+      more: false,
+    },
+  });
+  render(<VisitAccounts />);
+  fireEvent.click(screen.getByText('Visit billing and reconciliation'));
+  fireEvent.click(screen.getByText('Review visits'));
+  fireEvent.click(await screen.findByText('First report and current payments'));
+  expect(screen.getByText('$12.00')).toBeTruthy();
+  expect(screen.getAllByText('0/1 · 0%')).toHaveLength(2);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'other search' } });
+  fireEvent.click(screen.getByRole('button', { name: 'First report with rejections (1)' }));
+  expect(screen.getByText('Corrected')).toBeTruthy();
+  expect(screen.queryByText('Waiting')).toBeNull();
+  expect(screen.queryByText('Local visit')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Awaiting first report (1)' }));
+  expect(screen.getByText('Waiting')).toBeTruthy();
+  expect(screen.queryByText('Corrected')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'All visits' }));
+  expect(screen.getByText('Local visit')).toBeTruthy();
+  expect(screen.getByText('Corrected')).toBeTruthy();
+});

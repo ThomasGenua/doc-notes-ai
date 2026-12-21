@@ -24,6 +24,11 @@ export interface VisitAccountRow {
   local?: string | null;
   localRevision?:string|null;
   localItems?:OntarioItem[]|null;
+  firstReport?: {
+    channel: 'ohip' | 'partner';
+    status: 'pending' | 'paid' | 'adjusted' | 'rejected';
+    paidCents: number | null;
+  };
   missingServices?: Array<{ code: string; unitCents: number | null }>;
   unbilled?: boolean;
   shortCents?: number;

@@ -215,7 +215,9 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.deepEqual(await run('download', { id: generated.batchId, confirmed: true }), generated);
     await assert.rejects(run('export', pick), /Refresh/);
     await assert.rejects(action(other, 'download', { id: generated.batchId, confirmed: true }), /Ontario/);
+    assert.equal((await current()).firstReport, undefined);
     await run('cancelled', { id: generated.batchId, confirmed: true, reference: 'Never uploaded' });
+    assert.equal((await current()).firstReport, undefined);
     await assert.rejects(
       run('submitted', { id: generated.batchId, confirmed: true, reference: 'Late upload' }),
       /Refresh/,
@@ -226,6 +228,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     await ready();
     const file = await run<Batch>('export', await selection());
     await run('submitted', { id: file.batchId, confirmed: true, reference: 'Synthetic upload' });
+    assert.deepEqual((await current()).firstReport, { channel: 'ohip', status: 'pending', paidCents: null });
     const pending = await queue();
     assert.equal(pending.count, 1);
     assert.equal(pending.awaiting, 8000);
@@ -324,6 +327,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(changed.short, 0);
     assert.equal(changed.items[0]?.rejected, 2000);
     const row = await current();
+    assert.deepEqual(row.firstReport, { channel: 'ohip', status: 'rejected', paidCents: 6000 });
     assert.equal(row.flag, 'rejected');
     assert.equal(row.paid, 6000);
     assert.equal(row.rejectedFee, 2000);
@@ -378,6 +382,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal((await current()).paid, 7550);
     await amount(2000);
     assert.equal((await current()).paid, 8000);
+    assert.deepEqual((await current()).firstReport, row.firstReport);
     assert.equal((await current()).flag, 'closed');
     const history = (await open()).history;
     assert.equal(history.length, 3);
@@ -492,6 +497,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     await run('payment-report', adjustment);
     await assert.rejects(run('payment-report', adjustment), /Refresh/);
     assert.equal((await current()).paid, 7200);
+    assert.deepEqual((await current()).firstReport, { channel: 'ohip', status: 'rejected', paidCents: 6000 });
     assert.equal((await current()).carriedPaid, 5400);
     assert.equal((await current()).local, 'paid');
     assert.equal((await queue('short')).short, 800);
@@ -716,6 +722,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(result.short, 200);
     const posted = await find();
     assert.deepEqual(posted.missingServices, []);
+    assert.deepEqual(posted.firstReport, { channel: 'ohip', status: 'adjusted', paidCents: 2000 });
     assert.equal(posted.shortCents, 200);
     assert.equal(posted.flag, 'difference');
     assert.equal(result.excess, 200);

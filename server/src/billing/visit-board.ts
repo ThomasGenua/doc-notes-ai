@@ -1,3 +1,4 @@
+import { firstReports } from './first-reports.js';
 import { denialHistory } from './denial-history.js';
 import { z } from 'zod';
 import type { Actor, Executor } from '../db.js';
@@ -218,6 +219,20 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
         selected: r.localItems.map((i: { feeCode: string }) => i.feeCode),
       })),
   );
+  const reports = await firstReports(
+    tx,
+    actor.userId,
+    clinic.id,
+    page
+      .filter(
+        (r) =>
+          r.signed &&
+          r.noteId &&
+          ((r.localRevision && r.claims === 1 && !r.stage) ||
+            (r.kind === 'claim' && r.model === 'fee' && !r.claims)),
+      )
+      .map((r) => r.noteId),
+  );
   const items = page.map((r) => {
     const rules =
       r.localRevision || (!r.stage && book.version) ? scheduleFor(book, r.day) : rulesFor(r.day, contract);
@@ -246,6 +261,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     const daysLeft = deadlineDay ? (Date.parse(deadlineDay) - Date.parse(today)) / 86400000 : null;
     return {
       ...r,
+      firstReport: reports.get(r.noteId),
       missingServices: cues.get(r.noteId) ?? [],
       unbilled: flag === 'missing' && r.day <= today,
       flag,
