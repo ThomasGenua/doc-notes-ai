@@ -219,7 +219,7 @@ export function EvidenceDifferences({
                     rel="noopener noreferrer"
                     className="underline"
                   >
-                    PMID {m.pmid} · {m.title}
+                    {ui('PMID')} {m.pmid} · {m.title}
                   </a>
                 ) : (
                   m.jurisdiction + ' · ' + m.title
