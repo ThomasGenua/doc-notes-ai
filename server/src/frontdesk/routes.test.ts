@@ -121,6 +121,14 @@ describe('the front desk', { skip: !HAS_DB }, () => {
   const allow = (who: Account, allowed: boolean, practice = practiceId) => send(who, 'PUT', '/front-desk/clinician', { practiceId: practice, allowed });
   const schedule = (who: Account, practice = practiceId) => call(who, `/front-desk/schedule?practiceId=${practice}&date=${day}`);
   const refusal = async (response: Response) => [response.status, ((await response.json()) as Json).code];
+  /** A clinic of its own: one clinician with an open schedule, one staff member with a seat. Request limits are per account. */
+  async function openDesk(name: string): Promise<{ clinic: string; doctor: Account; desk: Account }> {
+    const [doctor, desk] = await Promise.all([account(name), account(`Desk of ${name}`)]);
+    const clinic = await practice([[doctor, 'owner'], [desk, 'staff']]);
+    await staffSeats(clinic, 1);
+    assert.equal((await allow(doctor, true, clinic)).status, 200);
+    return { clinic, doctor, desk };
+  }
 
   it('requires short-notice opt-in and makes concurrent phone holds and bookings exclusive',async()=>{
     const [provider,staff,lateStaff]=await Promise.all([account('Short-notice Clinician'),account('Short-notice Desk One'),account('Short-notice Desk Two')]);
@@ -319,6 +327,132 @@ describe('the front desk', { skip: !HAS_DB }, () => {
       assert.equal((await send(staff,'PATCH','/front-desk/patients/'+created.id,{practiceId,healthCardNumber:'1234567890'})).status,400);
     } finally {
       await changeCountry('CA');
+    }
+  });
+
+  it('finds a name typed without its accents or punctuation, and a date of birth however it is written', async () => {
+    const { clinic, doctor, desk } = await openDesk('Search Clinician');
+    const cote = await patient(doctor, 'Zoé', 'Côté-Lévesque');
+    const obrien = await patient(doctor, 'Quinn', 'O’Brien');
+    // Accents stored as separate marks, as some keyboards and imports write them.
+    const marked = await patient(doctor, 'Rene\u0301e', 'Be\u0301langer');
+    await db.adminPool.query("UPDATE public.patients SET date_of_birth = '1951-02-03' WHERE id = $1", [cote]);
+    const found = async (q: string) => {
+      const response = await call(desk, `/front-desk/patients?practiceId=${clinic}&clinicianId=${doctor.id}&q=${encodeURIComponent(q)}`);
+      assert.equal(response.status, 200, q);
+      const body = (await response.json()) as { patients: Json[]; more: boolean };
+      assert.equal(body.more, false, q);
+      return body.patients.map((p) => p.id);
+    };
+    for (const q of ['cote', 'CÔTÉ', 'cote levesque', 'zoe cote-lev', 'levesque zoe', '1951-02-03', '1951/2/3', '19510203', '03/02/1951', '02/03/1951']) assert.deepEqual(await found(q), [cote], q);
+    for (const q of ["o'brien", 'obrien', 'O’Brien']) assert.deepEqual(await found(q), [obrien], q);
+    for (const q of ['belanger', 'renée bél']) assert.deepEqual(await found(q), [marked], q);
+    assert.deepEqual(await found('nobody-like-this'), []);
+
+    // Whose records a search showed is in the clinician's log, not only how many.
+    await found('obrien');
+    const { rows } = await db.adminPool.query<{ new_values: Json }>(
+      `SELECT new_values FROM public.audit_logs WHERE physician_id = $1 AND actor_id = $2 AND table_name = 'patients' AND action = 'view' ORDER BY seq DESC LIMIT 1`,
+      [doctor.id, desk.id],
+    );
+    assert.deepEqual([rows[0]?.new_values.results, rows[0]?.new_values.patient_ids], [1, [obrien]]);
+  });
+
+  it('says when a search matches more patients than it shows', async () => {
+    const { clinic, doctor, desk } = await openDesk('Long List');
+    await db.adminPool.query(
+      `INSERT INTO public.patients (id, physician_id, first_name, last_name)
+       SELECT gen_random_uuid(), $1, 'Many' || n, 'Similarname' FROM generate_series(1, 21) n`,
+      [doctor.id],
+    );
+    const search = async (q: string) => (await (await call(desk, `/front-desk/patients?practiceId=${clinic}&clinicianId=${doctor.id}&q=${encodeURIComponent(q)}`)).json()) as { patients: Json[]; more: boolean };
+    const all = await search('similarname');
+    assert.deepEqual([all.patients.length, all.more], [20, true]);
+    const one = await search('many21 similarname');
+    assert.deepEqual([one.patients.length, one.more], [1, false]);
+  });
+
+  it('asks before making a second chart for a patient already on the list', async () => {
+    const { clinic, doctor, desk } = await openDesk('One Chart Each');
+    const register = async (body: Json) => {
+      const response = await send(desk, 'POST', '/front-desk/patients', { practiceId: clinic, clinicianId: doctor.id, ...body });
+      return { status: response.status, ...((await response.json()) as { patient: Json | null; matches?: Json[] }) };
+    };
+    const listed = async () => (await db.adminPool.query<{ n: number }>('SELECT count(*)::int AS n FROM public.patients WHERE physician_id = $1', [doctor.id])).rows[0]!.n;
+
+    const first = await register({ firstName: 'Élodie', lastName: 'Gagné', dateOfBirth: '1984-03-02', healthCardNumber: '5584-486-674 AB', healthCardProvince: 'ON' });
+    assert.equal(first.status, 201);
+    const id = first.patient!.id;
+
+    // Nobody is registered: the desk is shown who it may be.
+    const again: Array<[string, Json]> = [
+      ['the same person, without the accents', { firstName: 'elodie', lastName: 'GAGNE', dateOfBirth: '1984-03-02' }],
+      ['the names the other way round', { firstName: 'Gagné', lastName: 'Élodie', dateOfBirth: '1984-03-02' }],
+      ['a short first name', { firstName: 'Lo', lastName: 'Gagné', dateOfBirth: '1984-03-02' }],
+      ['no date of birth to tell them apart', { firstName: 'Élodie', lastName: 'Gagné' }],
+      ['a new version of the same health card', { firstName: 'E', lastName: 'Married-Name', dateOfBirth: '1990-01-01', healthCardNumber: '5584486674XY', healthCardProvince: 'ON' }],
+    ];
+    for (const [what, body] of again) {
+      const answer = await register(body);
+      assert.deepEqual([answer.status, answer.patient, answer.matches?.map((m) => m.id)], [200, null, [id]], what);
+      assert.equal('allergies' in answer.matches![0]!, false);
+    }
+    assert.equal(await listed(), 1);
+    const { rows } = await db.adminPool.query<{ new_values: Json }>(
+      `SELECT new_values FROM public.audit_logs WHERE physician_id = $1 AND actor_id = $2 AND table_name = 'patients' AND action = 'view' ORDER BY seq DESC LIMIT 1`,
+      [doctor.id, desk.id],
+    );
+    assert.deepEqual([rows[0]?.new_values.view, rows[0]?.new_values.patient_ids], ['registration_match', [id]]);
+
+    // Somebody else with the same name, told apart by their date of birth, is not asked about.
+    assert.equal((await register({ firstName: 'Élodie', lastName: 'Gagné', dateOfBirth: '2001-09-09' })).status, 201);
+    // A twin is asked about once, and registered when the desk says so.
+    const twin = { firstName: 'Émile', lastName: 'Gagné', dateOfBirth: '1984-03-02' };
+    assert.equal((await register(twin)).status, 200);
+    assert.equal((await register({ ...twin, confirmedNew: true })).status, 201);
+    assert.equal(await listed(), 3);
+
+    // Two desks registering one patient at once make one chart.
+    const newborn = { firstName: 'Bébé', lastName: 'Gagnon', dateOfBirth: '2026-01-05' };
+    const both = await Promise.all([register(newborn), register(newborn)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 201]);
+    assert.equal(await listed(), 4);
+  });
+
+  it('answers a desk that asks again with nobody’s visits until the day changes, and records only what it showed', async () => {
+    const { clinic, doctor, desk } = await openDesk('Watched Day');
+    const someone = await patient(doctor, 'Ivy', 'Watched');
+    const id = await visit(doctor, someone, at('15:00'));
+    type Day = { version: string; unchanged?: boolean; visits: Json[]; more: boolean; clinicians?: Json[] };
+    const ask = async (known = '') => (await (await call(desk, `/front-desk/schedule?practiceId=${clinic}&date=${day}${known && `&known=${known}`}`)).json()) as Day;
+    const looks = async () => (await db.adminPool.query<{ new_values: Json }>(
+      `SELECT new_values FROM public.audit_logs WHERE physician_id = $1 AND actor_id = $2 AND action = 'view' AND table_name = 'appointments' ORDER BY seq`,
+      [doctor.id, desk.id],
+    )).rows.map((row) => row.new_values);
+
+    const first = await ask();
+    assert.deepEqual([first.visits.map((v) => v.id), first.more, first.unchanged], [[id], false, undefined]);
+    const again = await ask(first.version);
+    assert.deepEqual([again.unchanged, again.visits, again.version], [true, [], first.version]);
+    assert.deepEqual((await looks()).map((look) => [look.visits, look.patient_ids]), [[1, [someone]]]);
+
+    // Another desk confirms the visit: the next question is answered in full, and recorded.
+    assert.equal((await send(desk, 'PATCH', `/front-desk/visits/${id}`, { practiceId: clinic, status: 'confirmed' })).status, 200);
+    const changed = await ask(first.version);
+    assert.deepEqual([changed.unchanged, changed.visits.map((v) => v.status)], [undefined, ['confirmed']]);
+    assert.notEqual(changed.version, first.version);
+    assert.equal((await looks()).length, 2);
+
+    // The clinician closes their schedule: they leave the page with their visits, not with an empty day under their name.
+    assert.deepEqual(changed.clinicians, [{ id: doctor.id, name: 'Watched Day' }]);
+    assert.equal((await allow(doctor, false, clinic)).status, 200);
+    const closed = await ask(changed.version);
+    assert.deepEqual([closed.unchanged, closed.clinicians, closed.visits], [undefined, [], []]);
+    assert.equal((await looks()).length, 2);
+
+    // A day that does not exist is the caller's mistake, not the server failing.
+    for (const date of ['2026-02-31', '2026-13-01', 'today', '']) {
+      assert.equal((await call(desk, `/front-desk/schedule?practiceId=${clinic}&date=${date}`)).status, 400, date);
     }
   });
 

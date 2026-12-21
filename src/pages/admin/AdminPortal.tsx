@@ -2,7 +2,7 @@ import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
-  Activity, ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Check, Copy, CreditCard, Gauge, Loader2, LogOut,
+  Activity, ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Building2, Check, Copy, CreditCard, Gauge, Loader2, LogOut,
   Mail, Settings, ShieldCheck, UserCog, Users, type LucideIcon,
 } from 'lucide-react';
 import {
@@ -18,8 +18,10 @@ import {
   adminSectionPath,
   auditDetailLine,
   auditEventLabel,
+  clinicSeats,
   licenceSummary,
   replacedVerifiedNumber,
+  stripeReason,
   verificationLabel,
   type AccessSummary,
   type AdminSection,
@@ -40,8 +42,8 @@ import { IdleSignOut } from '@/components/auth/IdleSignOut';
 
 /**
  * The administrator's console: who has signed up, the licence each gave and
- * whether it has been checked, who is subscribed or on free notes, and
- * suspending an account or restoring it.
+ * whether it has been checked, who is subscribed or on free notes, which
+ * clinics pay for what, and suspending an account or restoring it.
  *
  * Account and billing facts only. Nothing here reads a patient, a note or a
  * transcript, and the server routes behind it (server/src/platform/routes.ts)
@@ -59,6 +61,7 @@ const NAVIGATION: ReadonlyArray<readonly [AdminSection, string, LucideIcon]> = [
   ['users', 'Accounts', Users],
   ['verifications', 'Licences', UserCog],
   ['subscriptions', 'Subscriptions', CreditCard],
+  ['clinics', 'Clinics', Building2],
   ['system', 'System', Activity],
   ['audit', 'Audit', ShieldCheck],
   ['settings', 'Settings', Settings],
@@ -170,6 +173,7 @@ export function AdminPortal({ section }: { section: AdminSection }) {
           {section === 'users' && <Accounts />}
           {section === 'verifications' && <Licences onDecided={() => setToReview(null)} />}
           {section === 'subscriptions' && <Subscriptions />}
+          {section === 'clinics' && <Clinics />}
           {section === 'system' && <SystemHealth />}
           {section === 'audit' && <Audit />}
           {section === 'settings' && <SettingsPage />}
@@ -195,9 +199,19 @@ function Dashboard() {
       hint: metrics.no_licence_number > 0 ? `Another ${metrics.no_licence_number} gave no number` : 'Waiting, with a number to check',
       to: adminSectionPath('verifications'),
     },
-    { label: 'Subscribed', value: metrics.active_subscriptions, to: adminSectionPath('subscriptions') },
+    { label: 'Subscribed', value: metrics.active_subscriptions, hint: 'On a plan of their own', to: adminSectionPath('subscriptions') },
+    {
+      label: 'Clinics paying',
+      value: metrics.paying_clinics ?? 0,
+      hint: `Doctor seats: ${metrics.clinician_seats ?? 0}. Office staff seats: ${metrics.staff_seats ?? 0}.`,
+      to: adminSectionPath('clinics'),
+    },
     { label: 'Not subscribed', value: metrics.never_subscribed, hint: 'On free notes, or with none left', to: adminSectionPath('subscriptions') },
-    { label: 'Payment failed', value: metrics.past_due_subscriptions, hint: 'Renewal did not go through' },
+    {
+      label: 'Payment failed',
+      value: metrics.past_due_subscriptions + (metrics.past_due_clinic_plans ?? 0),
+      hint: metrics.past_due_clinic_plans ? `Renewal did not go through. ${metrics.past_due_clinic_plans} of them for a clinic.` : 'Renewal did not go through',
+    },
     { label: 'Subscriptions ended', value: metrics.ended_subscriptions, hint: 'Read only' },
     { label: 'Suspended', value: metrics.suspended_doctors },
     { label: 'Accounts', value: metrics.total_users, to: adminSectionPath('users') },
@@ -257,7 +271,7 @@ function Dashboard() {
           )}
         </CardContent>
       </Card>
-      <SimpleTable title="Recent system issues" empty="Nothing has failed" rows={data.recentSystemIssues ?? []} columns={['source', 'category', 'occurred_at']} />
+      <SimpleTable title="Recent system issues" empty="Nothing has failed" rows={data.recentSystemIssues ?? []} columns={['source', 'category', 'reason', 'occurred_at']} />
       <AccountDialog userId={openId} onClose={() => setOpenId(null)} onChanged={() => setNonce((value) => value + 1)} />
     </div>
   );
@@ -319,7 +333,7 @@ function Accounts() {
                   <tr key={row.id} className="border-b last:border-0">
                     <td className="p-3"><AccountCell name={row.name} email={row.email} administrator={row.platform_role === 'superadmin'} suspended={!row.is_active} /></td>
                     <td className="p-3"><LicenceCell row={row} /></td>
-                    <td className="p-3">{row.platform_role === 'superadmin' ? <span className="text-muted-foreground">—</span> : <VerificationBadge status={row.professional_verification_status} />}</td>
+                    <td className="p-3">{row.platform_role === 'superadmin' || row.office_staff ? <span className="text-muted-foreground">—</span> : <VerificationBadge status={row.professional_verification_status} />}</td>
                     <td className="p-3"><AccessCell row={row} /></td>
                     <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
                     <td className="whitespace-nowrap p-3 text-muted-foreground">{row.last_sign_in_at ? dateOnly(row.last_sign_in_at) : 'Never'}</td>
@@ -468,6 +482,47 @@ function Subscriptions() {
   );
 }
 
+function Clinics() {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const { data, error } = useAdminLoad(() => api.admin.clinics({ page, pageSize }), `${page}|${pageSize}`);
+  if (error) return <PageError message={error} />;
+  if (!data) return <PageLoading />;
+  return (
+    <div className="space-y-5">
+      <SectionHeading title="Clinics" description="Each clinic, who owns it, and what it pays for: a seat for each doctor on its clinic plan, and a seat for each of its office staff. Those that pay for something first. The owner buys and changes seats; nothing is changed here." />
+      <div className="relative overflow-x-auto rounded-xl border bg-card">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left text-muted-foreground">
+              <th className="p-3 font-medium">Clinic</th>
+              <th className="p-3 font-medium">Owner</th>
+              <th className="p-3 font-medium">Clinic plan</th>
+              <th className="p-3 font-medium">Office staff seats</th>
+              <th className="p-3 font-medium">Stripe customer</th>
+              <th className="p-3 font-medium">Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.clinics.length === 0 && <tr><td className="p-5 text-muted-foreground" colSpan={6}>No clinics yet</td></tr>}
+            {data.clinics.map((clinic) => (
+              <tr key={clinic.id} className="border-b align-top last:border-0">
+                <td className="p-3"><div className="font-medium">{clinic.name}</div><div className="text-xs text-muted-foreground">{clinic.country || 'Country not known'}</div></td>
+                <td className="p-3">{clinic.owner_email ? <AccountCell name={clinic.owner_name} email={clinic.owner_email} /> : <span className="text-muted-foreground">No owner</span>}</td>
+                <td className="p-3"><SeatsCell status={clinic.clinic_status} seats={clinic.clinic_seats} members={clinic.clinicians} periodEnd={clinic.clinic_period_end} cancels={clinic.clinic_cancels} /></td>
+                <td className="p-3"><SeatsCell status={clinic.staff_status} seats={clinic.staff_seats} members={clinic.office_staff} periodEnd={clinic.staff_period_end} cancels={clinic.staff_cancels} /></td>
+                <td className="p-3 font-mono text-xs text-muted-foreground">{clinic.stripe_customer_id || '—'}</td>
+                <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(clinic.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination page={page} pageSize={pageSize} total={data.total} onChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />
+    </div>
+  );
+}
+
 function SystemHealth() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -476,9 +531,9 @@ function SystemHealth() {
   if (!data) return <PageLoading />;
   return (
     <div className="space-y-6">
-      <SectionHeading title="System" description="What the scheduler ran and what Stripe sent, newest first. Whether each failed, and nothing of what it carried." />
+      <SectionHeading title="System" description="What the scheduler ran and what Stripe sent, newest first. Whether each failed, why a Stripe event was not applied, and nothing of what either carried." />
       <SimpleTable title="Scheduled jobs" empty="No job has run yet" rows={data.jobs} columns={['job', 'outcome', 'started_at', 'has_error']} />
-      <SimpleTable title="Stripe webhooks" empty="Stripe has sent nothing yet" rows={data.stripeWebhooks} columns={['event_type', 'status', 'received_at', 'has_error']} />
+      <SimpleTable title="Stripe webhooks" empty="Stripe has sent nothing yet" rows={data.stripeWebhooks} columns={['event_type', 'status', 'received_at', 'has_error', 'reason']} />
       <Pagination page={page} pageSize={pageSize} total={Math.max(data.jobsTotal ?? 0, data.stripeWebhooksTotal ?? 0)} onChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />
     </div>
   );
@@ -654,6 +709,8 @@ function AccountDialog({ userId, onClose, onChanged }: { userId: string | null; 
   const licence = account ? licenceSummary(account) : null;
   const replaced = account ? replacedVerifiedNumber(account) : null;
   const isDoctor = account?.platform_role === 'doctor';
+  // A clinic's receptionist: an account like any other, with no licence to check.
+  const isOfficeStaff = account?.office_staff === true;
   const status = account?.professional_verification_status ?? 'pending';
 
   return (
@@ -672,12 +729,12 @@ function AccountDialog({ userId, onClose, onChanged }: { userId: string | null; 
             <div className="space-y-6">
               <div className="flex flex-wrap gap-2">
                 <Badge variant={account.is_active ? 'outline' : 'destructive'}>{account.is_active ? 'Active' : 'Suspended'}</Badge>
-                {isDoctor ? <VerificationBadge status={status} /> : <Badge variant="secondary">Administrator</Badge>}
+                {isOfficeStaff ? <Badge variant="secondary">Office staff</Badge> : isDoctor ? <VerificationBadge status={status} /> : <Badge variant="secondary">Administrator</Badge>}
               </div>
               {done && <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3">{done}</p>}
               {failure && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-destructive">{failure}</p>}
 
-              {isDoctor && (
+              {isDoctor && !isOfficeStaff && (
                 <section className="space-y-3 rounded-2xl border p-5" aria-labelledby="account-licence">
                   <h3 id="account-licence" className="text-base font-semibold">Licence</h3>
                   {licence.number ? (
@@ -733,6 +790,7 @@ function AccountDialog({ userId, onClose, onChanged }: { userId: string | null; 
                     ['Stripe says', account.plan_key === 'none' ? 'Never subscribed' : account.subscription_status.replace(/_/g, ' ')],
                     [account.cancel_at_period_end ? 'Cancels on' : 'Period ends', account.current_period_end ? dateOnly(account.current_period_end) : null],
                     ['Stripe customer', account.stripe_customer_id],
+                    ['In clinics', account.organizations?.join(', ')],
                   ]}
                 />
               </section>
@@ -855,8 +913,9 @@ function AccountCell({ name, email, administrator = false, suspended = false }: 
   );
 }
 
-function LicenceCell({ row }: { row: LicenceColumns }) {
+function LicenceCell({ row }: { row: LicenceColumns & { office_staff?: boolean } }) {
   const licence = licenceSummary(row);
+  if (row.office_staff) return <span className="text-muted-foreground">Office staff: none needed</span>;
   if (!licence.number) return <span className="text-muted-foreground">No number given</span>;
   const replaced = replacedVerifiedNumber(row);
   return (
@@ -876,8 +935,22 @@ const TONE_DOT: Record<AccessSummary['tone'], string> = {
   neutral: 'bg-muted-foreground/30',
 };
 
-function AccessCell({ row }: { row: AdminAccountAccess & { plan_key?: string | null } }) {
-  const summary = accessSummary(row, dateOnly);
+function AccessCell({ row }: { row: AdminAccountAccess & { plan_key?: string | null; office_staff?: boolean } }) {
+  return <SummaryCell summary={accessSummary(row, dateOnly)} />;
+}
+
+function SeatsCell({ status, seats, members, periodEnd, cancels }: { status: string | null; seats: number | null; members: number; periodEnd: string | null; cancels: boolean | null }) {
+  const summary = clinicSeats(status, seats, members);
+  const running = status === 'active' || status === 'past_due';
+  return (
+    <>
+      <SummaryCell summary={summary} />
+      {running && periodEnd && <div className="pl-4 text-xs text-muted-foreground">{cancels ? 'Cancels' : 'Renews'} {dateOnly(periodEnd)}</div>}
+    </>
+  );
+}
+
+function SummaryCell({ summary }: { summary: AccessSummary }) {
   return (
     <div>
       <div className="flex items-center gap-2 font-medium">
@@ -922,7 +995,7 @@ function display(value: unknown) {
   if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value)) return dateTime(value);
   return String(value);
 }
-const COLUMN_TITLES: Record<string, string> = { has_error: 'Failed', occurred_at: 'When', started_at: 'Started', received_at: 'Received', event_type: 'Event' };
+const COLUMN_TITLES: Record<string, string> = { has_error: 'Failed', reason: 'Why', occurred_at: 'When', started_at: 'Started', received_at: 'Received', event_type: 'Event' };
 function SimpleTable({ title, rows, columns, empty = 'No records' }: { title?: string; rows: object[]; columns: string[]; empty?: string }) {
   return (
     <Card className="min-w-0 overflow-hidden">
@@ -940,8 +1013,8 @@ function SimpleTable({ title, rows, columns, empty = 'No records' }: { title?: s
             ) : rows.map((row, index) => (
               <tr key={tableKey(row, index)} className="border-b last:border-0">
                 {columns.map((column) => (
-                  <td key={column} className="max-w-64 truncate p-3" title={display(tableValue(row, column))}>
-                    {column === 'status' || column === 'outcome'
+                  <td key={column} className={column === 'reason' ? 'min-w-56 max-w-md p-3 text-muted-foreground' : 'max-w-64 truncate p-3'} title={column === 'reason' ? undefined : display(tableValue(row, column))}>
+                    {column === 'reason' ? stripeReason(tableValue(row, column)) : column === 'status' || column === 'outcome'
                       ? <Badge variant={['success', 'processed'].includes(String(tableValue(row, column))) ? 'default' : 'secondary'} className="capitalize">{display(tableValue(row, column)).replace(/_/g, ' ')}</Badge>
                       : display(tableValue(row, column))}
                   </td>

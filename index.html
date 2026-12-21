@@ -42,6 +42,8 @@
     <meta name="apple-mobile-web-app-title" content="GPTDoc" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
+    <!-- The publisher only. No price or answer is repeated here: both change,
+         and each has its own page. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -50,53 +52,6 @@
         "description": "Ambient documentation companion for independent clinicians.",
         "url": "https://gptdoc.ai/",
         "logo": "https://gptdoc.ai/gptdoc-logo.png"
-      }
-    </script>
-
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "GPTDoc",
-        "applicationCategory": "HealthApplication",
-        "operatingSystem": "Web",
-        "description": "Ambient documentation companion for independent clinicians. Scribing-focused, solo-clinician, clinical AI off by default.",
-        "offers": {
-          "@type": "Offer",
-          "name": "Professional Monthly",
-          "price": "50",
-          "priceCurrency": "CAD",
-          "description": "CAD $50 per month. Active subscription required for paid clinical features."
-        }
-      }
-    </script>
-
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "What is GPTDoc, actually?",
-            "acceptedAnswer": { "@type": "Answer", "text": "An Ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." }
-          },
-          {
-            "@type": "Question",
-            "name": "Is GPTDoc HIPAA or GDPR compliant?",
-            "acceptedAnswer": { "@type": "Answer", "text": "No such claim is made. The privacy policy states that HIPAA compliance is not claimed. PHIPA/PIPEDA obligations depend on contracts, hosting and operational controls that are not finished by shipping this repository." }
-          },
-          {
-            "@type": "Question",
-            "name": "Does it diagnose or suggest treatment?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Not in the pilot. Clinical AI functions default off. The scribe formats what was said; the clinician remains the author of the note." }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I use GPTDoc on mobile devices?",
-            "acceptedAnswer": { "@type": "Answer", "text": "The scribe is meant to run on a phone in the room. The clinic day — dashboard, today's book, recording, patients, notes, and vitals — works in the mobile browser. This is not a native app, and some denser screens are still easier on a tablet or desktop." }
-          }
-        ]
       }
     </script>
   </head>

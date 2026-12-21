@@ -1,10 +1,18 @@
-import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
+import { PublicMeta } from "@/components/public/PublicMeta";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
-import { publicSiteUrl } from "@/lib/publicSite";
+
+/**
+ * The date these terms were actually last changed.
+ *
+ * It was `new Date()`: every visitor was told the terms had changed the day they
+ * read them, so nobody could tell whether what they agreed to had. Update this
+ * by hand when the text below changes, and only then (as in Privacy.tsx).
+ */
+const LAST_UPDATED = new Date("2026-12-03T00:00:00Z");
 
 const Terms = () => {
   const { language } = useLanguage();
@@ -12,13 +20,13 @@ const Terms = () => {
 
   return (
     <>
-      <Helmet>
-        <title>Terms of Service — GPTDoc</title>
-        <meta name="description" content="GPTDoc terms of service for physicians and medical practices." />
-        <link rel="canonical" href={publicSiteUrl('/terms')} />
-        <meta property="og:title" content="Terms of Service — GPTDoc" />
-        <meta property="og:url" content={publicSiteUrl('/terms')} />
-      </Helmet>
+      <PublicMeta
+        path="/terms"
+        title={isFr ? "Conditions d'utilisation" : "Terms of Service"}
+        description={isFr
+          ? "Les conditions d'utilisation de GPTDoc pour les cliniciennes, les cliniciens et les cliniques."
+          : "GPTDoc terms of service for clinicians and medical practices."}
+      />
       <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
@@ -32,7 +40,7 @@ const Terms = () => {
       <article className="max-w-3xl mx-auto px-4 py-12 prose dark:prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
         <h1>{isFr ? "Conditions d'utilisation" : "Terms of Service"}</h1>
         <p className="text-sm text-muted-foreground">
-          {isFr ? "Dernière mise à jour :" : "Last updated:"} {new Date().toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric" })}
+          {isFr ? "Dernière mise à jour :" : "Last updated:"} {LAST_UPDATED.toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })}
         </p>
 
         {isFr ? (

@@ -26,6 +26,7 @@ import {
 } from './stripe.js';
 import { syncSubscription, type SyncOutcome } from './subscription-sync.js';
 import { staffMemberships } from '../frontdesk/access.js';
+import { digest } from '../clinical/connected/shared.js';
 
 /**
  * GPTDoc's own subscription: what the account has, checkout, the customer
@@ -67,6 +68,30 @@ function stripeFailure(error: unknown): string {
 }
 
 const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
+
+/** How long the same purchase, asked for again, is the same checkout page. */
+const SAME_CHECKOUT_MS = 30 * 60_000;
+
+/**
+ * Opens a checkout page. The same purchase asked for again soon after (a second
+ * tab, a double press, going back and pressing again) is answered with the
+ * page already open, by giving Stripe the same idempotency key.
+ *
+ * Whether there is a plan already is read before this, so two pages opened
+ * before either is paid could both be: two subscriptions, charged every month.
+ * One page can be paid once.
+ */
+async function openCheckout(client: Stripe, params: Stripe.Checkout.SessionCreateParams, now = Date.now()): Promise<Stripe.Checkout.Session> {
+  try {
+    return await client.checkout.sessions.create(params, { idempotencyKey: `checkout-${digest([params, Math.floor(now / SAME_CHECKOUT_MS)])}` });
+  } catch (error) {
+    // Stripe keeps a failure of its own under the key as well, and would answer
+    // with it until the half hour is up. No page was opened: ask for a new one.
+    const status = (error as { statusCode?: unknown }).statusCode;
+    if (typeof status !== 'number' || status < 500) throw error;
+    return client.checkout.sessions.create(params);
+  }
+}
 
 async function accountBillingCountry(actor: Actor) {
   const state = await withActor(actor, tx => accountRegion(tx, actor));
@@ -150,9 +175,10 @@ const unavailableInMarket = {
 };
 
 async function clinicStatus(userId: string, coveredByClinic: boolean, plans: PlanRow[], prices: CheckoutPrices) {
-  const [managed, coveredBy] = await Promise.all([
+  const [managed, coveredBy, membership] = await Promise.all([
     managedClinics(userId),
     coveredByClinic ? coveringClinic(userId) : Promise.resolve(null),
+    adminPool.query('SELECT 1 FROM public.practice_members WHERE user_id = $1 AND is_active LIMIT 1', [userId]),
   ]);
   const clinicRow = plans.find(p => p.key === 'clinic_monthly');
   const staffRow = plans.find(p => p.key === 'clinic_staff_monthly');
@@ -168,6 +194,8 @@ async function clinicStatus(userId: string, coveredByClinic: boolean, plans: Pla
     plan,
     checkoutAvailable: Boolean(plan),
     coveredBy,
+    /** Whether the account is in a clinic at all, in any role. One that is not can make its own (POST /billing/clinic). */
+    inClinic: membership.rows.length > 0,
     /** Office staff seats: per staff member. Null when they are not on sale here. */
     staffPlan,
     staffCheckoutAvailable: Boolean(staffPlan),
@@ -299,6 +327,34 @@ export function subscriptionRoutes(app: Express): void {
   });
 
   /**
+   * The clinic a plan and office staff seats are bought for, made by an account
+   * that is in none.
+   *
+   * Setup makes it from the practice name, which is optional there, and setup
+   * is saved once: a clinician who left the name blank had nothing to buy a
+   * plan for, and no way to change that. Through the same database function as
+   * setup and as the account itself, so the same row rules decide it.
+   */
+  app.post('/billing/clinic', authenticate, limiter(10, 60_000), async (req, res) => {
+    const parsed = z.object({ name: z.string().trim().min(2).max(150) }).strict().safeParse(req.body ?? {});
+    if (!parsed.success) return void res.status(400).json({ error: 'Enter the name of your clinic.', code: 'invalid_request' });
+    const clinic = await withActor(req.actor, async (tx) => {
+      // A second press, or a second tab, waits here and then finds the clinic the first one made.
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`own-clinic:${req.actor.userId}`]);
+      const member = await tx.query('SELECT 1 FROM public.practice_members WHERE user_id = $1 AND is_active LIMIT 1', [req.actor.userId]);
+      if (member.rows[0]) return null;
+      const region = await accountRegion(tx, req.actor);
+      const { rows } = await tx.query<{ id: string; name: string }>(
+        'SELECT id, name FROM public.create_practice(p_name => $1, p_country => $2)',
+        [parsed.data.name, codingJurisdictionOf(region.profileCountry)],
+      );
+      return rows[0] ?? null;
+    });
+    if (!clinic) return void res.status(409).json({ error: 'This account already belongs to a clinic.', code: 'already_in_clinic' });
+    res.status(201).json({ id: clinic.id, name: clinic.name });
+  });
+
+  /**
    * Checkout for office staff seats: one subscription for the practice, a seat
    * per staff member, beside its clinic plan. Only the owner buys them. The
    * number starts at the staff the practice has now and can be changed on
@@ -344,12 +400,12 @@ export function subscriptionRoutes(app: Express): void {
       let session: Stripe.Checkout.Session;
       try {
         // The practice's one Stripe customer, shared with its clinic plan when it has one.
-        session = await client.checkout.sessions.create(checkoutPayload(country,
+        session = await openCheckout(client, checkoutPayload(country,
           practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email }, appReturnUrl,
         ));
       } catch (error) {
         if (!practice.stripe_customer_id || !isMissing(error)) throw error;
-        session = await client.checkout.sessions.create(checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
+        session = await openCheckout(client, checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
       }
       if (!session.url) throw new Error('no_url');
       res.json({ url: session.url });
@@ -403,12 +459,12 @@ export function subscriptionRoutes(app: Express): void {
     try {
       let session: Stripe.Checkout.Session;
       try {
-        session = await client.checkout.sessions.create(checkoutPayload(country,
+        session = await openCheckout(client, checkoutPayload(country,
           practice.stripe_customer_id ? { ...base, customer: practice.stripe_customer_id } : { ...base, customer_email: req.actor.email }, appReturnUrl,
         ));
       } catch (error) {
         if (!practice.stripe_customer_id || !isMissing(error)) throw error;
-        session = await client.checkout.sessions.create(checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
+        session = await openCheckout(client, checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
       }
       if (!session.url) throw new Error('no_url');
       res.json({ url: session.url });
@@ -486,13 +542,13 @@ export function subscriptionRoutes(app: Express): void {
     try {
       let session: Stripe.Checkout.Session;
       try {
-        session = await client.checkout.sessions.create(checkoutPayload(country,
+        session = await openCheckout(client, checkoutPayload(country,
           row?.stripe_customer_id ? { ...base, customer: row.stripe_customer_id } : { ...base, customer_email: req.actor.email }, appReturnUrl,
         ));
       } catch (error) {
         // The customer on file was deleted in Stripe. Start again without it.
         if (!row?.stripe_customer_id || !isMissing(error)) throw error;
-        session = await client.checkout.sessions.create(checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
+        session = await openCheckout(client, checkoutPayload(country, { ...base, customer_email: req.actor.email }, appReturnUrl));
       }
       if (!session.url) throw new Error('no_url');
       res.json({ url: session.url });
@@ -532,6 +588,9 @@ export function subscriptionRoutes(app: Express): void {
     if (outcome !== 'synced' && outcome !== 'not_paid') {
       req.log.warn({ outcome }, 'billing: a confirmed checkout was not applied to the account');
     }
+    // Covered, by two subscriptions that will both be charged. Said here, to
+    // the person who just paid: nobody else is looking.
+    if (outcome === 'duplicate_subscription') return void res.json({ confirmed: true, duplicate: true });
     res.json({ confirmed: outcome === 'synced' });
   });
 
@@ -606,7 +665,7 @@ async function handleEvent(client: Stripe, event: Stripe.Event): Promise<Handled
 }
 
 /** Outcomes that a retry cannot change. Recorded as failed, answered 200. */
-const UNRESOLVABLE = new Set<Handled>(['unknown_user', 'unknown_price', 'conflict', 'unknown_practice']);
+const UNRESOLVABLE = new Set<Handled>(['unknown_user', 'unknown_price', 'conflict', 'unknown_practice', 'duplicate_subscription']);
 
 /**
  * Stripe's webhook. Registered before the JSON body parser: the signature is

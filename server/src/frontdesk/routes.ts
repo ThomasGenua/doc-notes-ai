@@ -15,6 +15,7 @@ import { staffRosterRoutes } from './staff-roster.js';
 import { digest } from '../clinical/connected/shared.js';
 import { calendarDay } from '../clinical/connected/daily-shared.js';
 import {
+  allowedClinician,
   allowedClinicians,
   chooseMembership,
   confirmFrontDesk,
@@ -26,6 +27,7 @@ import {
   TWO_FACTOR_REQUIRED,
   type FrontDeskClinician,
 } from './access.js';
+import { birthDatesIn, cardKey, FOLD_FROM, FOLD_TO, foldName, nameKey, SQL_CARD_KEY, sqlFoldedName, sqlNameKey } from './patient-match.js';
 
 /**
  * The front desk: what a clinic's office staff can do with a paid seat.
@@ -64,7 +66,12 @@ const birthDate = z.string().regex(DAY).refine((value) => {
 function bookable(at: Date): boolean {
   return at.getTime() >= Date.now() - 86_400_000 && at.getTime() <= Date.now() + 2 * 365 * 86_400_000;
 }
-const OUT_OF_RANGE = { error: 'Choose a time from today up to two years ahead.', code: 'invalid_request' };
+const OUT_OF_RANGE = { error: 'Choose a time from today up to two years ahead.', code: 'time_out_of_range' };
+const NOTHING_TO_SEARCH = { error: 'Type at least two letters of the name, a date of birth or a health card number.', code: 'search_too_short' };
+
+/** Visits in one answer, and patients in one search. Past either, the answer says there are more. */
+const DAY_LIMIT = 3000;
+const SEARCH_LIMIT = 20;
 
 /**
  * Contact fields as the request sends them: absent means leave it as it is,
@@ -104,6 +111,8 @@ const registration = z.object({
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
   dateOfBirth: birthDate.optional(),
+  // The staff member was shown who it may be, and says this is somebody else.
+  confirmedNew: z.boolean().optional(),
   ...contactFields,
 });
 
@@ -210,10 +219,41 @@ async function coveredMembership(req: Request, practiceId: string | undefined) {
 }
 
 async function sharedClinician(practiceId: string, clinicianId: string): Promise<FrontDeskClinician> {
-  const clinician = (await allowedClinicians(practiceId)).find((c) => c.id === clinicianId);
+  const clinician = await allowedClinician(practiceId, clinicianId);
   if (!clinician) throw NOT_SHARED;
   return clinician;
 }
+
+/**
+ * Patients already on the clinician's list that a registration may be a second
+ * copy of: the same health card; the same date of birth with the same last name,
+ * or with the first and last names the other way round; or the same name, where
+ * one of the two has no date of birth to tell them apart.
+ *
+ * A second chart for one patient is a safety problem and not only an untidy
+ * list: the clinician opens the one with no allergies and no history in it.
+ */
+async function alreadyOnList(tx: Executor, us: boolean, input: z.infer<typeof registration>): Promise<PatientRow[]> {
+  const fullName = sqlNameKey('first_name || last_name', '$7', '$8');
+  const { rows } = await tx.query<PatientRow>(
+    `SELECT ${patientColumns}
+       FROM public.patients
+      WHERE physician_id = $2 AND archived_at IS NULL
+        AND (
+          (NOT $1::boolean AND ${SQL_CARD_KEY} = $3::text)
+          OR (date_of_birth = $4::date AND (${sqlNameKey('last_name', '$7', '$8')} = $5::text OR ${fullName} = ANY($6::text[])))
+          OR (($4::date IS NULL OR date_of_birth IS NULL) AND ${fullName} = ANY($6::text[]))
+        )
+      ORDER BY last_name, first_name, id
+      LIMIT 5`,
+    [us, input.clinicianId, input.healthCardNumber ? cardKey(input.healthCardNumber) : null, input.dateOfBirth ?? null, nameKey(input.lastName),
+      [nameKey(input.firstName + input.lastName), nameKey(input.lastName + input.firstName)], FOLD_FROM, FOLD_TO],
+  );
+  return rows;
+}
+
+/** Whose records an answer showed, for the audit log: a count cannot answer "who looked at mine?". */
+const shown = (ids: Array<string | null>) => [...new Set(ids.filter((id): id is string => id !== null))];
 
 function databaseRefusal(error: unknown): FrontDeskRefusal | null {
   const code = (error as { code?: string }).code;
@@ -314,13 +354,21 @@ export function frontDeskRoutes(app: Express): void {
     });
   });
 
-  /** One day of the clinicians' visits, in the clinic's time zone. */
+  /**
+   * One day of the clinicians' visits, in the clinic's time zone.
+   *
+   * A desk that is left open asks again every minute, naming the version it has
+   * on screen (`known`). Until something in the day changes it is answered
+   * "unchanged", with nobody's visits and nothing new to put in the audit log.
+   *
+   * Whose schedules are open is part of the answer: a clinician who closes
+   * theirs leaves the page, instead of staying on it with an empty day.
+   */
   app.get('/front-desk/schedule', reads, async (req, res) => {
     const membership = await coveredMembership(req, queryText(req, 'practiceId'));
-    const date = queryText(req, 'date');
-    if (!date || !DAY.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
-      return void res.status(400).json({ error: 'Choose a day.', code: 'invalid_request' });
-    }
+    const asked = calendarDay.safeParse(queryText(req, 'date'));
+    if (!asked.success) return void res.status(400).json({ error: 'Choose a day.', code: 'invalid_request' });
+    const date = asked.data;
     const clinicians = await allowedClinicians(membership.practiceId);
     const ids = clinicians.map((c) => c.id);
     const { rows } = ids.length === 0 ? { rows: [] as VisitRow[] } : await adminPool.query<VisitRow>(
@@ -330,17 +378,24 @@ export function frontDeskRoutes(app: Express): void {
           AND scheduled_at >= ($2::date)::timestamp AT TIME ZONE $3
           AND scheduled_at < (($2::date) + 1)::timestamp AT TIME ZONE $3
         ORDER BY scheduled_at, id
-        LIMIT 500`,
+        LIMIT ${DAY_LIMIT + 1}`,
       [ids, date, config.CLINIC_TIME_ZONE],
     );
+    const more = rows.length > DAY_LIMIT;
+    const visits = rows.slice(0, DAY_LIMIT);
+    const version = digest([clinicians, visits.map(visitOut), more]);
+    const answer = { date, timeZone: config.CLINIC_TIME_ZONE, version, more };
+    if (queryText(req, 'known') === version) return void res.json({ ...answer, unchanged: true, visits: [] });
     for (const clinician of clinicians) {
+      const theirs = visits.filter((row) => row.physician_id === clinician.id);
       await recordView(adminPool, req.actor.userId, clinician.id, 'appointments', {
         view: 'day_schedule',
         date,
-        visits: rows.filter((row) => row.physician_id === clinician.id).length,
+        visits: theirs.length,
+        patient_ids: shown(theirs.map((row) => row.patient_id)),
       });
     }
-    res.json({ date, timeZone: config.CLINIC_TIME_ZONE, visits: rows.map(visitOut) });
+    res.json({ ...answer, clinicians, visits: visits.map(visitOut) });
   });
 
   /** Finds a clinician's patients by name, date of birth or health card number. No list of everyone. */
@@ -349,40 +404,55 @@ export function frontDeskRoutes(app: Express): void {
     const clinicianId = uuid.parse(queryText(req, 'clinicianId'));
     await sharedClinician(membership.practiceId, clinicianId);
     const q = queryText(req, 'q') ?? '';
-    if (q.length < 2 || q.length > 80) {
-      return void res.status(400).json({ error: 'Type at least two letters of the name, a date of birth or a health card number.', code: 'invalid_request' });
-    }
+    const dates = birthDatesIn(q);
     // Wildcards are taken out of what was typed: a search for "%" is not a list of everyone.
-    const words = q.toLowerCase().replace(/[%_\\]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 3);
+    const words = dates.length > 0 ? [] : foldName(q.replace(/[%_\\]/g, ' ')).split(' ').filter(Boolean).slice(0, 3);
     const digits = q.replace(/\D/g, '');
-    if (words.length === 0 && digits.length < 6) {
-      return void res.status(400).json({ error: 'Type at least two letters of the name, a date of birth or a health card number.', code: 'invalid_request' });
+    if (q.length < 2 || q.length > 80 || (dates.length === 0 && digits.length < 6 && words.join('').length < 2)) {
+      return void res.status(400).json(NOTHING_TO_SEARCH);
     }
     const { rows } = await adminPool.query<PatientRow>(
       `SELECT ${patientColumns}
          FROM public.patients
         WHERE physician_id = $2 AND archived_at IS NULL
           AND (
-            (cardinality($3::text[]) > 0
-              AND (SELECT bool_and(lower(first_name || ' ' || last_name) LIKE '%' || w || '%') FROM unnest($3::text[]) w))
-            OR ($4::text ~ '^\\d{4}-\\d{2}-\\d{2}$' AND to_char(date_of_birth, 'YYYY-MM-DD') = $4::text)
+            (cardinality($3::text[]) > 0 AND ${sqlFoldedName("first_name || ' ' || last_name", '$6', '$7')} LIKE ALL ($3::text[]))
+            OR date_of_birth = ANY($4::date[])
             OR (NOT $1::boolean AND length($5::text) >= 6 AND regexp_replace(coalesce(health_card_number, ''), '\\D', '', 'g') LIKE $5::text || '%')
           )
         ORDER BY last_name, first_name, id
-        LIMIT 20`,
-      [membership.country === 'US', clinicianId, words, q, digits],
+        LIMIT ${SEARCH_LIMIT + 1}`,
+      [membership.country === 'US', clinicianId, words.map((word) => `%${word}%`), dates, digits, FOLD_FROM, FOLD_TO],
     );
-    await recordView(adminPool, req.actor.userId, clinicianId, 'patients', { view: 'patient_search', results: rows.length });
-    res.json({ patients: rows.map(patientOut) });
+    const found = rows.slice(0, SEARCH_LIMIT);
+    await recordView(adminPool, req.actor.userId, clinicianId, 'patients', { view: 'patient_search', results: found.length, patient_ids: shown(found.map((row) => row.id)) });
+    // Said, not left out in silence: a patient past the end of the list looks like one who is not on it.
+    res.json({ patients: found.map(patientOut), more: rows.length > SEARCH_LIMIT });
   });
 
-  /** Registers a patient on a clinician's list: who they are and how to reach them, nothing clinical. */
+  /**
+   * Registers a patient on a clinician's list: who they are and how to reach
+   * them, nothing clinical.
+   *
+   * 201 with the patient. Or 200 with `patient: null` and the patients already
+   * on the list it may be (`matches`): nobody was registered, and the desk picks
+   * one of them or sends it again with `confirmedNew`.
+   */
   app.post('/front-desk/patients', writes, async (req, res) => {
     const input = registration.parse(req.body);
-    const patient = await frontDeskTransaction(req.actor.userId, async (tx) => {
+    const outcome = await frontDeskTransaction<{ patient: PatientRow; matches: null } | { patient: null; matches: PatientRow[] }>(req.actor.userId, async (tx) => {
       const membership = await confirmFrontDesk(tx, req.actor.userId, input.practiceId, input.clinicianId);
       if (membership.country === 'US' && (input.healthCardNumber !== undefined || input.healthCardProvince !== undefined)) {
         throw new FrontDeskRefusal(400, 'invalid_request', 'This practice does not use provincial health cards.');
+      }
+      if (!input.confirmedNew) {
+        // Two desks registering one patient at once: the second waits here, then finds the first's.
+        await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`front-desk-registration:${input.clinicianId}`]);
+        const matches = await alreadyOnList(tx, membership.country === 'US', input);
+        if (matches.length > 0) {
+          await recordView(tx, req.actor.userId, input.clinicianId, 'patients', { view: 'registration_match', results: matches.length, patient_ids: shown(matches.map((row) => row.id)) });
+          return { patient: null, matches };
+        }
       }
       const { rows } = await tx.query<PatientRow>(
         `INSERT INTO public.patients
@@ -392,9 +462,10 @@ export function frontDeskRoutes(app: Express): void {
         [membership.country === 'US', input.clinicianId, input.firstName, input.lastName, input.dateOfBirth ?? null, input.phone ?? null, input.email ?? null,
           input.address ?? null, input.healthCardNumber ?? null, input.healthCardProvince ?? null],
       );
-      return rows[0]!;
+      return { patient: rows[0]!, matches: null };
     });
-    res.status(201).json({ patient: patientOut(patient) });
+    if (outcome.matches) return void res.json({ patient: null, matches: outcome.matches.map(patientOut) });
+    res.status(201).json({ patient: patientOut(outcome.patient) });
   });
 
   /** Corrects how to reach a patient, and their health card. Name and date of birth stay with the clinician. */

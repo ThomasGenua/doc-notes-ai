@@ -55,7 +55,7 @@ test('Nginx serves the isolated practice entry and known app routes, not unknown
   const pattern = new RegExp(route[1]!);
   // /admin is the operator's console. Its sections are a query string on that
   // one address, so it needs this entry and no other.
-  for (const path of ['/app', '/setup', '/auth', '/portal', '/companion', '/find-care', '/admin', '/front-desk']) {
+  for (const path of ['/app', '/setup', '/auth', '/portal', '/companion', '/mobile-transfer', '/find-care', '/admin', '/front-desk']) {
     assert.ok(pattern.test(path), `Missing app entry: ${path}`);
     assert.ok(pattern.test(path + '/'), `Missing trailing-slash entry: ${path}`);
   }
@@ -65,4 +65,27 @@ test('Nginx serves the isolated practice entry and known app routes, not unknown
   const entries = new RegExp(publicRoute[1]!);
   for (const path of ['/practice', '/practice/', '/pricing', '/pricing/']) assert.ok(entries.test(path));
   for (const path of ['/practice/nope', '/pricing/nope', '/app']) assert.ok(!entries.test(path));
+});
+
+test('every application address the app routes is one the web server serves', () => {
+  const pattern = new RegExp(read('deploy/nginx-frontend.conf').match(/location ~ (\S+) \{/)![1]!);
+  // The marketing pages are built as files of their own; the rest needs the application's document.
+  const built = new Set([...read('src/prerender.tsx').matchAll(/'(\/[a-z0-9-]*)': [A-Z]/g)].map((match) => match[1]!));
+  assert.ok(built.has('/pricing') && built.has('/practice'), 'The built pages were not found');
+  const routed = [...read('src/App.tsx').matchAll(/<Route path="(\/[^"]*)"/g)].map((match) => match[1]!);
+  assert.ok(routed.length > 10, 'The application routes were not found');
+  for (const path of routed) {
+    // The EMR test adapter's two addresses are written by the build that enables it.
+    if (built.has(path) || path.startsWith('/oscar/')) continue;
+    assert.ok(pattern.test(path), `${path} opens from inside the app, and is a 404 when opened or refreshed directly`);
+  }
+});
+
+test('no other site can show the application inside its own page', () => {
+  const nginx = read('deploy/nginx-frontend.conf');
+  assert.match(nginx, /^ {2}add_header X-Frame-Options "SAMEORIGIN" always;$/m);
+  assert.match(nginx, /^ {2}add_header Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'" always;$/m);
+  // A location that sets a header of its own drops the server's: only the build's assets may.
+  const own = [...nginx.matchAll(/^ {2}location ([^{\n]+) \{([^}]*)\}/gm)].filter((match) => match[2]!.includes('add_header')).map((match) => match[1]!.trim());
+  assert.deepEqual(own, ['/assets/']);
 });

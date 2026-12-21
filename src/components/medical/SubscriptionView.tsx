@@ -14,6 +14,7 @@ import { planStatusStore } from "@/lib/planStatusStore";
 import { toast } from "sonner";
 import { ClinicPlanCard } from "./ClinicPlanCard";
 import { OfficeStaffCard } from "./OfficeStaffCard";
+import { StartClinicCard } from "./StartClinicCard";
 
 /** How the subscription's state is named. Anything else reads as inactive. */
 const STATUS_LABELS = {
@@ -51,6 +52,8 @@ export function SubscriptionView() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // Paid, on top of a subscription that was already active: both will be charged.
+  const [paidTwice, setPaidTwice] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,7 +76,8 @@ export function SubscriptionView() {
       // should not be looking at "no plan" while it does.
       if (billingReturn === "success" && checkoutSession) {
         const confirmed = await api.billing.confirm(checkoutSession);
-        if (confirmed.data?.confirmed) toast.success(ui("Payment confirmed. Your plan is active."));
+        if (confirmed.data?.duplicate) setPaidTwice(true);
+        else if (confirmed.data?.confirmed) toast.success(ui("Payment confirmed. Your plan is active."));
         else toast.success(ui("Checkout completed. Your plan will update as soon as Stripe confirms it."));
       } else if (billingReturn === "success") {
         toast.success(ui("Checkout completed. Your plan will update as soon as Stripe confirms it."));
@@ -161,6 +165,13 @@ export function SubscriptionView() {
           <h1 className="mt-1 text-2xl font-semibold text-foreground">{ui("Subscription")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{ui("Manage GPTDoc software access. Prices use the billing currency for your practice.")}</p>
         </div>
+
+        {paidTwice && (
+          <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+            {ui("There was already an active subscription for this, so there are now two and both will be charged.")}{" "}
+            <a className="font-medium underline" href="/contact">{ui("Contact support to have one cancelled.")}</a>
+          </p>
+        )}
 
         <Card className="border-primary/20">
           <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -273,6 +284,7 @@ export function SubscriptionView() {
           <Button size="sm" variant="outline" onClick={load}>{ui('Retry')}</Button>
         </div>}
 
+        {!failed && !loading && billing?.clinic?.inClinic === false && (billing.clinic.plan || billing.clinic.staffPlan) && <StartClinicCard onCreated={load} />}
         {!failed && !loading && billing?.clinic && <ClinicPlanCard clinic={billing.clinic} />}
         {!failed && !loading && billing && <OfficeStaffCard clinic={billing.clinic} staffOf={billing.frontDesk?.staffOf ?? []} />}
         {!failed && !loading && billing && <ChannelStatements />}

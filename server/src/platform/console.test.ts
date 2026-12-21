@@ -96,7 +96,7 @@ describe('the administrator console', { skip: !HAS_DB }, () => {
 
   it('is closed to everyone but an active administrator, checked on every request', async () => {
     const doctor = await account('doctor', 'Ordinary Doctor');
-    for (const path of ['/admin/session', '/admin/dashboard', '/admin/users', '/admin/verifications', '/admin/subscriptions', '/admin/system', '/admin/audit']) {
+    for (const path of ['/admin/session', '/admin/dashboard', '/admin/users', '/admin/verifications', '/admin/subscriptions', '/admin/clinics', '/admin/system', '/admin/audit']) {
       assert.equal((await call(path)).status, 401, path);
       const refused = await call(path, doctor.token);
       assert.equal(refused.status, 403, path);
@@ -160,6 +160,70 @@ describe('the administrator console', { skip: !HAS_DB }, () => {
     assert.ok(metrics.never_subscribed >= 2);
     assert.ok(metrics.ended_subscriptions >= 1);
     assert.ok(metrics.pending_verifications >= 4);
+  });
+
+  it('shows what each clinic pays for, and does not take its office staff for doctors without a licence', async () => {
+    const owner = await account('doctor', 'Clinic Owner');
+    const colleague = await account('doctor', 'Clinic Colleague');
+    const desk = await account('doctor', 'Front Desk Person');
+    const former = await account('doctor', 'Former Desk Person');
+    // As sign-up leaves a receptionist: no licence, no setup.
+    await db.adminPool.query('UPDATE public.profiles SET license_number = NULL WHERE user_id = ANY($1::uuid[])', [[desk.id, former.id]]);
+    const noNumber = async () => ((await (await call('/admin/verifications?status=no_number&pageSize=100', admin.token)).json()) as { verifications: Json[] }).verifications.map((entry) => entry.id);
+    assert.deepEqual([(await noNumber()).includes(desk.id), (await user(desk.id)).office_staff], [true, false]);
+
+    const practiceId = randomUUID();
+    await db.adminPool.query(`INSERT INTO public.practices (id, name, country) VALUES ($1, 'Console Clinic', 'CA')`, [practiceId]);
+    const members: Array<[string, string, boolean]> = [[owner.id, 'owner', true], [colleague.id, 'provider', true], [desk.id, 'staff', true], [former.id, 'staff', false]];
+    for (const [i, [who, role, active]] of members.entries()) {
+      await db.adminPool.query(
+        `INSERT INTO public.practice_members (practice_id, user_id, role, is_active, joined_at) VALUES ($1, $2, $3, $4, now() - make_interval(days => $5))`,
+        [practiceId, who, role, active, 10 - i],
+      );
+    }
+    await db.adminPool.query(
+      `INSERT INTO public.practice_subscriptions (practice_id, seats, status, stripe_customer_id, current_period_end) VALUES ($1, 3, 'active', $2, now() + interval '20 days')`,
+      [practiceId, `cus_console_${practiceId}`],
+    );
+    await db.adminPool.query(
+      `INSERT INTO public.practice_staff_subscriptions (practice_id, seats, status, current_period_start) VALUES ($1, 2, 'past_due', now())`,
+      [practiceId],
+    );
+
+    const { clinics } = (await (await call('/admin/clinics?pageSize=100', admin.token)).json()) as { clinics: Json[] };
+    const row = clinics.find((clinic) => clinic.id === practiceId);
+    assert.deepEqual(
+      [row?.name, row?.owner_email, row?.owner_name, row?.clinicians, row?.office_staff, row?.stripe_customer_id],
+      ['Console Clinic', owner.email, 'Clinic Owner', 2, 1, `cus_console_${practiceId}`],
+    );
+    assert.deepEqual([row?.clinic_status, row?.clinic_seats, row?.staff_status, row?.staff_seats], ['active', 3, 'past_due', 2]);
+    const { metrics } = (await (await call('/admin/dashboard', admin.token)).json()) as {
+      metrics: { paying_clinics: number; clinician_seats: number; staff_seats: number; past_due_clinic_plans: number };
+    };
+    assert.ok(metrics.paying_clinics >= 1 && metrics.clinician_seats >= 3 && metrics.staff_seats >= 2 && metrics.past_due_clinic_plans >= 1);
+
+    // Office staff, now and before, are not waiting for a licence they never had. The clinicians are not office staff.
+    const waiting = await noNumber();
+    assert.deepEqual([waiting.includes(desk.id), waiting.includes(former.id)], [false, false]);
+    assert.deepEqual([(await user(desk.id)).office_staff, (await user(former.id)).office_staff], [true, true]);
+    assert.deepEqual([(await user(owner.id)).office_staff, (await user(colleague.id)).office_staff], [false, false]);
+    // One who gives a licence is a clinician to check, whatever else they are.
+    await db.adminPool.query(`UPDATE public.profiles SET license_number = 'CPSO-31' WHERE user_id = $1`, [desk.id]);
+    assert.equal((await user(desk.id)).office_staff, false);
+  });
+
+  it('says why a Stripe event could not be applied, in the code it was recorded with', async () => {
+    const eventId = `evt_console_${randomUUID()}`;
+    await db.adminPool.query(
+      `INSERT INTO public.stripe_webhook_events (event_id, event_type, status, last_error, received_at, processed_at)
+       VALUES ($1, 'customer.subscription.updated', 'failed', 'unknown_price', now(), now())`,
+      [eventId],
+    );
+    const { stripeWebhooks } = (await (await call('/admin/system?pageSize=100', admin.token)).json()) as { stripeWebhooks: Json[] };
+    const event = stripeWebhooks.find((entry) => entry.event_id === eventId);
+    assert.deepEqual([event?.has_error, event?.reason], [true, 'unknown_price']);
+    const { recentSystemIssues } = (await (await call('/admin/dashboard', admin.token)).json()) as { recentSystemIssues: Json[] };
+    assert.ok(recentSystemIssues.some((issue) => issue.source === 'stripe' && issue.reason === 'unknown_price'));
   });
 
   it('verifies a licence, asks for more, or rejects it, and records who decided', async () => {

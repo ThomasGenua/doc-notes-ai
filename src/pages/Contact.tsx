@@ -1,11 +1,15 @@
-import { Helmet } from 'react-helmet-async';
+import { PublicMeta } from '@/components/public/PublicMeta';
 import { PublicShell } from '@/components/public/PublicShell';
 import { useLanguage } from '@/hooks/useLanguage';
-import { publicSiteUrl } from '@/lib/publicSite';
 
 export default function Contact() {
   const { language } = useLanguage(); const fr = language === 'fr';
-  return <PublicShell><Helmet><title>Contact — GPTDoc</title><link rel="canonical" href={publicSiteUrl('/contact')} /></Helmet>
+  return <PublicShell>
+    <PublicMeta
+      path="/contact"
+      title={fr ? 'Nous joindre' : 'Contact'}
+      description={fr ? 'Comment joindre GPTDoc au sujet de la confidentialité, de votre compte ou du produit.' : 'How to reach GPTDoc about privacy, your account or the product.'}
+    />
     <main className="mx-auto max-w-3xl px-6 py-20">
       <h1 className="text-4xl font-bold">{fr ? 'Nous joindre' : 'Contact us'}</h1>
       <p className="mt-6">{fr ? 'Pour les questions de confidentialité, d’accès au compte ou de produit :' : 'For privacy, account-access or product questions:'}</p>

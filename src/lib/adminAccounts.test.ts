@@ -5,8 +5,10 @@ import {
   adminSectionPath,
   auditDetailLine,
   auditEventLabel,
+  clinicSeats,
   licenceSummary,
   replacedVerifiedNumber,
+  stripeReason,
   verificationLabel,
   type AccountAccessColumns,
 } from './adminAccounts';
@@ -77,6 +79,36 @@ describe('what an account may do', () => {
       tone: 'stopped',
     });
     expect(accessSummary(access({ access_reason: 'superadmin' }), day).label).toBe('Administrator');
+  });
+});
+
+describe('a clinic’s office staff', () => {
+  it('are said to be that, and not to be on free notes they are not there for', () => {
+    expect(accessSummary({ ...access({ trial_note_limit: 10, trial_notes_used: 0 }), office_staff: true }, day)).toEqual({
+      label: 'Office staff', detail: 'Their seat is the clinic’s: see Clinics', tone: 'neutral',
+    });
+  });
+});
+
+describe('what a clinic pays for', () => {
+  it('says whether a plan is paid for, and whether it is enough for who the clinic has', () => {
+    expect(clinicSeats('active', 3, 2)).toEqual({ label: 'Paying', detail: '2 of 3 seats used', tone: 'paying' });
+    expect(clinicSeats('active', 1, 3)).toEqual({ label: 'Paying', detail: '1 seat for 3: 2 not covered', tone: 'attention' });
+    expect(clinicSeats('past_due', 2, 5)).toEqual({ label: 'Payment failed', detail: '2 of 2 seats used', tone: 'attention' });
+    expect(clinicSeats('canceled', 2, 1)).toEqual({ label: 'Ended', detail: 'Had 2 seats', tone: 'stopped' });
+  });
+
+  it('does not call an unpaid checkout a plan', () => {
+    for (const status of [null, 'incomplete', 'incomplete_expired']) expect(clinicSeats(status, null, 2)).toEqual({ label: 'Not bought', detail: '2 in the clinic', tone: 'neutral' });
+    expect(clinicSeats(null, null, 0).detail).toBeNull();
+  });
+});
+
+describe('why a Stripe event was not applied', () => {
+  it('says what to do for a reason it knows, and shows one it does not as recorded', () => {
+    expect(stripeReason('unknown_price')).toContain('Set the price id');
+    expect(stripeReason('StripeConnectionError')).toBe('StripeConnectionError');
+    expect(stripeReason(null)).toBe('—');
   });
 });
 

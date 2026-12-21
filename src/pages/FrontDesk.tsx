@@ -1,5 +1,5 @@
 import { practiceFeatures } from '@/lib/jurisdiction';
-import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ReceptionRequests } from '@/components/medical/ReceptionRequests';
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ConciergeBell, Loader2, LogOut, Plus, Search, Shield } from 'lucide-react';
@@ -17,9 +17,11 @@ import { IdleSignOut } from '@/components/auth/IdleSignOut';
 import {DeskFollowupQueue} from '@/components/medical/DeskFollowupQueue';
 import { FrontDeskInvitations } from '@/components/medical/FrontDeskInvitations';
 import { useAuth } from '@/hooks/useAuth';
+import { useDeskDay } from '@/hooks/useDeskDay';
 import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 import {
   api,
+  type ApiError,
   type FrontDeskAccount,
   type FrontDeskContact,
   type FrontDeskOverview,
@@ -32,7 +34,10 @@ import { validateHealthCard } from '@/lib/healthCard';
 import {
   DESK_ACTION_LABELS,
   DESK_ACTION_STATUS,
+  DESK_REFUSALS,
   deskActions,
+  deskClosed,
+  nextFreeTime,
   STAFF_SEAT_MESSAGES,
   shiftDay,
   DESK_VISIT_DURATIONS,
@@ -66,6 +71,15 @@ const today = () => formatClinicTime(new Date(), 'yyyy-MM-dd');
 /** A yyyy-MM-dd day as the Date the clinic time helpers read (its local calendar fields). */
 const dayDate = (day: string) => new Date(`${day}T12:00:00`);
 
+/**
+ * What the server refused, in the reader's language. A failure with no reason
+ * of its own (the connection, the server) is said in the caller's words.
+ */
+function refusal(ui: ReturnType<typeof useUiTranslation>, error: ApiError | null | undefined, otherwise: string): string {
+  const code = error?.code ?? '';
+  return DESK_REFUSALS[code] ? ui(DESK_REFUSALS[code]) : otherwise;
+}
+
 export default function FrontDesk() {
   const ui = useUiTranslation();
   const { user, loading: authLoading, signOut } = useAuth();
@@ -77,6 +91,15 @@ export default function FrontDesk() {
   // Where this account starts, and the office staff invitations waiting for it.
   const [account, setAccount] = useState<Loaded<FrontDeskAccount>>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const again = useCallback(() => setAttempt((n) => n + 1), []);
+
+  // The tab says which of a receptionist's tabs this is.
+  const title = `${ui('Front desk')} — GPTDoc`;
+  useEffect(() => {
+    const before = document.title;
+    document.title = title;
+    return () => { document.title = before; };
+  }, [title]);
 
   const userId = user?.id ?? null;
   useEffect(() => {
@@ -86,7 +109,7 @@ export default function FrontDesk() {
     void api.frontDesk.overview(practiceId).then((result) => {
       if (!active) return;
       setOverview(result.error || !result.data
-        ? { state: 'failed', message: result.error?.message ?? ui('The front desk could not be loaded.'), code: result.error?.code }
+        ? { state: 'failed', message: refusal(ui, result.error, ui('The front desk could not be loaded.')), code: result.error?.code }
         : { state: 'ready', value: result.data });
     });
     return () => { active = false; };
@@ -144,7 +167,7 @@ export default function FrontDesk() {
       {showingSecurity ? (
         <main className="mx-auto max-w-6xl space-y-2 px-4 py-6">
           {/* Asked again on the way back: two-factor may have just been turned on. */}
-          <Button variant="outline" size="sm" onClick={() => { setSearchParams({}); setAttempt((n) => n + 1); }}><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to the front desk')}</Button>
+          <Button variant="outline" size="sm" onClick={() => { setSearchParams({}); again(); }}><ArrowLeft className="mr-2 h-4 w-4" aria-hidden />{ui('Back to the front desk')}</Button>
           <Suspense fallback={<Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}>
             <SecuritySettingsView clinicalSettings={false} />
           </Suspense>
@@ -152,7 +175,7 @@ export default function FrontDesk() {
       ) : (
       <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
         {(authLoading || overview.state === 'loading') && <Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}
-        {invitations.length > 0 && <FrontDeskInvitations invitations={invitations} onAnswered={() => setAttempt((n) => n + 1)} />}
+        {invitations.length > 0 && <FrontDeskInvitations invitations={invitations} onAnswered={again} />}
         {overview.state === 'failed' && overview.code === 'not_practice_staff' && invitations.length === 0 && account.state !== 'loading' && (
           <Notice>
             <p role="alert">{ui('The front desk is for a clinic’s office staff. This account is not office staff in a practice.')}</p>
@@ -162,7 +185,7 @@ export default function FrontDesk() {
         {overview.state === 'failed' && overview.code !== 'not_practice_staff' && (
           <Notice>
             <p role="alert">{overview.message}</p>
-            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>{ui('Try again')}</Button>
+            <Button variant="outline" onClick={again}>{ui('Try again')}</Button>
           </Notice>
         )}
         {overview.state === 'ready' && !overview.value.practice.covered && (
@@ -175,42 +198,31 @@ export default function FrontDesk() {
             <Button variant="medical" onClick={() => setSearchParams({ view: 'security' })}><Shield className="mr-2 h-4 w-4" aria-hidden />{ui('Open Account security')}</Button>
           </Notice>
         )}
-        {overview.state === 'ready' && overview.value.practice.covered && !overview.value.practice.twoFactorNeeded && <Desk overview={overview.value} />}
+        {overview.state === 'ready' && overview.value.practice.covered && !overview.value.practice.twoFactorNeeded && <Desk key={overview.value.practice.id} overview={overview.value} onClosed={again} />}
       </main>
       )}
     </div>
   );
 }
 
-function Desk({ overview }: { overview: FrontDeskOverview }) {
+/** `onClosed`: the server no longer lets this account use the desk, and the page has to ask again why. */
+function Desk({ overview, onClosed }: { overview: FrontDeskOverview; onClosed: () => void }) {
   const ui = useUiTranslation();
   const language = useUiLanguage();
   const practiceId = overview.practice.id;
   const [day, setDay] = useState(today);
-  const [visits, setVisits] = useState<Loaded<FrontDeskVisit[]>>({ state: 'loading' });
   const [refresh, setRefresh] = useState(0);
   const [booking, setBooking] = useState<string | null>(null);
   const [moving, setMoving] = useState<FrontDeskVisit | null>(null);
 
+  // Nobody's schedule is open: there is nothing to ask for.
   const anyone = overview.clinicians.length > 0;
-  useEffect(() => {
-    // Nobody's schedule is open: there is nothing to ask for.
-    if (!anyone) return;
-    let active = true;
-    setVisits((current) => (current.state === 'ready' ? current : { state: 'loading' }));
-    void api.frontDesk.schedule(practiceId, day).then((result) => {
-      if (!active) return;
-      setVisits(result.error || !result.data
-        ? { state: 'failed', message: result.error?.message ?? ui('The schedule could not be loaded.') }
-        : { state: 'ready', value: result.data.visits });
-    });
-    return () => { active = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [practiceId, day, refresh, anyone]);
-
+  const sheet = useDeskDay(practiceId, day, refresh, anyone);
   const reload = useCallback(() => setRefresh((n) => n + 1), []);
+  // As the last answer had them: a clinician can close their schedule while the desk is open.
+  const clinicians = (sheet.state === 'ready' && sheet.clinicians) || overview.clinicians;
 
-  if (!anyone) {
+  if (clinicians.length === 0) {
     return (
       <Notice>
         <p role="status">{ui('No clinician has opened their schedule to the front desk yet. Each clinician turns it on under Subscription in GPTDoc.')}</p>
@@ -229,21 +241,28 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
           <Input type="date" aria-label={ui('Date')} className="w-44" value={day} onChange={(e) => { if (e.target.value) setDay(e.target.value); }} />
         </div>
         <h2 className="text-base font-medium">{formatUiCalendarDate(day, language)}</h2>
-        <Button className="ml-auto" variant="medical" onClick={() => setBooking(overview.clinicians[0]!.id)}>
+        <Button className="ml-auto" variant="medical" onClick={() => setBooking(clinicians[0]!.id)}>
           <Plus className="mr-2 h-4 w-4" aria-hidden />{ui('Book visit')}
         </Button>
       </div>
 
-      {visits.state === 'loading' && <Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}
-      {visits.state === 'failed' && (
+      {sheet.state === 'loading' && <Centered><Loader2 className="h-6 w-6 animate-spin text-primary" aria-label={ui('Loading…')} /></Centered>}
+      {sheet.state === 'failed' && (
         <Notice>
-          <p role="alert">{visits.message}</p>
-          <Button variant="outline" onClick={reload}>{ui('Try again')}</Button>
+          <p role="alert">{refusal(ui, sheet.error, ui('The schedule could not be loaded.'))}</p>
+          <Button variant="outline" onClick={deskClosed(sheet.error) ? onClosed : reload}>{ui('Try again')}</Button>
         </Notice>
       )}
-      {visits.state === 'ready' && (
+      {sheet.state === 'ready' && sheet.outOfDate && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+          <span>{ui('This may be out of date: the last check for changes did not get through.')}</span>
+          <Button variant="outline" size="sm" onClick={reload}>{ui('Try again')}</Button>
+        </div>
+      )}
+      {sheet.state === 'ready' && sheet.more && <p role="status" className="text-sm">{ui('This day has more visits than can be shown. Some are missing below.')}</p>}
+      {sheet.state === 'ready' && (
         <div className="grid gap-4 lg:grid-cols-2">
-          {visitsByClinician(visits.value, overview.clinicians).map(({ clinician, visits: theirs }) => (
+          {visitsByClinician(sheet.visits, clinicians).map(({ clinician, visits: theirs }) => (
             <Card key={clinician.id}>
               <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
                 <CardTitle className="text-base" translate="no">{clinician.name}</CardTitle>
@@ -254,7 +273,7 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
               <CardContent className="space-y-2">
                 {theirs.length === 0 && <p className="text-sm text-muted-foreground">{ui('No visits')}</p>}
                 {theirs.map((visit) => (
-                  <VisitRow key={visit.id} visit={visit} practiceId={practiceId} onChanged={reload} onMove={() => setMoving(visit)} />
+                  <VisitRow key={visit.id} visit={visit} now={sheet.checkedAt} practiceId={practiceId} onChanged={reload} onMove={() => setMoving(visit)} />
                 ))}
               </CardContent>
             </Card>
@@ -262,15 +281,16 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
         </div>
       )}
 
-      <ReceptionRequests key={practiceId+overview.clinicians.map(c=>c.id).join()} practiceId={practiceId} clinicians={overview.clinicians} onBook={setBooking}/>
-      <DeskFollowupQueue key={practiceId} practiceId={practiceId} clinicians={overview.clinicians} refresh={refresh} onBooked={reload}/>
+      <ReceptionRequests key={practiceId+clinicians.map(c=>c.id).join()} practiceId={practiceId} clinicians={clinicians} onBook={setBooking}/>
+      <DeskFollowupQueue key={practiceId} practiceId={practiceId} clinicians={clinicians} refresh={refresh} onBooked={reload}/>
       {booking && (
         <BookVisitDialog
           us={practiceFeatures(overview.practice.country).usesUsDemographics}
           practiceId={practiceId}
-          clinicians={overview.clinicians}
+          clinicians={clinicians}
           clinicianId={booking}
           day={day}
+          visits={sheet.state === 'ready' ? sheet.visits : []}
           onClose={() => setBooking(null)}
           onBooked={(visit) => {
             setBooking(null);
@@ -292,13 +312,18 @@ function Desk({ overview }: { overview: FrontDeskOverview }) {
   );
 }
 
-function VisitRow({ visit, practiceId, onChanged, onMove }: { visit: FrontDeskVisit; practiceId: string; onChanged: () => void; onMove: () => void }) {
+function VisitRow({ visit, now, practiceId, onChanged, onMove }: { visit: FrontDeskVisit; now: number; practiceId: string; onChanged: () => void; onMove: () => void }) {
   const ui = useUiTranslation();
   const language = useUiLanguage();
   const [busy, setBusy] = useState(false);
   // Cancelling and no-show cannot be undone at the desk, so each asks once more.
   const [confirming, setConfirming] = useState<'cancel' | 'no-show' | null>(null);
-  const actions = deskActions(visit.status);
+  const at = new Date(visit.scheduledAt);
+  const actions = deskActions(visit.status, {
+    day: formatClinicTime(at, 'yyyy-MM-dd'), today: formatClinicTime(new Date(now), 'yyyy-MM-dd'), due: at.getTime() <= now,
+  });
+  // Somebody else may have changed the visit while this one was being asked about.
+  const asking = confirming && actions.includes(confirming) ? confirming : null;
 
   const act = async (action: Exclude<DeskAction, 'move'>) => {
     setBusy(true);
@@ -306,16 +331,18 @@ function VisitRow({ visit, practiceId, onChanged, onMove }: { visit: FrontDeskVi
     setBusy(false);
     setConfirming(null);
     if (result.error) {
-      toast.error(result.error.message || ui('That change was not saved.'));
+      toast.error(refusal(ui, result.error, ui('That change was not saved.')));
+      // Refused because of how the visit stands now: show it as it stands.
+      if (result.error.code) onChanged();
       return;
     }
     onChanged();
   };
 
   return (
-    <div role="group" className="rounded-lg border p-3" aria-label={`${formatUiClinicTime(new Date(visit.scheduledAt), language)} ${visit.patientName}`}>
+    <div role="group" className="rounded-lg border p-3" aria-label={`${formatUiClinicTime(at, language)} ${visit.patientName}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-mono text-sm">{formatUiClinicTime(new Date(visit.scheduledAt), language)}</span>
+        <span className="font-mono text-sm">{formatUiClinicTime(at, language)}</span>
         <span className="font-medium" translate="no">{visit.patientName}</span>
         <span className="text-sm text-muted-foreground">{ui(DESK_VISIT_TYPE_LABELS[visit.appointmentType] ?? 'Follow-up')} · {ui('{count} minutes', { count: visit.durationMinutes })}</span>
         <Badge variant={visit.status === 'cancelled' || visit.status === 'no-show' ? 'outline' : 'secondary'} className="ml-auto">
@@ -324,10 +351,10 @@ function VisitRow({ visit, practiceId, onChanged, onMove }: { visit: FrontDeskVi
       </div>
       {visit.status==='cancelled'&&Date.parse(visit.scheduledAt)>Date.now()&&<FillCancellation key={practiceId+visit.id} practiceId={practiceId} clinicianId={visit.clinicianId} slotId={visit.id} onBooked={onChanged}/>}
       {actions.length > 0 && (
-        confirming ? (
+        asking ? (
           <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={ui('Confirm the change')}>
-            <span className="text-sm">{ui(confirming === 'cancel' ? 'Cancel this visit? This will not book a replacement.' : 'Mark as a no-show? It cannot be undone from here.')}</span>
-            <Button size="sm" variant="destructive" disabled={busy} onClick={() => void act(confirming)}>{ui(confirming === 'cancel' ? 'Yes, cancel it' : 'Yes, mark it')}</Button>
+            <span className="text-sm">{ui(asking === 'cancel' ? 'Cancel this visit? This will not book a replacement.' : 'Mark as a no-show? It cannot be undone from here.')}</span>
+            <Button size="sm" variant="destructive" disabled={busy} onClick={() => void act(asking)}>{ui(asking === 'cancel' ? 'Yes, cancel it' : 'Yes, mark it')}</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>{ui('Keep the visit')}</Button>
           </div>
         ) : (
@@ -360,42 +387,79 @@ interface BookProps {
   clinicians: FrontDeskOverview['clinicians'];
   clinicianId: string;
   day: string;
+  /** The visits on screen, of `day`: what a free time is worked out from. */
+  visits: FrontDeskVisit[];
   onClose: () => void;
   onBooked: (visit: FrontDeskVisit) => void;
 }
 
-function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClinician, day, onClose, onBooked }: BookProps) {
+const FIRST_DURATION = 15;
+
+function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClinician, day, visits, onClose, onBooked }: BookProps) {
   const ui = useUiTranslation();
   const [clinicianId, setClinicianId] = useState(initialClinician);
   const [mode, setMode] = useState<'find' | 'new'>('find');
   const [query, setQuery] = useState('');
-  const [found, setFound] = useState<FrontDeskPatient[] | null>(null);
+  const [found, setFound] = useState<{ patients: FrontDeskPatient[]; more: boolean } | null>(null);
+  // Who a registration may already be on the list as, and what was entered for it.
+  const [possible, setPossible] = useState<{ matches: FrontDeskPatient[]; values: PatientValues } | null>(null);
   const [patient, setPatient] = useState<FrontDeskPatient | null>(null);
   const [editingContact, setEditingContact] = useState(false);
   const [date, setDate] = useState(day);
-  const [time, setTime] = useState('09:00');
-  const [duration, setDuration] = useState(15);
+  const [time, setTime] = useState(() => nextFreeTime(visits, initialClinician, day, FIRST_DURATION, new Date()));
+  const [timeChosen, setTimeChosen] = useState(false);
+  const [duration, setDuration] = useState(FIRST_DURATION);
   const [type, setType] = useState<string>('follow-up');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // The list a search was made of. A slow answer about one clinician's patients
+  // must not be offered as another's.
+  const searched = useRef(0);
+
+  // Suggested again when who, how long or which day changes, until a time is
+  // typed. Not when the day is refreshed: the time may have just been said aloud.
+  const suggestTime = (who: string, minutes: number, on: string) => {
+    if (!timeChosen) setTime(nextFreeTime(on === day ? visits : [], who, on, minutes, new Date()));
+  };
 
   const chooseClinician = (id: string) => {
+    searched.current += 1;
+    setBusy(false);
     setClinicianId(id);
     setFound(null);
+    setPossible(null);
     setPatient(null);
+    suggestTime(id, duration, date);
   };
 
   const search = async (event: FormEvent) => {
     event.preventDefault();
+    const question = searched.current + 1;
+    searched.current = question;
     setFailure(null);
     setBusy(true);
     const result = await api.frontDesk.findPatients(practiceId, clinicianId, query.trim());
+    if (question !== searched.current) return;
     setBusy(false);
     if (result.error || !result.data) {
-      setFailure(result.error?.message ?? ui('The search did not work. Try again.'));
+      setFound(null);
+      setFailure(refusal(ui, result.error, ui('The search did not work. Try again.')));
       return;
     }
-    setFound(result.data.patients);
+    setFound({ patients: result.data.patients, more: result.data.more === true });
+  };
+
+  /** Null when it was registered, or when somebody on the list has to be looked at first; otherwise what went wrong. */
+  const register = async (values: PatientValues, confirmedNew = false): Promise<string | null> => {
+    const result = await api.frontDesk.registerPatient({ practiceId, clinicianId, ...values, ...(confirmedNew ? { confirmedNew: true } : {}) });
+    if (result.error || !result.data) return refusal(ui, result.error, ui('The patient was not registered. Try again.'));
+    if (result.data.patient) {
+      setPossible(null);
+      setPatient(result.data.patient);
+    } else {
+      setPossible({ matches: result.data.matches ?? [], values });
+    }
+    return null;
   };
 
   const book = async () => {
@@ -412,7 +476,7 @@ function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClini
     const result = await api.frontDesk.bookVisit({ practiceId, clinicianId, patientId: patient.id, scheduledAt, durationMinutes: duration, appointmentType: type });
     setBusy(false);
     if (result.error || !result.data) {
-      setFailure(result.error?.message ?? ui('The visit was not booked. Try again.'));
+      setFailure(refusal(ui, result.error, ui('The visit was not booked. Try again.')));
       return;
     }
     onBooked(result.data.visit);
@@ -448,31 +512,22 @@ function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClini
                     <Input id="book-search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
                     <Button type="submit" variant="outline" disabled={busy || query.trim().length < 2}><Search className="mr-2 h-4 w-4" aria-hidden />{ui('Search')}</Button>
                   </div>
-                  {found && found.length === 0 && <p className="text-sm text-muted-foreground">{ui('No patient on this clinician’s list matches. Check the spelling, or register a new patient.')}</p>}
-                  {found && found.length > 0 && (
-                    <ul className="divide-y rounded-md border" aria-label={ui('Patients found')}>
-                      {found.map((p) => (
-                        <li key={p.id} className="flex items-center justify-between gap-2 p-2 text-sm">
-                          <span>
-                            <span className="font-medium" translate="no">{p.lastName}, {p.firstName}</span>
-                            <span className="text-muted-foreground"> · {(us && p.dateOfBirth ? usDate(p.dateOfBirth) : p.dateOfBirth) ?? '—'}{!us && p.healthCardNumber ? ` · ${p.healthCardNumber}` : ''}</span>
-                          </span>
-                          <Button type="button" size="sm" variant="outline" onClick={() => setPatient(p)}>{ui('Select')}</Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  {found && found.patients.length === 0 && <p className="text-sm text-muted-foreground">{ui('No patient on this clinician’s list matches. Check the spelling, or register a new patient.')}</p>}
+                  {found && found.patients.length > 0 && <PatientChoices us={us} label={ui('Patients found')} patients={found.patients} onSelect={setPatient} />}
+                  {found?.more && <p role="status" className="text-sm">{ui('More patients match than are listed. Add the first name, or search by date of birth or health card number.')}</p>}
                 </form>
               ) : (
-                <PatientForm us={us}
-                  submitLabel={ui('Register patient')}
-                  onSubmit={async (values) => {
-                    const result = await api.frontDesk.registerPatient({ practiceId, clinicianId, ...values });
-                    if (result.error || !result.data) return result.error?.message ?? ui('The patient was not registered. Try again.');
-                    setPatient(result.data.patient);
-                    return null;
-                  }}
-                />
+                <>
+                  <PatientForm us={us} submitLabel={ui('Register patient')} onEdit={() => setPossible(null)} onSubmit={(values) => register(values)} />
+                  {possible && (
+                    <PossiblyListed
+                      us={us}
+                      matches={possible.matches}
+                      onSelect={(chosen) => { setPossible(null); setPatient(chosen); }}
+                      onRegister={() => register(possible.values, true)}
+                    />
+                  )}
+                </>
               )}
             </div>
           )}
@@ -501,10 +556,10 @@ function BookVisitDialog({ us, practiceId, clinicians, clinicianId: initialClini
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={ui('Date')} htmlFor="book-date"><Input id="book-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-            <Field label={ui('Time')} htmlFor="book-time"><Input id="book-time" type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+            <Field label={ui('Date')} htmlFor="book-date"><Input id="book-date" type="date" value={date} onChange={(e) => { setDate(e.target.value); if (e.target.value) suggestTime(clinicianId, duration, e.target.value); }} /></Field>
+            <Field label={ui('Time')} htmlFor="book-time"><Input id="book-time" type="time" step={300} value={time} onChange={(e) => { setTimeChosen(true); setTime(e.target.value); }} /></Field>
             <Field label={ui('Duration')} htmlFor="book-duration">
-              <Select value={String(duration)} onValueChange={(v) => setDuration(Number(v))}>
+              <Select value={String(duration)} onValueChange={(v) => { setDuration(Number(v)); suggestTime(clinicianId, Number(v), date); }}>
                 <SelectTrigger id="book-duration"><SelectValue /></SelectTrigger>
                 <SelectContent>{DESK_VISIT_DURATIONS.map((m) => <SelectItem key={m} value={String(m)}>{ui('{count} minutes', { count: m })}</SelectItem>)}</SelectContent>
               </Select>
@@ -552,7 +607,7 @@ function MoveVisitDialog({ visit, practiceId, onClose, onMoved }: { visit: Front
     const result = await api.frontDesk.changeVisit(visit.id, { practiceId, scheduledAt, durationMinutes: duration });
     setBusy(false);
     if (result.error) {
-      setFailure(result.error.message || ui('That change was not saved.'));
+      setFailure(refusal(ui, result.error, ui('That change was not saved.')));
       return;
     }
     onMoved();
@@ -593,13 +648,66 @@ interface PatientValues extends FrontDeskContact {
   dateOfBirth?: string;
 }
 
-/** Registers a patient: who they are and how to reach them. */
-function PatientForm({ us, submitLabel, onSubmit }: { us: boolean; submitLabel: string; onSubmit: (values: PatientValues) => Promise<string | null> }) {
+/** Patients to choose one from, each with what tells two of the same name apart. */
+function PatientChoices({ us, label, patients, onSelect }: { us: boolean; label: string; patients: FrontDeskPatient[]; onSelect: (patient: FrontDeskPatient) => void }) {
+  const ui = useUiTranslation();
+  return (
+    <ul className="divide-y rounded-md border bg-background" aria-label={label}>
+      {patients.map((p) => (
+        <li key={p.id} className="flex items-center justify-between gap-2 p-2 text-sm">
+          <span>
+            <span className="font-medium" translate="no">{p.lastName}, {p.firstName}</span>
+            <span className="text-muted-foreground"> · {(us && p.dateOfBirth ? usDate(p.dateOfBirth) : p.dateOfBirth) ?? '—'}{!us && p.healthCardNumber ? ` · ${p.healthCardNumber}` : ''}</span>
+          </span>
+          <Button type="button" size="sm" variant="outline" onClick={() => onSelect(p)}>{ui('Select')}</Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Who a new registration may already be. A second chart for the same person has
+ * none of their history in it, so the desk is asked before one is made.
+ */
+function PossiblyListed({ us, matches, onSelect, onRegister }: {
+  us: boolean;
+  matches: FrontDeskPatient[];
+  onSelect: (patient: FrontDeskPatient) => void;
+  onRegister: () => Promise<string | null>;
+}) {
+  const ui = useUiTranslation();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const registerAnyway = async () => {
+    setFailure(null);
+    setBusy(true);
+    const problem = await onRegister();
+    setBusy(false);
+    if (problem) setFailure(problem);
+  };
+
+  return (
+    <div role="alert" className="space-y-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+      <p>{ui('This patient may already be on the clinician’s list. If it is the same person, select them: a second chart would not have their history.')}</p>
+      <PatientChoices us={us} label={ui('May already be on the list')} patients={matches} onSelect={onSelect} />
+      {failure && <p className="text-destructive">{failure}</p>}
+      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void registerAnyway()}>
+        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}{ui('It is somebody else: register a new patient')}
+      </Button>
+    </div>
+  );
+}
+
+/** Registers a patient: who they are and how to reach them. `onEdit`: something entered has changed. */
+function PatientForm({ us, submitLabel, onEdit, onSubmit }: { us: boolean; submitLabel: string; onEdit: () => void; onSubmit: (values: PatientValues) => Promise<string | null> }) {
   const ui = useUiTranslation();
   const [values, setValues] = useState({ firstName: '', lastName: '', dateOfBirth: '', phone: '', email: '', healthCardNumber: '', healthCardProvince: 'ON' });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const set = (key: keyof typeof values) => (e: { target: { value: string } }) => setValues((v) => ({ ...v, [key]: e.target.value }));
+  const change = (key: keyof typeof values, value: string) => { setValues((v) => ({ ...v, [key]: value })); onEdit(); };
+  const set = (key: keyof typeof values) => (e: { target: { value: string } }) => change(key, e.target.value);
   const card = values.healthCardNumber.trim() ? validateHealthCard(values.healthCardProvince, values.healthCardNumber, ui) : null;
 
   const submit = async (event: FormEvent) => {
@@ -630,7 +738,7 @@ function PatientForm({ us, submitLabel, onSubmit }: { us: boolean; submitLabel: 
       <Field label={ui('Phone')} htmlFor="patient-phone"><Input id="patient-phone" type="tel" value={values.phone} onChange={set('phone')} autoComplete="off" /></Field>
       <Field label={ui('Email')} htmlFor="patient-email"><Input id="patient-email" type="email" value={values.email} onChange={set('email')} autoComplete="off" /></Field>
       {!us && <><Field label={ui('Health card province')} htmlFor="patient-card-province">
-        <Select value={values.healthCardProvince} onValueChange={(v) => setValues((s) => ({ ...s, healthCardProvince: v }))}>
+        <Select value={values.healthCardProvince} onValueChange={(v) => change('healthCardProvince', v)}>
           <SelectTrigger id="patient-card-province"><SelectValue /></SelectTrigger>
           <SelectContent>{PROVINCES.map((p) => <SelectItem key={p.code} value={p.code}>{p.code}</SelectItem>)}</SelectContent>
         </Select>
@@ -686,7 +794,7 @@ function ContactForm({ us, patient, save, onSaved }: {
     });
     setBusy(false);
     if (result.error || !result.data) {
-      setFailure(result.error?.message ?? ui('That change was not saved.'));
+      setFailure(refusal(ui, result.error, ui('That change was not saved.')));
       return;
     }
     onSaved(result.data.patient);

@@ -12,6 +12,7 @@ const { admin, auth } = vi.hoisted(() => ({
     userDetail: vi.fn(),
     verifications: vi.fn(),
     subscriptions: vi.fn(),
+    clinics: vi.fn(),
     system: vi.fn(),
     audit: vi.fn(),
     setProfessionalVerification: vi.fn(),
@@ -92,6 +93,7 @@ beforeEach(() => {
   admin.users.mockResolvedValue(ok({ users: [account()], total: 1, page: 1, pageSize: 20 }));
   admin.verifications.mockResolvedValue(ok({ verifications: [queued()], total: 1, page: 1, pageSize: 20 }));
   admin.subscriptions.mockResolvedValue(ok({ subscriptions: [], total: 0, page: 1, pageSize: 20 }));
+  admin.clinics.mockResolvedValue(ok({ clinics: [], total: 0, page: 1, pageSize: 20 }));
   admin.system.mockResolvedValue(ok({ database: 'reachable', jobs: [], jobsTotal: 0, stripeWebhooks: [], stripeWebhooksTotal: 0 }));
   admin.audit.mockResolvedValue(ok({ events: [], total: 0, page: 1, pageSize: 20 }));
   admin.userDetail.mockResolvedValue(ok(detail()));
@@ -140,7 +142,7 @@ describe('what the console offers', () => {
     // The count of licences waiting arrives with the dashboard.
     await within(nav).findByRole('link', { name: 'Licences (3)' });
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual([
-      'Dashboard', 'Accounts', 'Licences (3)', 'Subscriptions', 'System', 'Audit', 'Settings',
+      'Dashboard', 'Accounts', 'Licences (3)', 'Subscriptions', 'Clinics', 'System', 'Audit', 'Settings',
     ]);
     expect(within(nav).getByRole('link', { name: 'Accounts' }).getAttribute('href')).toBe('/admin?section=users');
     expect(within(nav).getByRole('link', { name: 'Dashboard' }).getAttribute('href')).toBe('/admin');
@@ -160,6 +162,46 @@ describe('what the console offers', () => {
     // Setup never asks for the regulator: it is the province's college.
     expect(row.textContent).toContain('CPSO · Ontario');
     expect(row.textContent).toContain('Free notes: 3 of 10 used');
+  });
+
+  it('shows what each clinic pays for, and who it does not cover', async () => {
+    admin.clinics.mockResolvedValue(ok({ clinics: [{
+      id: 'c1', name: 'Maple Clinic', country: 'CA', created_at: '2026-11-10T12:00:00.000Z', owner_email: 'owner@maple.test', owner_name: 'Ada Owner',
+      clinicians: 3, office_staff: 2, clinic_status: 'active', clinic_seats: 3, clinic_period_end: '2026-12-31T12:00:00.000Z', clinic_cancels: false,
+      staff_status: 'active', staff_seats: 1, staff_period_end: null, staff_cancels: null, stripe_customer_id: 'cus_maple',
+    }], total: 1, page: 1, pageSize: 20 }));
+    open('/admin?section=clinics');
+    const row = (await screen.findByText('Maple Clinic')).closest('tr') as HTMLElement;
+    expect(row.textContent).toContain('owner@maple.test');
+    expect(row.textContent).toContain('3 of 3 seats used');
+    expect(row.textContent).toContain('Renews');
+    expect(row.textContent).toContain('1 seat for 2: 1 not covered');
+    expect(row.textContent).toContain('cus_maple');
+    // Read here, changed by the owner.
+    expect(within(row).queryAllByRole('button')).toEqual([]);
+  });
+
+  it('does not ask a clinic’s office staff for a licence', async () => {
+    admin.users.mockResolvedValue(ok({ users: [account({ license_number: null, office_staff: true })], total: 1, page: 1, pageSize: 20 }));
+    admin.userDetail.mockResolvedValue(ok(detail({ license_number: null, office_staff: true, organizations: ['Maple Clinic'] })));
+    open('/admin?section=users');
+    fireEvent.click(await screen.findByRole('button', { name: /^Open/ }));
+    expect(screen.getByText('Office staff: none needed')).toBeTruthy();
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Maple Clinic')).toBeTruthy();
+    expect(within(dialog).queryByRole('heading', { name: 'Licence' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Verify licence' })).toBeNull();
+    // They can still be stopped, like any account.
+    expect(within(dialog).getByRole('button', { name: 'Suspend account…' })).toBeTruthy();
+  });
+
+  it('says why a payment event was not applied, and what to do', async () => {
+    admin.system.mockResolvedValue(ok({
+      database: 'reachable', jobs: [], jobsTotal: 0, stripeWebhooksTotal: 1,
+      stripeWebhooks: [{ event_id: 'evt_1', event_type: 'customer.subscription.updated', status: 'failed', received_at: '2026-12-01T12:00:00.000Z', processed_at: null, has_error: true, reason: 'duplicate_subscription' }],
+    }));
+    open('/admin?section=system');
+    expect(await screen.findByText('Two active subscriptions for one thing: both are charged. Cancel one in Stripe.')).toBeTruthy();
   });
 
   it('has no way to change a role or make another administrator', async () => {

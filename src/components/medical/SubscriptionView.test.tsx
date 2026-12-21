@@ -105,6 +105,31 @@ describe('the Subscription screen', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://billing.stripe.test/p/cus_1'));
   });
 
+  it('says so when a payment made a second subscription, and does not call it good news', async () => {
+    confirm.mockResolvedValue({ data: { confirmed: true, duplicate: true }, error: null });
+    answer(billing());
+    show('/app?billing=success&session_id=cs_test_abc');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('there are now two and both will be charged');
+    expect(screen.getByRole('link', { name: 'Contact support to have one cancelled.' }).getAttribute('href')).toBe('/contact');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('offers to name a clinic only to an account that is in none, where there is something to buy for one', async () => {
+    const plan = { amount: 79, currency: 'cad', interval: 'month' as const, features: [] };
+    const clinic = { plan, checkoutAvailable: true, coveredBy: null, practices: [], inClinic: false };
+    answer(billing({ clinic }));
+    show();
+    expect(await screen.findByRole('button', { name: 'Create clinic' })).toBeTruthy();
+    for (const other of [{ ...clinic, inClinic: true }, { ...clinic, inClinic: undefined }, { ...clinic, plan: null }]) {
+      cleanup();
+      answer(billing({ clinic: other }));
+      show();
+      await screen.findByText('Free notes used: 4 of 10');
+      expect(screen.queryByRole('button', { name: 'Create clinic' })).toBeNull();
+    }
+  });
+
   it('does not claim a payment it could not confirm', async () => {
     confirm.mockResolvedValue({ data: { confirmed: false }, error: null });
     answer(billing());

@@ -1,11 +1,10 @@
 import { useEffect } from "react";
-import { Helmet } from "react-helmet-async";
 import { Link, useLocation } from "react-router-dom";
+import { PublicMeta } from "@/components/public/PublicMeta";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
-import { publicSiteUrl } from "@/lib/publicSite";
 
 /**
  * The date this policy was actually last revised.
@@ -18,7 +17,7 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-11-25T00:00:00Z");
+const LAST_UPDATED = new Date("2026-12-21T00:00:00Z");
 
 /**
  * Where data-subject requests go.
@@ -46,13 +45,13 @@ const Privacy = () => {
 
   return (
     <>
-      <Helmet>
-        <title>Privacy Policy — GPTDoc</title>
-        <meta name="description" content="GPTDoc privacy policy: how we handle data, your rights, and how to contact us." />
-        <link rel="canonical" href={publicSiteUrl('/privacy')} />
-        <meta property="og:title" content="Privacy Policy — GPTDoc" />
-        <meta property="og:url" content={publicSiteUrl('/privacy')} />
-      </Helmet>
+      <PublicMeta
+        path="/privacy"
+        title={isFr ? "Politique de confidentialité" : "Privacy Policy"}
+        description={isFr
+          ? "Les renseignements que traite GPTDoc, qui peut les voir, vos droits, et comment nous joindre."
+          : "What information GPTDoc handles, who can see it, your rights, and how to contact us."}
+      />
       <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
@@ -79,6 +78,7 @@ const Privacy = () => {
               <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, enregistrements audio et transcriptions des consultations, documents téléversés et le texte qui en est extrait, résultats de laboratoire, prescriptions, lettres et formulaires.</li>
               <li><strong>Données transmises par les patients :</strong> réponses à un questionnaire avant la visite, et leurs corrections, envoyées par le portail patient.</li>
               <li><strong>Au sein d'un cabinet :</strong> lorsqu'une clinicienne ou un clinicien confie une tâche à un collègue, ce collègue voit les consignes écrites pour lui, pas le dossier. Les dates d'absence et le remplaçant choisi, ainsi que les formulaires vierges publiés, sont visibles par les membres du même cabinet.</li>
+              <li><strong>Personnel de bureau de la clinique :</strong> lorsqu'une clinicienne ou un clinicien ouvre son horaire au personnel de bureau de sa clinique, ce personnel voit ses rendez-vous (heure, nom du patient, type de visite et statut), les visites de suivi à planifier à sa demande, ainsi que la date de naissance, les coordonnées et le numéro de carte santé de ses patients. Il peut prendre et modifier des rendez-vous, inscrire des patients et corriger leurs coordonnées. Les membres du personnel que la clinique désigne pour la facturation voient aussi la vérification des cartes santé et l'état des demandes de paiement. Le personnel de bureau ne voit pas les notes, les enregistrements, les ordonnances ni les résultats. L'accès est fermé tant que le clinicien ne l'ouvre pas, il peut le refermer à tout moment, et chaque consultation et modification est consignée dans son journal d'audit.</li>
               <li><strong>Données d'utilisation :</strong> journaux d'accès, adresses IP, appareil et navigateur, à des fins de sécurité et d'audit.</li>
             </ul>
 
@@ -138,6 +138,7 @@ const Privacy = () => {
               <li><strong>Clinical data (PHI):</strong> patient records, notes, encounter audio and transcripts, uploaded documents and the text read from them, lab results, prescriptions, letters and forms.</li>
               <li><strong>Information patients send:</strong> answers to a pre-visit questionnaire, and corrections to it, submitted through the patient portal.</li>
               <li><strong>Within a practice:</strong> when a clinician hands a task to a colleague, the colleague sees the instructions written for them, not the chart. Away dates and the chosen backup, and blank forms published to the practice, are visible to members of the same practice.</li>
+              <li><strong>A clinic's office staff:</strong> when a clinician opens their schedule to their clinic's office staff, those staff see the clinician's visits (time, patient name, visit type and status), the follow-up visits the clinician asks them to book, and the clinician's patients' date of birth, contact details and health card number. They can book and change visits, register patients and correct contact details. Staff the clinic names for billing also see health card checks and the status of claims. Office staff do not see notes, recordings, prescriptions or results. The schedule is closed to them until the clinician opens it, the clinician can close it again at any time, and each look and change is recorded in the clinician's audit log.</li>
               <li><strong>Usage data:</strong> access logs, IP addresses, device and browser metadata for security and audit purposes.</li>
             </ul>
 

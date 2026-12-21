@@ -37,3 +37,13 @@ for(const language of ['en','fr'])it(`does not over-claim privacy compliance in 
     expect(text).toMatch(/la conformité dépend/i);
   }
 });
+
+// The office staff tier shows patients to people who are not their clinician.
+// The policy said a colleague sees only the instructions written for them.
+for(const language of ['en','fr'])it(`says what a clinic's office staff can and cannot see in ${language}`,()=>{
+  state.language=language;render(<HelmetProvider><MemoryRouter><Privacy/></MemoryRouter></HelmetProvider>);
+  const entry=screen.getByText(language==='en'?"A clinic's office staff:":'Personnel de bureau de la clinique :').closest('li')!.textContent!;
+  expect(entry).toMatch(language==='en'?/date of birth, contact details and health card number/:/date de naissance, les coordonnées et le numéro de carte santé/);
+  expect(entry).toMatch(language==='en'?/do not see notes, recordings, prescriptions or results/:/ne voit pas les notes, les enregistrements, les ordonnances ni les résultats/);
+  expect(entry).toMatch(language==='en'?/closed to them until the clinician opens it/:/fermé tant que le clinicien ne l'ouvre pas/);
+});
