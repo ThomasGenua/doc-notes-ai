@@ -328,11 +328,22 @@ async function asShipped({ gptdoc, emr }) {
       same(await chart.page.locator('#note').inputValue(), 'Seen today. Follow up in a week.', 'the EMR field');
       same((await browser.heldNow()).inserted, [], 'what it marked as typed');
     });
-    await check('with a tab showing that is no EMR at all, it says the same and types nothing', async () => {
-      // Its own page, here, because the panel is open as a tab. The browser shows
-      // the helper no address for a tab it has not been let into, this one included.
-      await panel.bringToFront();
+    await check('an unrelated web editor without permission gets the same refusal and no text', async () => {
+      const editor = await browser.tab(`${emr}/frame`);
+      await editor.page.bringToFront();
+      await editor.page.locator('body').click();
       same(await browser.press('whole'), SAY.point, 'what the panel said');
+      same((await editor.page.locator('body').innerText()).trim(), OTHER_SITE_TEXT, 'the unrelated editor');
+      same((await browser.heldNow()).inserted, [], 'what it marked as typed');
+    });
+    await check('the helper refuses insertion into its own panel tab', async () => {
+      await panel.bringToFront();
+      // Chromium can expose the extension's own URL even without the tabs permission.
+      const [active] = await panel.evaluate(() => chrome.tabs.query({ active: true, currentWindow: true }));
+      same(active.id, await panel.evaluate(async () => (await chrome.tabs.getCurrent()).id), 'the active tab');
+      if (active.url) same(active.url, panel.url(), 'the extension URL');
+      same(await browser.press('whole'), active.url ? SAY.notWeb : SAY.point, 'what the panel said');
+      same(await panel.locator('#allow').isVisible(), false, 'whether the panel offered site access');
       same((await browser.heldNow()).inserted, [], 'what it marked as typed');
     });
 
