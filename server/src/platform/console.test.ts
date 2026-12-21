@@ -235,12 +235,23 @@ describe('the administrator console', { skip: !HAS_DB }, () => {
     assert.deepEqual([(await listed('pending')).includes(blank.id), (await listed('pending')).includes(other.id)], [true, true]);
     const counts = ((await (await call('/admin/dashboard', admin.token)).json()) as { metrics: { pending_verifications: number; no_licence_number: number } }).metrics;
     assert.ok(counts.no_licence_number >= 1);
-    await db.adminPool.query(`UPDATE public.profiles SET license_number = 'CPSO-77' WHERE user_id = $1`, [blank.id]);
-    const recounted = ((await (await call('/admin/dashboard', admin.token)).json()) as { metrics: { pending_verifications: number; no_licence_number: number } }).metrics;
-    assert.deepEqual(
-      [recounted.no_licence_number, recounted.pending_verifications],
-      [counts.no_licence_number - 1, counts.pending_verifications + 1],
-    );
+    // Other suites register doctors concurrently. Measure the exact change
+    // in the dashboard's query against one stable snapshot of those accounts.
+    const { dashboardMetrics } = await import('./routes.js');
+    const tx = await db.adminPool.connect();
+    try {
+      await tx.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      const before = (await dashboardMetrics(tx)).rows[0]!;
+      await tx.query(`UPDATE public.profiles SET license_number = 'CPSO-77' WHERE user_id = $1`, [blank.id]);
+      const after = (await dashboardMetrics(tx)).rows[0]!;
+      assert.deepEqual(
+        [after.no_licence_number, after.pending_verifications],
+        [before.no_licence_number - 1, before.pending_verifications + 1],
+      );
+    } finally {
+      await tx.query('ROLLBACK');
+      tx.release();
+    }
     await db.adminPool.query(`UPDATE public.profiles SET license_number = NULL WHERE user_id = $1`, [blank.id]);
     // It can still be asked for one.
     assert.equal((await change(`/admin/users/${blank.id}/professional-verification`, { status: 'needs_more_information', reason: 'Please add your CPSO number.' })).status, 200);

@@ -2,7 +2,7 @@ import { codingJurisdictionOf } from '../ai/codingJurisdiction.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
-import { adminPool } from '../db.js';
+import { adminPool, type Executor } from '../db.js';
 import { loadOntarioIndex, snapshotNotice } from '../clinical/ontario-formulary.js';
 import { authenticate, limiter } from '../middleware.js';
 import { revokeAllSessions } from '../auth/service.js';
@@ -147,6 +147,33 @@ async function withAccess<T extends Record<string, unknown>>(rows: T[], idOf: (r
   return rows.map((row) => ({ ...row, ...accessColumns(access.get(idOf(row))) }));
 }
 
+export function dashboardMetrics(db: Executor) {
+  return db.query(`
+    SELECT
+      (SELECT count(*)::int FROM public.users) AS total_users,
+      (SELECT count(*)::int FROM public.users WHERE is_active) AS active_users,
+      (SELECT count(*)::int FROM public.users WHERE created_at >= now() - interval '7 days') AS signups_last_7_days,
+      (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status='active' AND plan_key IN ('pro_monthly','pro_yearly')) AS active_subscriptions,
+      (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_monthly' AND status='active') AS monthly_subscriptions,
+      (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_yearly' AND status='active') AS annual_subscriptions,
+      (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status='active' AND plan_key IN ('pro_monthly','pro_yearly')) AS pro_users,
+      (SELECT count(*)::int FROM public.users u
+        WHERE u.platform_role='doctor'
+          AND NOT EXISTS (SELECT 1 FROM public.gptdoc_subscriptions s
+                           WHERE s.user_id=u.id AND s.plan_key IN ('pro_monthly','pro_yearly')
+                             AND s.status NOT IN ('incomplete','incomplete_expired'))) AS never_subscribed,
+      (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key IN ('pro_monthly','pro_yearly') AND status='past_due') AS past_due_subscriptions,
+      (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key IN ('pro_monthly','pro_yearly') AND status IN ('canceled','unpaid','paused')) AS ended_subscriptions,
+      (SELECT count(*)::int FROM public.users u LEFT JOIN public.profiles prof ON prof.user_id=u.id
+        WHERE u.platform_role='doctor' AND u.professional_verification_status='pending' AND ${HAS_LICENCE_NUMBER}) AS pending_verifications,
+      (SELECT count(*)::int FROM public.users u LEFT JOIN public.profiles prof ON prof.user_id=u.id
+        WHERE u.platform_role='doctor' AND u.professional_verification_status='pending' AND NOT ${HAS_LICENCE_NUMBER}) AS no_licence_number,
+      (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='verified') AS verified_doctors,
+      (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='rejected') AS rejected_doctors,
+      (SELECT count(*)::int FROM public.users WHERE professional_verification_status='suspended' OR is_active=false) AS suspended_doctors
+  `);
+}
+
 /**
  * The administrator's console: who has signed up, whose licence is verified,
  * who is subscribed or on free notes, suspending an account and restoring it,
@@ -170,30 +197,7 @@ export function platformAdminRoutes(app: Express): void {
 
   app.get('/admin/dashboard', async (_req, res) => {
     const [{ rows: metricRows }, { rows: issues }] = await Promise.all([
-      adminPool.query(`
-        SELECT
-          (SELECT count(*)::int FROM public.users) AS total_users,
-          (SELECT count(*)::int FROM public.users WHERE is_active) AS active_users,
-          (SELECT count(*)::int FROM public.users WHERE created_at >= now() - interval '7 days') AS signups_last_7_days,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status='active' AND plan_key IN ('pro_monthly','pro_yearly')) AS active_subscriptions,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_monthly' AND status='active') AS monthly_subscriptions,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_yearly' AND status='active') AS annual_subscriptions,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status='active' AND plan_key IN ('pro_monthly','pro_yearly')) AS pro_users,
-          (SELECT count(*)::int FROM public.users u
-            WHERE u.platform_role='doctor'
-              AND NOT EXISTS (SELECT 1 FROM public.gptdoc_subscriptions s
-                               WHERE s.user_id=u.id AND s.plan_key IN ('pro_monthly','pro_yearly')
-                                 AND s.status NOT IN ('incomplete','incomplete_expired'))) AS never_subscribed,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key IN ('pro_monthly','pro_yearly') AND status='past_due') AS past_due_subscriptions,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key IN ('pro_monthly','pro_yearly') AND status IN ('canceled','unpaid','paused')) AS ended_subscriptions,
-          (SELECT count(*)::int FROM public.users u LEFT JOIN public.profiles prof ON prof.user_id=u.id
-            WHERE u.platform_role='doctor' AND u.professional_verification_status='pending' AND ${HAS_LICENCE_NUMBER}) AS pending_verifications,
-          (SELECT count(*)::int FROM public.users u LEFT JOIN public.profiles prof ON prof.user_id=u.id
-            WHERE u.platform_role='doctor' AND u.professional_verification_status='pending' AND NOT ${HAS_LICENCE_NUMBER}) AS no_licence_number,
-          (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='verified') AS verified_doctors,
-          (SELECT count(*)::int FROM public.users WHERE platform_role='doctor' AND professional_verification_status='rejected') AS rejected_doctors,
-          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='suspended' OR is_active=false) AS suspended_doctors
-      `),
+      dashboardMetrics(adminPool),
       adminPool.query(`
         SELECT source, category, occurred_at FROM (
           SELECT 'stripe'::text source, 'webhook_failure'::text category, received_at occurred_at
