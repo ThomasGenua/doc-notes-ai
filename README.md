@@ -68,16 +68,15 @@ nothing.
 | Command | What it covers |
 | --- | --- |
 | `npm run typecheck` | Frontend. Points at `tsconfig.app.json`; a bare `tsc --noEmit` at the root compiles **nothing**, because the root config is a solution file with `"files": []` |
-| `npm test` | 1063 frontend tests |
-| `cd server && npm test` | 411 server tests; the database-backed ones skip without `DATABASE_URL` |
+| `npm test` | Frontend tests and deployment, timezone and extension diagnostics |
+| `cd server && npm test` | API tests, including database integration tests when `DATABASE_URL` is set |
 | `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
 | `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
 
-CI runs all of these plus a **Database** job that builds the schema from nothing
-against a real Postgres on every push. That job exists because the worst defects
-here have been schema-shaped and invisible to a typecheck — a foreign key
-pointing at an empty table made the store behind the pharmacogenomic prescribing
-alerts silently unwritable, and it shipped past a green build.
+CI runs the offline suites and a **Database** job that builds the schema from
+scratch on PostgreSQL. This catches defects that type checking misses. A foreign
+key pointing at an empty table once prevented the prescribing alerts from
+saving data even though the build passed. Live model evaluation runs separately.
 
 For candidate-specific evidence, `npm run check:pilot-release` in `server`
 reuses the local check runner and combines its results with scoped synthetic
@@ -121,9 +120,9 @@ Bash/Windows prerequisites and the evidence-only continuation mode.
 - **The deployment is code-complete, not operationally approved.**
   `docker-compose.yml` plus `compose.production.yml` provide Postgres,
   migrations, API, frontend and automatic TLS. CI builds the images.
-  `deploy/qualify-production.sh --run` must still pass on the real host, and
-  DNS, credentials and the sign-offs in `docs/pilot-acceptance.md` are external
-  prerequisites.
+  Follow the [deployment guide](docs/deployment.md) on the Canadian host.
+  Verify DNS and credentials and record the checks and sign-offs in
+  [pilot acceptance](docs/pilot-acceptance.md#operational-acceptance).
 - **Backups run in-process but still need an age key and an off-machine target.**
   Production refuses a plaintext dump. Generate a keypair off the host
   (`age-keygen`), set `BACKUP_AGE_RECIPIENT`, and point `BACKUP_S3_DEST` at a

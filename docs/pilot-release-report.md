@@ -184,6 +184,6 @@ recordings, source file contents, reviewer names and credentials.
 
 Do not commit qualification artifacts, secrets or approval documents. Retain
 the packet and its original files in the approved evidence store so another
-operator can reproduce the report. Never run
-`deploy/qualify-production.sh --run` as an implicit part of this command: that
-operation changes deployed services and requires separate authorization.
+operator can reproduce the report. Keep [production deployment](./deployment.md)
+separate from evidence collection. Changing live services requires separate
+authorization.

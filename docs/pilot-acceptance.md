@@ -6,9 +6,9 @@ Do this on the production candidate with synthetic patients, then repeat the
 workflow with the clinic lead before any real encounter. Record build SHA,
 deployment URL, date, clinician, observer, browser/device and every deviation.
 
-A cloud-agent VM is **not** that host. Operational qualification has to run on
-a real Canadian deployment (`deploy/qualify-production.sh --run`). Legal
-decisions are in [legal-signoff.md](./legal-signoff.md).
+Complete [operational acceptance](#operational-acceptance) on the Canadian
+production host using the [deployment guide](./deployment.md). Record legal
+decisions in [legal-signoff.md](./legal-signoff.md).
 
 Numeric gates for recruiting the next clinician are defined once in
 `server/src/release/pilot-acceptance.ts`, re-exported to the frontend by
@@ -132,9 +132,8 @@ Must run on a **real Canadian host**, not this repository's CI VM.
 - Canadian or self-hosted AI, **or** an approved cross-border processing
   agreement. Clinical AI stays off (`AI_CLINICAL_FUNCTIONS_ENABLED=false`)
   unless a regulatory decision turns it on.
-- `deploy/qualify-production.sh --run` passes, including production mail
-  (`RESEND_API_KEY`, `MAIL_FROM`, `APP_URL=https://APP_DOMAIN`) and a clinical
-  `S3_BUCKET` that is not the backup bucket.
+- Verify production mail (`RESEND_API_KEY`, `MAIL_FROM`, `APP_URL=https://APP_DOMAIN`)
+  and confirm the clinical `S3_BUCKET` is separate from the backup bucket.
 - The clinical bucket has a CORS rule for `APP_DOMAIN`, and the preflight check
   in [deployment.md](./deployment.md#the-clinical-bucket-needs-a-cors-rule)
   returns the origin. Without it every browser recording upload fails and the
@@ -142,8 +141,9 @@ Must run on a **real Canadian host**, not this repository's CI VM.
   and confirms the audio is playable from the saved note.
 - A clinician can complete the password-reset mail loop (capture in CI,
   Resend on the host) and sign in with the new password.
-- External `deploy/monitor.sh` is scheduled and a forced failure pages the named
-  on-call contact.
+- Schedule `node deploy/monitor.mjs` on a separate monitoring host with
+  `MONITOR_APP_URL` and `MONITOR_API_URL` set. Verify a test failure pages
+  the named on-call contact.
 - An encrypted object-locked backup is visible in a **second account**.
 - `server/scripts/restore-drill.sh` succeeds on the separate recovery host and
   `/ops/status` is green afterward.

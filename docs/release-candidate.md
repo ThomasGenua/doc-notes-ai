@@ -64,7 +64,8 @@ approval. Restoring capacity and protecting `main` remain owner actions.
 
 ## Before real patients (this VM cannot complete)
 
-Follow [pilot-acceptance.md](./pilot-acceptance.md) on a **real Canadian host** with `deploy/qualify-production.sh --run`. A cloud agent VM is not that host.
+Follow the [deployment guide](./deployment.md) on the **Canadian production host**
+and record the [pilot acceptance checks](./pilot-acceptance.md#operational-acceptance).
 
 4. **Operational qualification**
    - Production DNS and TLS

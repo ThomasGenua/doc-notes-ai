@@ -27,6 +27,9 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
 
   before(async () => {
     process.env.NODE_ENV = 'test';
+    // Exercise the shipped default even when the OSCAR suite runs in the same
+    // command. Node isolates test files, and config is read on first import.
+    delete process.env.OSCAR_TEST_MODE_ENABLED;
     process.env.OSCAR_LIVE_MODE_ENABLED = 'false';
     process.env.TOTP_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64');
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';

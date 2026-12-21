@@ -8,7 +8,7 @@ The application defines the work; **the host scheduler must actually run it**. M
 | --- | --- | --- | --- |
 | Database backup | Encrypted dump to the off-account bucket (`deploy/` backup scripts) | At least daily; verify immutable flag | Deployment |
 | WAL archiving and base backup | Host timer running `deploy/wal-archive.sh`; PostgreSQL writes WAL through `deploy/pg-archive-wal.sh` | Timer every minute; base backup at most weekly | Deployment |
-| Backup freshness check | `npm --prefix server run backup:check` (live archive and bucket) or `deploy/qualify-production.sh` probes | Daily | Deployment |
+| Backup freshness check | Run `npm --prefix server run backup:check -- --live` for the archive and bucket. Confirm the latest successful backup in `GET /cron/status`. | Daily | Deployment |
 | Restore drill | Dump drill (`server/scripts/restore-drill.sh`) and PITR drill (`deploy/restore-drill.sh`) onto a **separate** host | At least quarterly before and during pilot; PITR marker warns after 30 days | Deployment + privacy |
 | Audio retention purge | Existing audio retention path / `AUDIO_RETENTION_DAYS` | Daily | Privacy |
 | Followed research questions | API scheduler job `research-question-watches` (see [Research Hub](../research-hub.md#follow-a-question)); monitor `GET /cron/status` | Every five minutes, processing completed UTC days | Deployment |
