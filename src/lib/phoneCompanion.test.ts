@@ -42,8 +42,8 @@ it.each([401, 403, 404, 410])('stops phone capture when the pairing is no longer
   const request = vi.fn().mockResolvedValueOnce({ data: pair, error: null })
     .mockResolvedValueOnce({ data: { approved: true, phoneJoined: true, description: null }, error: null })
     .mockResolvedValue({ data: null, error: { status, message: 'Pairing unavailable.' } });
-  const state = vi.fn();
-  const link = new PhoneCompanion('phone', state, vi.fn(), vi.fn(), request);
+  const state = vi.fn(), audio = vi.fn();
+  const link = new PhoneCompanion('phone', state, audio, vi.fn(), request);
   await link.join('invite');
   await vi.advanceTimersByTimeAsync(1);
   await link.share();
@@ -51,7 +51,25 @@ it.each([401, 403, 404, 410])('stops phone capture when the pairing is no longer
   await vi.advanceTimersByTimeAsync(2_000);
   expect(stop).toHaveBeenCalledOnce();
   expect(state).toHaveBeenLastCalledWith('ended');
+  expect(audio).toHaveBeenLastCalledWith(null);
   expect(vi.getTimerCount()).toBe(0);
+  const calls = request.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(request).toHaveBeenCalledTimes(calls);
+  expect(state).not.toHaveBeenCalledWith('reconnecting');
+});
+
+it('retries a temporary desktop signalling outage while the pairing still exists', async () => {
+  const request = vi.fn().mockResolvedValueOnce({ data: pair, error: null })
+    .mockResolvedValueOnce({ data: null, error: { status: 503, message: 'Temporarily unavailable.' } })
+    .mockResolvedValue({ data: { approved: false, phoneJoined: true, description: null }, error: null });
+  const state = vi.fn(), link = new PhoneCompanion('desktop', state, vi.fn(), vi.fn(), request);
+  await link.create('patient', 'visit');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(state).toHaveBeenLastCalledWith('reconnecting');
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(state).toHaveBeenLastCalledWith('joined');
+  link.close();
 });
 
 it.each([429, 503])('keeps the pairing open after a transient response (%i)', async status => {
