@@ -26,6 +26,29 @@ const receipt = z.object({
   rejectedOn: z.iso.date().optional(),
 });
 
+type Revision = { stage: string; revision: number };
+
+// Call after verifying the receipt, with the stored hash for this exact
+// revision. An old identical replay must never reset the current balance.
+export function receiptAction(
+  current: Revision,
+  event: Revision,
+  storedHash: string | undefined,
+  hash: string,
+) {
+  if (storedHash === hash) return 'replay';
+  if (
+    storedHash !== undefined ||
+    event.revision <= current.revision ||
+    current.stage === 'rejected' ||
+    current.stage === 'excluded' ||
+    (current.stage === 'submitted' && event.stage === 'received') ||
+    (['paid', 'adjusted'].includes(current.stage) && !['paid', 'adjusted'].includes(event.stage))
+  )
+    throw new WorkflowError(409, 'This item changed. Check the current status and receipt.');
+  return 'record';
+}
+
 export async function signedResult(
   jwt: string,
   account: {

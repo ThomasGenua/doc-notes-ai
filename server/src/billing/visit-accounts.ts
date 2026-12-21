@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { signedResult, type ServiceOutcome } from './partner-receipt.js';
+import { receiptAction, signedResult, type ServiceOutcome } from './partner-receipt.js';
 import type { Actor, Executor } from '../db.js';
 import { digest, id, parse, WorkflowError } from '../clinical/connected/shared.js';
 import { practiceTransaction } from '../clinical/connected/practice-work.js';
@@ -107,16 +107,7 @@ async function update(
       [a.id, event.revision],
     )
   ).rows[0];
-  if (prior?.event_hash === hash) return { stage: a.stage, id: a.id };
-  if (
-    prior ||
-    event.revision <= a.revision ||
-    a.stage === 'rejected' ||
-    a.stage === 'excluded' ||
-    (a.stage === 'submitted' && event.stage === 'received') ||
-    (['paid', 'adjusted'].includes(a.stage) && !['paid', 'adjusted'].includes(event.stage))
-  )
-    throw new WorkflowError(409, 'This item changed. Check the current status and receipt.');
+  if (receiptAction(a, event, prior?.event_hash, hash) === 'replay') return { stage: a.stage, id: a.id };
   const values = [a.id, event.revision, event.stage, event.reference, event.paidCents, event.reason];
   await tx.query(
     'INSERT INTO private.visit_account_events(account_id,revision,stage,reference,paid_cents,reason,event_hash,service_lines) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)',
