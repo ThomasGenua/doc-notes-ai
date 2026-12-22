@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '@/hooks/useLanguage';
@@ -166,6 +166,9 @@ describe('who the front desk opens for', () => {
     open();
     expect((await screen.findByRole('status')).textContent).toContain('Each clinician turns it on under Subscription in GPTDoc.');
     expect(desk.schedule).not.toHaveBeenCalled();
+    desk.overview.mockResolvedValue(ok(OVERVIEW));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Cora Booked')).toBeTruthy();
   });
 });
 
@@ -244,6 +247,33 @@ describe('the day', () => {
     expect((await screen.findByRole('status')).textContent).toContain('No clinician has opened their schedule to the front desk yet.');
   });
 
+  it('removes the whole desk, including a reschedule dialog and request queues, on loss of access', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }));
+    expect(within(await screen.findByRole('dialog')).getByText('Cora Booked')).toBeTruthy();
+    desk.schedule.mockResolvedValueOnce(refused('server words', 'staff_seat_required'));
+    fireEvent.focus(window);
+    expect((await screen.findByRole('alert')).textContent).toContain('office staff seat');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Cora Booked')).toBeNull();
+    expect(screen.queryByText('Phone requests and billing follow-up')).toBeNull();
+    expect(screen.queryByText('Follow-up booking requests')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book visit' })).toBeNull();
+    fireEvent.focus(window);
+    expect(await screen.findByText('Cora Booked')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('requires a fresh cancellation decision if a visit moves during confirmation', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel visit' }));
+    expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeTruthy();
+    desk.schedule.mockResolvedValueOnce(ok({ visits: [visit({ scheduledAt: '2026-11-25T18:00:00.000Z' })] }));
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Yes, cancel it' })).toBeNull());
+    expect(desk.changeVisit).not.toHaveBeenCalled();
+  });
+
   it('leaves a started visit to the clinician, except to cancel when the patient leaves', async () => {
     desk.schedule.mockResolvedValue(ok({ date: '2026-11-25', timeZone: 'America/Toronto', visits: [
       visit({ id: 'in', status: 'checked-in', patientName: 'Checked Patient' }),
@@ -258,6 +288,76 @@ describe('the day', () => {
 });
 
 describe('booking', () => {
+  async function startSearch() {
+    open();
+    await screen.findByText('Cora Booked');
+    fireEvent.click(screen.getByRole('button', { name: 'Book visit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const query = dialog.getByLabelText('Name, date of birth or health card number');
+    fireEvent.change(query, { target: { value: 'dana' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Search' }));
+    return { dialog, query };
+  }
+
+  it('never lets a typed correction select an earlier patient or display a late search', async () => {
+    let reply!: (answer: unknown) => void;
+    desk.findPatients.mockResolvedValueOnce(ok({ patients: [PATIENT], more: true }))
+      .mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+    const { dialog, query } = await startSearch();
+    expect(await dialog.findByText('Newcomer, Dana')).toBeTruthy();
+    fireEvent.change(query, { target: { value: 'dina' } });
+    expect(dialog.queryByRole('button', { name: 'Select' })).toBeNull();
+    expect(dialog.queryByText(/More patients match/)).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Search' }));
+    fireEvent.change(query, { target: { value: 'someone else' } });
+    await act(async () => reply(ok({ patients: [PATIENT] })));
+    expect(dialog.queryByText('Newcomer, Dana')).toBeNull();
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Search' }).disabled).toBe(false);
+  });
+
+  it('discards a duplicate-registration override when the form is left', async () => {
+    desk.registerPatient.mockResolvedValue(ok({ patient: null, matches: [PATIENT] }));
+    open();
+    await screen.findByText('Cora Booked');
+    fireEvent.click(screen.getByRole('button', { name: 'Book visit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const newPatient = () => fireEvent.click(dialog.getByRole('tab', { name: 'New patient' }));
+    newPatient();
+    fireEvent.change(dialog.getByLabelText('First Name'), { target: { value: 'Dana' } });
+    fireEvent.change(dialog.getByLabelText('Last Name'), { target: { value: 'Newcomer' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Register patient' }));
+    expect(await dialog.findByRole('alert')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('tab', { name: 'Find a patient' }));
+    newPatient();
+    expect(dialog.queryByRole('button', { name: /It is somebody else/ })).toBeNull();
+    expect(dialog.queryByText('Newcomer, Dana')).toBeNull();
+    expect(desk.registerPatient).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a patient search when just that clinician withdraws access', async () => {
+    desk.findPatients.mockResolvedValueOnce(ok({ patients: [PATIENT] }));
+    const { dialog } = await startSearch();
+    expect(await dialog.findByText('Newcomer, Dana')).toBeTruthy();
+    desk.schedule.mockResolvedValueOnce(ok({ visits: [], clinicians: [OVERVIEW.clinicians[1]] }));
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Newcomer, Dana')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Book Dr. Ben Quiet' })).toBeTruthy();
+    expect(screen.queryByText('Dr. Ada Shown')).toBeNull();
+  });
+
+  it('rechecks access immediately when a booking request is refused for two-factor', async () => {
+    desk.findPatients.mockResolvedValueOnce(ok({ patients: [PATIENT] }));
+    const { dialog } = await startSearch();
+    fireEvent.click(await dialog.findByRole('button', { name: 'Select' }));
+    desk.bookVisit.mockResolvedValueOnce(refused('server words', 'two_factor_required'));
+    desk.overview.mockResolvedValueOnce(ok({ ...OVERVIEW, practice: { ...OVERVIEW.practice, twoFactorNeeded: true }, clinicians: [] }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Book visit' }));
+    expect(await screen.findByRole('button', { name: 'Open Account security' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Cora Booked')).toBeNull();
+  });
+
   it('finds the patient, and books at the clinic time chosen', async () => {
     desk.findPatients.mockResolvedValue(ok({ patients: [PATIENT] }));
     desk.bookVisit.mockResolvedValue(ok({ visit: visit({ id: 'new', patientName: 'Dana Newcomer', scheduledAt: '2026-11-25T14:30:00.000Z' }) }));
