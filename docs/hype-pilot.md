@@ -2,6 +2,8 @@
 
 This is a proposed GPTDoc interface for discussion. HYPE Systems has yet to confirm its protocol, supported operations or sandbox access. The repository includes a local simulation. No practice is enrolled by default.
 
+For a technical meeting, see the [four synthetic cases and offline verifier](hype-sandbox.md). Confirm HYPE's supported interface before exchanging files.
+
 ## Demonstrate the handoff
 
 From `server/` run `npm run demo:hype`. The script uses invented data, an invalid test card and temporary signing keys. It makes no network requests. The proposed request includes two services worth $62 in total. A signed receipt pays $50 and rejects the second service. A later signed revision records the full $62 for the same request. Replaying either receipt leaves the balance at $62. The same checks used by signed imports refuse a conflicting revision, a different request hash and an inconsistent line total. Storage is simulated in memory.

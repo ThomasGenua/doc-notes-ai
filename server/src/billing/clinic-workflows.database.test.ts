@@ -933,4 +933,100 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       await writeFile(file, original);
     }
   });
+
+  it('reconciles the four synthetic partner exercises on real account histories', async () => {
+    const { prepareExchange, syntheticClaim } = await import('../release/hype-exchange.js');
+    const { BILLING_EXERCISES } = await import('../release/billing-pilot.js');
+    const { accountAction } = await import('./visit-accounts.js');
+    const { billingBoard } = await import('./visit-board.js');
+    const test = prepareExchange('a'.repeat(40));
+    const file = process.env.CLINIC_PARTNERS_FILE!;
+    const original = await readFile(file, 'utf8');
+    const config = JSON.parse(original);
+    const contract = config[0].clinics[0];
+    config[0].code = test.issuer;
+    contract.account = syntheticClaim.account;
+    contract.claimProtocol = syntheticClaim.protocol;
+    contract.rules[0].codes = syntheticClaim.services.map(({ code }) => ({
+      code,
+      requirements: ['Test review'],
+    }));
+    try {
+      await writeFile(file, JSON.stringify(config));
+      for (const scenario of BILLING_EXERCISES) {
+        const id = randomUUID();
+        await db.withoutActor((tx) =>
+          tx.query(
+            "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Fixture','Service one and service two','approved',now(),$2)",
+            [id, actor.userId, patient],
+          ),
+        );
+        const input = {
+          id,
+          kind: 'claim',
+          fields: { ...fields, ...syntheticClaim.services[0], additional: syntheticClaim.services.slice(1) },
+        };
+        const issued = new Map<string, string>();
+        for (const event of test.receipts[scenario.id]) {
+          const { requestId } = event;
+          const target = { id: requestId };
+          if (!issued.has(requestId)) {
+            const preview = (await accountAction(actor, 'preview', input)) as {
+              issues: string[];
+              hash: string;
+            };
+            assert.deepEqual(preview.issues, []);
+            await accountAction(actor, 'prepare', {
+              ...input,
+              requestId,
+              hash: preview.hash,
+              approved: true,
+              evidence: ['Service one', 'service two'],
+            });
+            const out = (await accountAction(actor, 'export', target)) as (typeof test.requests)[number];
+            const fixture = test.requests.find((r) => r.requestId === requestId)!;
+            // The database uses its own synthetic Ontario chart and service date.
+            // Always sign its freshly approved packet hash.
+            assert.deepEqual(out.packet.services, fixture.packet.services);
+            assert.equal(out.packet.corrects, fixture.packet.corrects);
+            assert.equal(out.packet.priorReference, fixture.packet.priorReference);
+            assert.equal(out.packet.protocol, fixture.packet.protocol);
+            assert.equal(out.packet.amount, fixture.packet.amount);
+            issued.set(requestId, out.requestHash);
+          }
+          const signed = await new SignJWT({
+            ...event,
+            requestHash: issued.get(requestId),
+            ...(event.rejectedOn ? { rejectedOn: day } : {}),
+          })
+            .setProtectedHeader({ alg: 'EdDSA' })
+            .setIssuer(test.issuer)
+            .setAudience(test.audience)
+            .setIssuedAt()
+            .setExpirationTime('5m')
+            .sign(keys.privateKey);
+          const receive = () => accountAction(actor, 'receipt', { ...target, signed });
+          if (event.reference === 'TEST-CONFLICT') {
+            await assert.rejects(receive(), { status: 409 });
+          } else {
+            await receive();
+            await receive();
+          }
+        }
+        let decisions = 0;
+        for (const requestId of issued.keys()) {
+          const history = (await accountAction(actor, 'history', { id: requestId })) as { events: unknown[] };
+          decisions += history.events.length;
+        }
+        const board = (await billingBoard(actor, { from: day, through: day })).billing!;
+        const visits = board.items.filter((r) => r.noteId === id);
+        assert.equal(visits.length, 1);
+        assert.equal(visits[0]!.firstReport?.paidCents, scenario.first);
+        assert.equal(visits[0]!.paid, scenario.current);
+        assert.equal(decisions, scenario.decisions);
+      }
+    } finally {
+      await writeFile(file, original);
+    }
+  });
 });

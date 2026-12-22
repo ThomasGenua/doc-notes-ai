@@ -5,30 +5,15 @@ import { parseArgs } from 'node:util';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 import { digest } from '../src/clinical/connected/shared.js';
+import { syntheticClaim as packet } from '../src/release/hype-exchange.js';
 import { receiptAction, signedResult } from '../src/billing/partner-receipt.js';
 
 const { values } = parseArgs({ options: { output: { type: 'string' } } });
 const keys = generateKeyPairSync('ed25519');
 const partner = {
-  partner: 'hype-sandbox',
+  partner: packet.partner,
   issuerKey: keys.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-  claimProtocol: 'services-v2' as const,
-};
-const packet = {
-  kind: 'claim',
-  model: 'fee',
-  protocol: partner.claimProtocol,
-  partner: partner.partner,
-  day: '2026-01-10',
-  clinic: 'Synthetic clinic',
-  account: 'demo-only',
-  patient: { dob: '2000-01-01', healthNumber: '0000000000', versionCode: 'XX' },
-  referring: '',
-  services: [
-    { code: 'X901A', units: 1, diagnosis: '000', amount: 5000 },
-    { code: 'X902A', units: 1, diagnosis: '000', amount: 1200 },
-  ],
-  amount: 6200,
+  claimProtocol: packet.protocol,
 };
 const requestId = randomUUID();
 const requestHash = digest({ requestId, packet });

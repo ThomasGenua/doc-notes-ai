@@ -22,6 +22,7 @@
     "check:language-release": "tsx scripts/check-language-release.ts",
     "check:pilot-release": "tsx scripts/check-pilot-release.ts",
     "demo:hype": "tsx scripts/demo-hype.ts",
+    "pilot:hype": "tsx scripts/hype-exchange.ts",
     "check:ohip": "tsx scripts/check-ohip.ts",
     "check:ontario-readiness": "tsx scripts/check-ontario-readiness.ts",
     "check:formulary": "tsx scripts/check-formulary-snapshot.ts",
