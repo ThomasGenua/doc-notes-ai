@@ -86,8 +86,15 @@ in a key, index, record or log line. The queue is capped at 30 minutes or
 bound is refused and the UI says newer audio is not being buffered. Live audio
 is unaffected by a full queue.
 
-`wipe()` drops the key and clears the encrypted rows. It runs after a confirmed
-handoff. A failed handoff keeps both, and the UI says so.
+A chunk is removed when its own upload is confirmed, and not before. "Send to
+desktop review" stops the microphone first, sends what is queued, and only when
+nothing is left calls `wipe()`, which drops the key and clears the store. A
+failed handoff keeps everything, starts buffering again, and the UI says so.
+
+Locking the phone or leaving the page view ends the pairing but not the queue:
+while that page stays open its audio can still be sent, and the screen asks for
+it. Closing or reloading the page is different. The key goes with it, so the
+next pairing deletes what was left, which nobody can read, and says that it did.
 
 ## Handoff to desktop review
 
@@ -107,7 +114,8 @@ is derived from the encounter id, so a reload or a second "Send to desktop
 review" repeats the same row and the same segment verification instead of
 opening another encounter. After `reconcile` verifies every segment, the
 desktop's existing open-recording recovery prompt offers the audio for
-transcription and review. Only then is the phone queue wiped.
+transcription and review. Audio that was buffered while this was happening stays
+queued for the next handoff.
 
 The handoff result is "segments committed and verified", not "transcribed" and
 not "note signed". Transcription still requires desktop AI consent and the

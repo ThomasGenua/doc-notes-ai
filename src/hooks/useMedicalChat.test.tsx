@@ -25,10 +25,14 @@ const { useMedicalChat } = await import('./useMedicalChat');
 
 /** A response whose body streams a single SSE delta and closes. */
 function sseResponse(text: string) {
-  const chunks = [
+  return streamOf([
     `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n`,
     'data: [DONE]\n',
-  ];
+  ]);
+}
+
+/** A response whose body delivers exactly these chunks, then ends. */
+function streamOf(chunks: string[]) {
   return {
     response: {
       body: {
@@ -113,6 +117,35 @@ describe('useMedicalChat', () => {
     await act(async () => { await result.current.sendMessage('hello'); });
     expect(result.current.error).toMatch(/not available right now/i);
     expect(result.current.error).not.toMatch(/subscription/i);
+  });
+
+  describe('an answer that stops early', () => {
+    const delta = (content: string, finish_reason: string | null = null) =>
+      `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason }] })}\n`;
+    const ask = async (chunks: string[]) => {
+      streamAi.mockResolvedValue(streamOf(chunks));
+      const { result } = renderHook(() => useMedicalChat());
+      await act(async () => { await result.current.sendMessage('What is the dose?'); });
+      return result.current;
+    };
+
+    it('says so when the stream ends without finishing, and keeps the text', async () => {
+      const chat = await ask([delta('Start at 5 mg. Do not exceed')]);
+      expect(chat.error).toMatch(/cut off before it finished/i);
+      expect(chat.isLoading).toBe(false);
+      expect(chat.messages.at(-1)?.content).toBe('Start at 5 mg. Do not exceed');
+    });
+
+    it('says so when the model ran out of room', async () => {
+      const chat = await ask([delta('Start at 5 mg.', 'length'), 'data: [DONE]\n']);
+      expect(chat.error).toMatch(/length limit/i);
+    });
+
+    it('accepts a finished answer with or without the closing marker', async () => {
+      expect((await ask([delta('Start at 5 mg.'), 'data: [DONE]\n'])).error).toBeNull();
+      expect((await ask([delta('Start at 5 mg.'), 'data: [DONE]'])).error).toBeNull();
+      expect((await ask([delta('Start at 5 mg.', 'stop')])).error).toBeNull();
+    });
   });
 
   it('sends no patient unless one was named', async () => {

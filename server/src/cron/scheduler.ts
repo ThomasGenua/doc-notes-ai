@@ -1,5 +1,5 @@
 import { adminPool } from '../db.js';
-import { JOBS, type JobDefinition } from './jobs.js';
+import { JobFailed, JOBS, type JobDefinition } from './jobs.js';
 
 /**
  * Runs the scheduled jobs from inside the API process.
@@ -37,6 +37,22 @@ import { JOBS, type JobDefinition } from './jobs.js';
 const TICK_MS = 5 * 60_000;
 
 /**
+ * A run is recorded a moment after the tick that started it, so a job due every
+ * five minutes was a few milliseconds early at the next one and ran every ten.
+ */
+const TICK_SLACK_MS = 30_000;
+
+/**
+ * How long a job that failed is left alone, at most.
+ *
+ * Due-ness is counted from the last success, so a failing job was due again at
+ * the very next tick. For the daily backup that meant a full dump of the
+ * database every five minutes for as long as its bucket could not be reached,
+ * each one kept, until the disk they share with the database was full.
+ */
+const RETRY_AFTER_FAILURE_MS = 60 * 60_000;
+
+/**
  * Delay before the first tick.
  *
  * A job that starts the instant the process boots runs during a deploy, when
@@ -71,6 +87,16 @@ async function lastRunOf(job: string): Promise<LastRun | null> {
     [job],
   );
   return rows[0] ?? null;
+}
+
+async function lastFailureOf(job: string): Promise<Date | null> {
+  const { rows } = await adminPool.query<{ started_at: Date }>(
+    `SELECT started_at FROM public.scheduled_job_runs
+      WHERE job = $1 AND outcome = 'failure'
+      ORDER BY started_at DESC LIMIT 1`,
+    [job],
+  );
+  return rows[0]?.started_at ?? null;
 }
 
 /**
@@ -151,8 +177,13 @@ async function runIfDue(job: JobDefinition, log: Pick<Console, 'info' | 'warn' |
     return;
   }
 
-  const due = !last || Date.now() - last.started_at.getTime() >= job.intervalMs;
+  const due = !last || Date.now() - last.started_at.getTime() >= job.intervalMs - TICK_SLACK_MS;
   if (!due) return;
+
+  // A job that runs more often than the retry wait keeps its own pace.
+  const failedAt = await lastFailureOf(job.name);
+  const wait = Math.min(job.intervalMs, RETRY_AFTER_FAILURE_MS) - TICK_SLACK_MS;
+  if (failedAt && Date.now() - failedAt.getTime() < wait) return;
 
   const startedAt = new Date();
   const outcome = await withJobLock(job.name, async () => {
@@ -164,7 +195,7 @@ async function runIfDue(job: JobDefinition, log: Pick<Console, 'info' | 'warn' |
       return 'ran';
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await record(job.name, startedAt, 'failure', {}, message);
+      await record(job.name, startedAt, 'failure', err instanceof JobFailed ? err.detail : {}, message);
       // Not rethrown: one failing job must not stop the tick, or a broken
       // bucket would also stop the backup warning from ever being logged.
       log.error(`[scheduler] ${job.name} failed: ${message}`);

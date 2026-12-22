@@ -20,6 +20,8 @@ import {
 import { decryptSecret } from './secretBox.js';
 import { normalizeBackupCode } from './totp.js';
 import { acceptTotp } from './totp-replay.js';
+import { endAccessTokens } from './account-state.js';
+import { announceAccessEnded } from './access-ended.js';
 
 export class AuthError extends Error {
   constructor(
@@ -705,7 +707,11 @@ export async function signInHistory(userId: string): Promise<{
   });
 }
 
-/** Ends every session for a user — password change, admin lockout, breach response. */
+/**
+ * Ends every session for a user — signed out everywhere, password reset, admin
+ * lockout, breach response — and ends it now: the refresh tokens, the access
+ * tokens already handed out, and the live-update connections opened with them.
+ */
 export async function revokeAllSessions(userId: string, reason: string): Promise<void> {
   await withoutActor(async (tx) => {
     await tx.query(
@@ -714,7 +720,30 @@ export async function revokeAllSessions(userId: string, reason: string): Promise
         WHERE user_id = $1 AND revoked_at IS NULL`,
       [userId, reason],
     );
+    await endAccessTokens(tx, userId, new Date());
   });
+  announceAccessEnded(userId);
+}
+
+/**
+ * The other half of a password change, for the devices that are not this one.
+ *
+ * changePassword() revokes the refresh tokens and hands this device a new
+ * session. The access tokens end here, once that new session is on its way:
+ * ended any earlier, a request this browser had already sent would be refused
+ * and the clinician who just changed the password would be signed out by it.
+ *
+ * `changedAt` is from before the new session was issued, so the new token is
+ * never among those it ends. Never throws: the password has changed either
+ * way, and the old tokens run out by themselves within fifteen minutes.
+ */
+export async function endAccessElsewhere(userId: string, changedAt: Date): Promise<void> {
+  try {
+    await withoutActor((tx) => endAccessTokens(tx, userId, changedAt));
+  } catch (err) {
+    console.error('[auth] could not end the access tokens issued before a password change', err);
+  }
+  announceAccessEnded(userId);
 }
 
 type Executor = { query: (text: string, values?: unknown[]) => Promise<unknown> };

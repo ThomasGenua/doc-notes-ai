@@ -76,8 +76,9 @@ export async function register(
 
     // An address already registered produces the same response as a new one.
     // Telling the caller otherwise turns signup into a way to test whether a
-    // given clinician has an account here.
+    // given clinician has an account here. The mailbox is told instead.
     if (!user) {
+      await signedUpAgain(tx, email, password);
       return { id: randomUUID(), email };
     }
 
@@ -100,6 +101,53 @@ export async function register(
 
     return user;
   });
+}
+
+/**
+ * Somebody signed up with an address that already has an account.
+ *
+ * The page they are looking at says an email is on its way, as it does for a new
+ * account, and none ever came: someone who had joined with Google, or signed up
+ * last week and forgotten, waited for it with nothing to tell them why. Whoever
+ * reads the mailbox is the one person who may be told.
+ *
+ * An address nobody has confirmed is different when the two passwords are
+ * different. Either could be a stranger's, squatting on the address until its
+ * owner confirms it for them (account-prehijack.test.ts), so neither is kept and
+ * the links already sent stop working. The new one goes to the mailbox and
+ * chooses the password there, which confirms the address as well.
+ */
+async function signedUpAgain(tx: Executor, email: string, password: string): Promise<void> {
+  const { rows } = (await tx.query(
+    `SELECT id, email_confirmed_at IS NOT NULL AS confirmed, encrypted_password
+       FROM public.users WHERE email = $1 AND is_active = true
+        FOR UPDATE`,
+    [email],
+  )) as { rows: Array<{ id: string; confirmed: boolean; encrypted_password: string | null }> };
+  const account = rows[0];
+  if (!account) return;
+
+  if (account.confirmed) {
+    await sendAccountMail(email, { kind: 'accountExists' });
+    return;
+  }
+
+  if (await verifyPassword(password, account.encrypted_password)) {
+    await issueToken(tx, account.id, 'email_verification', 60 * 24, (token) =>
+      sendAccountMail(email, { kind: 'verifyEmail', token }),
+    );
+    return;
+  }
+
+  await tx.query(`UPDATE public.users SET encrypted_password = NULL WHERE id = $1`, [account.id]);
+  await tx.query(
+    `UPDATE public.one_time_tokens SET consumed_at = now()
+      WHERE user_id = $1 AND purpose = 'email_verification' AND consumed_at IS NULL`,
+    [account.id],
+  );
+  await issueToken(tx, account.id, 'password_reset', 60 * 24, (token) =>
+    sendAccountMail(email, { kind: 'finishSignUp', token }),
+  );
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {
@@ -135,13 +183,19 @@ export async function requestMagicLink(email: string): Promise<void> {
 
 export async function resendVerification(email: string): Promise<void> {
   await withoutActor(async (tx) => {
-    const { rows } = await tx.query<{ id: string }>(
-      `SELECT id FROM public.users
-        WHERE email = $1 AND email_confirmed_at IS NULL AND is_active = true`,
+    const { rows } = await tx.query<{ id: string; confirmed: boolean }>(
+      `SELECT id, email_confirmed_at IS NOT NULL AS confirmed
+         FROM public.users WHERE email = $1 AND is_active = true`,
       [email],
     );
     const user = rows[0];
     if (!user) return;
+    // Asked for from the page that says an email was sent. There is nothing left
+    // to verify, and saying nothing would leave them waiting on that page.
+    if (user.confirmed) {
+      await sendAccountMail(email, { kind: 'accountExists' });
+      return;
+    }
 
     await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
       sendAccountMail(email, {kind:'verifyEmail', token}),

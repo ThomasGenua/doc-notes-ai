@@ -67,6 +67,7 @@ vi.mock('@/components/medical/Sidebar', () => ({
   Sidebar: (props: { onNewChat: () => void; onNewNote: () => void; onViewChange: (v: string) => void }) => (
     <nav>
       <button onClick={props.onNewChat}>New Consultation</button>
+      <button onClick={props.onNewNote}>New Note</button>
       <button onClick={() => props.onViewChange('vitals-form')}>go vitals form</button>
       <button onClick={() => props.onViewChange('daily-schedule')}>go schedule</button>
       <button onClick={() => props.onViewChange('notes')}>go notes</button>
@@ -118,6 +119,8 @@ vi.mock('@/components/medical/ChatView', () => ({ ChatView: () => <p>chat view</
 vi.mock('@/components/medical/SubscriptionView', () => ({ SubscriptionView: () => <p>subscription view</p> }));
 
 const { default: Index } = await import('./Index');
+const { planStatusStore } = await import('@/lib/planStatusStore');
+const { onPlanRefused } = await import('@/lib/planAccess');
 
 const row = (id: string, over: Record<string, unknown> = {}) => ({
   ai_draft: null, appointment_id: null, audio_duration_seconds: null, audio_path: null, chief_complaint: 'Cough', content_hash: null,
@@ -238,6 +241,29 @@ describe('New Consultation', () => {
     fireEvent.click(await screen.findByText('New Consultation'));
     await screen.findByText('chat view');
     expect(screen.queryByText('scribe view')).toBeNull();
+  });
+});
+
+describe('New Note', () => {
+  afterEach(() => planStatusStore.clear());
+
+  it('is refused before anything is typed when the plan would refuse the note', async () => {
+    // It was refused at Save, once the visit had been written up.
+    const refused = vi.fn();
+    const stop = onPlanRefused(refused);
+    try {
+      planStatusStore.set({ access: { level: 'finishing', reason: 'trial_ended', paymentDueBy: null }, trial: null } as never);
+      mount();
+      fireEvent.click(await screen.findByText('New Note'));
+      expect(refused).toHaveBeenCalledWith({ code: 'trial_ended', acted: true, asked: true });
+      expect(screen.queryByText(/^note undefined/)).toBeNull();
+    } finally { stop(); }
+  });
+
+  it('opens while the plan allows it, and while the plan is not known', async () => {
+    mount();
+    fireEvent.click(await screen.findByText('New Note'));
+    expect(await screen.findByText(/^note undefined/)).toBeTruthy();
   });
 });
 

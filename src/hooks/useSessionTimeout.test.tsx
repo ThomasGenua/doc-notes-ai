@@ -43,6 +43,7 @@ describe('useSessionTimeout', () => {
 
     await act(async () => { vi.advanceTimersByTime(2 * MINUTE); });
     expect(signOut).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledWith('idle');
   });
 
   it('counts input as activity', async () => {
@@ -73,6 +74,8 @@ describe('useSessionTimeout', () => {
     const release = holdSessionActive();
     await act(async () => { await result.current.logout(); });
     expect(signOut).toHaveBeenCalledTimes(1);
+    // Asked for, so not reported as the timeout's doing.
+    expect(signOut).toHaveBeenCalledWith();
     release();
   });
 });

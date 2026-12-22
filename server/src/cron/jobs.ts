@@ -27,6 +27,30 @@ export interface JobResult {
   detail: Record<string, unknown>;
 }
 
+/** A failed run that still has something to say about what it did. */
+export class JobFailed extends Error {
+  constructor(message: string, readonly detail: Record<string, unknown>) {
+    super(message);
+  }
+}
+
+/**
+ * The outcome of a job that works through a list and carries on past an item
+ * that fails.
+ *
+ * Carrying on is right, and returning normally at the end recorded a success
+ * whatever happened: with the mail provider or the bucket down, every reminder
+ * and every deletion failed, run after run, and the status said all was well.
+ * Nothing done and something failed is a failed run. A mix is a success whose
+ * detail carries the failures.
+ */
+export function outcomeOf(what: string, result: { failed: number } & object, done: number): JobResult {
+  if (result.failed > 0 && done === 0) {
+    throw new JobFailed(`${what}: nothing succeeded, ${result.failed} failed.`, { ...result });
+  }
+  return { detail: { ...result } };
+}
+
 export interface JobDefinition {
   /** Stable key, also the value written to scheduled_job_runs.job. */
   name: string;
@@ -91,14 +115,14 @@ export const JOBS: readonly JobDefinition[] = [
     description:
       'Sends PHI-free reminder emails for practices that saved an enabled reminder_settings row: ' +
       'an upcoming visit, a new portal message, or an overdue follow-up booking. ' +
-      'One per appointment and one per patient per run; portal nudges at most every 24 hours and ' +
+      'One per appointment time and one per patient per run; portal nudges at most every 24 hours and ' +
       'follow-up nudges at most every 7 days. Respects notification_optouts before every send. ' +
       'Email only; no SMS, push or analytics.',
     intervalMs: HOUR,
     graceMs: 2 * HOUR,
     run: async () => {
       const result = await runReminderNudges();
-      return { detail: { ...result } };
+      return outcomeOf('Reminder emails', result, result.sent);
     },
   },
   {
@@ -110,7 +134,7 @@ export const JOBS: readonly JobDefinition[] = [
     graceMs: 6 * HOUR,
     run: async () => {
       const result = await runEncounterAudioPurge({ dryRun: false });
-      return { detail: { ...result } };
+      return outcomeOf('Recording deletion', result, result.purged + result.reservationCleanup.deleted);
     },
   },
   {
@@ -122,7 +146,7 @@ export const JOBS: readonly JobDefinition[] = [
     graceMs: 2 * HOUR,
     run: async () => {
       const result = await runVisitPacketPurge({ dryRun: false });
-      return { detail: { ...result } };
+      return outcomeOf('Visit packet deletion', result, result.purged);
     },
   },
   {

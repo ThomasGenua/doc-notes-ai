@@ -139,6 +139,35 @@ export interface StaffSeat {
   covered: boolean;
 }
 
+/** A clinic's clinician, as its owner and admins see them. */
+export interface ClinicClinician {
+  userId: string;
+  name: string;
+  email: string;
+  role: 'owner' | 'admin' | 'provider';
+  /** False once they have left the clinic. */
+  active: boolean;
+  joinedAt: string;
+  /** Whether the clinic plan's seats reach them. Null when no plan is running, and for somebody who has left. */
+  covered: boolean | null;
+  /** Whether the person asking may remove or restore them. */
+  changeable: boolean;
+}
+
+/** What an account proves itself with before something that cannot be undone (server/src/account/reauth.ts). */
+export interface AccountProof {
+  password?: string;
+  code?: string;
+}
+
+/** What deleting this account does besides its records. */
+export interface AccountClosing {
+  /** Something is being paid for, and stops. */
+  paying: boolean;
+  /** The clinics it owns. One with other clinicians has to be handed over first; the others close with the account. */
+  clinics: Array<{ id: string; name: string; clinicians: number; staff: number }>;
+}
+
 /** A practice's office staff member, as its owner and admins see them. */
 export interface FrontDeskStaffMember {
   userId: string;
@@ -542,7 +571,7 @@ function toSessionUser(raw: any): SessionUser {
 }
 
 function setSessionState(next: Session | null, event: AuthEvent): void {
-  if (session?.user.id !== next?.user.id || event === 'SIGNED_OUT') { diagnosticsEpoch++; resetSupportSession(); }
+  if (session?.user.id !== next?.user.id || event === 'SIGNED_OUT') { diagnosticsEpoch++; resetSupportSession(); dropSocket(); }
   sessionVersion += 1;
   session = next;
   emit(event);
@@ -1410,7 +1439,81 @@ type SubscribeStatusCallback = (status: 'SUBSCRIBED' | 'CLOSED' | 'CHANNEL_ERROR
 
 let socket: WebSocket | null = null;
 let socketReady: Promise<WebSocket> | null = null;
+/** Counts sessions, so a connection still opening when its session ended is not kept. */
+let socketEpoch = 0;
+let rejoinTimer: ReturnType<typeof setTimeout> | null = null;
+let rejoinAttempts = 0;
 const activeChannels = new Set<RealtimeChannel>();
+
+/** The server ended the connection because its token has expired or been ended (server/src/realtime/routes.ts). */
+const ACCESS_ENDED_CLOSE_CODE = 4001;
+const REJOIN_DELAY_MS = 1_000;
+const MAX_REJOIN_DELAY_MS = 60_000;
+/** A connection that lasted this long was a good one; the next drop starts from the short delay again. */
+const STABLE_CONNECTION_MS = 10_000;
+
+/** Whether an access token has run out, by its own expiry. One that cannot be read is left to the server. */
+function tokenExpired(token: string): boolean {
+  try {
+    const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof claims.exp === 'number' && claims.exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Closes the live connection with the session it belongs to.
+ *
+ * It was left open at sign-out, and the next person to sign in on the same
+ * page was handed it: a connection still authenticated as the one before.
+ */
+function dropSocket(): void {
+  if (rejoinTimer) clearTimeout(rejoinTimer);
+  rejoinTimer = null;
+  rejoinAttempts = 0;
+  socketEpoch += 1;
+  const open = socket;
+  socket = null;
+  socketReady = null;
+  open?.close();
+}
+
+/**
+ * Brings the live connection back after it drops, and every channel with it.
+ *
+ * Nothing did. A deploy, a proxy timeout or a laptop closed over lunch ended
+ * live updates for as long as the page stayed open, with no sign of it: the
+ * day's schedule simply stopped hearing about new bookings.
+ *
+ * `endedToken` is the token the server has just said is over. The session is
+ * renewed before trying again, and if it cannot be, this browser is signed out
+ * here — which is what makes "sign out everywhere" reach a device that nobody
+ * is touching. Any other drop reuses the token while it lasts, so a clinic
+ * whose firewall refuses WebSockets does not renew its sessions all day.
+ */
+function rejoinLater(endedToken?: string): void {
+  if (rejoinTimer || !session || (activeChannels.size === 0 && !endedToken)) return;
+  const delay = Math.min(MAX_REJOIN_DELAY_MS, REJOIN_DELAY_MS * 2 ** rejoinAttempts);
+  rejoinAttempts += 1;
+  rejoinTimer = setTimeout(() => {
+    rejoinTimer = null;
+    void (async () => {
+      if (!session) return;
+      // Something else may have renewed it meanwhile; a password change does.
+      if (session.access_token === endedToken || tokenExpired(session.access_token)) await refreshSession();
+      if (!session || activeChannels.size === 0) return;
+      try {
+        await getSocket();
+      } catch {
+        rejoinLater();
+        return;
+      }
+      for (const channel of [...activeChannels]) void channel.join();
+    })();
+    // Spread out, so a restarted server is not met by every browser at once.
+  }, delay / 2 + Math.random() * (delay / 2));
+}
 
 async function getSocket(): Promise<WebSocket> {
   if (socket && socket.readyState === WebSocket.OPEN) return socket;
@@ -1420,20 +1523,31 @@ async function getSocket(): Promise<WebSocket> {
     if (!session) await refreshSession();
     if (!session) throw new Error('Cannot open realtime connection: not signed in');
 
-    const ws = new WebSocket(`${WS_URL}/realtime?token=${encodeURIComponent(session.access_token)}`);
+    const epoch = socketEpoch;
+    const token = session.access_token;
+    const ws = new WebSocket(`${WS_URL}/realtime?token=${encodeURIComponent(token)}`);
     await new Promise<void>((resolve, reject) => {
       ws.addEventListener('open', () => resolve(), { once: true });
       ws.addEventListener('error', () => reject(new Error('Realtime connection failed')), { once: true });
     });
+    if (epoch !== socketEpoch) {
+      ws.close();
+      throw new Error('Realtime connection abandoned: the session changed while it opened');
+    }
 
     ws.addEventListener('message', (event) => {
       const msg = JSON.parse(event.data);
       for (const channel of activeChannels) channel.handleMessage(msg);
     });
 
-    ws.addEventListener('close', () => {
+    const openedAt = Date.now();
+    ws.addEventListener('close', (event) => {
+      // Not the current one: dropSocket() closed it, and nothing is waiting for it.
+      if (socket !== ws) return;
       socket = null;
       socketReady = null;
+      if (Date.now() - openedAt >= STABLE_CONNECTION_MS) rejoinAttempts = 0;
+      rejoinLater(event?.code === ACCESS_ENDED_CLOSE_CODE ? token : undefined);
     });
 
     socket = ws;
@@ -1446,12 +1560,16 @@ async function getSocket(): Promise<WebSocket> {
   return attempt;
 }
 
+/** `physician_id=eq.<id>`, the one row filter the live connection understands. */
+const CLINICIAN_FILTER = /^physician_id=eq\.([0-9a-f-]{36})$/i;
+
 class RealtimeChannel {
   readonly topic: string;
-  private pgCallbacks: Array<{ table: string; event: string; cb: PostgresChangesCallback }> = [];
+  private pgCallbacks: Array<{ table: string; event: string; physicianId?: string; cb: PostgresChangesCallback }> = [];
   private presenceCallbacks: PresenceCallback[] = [];
   private presenceStore: Record<string, unknown[]> = {};
   private subscribed = false;
+  private statusCallback?: SubscribeStatusCallback;
 
   constructor(name: string, _opts?: { config?: { presence?: { key: string } } }) {
     this.topic = `realtime:${name}`;
@@ -1469,7 +1587,7 @@ class RealtimeChannel {
   on(type: 'presence', filter: { event: 'sync' | 'join' | 'leave' }, callback: PresenceCallback): this;
   on(
     type: string,
-    filter: { table?: string; event?: string },
+    filter: { table?: string; event?: string; filter?: string },
     callback: PostgresChangesCallback | PresenceCallback,
   ): this {
     if (type === 'postgres_changes' && filter.table) {
@@ -1481,6 +1599,10 @@ class RealtimeChannel {
       this.pgCallbacks.push({
         table: filter.table,
         event: filter.event ?? '*',
+        // Passed on so the server can skip changes that are not this
+        // clinician's without looking each one up. What a connection may see
+        // is decided there either way.
+        physicianId: CLINICIAN_FILTER.exec(filter.filter ?? '')?.[1],
         cb: callback as PostgresChangesCallback,
       });
     } else if (type === 'presence') {
@@ -1496,31 +1618,39 @@ class RealtimeChannel {
    * here instead would hand callers a Promise where they store — and later
    * try to unsubscribe — a channel, which is exactly the kind of change that
    * compiles today (this file's types would allow it) but breaks at runtime
-   * three components over. The actual connection work happens in the
-   * fire-and-forget async body below; `statusCallback` reports its outcome
-   * whenever it resolves, same as upstream.
+   * three components over. The actual connection work happens in join();
+   * `statusCallback` reports its outcome whenever it resolves, same as
+   * upstream — and again each time the connection is restored, which is when a
+   * screen should read again whatever changed while it was not listening.
    */
   subscribe(statusCallback?: SubscribeStatusCallback): this {
+    this.statusCallback = statusCallback;
     activeChannels.add(this);
-    void (async () => {
-      try {
-        const ws = await getSocket();
-        // Only the first registered postgres_changes table is sent — this
-        // channel type supports one table per channel, matching every actual
-        // call site today (NotificationCenter uses two separate channels for
-        // its two tables rather than one channel for both).
-        const first = this.pgCallbacks[0];
-        const events = first && first.event !== '*' ? [first.event] : undefined;
-        ws.send(
-          JSON.stringify({ type: 'subscribe', topic: this.topic, table: first?.table, events }),
-        );
-        this.subscribed = true;
-        statusCallback?.('SUBSCRIBED');
-      } catch {
-        statusCallback?.('CHANNEL_ERROR');
-      }
-    })();
+    void this.join();
     return this;
+  }
+
+  /** Asks the server for this channel's events, on whichever connection is current. */
+  async join(): Promise<void> {
+    try {
+      const ws = await getSocket();
+      // Unsubscribed while it was connecting: the server would go on sending
+      // to a channel nobody holds.
+      if (!activeChannels.has(this)) return;
+      // Only the first registered postgres_changes table is sent — this
+      // channel type supports one table per channel, matching every actual
+      // call site today.
+      const first = this.pgCallbacks[0];
+      const events = first && first.event !== '*' ? [first.event] : undefined;
+      ws.send(
+        JSON.stringify({ type: 'subscribe', topic: this.topic, table: first?.table, events, physicianId: first?.physicianId }),
+      );
+      this.subscribed = true;
+      this.statusCallback?.('SUBSCRIBED');
+    } catch {
+      this.statusCallback?.('CHANNEL_ERROR');
+      rejoinLater();
+    }
   }
 
   async track(state: Record<string, unknown>): Promise<void> {
@@ -1664,6 +1794,18 @@ export const api = {
         body: JSON.stringify({ practiceId }),
       });
     },
+    /** A clinic's clinicians, in the order the seats cover them, then those who have left. For its owner and admins. */
+    clinicians(practiceId: string): Promise<Result<{ clinicians: ClinicClinician[] }>> {
+      return request(`/billing/clinic/clinicians?practiceId=${encodeURIComponent(practiceId)}`);
+    },
+    /** Takes a clinician out of the clinic, or restores them. Answers with the list as it now is. */
+    setClinicianActive(practiceId: string, userId: string, active: boolean): Promise<Result<{ clinicians: ClinicClinician[] }>> {
+      return request(`/billing/clinic/clinicians/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ practiceId, active }) });
+    },
+    /** Hands the clinic to one of its clinicians. The present owner only, who proves who they are again. */
+    makeClinicOwner(practiceId: string, userId: string, proof: AccountProof): Promise<Result<{ clinicians: ClinicClinician[] }>> {
+      return request(`/billing/clinic/clinicians/${encodeURIComponent(userId)}/owner`, { method: 'POST', body: JSON.stringify({ practiceId, ...proof }) });
+    },
     /** Checkout for a practice's office staff seats, one per staff member. Owner only. */
     staffCheckout(practiceId: string, seats: number): Promise<Result<{ url: string }>> {
       return request<{ url: string }>('/billing/clinic/staff/checkout', {
@@ -1730,6 +1872,20 @@ export const api = {
     /** Makes two-factor the clinic's rule at its front desk, or each staff member's choice again. Answers with the roster. */
     setStaffTwoFactorRequirement(practiceId: string, requireTwoFactor: boolean): Promise<Result<FrontDeskStaffRoster>> {
       return request('/front-desk/staff/policy', { method: 'PUT', body: JSON.stringify({ practiceId, requireTwoFactor }) });
+    },
+  },
+
+  account: {
+    /** What deleting this account would do besides its records: what it stops paying for, and the clinics it owns. */
+    closing(): Promise<Result<AccountClosing>> {
+      return request<AccountClosing>('/account/delete');
+    },
+    /**
+     * Deletes this account, for good. `storageCleared` is false when uploaded files are left behind;
+     * `subscriptionCancelled`, when it was paying for something (absent from an older server).
+     */
+    remove(proof: AccountProof): Promise<Result<{ success: boolean; storageCleared: boolean | null; subscriptionCancelled?: boolean }>> {
+      return request('/account/delete', { method: 'POST', body: JSON.stringify(proof) });
     },
   },
 

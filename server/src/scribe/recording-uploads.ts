@@ -167,6 +167,11 @@ export async function recordingUploadAction(actor: Actor, action: string, body: 
 }
 
 /** Bounded delayed cleanup, including keys whose chart/account was deleted. No audio in logs. */
+/**
+ * Removes working audio nobody needs any more: replaced or closed uploads, and
+ * recordings left open for two days. A recording left open for a patient whose
+ * chart is on legal hold stays until the hold is released.
+ */
 export async function purgeRecordingUploads(options: { dryRun?: boolean; store?: RecordingObjectStore } = {}) {
   const store = options.store ?? recordingObjectStore;
   const candidates = await withoutActor(async tx => (await tx.query<Upload>(`SELECT u.* FROM public.recording_upload_reservations u
@@ -174,7 +179,8 @@ export async function purgeRecordingUploads(options: { dryRun?: boolean; store?:
     WHERE (u.state<>'deleted' OR u.deleted_at > now()-interval '7 days')
       AND (u.last_cleanup_at IS NULL OR u.last_cleanup_at < now()-interval '1 hour')
       AND u.signed_until < now()-interval '1 minute'
-      AND (u.state='retired' OR r.id IS NULL OR r.status<>'recording' OR r.updated_at < now()-interval '48 hours')
+      AND (u.state='retired' OR r.id IS NULL OR r.status<>'recording' OR (r.updated_at < now()-interval '48 hours'
+        AND NOT EXISTS (SELECT 1 FROM public.patients p WHERE p.id=r.patient_id AND p.legal_hold)))
     ORDER BY u.last_cleanup_at NULLS FIRST, u.signed_until LIMIT 100`)).rows);
   if (options.dryRun) return { eligible: candidates.length, deleted: 0, failed: 0 };
   let deleted = 0, failed = 0;
@@ -186,7 +192,8 @@ export async function purgeRecordingUploads(options: { dryRun?: boolean; store?:
         const upload = (await tx.query<Upload>("SELECT * FROM public.recording_upload_reservations WHERE id=$1 AND signed_until < now()-interval '1 minute' AND (last_cleanup_at IS NULL OR last_cleanup_at < now()-interval '1 hour') FOR UPDATE", [candidate.id])).rows[0];
         if (!upload) return false;
         if (recording?.status === 'recording') {
-          const expired = (await tx.query("SELECT id FROM public.encounter_recordings WHERE id=$1 AND updated_at < now()-interval '48 hours'", [recording.id])).rowCount;
+          const expired = (await tx.query(`SELECT r.id FROM public.encounter_recordings r WHERE r.id=$1 AND r.updated_at < now()-interval '48 hours'
+            AND NOT EXISTS (SELECT 1 FROM public.patients p WHERE p.id=r.patient_id AND p.legal_hold)`, [recording.id])).rowCount;
           if (!expired) return false;
           await allowWrite(tx);
           await tx.query("UPDATE public.encounter_recordings SET status='expired',updated_at=now() WHERE id=$1", [recording.id]);

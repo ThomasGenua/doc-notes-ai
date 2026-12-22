@@ -26,6 +26,14 @@ import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfacti
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { PracticeWorkPanel } from '@/components/medical/PracticeWorkPanel';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { isViewEnabled } from '@/lib/viewReadiness';
+
+/**
+ * The survey is offered only where the clinic has the screen that shows its
+ * results. That one is not in the pilot, and "Thank you for your feedback" to
+ * a patient whose words nobody can open is not true.
+ */
+const FEEDBACK_IS_READ = isViewEnabled('patient-feedback');
 
 export default function PatientPortal() {
   const ui = useUiTranslation();
@@ -230,54 +238,56 @@ export default function PatientPortal() {
       <main className="container mx-auto px-4 py-6">
         <PracticeWorkPanel />
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-12 lg:w-auto lg:inline-grid">
+          <TabsList className="h-auto w-full flex-wrap justify-start">
             <TabsTrigger value="dashboard" className="gap-2">
               <FileText className="w-4 h-4" />
-              <span className="hidden sm:inline">Dashboard</span>
+              Dashboard
             </TabsTrigger>
             <TabsTrigger value="appointments" className="gap-2">
               <Calendar className="w-4 h-4" />
-              <span className="hidden sm:inline">Appointments</span>
+              Appointments
             </TabsTrigger>
             <TabsTrigger value="schedule" className="gap-2">
               <CalendarPlus className="w-4 h-4" />
-              <span className="hidden sm:inline">Schedule</span>
+              Schedule
             </TabsTrigger>
             <TabsTrigger value="medications" className="gap-2">
               <Pill className="w-4 h-4" />
-              <span className="hidden sm:inline">Medications</span>
+              Medications
             </TabsTrigger>
             <TabsTrigger value="labs" className="gap-2">
               <TestTube className="w-4 h-4" />
-              <span className="hidden sm:inline">Lab Results</span>
+              Lab Results
             </TabsTrigger>
             <TabsTrigger value="health" className="gap-2">
               <User className="w-4 h-4" />
-              <span className="hidden sm:inline">Health Summary</span>
+              Health Summary
             </TabsTrigger>
             <TabsTrigger value="forms" className="gap-2">
               <ClipboardList className="w-4 h-4" />
-              <span className="hidden sm:inline">Forms</span>
+              Forms
             </TabsTrigger>
             <TabsTrigger value="payments" className="gap-2">
               <DollarSign className="w-4 h-4" />
-              <span className="hidden sm:inline">Payments</span>
+              Payments
             </TabsTrigger>
             <TabsTrigger value="messages" className="gap-2">
               <MessageSquare className="w-4 h-4" />
-              <span className="hidden sm:inline">Messages</span>
+              Messages
             </TabsTrigger>
             <TabsTrigger value="screenings" className="gap-2">
               <Brain className="w-4 h-4" />
-              <span className="hidden sm:inline">Screenings</span>
+              Screenings
             </TabsTrigger>
-            <TabsTrigger value="feedback" className="gap-2">
-              <Star className="w-4 h-4" />
-              <span className="hidden sm:inline">Feedback</span>
-            </TabsTrigger>
+            {FEEDBACK_IS_READ && (
+              <TabsTrigger value="feedback" className="gap-2">
+                <Star className="w-4 h-4" />
+                Feedback
+              </TabsTrigger>
+            )}
             <TabsTrigger value="instructions" className="gap-2">
               <Languages className="w-4 h-4" />
-              <span className="hidden sm:inline">Instructions</span>
+              Instructions
             </TabsTrigger>
           </TabsList>
 
@@ -322,9 +332,11 @@ export default function PatientPortal() {
             <PatientScreenings patientId={patientData?.id} />
           </TabsContent>
 
-          <TabsContent value="feedback">
-            <PatientSatisfactionSurvey patientId={patientData?.id} practiceId={patientData?.physician_id || ''} />
-          </TabsContent>
+          {FEEDBACK_IS_READ && (
+            <TabsContent value="feedback">
+              <PatientSatisfactionSurvey patientId={patientData?.id} />
+            </TabsContent>
+          )}
 
           <TabsContent value="instructions">
             <PatientPortalInstructions patientId={patientData?.id} />

@@ -16,6 +16,15 @@ const contentSchema = z.object({ instructions: z.string().trim().min(1).max(6000
 }).strict();
 interface Work { id:string; physician_id:string; patient_id:string; kind:typeof workKinds[number]; audience:'owner'|'staff'|'patient'; assignee_id:string|null; practice_id:string|null; title:string; patient_label:string; due_on:string; content:z.infer<typeof contentSchema>; response:{ answers:Record<string,string>; submittedBy:string; reportedBy:string; at:string }|null; disposition:Record<string,unknown>|null; state:string; version:number; request_hash:string }
 
+/**
+ * `disposition` is the clinician's own record of the work: the review outcome,
+ * contact notes, why it was cancelled. It belongs to the owner alone. Shared
+ * work is read by the patient, by an accepted caregiver and by assigned staff,
+ * and all three were sent it — so "daughter may be withholding medication",
+ * written in the outcome box, was shown to the daughter.
+ */
+interface WorkEvent { id:string; operation:string; version:number; created_at:Date; payload:{ response?:unknown; disposition?:unknown; state?:string } }
+
 // Bind claims even in development's BYPASSRLS configuration. Every query below
 // also invokes the same explicit predicate used by RLS, never fetch-then-filter.
 export const practiceTransaction = <T>(actor:Actor, fn:(tx:Tx)=>Promise<T>, options: {repeatableRead?:boolean} = {}) => withActor(actor, async tx => {
@@ -86,17 +95,25 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
         AND ($3 OR state NOT IN ('closed','cancelled'))
         AND ($4='all' OR ($4='unanswered' AND state='open' AND kind IN ('checkin','recall')) OR ($4='overdue' AND state NOT IN ('closed','cancelled') AND least(due_on,(disposition->>'followUpOn')::date)<public.clinic_today()) OR ($4='review' AND state='submitted'))
         ORDER BY id LIMIT 31`,[body.patientId??null,body.cursor??null,body.history,body.filter])).rows;
-      return {items:rows.slice(0,30).map(({request_hash: _retryHash,...row})=>({...row,isOwner:row.physician_id===actor.userId})),nextCursor:rows.length>30?rows[29]!.id:null};
+      return {items:rows.slice(0,30).map(({request_hash: _retryHash,disposition,...row})=>{
+        const isOwner=row.physician_id===actor.userId;
+        return {...row,disposition:isOwner?disposition:null,isOwner};
+      }),nextCursor:rows.length>30?rows[29]!.id:null};
     });
   }
   if(action==='history') {
     const body=parse(z.object({id,before:z.number().int().positive().optional()}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
       const row=await getWork(tx,body.id);
-      const events=(await tx.query(`SELECT id,operation,version,payload,created_at FROM public.practice_work_events
+      const events=(await tx.query<WorkEvent>(`SELECT id,operation,version,payload,created_at FROM public.practice_work_events
         WHERE work_id=$1 AND ($2::integer IS NULL OR version<$2) ORDER BY version DESC LIMIT 31`,[row.id,body.before??null])).rows;
       await log(tx,actor,row.patient_id,row.id,'practice_history_viewed');
-      return {items:events.slice(0,30),before:events.length>30?events[29]!.version:null};
+      const isOwner=row.physician_id===actor.userId;
+      return {items:events.slice(0,30).map(event=>{
+        if(isOwner)return event;
+        const {disposition: _clinicianOnly,...payload}=event.payload;
+        return {...event,payload};
+      }),before:events.length>30?events[29]!.version:null};
     });
   }
   if(action==='create') {

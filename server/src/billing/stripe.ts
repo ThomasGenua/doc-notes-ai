@@ -28,6 +28,15 @@ export function useStripeStandIn(base: ApiBase | null): void {
   client = null;
 }
 
+/** Stripe's own word for why a call failed; never its message, which can quote what was sent. */
+export function stripeFailure(error: unknown): string {
+  const e = error as { type?: unknown; code?: unknown };
+  return [e.type, e.code].filter((part): part is string => typeof part === 'string').join(':') || 'error';
+}
+
+/** What was asked for no longer exists at Stripe. */
+export const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
+
 /** STRIPE_PRO_PRICE_ID is the monthly price's older name. */
 export function monthlyPriceId(): string | undefined {
   return config.STRIPE_PRO_MONTHLY_PRICE_ID ?? config.STRIPE_PRO_PRICE_ID;

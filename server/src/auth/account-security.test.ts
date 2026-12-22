@@ -166,6 +166,53 @@ describe('account security routes', { skip: !HAS_DB }, () => {
     });
   }
 
+  /** What a signed-in request with this token is answered. */
+  const me = async (token: string) =>
+    (await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })).status;
+
+  /** Waits for the account's earlier access tokens to be ended; a password change does that once it has answered. */
+  async function endedFor(userId: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await db.adminPool.query<{ sessions_ended_at: Date | null }>(
+        `SELECT sessions_ended_at FROM public.users WHERE id = $1`,
+        [userId],
+      );
+      if (rows[0]?.sessions_ended_at) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.fail('the earlier access tokens were never ended');
+  }
+
+  describe('ending access on the other devices', () => {
+    // The refresh token on a lost laptop was revoked and its access token was
+    // not, so it went on reading charts for up to fifteen minutes.
+    it('refuses a token issued before "sign out everywhere", at once', async () => {
+      const lost = await account();
+      // Tokens carry their time of issue to the second.
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      const { issueAccessToken } = await import('./tokens.js');
+      const here = await issueAccessToken({ userId: lost.userId, email: lost.email });
+      assert.equal(await me(lost.token), 200);
+
+      const res = await fetch(`${baseUrl}/auth/logout-all`, { method: 'POST', headers: { Authorization: `Bearer ${here}` } });
+      assert.equal(res.status, 204);
+      assert.equal(await me(lost.token), 401);
+      assert.equal(await me(await issueAccessToken({ userId: lost.userId, email: lost.email })), 200, 'signing in again must work');
+    });
+
+    it('refuses the other devices after a password change', async () => {
+      const acct = await account();
+      const elsewhere = acct.token;
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      const res = await patchUser(acct, { password: NEW_PASSWORD, currentPassword: PASSWORD });
+      assert.equal(res.status, 200);
+      const { accessToken } = (await res.json()) as { accessToken: string };
+      await endedFor(acct.userId);
+      assert.equal(await me(elsewhere), 401);
+      assert.equal(await me(accessToken), 200);
+    });
+  });
+
   describe('changing the password', () => {
     it('refuses a change that does not give the current password', async () => {
       // The request that used to work: a valid token and a new password.
@@ -210,6 +257,11 @@ describe('account security routes', { skip: !HAS_DB }, () => {
         headers: { Cookie: cookie! },
       });
       assert.equal(refreshed.status, 200);
+
+      // Nor is the token handed back one of those the change has just ended,
+      // whatever part of a second it was issued in.
+      await endedFor(acct.userId);
+      assert.equal(await me(body.accessToken), 200);
     });
 
     it('does not count a wrong current password toward the sign-in lockout, and stops asking after five', async () => {

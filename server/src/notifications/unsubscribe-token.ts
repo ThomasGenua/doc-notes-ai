@@ -98,7 +98,11 @@ export function verifyUnsubscribeToken(
   return expected.length === parts.mac.length && timingSafeEqual(expected, parts.mac);
 }
 
-/** The link the patient clicks. The base URL is configuration, never the request host. */
-export function unsubscribeUrl(appUrl: string, token: string): string {
-  return `${appUrl.replace(/\/$/, '')}/notifications/unsubscribe?token=${encodeURIComponent(token)}`;
+/**
+ * The link the patient clicks. The base URL is configuration, never the request
+ * host, and it is this server's own: the route is here (unsubscribe.ts). Built
+ * on the web app's address, every link in every reminder was a 404.
+ */
+export function unsubscribeUrl(apiUrl: string, token: string): string {
+  return `${apiUrl.replace(/\/$/, '')}/notifications/unsubscribe?token=${encodeURIComponent(token)}`;
 }

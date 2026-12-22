@@ -44,6 +44,8 @@ interface ExpiredNote {
 export interface PurgeResult {
   purged: number;
   failed: number;
+  /** Left alone and reported: a row naming a file that is not its physician's. */
+  skipped: number;
   physicians: number;
   dryRun: boolean;
   errors: string[];
@@ -70,6 +72,7 @@ export async function runEncounterAudioPurge(
 
   let purged = 0;
   let failed = reservationCleanup.failed;
+  let skipped = 0;
   const errors: string[] = [];
 
   {
@@ -94,6 +97,7 @@ export async function runEncounterAudioPurge(
       return {
         purged: orphans.purged,
         failed: orphans.failed + reservationCleanup.failed,
+        skipped: orphans.skipped,
         physicians: 0,
         dryRun,
         errors: orphans.errors.slice(0, 20),
@@ -105,11 +109,15 @@ export async function runEncounterAudioPurge(
     for (const physician of physicians) {
       const expired = await withoutActor(async (tx) => {
         const { rows } = await tx.query<ExpiredNote>(
-          `SELECT id, audio_path
-             FROM public.patient_notes
-            WHERE physician_id = $1
-              AND audio_path IS NOT NULL
-              AND created_at < now() - make_interval(days => $2::int)
+          // A legal hold outranks the clinician's retention period. The chart
+          // could not be deleted while one was on it, but the recording of the
+          // visit in question still went on schedule.
+          `SELECT n.id, n.audio_path
+             FROM public.patient_notes n
+            WHERE n.physician_id = $1
+              AND n.audio_path IS NOT NULL
+              AND n.created_at < now() - make_interval(days => $2::int)
+              AND NOT EXISTS (SELECT 1 FROM public.patients p WHERE p.id = n.patient_id AND p.legal_hold)
             LIMIT ${MAX_PER_RUN}`,
           [physician.user_id, physician.days],
         );
@@ -131,7 +139,7 @@ export async function runEncounterAudioPurge(
         // repaired, and not deleted: it is left in place and reported, because
         // a row like this is a signal, not a cleanup.
         if (!ownsKey(note.audio_path, physician.user_id)) {
-          failed += 1;
+          skipped += 1;
           errors.push(`note ${note.id}: audio_path is outside this physician's storage prefix; skipped`);
           continue;
         }
@@ -179,11 +187,13 @@ export async function runEncounterAudioPurge(
     const abandoned = await purgeAbandonedRecordings(dryRun);
     purged += abandoned.purged;
     failed += abandoned.failed;
+    skipped += abandoned.skipped;
     errors.push(...abandoned.errors);
 
     return {
       purged,
       failed,
+      skipped,
       physicians: physicians.length,
       dryRun,
       // Truncated: a broken bucket would otherwise return one line per note.
@@ -220,9 +230,10 @@ const ABANDONED_RECORDING_HOURS = 48;
  */
 async function purgeAbandonedRecordings(
   dryRun: boolean,
-): Promise<{ purged: number; failed: number; errors: string[] }> {
+): Promise<{ purged: number; failed: number; skipped: number; errors: string[] }> {
   let purged = 0;
   let failed = 0;
+  let skipped = 0;
   const errors: string[] = [];
 
   const abandoned = await withoutActor(async (tx) => {
@@ -232,25 +243,29 @@ async function purgeAbandonedRecordings(
         WHERE status = 'recording'
           AND updated_at < now() - make_interval(hours => $1::int)
           AND NOT EXISTS (SELECT 1 FROM public.recording_upload_reservations u WHERE u.recording_id=encounter_recordings.id)
+          AND NOT EXISTS (SELECT 1 FROM public.patients p WHERE p.id=encounter_recordings.patient_id AND p.legal_hold)
         LIMIT ${MAX_PER_RUN}`,
       [ABANDONED_RECORDING_HOURS],
     );
     return rows;
   });
 
-  if (dryRun) return { purged: abandoned.length, failed: 0, errors: [] };
+  if (dryRun) return { purged: abandoned.length, failed: 0, skipped: 0, errors: [] };
 
   for (const recording of abandoned) {
+    // Same check as the notes above: segment_keys is text the row's owner
+    // controls, and these credentials reach every physician's objects. All of
+    // them before any is deleted, so a recording is removed whole or left whole.
+    if (recording.segment_keys.some((key) => !ownsKey(key, recording.physician_id))) {
+      skipped += 1;
+      errors.push(`recording ${recording.id}: a segment key is outside this physician's storage prefix; left as is`);
+      continue;
+    }
     try {
       // Objects first, then the row — the same order and the same reason as
       // above: a failure after the row is cleared leaks the audio with nothing
       // left pointing at it.
       for (const key of recording.segment_keys) {
-        // Same check as the notes above: segment_keys is text the row's owner
-        // controls, and these credentials reach every physician's objects.
-        if (!ownsKey(key, recording.physician_id)) {
-          throw new Error('a segment key is outside this physician\'s storage prefix; recording left as is');
-        }
         await s3.send(new DeleteObjectCommand(clinicalObject(key)));
       }
       await withoutActor(async (tx) => {
@@ -268,7 +283,7 @@ async function purgeAbandonedRecordings(
     }
   }
 
-  return { purged, failed, errors };
+  return { purged, failed, skipped, errors };
 }
 
 /** HTTP wrapper. The work is in runEncounterAudioPurge(). */

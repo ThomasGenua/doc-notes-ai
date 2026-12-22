@@ -14,7 +14,8 @@ import { issueUnsubscribeToken, unsubscribeUrl } from './unsubscribe-token.js';
  *
  * What it may send, and the caps:
  *
- *   visit-reminder   one per appointment, inside the configured 24–168h window
+ *   visit-reminder   one per appointment time, inside the configured 24–168h
+ *                    window: a visit that is moved is a new time to know about
  *   portal-message   at most one per patient per 24h, and only for a message
  *                    that arrived after the patient last signed in or was last
  *                    nudged
@@ -56,7 +57,10 @@ export interface ReminderJobOptions {
   db?: ReminderDb;
   mail?: (mail: Mail) => Promise<SendResult>;
   now?: Date;
+  /** Where the patient signs in: the web app. */
   appUrl?: string;
+  /** Where the unsubscribe link goes: this server, which answers it. */
+  apiUrl?: string;
   /**
    * Optional scope for a single-clinician rerun or a test. The scheduled job
    * leaves it unset and processes every enabled practice.
@@ -89,11 +93,17 @@ WITH settings AS (
 ),
 visit AS (
   SELECT s.physician_id, a.patient_id, 'visit-reminder'::text AS kind,
-         'appointment:' || a.id AS event_key, pt.email,
+         reminded.event_key, pt.email,
          s.practice_name, s.include_clinic_name, a.scheduled_at AS sort_at
     FROM settings s
     JOIN public.appointments a ON a.physician_id = s.physician_id
     JOIN public.patients pt ON pt.id = a.patient_id
+    -- The time is part of the key. Keyed on the appointment alone, a visit
+    -- moved to another day after its reminder was never mentioned again.
+    CROSS JOIN LATERAL (
+      SELECT 'appointment:' || a.id || ':'
+             || to_char(a.scheduled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI') AS event_key
+    ) reminded
    WHERE a.status IN ('scheduled', 'confirmed')
      AND a.scheduled_at > $1::timestamptz
      AND a.scheduled_at <= $1::timestamptz + (s.visit_reminder_hours_before * interval '1 hour')
@@ -104,7 +114,9 @@ visit AS (
         WHERE l.patient_id = a.patient_id
           AND l.kind = 'visit-reminder'
           AND l.status = 'sent'
-          AND l.event_key = 'appointment:' || a.id
+          -- The shorter key is from before the time was in it. Those visits
+          -- have had their reminder and must not get a second one now.
+          AND l.event_key IN (reminded.event_key, 'appointment:' || a.id)
      )
 ),
 portal AS (
@@ -204,6 +216,7 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
 
   const now = options.now ?? new Date();
   const appUrl = options.appUrl ?? config.APP_URL ?? 'http://localhost:5173';
+  const apiUrl = options.apiUrl ?? config.API_URL ?? 'http://localhost:8080';
   const log = options.log ?? console;
 
   const detail: ReminderJobDetail = {
@@ -272,7 +285,7 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
     const message = renderNudge({
       kind: candidate.kind,
       portalUrl: `${appUrl.replace(/\/$/, '')}/portal`,
-      unsubscribeUrl: unsubscribeUrl(appUrl, issued.token),
+      unsubscribeUrl: unsubscribeUrl(apiUrl, issued.token),
       clinicName: candidate.include_clinic_name ? candidate.practice_name : null,
     });
 

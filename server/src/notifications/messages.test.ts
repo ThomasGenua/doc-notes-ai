@@ -18,7 +18,9 @@ describe('reminder email payload', () => {
   it('says only that a visit is coming and where to sign in', () => {
     const mail = renderNudge({ kind: 'visit-reminder', portalUrl, unsubscribeUrl });
     assert.match(mail.subject, /reminder/i);
-    assert.match(mail.text, /You have an upcoming visit at your clinic — sign in to confirm\./);
+    assert.match(mail.text, /You have an upcoming visit at your clinic\. Contact the clinic for the date and time/);
+    // Nothing on the portal confirms a visit, so the email must not ask for it.
+    assert.doesNotMatch(mail.text, /confirm/i);
     assert.match(mail.text, /Vous avez un rendez-vous à venir/);
     assert.match(mail.text, /https:\/\/clinic\.example\.test\/portal/);
     assert.match(mail.text, /\/notifications\/unsubscribe\?token=/);

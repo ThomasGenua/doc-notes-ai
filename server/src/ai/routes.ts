@@ -311,6 +311,16 @@ export function aiRoutes(app: Express): void {
         // gateway rather than draining a stream nobody is reading.
         response.on('close', () => nodeStream.destroy());
 
+        // The provider hanging up mid-answer, or the two-minute limit above
+        // running out during one. pipe() does not forward an error and nothing
+        // else listens for it, so either of those ended the whole API. The
+        // connection is cut rather than closed: closing it politely would show
+        // half an answer as if it were all of it.
+        nodeStream.on('error', (err) => {
+          request.log.error({ err }, `${name}: the answer was cut off`);
+          response.destroy();
+        });
+
         nodeStream.pipe(response);
         return;
       }

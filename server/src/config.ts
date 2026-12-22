@@ -405,7 +405,7 @@ const schema = z.object({
    * The development default stays, because a local checkout should still boot
    * with an empty environment.
    */
-  APP_URL: z.string().url().optional(),
+  APP_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   /**
    * Where this server lives, used to build the OAuth callback URL Google is
    * told to come back to.
@@ -415,7 +415,7 @@ const schema = z.object({
    * clinician trying to sign in, and the message names Google rather than this
    * variable. Also required in production.
    */
-  API_URL: z.string().url().optional(),
+  API_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   /**
    * Shared secret for the /cron routes.
    *

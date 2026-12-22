@@ -11,7 +11,8 @@ import { toast } from 'sonner';
 interface PatientSatisfactionSurveyProps {
   appointmentId?: string;
   patientId: string;
-  practiceId: string;
+  /** The clinic it is about, when known. Without one it goes to the patient's own physician. */
+  practiceId?: string;
   onComplete?: () => void;
 }
 
@@ -74,7 +75,7 @@ export function PatientSatisfactionSurvey({
       const { error } = await api
         .from('patient_feedback')
         .insert({
-          practice_id: practiceId,
+          practice_id: practiceId ?? null,
           patient_id: patientId,
           appointment_id: appointmentId,
           overall_rating: overallRating,

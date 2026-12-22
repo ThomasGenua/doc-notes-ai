@@ -935,7 +935,7 @@ export function VoiceNoteGenerator({
         // audio in storage with the session already pointed elsewhere.
         toast({
           title: ui("Could not release this encounter"),
-          description: `The recording could not be discarded: ${closed.error.message}`,
+          description: ui('The recording could not be discarded: {reason}', { reason: closed.error.message }),
           variant: "destructive",
         });
         return;
@@ -1116,8 +1116,8 @@ export function VoiceNoteGenerator({
           : keptUntranscribed
           ? ui("The note is saved. Some recorded audio was never transcribed, so it has been kept and is still offered for recovery.")
           : audio && !uploaded
-          ? "SOAP note and transcript saved. The recording could not be stored."
-          : "SOAP note saved with transcript" + (uploaded ? ", recording" : "") + " and codes.",
+          ? ui("The note and transcript are saved. The recording could not be stored.")
+          : uploaded ? ui("The note, transcript and recording are saved.") : ui("The note and transcript are saved."),
         variant: cleanupFailed || (audio && !uploaded) ? "destructive" : undefined,
       });
       onAttached?.(data.id);
@@ -1315,10 +1315,12 @@ export function VoiceNoteGenerator({
           chars: soapNote.length,
         });
         toast({
-          title: ignored ? "Note generated without its sections" : "Note generated",
+          title: ignored ? ui("Note generated without its sections") : ui("Note generated"),
           description: ignored
-            ? `The model did not use the ${activeTemplate?.name ?? "SOAP"} headings. The text is shown as written — check it before attaching.`
-            : `Structured as ${activeTemplate?.name ?? "SOAP"}${preferences.noteLanguage ? ` in ${languageLabel(preferences.noteLanguage)}` : ""}.`,
+            ? ui("The model did not use the {template} headings. The text is shown as written: check it before attaching.", { template: activeTemplate?.name ?? "SOAP" })
+            : preferences.noteLanguage
+              ? ui("Structured as {template}, in {language}.", { template: activeTemplate?.name ?? "SOAP", language: languageLabel(preferences.noteLanguage) })
+              : ui("Structured as {template}.", { template: activeTemplate?.name ?? "SOAP" }),
           variant: ignored ? "destructive" : undefined,
         });
         // Coding suggestions in ambient mode, where the deployment allows them.
@@ -1889,7 +1891,7 @@ export function VoiceNoteGenerator({
                 // Asked before the visit, not after it: the server would refuse
                 // the transcription once the recording is over and waiting.
                 if (!encounterActive && planRefusal) {
-                  announcePlanRefused({ code: planRefusal, acted: true });
+                  announcePlanRefused({ code: planRefusal, acted: true, asked: true });
                   return;
                 }
                 if (!encounterActive && (!aiConsented || (captureMode === 'telehealth' && !callConsent))) {

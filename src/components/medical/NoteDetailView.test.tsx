@@ -35,6 +35,8 @@ const createSignedUrl = vi.fn();
 
 /** The draft row note_drafts will answer with. Set per test. */
 let draftRow: Record<string, unknown> | null = null;
+/** The new note that was started and never saved, when there is one. */
+let newDraftRow: Record<string, unknown> | null = null;
 /** Rows handed to .upsert(), so a test can assert a draft was written. */
 const upserted: Array<{ table: string; row: unknown }> = [];
 /** Tables a delete was issued against, so a test can assert a draft was removed. */
@@ -61,7 +63,7 @@ function query(table?: string): Record<string, unknown> {
   builder.single = async () => ({ data: null, error: null });
   // note_drafts is read with maybeSingle; everything else still answers empty.
   builder.maybeSingle = async () =>
-    table === 'note_drafts' ? { data: draftRow, error: null } : { data: null, error: null };
+    ({ data: table === 'note_drafts' ? draftRow : table === 'new_note_drafts' ? newDraftRow : null, error: null });
   builder.upsert = (row: unknown) => {
     upserted.push({ table: table ?? '', row });
     return {
@@ -187,6 +189,7 @@ beforeEach(() => {
   dictationError = null;
   dictationOptions = {};
   draftRow = null;
+  newDraftRow = null;
   deletedFrom.length = 0;
   upserted.length = 0;
   upsertFails = false;
@@ -999,6 +1002,121 @@ describe('NoteDetailView — link to visit', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Okoye/ }));
     const link = await screen.findByRole('combobox', { name: /link to visit/i });
     expect(link.textContent).toMatch(/Not linked to a visit/);
+  });
+});
+
+/**
+ * A new note has no row to keep unsaved text beside, so an idle sign-out, a
+ * crash or a flat battery took the whole visit. It is kept in a table of its
+ * own, and the note itself is still created only by Save.
+ */
+describe('a new note that is not saved yet', () => {
+  const started = {
+    id: 'draft-1', patient_id: 'pat-2', appointment_id: null, chief_complaint: 'Shoulder pain',
+    notes: 'SUBJECTIVE: two weeks, after a fall', transcript: '', updated_at: '2026-09-02T15:00:00Z',
+  };
+  const newNote = (onSave: () => unknown = noop) =>
+    render(<NoteDetailView note={null} isNew onBack={noop} onSave={onSave as never} patients={PATIENTS} />);
+
+  it('is kept as it is typed, and says it is not on the chart', async () => {
+    newNote();
+    fireEvent.change(screen.getByLabelText(/^notes$/i), { target: { value: 'SUBJECTIVE: cough' } });
+    await waitFor(() => expect(upserted.filter((u) => u.table === 'new_note_drafts')).toHaveLength(1), { timeout: 6_000 });
+    expect(upserted[0]!.row).toMatchObject({ physician_id: 'phys-1', patient_id: null, notes: 'SUBJECTIVE: cough' });
+    expect(await screen.findByText('Kept as you type. It goes on the chart when you save it.')).toBeTruthy();
+    // Kept is not saved: leaving still asks, and only signing out does not lose it.
+    expect(unsavedWork.hasDirty()).toBe(true);
+    expect(unsavedWork.wouldBeLost()).toBe(false);
+    expect(unsavedWork.hasKept()).toBe(true);
+  }, 15_000);
+
+  it('is offered back with its patient, and carries on in the same place', async () => {
+    newDraftRow = started;
+    newNote();
+    expect(await screen.findByText('You started a note and did not save it')).toBeTruthy();
+    expect(screen.getByText(/Shoulder pain · SUBJECTIVE: two weeks, after a fall/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue this note' }));
+    expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(started.notes);
+    expect((screen.getByLabelText(/chief complaint/i) as HTMLInputElement).value).toBe('Shoulder pain');
+    expect(screen.getByRole('combobox', { name: /^patient$/i }).textContent).toContain('Larsson');
+    expect(screen.queryByText('You started a note and did not save it')).toBeNull();
+    // What is on screen is what the server already holds.
+    expect(unsavedWork.wouldBeLost()).toBe(false);
+  });
+
+  it('never puts the earlier text over what is being typed now', async () => {
+    newDraftRow = started;
+    newNote();
+    await screen.findByText('You started a note and did not save it');
+    fireEvent.change(screen.getByLabelText(/^notes$/i), { target: { value: 'Another patient' } });
+    expect(screen.queryByRole('button', { name: 'Continue this note' })).toBeNull();
+  });
+
+  it('can be thrown away', async () => {
+    newDraftRow = started;
+    newNote();
+    await screen.findByText('You started a note and did not save it');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByText('You started a note and did not save it')).toBeNull());
+    expect(deletedFrom).toContain('new_note_drafts');
+  });
+
+  it('stops being kept once the note is saved', async () => {
+    newDraftRow = started;
+    const onSave = vi.fn(async () => true);
+    newNote(onSave);
+    await screen.findByText('You started a note and did not save it');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue this note' }));
+    fireEvent.click(screen.getByRole('button', { name: /^save note$/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(deletedFrom).toContain('new_note_drafts'));
+  });
+});
+
+/**
+ * Save asked for a patient and a reason for the visit; signing did not, and
+ * locked "Not specified", an empty note, or a note on nobody's chart for good.
+ */
+describe('signing asks for what saving asks for', () => {
+  const trySigning = () => fireEvent.click(screen.getByRole('button', { name: 'Review & sign' }));
+
+  it.each([
+    ['a patient', { patientId: undefined }, 'Choose a patient'],
+    ['a reason for the visit', { chiefComplaint: ' ' }, 'Missing Information'],
+    ['the note', { notes: '  ' }, 'This note is empty'],
+  ])('does not open without %s, and says what is missing', async (_what, missing, title) => {
+    render(<NoteDetailView note={{ ...baseNote, status: 'draft', ...missing } as PatientNote} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await screen.findByLabelText(/^notes$/i);
+    trySigning();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(toastCalls.at(-1)?.title).toBe(title);
+  });
+
+  it('opens once nothing is missing', async () => {
+    render(<NoteDetailView note={{ ...baseNote, status: 'draft' }} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await screen.findByLabelText(/^notes$/i);
+    trySigning();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+});
+
+/**
+ * The panels for a saved note stood above the only part of the screen that
+ * scrolled. Together they are taller than a screen, so the note's own text was
+ * below the edge with nothing to scroll.
+ */
+describe('reading a saved note', () => {
+  it('scrolls the panels and the text together, and puts the text before the long tools', async () => {
+    render(<NoteDetailView note={{ ...baseNote, status: 'draft' }} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    const text = await screen.findByLabelText(/^notes$/i);
+    const next = screen.getByRole('button', { name: 'Finish this visit' });
+    const tool = screen.getByText('Write from this visit');
+    const page = text.closest('.overflow-y-auto');
+    expect(page).toBeTruthy();
+    expect(page!.contains(next)).toBe(true);
+    expect(page!.contains(tool)).toBe(true);
+    expect(next.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(text.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

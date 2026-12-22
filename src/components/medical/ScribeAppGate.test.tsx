@@ -97,4 +97,19 @@ describe('where an account starts', () => {
     expect(await screen.findByText('at /auth')).toBeTruthy();
     expect(pendingInvitationId()).toBe(ID);
   });
+
+  it('keeps it through a setup that is not finished, and not once setup is', async () => {
+    // Signed in, but still being set up: finishing reloads the page without
+    // the link, and the clinic they were joining was never mentioned again.
+    open(`/app#practice-invitation=${ID}`);
+    expect(await screen.findByText('clinician setup')).toBeTruthy();
+    expect(pendingInvitationId()).toBe(ID);
+    cleanup();
+    forgetPendingInvitation();
+    // The dashboard reads the address itself.
+    setup.current = { ...setup.current, data: { status: 'completed' } };
+    open(`/app#practice-invitation=${ID}`);
+    expect(await screen.findByText('clinician workspace')).toBeTruthy();
+    expect(pendingInvitationId()).toBeNull();
+  });
 });

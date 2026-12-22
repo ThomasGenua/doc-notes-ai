@@ -183,6 +183,7 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onOp
     if (!user) return;
     void fetchAppointments();
 
+    let joined = false;
     const channel = supabase
       .channel('appointments-realtime')
       .on(
@@ -197,7 +198,13 @@ export function DailyScheduleView({ patients, onStartEncounter, onOpenNote, onOp
           void fetchAppointments();
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status !== 'SUBSCRIBED') return;
+        // Back after the connection dropped: anything booked, moved or
+        // cancelled meanwhile was never announced to this screen.
+        if (joined) void fetchAppointments();
+        joined = true;
+      });
 
     return () => {
       void supabase.removeChannel(channel);

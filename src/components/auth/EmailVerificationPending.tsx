@@ -5,6 +5,7 @@ import { api } from '@/lib/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { AuthLogo } from './AuthLogo';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { authProblemText } from '@/lib/authProblem';
 
 interface EmailVerificationPendingProps {
   email: string;
@@ -27,7 +28,7 @@ export function EmailVerificationPending({ email, onBack }: EmailVerificationPen
       if (error) {
         toast({
           title: ui('Error'),
-          description: error.message,
+          description: authProblemText(error, ui),
           variant: 'destructive',
         });
       } else {

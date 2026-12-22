@@ -95,7 +95,7 @@ export function useSessionTimeout({
       }
       clearAllTimers();
       setShowWarning(false);
-      void signOutRef.current();
+      void signOutRef.current('idle');
     }, logoutTime);
   }, [userId, timeoutMinutes, warningMinutes, clearAllTimers, setShowWarning]);
 

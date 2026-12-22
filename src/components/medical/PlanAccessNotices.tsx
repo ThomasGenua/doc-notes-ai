@@ -73,7 +73,7 @@ export function PlanAccessNotices({ view, onSeePlans }: Props) {
       void load(false);
       if (!refused.acted) return;
       const dismissed = dismissedAt.current.get(refused.code);
-      if (dismissed && Date.now() - dismissed < QUIET_AFTER_DISMISS_MS) return;
+      if (!refused.asked && dismissed && Date.now() - dismissed < QUIET_AFTER_DISMISS_MS) return;
       setRefusal(refused.code);
     });
     const onVisible = () => {

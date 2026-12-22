@@ -18,13 +18,14 @@ import { HelmetProvider } from 'react-helmet-async';
 
 const h = vi.hoisted(() => ({
   signIn: vi.fn(),
+  signOut: vi.fn(),
   toast: vi.fn(),
   providers: vi.fn(),
   auth: { user: null, loading: false } as Record<string, unknown>,
 }));
 
 vi.mock('@/hooks/useAuth', () => ({
-  useAuth: () => ({ ...h.auth, signIn: h.signIn, signUp: vi.fn(), verifyTwoFactor: vi.fn() }),
+  useAuth: () => ({ ...h.auth, signIn: h.signIn, signOut: h.signOut, signUp: vi.fn(), verifyTwoFactor: vi.fn() }),
 }));
 vi.mock('@/hooks/useDemoMode', () => ({ useDemoMode: () => ({ enterDemoMode: vi.fn() }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: h.toast }) }));
@@ -40,6 +41,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 vi.mock('@/lib/api/client', () => ({ fetchAuthProviders: h.providers }));
 vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => 10 }));
 
+import { forgetPendingInvitation, rememberInvitationLink } from '@/lib/pendingInvitation';
 import Auth from './Auth';
 
 const show = (path = '/auth') =>
@@ -129,6 +131,26 @@ describe('the sign-in page', () => {
     );
   });
 
+  it('says why the last session ended, and that a new note was kept', () => {
+    showIn('en', '/auth?ended=idle');
+    expect(screen.getByText('You were signed out because this computer was not being used.')).toBeTruthy();
+    cleanup();
+    showIn('fr', '/auth?ended=idle-note');
+    expect(screen.getByText(/La nouvelle note que vous rédigiez a été conservée/)).toBeTruthy();
+    cleanup();
+    showIn('en', '/auth?ended=anything');
+    expect(screen.queryByText(/You were signed out/)).toBeNull();
+  });
+
+  it('refuses a wrong password in the language of the page', async () => {
+    h.signIn.mockResolvedValue({ error: Object.assign(new Error('Invalid email or password'), { code: 'invalid_credentials', status: 401 }) });
+    showIn('fr');
+    fireEvent.change(screen.getByLabelText('Courriel'), { target: { value: 'dr@example.ca' } });
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'Pass-1234' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+    await waitFor(() => expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ description: 'Adresse courriel ou mot de passe incorrect' })));
+  });
+
   it('has no "Remember me" box, which never did anything', () => {
     show();
     expect(screen.queryByText(/Remember me/)).toBeNull();
@@ -164,6 +186,20 @@ describe('signing up from an office staff invitation', () => {
   it('leaves the clinician’s sign-up as it was', async () => {
     show('/auth?mode=signup');
     expect(await screen.findByRole('heading', { name: 'GPTDoc — Clinician Sign-Up' })).toBeTruthy();
+  });
+});
+
+describe('a colleague’s invitation link opened before signing in', () => {
+  const ID = '0b5c6a3e-8f43-4c1e-9d7a-2a6b1f0c9e11';
+  afterEach(() => forgetPendingInvitation());
+
+  it('is mentioned where the address is chosen, since it works for one address only', () => {
+    show('/auth?mode=signup');
+    expect(screen.queryByText(/Your clinic invitation is saved/)).toBeNull();
+    cleanup();
+    rememberInvitationLink(`#practice-invitation=${ID}`);
+    show('/auth?mode=signup');
+    expect(screen.getByText(/Your clinic invitation is saved\. Use the email address it was sent to/)).toBeTruthy();
   });
 });
 
@@ -219,6 +255,54 @@ describe('the password checklist', () => {
     expect(screen.getByText('Contains number')).toBeTruthy();
     // A symbol is not required, so it is not a line with a cross beside it.
     expect(screen.queryByText(/special character/i)).toBeNull();
+  });
+});
+
+describe('the password link', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); h.auth = { user: null, loading: false }; });
+
+  const choose = (password: string) => {
+    fireEvent.change(screen.getByLabelText('New Password'), { target: { value: password } });
+    fireEvent.change(screen.getByLabelText('Confirm New Password'), { target: { value: password } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update Password' }));
+  };
+
+  it('opens on a computer where a colleague is signed in, and signs them out only when asked', async () => {
+    // It went to the colleague's dashboard, with the link gone from the address.
+    h.auth = { user: { id: 'other', email: 'colleague@example.ca' }, loading: false };
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ reset: true }), { status: 200 }));
+    showIn('en', '/auth?mode=reset&token=one-time-token');
+    expect(await screen.findByLabelText('New Password')).toBeTruthy();
+    expect(screen.getByTestId('address').textContent).toBe('/auth');
+
+    choose('Chosen-Here-2026');
+    expect(await screen.findByText(/signed in as colleague@example\.ca/)).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ token: 'one-time-token', password: 'Chosen-Here-2026' });
+    expect(h.signOut).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Sign In' }));
+    expect(h.signOut).toHaveBeenCalledOnce();
+  });
+
+  it('says on the page that the link has expired, and offers another one', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'This link is invalid or has expired', code: 'invalid_token' }), { status: 400 }));
+    showIn('en', '/auth?mode=reset&token=old');
+    await screen.findByLabelText('New Password');
+    choose('Chosen-Here-2026');
+    expect((await screen.findByRole('alert')).textContent).toContain('This link is invalid or has expired.');
+    fireEvent.click(screen.getByRole('button', { name: 'Send a new link' }));
+    expect(screen.getByRole('heading', { name: /Reset Password/ })).toBeTruthy();
+  });
+
+  it('has a way back to signing in', async () => {
+    showIn('en', '/auth?mode=reset&token=unwanted');
+    await screen.findByLabelText('New Password');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Sign In' }));
+    expect(screen.queryByLabelText('New Password')).toBeNull();
   });
 });
 

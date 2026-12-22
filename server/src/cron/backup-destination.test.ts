@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -148,6 +148,93 @@ describe('backup destination', () => {
       assert.doesNotMatch(runAgainst(dest), /refusing to write into/);
     } finally {
       rmSync(dest, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * What a backup that fails leaves on the disk it shares with the database.
+ *
+ * Every retry left another full copy behind when the bucket could not be
+ * reached, and an unencrypted fragment when the dump itself died — which the
+ * restore drill, taking the newest file, would then have tried to restore.
+ *
+ * The tools are stand-ins: what is under test is the script's own housekeeping.
+ */
+const noStubs = IS_WINDOWS ? { skip: 'the stand-in tools are shell scripts' } : noBash;
+
+describe('what a failed backup leaves behind', () => {
+  /** A PATH whose pg_dump, pg_restore, node and date do what each test needs. */
+  function tools(dump: 'works' | 'dies'): { path: string; root: string } {
+    const root = mkdtempSync(path.join(tmpdir(), 'backup-tools-'));
+    const write = (name: string, body: string) => {
+      writeFileSync(path.join(root, name), `#!/usr/bin/env bash\n${body}\n`);
+      chmodSync(path.join(root, name), 0o755);
+    };
+    write('pg_dump', `for a in "$@"; do case "$a" in --file=*) echo "synthetic dump" > "\${a#--file=}";; esac; done; exit ${dump === 'dies' ? 1 : 0}`);
+    write('pg_restore', 'echo "1; 0 0 TABLE public synthetic"');
+    // The uploader: the bucket cannot be reached.
+    write('node', 'exit 1');
+    // One second apart, so each run has its own name without the test waiting.
+    write('date', `n=$(( $(cat "${root}/n" 2>/dev/null || echo 0) + 1 )); echo $n > "${root}/n"; printf '20261222T0000%02dZ\\n' $n`);
+    return { path: `${root}${path.delimiter}${process.env.PATH}`, root };
+  }
+
+  function backUp(outDir: string, stubs: string): number {
+    if (BASH === null) throw new Error('backUp needs a POSIX bash');
+    try {
+      execFileSync(BASH, [SCRIPT, outDir], {
+        env: {
+          PATH: stubs,
+          HOME: process.env.HOME,
+          DATABASE_ADMIN_URL: 'postgres://nobody@127.0.0.1:1/does-not-exist',
+          BACKUP_S3_DEST: 's3://synthetic-bucket/gptdoc',
+          BACKUP_SKIP_RECORD: '1',
+        },
+        stdio: 'ignore',
+        timeout: 30_000,
+      });
+      return 0;
+    } catch (e) {
+      return (e as { status?: number }).status ?? -1;
+    }
+  }
+
+  it('is nothing at all when the dump did not finish', noStubs, () => {
+    const out = mkdtempSync(path.join(tmpdir(), 'backup-out-'));
+    const { path: stubs, root } = tools('dies');
+    // And the fragment of a run that was killed too abruptly to tidy up.
+    const abandoned = path.join(out, 'partial-gptdoc-20261221T000000Z.dump');
+    writeFileSync(abandoned, 'synthetic fragment');
+    const longAgo = new Date(Date.now() - 7 * 3_600_000);
+    utimesSync(abandoned, longAgo, longAgo);
+    try {
+      assert.notEqual(backUp(out, stubs), 0);
+      assert.deepEqual(readdirSync(out), []);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('is the two newest copies, however often the upload fails', noStubs, () => {
+    const out = mkdtempSync(path.join(tmpdir(), 'backup-out-'));
+    const { path: stubs, root } = tools('works');
+    // One that was sent, from an ordinary night: never this script's to remove.
+    writeFileSync(path.join(out, 'gptdoc-20261220T000000Z.dump'), 'synthetic');
+    try {
+      for (let i = 0; i < 4; i++) assert.notEqual(backUp(out, stubs), 0, 'an upload that failed is a failed backup');
+      const kept = readdirSync(out).filter((name) => name.endsWith('.dump')).sort();
+      assert.equal(kept.length, 3, kept.join(', '));
+      assert.equal(kept[0], 'gptdoc-20261220T000000Z.dump');
+      assert.equal(readdirSync(out).filter((name) => name.startsWith('partial-')).length, 0);
+      assert.deepEqual(
+        readdirSync(out).filter((name) => name.endsWith('.unshipped')).map((name) => name.replace('.unshipped', '')).sort(),
+        kept.slice(1),
+      );
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

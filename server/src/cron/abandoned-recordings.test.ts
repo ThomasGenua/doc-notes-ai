@@ -125,4 +125,45 @@ describe('abandoned encounter recordings', { skip: !HAS_DB }, () => {
     const result = await runEncounterAudioPurge({ dryRun: true });
     assert.equal(result.purged, 1, 'the early return skipped abandoned recordings');
   });
+
+  it('keeps every recording of a patient whose chart is on legal hold, until it is released', async () => {
+    // The chart itself could not be deleted under a hold. The recordings of the
+    // visits in question went on schedule all the same.
+    const patient = randomUUID();
+    const note = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(`DELETE FROM public.encounter_recordings WHERE physician_id = $1`, [physician]);
+      await tx.query(
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name, legal_hold) VALUES ($1, $2, 'Held', 'Synthetic', true)`,
+        [patient, physician],
+      );
+      await tx.query(
+        `INSERT INTO public.profiles (user_id, full_name, encounter_audio_retention_days) VALUES ($1, 'Held Physician', 1)
+         ON CONFLICT (user_id) DO UPDATE SET encounter_audio_retention_days = 1`,
+        [physician],
+      );
+      await tx.query(
+        `INSERT INTO public.patient_notes (id, physician_id, patient_id, chief_complaint, notes, audio_path, created_at)
+         VALUES ($1, $2, $3, 'Synthetic', 'Synthetic', $4, now() - interval '3 days')`,
+        [note, physician, patient, `${physician}/${note}.wav`],
+      );
+    });
+    const recording = await insert({ hoursAgo: 72 });
+    await db.withoutActor((tx) => tx.query(`UPDATE public.encounter_recordings SET patient_id = $2 WHERE id = $1`, [recording, patient]));
+
+    try {
+      const held = (await runEncounterAudioPurge({ dryRun: true })).purged;
+      await db.withoutActor((tx) => tx.query(`UPDATE public.patients SET legal_hold = false WHERE id = $1`, [patient]));
+      const released = (await runEncounterAudioPurge({ dryRun: true })).purged;
+      assert.equal(released - held, 2, 'the note’s recording and the unfinished one');
+    } finally {
+      await db.withoutActor(async (tx) => {
+        await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
+        await tx.query(`DELETE FROM public.encounter_recordings WHERE physician_id = $1`, [physician]);
+        await tx.query(`DELETE FROM public.patient_notes WHERE id = $1`, [note]);
+        await tx.query(`DELETE FROM public.patients WHERE id = $1`, [patient]);
+        await tx.query(`DELETE FROM public.profiles WHERE user_id = $1`, [physician]);
+      });
+    }
+  });
 });

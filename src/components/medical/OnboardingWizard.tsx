@@ -122,14 +122,14 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1"><Label htmlFor="setup-specialty">{ui("Specialty (optional)")}</Label>
                   <Input id="setup-specialty" maxLength={100} value={profile.specialty} onChange={e => setProfile({ ...profile, specialty: e.target.value })} /></div>
-                <div className="space-y-1"><Label htmlFor="setup-license">{licenseLabel(profile.country, province)}</Label>
+                <div className="space-y-1"><Label htmlFor="setup-license">{licenseLabel(profile.country, province, ui)}</Label>
                   <Input id="setup-license" maxLength={100} value={profile.license} onChange={e => setProfile({ ...profile, license: e.target.value })} /></div>
               </div>
               <label className="block space-y-1">{ui('Profile country')}
                 <select className="w-full rounded border bg-background p-2" value={profile.country} onChange={e => setProfile({ ...profile, country: e.target.value })}>
                   {(['CA','US','GB'] as const).map(code => <option key={code} value={code}>{ui(REGION_LABELS[code])}</option>)}
                 </select></label>
-              {profile.country === 'CA' && <div className="space-y-1"><Label htmlFor="setup-province">Province or territory</Label>
+              {profile.country === 'CA' && <div className="space-y-1"><Label htmlFor="setup-province">{ui('Province or territory')}</Label>
                 <select id="setup-province" className="w-full border rounded-md p-2 bg-background" value={province} onChange={e => setProvince(e.target.value)}>
                   <option value="" disabled>{ui("Optional")}</option>
                   {PROVINCES.map(p => <option key={p.code} value={p.code}>{p.name}</option>)}

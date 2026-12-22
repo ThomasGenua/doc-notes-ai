@@ -85,6 +85,8 @@ async function streamChat({
     const decoder = new TextDecoder();
     let textBuffer = '';
     let streamDone = false;
+    // Why the model stopped, once it says. 'length' is running out of room.
+    let stoppedBecause: string | null = null;
 
     while (!streamDone) {
       const { done, value } = await reader.read();
@@ -110,6 +112,7 @@ async function streamChat({
           const parsed = JSON.parse(jsonStr);
           const content = parsed.choices?.[0]?.delta?.content as string | undefined;
           if (content) onDelta(content);
+          stoppedBecause = parsed.choices?.[0]?.finish_reason ?? stoppedBecause;
         } catch {
           textBuffer = line + '\n' + textBuffer;
           break;
@@ -124,15 +127,26 @@ async function streamChat({
         if (raw.startsWith(':') || raw.trim() === '') continue;
         if (!raw.startsWith('data: ')) continue;
         const jsonStr = raw.slice(6).trim();
-        if (jsonStr === '[DONE]') continue;
+        if (jsonStr === '[DONE]') { streamDone = true; continue; }
         try {
           const parsed = JSON.parse(jsonStr);
           const content = parsed.choices?.[0]?.delta?.content as string | undefined;
           if (content) onDelta(content);
+          stoppedBecause = parsed.choices?.[0]?.finish_reason ?? stoppedBecause;
         } catch { /* ignore */ }
       }
     }
 
+    // Half an answer reads like a whole one: a dose with its caution missing.
+    // The text stays on screen, and this says that it is not all of it.
+    if (!streamDone && !stoppedBecause) {
+      onError('The answer was cut off before it finished. Ask again before relying on it.');
+      return;
+    }
+    if (stoppedBecause === 'length') {
+      onError('The answer reached its length limit and stops early. Ask the assistant to continue.');
+      return;
+    }
     onDone();
   } catch (error) {
     console.error('Stream error:', error);

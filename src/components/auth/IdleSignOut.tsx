@@ -1,6 +1,7 @@
 import { SessionTimeoutWarning } from '@/components/medical/SessionTimeoutWarning';
 import { useSecurityPreferences } from '@/hooks/useSecurityPreferences';
 import { useSessionTimeout } from '@/hooks/useSessionTimeout';
+import { unsavedWork } from '@/lib/unsavedWork';
 
 /**
  * Signs an idle account out, after a two-minute warning, on the pages outside
@@ -18,5 +19,5 @@ export function IdleSignOut() {
     timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
-  return <SessionTimeoutWarning open={showWarning} remainingSeconds={remainingSeconds} onExtend={extendSession} onLogout={logout} />;
+  return <SessionTimeoutWarning open={showWarning} remainingSeconds={remainingSeconds} unsaved={showWarning && unsavedWork.wouldBeLost()} onExtend={extendSession} onLogout={logout} />;
 }

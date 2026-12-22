@@ -108,6 +108,24 @@ describe('the public doctor directory search', { skip: !HAS_DB }, () => {
     assert.equal(body.doctors.some((d) => d.display_name === 'Dr. Hidden'), false);
   });
 
+  it('drops a listing whose account is suspended or whose licence was turned down, and keeps one still in review', async () => {
+    const marker = `Standing-${randomUUID()}`;
+    const names = async () => {
+      const body = (await (await search(`city=${encodeURIComponent(marker)}`)).json()) as { doctors: Array<{ display_name: string }> };
+      return body.doctors.map((d) => d.display_name).sort();
+    };
+    const account = async (display_name: string, change: string) => {
+      const id = await seedListing({ city: marker, display_name });
+      await db.withoutActor((tx) => tx.query(`UPDATE public.users SET ${change} WHERE id = $1`, [id]));
+    };
+    await account('Dr. In Review', `professional_verification_status = 'pending'`);
+    await account('Dr. Verified', `professional_verification_status = 'verified'`);
+    await account('Dr. Suspended', `is_active = false`);
+    await account('Dr. Licence Suspended', `professional_verification_status = 'suspended'`);
+    await account('Dr. Turned Down', `professional_verification_status = 'rejected'`);
+    assert.deepEqual(await names(), ['Dr. In Review', 'Dr. Verified']);
+  });
+
   it('filters accepting-new-patients only when asked', async () => {
     const marker = `Accepting-${randomUUID()}`;
     await seedListing({ city: marker, accepting_new_patients: true, display_name: 'Dr. Open' });

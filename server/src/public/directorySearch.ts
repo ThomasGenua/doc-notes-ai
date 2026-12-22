@@ -18,6 +18,10 @@ import { escapeIlike } from './ilike.js';
  * written explicitly in the SQL rather than left to RLS to enforce alone.
  * The table's own RLS policy makes the same restriction the backstop, not
  * the only gate; see the migration.
+ *
+ * The account behind a listing is read too. Suspending a clinician, or turning
+ * down their licence, left them here as a doctor accepting new patients — and
+ * a suspended one cannot sign in to take the listing down.
  */
 /**
  * The shortest text a filter may be. One filter is required so this is a
@@ -65,15 +69,18 @@ export function directorySearchRoutes(app: Express): void {
       tx.query<ListingRow>(
         // No physician_id: an account id is not a listing field, and this
         // route answers anyone.
-        `SELECT display_name, specialty, city, region,
-                accepting_new_patients, contact_url, bio
-           FROM public.physician_directory_listings
-          WHERE listed_publicly = true
-            AND ($1::text IS NULL OR city ILIKE '%' || $1 || '%' ESCAPE '\\')
-            AND ($2::text IS NULL OR region ILIKE '%' || $2 || '%' ESCAPE '\\')
-            AND ($3::text IS NULL OR specialty ILIKE '%' || $3 || '%' ESCAPE '\\')
-            AND (NOT $4 OR accepting_new_patients)
-          ORDER BY display_name
+        `SELECT l.display_name, l.specialty, l.city, l.region,
+                l.accepting_new_patients, l.contact_url, l.bio
+           FROM public.physician_directory_listings l
+           JOIN public.users u ON u.id = l.physician_id
+          WHERE l.listed_publicly = true
+            AND u.is_active
+            AND u.professional_verification_status NOT IN ('suspended', 'rejected')
+            AND ($1::text IS NULL OR l.city ILIKE '%' || $1 || '%' ESCAPE '\\')
+            AND ($2::text IS NULL OR l.region ILIKE '%' || $2 || '%' ESCAPE '\\')
+            AND ($3::text IS NULL OR l.specialty ILIKE '%' || $3 || '%' ESCAPE '\\')
+            AND (NOT $4 OR l.accepting_new_patients)
+          ORDER BY l.display_name
           LIMIT 50`,
         [city && escapeIlike(city), region && escapeIlike(region), specialty && escapeIlike(specialty), acceptingOnly],
       ),

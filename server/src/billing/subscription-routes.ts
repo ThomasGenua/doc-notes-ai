@@ -18,10 +18,12 @@ import {
   checkoutPrices,
   clinicCheckoutAvailable,
   clinicPriceId,
+  isMissing,
   monthlyPriceId,
   staffCheckoutAvailable,
   staffPriceId,
   stripe,
+  stripeFailure,
   yearlyPriceId,
 } from './stripe.js';
 import { syncSubscription, type SyncOutcome } from './subscription-sync.js';
@@ -60,14 +62,6 @@ async function subscriptionRow(userId: string): Promise<SubscriptionRow | null> 
 
 const isPaidPlan = (key: string | undefined): key is 'pro_monthly' | 'pro_yearly' =>
   key === 'pro_monthly' || key === 'pro_yearly';
-
-/** Stripe's own word for why a call failed; never its message, which can quote what was sent. */
-function stripeFailure(error: unknown): string {
-  const e = error as { type?: unknown; code?: unknown };
-  return [e.type, e.code].filter((part): part is string => typeof part === 'string').join(':') || 'error';
-}
-
-const isMissing = (error: unknown): boolean => (error as { code?: unknown }).code === 'resource_missing';
 
 /** How long the same purchase, asked for again, is the same checkout page. */
 const SAME_CHECKOUT_MS = 30 * 60_000;

@@ -1,13 +1,21 @@
-import { Router, type Express } from 'express';
+import { Router, type Express, type Request } from 'express';
 import type { PoolClient } from 'pg';
 import { authenticate, limiter } from '../middleware.js';
-import { adminPool, withoutActor } from '../db.js';
+import { adminPool } from '../db.js';
 import { config } from '../config.js';
-import { verifyPassword } from '../auth/password.js';
-import { decryptSecret } from '../auth/secretBox.js';
-import { normalizeBackupCode } from '../auth/totp.js';
-import { acceptTotp } from '../auth/totp-replay.js';
+import {
+  BillingNotStopped,
+  closeClinics,
+  endSubscriptions,
+  ownedClinics,
+  paysForSomething,
+  renewAgain,
+  stopRenewals,
+  type ClosingBilling,
+} from '../billing/close-account.js';
 import { objectStoreConfigured, purgeObjectsOwnedBy } from '../storage/purgePrefix.js';
+import { announceAccessEnded } from '../auth/access-ended.js';
+import { reauthRefusal } from './reauth.js';
 
 /**
  * Ported from delete-account/index.ts, including its ordering (children
@@ -193,7 +201,7 @@ export const RETAINED_AFTER_DELETION: readonly string[] = [
   'custom_form_versions',
   // Clinician-level configuration and logs.
   'ai_outputs', 'evidence_queries', 'custom_forms', 'incident_reports', 'inventory_items', 'inventory_transactions',
-  'order_sets', 'practice_members', 'user_roles',
+  'order_sets', 'user_roles',
 ];
 
 /**
@@ -216,8 +224,84 @@ async function deleteVitals(client: Pick<PoolClient, 'query'>, userId: string): 
   }
 }
 
+/** Said when an owner's clinic has other clinicians in it: with the account gone, nobody could run it. */
+const HAND_OVER_FIRST = {
+  error: 'You own a clinic that other clinicians work in. Make one of them its owner first. Nothing was deleted.',
+  code: 'clinic_has_clinicians',
+};
+class ClinicNotHandedOver extends Error {}
+
+/**
+ * Deletes the account and every record that goes with it, or none of it. Its
+ * connection is back in the pool when this returns or throws.
+ */
+async function deleteRecords(userId: string, clinicIds: readonly string[], log: Request['log']): Promise<void> {
+  const client = await adminPool.connect();
+  try {
+    await client.query('BEGIN');
+    // A pooled session can retain an empty custom-GUC placeholder after a
+    // transaction-bound actor. auth.uid() expects valid JSON, never ''.
+    // Bind the no-actor context, as withoutActor does, before any trigger reads it.
+    await client.query("SELECT set_config('request.jwt.claims','{}',true)");
+    await client.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
+
+    // Looked at again with the clinics locked: a colleague may have accepted an
+    // invitation since the first look. Joining waits for this lock.
+    await client.query('SELECT 1 FROM public.practices WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [clinicIds]);
+    if ((await ownedClinics(userId, client)).some((clinic) => clinic.clinicians > 0)) throw new ClinicNotHandedOver();
+    await closeClinics(client, userId, clinicIds);
+
+    for (const step of ACCOUNT_DELETION_STEPS) {
+      const table = step === 'vitals' ? 'vitals' : step.table;
+      try {
+        if (step === 'vitals') await deleteVitals(client, userId);
+        else await client.query(step.sql, [userId]);
+      } catch (err) {
+        log.error({ err, table }, `delete-account: could not clean ${table}`);
+        throw err;
+      }
+    }
+
+    await client.query(`DELETE FROM public.profiles WHERE user_id = $1`, [userId]);
+
+    // Cascades via ON DELETE CASCADE to refresh_tokens, one_time_tokens,
+    // login_attempts (user_id SET NULL), and every other FK repointed at
+    // public.users in the phase-1 migration — every outstanding refresh
+    // token is gone the moment this commits, with nothing further to revoke.
+    // Clinic memberships go the same way (migration 0138), and the seat each
+    // held passes to the next in line.
+    //
+    // An access token issued before this still verifies, and opens nothing: every
+    // request reads the account it names (auth/account-state.ts), which is gone.
+    //
+    // Deliberately not wrapped in a savepoint: if this fails, the account
+    // itself still exists, so the whole operation should be reported as a
+    // failure rather than committed as a partial, misleading "success".
+    await client.query(`DELETE FROM public.users WHERE id = $1`, [userId]);
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export function accountRoutes(app: Express): void {
   const router = Router();
+
+  /**
+   * What deleting the account does besides its records, for the dialog to say
+   * before anybody types a password: whether a payment stops, and the clinics
+   * the account owns, which close with it or have to be handed over first.
+   */
+  router.get('/account/delete', authenticate, limiter(60, 60_000), async (request, response) => {
+    const userId = request.actor.userId;
+    const clinics = await ownedClinics(userId);
+    const paying = await paysForSomething(userId, clinics.map((clinic) => clinic.id));
+    response.set('Cache-Control', 'no-store').json({ paying, clinics });
+  });
 
   // Three an hour. The re-authentication below is the control; this stops the
   // endpoint being a way to grind at a password free of the sign-in lockout,
@@ -240,52 +324,45 @@ export function accountRoutes(app: Express): void {
         return void response.status(refusal.status).json({ error: refusal.error, code: refusal.reason });
       }
 
+      const clinics = await ownedClinics(userId);
+      if (clinics.some((clinic) => clinic.clinicians > 0)) return void response.status(409).json(HAND_OVER_FIRST);
+      const clinicIds = clinics.map((clinic) => clinic.id);
+
+      // The money first, and with no database connection held while Stripe is
+      // asked. Once the account is gone nobody can sign in to cancel what it
+      // pays for, so a deletion that cannot stop the charges does not happen.
+      let billing: ClosingBilling;
+      try {
+        billing = await stopRenewals(userId, clinicIds);
+      } catch (err) {
+        if (!(err instanceof BillingNotStopped)) throw err;
+        request.log.error({ userId, reason: err.message }, 'delete-account: its subscription could not be stopped, nothing deleted');
+        return void response.status(502).json({
+          error: 'Your subscription could not be cancelled, so nothing was deleted. Try again in a few minutes.',
+          code: 'billing_not_stopped',
+        });
+      }
+
       request.log.info(`Processing account deletion for user: ${userId}`);
 
-      const client = await adminPool.connect();
       try {
-        await client.query('BEGIN');
-        // A pooled session can retain an empty custom-GUC placeholder after a
-        // transaction-bound actor. auth.uid() expects valid JSON, never ''.
-        // Bind the no-actor context, as withoutActor does, before any trigger reads it.
-        await client.query("SELECT set_config('request.jwt.claims','{}',true)");
-        await client.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
-
-        for (const step of ACCOUNT_DELETION_STEPS) {
-          const table = step === 'vitals' ? 'vitals' : step.table;
-          try {
-            if (step === 'vitals') await deleteVitals(client, userId);
-            else await client.query(step.sql, [userId]);
-          } catch (err) {
-            request.log.error({ err, table }, `delete-account: could not clean ${table}`);
-            throw err;
-          }
-        }
-
-        await client.query(`DELETE FROM public.profiles WHERE user_id = $1`, [userId]);
-
-        // Cascades via ON DELETE CASCADE to refresh_tokens, one_time_tokens,
-        // login_attempts (user_id SET NULL), and every other FK repointed at
-        // public.users in the phase-1 migration — every outstanding refresh
-        // token is gone the moment this commits, with nothing further to revoke.
-        //
-        // The one thing this cannot invalidate is an access token issued before
-        // deletion: it is a stateless, self-verifying JWT with no server-side
-        // record to delete. It simply expires on its own short TTL
-        // (ACCESS_TOKEN_TTL_SECONDS) — keep that short for exactly this reason.
-        //
-        // Deliberately not wrapped in a savepoint: if this fails, the account
-        // itself still exists, so the whole operation should be reported as a
-        // failure rather than committed as a partial, misleading "success".
-        await client.query(`DELETE FROM public.users WHERE id = $1`, [userId]);
-
-        await client.query('COMMIT');
+        await deleteRecords(userId, clinicIds, request.log);
       } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
+        const unrestored = await renewAgain(billing);
+        if (unrestored.length > 0) {
+          request.log.error({ userId, subscriptions: unrestored }, 'delete-account: not deleted, and these subscriptions are left set to end');
+        }
+        if (err instanceof ClinicNotHandedOver) return void response.status(409).json(HAND_OVER_FIRST);
         request.log.error({ err }, 'delete-account: failed, rolled back');
         return void response.status(500).json({ error: 'Failed to delete account. Please contact support.' });
-      } finally {
-        client.release();
+      }
+
+      // The tokens died with the account; this closes what was opened with them.
+      announceAccessEnded(userId);
+
+      const unended = await endSubscriptions(billing);
+      if (unended.length > 0) {
+        request.log.error({ userId, subscriptions: unended }, 'delete-account: these subscriptions end at the end of their period, not now');
       }
 
       // After the commit, not before: if the database deletion had failed the
@@ -309,6 +386,7 @@ export function accountRoutes(app: Express): void {
       return void response.json({
         success: true,
         storageCleared,
+        subscriptionCancelled: billing.subscriptions.length > 0,
         message:
           storageCleared === false
             ? 'Your account and its patient records were permanently deleted, but some stored files could not be removed. Contact support and quote your account email to have them removed.'
@@ -320,112 +398,4 @@ export function accountRoutes(app: Express): void {
   );
 
   app.use(router);
-}
-
-interface Refusal {
-  status: number;
-  error: string;
-  reason: string;
-}
-
-/**
- * Why this caller may not delete this account, or null when they may.
- *
- * The route was `authenticate` and nothing else. A bearer token was enough to
- * irreversibly destroy every chart, note, prescription and lab result
- * belonging to a physician — a borrowed laptop, a token lifted from a log or a
- * proxy, and a clinic's records are gone with no undo and no second question
- * asked. The dialog's "type DELETE to confirm" is a check the browser does to
- * itself; nothing about it reaches here.
- *
- * So the account has to prove itself again, with whatever it actually has:
- *
- *   A password, if one is set. Verified directly rather than through login(),
- *   deliberately. login() records a failed attempt and counts it toward the
- *   sign-in lockout, which would make a mistyped password on this screen a
- *   step toward locking a clinician out of their own account — and would hand
- *   anyone holding a token a way to do that on purpose.
- *
- *   A current TOTP code, if two-factor is on. A backup code is accepted too,
- *   because somebody deleting their account may well be doing it from the
- *   phone they lost the authenticator on. It is not consumed: this is a proof
- *   of possession, and the account is about to cease to exist either way.
- *
- * An account with neither — OAuth-only, no second factor — is refused rather
- * than waved through. There is nothing it could present that the bearer token
- * does not already assert, so "re-authentication" for it would be a form with
- * no field in it. Being told to set a password or enable two-factor first is
- * an obstacle; it is a smaller one than a deletion nobody can undo.
- */
-async function reauthRefusal(
-  userId: string,
-  password: string | null,
-  code: string | null,
-): Promise<Refusal | null> {
-  const account = await withoutActor(async (tx) => {
-    const { rows } = await tx.query<{
-      encrypted_password: string | null;
-      two_factor_enabled: boolean | null;
-      two_factor_secret: string | null;
-      backup_codes: string[] | null;
-    }>(
-      `SELECT u.encrypted_password, p.two_factor_enabled, p.two_factor_secret, p.backup_codes
-         FROM public.users u
-         LEFT JOIN public.profiles p ON p.user_id = u.id
-        WHERE u.id = $1`,
-      [userId],
-    );
-    return rows[0] ?? null;
-  });
-
-  if (!account) {
-    return { status: 401, error: 'Sign in again to delete your account.', reason: 'no_account' };
-  }
-
-  const hasPassword = Boolean(account.encrypted_password);
-  const hasTwoFactor = Boolean(account.two_factor_enabled && account.two_factor_secret);
-
-  if (!hasPassword && !hasTwoFactor) {
-    return {
-      status: 403,
-      error:
-        'Deleting an account cannot be undone, so it needs more than the session it is ' +
-        'asked from. Set a password or turn on two-factor authentication first, then delete.',
-      reason: 'no_second_proof',
-    };
-  }
-
-  if (hasPassword) {
-    if (!password) {
-      return { status: 400, error: 'Enter your password to confirm.', reason: 'password_required' };
-    }
-    if (!(await verifyPassword(password, account.encrypted_password))) {
-      return { status: 401, error: 'That password is not correct.', reason: 'bad_password' };
-    }
-  }
-
-  if (hasTwoFactor) {
-    if (!code) {
-      return {
-        status: 400,
-        error: 'Enter a code from your authenticator app, or a backup code.',
-        reason: 'code_required',
-      };
-    }
-    const secret = decryptSecret(account.two_factor_secret!);
-    const backupCodes = account.backup_codes ?? [];
-    const totp = await withoutActor((tx) => acceptTotp(tx, userId, secret, code));
-    if (totp === 'reused') {
-      return {
-        status: 401,
-        error: 'That code was just used. Wait for the next code from your authenticator app and enter it.',
-        reason: 'code_already_used',
-      };
-    }
-    if (totp !== 'accepted' && !backupCodes.includes(normalizeBackupCode(code))) {
-      return { status: 401, error: 'That code is not correct.', reason: 'bad_code' };
-    }
-  }
-
-  return null;
 }

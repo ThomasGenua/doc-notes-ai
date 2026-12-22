@@ -12,48 +12,20 @@ import { ClipboardList, Heart, Brain, Loader2, CheckCircle2, FileDown } from "lu
 import { format } from "date-fns";
 import { generateScreeningPdf } from "@/utils/screeningPdf";
 import CombinedPdfFilterButton from "@/components/medical/CombinedPdfFilterButton";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
+import {
+  GAD7_QUESTIONS,
+  PHQ9_QUESTIONS,
+  reportsSelfHarm,
+  reportsUnsafeHome,
+  SCREENING_FREQUENCY,
+  SOCIAL_NEEDS_QUESTIONS,
+} from "@/lib/portalScreenings";
+import { SelfHarmHelp, UnsafeHomeHelp } from "./CrisisHelp";
 
 interface Props {
   patientId: string;
 }
-
-const FREQ = [
-  { label: "Not at all", value: 0 },
-  { label: "Several days", value: 1 },
-  { label: "More than half the days", value: 2 },
-  { label: "Nearly every day", value: 3 },
-];
-
-const PHQ9 = [
-  "Little interest or pleasure in doing things",
-  "Feeling down, depressed, or hopeless",
-  "Trouble falling/staying asleep, or sleeping too much",
-  "Feeling tired or having little energy",
-  "Poor appetite or overeating",
-  "Feeling bad about yourself — or that you are a failure",
-  "Trouble concentrating on things",
-  "Moving or speaking slowly, or being fidgety/restless",
-  "Thoughts that you would be better off dead or hurting yourself",
-];
-
-const GAD7 = [
-  "Feeling nervous, anxious, or on edge",
-  "Not being able to stop or control worrying",
-  "Worrying too much about different things",
-  "Trouble relaxing",
-  "Being so restless it is hard to sit still",
-  "Becoming easily annoyed or irritable",
-  "Feeling afraid as if something awful might happen",
-];
-
-const PRAPARE: { key: string; label: string; type: "boolean" | "choice"; options?: string[] }[] = [
-  { key: "food_insecurity", label: "In the past 12 months, have you worried that your food would run out before you got money to buy more?", type: "boolean" },
-  { key: "housing_instability", label: "In the past 12 months, have you been worried about losing your home?", type: "boolean" },
-  { key: "transportation", label: "Do you have reliable transportation to get to medical appointments?", type: "boolean" },
-  { key: "utilities", label: "In the past 12 months, has your utility service been shut off?", type: "boolean" },
-  { key: "interpersonal_safety", label: "Do you feel physically safe in your current home?", type: "boolean" },
-  { key: "employment", label: "Are you currently employed?", type: "choice", options: ["Full-time", "Part-time", "Unemployed", "Retired", "Unable to work"] },
-];
 
 function phq9Severity(total: number) {
   if (total >= 20) return { label: "Severe", variant: "destructive" as const };
@@ -71,17 +43,22 @@ function gad7Severity(total: number) {
 
 export default function PatientScreenings({ patientId }: Props) {
   const { toast } = useToast();
+  const ui = useUiTranslation();
   const [active, setActive] = useState<"phq9" | "gad7" | "prapare" | null>(null);
+  // What was just sent, until the patient moves on: where the answers went, and
+  // where to turn now if one of them said they were not safe.
+  const [sent, setSent] = useState<{ selfHarm: boolean; unsafeHome: boolean } | null>(null);
   const [answers, setAnswers] = useState<Record<string, number | string | boolean>>({});
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<{ kind: string; score: number | null; level: string | null; date: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [historyFailed, setHistoryFailed] = useState(false);
 
   const fetchHistory = async () => {
     if (!patientId) return;
     setLoading(true);
-    const [{ data: bh }, { data: sdoh }] = await Promise.all([
+    const [{ data: bh, error: bhError }, { data: sdoh, error: sdohError }] = await Promise.all([
       api
         .from("behavioral_screenings")
         .select("screening_type,total_score,severity,completed_at")
@@ -99,6 +76,7 @@ export default function PatientScreenings({ patientId }: Props) {
       ...(sdoh ?? []).map((r: any) => ({ kind: r.screening_type, score: r.total_score, level: r.risk_level, date: r.completed_at })),
     ].sort((a, b) => +new Date(b.date) - +new Date(a.date));
     setHistory(combined);
+    setHistoryFailed(Boolean(bhError || sdohError));
     setLoading(false);
   };
 
@@ -117,7 +95,7 @@ export default function PatientScreenings({ patientId }: Props) {
     setSaving(true);
     try {
       if (active === "phq9" || active === "gad7") {
-        const questions = active === "phq9" ? PHQ9 : GAD7;
+        const questions: readonly string[] = active === "phq9" ? PHQ9_QUESTIONS : GAD7_QUESTIONS;
         const total = questions.reduce((s, _, i) => s + ((answers[`q${i + 1}`] as number) ?? 0), 0);
         const sev = active === "phq9" ? phq9Severity(total) : gad7Severity(total);
         const payload = {
@@ -132,11 +110,10 @@ export default function PatientScreenings({ patientId }: Props) {
         };
         const { error } = await api.from("behavioral_screenings").insert(payload);
         if (error) throw error;
-        toast({ title: "Screening submitted", description: `Score: ${total} (${sev.label})` });
       } else {
         // PRAPARE: count concerning answers as a simple risk score
         let risk = 0;
-        for (const q of PRAPARE) {
+        for (const q of SOCIAL_NEEDS_QUESTIONS) {
           const a = answers[q.key];
           if (q.type === "boolean") {
             const concerning = ["food_insecurity", "housing_instability", "utilities"].includes(q.key) ? true : false;
@@ -159,8 +136,8 @@ export default function PatientScreenings({ patientId }: Props) {
         };
         const { error } = await api.from("sdoh_screenings").insert(payload);
         if (error) throw error;
-        toast({ title: "Screening submitted", description: `Risk level: ${level}` });
       }
+      setSent({ selfHarm: active === "phq9" && reportsSelfHarm(answers), unsafeHome: active === "prapare" && reportsUnsafeHome(answers) });
       setActive(null);
       setAnswers({});
       setNotes("");
@@ -172,7 +149,7 @@ export default function PatientScreenings({ patientId }: Props) {
     }
   };
 
-  const renderFreqQuestions = (items: string[]) => (
+  const renderFreqQuestions = (items: readonly string[]) => (
     <div className="space-y-4">
       {items.map((q, i) => {
         const key = `q${i + 1}`;
@@ -184,7 +161,7 @@ export default function PatientScreenings({ patientId }: Props) {
               onValueChange={(v) => setAnswers((a) => ({ ...a, [key]: Number(v) }))}
               className="grid grid-cols-2 md:grid-cols-4 gap-2"
             >
-              {FREQ.map((c) => (
+              {SCREENING_FREQUENCY.map((c) => (
                 <Label key={c.value} className="flex items-center gap-2 rounded-md border p-2 cursor-pointer hover:bg-accent">
                   <RadioGroupItem value={String(c.value)} /> <span className="text-xs">{c.label}</span>
                 </Label>
@@ -198,7 +175,7 @@ export default function PatientScreenings({ patientId }: Props) {
 
   const renderPrapare = () => (
     <div className="space-y-4">
-      {PRAPARE.map((q) => (
+      {SOCIAL_NEEDS_QUESTIONS.map((q) => (
         <div key={q.key} className="space-y-2 border-b pb-3 last:border-0">
           <Label className="text-sm font-medium">{q.label}</Label>
           {q.type === "boolean" ? (
@@ -243,9 +220,9 @@ export default function PatientScreenings({ patientId }: Props) {
     const intro = active === "prapare"
       ? "Your answers help your care team connect you with resources."
       : "Over the last 2 weeks, how often have you been bothered by the following?";
-    const itemCount = active === "phq9" ? PHQ9.length : active === "gad7" ? GAD7.length : PRAPARE.length;
+    const itemCount = active === "phq9" ? PHQ9_QUESTIONS.length : active === "gad7" ? GAD7_QUESTIONS.length : SOCIAL_NEEDS_QUESTIONS.length;
     const answered = active === "prapare"
-      ? PRAPARE.filter((q) => answers[q.key] !== undefined).length
+      ? SOCIAL_NEEDS_QUESTIONS.filter((q) => answers[q.key] !== undefined).length
       : Object.keys(answers).length;
 
     return (
@@ -260,9 +237,13 @@ export default function PatientScreenings({ patientId }: Props) {
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
-          {active === "phq9" && renderFreqQuestions(PHQ9)}
-          {active === "gad7" && renderFreqQuestions(GAD7)}
+          {active === "phq9" && renderFreqQuestions(PHQ9_QUESTIONS)}
+          {active === "gad7" && renderFreqQuestions(GAD7_QUESTIONS)}
           {active === "prapare" && renderPrapare()}
+
+          {/* As soon as the answer is given, not after sending: some people stop here. */}
+          {active === "phq9" && reportsSelfHarm(answers) && <SelfHarmHelp />}
+          {active === "prapare" && reportsUnsafeHome(answers) && <UnsafeHomeHelp />}
 
           <div className="space-y-2">
             <Label htmlFor="notes" className="text-sm">Anything you'd like your care team to know? (optional)</Label>
@@ -276,6 +257,24 @@ export default function PatientScreenings({ patientId }: Props) {
               Submit screening
             </Button>
           </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (sent) {
+    return (
+      <Card>
+        <CardContent className="space-y-4 py-6">
+          <div role="status" className="space-y-1">
+            <p className="flex items-center gap-2 font-medium"><CheckCircle2 className="w-5 h-5 text-primary shrink-0" />{ui("Your answers were sent to your clinic.")}</p>
+            <p className="text-sm text-muted-foreground">
+              {ui("Your clinician will read them in your chart. Nobody is watching for them right now, so do not use this for anything urgent.")}
+            </p>
+          </div>
+          {sent.selfHarm && <SelfHarmHelp />}
+          {sent.unsafeHome && <UnsafeHomeHelp />}
+          <Button variant="outline" onClick={() => setSent(null)}>{ui("Back to questionnaires")}</Button>
         </CardContent>
       </Card>
     );
@@ -329,6 +328,11 @@ export default function PatientScreenings({ patientId }: Props) {
           <CardContent>
             {loading ? (
               <div className="py-6 text-center text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin inline" /> Loading…</div>
+            ) : historyFailed ? (
+              <div role="alert" className="flex flex-wrap items-center justify-center gap-3 py-6 text-sm">
+                {ui("Your past questionnaires could not be loaded.")}
+                <Button size="sm" variant="outline" onClick={() => void fetchHistory()}>{ui("Try again")}</Button>
+              </div>
             ) : history.length === 0 ? (
               <div className="py-6 text-center text-sm text-muted-foreground">No screenings yet.</div>
             ) : (

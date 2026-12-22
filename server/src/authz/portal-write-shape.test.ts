@@ -86,6 +86,9 @@ describe('write-side policies: patient ownership, practice enrolment, portal sha
       await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
       const physicians = [physicianA.userId, physicianB.userId];
       await tx.query(`DELETE FROM public.portal_messages WHERE physician_id = ANY($1)`, [physicians]);
+      await tx.query(`DELETE FROM public.clinical_alerts WHERE physician_id = ANY($1)`, [physicians]);
+      await tx.query(`DELETE FROM public.care_gaps WHERE physician_id = ANY($1)`, [physicians]);
+      await tx.query(`DELETE FROM public.sdoh_factors WHERE patient_id = ANY($1)`, [[patientOfA, patientOfB]]);
       await tx.query(`DELETE FROM public.appointments WHERE physician_id = ANY($1)`, [physicians]);
       await tx.query(`DELETE FROM public.practice_members WHERE practice_id = ANY($1)`, [[practiceOfA, practiceOfB]]);
       await tx.query(`DELETE FROM public.practices WHERE id = ANY($1)`, [[practiceOfA, practiceOfB]]);
@@ -270,6 +273,70 @@ describe('write-side policies: patient ownership, practice enrolment, portal sha
   });
 
   // ------------------------------------------------ consent: append-only
+
+  // ------------------------------------------------- portal: screenings
+
+  /** A PHQ-9 as the portal sends it, with this answer to question 9 (thoughts of self-harm). */
+  const sendPhq9 = async (q9: number, physicianId: string | null = null) => {
+    const { rows } = await as(portalUser)(
+      `INSERT INTO public.behavioral_screenings
+         (patient_id, physician_id, screening_type, responses, total_score, severity, completed_by)
+       VALUES ($1, $2, 'PHQ-9', $3::jsonb, $4, 'Minimal', 'patient') RETURNING id, physician_id`,
+      [patientOfB, physicianId, JSON.stringify({ q1: 1, q2: 0, q3: 0, q4: 0, q5: 0, q6: 0, q7: 0, q8: 0, q9 }), 1 + q9],
+    );
+    return rows[0] as { id: string; physician_id: string };
+  };
+  const alertFor = async (screeningId: string) => {
+    const { rows } = await as(physicianB)(
+      `SELECT severity, title, description, patient_name FROM public.clinical_alerts WHERE source_id = $1`,
+      [screeningId],
+    );
+    return rows as Array<{ severity: string; title: string; description: string; patient_name: string }>;
+  };
+
+  it('files a portal screening with the patient’s own physician, who can read it', async () => {
+    // It was stored with no physician at all, and physicians read by that column.
+    const sent = await sendPhq9(0);
+    assert.equal(sent.physician_id, physicianB.userId);
+    const read = await as(physicianB)(`SELECT responses FROM public.behavioral_screenings WHERE id = $1`, [sent.id]);
+    assert.equal(read.rows[0]?.responses.q1, 1);
+    const elsewhere = await as(physicianA)(`SELECT id FROM public.behavioral_screenings WHERE id = $1`, [sent.id]);
+    assert.equal(elsewhere.rowCount, 0);
+  });
+
+  it('files it there whoever the browser names', async () => {
+    assert.equal((await sendPhq9(0, physicianA.userId)).physician_id, physicianB.userId);
+  });
+
+  it('tells the physician, and marks an answer about self-harm critical', async () => {
+    const routine = await alertFor((await sendPhq9(0)).id);
+    assert.deepEqual(routine.map((alert) => [alert.severity, alert.patient_name]), [['info', 'Pat Bravo']]);
+
+    const [urgent] = await alertFor((await sendPhq9(2)).id);
+    assert.equal(urgent?.severity, 'critical');
+    assert.match(urgent!.title, /self-harm/);
+    assert.match(urgent!.description, /more than half the days/);
+  });
+
+  it('marks a patient who does not feel safe at home critical', async () => {
+    const { rows } = await as(portalUser)(
+      `INSERT INTO public.sdoh_screenings (patient_id, screening_type, responses, total_score, risk_level, completed_by)
+       VALUES ($1, 'PRAPARE', '{"interpersonal_safety": false, "food_insecurity": false}'::jsonb, 1, 'moderate', 'patient')
+       RETURNING id, physician_id`,
+      [patientOfB],
+    );
+    assert.equal(rows[0]!.physician_id, physicianB.userId);
+    assert.equal((await alertFor(rows[0]!.id))[0]?.severity, 'critical');
+  });
+
+  it('raises nothing for a screening the clinician recorded', async () => {
+    const { rows } = await as(physicianB)(
+      `INSERT INTO public.behavioral_screenings (patient_id, physician_id, screening_type, responses, total_score, severity, completed_by)
+       VALUES ($1, $2, 'phq9', '{"8": 3}'::jsonb, 3, 'minimal', 'provider') RETURNING id`,
+      [patientOfB, physicianB.userId],
+    );
+    assert.deepEqual(await alertFor(rows[0]!.id), []);
+  });
 
   it('refuses to rewrite consent history even on the admin connection', async () => {
     await db.withoutActor((tx) =>

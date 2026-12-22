@@ -4,14 +4,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2, ArrowLeft } from 'lucide-react';
 import logoUrl from '@/assets/gptdoc-logo.png';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface TwoFactorVerifyProps {
+  /** `error` is shown as it is given, so it is given in the reader's language. */
   onVerify: (code: string) => Promise<{ success: boolean; error?: string }>;
   onBack?: () => void;
   isProcessing?: boolean;
 }
 
 export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVerifyProps) {
+  const ui = useUiTranslation();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [useBackupCode, setUseBackupCode] = useState(false);
@@ -25,19 +28,19 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
       : code.replace(/\D/g, '');
     
     if (!useBackupCode && normalizedCode.length !== 6) {
-      setError('Please enter a 6-digit code');
+      setError(ui('Please enter a 6-digit code'));
       return;
     }
 
     if (useBackupCode && normalizedCode.length < 8) {
-      setError('Please enter a valid backup code');
+      setError(ui('Please enter a valid backup code'));
       return;
     }
 
     const result = await onVerify(normalizedCode);
     
     if (!result.success) {
-      setError(result.error || 'Invalid code');
+      setError(result.error || ui('Invalid code'));
     }
   };
 
@@ -46,11 +49,11 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
       <div className="w-full max-w-md space-y-8 animate-fade-in">
         <div className="text-center">
           <img src={logoUrl} alt="GPTDoc" className="mx-auto mb-5 h-14 w-auto max-w-[220px] object-contain" />
-          <h1 className="text-2xl font-bold text-foreground">Two-Factor Verification</h1>
+          <h1 className="text-2xl font-bold text-foreground">{ui('Two-Factor Verification')}</h1>
           <p className="text-muted-foreground mt-2">
-            {useBackupCode 
-              ? 'Enter one of your backup codes'
-              : 'Enter the 6-digit code from your authenticator app'
+            {useBackupCode
+              ? ui('Enter one of your backup codes')
+              : ui('Enter the 6-digit code from your authenticator app')
             }
           </p>
         </div>
@@ -58,7 +61,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
         <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
           <div className="space-y-2">
             <Label htmlFor="2fa-code">
-              {useBackupCode ? 'Backup Code' : 'Authentication Code'}
+              {useBackupCode ? ui('Backup Code') : ui('Authentication Code')}
             </Label>
             <Input
               id="2fa-code"
@@ -79,7 +82,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
               autoComplete="one-time-code"
             />
             {error && (
-              <p className="text-sm text-destructive">{error}</p>
+              <p role="alert" className="text-sm text-destructive">{error}</p>
             )}
           </div>
 
@@ -92,7 +95,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
             {isProcessing ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              'Verify'
+              ui('Verify')
             )}
           </Button>
 
@@ -106,9 +109,9 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
               }}
               className="text-sm text-primary hover:underline"
             >
-              {useBackupCode 
-                ? 'Use authenticator app instead'
-                : "Can't access your authenticator? Use a backup code"
+              {useBackupCode
+                ? ui('Use authenticator app instead')
+                : ui("Can't access your authenticator? Use a backup code")
               }
             </button>
           </div>
@@ -122,7 +125,7 @@ export function TwoFactorVerify({ onVerify, onBack, isProcessing }: TwoFactorVer
               className="text-sm text-muted-foreground hover:text-foreground flex items-center justify-center gap-1 mx-auto"
             >
               <ArrowLeft className="w-3 h-3" />
-              Back to Sign In
+              {ui('Back to Sign In')}
             </button>
           </p>
         )}

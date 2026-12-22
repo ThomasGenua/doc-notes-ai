@@ -182,6 +182,15 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  // The same for a note that has not been saved for the first time, so has no
+  // row of its own to hang one from (migration 0142). It names a patient once
+  // one is chosen, and only one of the clinician's own.
+  new_note_drafts: {
+    select: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
+    delete: ownedByPhysician,
+  },
 
   // Drafting form answers from a chart.
   //
@@ -302,15 +311,19 @@ const POLICIES: Record<string, TablePolicy> = {
   // Historically the most dangerous tables in this schema: they carried a
   // USING (true) SELECT policy that made every patient's social-determinants
   // data readable by any authenticated user. Scope them explicitly, always.
+  //
+  // A portal patient's row carries their own physician, stamped by the database
+  // (server/migrations/0140): checked after the insert like the rest, so a
+  // screening can neither be filed to another physician nor be left with none.
   sdoh_screenings: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: or(ownedByPhysician, isOwnPortalRecord),
+    insert: or(ownedByPhysician, and(isOwnPortalRecord, isOwnPortalPhysician)),
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
   behavioral_screenings: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: or(ownedByPhysician, isOwnPortalRecord),
+    insert: or(ownedByPhysician, and(isOwnPortalRecord, isOwnPortalPhysician)),
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },

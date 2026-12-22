@@ -248,4 +248,115 @@ describe('the realtime connection', () => {
     expect(sockets).toHaveLength(1);
     expect(JSON.parse(sockets[0]!.sent[0]!)).toMatchObject({ type: 'track', topic: 'realtime:note:n1', state: { editing: true } });
   });
+
+  /** A WebSocket the test drives: it opens by itself and drops when told to. */
+  class DrivenSocket {
+    static OPEN = 1;
+    static all: DrivenSocket[] = [];
+    static refuse = false;
+    readyState = 0;
+    sent: Array<Record<string, unknown>> = [];
+    closedByUs = false;
+    readonly token: string;
+    private listeners: Record<string, Array<(event?: unknown) => void>> = {};
+    constructor(url: string) {
+      this.token = new URL(url).searchParams.get('token') ?? '';
+      DrivenSocket.all.push(this);
+      queueMicrotask(() => {
+        if (DrivenSocket.refuse) return this.fire('error');
+        this.readyState = 1;
+        this.fire('open');
+      });
+    }
+    addEventListener(type: string, cb: (event?: unknown) => void) { (this.listeners[type] ??= []).push(cb); }
+    send(data: string) { this.sent.push(JSON.parse(data)); }
+    close() { this.closedByUs = true; this.drop(1000); }
+    drop(code: number) { this.readyState = 3; this.fire('close', { code }); }
+    private fire(type: string, event?: unknown) { this.listeners[type]?.forEach((cb) => cb(event)); }
+  }
+
+  const CLINICIAN = '3f2c1c1e-8f0e-4d7b-9d53-0f6f6a2b1c11';
+  const schedule = async (refresh: () => Response = refreshed) => {
+    vi.useFakeTimers();
+    DrivenSocket.all = [];
+    DrivenSocket.refuse = false;
+    vi.stubGlobal('WebSocket', DrivenSocket);
+    const calls = stubFetch((url) => (url.endsWith('/auth/refresh') ? refresh() : refreshed()));
+    const { api } = await freshClient();
+    await api.auth.signInWithPassword({ email: 'dr@example.ca', password: 'test-password' });
+    const heard = vi.fn();
+    const status = vi.fn();
+    const channel = api
+      .channel('appointments-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments', filter: `physician_id=eq.${CLINICIAN}` }, heard)
+      .subscribe(status);
+    await vi.waitFor(() => expect(DrivenSocket.all[0]?.sent).toHaveLength(1));
+    return { api, calls, channel, status, refreshes: () => calls.filter((call) => call.path === '/auth/refresh').length };
+  };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('asks only for the clinician the screen is for', async () => {
+    await schedule();
+    expect(DrivenSocket.all[0]!.sent[0]).toMatchObject({ type: 'subscribe', table: 'appointments', physicianId: CLINICIAN });
+  });
+
+  it('comes back by itself after the connection drops, and tells the screen it was away', async () => {
+    const { status, refreshes } = await schedule();
+    DrivenSocket.all[0]!.drop(1006);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(DrivenSocket.all).toHaveLength(2);
+    expect(DrivenSocket.all[1]!.sent[0]).toMatchObject({ type: 'subscribe', topic: 'realtime:appointments-realtime' });
+    expect(status.mock.calls.filter(([value]) => value === 'SUBSCRIBED')).toHaveLength(2);
+    // The session was fine; a dropped connection is no reason to renew it.
+    expect(refreshes()).toBe(0);
+  });
+
+  it('keeps trying while the server is away, less and less often', async () => {
+    const { refreshes } = await schedule();
+    DrivenSocket.refuse = true;
+    DrivenSocket.all[0]!.drop(1006);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const attempts = DrivenSocket.all.length;
+    expect(attempts).toBeGreaterThan(3);
+    expect(attempts).toBeLessThan(12);
+    expect(refreshes()).toBe(0);
+    DrivenSocket.refuse = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(DrivenSocket.all.at(-1)!.sent).toHaveLength(1);
+  });
+
+  it('renews the session when the server says the token is over', async () => {
+    const { refreshes } = await schedule();
+    DrivenSocket.all[0]!.drop(4001);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(refreshes()).toBe(1);
+    expect(DrivenSocket.all).toHaveLength(2);
+  });
+
+  it('signs this browser out when it was signed out from another device', async () => {
+    const { api } = await schedule(() => json(401, { error: 'Session is no longer valid' }));
+    const events: string[] = [];
+    api.auth.onAuthStateChange((event) => { events.push(event); });
+    DrivenSocket.all[0]!.drop(4001);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(events).toContain('SIGNED_OUT');
+    expect(DrivenSocket.all).toHaveLength(1);
+  });
+
+  it('closes with the session, and never hands it to the next person to sign in', async () => {
+    const { api } = await schedule();
+    await api.auth.signOut();
+    expect(DrivenSocket.all[0]!.closedByUs).toBe(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(DrivenSocket.all).toHaveLength(1);
+  });
+
+  it('does not subscribe a screen that was closed while it was connecting', async () => {
+    const { api } = await schedule();
+    DrivenSocket.all[0]!.drop(1006);
+    const gone = api.channel('note:n2').subscribe();
+    gone.unsubscribe();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(DrivenSocket.all.flatMap((ws) => ws.sent).some((message) => message.topic === 'realtime:note:n2')).toBe(false);
+  });
 });

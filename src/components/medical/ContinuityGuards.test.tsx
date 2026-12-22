@@ -4,7 +4,7 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/reac
 import {unsavedWork} from '@/lib/unsavedWork';
 const mocks=vi.hoisted(()=>({post:vi.fn(),from:vi.fn(),toast:vi.fn()}));
 vi.mock('@/lib/api/client',()=>({apiPost:mocks.post}));
-vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'owner'}})}));
+vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'owner',email:'owner@example.test'}})}));
 vi.mock('@/hooks/use-toast',()=>({useToast:()=>({toast:mocks.toast})}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:mocks.from}}));
 import {InstructionEditor} from './InstructionEditor';
@@ -60,4 +60,12 @@ it('opens invitation review after a same-document hash change without accepting 
   expect(screen.getByText('Clinic invitations').closest('details')?.open).toBe(true);
   await waitFor(()=>expect(mocks.post).toHaveBeenCalledTimes(1));
   expect(mocks.post).toHaveBeenCalledWith('/clinical/connected/invitations/options',{});
+});
+it('says so when the invitation link is not this account’s to answer',async()=>{
+  const id='00000000-0000-4000-8000-000000000124';
+  mocks.post.mockResolvedValue({data:{practices:[],limited:false,items:[]}});
+  render(<PracticeInvitations/>);
+  act(()=>{window.history.replaceState(null,'',`/app#practice-invitation=${id}`);window.dispatchEvent(new HashChangeEvent('hashchange'));});
+  expect((await screen.findByRole('alert')).textContent).toContain('cannot be used by owner@example.test');
+  expect(screen.queryByRole('button',{name:'Accept invitation'})).toBeNull();
 });

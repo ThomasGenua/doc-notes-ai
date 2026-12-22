@@ -99,6 +99,12 @@ export interface PlanRefusal {
   code: PlanRefusalCode;
   /** False for a read: the standing notice covers it, and a dialog on every refused query would bury the screen. */
   acted: boolean;
+  /**
+   * The person just pressed the button this answers. It is answered every
+   * time: a reason dismissed a minute ago is kept quiet for work going on in
+   * the background, but a button that then does nothing looks broken.
+   */
+  asked?: boolean;
 }
 type RefusalListener = (refusal: PlanRefusal) => void;
 type UsageListener = () => void;

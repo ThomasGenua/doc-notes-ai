@@ -218,6 +218,34 @@ export const templates = {
       `L’accès à votre compte GPTDoc (${account.accountEmail}) a été suspendu.\nMotif : ${account.reason}\n\nContactez l’administrateur de la plateforme si vous pensez qu’il s’agit d’une erreur.`,
     ),
   }),
+  // To the clinician a clinic was handed to. The clinic is not named: its name
+  // is whatever somebody typed, and this goes out under ours.
+  clinicOwner: (): Omit<Mail, 'to'> => {
+    const app = APP_URL.replace(/\/$/, '');
+    return {
+      subject: 'You are now the owner of your clinic on GPTDoc / Vous êtes maintenant propriétaire de votre clinique sur GPTDoc',
+      text: bilingual(
+        `The owner of your clinic on GPTDoc has made you its owner.
+
+You can now change its plan and seats, and who is in it, on the Subscription screen:
+
+${app}/app
+
+If the clinic has a plan, it is still charged to the previous owner’s card. Put in your own under Manage clinic billing.
+
+If you did not expect this, talk to the previous owner, or write to us: ${app}/contact`,
+        `Le propriétaire de votre clinique sur GPTDoc vous en a désigné propriétaire.
+
+Vous pouvez maintenant modifier son forfait, ses places et ses membres à l’écran Abonnement :
+
+${app}/app
+
+Si la clinique a un forfait, il est encore facturé à la carte de l’ancien propriétaire. Inscrivez la vôtre dans Gérer la facturation de la clinique.
+
+Si vous ne vous y attendiez pas, parlez-en à l’ancien propriétaire ou écrivez-nous : ${app}/contact`,
+      ),
+    };
+  },
   verifyEmail: (token: string): Omit<Mail, 'to'> => {
     const link = `${APP_URL}/auth?mode=verify&token=${token}`;
     return {
@@ -233,6 +261,61 @@ This link expires in 24 hours. If you did not create an account, ignore this mes
 ${link}
 
 Ce lien expire dans 24 heures. Si vous n’avez pas créé de compte, ignorez ce message.`,
+      ),
+    };
+  },
+
+  // To an address that has an account, when somebody signs up with it again.
+  // The sign-up page cannot say so without telling anyone who asks which
+  // clinicians are here.
+  accountExists: (): Omit<Mail, 'to'> => {
+    const link = `${APP_URL.replace(/\/$/, '')}/auth`;
+    return {
+      subject: 'You already have a GPTDoc account / Vous avez déjà un compte GPTDoc',
+      text: bilingual(
+        `Someone, probably you, signed up for GPTDoc with this address. It already has an account, so nothing new was created and nothing has changed.
+
+Sign in here:
+
+${link}
+
+If you joined with Google, use the Google button on that page. If you have forgotten your password, choose “Forgot password?”.
+
+If this was not you, you can ignore this message.`,
+        `Quelqu’un, probablement vous, s’est inscrit à GPTDoc avec cette adresse. Elle a déjà un compte : rien n’a été créé et rien n’a changé.
+
+Connectez-vous ici :
+
+${link}
+
+Si vous vous êtes inscrit avec Google, utilisez le bouton Google de cette page. Si vous avez oublié votre mot de passe, choisissez « Mot de passe oublié ? ».
+
+Si ce n’était pas vous, vous pouvez ignorer ce message.`,
+      ),
+    };
+  },
+
+  // To an address signed up twice, with different passwords, before anyone
+  // confirmed it. See signedUpAgain() in auth/registration.ts.
+  finishSignUp: (token: string): Omit<Mail, 'to'> => {
+    const link = `${APP_URL}/auth?mode=reset&token=${token}`;
+    return {
+      subject: 'Finish setting up your GPTDoc account / Terminez la création de votre compte GPTDoc',
+      text: bilingual(
+        `Choose a password to finish setting up your account:
+
+${link}
+
+This address was signed up more than once, with different passwords, so neither was kept. This link confirms your address and lets you choose one. It expires in 24 hours and can be used once.
+
+If you did not create an account, ignore this message.`,
+        `Choisissez un mot de passe pour terminer la création de votre compte :
+
+${link}
+
+Cette adresse a été inscrite plus d’une fois, avec des mots de passe différents, et aucun n’a été conservé. Ce lien confirme votre adresse et vous permet d’en choisir un. Il expire dans 24 heures et ne peut servir qu’une fois.
+
+Si vous n’avez pas créé de compte, ignorez ce message.`,
       ),
     };
   },
@@ -277,7 +360,8 @@ Il expire dans 15 minutes et ne peut servir qu’une fois.`,
 };
 
 type AccountNotice =
-  | {kind: 'verifyEmail' | 'passwordReset' | 'magicLink'; token: string}
+  | {kind: 'verifyEmail' | 'passwordReset' | 'magicLink' | 'finishSignUp'; token: string}
+  | {kind: 'clinicOwner' | 'accountExists'}
   | {kind: 'doctorVerificationSubmitted'; accountEmail: string; submittedAt: string}
   | {kind: 'accountSuspended'; accountEmail: string; reason: string; country: CodingJurisdiction};
 
@@ -287,8 +371,12 @@ export function accountMail(to: string, notice: AccountNotice): Mail {
     case 'verifyEmail':
     case 'magicLink':
     case 'passwordReset':
+    case 'finishSignUp':
       if (!/^[A-Za-z0-9_-]{43}$/.test(notice.token)) throw new Error('Invalid account token.');
       return {to, ...templates[notice.kind](notice.token)};
+    case 'clinicOwner':
+    case 'accountExists':
+      return {to, ...templates[notice.kind]()};
     case 'doctorVerificationSubmitted':
       if (!z.email().safeParse(notice.accountEmail).success || !z.iso.datetime().safeParse(notice.submittedAt).success)
         throw new Error('Invalid verification notice.');

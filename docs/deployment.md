@@ -207,7 +207,8 @@ Nothing in this repository holds one, and nothing should.
 | `BACKUP_AGE_RECIPIENT` | **Backups are written as plaintext PHI** |
 | `BACKUP_S3_DEST` | Backups exist only on the machine that made them |
 | `RESEND_API_KEY` / `MAIL_FROM` | Production refuses to drop password-reset mail |
-| `APP_URL` | Reset and verify links point at the wrong origin |
+| `APP_URL` | Server refuses to start. A wrong value sends reset and verify links to the wrong place |
+| `API_URL` | Server refuses to start. A wrong value breaks Google sign-in and the unsubscribe link in reminder emails |
 | `S3_BUCKET` / `S3_EXPECTED_BUCKET_OWNER` | Clinical uploads refuse in production |
 
 `S3_BUCKET` and `BACKUP_S3_DEST` must be different buckets. Encounter audio and
@@ -344,6 +345,20 @@ And one that is not a probe:
 `/ops/status` adds database size and redacted failed-login counts to the
 scheduled-job state without exposing addresses or account names.
 
+A job that fails is tried again an hour later, or at its usual pace if it runs
+more often than that. A run in which everything failed (every reminder refused by
+the mail provider, every deletion refused by the bucket) is recorded as a
+failure, so the job goes overdue and the monitor reports it. When only some items
+failed the run counts, and the numbers are in its `detail`.
+
+`/ready` asks the database as both of the roles the server uses. Signing in uses
+the admin one, so a wrong password in `DATABASE_ADMIN_URL` alone shows up here.
+
+**Stopping the server.** It finishes the requests it is holding first, and an AI
+draft can take two minutes. `compose.production.yml` allows for that. Under PM2
+set `kill_timeout: 150000`; its default kills the process after 1.6 seconds and
+cuts off whatever was being generated or saved.
+
 ### External monitor (`deploy/monitor.mjs`)
 
 One dependency-free Node script checks the frontend (HTTP 200 **and** the app
@@ -361,6 +376,11 @@ webhook URL or the cron secret:
 | `MONITOR_STATE_FILE` | Optional; alert only when the set of failing checks changes, including a recovery message |
 | `MONITOR_TLS_WARN_DAYS` | Default 14 |
 | `MONITOR_DISK_PATH`, `MONITOR_DISK_MIN_FREE_PERCENT` | Optional disk check on the host it runs on; default 10% |
+
+Each overdue job is a check of its own (`job backup`, `job restore-drill`), and
+so is the failed sign-in warning. That is what lets a second problem raise an
+alert while a first is still open: the restore drill is overdue on a new
+deployment until someone runs one, and the backup stopping must still be heard.
 
 Exit code 0 = all passing, 1 = something failing, 2 = configuration error.
 Run it every 5 minutes from a machine that is **not** the API host, for

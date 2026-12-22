@@ -73,6 +73,12 @@ describe('practice work — restricted database',{skip:!process.env.DATABASE_URL
     await work.careDelegateAction(caregiver,'accept',{id,confirmed:true});
     await call(caregiver,'respond',{id:recall,version:1,mutationId:randomUUID(),confirmed:true,answers:{q1:'Synthetic caregiver report.'}});
     assert.equal((await call(owner,'list',{patientId:patient})).items.find(r=>r.id===recall)?.response?.reportedBy,'caregiver-reported');
+    // The outcome is the clinician's own note, and may be about the caregiver.
+    await call(owner,'review',change(recall,2,{outcome:'Synthetic private remark about the caregiver.'}));
+    for(const seen of [await call(caregiver,'list',{}),await call(caregiver,'history',{id:recall}),await call(patientActor,'list',{}),await call(patientActor,'history',{id:recall})]){
+      assert.ok(seen.items.length>0);assert.doesNotMatch(JSON.stringify(seen),/private remark/);
+    }
+    for(const seen of [await call(owner,'list',{patientId:patient}),await call(owner,'history',{id:recall})])assert.match(JSON.stringify(seen),/private remark/);
     assert.equal((await db.withActor(caregiver,tx=>tx.query('SELECT id FROM public.patients WHERE id=$1',[patient]))).rowCount,0);
     await db.withoutActor(tx=>tx.query("UPDATE public.users SET email_confirmed_at=NULL WHERE id=$1",[caregiver.userId]));
     assert.equal((await call(caregiver,'list',{})).items.length,0);

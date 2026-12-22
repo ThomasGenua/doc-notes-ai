@@ -57,6 +57,10 @@ export default function ScribeAppGate({ revisit = false }: { revisit?: boolean }
       <Button variant="outline" asChild><a href="/practice">{ui('Try the offline practice encounter')}</a></Button>
     </main>
   );
+  // The same link opened by somebody who has signed in but not finished setup.
+  // Finishing reloads the page without it, and the clinic they were joining
+  // was never mentioned again.
+  if (progress.data?.status !== 'completed') rememberInvitationLink(location.hash);
   if (askArrival && arrival.isPending) return <p role="status" className="p-8">{ui('Checking setup…')}</p>;
   if (askArrival && arrival.data === 'front-desk') return <Navigate to="/front-desk" replace />;
   // After setup is saved for the first time, and before the workspace: what
