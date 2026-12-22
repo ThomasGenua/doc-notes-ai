@@ -68,6 +68,15 @@ describe('a new note kept while it is typed', { skip: !HAS_DB }, () => {
     if (db.adminPool !== db.pool) await db.adminPool.end();
   });
 
+  it('limits service access to ordinary draft operations', async () => {
+    const { rows } = await db.withoutActor((tx) => tx.query<{ privilege: string; allowed: boolean }>(
+      `SELECT privilege, has_table_privilege('service_role', 'public.new_note_drafts', privilege) AS allowed
+       FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) AS p(privilege)`,
+    ));
+    assert.deepEqual(rows.filter((row) => row.allowed).map((row) => row.privilege).sort(),
+      ['DELETE', 'INSERT', 'SELECT', 'UPDATE']);
+  });
+
   it('is written, replaced and thrown away by the clinician who typed it', async () => {
     const id = await keep(alice, { patient: ada, notes: 'First words.' });
     await keep(alice, { id, patient: ada, notes: 'First words, and more.' });
