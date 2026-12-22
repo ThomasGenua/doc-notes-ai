@@ -230,42 +230,70 @@ export class PhoneCompanion {
       this.pcmSamples-=16000;
       // Live audio is already reaching the desktop. Buffer only the stretch
       // the peer did not get, so reconnect never duplicates a chunk.
-      if(this.reconnecting||!this.peer||!['connected','completed'].includes(this.peer.iceConnectionState))void this.buffer(chunk);
+      if(!this.linkIsUp())this.buffer(chunk);
     }
   }
   private buffer(chunk:Int16Array){
     const queue=this.queue;if(!queue||this.queueBlocked||this.ended)return;
     const index=this.chunkIndex++;
     this.queueChain=this.queueChain.then(async()=>{
-      const result=await queue.enqueue(this.encounterId,index,1000,chunk);
+      const result=await queue.enqueue(this.encounterId,index,Math.max(1,Math.round(chunk.length/16)),chunk);
       this.onQueueUsage?.(result.usage);
       if(result.accepted===false){this.queueBlocked=true;this.onError(result.reason==='duration'?'Offline audio reached 30 minutes. Send to desktop review or stop; newer audio is not being buffered.':'Offline audio reached 200 MB. Send to desktop review or stop; newer audio is not being buffered.');}
     }).catch(()=>{this.onError('Offline audio could not be encrypted or saved. Live audio is unaffected.');});
   }
   private async flushQueue(){
     if(!this.queue||!this.handoff||this.flushing||this.ended)return;
-    await this.queueChain;
-    const usage=await this.queue.usage(this.encounterId);
-    if(!usage.chunkCount)return;
+    // Claimed before the first wait: a connection that flickers calls this
+    // twice, and the second call would have uploaded the same chunks again.
     this.flushing=true;
-    try{await this.handoff();this.queueBlocked=false;this.onQueueUsage?.({durationMs:0,byteLength:0,chunkCount:0,warning:false});}
+    try{
+      await this.queueChain;
+      if(!(await this.queue.usage(this.encounterId)).chunkCount)return;
+      await this.handoff();this.queueBlocked=false;
+      // Read back, not assumed empty: the link may have dropped again meanwhile.
+      this.onQueueUsage?.(await this.queue.usage(this.encounterId));
+    }
     catch{this.onError('Queued audio is still encrypted on this phone. Keep the page open and send to desktop review again.');}
     finally{this.flushing=false;}
   }
   /** Uploads the encrypted queue through the existing recording commit route.
-   * The page supplies the handoff because it holds the clinician and chart ids. */
+   * The page supplies the handoff because it holds the clinician and chart ids.
+   *
+   * Works after the pairing has ended too. Locking the phone ends it, and the
+   * audio buffered until then is still here, readable for as long as this page
+   * stays open and not after. */
   async sendToDesktopReview():Promise<OfflineHandoffResult>{
-    if(!this.handoff)throw Error('Offline handoff is not configured for this pairing.');
+    const queue=this.queue;
+    if(!this.handoff||!queue)throw Error('Offline handoff is not configured for this pairing.');
     if(this.flushing)throw Error('The handoff is already in progress.');
     this.flushing=true;
+    // This is the end of the recording, so stop taking any more of it before
+    // sending what there is.
+    const wasCapturing=Boolean(this.capture);
+    this.capture?.dispose();this.capture=null;this.bufferTail();
     try{
       await this.queueChain;
       const result=await this.handoff();
-      this.queueBlocked=false;this.onQueueUsage?.({durationMs:0,byteLength:0,chunkCount:0,warning:false});
-      this.close();
+      const left=await queue.usage(this.encounterId);
+      this.queueBlocked=false;this.onQueueUsage?.(left);
+      if(!left.chunkCount){await queue.wipe();this.close();}
       return result;
+    }catch(error){
+      // Not sent, so the visit is not over: go on buffering what the desktop misses.
+      if(wasCapturing&&!this.ended&&this.media)await this.startPcmCapture(this.media);
+      throw error;
     }finally{this.flushing=false;}
   }
+  /** The last part of a second, which was waiting for the rest of it. */
+  private bufferTail(){
+    if(!this.pcmSamples||this.linkIsUp())return;
+    const tail=new Int16Array(this.pcmSamples);let offset=0;
+    for(const part of this.pcmTail){tail.set(part,offset);offset+=part.length;}
+    this.pcmTail=[];this.pcmSamples=0;
+    this.buffer(tail);
+  }
+  private linkIsUp(){return !this.reconnecting&&!!this.peer&&['connected','completed'].includes(this.peer.iceConnectionState);}
   private fail(message:string){this.onError(message);this.close();}
   close(){
     if(this.ended)return;this.ended=true;clearTimeout(this.timer??undefined);clearTimeout(this.retryTimer??undefined);clearInterval(this.watchdog??undefined);this.timer=null;this.retryTimer=null;
@@ -275,6 +303,6 @@ export class PhoneCompanion {
     for(const s of [this.media,this.received])s?.getTracks().forEach(t=>{t.onended=null;t.stop();});
     this.media=null;this.received=null;this.onAudio(null);this.onState('ended');
     if(this.pair)void this.request('/companion/close',this.body()).catch(()=>undefined);
-    this.local=null;this.remoteSdp=null;this.pcmTail=[];
+    this.local=null;this.remoteSdp=null;this.pcmTail=[];this.pcmSamples=0;
   }
 }

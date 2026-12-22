@@ -32,13 +32,19 @@ export interface RenderedNudge {
 const SUBJECT = 'GPTDoc reminder / Rappel GPTDoc';
 
 const ENGLISH: Record<NudgeKind, string> = {
-  'visit-reminder': 'You have an upcoming visit at your clinic — sign in to confirm.',
+  // Not "sign in to confirm": the portal shows a visit and has nothing to
+  // confirm it with, and a patient can be reminded without a portal account.
+  'visit-reminder':
+    'You have an upcoming visit at your clinic. Contact the clinic for the date and time, or if you need to change it. ' +
+    'If you use its patient portal, you can also see the visit there:',
   'portal-message': 'You have a new message from your clinic.',
   'follow-up': 'Your clinic is waiting to book a follow-up visit with you — sign in to see the request.',
 };
 
 const FRENCH: Record<NudgeKind, string> = {
-  'visit-reminder': 'Vous avez un rendez-vous à venir à votre clinique — connectez-vous pour confirmer.',
+  'visit-reminder':
+    'Vous avez un rendez-vous à venir à votre clinique. Communiquez avec la clinique pour en connaître la date et l’heure ou pour le modifier. ' +
+    'Si vous utilisez son portail patient, vous pouvez aussi y voir le rendez-vous :',
   'portal-message': 'Vous avez un nouveau message de votre clinique.',
   'follow-up': 'Votre clinique attend de fixer un rendez-vous de suivi avec vous — connectez-vous pour voir la demande.',
 };

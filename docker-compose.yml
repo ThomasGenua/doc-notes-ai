@@ -116,6 +116,9 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       APP_URL: ${APP_URL:-}
+      # Required in production, like APP_URL: Google sign-in returns here, and the
+      # unsubscribe link in a reminder email is answered here.
+      API_URL: ${API_URL:-}
       # GPTDoc's own subscription (docs/subscription-and-trial.md). Doctor is
       # CAD 79/month and an admin/assistant seat is CAD 49/month; a clinic
       # doctor seat is CAD 79/month per unit. The annual price is optional and

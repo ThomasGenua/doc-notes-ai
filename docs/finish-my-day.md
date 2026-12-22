@@ -37,6 +37,12 @@ Autosaved edits count only while the note can still be edited. A draft row left
 behind by a note that has since been signed is stale, not unfinished, and is
 ignored.
 
+A note that was started and never saved is not listed here, because there is no
+note yet. Its text is kept as it is typed (`new_note_drafts`, migration 0142), so
+an idle sign-out, a crash or a closed laptop does not take it. The notes list
+says so above the first note, and New Note offers it back. It is on no chart
+until the clinician saves it, and the kept text is removed as soon as they do.
+
 Cancelled and no-show appointments are not chased — there is nothing to
 document. Neither are `scheduled` and `confirmed` ones: the patient may not
 have arrived.

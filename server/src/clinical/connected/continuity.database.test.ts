@@ -58,6 +58,21 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
     assert.equal(members.rowCount,1);assert.equal(members.rows[0].role,'staff');
     assert.equal((await db.withActor(recipient,tx=>tx.query('SELECT id FROM public.patients WHERE id=$1',[patient]))).rowCount,0);
   });
+  it('says why an invitation cannot be answered, and tells a removed member from a current one',async()=>{
+    // All of these answered "Reload the current record", which changes nothing.
+    const refused=(actor:typeof owner,id:string,status:number,text:RegExp)=>assert.rejects(
+      invite.answerInvitation(actor,'accept',{id,confirmed:true}),
+      (error:unknown)=>(error as {status?:number}).status===status&&text.test((error as Error).message));
+    const again=await create(recipient.email);
+    await refused(recipient,again.id,409,/already a member/);
+    const membership=(active:boolean)=>db.withoutActor(tx=>tx.query('UPDATE public.practice_members SET is_active=$3 WHERE practice_id=$1 AND user_id=$2',[practice,recipient.userId,active]));
+    await membership(false);
+    try { await refused(recipient,again.id,409,/Ask the clinic’s owner to restore you/); }
+    finally { await membership(true); }
+    await refused(outsider,again.id,404,/not for this account/);
+    await change(owner,'revoke',again.id);
+    await refused(recipient,again.id,409,/was withdrawn or was already answered/);
+  });
   it('does not reopen the arbitrary membership insertion hole',async()=>{
     await assert.rejects(db.withActor(owner,tx=>tx.query("INSERT INTO public.practice_members(practice_id,user_id,role) VALUES($1,$2,'provider')",[practice,outsider.userId])));
     await assert.rejects(db.withActor(recipient,tx=>tx.query('SELECT * FROM public.practice_invitations')));

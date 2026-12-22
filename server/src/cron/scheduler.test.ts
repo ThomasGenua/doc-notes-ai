@@ -150,6 +150,38 @@ describe('scheduled jobs', { skip: !HAS_DB }, () => {
     assert.equal(runs, 1, 'a second tick inside the interval must not re-run it');
   });
 
+  it('leaves a failed job alone for an hour instead of trying again at every tick', async () => {
+    // The daily backup, failing, dumped the whole database every five minutes.
+    const quiet = { info: () => {}, warn: () => {}, error: () => {} };
+    const failedMinutesAgo = (minutes: number) =>
+      db.withoutActor(async (tx) => {
+        await tx.query(`DELETE FROM public.scheduled_job_runs`);
+        await tx.query(
+          `INSERT INTO public.scheduled_job_runs (job, started_at, finished_at, outcome, error)
+           VALUES ('purge-review-metrics', now() - make_interval(mins => $1::int), now(), 'failure', 'synthetic')`,
+          [minutes],
+        );
+      });
+
+    await failedMinutesAgo(10);
+    await scheduler.runDueJobsNow(quiet);
+    assert.equal((await statusOf('purge-review-metrics'))?.lastSuccessAt, null, 'it ran again ten minutes after failing');
+
+    await failedMinutesAgo(61);
+    await scheduler.runDueJobsNow(quiet);
+    assert.ok((await statusOf('purge-review-metrics'))?.lastSuccessAt, 'and must be tried again after the hour');
+  });
+
+  it('counts a run in which everything failed as a failure, and keeps its numbers', () => {
+    // Every reminder refused by the mail provider used to be recorded as a success.
+    assert.throws(
+      () => jobs.outcomeOf('Reminder emails', { sent: 0, failed: 3 }, 0),
+      (err: unknown) => err instanceof jobs.JobFailed && /3 failed/.test(err.message) && err.detail.failed === 3,
+    );
+    assert.deepEqual(jobs.outcomeOf('Reminder emails', { sent: 2, failed: 1 }, 2), { detail: { sent: 2, failed: 1 } });
+    assert.deepEqual(jobs.outcomeOf('Reminder emails', { sent: 0, failed: 0 }, 0), { detail: { sent: 0, failed: 0 } });
+  });
+
   it('keeps the ledger out of the data API', async () => {
     // 0005_grant_sweep.sql runs after every migration in platform/ and grants
     // authenticated full DML on every public table, so this table is exposed by

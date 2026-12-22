@@ -55,6 +55,7 @@ import { PRESCRIPTION_DRAFT_MESSAGES } from './prescriptionDraftMessages';
 import { VIRTUAL_VISIT_MESSAGES } from './virtualVisitMessages';
 import { PLAN_MESSAGES } from './planMessages';
 import { CLINIC_PLAN_MESSAGES } from './clinicPlanMessages';
+import { PORTAL_SCREENING_MESSAGES } from './portalScreeningMessages';
 import { OFFICE_STAFF_MESSAGES } from './officeStaffMessages';
 import { EMR_HELPER_MESSAGES } from './emrHelperMessages';
 import { VISIT_DOCUMENT_MESSAGES } from './visitDocumentMessages';
@@ -191,6 +192,7 @@ export const UI_MESSAGES = {
   ...VIRTUAL_VISIT_MESSAGES,
   ...PLAN_MESSAGES,
   ...CLINIC_PLAN_MESSAGES,
+  ...PORTAL_SCREENING_MESSAGES,
   ...OFFICE_STAFF_MESSAGES,
   ...EMR_HELPER_MESSAGES,
   ...VISIT_DOCUMENT_MESSAGES,

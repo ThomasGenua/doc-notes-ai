@@ -16,6 +16,7 @@ function memoryStore(): QueueStore {
     async put(record) { records.set(key(record.encounterId, record.chunkIndex), record); },
     async list(encounterId) { return [...records.values()].filter(record => record.encounterId === encounterId).sort((a, b) => a.chunkIndex - b.chunkIndex); },
     async remove(encounterId, chunkIndex) { records.delete(key(encounterId, chunkIndex)); },
+    async count() { return records.size; },
     async clear() { records.clear(); },
   };
 }
@@ -51,7 +52,7 @@ describe('phone queue handoff through the existing recording commit route', () =
     const first = await sendQueuedAudioToReview({ queue, pairingSecret: SECRET, encounterId: 'visit-synthetic', physicianId: 'physician', patientId: 'patient' });
     expect(first).toMatchObject({ recordingId: await recordingIdFor('visit-synthetic'), uploaded: 2, verified: true });
     expect(vi.mocked(flushSegment).mock.calls.map(call => call[0].priorKeys)).toEqual([[], ['key-0']]);
-    expect(queue.ready).toBe(false);
+    expect((await queue.usage('visit-synthetic')).chunkCount).toBe(0);
 
     vi.mocked(findRecording).mockResolvedValue({ data: { id: await recordingIdFor('visit-synthetic'), segmentKeys: keys, durationSeconds: 2 }, error: null });
     uploaded = 2;
@@ -60,5 +61,23 @@ describe('phone queue handoff through the existing recording commit route', () =
     expect(vi.mocked(openRecording)).toHaveBeenCalledOnce();
     expect(vi.mocked(findRecording).mock.calls[0]![0].id).toBe(vi.mocked(openRecording).mock.calls[0]![0].id);
     expect(vi.mocked(apiPost).mock.calls.filter(([path]) => path === '/scribe/recordings/reconcile')).toHaveLength(2);
+  });
+
+  it('keeps audio buffered while the last step was being confirmed', async () => {
+    // The whole queue was cleared after the upload, with whatever had been
+    // recorded during it, and the screen said it had all been sent.
+    const queue = new CompanionOfflineQueue(memoryStore());
+    await queue.unlock(SECRET);
+    await queue.enqueue('visit-synthetic', 0, 1000, Int16Array.from([1]));
+    vi.mocked(openRecording).mockResolvedValue({ data: { id: await recordingIdFor('visit-synthetic'), segmentKeys: [], durationSeconds: 0 }, error: null });
+    vi.mocked(flushSegment).mockResolvedValue({ data: { key: 'key-0', keys: ['key-0'] }, error: null });
+    vi.mocked(apiPost).mockImplementation(async (_path, body) => {
+      await queue.enqueue('visit-synthetic', 1, 1000, Int16Array.from([2]));
+      return { data: { verified: true, keys: (body as { expectedKeys: string[] }).expectedKeys }, error: null };
+    });
+
+    const result = await sendQueuedAudioToReview({ queue, pairingSecret: SECRET, encounterId: 'visit-synthetic', physicianId: 'physician', patientId: 'patient' });
+    expect(result.uploaded).toBe(1);
+    expect((await queue.pending('visit-synthetic')).map(chunk => [...chunk.pcm])).toEqual([[2]]);
   });
 });

@@ -10,6 +10,7 @@ import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 import { api, type ClinicBilling, type ClinicPracticeBilling } from '@/lib/api/client';
 import { formatUiInstantDate, formatUiPrice } from '@/lib/clinicTime';
 import { clinicSeatState, suggestedSeats } from '@/lib/clinicPlan';
+import { ClinicianRoster } from './ClinicianRoster';
 
 const STATUS_LABELS: Record<string, string> = {
   active: 'Active',
@@ -22,9 +23,11 @@ const STATUS_LABELS: Record<string, string> = {
 /**
  * The clinic plan on the Subscription screen: one subscription for a practice,
  * a seat per clinician. Bought and managed by the practice's owner; an admin
- * sees it. Colleagues join through the clinic invitations on the dashboard.
+ * sees it. Colleagues join through the clinic invitations on the dashboard, and
+ * are listed here with the seats. `onChanged`: the clinic has another owner, so
+ * what this account may do here has to be asked again.
  */
-export function ClinicPlanCard({ clinic }: { clinic: ClinicBilling }) {
+export function ClinicPlanCard({ clinic, onChanged = () => {} }: { clinic: ClinicBilling; onChanged?: () => void }) {
   const ui = useUiTranslation();
   if (!clinic.plan && clinic.practices.every((p) => !p.subscription && !p.plan) && !clinic.coveredBy) return null;
   const price = clinic.plan ? <PlanPrice plan={clinic.plan} /> : null;
@@ -52,7 +55,7 @@ export function ClinicPlanCard({ clinic }: { clinic: ClinicBilling }) {
           )
         ) : (
           clinic.practices.map((practice) => (
-            <PracticePlan key={practice.id} practice={practice} checkoutAvailable={practice.plan===undefined?clinic.checkoutAvailable:!!practice.plan} onSale={Boolean(practice.plan===undefined?clinic.plan:practice.plan)} />
+            <PracticePlan key={practice.id} practice={practice} onChanged={onChanged} checkoutAvailable={practice.plan===undefined?clinic.checkoutAvailable:!!practice.plan} onSale={Boolean(practice.plan===undefined?clinic.plan:practice.plan)} />
           ))
         )}
       </CardContent>
@@ -71,12 +74,14 @@ function PlanPrice({ plan }: { plan: NonNullable<ClinicBilling['plan']> }) {
   );
 }
 
-function PracticePlan({ practice, checkoutAvailable, onSale }: { practice: ClinicPracticeBilling; checkoutAvailable: boolean; onSale: boolean }) {
+function PracticePlan({ practice, checkoutAvailable, onSale, onChanged }: { practice: ClinicPracticeBilling; checkoutAvailable: boolean; onSale: boolean; onChanged: () => void }) {
   const ui = useUiTranslation();
   const language = useUiLanguage();
   const [seats, setSeats] = useState(() => suggestedSeats(practice));
   const [busy, setBusy] = useState(false);
-  const state = clinicSeatState(practice);
+  // Clinicians in the practice now: from the plan status, then from the list below as it changes.
+  const [inUse, setInUse] = useState(practice.seatsUsed);
+  const state = clinicSeatState({ ...practice, seatsUsed: inUse });
   const isOwner = practice.role === 'owner';
   const seatsId = `clinic-seats-${practice.id}`;
 
@@ -128,7 +133,7 @@ function PracticePlan({ practice, checkoutAvailable, onSale }: { practice: Clini
         isOwner ? (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              {ui('{count} clinicians in this practice now. Staff do not take a seat.', { count: practice.seatsUsed })}
+              {ui('{count} clinicians in this practice now. Staff do not take a seat.', { count: inUse })}
             </p>
             <div className="max-w-[10rem] space-y-1">
               <Label htmlFor={seatsId}>{ui('Seats')}</Label>
@@ -144,6 +149,14 @@ function PracticePlan({ practice, checkoutAvailable, onSale }: { practice: Clini
           <p className="text-sm text-muted-foreground">{ui('Only the practice owner can buy the clinic plan.')}</p>
         )
       )}
+      <ClinicianRoster
+        practiceId={practice.id}
+        practiceName={practice.name}
+        isOwner={isOwner}
+        hasOthers={practice.seatsUsed > 1}
+        onRoster={(clinicians) => setInUse(clinicians.filter((clinician) => clinician.active).length)}
+        onHandedOver={onChanged}
+      />
     </section>
   );
 }

@@ -3394,6 +3394,61 @@ export type Database = {
         }
         Relationships: []
       }
+      new_note_drafts: {
+        Row: {
+          appointment_id: string | null
+          chief_complaint: string
+          id: string
+          notes: string
+          patient_id: string | null
+          physician_id: string
+          transcript: string
+          updated_at: string
+        }
+        Insert: {
+          appointment_id?: string | null
+          chief_complaint?: string
+          id?: string
+          notes?: string
+          patient_id?: string | null
+          physician_id: string
+          transcript?: string
+          updated_at?: string
+        }
+        Update: {
+          appointment_id?: string | null
+          chief_complaint?: string
+          id?: string
+          notes?: string
+          patient_id?: string | null
+          physician_id?: string
+          transcript?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "new_note_drafts_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "new_note_drafts_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "new_note_drafts_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       note_addenda: {
         Row: {
           body: string
@@ -5348,6 +5403,13 @@ export type Database = {
             columns: ["practice_id"]
             isOneToOne: false
             referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_members_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]

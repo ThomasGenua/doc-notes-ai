@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { adminPool, type Executor } from '../db.js';
 import { loadOntarioIndex, snapshotNotice } from '../clinical/ontario-formulary.js';
 import { authenticate, limiter } from '../middleware.js';
-import { revokeAllSessions } from '../auth/service.js';
+import { endAccessElsewhere, revokeAllSessions } from '../auth/service.js';
 import { changePassword, validatePassword } from '../auth/registration.js';
 import { hashPassword } from '../auth/password.js';
 import { REFRESH_COOKIE, refreshCookieOptions } from '../auth/cookies.js';
@@ -626,6 +626,7 @@ app.get('/admin/users', async (req, res) => {
 
   app.post('/admin/me/password', limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
     const input = changeOwnPassword.parse(req.body);
+    const changedAt = new Date();
     let session;
     try {
       session = await changePassword(req.actor.userId, input, {
@@ -648,6 +649,7 @@ app.get('/admin/users', async (req, res) => {
       outcome: 'success',
       detail: {},
     });
+    res.once('finish', () => void endAccessElsewhere(req.actor.userId, changedAt));
     res.cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
       .json({ changed: true, accessToken: session.accessToken, user: session.user });
   });

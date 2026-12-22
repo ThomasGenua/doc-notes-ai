@@ -73,7 +73,9 @@ export async function syncSubscription(
   if (!planKey) return 'unknown_price';
 
   const userId = await accountFor(subscription, customerId, hintedUserId);
-  if (!userId) return 'unknown_user';
+  // Over, or ending: what Stripe says about a subscription after its account was
+  // deleted (close-account.ts). It charges nothing more, so it is nobody's to fix.
+  if (!userId) return subscription.cancel_at_period_end || subscription.status === 'canceled' || subscription.status === 'incomplete_expired' ? 'ignored_stale' : 'unknown_user';
 
   const { start, end } = period(subscription);
   try {

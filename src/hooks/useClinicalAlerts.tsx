@@ -6,7 +6,8 @@ import { planVitalAlerts, type AlertCandidate, type ExistingVitalAlert } from '@
 import { clinicToday } from '@/lib/clinicTime';
 import { toCalendarDate } from '@/lib/calendarDate';
 
-export type AlertType = 'drug-allergy' | 'abnormal-vital' | 'overdue-immunization' | 'lab-abnormal';
+/** 'patient-screening' is raised by the database when a patient answers a questionnaire on the portal. */
+export type AlertType = 'drug-allergy' | 'abnormal-vital' | 'overdue-immunization' | 'lab-abnormal' | 'patient-screening';
 export type AlertSeverity = 'info' | 'warning' | 'critical';
 
 export interface ClinicalAlert {

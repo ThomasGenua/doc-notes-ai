@@ -70,6 +70,13 @@ Every dump is listed with `pg_restore --list` immediately after it is written,
 and deleted if that fails. A dump that cannot be read is not a backup, and the
 time to find out is now rather than during an incident.
 
+**A failed run leaves little behind.** A dump is written as
+`partial-gptdoc-….dump` and renamed once it has been read back, so an unfinished
+one is never mistaken for the newest backup; it is deleted whatever stopped the
+run. When the upload fails the finished copy stays on the host, with an empty
+`.unshipped` file beside it, and only the two newest of those are kept. The
+in-process job tries again after an hour rather than every five minutes.
+
 **Dump retention is deliberately not implemented.** Deleting old backups should
 be a decision with a stated period behind it, made by whoever carries the
 retention obligation — the same reasoning the encounter-audio retention

@@ -38,6 +38,9 @@ STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # the script would only ever record successes.
 record_run() {
   local code=$?
+  # Whatever stopped this run, half a dump is never left behind. It is
+  # unencrypted, and it is no use to anyone.
+  if [[ -n "${WORK:-}" ]]; then rm -f -- "$WORK"; fi
   # The in-process scheduler records the run. Skip the ledger write so a
   # success is one row, not two.
   if [[ "${BACKUP_SKIP_RECORD:-}" == "1" ]]; then
@@ -107,6 +110,14 @@ fi
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 FILE="$OUT_DIR/gptdoc-$STAMP.dump"
 
+# Written under this name until it has been read back. The prefix is what keeps
+# restore-drill.sh, which takes the newest gptdoc-*.dump, from picking up a dump
+# that is still being written or never finished; ending in .dump keeps it under
+# the .gitignore rule checked above.
+WORK="$OUT_DIR/partial-gptdoc-$STAMP.dump"
+# Left by a run that was killed outright, where the EXIT trap could not run.
+find "$OUT_DIR" -maxdepth 1 -type f -name 'partial-gptdoc-*.dump' -mmin +360 -delete
+
 echo "backup: dumping to $FILE"
 
 # --no-owner and --no-privileges are deliberately NOT used. Ownership and the
@@ -131,15 +142,15 @@ pg_dump \
   --compress=9 \
   --serializable-deferrable \
   --exclude-schema=cron \
-  --file="$FILE"
+  --file="$WORK"
 
 # A dump that cannot be listed is not a backup. This is cheap and catches a
 # truncated or corrupt file now rather than during an incident.
-if ! pg_restore --list "$FILE" > /dev/null 2>&1; then
-  echo "backup: FAILED — $FILE is not a readable dump" >&2
-  rm -f "$FILE"
+if ! pg_restore --list "$WORK" > /dev/null 2>&1; then
+  echo "backup: FAILED — $WORK is not a readable dump" >&2
   exit 1
 fi
+mv -- "$WORK" "$FILE"
 
 OBJECTS="$(pg_restore --list "$FILE" | grep -c '^[0-9]' || true)"
 SIZE="$(du -h "$FILE" | cut -f1)"
@@ -200,8 +211,21 @@ fi
 # it exists for.
 #
 # Same rule as encryption: configured-but-unavailable fails loudly.
+# A copy that could not be sent stays here, because until a later run succeeds it
+# is the newest backup there is. The two newest are enough: one more for every
+# retry is a full copy of the database each time, on the disk the database is on.
+# Only copies that never left are removed; the marker file says which those are.
+keep_on_host() {
+  : > "$FILE.unshipped"
+  # shellcheck disable=SC2012 # the names are this script's own
+  ls -1t "$OUT_DIR"/gptdoc-*.unshipped | tail -n +3 | while IFS= read -r marker; do
+    rm -f -- "${marker%.unshipped}" "$marker"
+  done
+}
+
 if [[ -n "${BACKUP_S3_DEST:-}" ]]; then
   if ! command -v node > /dev/null 2>&1 || [[ ! -f "$SCRIPT_DIR/s3-upload.mjs" ]]; then
+    keep_on_host
     echo "backup: FAILED — the S3 uploader is unavailable." >&2
     echo "backup: the local copy is at $FILE; it has NOT been shipped off-machine." >&2
     exit 1
@@ -209,6 +233,7 @@ if [[ -n "${BACKUP_S3_DEST:-}" ]]; then
 
   echo "backup: uploading under ${BACKUP_S3_DEST%/}/"
   if ! DEST="$(node "$SCRIPT_DIR/s3-upload.mjs" "$FILE" "$BACKUP_S3_DEST")"; then
+    keep_on_host
     echo "backup: FAILED — upload failed. Local copy retained at $FILE." >&2
     exit 1
   fi

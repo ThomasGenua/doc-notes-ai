@@ -158,6 +158,7 @@ describe('reminder notifications job', { skip: !HAS_DB }, () => {
       mail,
       now: NOW,
       appUrl: 'https://clinic.example.test',
+      apiUrl: 'https://api.clinic.example.test',
       physicianIds: [f.physician],
       log: quiet,
     });
@@ -226,6 +227,9 @@ describe('reminder notifications job', { skip: !HAS_DB }, () => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0]!.to, 'synthetic-visit@example.test');
     assert.match(calls[0]!.text, /You have an upcoming visit at your clinic/);
+    // The portal is the web app's; the unsubscribe route is this server's.
+    assert.match(calls[0]!.text, /https:\/\/clinic\.example\.test\/portal/);
+    assert.match(calls[0]!.text, /https:\/\/api\.clinic\.example\.test\/notifications\/unsubscribe\?token=/);
     assert.match(calls[0]!.text, new RegExp(f.practiceName));
     assert.doesNotMatch(calls[0]!.text, /Synthetic Patient/);
     assert.doesNotMatch(calls[0]!.text, /Synthetic concern/);
@@ -248,6 +252,48 @@ describe('reminder notifications job', { skip: !HAS_DB }, () => {
     assert.equal(logged.rows[0]!.status, 'sent');
     assert.equal(logged.rows[0]!.provider_message_id, 'stub-message-1');
     assert.match(logged.rows[0]!.event_key ?? '', /^appointment:/);
+  });
+
+  it('reminds again when a visit is moved after its reminder, and not when it is moved back', async () => {
+    if (!db) {
+      db = await import('../db.js');
+      job = await import('./job.js');
+    }
+    const f = await fixture();
+    await settings(f, { visit: true });
+    const patientId = await patient(f, 'synthetic-moved@example.test');
+    const original = new Date(NOW.getTime() + 2 * 3_600_000);
+    const visit = await appointment(f, patientId, original);
+    const move = (to: Date) =>
+      db.withoutActor((tx) => tx.query(`UPDATE public.appointments SET scheduled_at = $2 WHERE id = $1`, [visit, to.toISOString()]));
+    const send = async () => (await run(f, async () => ({ id: 'stub-message' }))).sent;
+
+    assert.equal(await send(), 1);
+    assert.equal(await send(), 0);
+    await move(new Date(NOW.getTime() + 26 * 3_600_000));
+    assert.equal(await send(), 1, 'the patient was never told the new time');
+    assert.equal(await send(), 0);
+    await move(original);
+    assert.equal(await send(), 0);
+  });
+
+  it('does not repeat a reminder sent before the time was part of its key', async () => {
+    if (!db) {
+      db = await import('../db.js');
+      job = await import('./job.js');
+    }
+    const f = await fixture();
+    await settings(f, { visit: true });
+    const patientId = await patient(f, 'synthetic-earlier@example.test');
+    const visit = await appointment(f, patientId, new Date(NOW.getTime() + 2 * 3_600_000));
+    await db.withoutActor((tx) =>
+      tx.query(
+        `INSERT INTO public.notification_log (patient_id, physician_id, kind, channel, status, event_key)
+         VALUES ($1, $2, 'visit-reminder', 'email', 'sent', $3)`,
+        [patientId, f.physician, `appointment:${visit}`],
+      ),
+    );
+    assert.equal((await run(f, async () => ({ id: 'stub-message' }))).sent, 0);
   });
 
   it('suppresses the send when the patient has opted out', async () => {

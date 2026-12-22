@@ -174,4 +174,15 @@ describe('the prompt when something was refused', () => {
     act(() => announcePlanRefused({ code: 'trial_ended', acted: true }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
+
+  it('answers a button every time it is pressed, however recently the reason was dismissed', async () => {
+    show('notes');
+    await screen.findByRole('status');
+    for (let press = 0; press < 2; press++) {
+      act(() => announcePlanRefused({ code: 'trial_ended', acted: true, asked: true }));
+      await screen.findByRole('alertdialog');
+      fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    }
+  });
 });

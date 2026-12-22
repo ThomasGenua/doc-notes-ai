@@ -285,7 +285,7 @@ export function SubscriptionView() {
         </div>}
 
         {!failed && !loading && billing?.clinic?.inClinic === false && (billing.clinic.plan || billing.clinic.staffPlan) && <StartClinicCard onCreated={load} />}
-        {!failed && !loading && billing?.clinic && <ClinicPlanCard clinic={billing.clinic} />}
+        {!failed && !loading && billing?.clinic && <ClinicPlanCard clinic={billing.clinic} onChanged={load} />}
         {!failed && !loading && billing && <OfficeStaffCard clinic={billing.clinic} staffOf={billing.frontDesk?.staffOf ?? []} />}
         {!failed && !loading && billing && <ChannelStatements />}
 

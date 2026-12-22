@@ -12,6 +12,10 @@
  * decisions built on top of them — which device to use, what to do when the
  * remembered one is gone, whether the preview can be trusted — can.
  */
+import { inEnglish } from './uiMessages';
+
+/** Named so uiMessageCoverage.test.ts holds these sentences to the catalog. */
+const ui = inEnglish;
 
 export interface AudioInput {
   deviceId: string;
@@ -167,18 +171,19 @@ export function classifyCaptureFailure(error: unknown): CaptureFailure {
   }
 }
 
+/** In English, as state; the hooks that hold it translate it where they hand it over. */
 export function describeCaptureFailure(failure: CaptureFailure): string {
   switch (failure) {
     case 'permission-denied':
-      return 'Microphone access is blocked. Allow it for this site in your browser settings, then try again.';
+      return ui('Microphone access is blocked. Allow it for this site in your browser settings, then try again.');
     case 'device-missing':
-      return 'That microphone is no longer available. Choose another one and try again.';
+      return ui('That microphone is no longer available. Choose another one and try again.');
     case 'device-in-use':
-      return 'The microphone is in use by another application. Close it, then try again.';
+      return ui('The microphone is in use by another application. Close it, then try again.');
     case 'no-devices':
-      return 'No microphone was found. Connect one and try again.';
+      return ui('No microphone was found. Connect one and try again.');
     default:
-      return 'The microphone could not be opened. Check that one is connected and not in use.';
+      return ui('The microphone could not be opened. Check that one is connected and not in use.');
   }
 }
 

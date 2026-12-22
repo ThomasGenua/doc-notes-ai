@@ -5,7 +5,14 @@
 
 {$APP_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy frontend:80
+	# Reminder emails sent before December 2026 carry this address for their
+	# unsubscribe link, which is good for 30 days. Newer ones use the API's own.
+	handle /notifications/unsubscribe {
+		reverse_proxy api:8080
+	}
+	handle {
+		reverse_proxy frontend:80
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"

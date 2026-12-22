@@ -37,15 +37,15 @@ export function GoogleSignInButton() {
 
       if (result.error) {
         toast({
-          title: 'Google Sign-In Failed',
+          title: ui('Google Sign-In Failed'),
           description: result.error.message,
           variant: 'destructive',
         });
       }
     } catch (error) {
       toast({
-        title: 'Google Sign-In Failed',
-        description: 'An unexpected error occurred. Please try again.',
+        title: ui('Google Sign-In Failed'),
+        description: ui('An unexpected error occurred. Please try again.'),
         variant: 'destructive',
       });
     } finally {

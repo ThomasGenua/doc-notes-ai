@@ -176,6 +176,43 @@ describe('record integrity', { skip: !HAS_DB }, () => {
     assert.ok(history.some((row) => row.action === 'addendum'));
   });
 
+  it('does not call a signed note edited when its recording is removed', async () => {
+    const recording = `${physicianId}/${randomUUID()}.wav`;
+    const { rows } = await db.withActor(actor, (tx) =>
+      tx.query<{ id: string }>(
+        `INSERT INTO public.patient_notes (
+           physician_id, patient_id, patient_name, chief_complaint, notes, status, audio_path, audio_duration_seconds
+         ) VALUES ($1, $2, 'Record Keep', 'Cough', 'Signed text', 'approved', $3, 60) RETURNING id`,
+        [physicianId, patientId, recording],
+      ),
+    );
+    const id = rows[0]!.id;
+    const state = () =>
+      db.withoutActor(async (tx) => {
+        const note = await tx.query<Record<string, unknown>>(
+          `SELECT version, notes, status, signed_at, signed_by, content_hash, audio_path FROM public.patient_notes WHERE id = $1`,
+          [id],
+        );
+        const revisions = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.note_revisions WHERE note_id = $1`, [id]);
+        return { ...note.rows[0], revisions: revisions.rows[0]!.n } as Record<string, unknown>;
+      });
+    const signed = await state();
+
+    // What the retention purge runs (cron/purge-encounter-audio.ts).
+    await db.withoutActor((tx) =>
+      tx.query(`UPDATE public.patient_notes SET audio_path = NULL, audio_duration_seconds = NULL WHERE id = $1`, [id]),
+    );
+    const purged = await state();
+    assert.equal(purged.audio_path, null, 'the recording must go');
+    assert.deepEqual({ ...purged, audio_path: recording }, signed, 'and nothing else about a signed note may move');
+
+    // The text is no less protected for arriving together with the removal.
+    await assert.rejects(
+      db.withoutActor((tx) => tx.query(`UPDATE public.patient_notes SET notes = 'rewritten', audio_path = NULL WHERE id = $1`, [id])),
+      (error: { code?: string }) => error.code === '42501',
+    );
+  });
+
   it('refuses patient deletion and archives instead, honouring legal hold', async () => {
     await assert.rejects(
       db.withActor(actor, (tx) => tx.query(`DELETE FROM public.patients WHERE id = $1`, [patientId])),

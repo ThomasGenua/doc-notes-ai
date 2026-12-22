@@ -232,8 +232,9 @@ Depression is treatable. Treatment options include:
 
 ## Crisis Resources
 If you're in crisis:
-- **National Suicide Prevention Lifeline:** 988
-- **Crisis Text Line:** Text HOME to 741741
+- **Suicide crisis helpline (Canada and the US):** call or text 988, at any hour
+- **Crisis Text Line (US):** text HOME to 741741
+- **In immediate danger:** call 911
 
 **You are not alone. Help is available.**
     `,

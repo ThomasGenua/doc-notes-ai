@@ -10,5 +10,6 @@ export function useUnsavedWork(identity: string, entry: UnsavedWork) {
     save: () => latest.current.save(),
     discard: () => latest.current.discard(),
     abandon: () => latest.current.abandon?.(),
+    kept: () => latest.current.kept?.() ?? false,
   }), [identity]);
 }

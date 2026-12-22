@@ -133,16 +133,17 @@ export async function runChecks(config, deps = {}) {
           return { name: 'api /ops/status', ok: false, detail: 'refused to send CRON_SECRET without HTTPS' };
         }
         const r = await fetchOnce(new URL('/ops/status', config.api), { headers: { 'X-Cron-Secret': config.cronSecret }, readBody: true, timeoutMs: t });
-        let extra = '';
-        try {
-          // The body is redacted by design (counts and job names only).
-          const body = JSON.parse(r.body ?? '');
-          const parts = [];
-          if (Array.isArray(body.overdueJobs) && body.overdueJobs.length) parts.push(`overdue: ${body.overdueJobs.map(String).join(', ')}`);
-          if (body.failedLoginWarning === true) parts.push('failed sign-in warning');
-          extra = parts.length ? ` (${parts.join('; ')})` : '';
-        } catch { /* status code alone is enough */ }
-        return { name: 'api /ops/status', ok: r.status === 200, detail: describe(r, r.status === 200 ? null : 200) + extra };
+        // The body is redacted by design (counts and job names only).
+        let body = null;
+        try { body = JSON.parse(r.body ?? ''); } catch { /* status code alone is enough */ }
+        // One check for each thing that is wrong. An alert goes out when the set
+        // of failing checks changes, and under a single name it never did: with
+        // one job already overdue, the backup stopping changed nothing.
+        const problems = (Array.isArray(body?.overdueJobs) ? body.overdueJobs : []).map((job) => ({ name: `job ${String(job)}`, ok: false, detail: 'overdue' }));
+        if (body?.failedLoginWarning === true) problems.push({ name: 'failed sign-ins', ok: false, detail: 'many from one address in 15 minutes' });
+        // 503 is this endpoint's way of saying it found those; it is working.
+        const answered = r.status === 200 || (r.status === 503 && problems.length > 0);
+        return [{ name: 'api /ops/status', ok: answered, detail: describe(r, answered ? null : 200) }, ...problems];
       })());
     }
   }
@@ -166,7 +167,7 @@ export async function runChecks(config, deps = {}) {
       }
     })());
   }
-  return Promise.all(checks);
+  return (await Promise.all(checks)).flat();
 }
 
 /** Alert on a change in the set of failing checks, including recovery. */

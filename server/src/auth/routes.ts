@@ -7,6 +7,7 @@ import {
   AuthError,
   completeTwoFactorLogin,
   createSessionFor,
+  endAccessElsewhere,
   login,
   logout,
   revokeAllSessions,
@@ -333,6 +334,7 @@ export function authRoutes(app: Express): void {
       return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
     }
     const body = parsed.data;
+    const changedAt = new Date();
 
     try {
       const session = body.password
@@ -354,6 +356,7 @@ export function authRoutes(app: Express): void {
         // Every session was just revoked, this device's included. The new one
         // replaces its cookie and access token, so the clinician who changed
         // the password stays signed in here and nowhere else.
+        res.once('finish', () => void endAccessElsewhere(req.actor.userId, changedAt));
         return res
           .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
           .json({ accessToken: session.accessToken, user: session.user });

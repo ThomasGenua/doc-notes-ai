@@ -14,6 +14,8 @@ import { useUiTranslation } from "@/hooks/useUiTranslation";
 interface SessionTimeoutWarningProps {
   open: boolean;
   remainingSeconds: number;
+  /** Something on this screen is saved nowhere, and signing out would lose it. */
+  unsaved?: boolean;
   onExtend: () => void;
   onLogout: () => void;
 }
@@ -21,6 +23,7 @@ interface SessionTimeoutWarningProps {
 export function SessionTimeoutWarning({
   open,
   remainingSeconds,
+  unsaved = false,
   onExtend,
   onLogout,
 }: SessionTimeoutWarningProps) {
@@ -39,6 +42,11 @@ export function SessionTimeoutWarning({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {ui("Your session will expire in {time} due to inactivity. Would you like to continue your session?", { time })}
+            {unsaved && (
+              <strong className="mt-2 block text-foreground">
+                {ui("Something on this screen has not been saved. It will be lost when you are signed out.")}
+              </strong>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

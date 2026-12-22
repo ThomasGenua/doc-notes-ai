@@ -1,6 +1,7 @@
 import { practiceFeatures } from '@/lib/jurisdiction';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useGuardedState } from '@/hooks/useGuardedState';
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield, Stethoscope, Calendar } from 'lucide-react';
 import { addDays } from 'date-fns';
@@ -42,6 +43,7 @@ import { PatientInsuranceView } from './PatientInsuranceView';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 import { PatientAiConsent } from './PatientAiConsent';
+import { PatientScreeningResults } from './PatientScreeningResults';
 import { ConsentDirectiveBanner } from './ConsentDirectiveBanner';
 import { OrderSetFireDialog } from './OrderSetFireDialog';
 import { addedProblems } from '@/lib/orderBundles';
@@ -70,6 +72,12 @@ interface PatientDetailViewProps {
   onDocumentVisit?: () => void;
 }
 
+/** What a save left behind: the chart's id, and the problems it newly lists. */
+interface SavedChart {
+  id: string | undefined;
+  added: string[];
+}
+
 export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter,onOpenWorkbenchDraft, onDocumentVisit }: PatientDetailViewProps) {
   const ui = useUiTranslation();
   const us = practiceFeatures(usePracticeJurisdiction().code).usesUsDemographics;
@@ -90,29 +98,95 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
   const [archiveReason, setArchiveReason] = useState('Chart no longer active');
   const [autoFireOffer, setAutoFireOffer] = useState<(AutoFireOffer & { patientId: string; patientName: string }) | null>(null);
 
+  /** The form as the chart last had it, so that "changed" means changed since then. */
+  const savedForm = useRef<PatientFormState>(formFromPatient(patient));
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const formAbandoned = useRef(false);
+  const switchingTab = useRef(false);
+
   useEffect(() => {
+    savedForm.current = formFromPatient(patient);
     setFormData(formFromPatient(patient));
   }, [patient]);
 
+  // Leaving a half-typed chart asks first, as leaving a note does. It used to
+  // go without a word: a new patient typed in at the desk was simply gone.
+  useUnsavedWork(`patient-form:${patient?.id ?? 'new'}`, {
+    dirty: () => !formAbandoned.current && !switchingTab.current && JSON.stringify(savedForm.current) !== JSON.stringify(formData),
+    save: async () => {
+      const saved = await persist();
+      if (saved?.added.length) {
+        toast({ title: ui('Order sets not checked'), description: ui('The chart was saved, but order sets for the new problem could not be checked. Open Order Sets to apply one by hand.') });
+      }
+      return saved !== null;
+    },
+    discard: async () => { setFormData(savedForm.current); },
+    abandon: () => { formAbandoned.current = true; },
+  });
+
+  /** The form outlives a change of tab, so it is not a reason to ask; what is typed inside a tab still is. */
+  const switchTab = (next: string) => {
+    switchingTab.current = true;
+    setActiveTab(next);
+    switchingTab.current = false;
+  };
+
   const handleSave = async () => {
-    if (!user) return;
+    const saved = await persist();
+    if (!saved || !user) return;
+    // A problem newly on the list may match an order set marked to auto-fire.
+    // It is only offered: the clinician ticks and applies it, or dismisses it.
+    if (saved.id && saved.added.length) {
+      try {
+        const offer = await findAutoFireOffer(user.id, saved.id, saved.added);
+        if (offer) {
+          setAutoFireOffer({ ...offer, patientId: saved.id, patientName: `${formData.firstName} ${formData.lastName}` });
+          return;
+        }
+      } catch {
+        toast({ title: ui('Order sets not checked'), description: ui('The chart was saved, but order sets for the new problem could not be checked. Open Order Sets to apply one by hand.'), variant: 'destructive' });
+      }
+    }
+    onBack();
+  };
+
+  /**
+   * One save at a time: a second press while the first was on its way made a
+   * second chart for the same new patient.
+   */
+  const persist = async (): Promise<SavedChart | null> => {
+    if (savingRef.current) return null;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      return await writeChart();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  /** Checks and writes the form. Null when nothing was written; the reason is on screen. */
+  const writeChart = async (): Promise<SavedChart | null> => {
+    if (!user) return null;
     if (!formData.firstName.trim() || !formData.lastName.trim()) {
       toast({
         title: ui("Missing Information"),
         description: ui("Please fill in first and last name."),
         variant: 'destructive',
       });
-      return;
+      return null;
     }
     if (us && ((formData.phone && formData.phone !== patient?.phone && !validNanp(formData.phone)) ||
       (formData.usState && !validState(formData.usState)) || (formData.usZip && !validZip(formData.usZip)))) {
       toast({ title: ui("Check the phone, two-letter state and ZIP code."), variant: 'destructive' });
-      return;
+      return null;
     }
     const cardProblem = !us && healthCardProblem(formData, ui);
     if (cardProblem) {
       toast({ title: ui("Check the health card"), description: cardProblem, variant: 'destructive' });
-      return;
+      return null;
     }
 
     // The photo and the retention date are written only if this form changed
@@ -124,7 +198,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       const { data, error } = await supabase.from('patients').insert(patientData).select().single();
       if (error) {
         toast({ title: ui("Error"), description: ui("Failed to create patient."), variant: 'destructive' });
-        return;
+        return null;
       }
       await logAction({
         action: 'create',
@@ -140,7 +214,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       const { error } = await supabase.from('patients').update(patientData).eq('id', patient.id);
       if (error) {
         toast({ title: ui("Error"), description: ui("Failed to update patient."), variant: 'destructive' });
-        return;
+        return null;
       }
       await logAction({
         action: 'update',
@@ -155,21 +229,8 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       savedId = patient.id;
     }
 
-    // A problem newly on the list may match an order set marked to auto-fire.
-    // It is only offered: the clinician ticks and applies it, or dismisses it.
-    const added = addedProblems(isNew ? [] : patient?.medicalHistory ?? [], patientData.medical_history);
-    if (savedId && added.length) {
-      try {
-        const offer = await findAutoFireOffer(user.id, savedId, added);
-        if (offer) {
-          setAutoFireOffer({ ...offer, patientId: savedId, patientName: `${formData.firstName} ${formData.lastName}` });
-          return;
-        }
-      } catch {
-        toast({ title: ui('Order sets not checked'), description: ui('The chart was saved, but order sets for the new problem could not be checked. Open Order Sets to apply one by hand.'), variant: 'destructive' });
-      }
-    }
-    onBack();
+    savedForm.current = formData;
+    return { id: savedId, added: addedProblems(isNew ? [] : patient?.medicalHistory ?? [], patientData.medical_history) };
   };
 
   const handleArchive = async () => {
@@ -227,6 +288,8 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       return;
     }
     toast({ title: held ? ui("Legal hold on") : ui("Legal hold off") });
+    // The retention date went with it; anything else typed has not been saved.
+    savedForm.current = { ...savedForm.current, retentionUntil: formData.retentionUntil };
     onBack();
   };
 
@@ -409,7 +472,8 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
             {isNew ? ui("New Patient") : ui("Edit Patient")}
           </h1>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* One row that slides sideways on a phone, Save first; it took five. */}
+        <div className="-mx-4 -my-1 flex items-center gap-2 overflow-x-auto px-4 py-1 [&>*]:shrink-0 sm:m-0 sm:flex-wrap sm:overflow-visible sm:p-0">
           {!isNew && patient && !patient.archivedAt && onDocumentVisit && (
             <Button variant="medical" className="min-h-11" onClick={onDocumentVisit}>
               <Stethoscope className="w-4 h-4 mr-2" />{ui("Document visit")}
@@ -477,7 +541,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
               )}
             </>
           )}
-          <Button variant="medical" onClick={handleSave} className="min-h-11">
+          <Button variant="medical" onClick={() => void handleSave()} disabled={saving} className="order-first min-h-11 sm:order-none">
             <Save className="w-4 h-4" />{ui("Save")}</Button>
         </div>
       </div>
@@ -501,7 +565,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       {/* Tabs for Details / Timeline */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <Tabs value={activeTab} onValueChange={switchTab} className="w-full">
             <TabsList className="mb-6 h-auto flex-wrap">
               <TabsTrigger value="details" className="flex items-center gap-2">
                 <User className="w-4 h-4" />{ui("Details")}</TabsTrigger>
@@ -531,6 +595,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
             </TabsList>
 
             <TabsContent value="details" className="space-y-6">
+              {!isNew && patient && <PatientScreeningResults key={`${patient.id}:screenings`} patientId={patient.id} />}
               {!isNew && patient && !patient.archivedAt && <DecisionMemoryRecall key={`${user?.id}:${patient.id}`} patientId={patient.id}/>}
               {!isNew && patient && (
                 <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
@@ -616,7 +681,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                 {us ? <div className="grid grid-cols-2 gap-4">
                   <div><Label htmlFor="us-state">{ui('State')}</Label><Input id="us-state" maxLength={2} value={formData.usState} onChange={e => setFormData({...formData, usState: e.target.value.toUpperCase()})} /></div>
                   <div><Label htmlFor="us-zip">{ui('ZIP code')}</Label><Input id="us-zip" maxLength={10} value={formData.usZip} onChange={e => setFormData({...formData, usZip: e.target.value})} /></div>
-                  {!isNew && <Button variant="outline" onClick={() => setActiveTab('insurance')}>{ui('Insurance / member ID')}</Button>}
+                  {!isNew && <Button variant="outline" onClick={() => switchTab('insurance')}>{ui('Insurance / member ID')}</Button>}
                 </div> : <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="hc-province">{ui("Health card province")}</Label>

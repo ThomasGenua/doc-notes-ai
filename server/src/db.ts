@@ -19,12 +19,31 @@ export const pool = new pg.Pool({
   connectionTimeoutMillis: 5_000,
 });
 
-pool.on('error', (err) => {
-  // A pooled client can die between checkouts (failover, idle timeout on the
-  // server side). Without this handler Node treats it as an unhandled 'error'
-  // event and takes the process down.
-  console.error('[db] idle client error', err);
-});
+/**
+ * Keeps a lost database connection from taking the process down with it.
+ *
+ * Two listeners, because pg-pool only covers half of it. The pool re-emits an
+ * error from a client that is sitting idle — failover, an idle timeout on the
+ * server side. A client that is checked out has no listener at all: pg-pool
+ * removes its own for as long as the client is in use, and Node ends the
+ * process for an 'error' event nobody handles. So restarting Postgres while
+ * any request was mid-transaction stopped the API, not just that request.
+ *
+ * The request itself still fails: its next query rejects, and the pool
+ * discards the client on release.
+ */
+function surviveLostConnections(target: pg.Pool, name: string): void {
+  target.on('error', (err) => {
+    console.error(`[db] idle ${name} client error`, err);
+  });
+  target.on('connect', (client) => {
+    client.on('error', (err) => {
+      console.error(`[db] ${name} connection lost: ${err.message}`);
+    });
+  });
+}
+
+surviveLostConnections(pool, 'app');
 
 // A second, separately-configured pool for the operations in this file that
 // have no per-user actor to scope by (see withoutActor()) and for the
@@ -49,11 +68,7 @@ export const adminPool = config.DATABASE_ADMIN_URL
     })
   : pool;
 
-if (adminPool !== pool) {
-  adminPool.on('error', (err) => {
-    console.error('[db] idle admin client error', err);
-  });
-}
+if (adminPool !== pool) surviveLostConnections(adminPool, 'admin');
 
 export interface Actor {
   userId: string;

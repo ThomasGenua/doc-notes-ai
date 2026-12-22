@@ -191,6 +191,8 @@ describe('platform Superadmin routes', { skip: !HAS_ADMIN_DB }, () => {
     const body = await changed.json() as { changed: boolean; accessToken: string; refreshToken?: string };
     assert.equal(body.changed, true);
     assert.ok(body.accessToken);
+    // The change ends the token it was made with; everything after uses the new one.
+    superadmin.token = body.accessToken;
     assert.equal(body.refreshToken, undefined);
     const cookie = changed.headers.get('set-cookie')!;
     assert.match(cookie, /gptdoc_rt=/);

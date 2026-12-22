@@ -78,6 +78,8 @@ export async function sendQueuedAudioToReview(args: {
     throw new Error(checked.error?.message ?? 'The recording is not complete. The encrypted queue has been kept.');
   }
 
-  await queue.wipe();
+  // The queue is not wiped here. Every chunk that was sent has been removed
+  // from it, and what is left arrived while this was uploading: clearing it
+  // threw that audio away and then said everything had been sent.
   return { recordingId, uploaded, verified: true };
 }

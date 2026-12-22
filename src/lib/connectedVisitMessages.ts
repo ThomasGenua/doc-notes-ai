@@ -115,4 +115,21 @@ export const CONNECTED_VISIT_MESSAGES={
  'Synthetic ratings are not clinical validation or release approval. Review failures with the clinic before proceeding; record model, prompt and reviewer evidence in your approved validation process.':['Les notes fictives ne sont ni validation clinique ni autorisation de diffusion. Examinez les échecs avec la clinique ; consignez modèle, consigne et preuves des évaluateurs dans le processus approuvé.','Las evaluaciones ficticias no son validación clínica ni aprobación de lanzamiento. Revise fallos con la clínica; documente modelo, instrucciones y evidencia de revisores en el proceso aprobado.','Avaliações fictícias não são validação clínica nem autorização de lançamento. Revise falhas com a clínica; registre modelo, instruções e evidências dos revisores no processo aprovado.','模拟评分不等于临床验证或发布批准。继续前请与诊所核查失败项，并在获批的验证流程中记录模型、提示词和审核证据。','合成ケースの評価は臨床検証や公開承認ではありません。続行前に診療所と不適合を確認し、承認された検証手順でモデル・プロンプト・評価者の証拠を記録してください。','Le valutazioni sintetiche non sono validazione clinica o autorizzazione al rilascio. Esamina gli errori con la clinica; registra modello, prompt ed evidenze dei revisori nel processo approvato.'],
  'Copy rehearsal report':['Copier le rapport de répétition','Copiar informe del ensayo','Copiar relatório do ensaio','复制演练报告','演習レポートをコピー','Copia rapporto della prova'],
  'Rehearsal report copied. Ratings remain unsaved in this tab.':['Rapport copié. Les notes restent non enregistrées dans cet onglet.','Informe copiado. Las evaluaciones siguen sin guardarse en esta pestaña.','Relatório copiado. As avaliações continuam não salvas nesta aba.','演练报告已复制。评分仍仅位于此标签页，尚未保存。','演習レポートをコピーしました。評価はこのタブ内で未保存のままです。','Rapporto copiato. Le valutazioni restano non salvate in questa scheda.'],
+  // Phone recorder: audio left on the phone.
+  'Audio left on this phone by an earlier pairing could no longer be read and was deleted.': [
+    'L’audio laissé sur ce téléphone par un jumelage précédent n’était plus lisible et a été supprimé.',
+    'El audio que dejó en este teléfono un emparejamiento anterior ya no se podía leer y se eliminó.',
+    'O áudio deixado neste telefone por um pareamento anterior não podia mais ser lido e foi excluído.',
+    '上次配对留在此手机上的音频已无法读取，现已删除。',
+    '以前のペアリングでこの電話に残っていた音声は読み取れなくなっていたため、削除しました。',
+    'L’audio lasciato su questo telefono da un abbinamento precedente non era più leggibile ed è stato eliminato.',
+  ],
+  'Audio from this visit is still on this phone. Send it to desktop review before you close or reload this page.': [
+    'De l’audio de cette visite est encore sur ce téléphone. Envoyez-le à la révision sur l’ordinateur avant de fermer ou d’actualiser cette page.',
+    'Aún hay audio de esta visita en este teléfono. Envíelo a la revisión en el escritorio antes de cerrar o recargar esta página.',
+    'Ainda há áudio desta consulta neste telefone. Envie-o para revisão no computador antes de fechar ou recarregar esta página.',
+    '本次就诊的音频仍在此手机上。请在关闭或刷新此页面之前将其发送到电脑端审阅。',
+    'この診察の音声がまだこの電話に残っています。このページを閉じるか再読み込みする前に、デスクトップの確認画面に送信してください。',
+    'L’audio di questa visita è ancora su questo telefono. Lo invii alla revisione sul computer prima di chiudere o ricaricare la pagina.',
+  ],
 } satisfies Record<string,Row>;

@@ -20,6 +20,9 @@ import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthInd
 import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
 import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
 import { validatePassword, passwordProblemText, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
+import { pendingInvitationId } from '@/lib/pendingInvitation';
+import { sessionEnd } from '@/lib/signOutDestination';
+import { authProblemText, type AuthProblem } from '@/lib/authProblem';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { publicSiteUrl } from '@/lib/publicSite';
@@ -72,7 +75,7 @@ function suggestedAccountCountry(hint: ReturnType<typeof browserRegion>): Countr
 
 function AuthForm() {
   const ui = useUiTranslation();
-  const { user, loading, signIn, signUp, verifyTwoFactor } = useAuth();
+  const { user, loading, signIn, signUp, verifyTwoFactor, signOut } = useAuth();
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -87,6 +90,12 @@ function AuthForm() {
   // Office staff arrive from the front desk, usually from their clinic's
   // invitation link: not a clinician's sign-up, and no clinician's plan.
   const forStaff = next === 'front-desk';
+  // A colleague's invitation link was opened before signing in; it is kept until
+  // the dashboard (lib/pendingInvitation). It works for one address only, and
+  // this is the page where that address is chosen.
+  const [invited] = useState(() => !forStaff && pendingInvitationId() !== null);
+  // Why the last session here ended, when nobody asked for it to.
+  const [ended] = useState(() => sessionEnd(searchParams.get('ended')));
   const channel = forStaff ? null : searchParams.get('partner');
   const [partner, setPartner] = useState<{ code: string; name: string; sso: boolean } | null>(null);
   useEffect(() => {
@@ -116,6 +125,12 @@ function AuthForm() {
   // at once, unlike GoTrue's flow where the token was already exchanged for a
   // session before this form ever rendered.
   const [resetToken, setResetToken] = useState<string | null>(null);
+  // This page was opened from a password link. Read before the first render, so
+  // that being signed in cannot redirect away before the link has been looked at.
+  const [fromResetLink] = useState(() => searchParams.get('mode') === 'reset' && Boolean(searchParams.get('token')));
+  // Why the last attempt to set a password from the link was refused. Kept on
+  // the page, beside the way to get another link, rather than in a toast.
+  const [resetProblem, setResetProblem] = useState<string | null>(null);
   const initialMarket = useRef(publicSelection());
   const countryChosen = useRef(initialMarket.current !== 'auto');
   const [formData, setFormData] = useState(() => ({
@@ -235,7 +250,7 @@ function AuthForm() {
       })
         .then(async (res) => {
           const body = await res.json().catch(() => null);
-          if (!res.ok) throw new Error(body?.error ?? 'Sign-in link is invalid or has expired');
+          if (!res.ok) throw Object.assign(new Error(body?.error ?? 'Sign-in link refused'), { code: body?.code ?? 'invalid_token', status: res.status });
           if (body?.passwordCleared) {
             toast({
               title: ui('Email address verified'),
@@ -255,8 +270,8 @@ function AuthForm() {
           await supabase.auth.setSession({ access_token: body.accessToken, refresh_token: '' });
           navigate('/app');
         })
-        .catch((err) => {
-          toast({ title: ui('Sign In Failed'), description: err.message, variant: 'destructive' });
+        .catch((err: AuthProblem) => {
+          toast({ title: ui('Sign In Failed'), description: authProblemText(err, ui), variant: 'destructive' });
           setMode('signin');
         });
     }
@@ -302,12 +317,9 @@ function AuthForm() {
         });
         const body = await res.json().catch(() => null);
         if (!res.ok) {
-          toast({
-            title: ui('Error'),
-            description: body?.error ?? ui('This link is invalid or has expired.'),
-            variant: 'destructive',
-          });
+          setResetProblem(body?.code === 'invalid_token' || !body?.error ? ui('This link is invalid or has expired.') : body.error);
         } else {
+          setResetToken(null);
           setMode('password-updated');
           toast({
             title: ui('Password Updated'),
@@ -342,10 +354,10 @@ function AuthForm() {
   // flow this cannot be bypassed by not calling it — no session exists until
   // this succeeds, so there is nothing for the rest of the app to read.
   const handle2FAVerify = async (code: string): Promise<{ success: boolean; error?: string }> => {
-    if (!pendingTwoFactor) return { success: false, error: 'This sign-in has expired. Sign in again.' };
+    if (!pendingTwoFactor) return { success: false, error: ui('This sign-in has expired. Sign in again.') };
 
     const { error } = await verifyTwoFactor(pendingTwoFactor.pendingToken, code);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: authProblemText(error, ui) };
 
     setPendingTwoFactor(null);
     navigate(afterSignIn);
@@ -373,7 +385,10 @@ function AuthForm() {
     );
   }
 
-  if (user) {
+  // Not while a password link is being used. Whoever opened it may be at a
+  // computer a colleague is signed in on: they were sent to the colleague's
+  // dashboard, and the link was gone from the address bar.
+  if (user && !(fromResetLink && mode !== 'signin')) {
     return <Navigate to={afterSignIn} replace />;
   }
 
@@ -397,7 +412,7 @@ function AuthForm() {
       if (error) {
         toast({
           title: ui('Error'),
-          description: error.message,
+          description: authProblemText(error, ui),
           variant: 'destructive',
         });
       } else {
@@ -459,7 +474,7 @@ function AuthForm() {
         if (error) {
           toast({
             title: ui('Sign Up Failed'),
-            description: error.message,
+            description: authProblemText(error, ui),
             variant: 'destructive',
           });
         } else {
@@ -486,7 +501,7 @@ function AuthForm() {
           } else {
             toast({
               title: ui('Sign In Failed'),
-              description: error.message,
+              description: authProblemText(error, ui),
               variant: 'destructive',
             });
           }
@@ -520,7 +535,16 @@ function AuthForm() {
           </div>
           <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Password Updated')}</h1>
           <p className="text-muted-foreground">{ui("Your password has been successfully changed. You can now sign in with your new password.")}</p>
-          <Button variant="medical" onClick={() => setMode('signin')} className="mt-4">{ui("Continue to Sign In")}</Button>
+          {user && (
+            <p className="text-sm text-muted-foreground">
+              {ui('This browser is signed in as {email}. Continuing signs that account out here.', { email: user.email })}
+            </p>
+          )}
+          <Button
+            variant="medical"
+            onClick={() => { if (user) void signOut(); else setMode('signin'); }}
+            className="mt-4"
+          >{ui("Continue to Sign In")}</Button>
         </div>
       </div>
     );
@@ -567,6 +591,18 @@ function AuthForm() {
               />
             </div>
 
+            {resetProblem && (
+              <div role="alert" className="space-y-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                <p>{resetProblem}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => { setResetToken(null); setResetProblem(null); setMode('forgot'); }}
+                >{ui('Send a new link')}</Button>
+              </div>
+            )}
+
             <Button type="submit" variant="medical" className="w-full min-h-11" disabled={isSubmitting}>
               {isSubmitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -574,6 +610,13 @@ function AuthForm() {
                 ui('Update Password')
               )}
             </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              onClick={() => { setResetToken(null); setResetProblem(null); setMode('signin'); }}
+            >
+              <ArrowLeft className="w-4 h-4 mr-2" />{ui('Back to Sign In')}</Button>
           </form>
         </div>
       </div>
@@ -675,6 +718,17 @@ function AuthForm() {
               ? ui(mode === 'signup' ? 'Use the email address your clinic’s invitation was sent to.' : 'Sign in to run your clinic’s front desk.')
               : ui(mode === 'signup' ? 'Create your clinician account' : 'Sign in to your account')}
           </p>
+          {ended && mode === 'signin' && (
+            <p role="status" className="mt-3 rounded-md border bg-card p-3 text-sm">
+              {ui('You were signed out because this computer was not being used.')}
+              {ended === 'idle-note' && <>{' '}{ui('The new note you were writing was kept. Sign in and open New Note to continue it.')}</>}
+            </p>
+          )}
+          {invited && (
+            <p role="status" className="mt-3 rounded-md border bg-card p-3 text-sm">
+              {ui('Your clinic invitation is saved. Use the email address it was sent to, and you can answer it on your dashboard once you are set up.')}
+            </p>
+          )}
         </div>
 
         {/* Social Sign In */}
@@ -749,14 +803,14 @@ function AuthForm() {
               </div>
               {formData.country === 'CA' && (
                 <div className="space-y-2">
-                  <Label htmlFor="province">Province or territory</Label>
+                  <Label htmlFor="province">{ui('Province or territory')}</Label>
                   <Select value={formData.province} onValueChange={(value) => setFormData({ ...formData, province: value })}>
                     <SelectTrigger id="province" className="w-full"><SelectValue placeholder={ui("Optional")} /></SelectTrigger>
                     <SelectContent>
                       {PROVINCES.map((p) => <SelectItem key={p.code} value={p.code}>{p.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">Used to suggest your provincial fee codes and licensing body.</p>
+                  <p className="text-xs text-muted-foreground">{ui('Used to suggest your provincial fee codes and licensing body.')}</p>
                 </div>
               )}
             </>

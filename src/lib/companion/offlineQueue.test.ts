@@ -17,6 +17,7 @@ function memoryStore(): QueueStore & { records: Map<string, QueueRecord> } {
       return [...records.values()].filter(record => record.encounterId === encounterId).sort((a, b) => a.chunkIndex - b.chunkIndex);
     },
     async remove(encounterId, chunkIndex) { records.delete(key(encounterId, chunkIndex)); },
+    async count() { return records.size; },
     async clear() { records.clear(); },
   };
 }
@@ -80,6 +81,40 @@ describe('encrypted companion offline queue', () => {
     expect(store.records.size).toBe(0);
     await expect(queue.pending(ENCOUNTER)).rejects.toThrow(/Unlock/);
     await expect(queue.enqueue(ENCOUNTER, 0, 1000, Int16Array.from([1]))).rejects.toThrow(/Unlock/);
+  });
+
+  it('sends what arrives while it is sending, and leaves a chunk whose upload failed', async () => {
+    const store = memoryStore(), queue = new CompanionOfflineQueue(store);
+    await queue.unlock(SECRET);
+    await queue.enqueue(ENCOUNTER, 0, 1000, Int16Array.from([1]));
+    const sent: number[] = [];
+    // The microphone is still running: a second chunk lands during the first upload.
+    await expect(queue.drain(ENCOUNTER, async chunk => {
+      if (chunk.chunkIndex === 0) await queue.enqueue(ENCOUNTER, 1, 1000, Int16Array.from([2]));
+      sent.push(chunk.chunkIndex);
+    })).resolves.toBe(2);
+    expect(sent).toEqual([0, 1]);
+    expect(store.records.size).toBe(0);
+
+    await queue.enqueue(ENCOUNTER, 2, 1000, Int16Array.from([3]));
+    await expect(queue.drain(ENCOUNTER, async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+    expect(store.records.size).toBe(1);
+  });
+
+  it('clears what an earlier page left, which nobody can read, before it takes a key', async () => {
+    const store = memoryStore(), earlier = new CompanionOfflineQueue(store);
+    await earlier.unlock(SECRET);
+    await earlier.enqueue(ENCOUNTER, 0, 1000, Int16Array.from([1, 2, 3]));
+    // Its own page can still send it, so it is not abandoned yet.
+    expect(await earlier.discardAbandoned()).toBe(0);
+    expect(store.records.size).toBe(1);
+
+    const reopened = new CompanionOfflineQueue(store);
+    expect(await reopened.discardAbandoned()).toBe(1);
+    await reopened.unlock('the-next-pairing-secret');
+    await reopened.enqueue(ENCOUNTER, 0, 1000, Int16Array.from([4]));
+    // One unreadable chunk used to make every later send of the visit fail.
+    expect((await reopened.pending(ENCOUNTER)).map(chunk => [...chunk.pcm])).toEqual([[4]]);
   });
 
   it('does not let a second secret decrypt the first session queue', async () => {

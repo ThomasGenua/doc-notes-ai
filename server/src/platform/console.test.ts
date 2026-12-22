@@ -371,7 +371,8 @@ describe('the administrator console', { skip: !HAS_DB }, () => {
     assert.ok(told, 'the doctor was not told');
 
     assert.equal((await change(`/admin/users/${doctor.id}/status`, { active: true, reason: 'Review closed.' })).status, 200);
-    assert.equal((await call('/billing/status', doctor.token)).status, 200);
+    // Signed in again: the token from before the suspension ended with it.
+    assert.equal((await call('/billing/status', await issue({ userId: doctor.id, email: doctor.email }))).status, 200);
     assert.equal((await user(doctor.id)).professional_verification_status, 'pending');
 
     const mine = (await audit()).filter((event) => event.target_id === doctor.id).map((event) => event.event_type);

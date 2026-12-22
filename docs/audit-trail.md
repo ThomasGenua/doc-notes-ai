@@ -295,6 +295,9 @@ artefact in the chart and is worth stating separately from the rest.
   by jurisdiction, and a default invented here would silently destroy PHI on a
   number nobody chose. The setting UI says plainly that recordings accumulate
   until a period is set.
+- **A legal hold stops it.** Recordings of a patient whose chart is on legal hold
+  are kept until the hold is released, whatever the retention period says. That
+  includes a recording that was started and never finished.
 - **What the purge removes.** `cron-purge-encounter-audio` deletes the audio
   object and nulls `audio_path`/`audio_duration_seconds` for notes older than
   the owning physician's period. The transcript and the note are untouched —

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Patient } from '@/types/medical';
 
 const mocks = vi.hoisted(() => ({
@@ -35,6 +35,7 @@ vi.mock('./PatientTimeline', () => ({ PatientTimeline: () => null }));
 vi.mock('./PatientCommunicationLog', () => ({ PatientCommunicationLog: () => null }));
 vi.mock('./PatientInsuranceView', () => ({ PatientInsuranceView: () => null }));
 vi.mock('./PatientAiConsent', () => ({ PatientAiConsent: () => null }));
+vi.mock('./PatientScreeningResults', () => ({ PatientScreeningResults: ({ patientId }: { patientId: string }) => <div>portal questionnaires of {patientId}</div> }));
 vi.mock('./AIInsightsPanel', () => ({ AIInsightsPanel: () => <div>ai panel</div> }));
 vi.mock('./ClinicalAlertsWidget', () => ({ ClinicalAlertsWidget: (props: Record<string, unknown>) => { mocks.widgetProps = props; return <div>alerts list</div>; } }));
 vi.mock('./PatientPhotoUpload', () => ({ PatientPhotoUpload: (props: Record<string, unknown>) => { mocks.photoProps = props; return <div>photo upload</div>; } }));
@@ -72,6 +73,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 
 import { PatientDetailView } from './PatientDetailView';
+import { unsavedWork } from '@/lib/unsavedWork';
 
 const chart = (over: Partial<Patient> = {}): Patient => ({
   id: 'p1', firstName: 'Ada', lastName: 'Okoye', dateOfBirth: new Date(1962, 3, 11), allergies: [], medicalHistory: [], currentMedications: [],
@@ -100,7 +102,7 @@ beforeEach(() => {
   printWindow = { closed: false, close: vi.fn(), document: { write: vi.fn(), close: vi.fn() } };
   vi.stubGlobal('open', vi.fn(() => { mocks.events.push('open'); return printWindow; }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { unsavedWork.abandon(); cleanup(); vi.unstubAllGlobals(); });
 
 const show = (props: Partial<React.ComponentProps<typeof PatientDetailView>> = {}) =>
   render(<PatientDetailView patient={chart()} onBack={() => {}} {...props} />);
@@ -115,6 +117,16 @@ describe('booking the next visit from the chart', () => {
     cleanup();
     show({ patient: chart({ archivedAt: new Date() }) });
     expect(screen.queryByRole('button', { name: 'Book next visit' })).toBeNull();
+  });
+});
+
+describe('what the patient answered on the portal', () => {
+  it('is at the top of the chart, and not on a chart being created', () => {
+    show();
+    expect(screen.getByText('portal questionnaires of p1')).toBeTruthy();
+    cleanup();
+    show({ patient: null });
+    expect(screen.queryByText(/portal questionnaires/)).toBeNull();
   });
 });
 
@@ -199,6 +211,58 @@ describe('saving the chart', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.updates).toHaveLength(1));
     expect(mocks.updates[0]!.retention_until).toBe('2040-06-30');
+  });
+});
+
+describe('leaving a chart with something typed', () => {
+  const type = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } });
+
+  it('asks first, saves when told to, and has nothing left to ask about', async () => {
+    // It went without a word: a new patient half typed in was simply gone.
+    const leave = vi.fn();
+    show();
+    expect(unsavedWork.hasDirty()).toBe(false);
+    type('phone', '416-555-0101');
+    expect(unsavedWork.hasDirty()).toBe(true);
+    void unsavedWork.request(leave);
+    expect(leave).not.toHaveBeenCalled();
+    await act(async () => { await unsavedWork.decide('save'); });
+    expect(mocks.updates).toHaveLength(1);
+    expect(mocks.updates[0]!.phone).toBe('416-555-0101');
+    expect(leave).toHaveBeenCalledOnce();
+    expect(unsavedWork.hasDirty()).toBe(false);
+  });
+
+  it('stays when the chart cannot be saved, and puts the chart back when the typing is thrown away', async () => {
+    const leave = vi.fn();
+    show();
+    type('firstName', ' ');
+    void unsavedWork.request(leave);
+    await act(async () => { await unsavedWork.decide('save'); });
+    expect(mocks.updates).toHaveLength(0);
+    expect(leave).not.toHaveBeenCalled();
+    await act(async () => { await unsavedWork.decide('discard'); });
+    expect(leave).toHaveBeenCalledOnce();
+    expect((document.getElementById('firstName') as HTMLInputElement).value).toBe('Ada');
+  });
+
+  it('does not ask on a change of tab, which loses nothing', () => {
+    show();
+    type('phone', '416-555-0101');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Alerts/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Alerts/ }));
+    expect(screen.getByText('alerts list')).toBeTruthy();
+    expect(unsavedWork.hasDirty()).toBe(true);
+  });
+
+  it('writes the chart once, however fast Save is pressed', async () => {
+    const onBack = vi.fn();
+    show({ onBack });
+    const save = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+    expect(mocks.updates).toHaveLength(1);
   });
 });
 

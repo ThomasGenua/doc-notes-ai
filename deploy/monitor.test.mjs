@@ -52,8 +52,10 @@ it('checks the app shell, liveness, readiness and the ops status', async () => {
   assert.equal(results['api /health'].ok, true);
   assert.equal(results['api /ready'].ok, false);
   assert.match(results['api /ready'].detail, /503/);
-  assert.equal(results['api /ops/status'].ok, false);
-  assert.match(results['api /ops/status'].detail, /overdue: backup/);
+  // The endpoint is answering; what it reports is a check of its own.
+  assert.equal(results['api /ops/status'].ok, true);
+  assert.equal(results['job backup'].ok, false);
+  assert.equal(results['job backup'].detail, 'overdue');
   // The secret only goes to /ops/status.
   for (const r of seen.filter((s) => s.url !== '/ops/status')) assert.equal(r.headers['x-cron-secret'], undefined);
 });
@@ -76,6 +78,28 @@ it('flags a certificate close to expiry and low disk space', async () => {
   assert.equal(byName['tls api.example.test'].ok, false);
   assert.equal(byName.disk.ok, false);
   assert.match(byName.disk.detail, /4% free/);
+});
+
+it('alerts when another job falls behind while one already is, and when one recovers', async () => {
+  const failingWith = async (body, status = 503) => {
+    const results = await runChecks({ ...readConfig({ MONITOR_API_URL: 'http://127.0.0.1:1', CRON_SECRET: 's' }) }, {
+      get: async (url) => (url.pathname === '/ops/status' ? { status, error: null, body: JSON.stringify(body) } : { status: 200, error: null }),
+    });
+    return results;
+  };
+  const drillOnly = await failingWith({ overdueJobs: ['restore-drill'] });
+  const { failing } = decideAlert(drillOnly, null);
+  assert.deepEqual(failing, ['job restore-drill']);
+  assert.equal(decideAlert(await failingWith({ overdueJobs: ['restore-drill'] }), failing).send, false);
+
+  const both = decideAlert(await failingWith({ overdueJobs: ['restore-drill', 'backup'], failedLoginWarning: true }), failing);
+  assert.equal(both.send, true, 'the backup stopping went unreported');
+  assert.deepEqual(both.failing, ['failed sign-ins', 'job backup', 'job restore-drill']);
+  assert.equal(decideAlert(await failingWith({ overdueJobs: [] }, 200), both.failing).send, true);
+
+  // A 503 with nothing in it is a fault, not a report.
+  const [status] = (await failingWith({})).filter((r) => r.name === 'api /ops/status');
+  assert.equal(status.ok, false);
 });
 
 it('alerts on a change only, including recovery', () => {

@@ -3,6 +3,8 @@
  * and default fee codes a clinician sees. Defaults are editable suggestions,
  * never auto-submitted; the clinician confirms the code before billing.
  */
+import { inEnglish, type Translate } from './uiMessages';
+
 export type ProvinceCode = 'ON' | 'BC' | 'AB' | 'QC' | 'MB' | 'SK' | 'NS' | 'NB' | 'NL' | 'PE' | 'YT' | 'NT' | 'NU';
 
 export interface Province {
@@ -45,11 +47,11 @@ export function findProvince(code: string | null | undefined): Province | undefi
 }
 
 /** Label for the license field in setup. */
-export function licenseLabel(country: string, province?: string | null): string {
-  if (country === 'GB') return 'GMC registration number (optional)';
-  if (country === 'US') return 'State medical license (optional)';
+export function licenseLabel(country: string, province?: string | null, ui: Translate = inEnglish): string {
+  if (country === 'GB') return ui('GMC registration number (optional)');
+  if (country === 'US') return ui('State medical license (optional)');
   const p = findProvince(province);
-  return p ? `${p.college} registration number (optional)` : 'Provincial college registration (optional)';
+  return p ? ui('{college} registration number (optional)', { college: p.college }) : ui('Provincial college registration (optional)');
 }
 
 export type BillableService = 'econsult' | 'group_visit';

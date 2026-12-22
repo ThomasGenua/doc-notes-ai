@@ -1104,7 +1104,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
       await waitFor(() => expect(record.hasAttribute('disabled')).toBe(false));
       fireEvent.click(record);
       expect(dictation.toggleListening).not.toHaveBeenCalled();
-      expect(refused).toHaveBeenCalledWith({ code: 'trial_ended', acted: true });
+      expect(refused).toHaveBeenCalledWith({ code: 'trial_ended', acted: true, asked: true });
 
       // Free notes left, or a plan that could not be read: the recording starts.
       planStatusStore.clear();

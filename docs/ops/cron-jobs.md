@@ -13,7 +13,7 @@ The application defines the work; **the host scheduler must actually run it**. M
 | Audio retention purge | Existing audio retention path / `AUDIO_RETENTION_DAYS` | Daily | Privacy |
 | Followed research questions | API scheduler job `research-question-watches` (see [Research Hub](../research-hub.md#follow-a-question)); monitor `GET /cron/status` | Every five minutes, processing completed UTC days | Deployment |
 | Clinic protocol source checks | API job `protocol-source-reviews`; monitor `GET /cron/status` and the last successful check shown per source | Polls every five minutes; up to eight due PMIDs per run, daily per link; failed fetches retry after 30 minutes | Deployment |
-| Reminder email nudges | API job `reminder-notifications`; monitor `GET /cron/status` and the `detail` counts on each run | Hourly, in-process. One email per appointment; portal nudges at most every 24 hours; follow-up nudges at most every 7 days; opt-outs honoured before every send | Deployment + privacy |
+| Reminder email nudges | API job `reminder-notifications`; monitor `GET /cron/status` and the `detail` counts on each run | Hourly, in-process. One email per appointment time, so a visit that is moved is reminded again; portal nudges at most every 24 hours; follow-up nudges at most every 7 days; opt-outs honoured before every send | Deployment + privacy |
 | Certificate expiry | Monitor TLS notAfter | Daily | Deployment |
 | Dependency / image updates | Rebuild from lockfiles; do not auto-merge to `main` | Weekly review | Deployment |
 | Pilot metrics snapshot | `npx tsx server/scripts/pilot-report.ts` | Weekly during pilot | Deployment |
@@ -28,7 +28,7 @@ Before enabling it for a clinic:
 
 - Set `RESEND_API_KEY` and `MAIL_FROM` on the API host. Without a key, production refuses to send rather than silently dropping mail.
 - Verify the sending domain with SPF, DKIM and DMARC, then send one real message to a controlled inbox. A green test suite does not prove inbox placement.
-- Confirm `APP_URL` is the public portal URL. Every message links to `${APP_URL}/portal`; the unsubscribe link is `${APP_URL}/notifications/unsubscribe?token=…`.
+- Confirm `APP_URL` is the public portal URL. Every message links to `${APP_URL}/portal`; the unsubscribe link is `${API_URL}/notifications/unsubscribe?token=…`, because the API answers it.
 - Decide whether the practice may include its own name in the email (`include_clinic_name`, off by default).
 - Watch the `sent`, `failed` and `optedOut` counts in the run detail. A failed send is logged and does not stop the next patient; repeated failures point at the provider or the domain, not the scheduler.
 - Do not enable it for a practice until the clinic has reviewed the wording and the opt-out route with its privacy lead.

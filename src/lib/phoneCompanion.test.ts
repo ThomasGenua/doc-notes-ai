@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {PhoneCompanion} from './phoneCompanion';
 const pair={id:'pair',participant:'secret',code:'123456',expiresAt:'2099-01-01'};
 beforeEach(()=>{vi.useFakeTimers();Object.defineProperty(document,'hidden',{configurable:true,value:false});});
@@ -21,6 +21,52 @@ it('stops the microphone when the phone page is hidden',async()=>{
   vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:async()=>stream}});
   const request=vi.fn().mockImplementation(async(path:string)=>({data:path.endsWith('/join')?pair:{approved:true,phoneJoined:true,description:null},error:null}));
   const state=vi.fn(),link=new PhoneCompanion('phone',state,vi.fn(),vi.fn(),request);await link.join('invite');await vi.advanceTimersByTimeAsync(1);await link.share();Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));expect(stop).toHaveBeenCalledOnce();expect(state).toHaveBeenCalledWith('ended');
+});
+describe('sending the buffered audio', () => {
+  const joined = async (handoff: () => Promise<{ recordingId: string; uploaded: number; verified: true }>) => {
+    let chunks = 2;
+    const queue = {
+      usage: vi.fn(async () => ({ durationMs: chunks * 1000, byteLength: chunks, chunkCount: chunks, warning: false })),
+      wipe: vi.fn(async () => { chunks = 0; }),
+    };
+    const usage = vi.fn(), state = vi.fn();
+    const request = vi.fn().mockImplementation(async (path: string) => ({ data: path.endsWith('/join') ? pair : { approved: true, phoneJoined: true, description: null }, error: null }));
+    const link = new PhoneCompanion('phone', state, vi.fn(), vi.fn(), request);
+    await link.join('invite');
+    link.setOfflineQueue(queue as never, 'visit', usage, handoff);
+    return { link, queue, usage, state, sentAll: () => { chunks = 0; }, left: (count: number) => { chunks = count; } };
+  };
+  const done = { recordingId: 'r', uploaded: 2, verified: true as const };
+
+  it('still works after locking the phone has ended the pairing', async () => {
+    const phone = await joined(async () => { phone.sentAll(); return done; });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(phone.link.isEnded).toBe(true);
+    await expect(phone.link.sendToDesktopReview()).resolves.toEqual(done);
+    expect(phone.queue.wipe).toHaveBeenCalledOnce();
+    expect(phone.usage).toHaveBeenLastCalledWith(expect.objectContaining({ chunkCount: 0 }));
+  });
+
+  it('keeps the queue and the pairing while anything is still on the phone', async () => {
+    const phone = await joined(async () => { phone.left(1); return done; });
+    await phone.link.sendToDesktopReview();
+    expect(phone.queue.wipe).not.toHaveBeenCalled();
+    expect(phone.link.isEnded).toBe(false);
+    expect(phone.usage).toHaveBeenLastCalledWith(expect.objectContaining({ chunkCount: 1 }));
+    phone.link.close();
+  });
+
+  it('keeps everything when the handoff fails, and can be tried again', async () => {
+    let online = false;
+    const phone = await joined(async () => { if (!online) throw new Error('offline'); phone.sentAll(); return done; });
+    await expect(phone.link.sendToDesktopReview()).rejects.toThrow('offline');
+    expect(phone.queue.wipe).not.toHaveBeenCalled();
+    expect(phone.link.isEnded).toBe(false);
+    online = true;
+    await expect(phone.link.sendToDesktopReview()).resolves.toEqual(done);
+    expect(phone.link.isEnded).toBe(true);
+  });
 });
 it('ends the desktop pairing when the phone has stopped sharing', async () => {
   const request = vi.fn().mockResolvedValueOnce({ data: pair, error: null })

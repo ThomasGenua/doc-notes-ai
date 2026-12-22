@@ -9,7 +9,8 @@
  * No patient identifier belongs in a key, filename or record. A queued record
  * carries only the encounter id, chunk index, duration and the ciphertext
  * envelope. The AES key is derived from the pairing secret at unlock time and
- * is never persisted; wiping the handoff drops the key and every queued chunk.
+ * is never persisted. A chunk leaves the queue only once it has been uploaded;
+ * the last handoff of a pairing then drops the key and whatever is stored.
  */
 
 export const OFFLINE_LIMITS = {
@@ -31,6 +32,8 @@ export interface QueueStore {
   put(record: QueueRecord): Promise<void>;
   list(encounterId: string): Promise<QueueRecord[]>;
   remove(encounterId: string, chunkIndex: number): Promise<void>;
+  /** Chunks held for any encounter. */
+  count(): Promise<number>;
   clear(): Promise<void>;
 }
 
@@ -51,6 +54,7 @@ export type EnqueueResult =
   | { accepted: true; usage: QueueUsage }
   | { accepted: false; reason: 'duration' | 'size'; usage: QueueUsage };
 
+const DRAIN_PASSES = 10;
 const DB_NAME = 'gptdoc-companion-offline';
 const STORE_NAME = 'chunks';
 const KEY_SALT = 'gptdoc-companion-queue-v1';
@@ -96,6 +100,7 @@ export function indexedDbQueueStore(): QueueStore {
       });
     },
     async remove(encounterId, chunkIndex) { await transaction('readwrite', store => store.delete([encounterId, chunkIndex])); },
+    async count() { return transaction('readonly', store => store.count()); },
     async clear() { await transaction('readwrite', store => store.clear()); },
   };
 }
@@ -191,17 +196,42 @@ export class CompanionOfflineQueue {
     return out;
   }
 
-  /** Uploads in order and removes each chunk only after its upload resolved. */
+  /**
+   * Uploads in order and removes each chunk only after its upload resolved.
+   *
+   * Looks again when it reaches the end: the microphone may still be filling
+   * the queue while it is being sent. Bounded, so that a slow connection hands
+   * over what there is rather than chasing the recording for the whole visit;
+   * anything left stays queued for the next time.
+   */
   async drain(encounterId: string, upload: (chunk: QueuedPcm) => Promise<void>): Promise<number> {
-    const chunks = await this.pending(encounterId);
-    for (const chunk of chunks) {
-      await upload(chunk);
-      await this.store.remove(encounterId, chunk.chunkIndex);
+    let sent = 0;
+    for (let pass = 0; pass < DRAIN_PASSES; pass += 1) {
+      const chunks = await this.pending(encounterId);
+      if (!chunks.length) break;
+      for (const chunk of chunks) {
+        await upload(chunk);
+        await this.store.remove(encounterId, chunk.chunkIndex);
+        sent += 1;
+      }
     }
-    return chunks.length;
+    return sent;
   }
 
-  /** Handoff/completion: the key is dropped and the encrypted queue removed. */
+  /**
+   * Deletes what an earlier pairing left behind, and says how many chunks that
+   * was. Its key went with the page it was in, so none of it can be read — and
+   * a single unreadable chunk made every later handoff of the same visit fail,
+   * because they are read together. Does nothing once this queue has a key.
+   */
+  async discardAbandoned(): Promise<number> {
+    if (this.key) return 0;
+    const abandoned = await this.store.count();
+    if (abandoned) await this.store.clear();
+    return abandoned;
+  }
+
+  /** The end of a pairing: the key is dropped and the encrypted queue removed. */
   async wipe(): Promise<void> {
     this.key = null;
     await this.store.clear();

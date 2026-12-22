@@ -34,7 +34,8 @@ interface AuthContextType {
     password: string,
   ) => Promise<{ error: AuthFailure | null; requiresTwoFactor?: boolean; pendingToken?: string }>;
   verifyTwoFactor: (pendingToken: string | null, code: string) => Promise<{ error: Error | null }>;
-  signOut: () => Promise<void>;
+  /** `idle` when the timeout did it rather than the person, so the sign-in page can say so. */
+  signOut: (reason?: 'idle') => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -132,7 +133,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error as Error | null };
   };
 
-  const signOut = async () => {
+  const signOut = async (reason?: 'idle') => {
+    const noteKept = unsavedWork.hasKept();
     unsavedWork.abandon();
     // Demo mode injects a synthetic user, so it must be cleared too or the
     // app keeps treating the visitor as signed in after logout.
@@ -167,7 +169,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     // Hard navigation guarantees every cached view/provider resets. The front
     // desk and the console come back to their own sign-in.
-    window.location.href = signInPageAfterSignOut(window.location.pathname);
+    window.location.href = signInPageAfterSignOut(
+      window.location.pathname,
+      reason === 'idle' ? (noteKept ? 'idle-note' : 'idle') : undefined,
+    );
   };
 
 

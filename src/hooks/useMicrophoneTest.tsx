@@ -5,6 +5,7 @@ import {
   describeCaptureFailure,
   type CaptureFailure,
 } from '@/lib/audioDevices';
+import { useUiTranslation } from './useUiTranslation';
 
 /**
  * A local check that a microphone is producing sound.
@@ -43,6 +44,7 @@ export interface MicrophoneTest {
 }
 
 export function useMicrophoneTest(deviceId: string | null): MicrophoneTest {
+  const translate = useUiTranslation();
   const [testing, setTesting] = useState(false);
   const [level, setLevel] = useState(0);
   const [peak, setPeak] = useState(0);
@@ -156,5 +158,5 @@ export function useMicrophoneTest(deviceId: string | null): MicrophoneTest {
     release();
   }, [release]);
 
-  return { testing, level, peak, noInputDetected, error, failure, start, stop };
+  return { testing, level, peak, noInputDetected, error: error === null ? null : translate(error), failure, start, stop };
 }

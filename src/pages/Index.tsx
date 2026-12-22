@@ -12,6 +12,7 @@ import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
 import { fetchPatients as fetchActivePatients, patientFromRow, type PatientRowShape, type PatientsClient } from '@/lib/patientRows';
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { PermissionsRefreshBanner } from "@/components/medical/PermissionsRefreshBanner";
+import { StartedNoteNotice } from "@/components/medical/StartedNoteNotice";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
@@ -42,6 +43,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DemoBanner } from "@/components/DemoBanner";
 import { PlanAccessNotices } from "@/components/medical/PlanAccessNotices";
+import { announcePlanRefused, newVisitRefusal } from "@/lib/planAccess";
+import { planStatusStore } from "@/lib/planStatusStore";
 
 // Lazy-load layout components to break circular dependency chains
 const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ default: m.Sidebar })));
@@ -183,10 +186,11 @@ const EconsultsView = lazy(() => import("@/components/medical/EconsultsView").th
 const GroupVisitsView = lazy(() => import("@/components/medical/GroupVisitsView").then(m => ({ default: m.GroupVisitsView })));
 
 function ViewLoader() {
+  const ui = useUiTranslation();
   return (
     <div role="status" className="flex-1 flex items-center justify-center gap-2 p-8">
       <Loader2 className="w-6 h-6 animate-spin text-primary" />
-      Loading view…
+      {ui("Loading view…")}
     </div>
   );
 }
@@ -337,12 +341,26 @@ export default function Index() {
     setCurrentView("chat");
   }, [clearMessages, setCurrentView]);
 
+  /**
+   * True, with the reason on screen, when the plan would refuse a new note.
+   *
+   * Asked before the visit is written up, as the recorder asks before it
+   * records. The server refused the note at Save, once it was all typed.
+   */
+  const newNoteRefused = useCallback((): boolean => {
+    const refusal = newVisitRefusal(planStatusStore.get().status);
+    if (!refusal) return false;
+    announcePlanRefused({ code: refusal, acted: true, asked: true });
+    return true;
+  }, []);
+
   const handleNewNote = useCallback(() => {
+    if (newNoteRefused()) return;
     setWorkbenchSeed(null);
     setSelectedNote(null);
     setIsNewNote(true);
     setCurrentView("note-detail");
-  }, [setSelectedNote, setIsNewNote, setCurrentView,setWorkbenchSeed]);
+  }, [newNoteRefused, setSelectedNote, setIsNewNote, setCurrentView,setWorkbenchSeed]);
 
   const handleSelectNote = useCallback((note: PatientNote) => {
     void openNoteSelection(() => {
@@ -377,7 +395,7 @@ export default function Index() {
     if (isNewNote) {
       const { data, error } = await supabase.from('patient_notes').insert(noteData).select('id').single();
       if (error) {
-        toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+        toast({ title: ui('Could not save note'), description: error.message, variant: 'destructive' });
         return false;
       }
       persistedId = data.id;
@@ -394,13 +412,13 @@ export default function Index() {
       if (note.version != null) q = q.eq('version', note.version);
       const { data, error } = await q.select('id').maybeSingle();
       if (error) {
-        toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+        toast({ title: ui('Could not save note'), description: error.message, variant: 'destructive' });
         return false;
       }
       if (!data) {
         toast({
-          title: 'This note was changed by someone else',
-          description: 'Reload the note and try again.',
+          title: ui('This note was changed by someone else'),
+          description: ui('Reload the note and try again.'),
           variant: 'destructive',
         });
         return false;
@@ -425,11 +443,11 @@ export default function Index() {
       );
       if (finished.ok === false) {
         toast({
-          title: 'Note saved, but the visit could not be marked complete',
+          title: ui('Note saved, but the visit could not be marked complete'),
           description: finished.error?.message
             || (finished.reason === 'unread'
-              ? 'The visit status could not be read.'
-              : 'That change is not allowed for a visit in this status.'),
+              ? ui('The visit status could not be read.')
+              : ui('That change is not allowed for a visit in this status.')),
           variant: 'destructive',
         });
       } else {
@@ -451,14 +469,14 @@ export default function Index() {
       setCurrentView("notes");
     }
     return true;
-  }, [user, isNewNote, logAction, toast, acknowledgeSavedNote, acknowledgeCreatedNote, setCurrentView]);
+  }, [user, isNewNote, logAction, toast, ui, acknowledgeSavedNote, acknowledgeCreatedNote, setCurrentView]);
 
   const handleDeleteNote = useCallback(async (noteId: string): Promise<boolean> => {
     const note = notes.find(n => n.id === noteId);
     if (note?.signedAt || note?.status === 'approved') {
       toast({
-        title: 'Signed notes cannot be deleted',
-        description: 'Add an addendum if the record needs a correction.',
+        title: ui('Signed notes cannot be deleted'),
+        description: ui('Add an addendum if the record needs a correction.'),
         variant: 'destructive',
       });
       return false;
@@ -1020,6 +1038,10 @@ export default function Index() {
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
         <PlanAccessNotices view={currentView} onSeePlans={() => setCurrentView("subscription")} />
+        {/* The room the notices above leave. Screens that ask for the full
+            height were given all of it, notices or not, and the end of the
+            note, the patient list or the chart was pushed off the bottom. */}
+        <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<ViewLoader />}>
           {/* Gated where views are dispatched, not only where they are listed.
               The sidebar filters its own links, which hides a route without
@@ -1089,9 +1111,13 @@ export default function Index() {
             <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
           )}
           {currentView === "notes" && (
-            <div className="flex h-full flex-col"><ReviewQueueStart onOpen={async id=>{setReviewQueue(true);await handleOpenNoteById(id,true);}}/>
-              {notesLoading ? <ViewLoader /> : notesError ? <div role="alert" className="p-6">Notes could not be loaded. <button className="underline" onClick={() => void fetchNotes()}>Retry notes</button></div>
+            <div className="flex h-full flex-col">
+              <StartedNoteNotice patients={patients} onOpen={handleNewNote} />
+              <ReviewQueueStart onOpen={async id=>{setReviewQueue(true);await handleOpenNoteById(id,true);}}/>
+              <div className="flex min-h-0 flex-1 flex-col">
+              {notesLoading ? <ViewLoader /> : notesError ? <div role="alert" className="p-6">{ui("Notes could not be loaded.")} <button className="underline" onClick={() => void fetchNotes()}>{ui("Retry notes")}</button></div>
                 : <NotesListView notes={notes} onSelectNote={note=>{setReviewQueue(false);handleSelectNote(note);}}/>}
+              </div>
             </div>
           )}
           {currentView === "day-closeout" && (
@@ -1110,7 +1136,7 @@ export default function Index() {
           {currentView === "note-detail" && (
               <NoteDetailView key={selectedNote?.id ?? workbenchSeed?.documentId ?? 'new-note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients}
               onExitReview={reviewQueue?()=>setReviewQueue(false):undefined}
-              onNextReview={reviewQueue?async()=>{try{const next=await nextReviewNote(selectedNote?.id);if(next)await handleOpenNoteById(next,true);else{setReviewQueue(false);toast({title:'End of this review pass',description:'Earlier or skipped notes may still need review. Restart the queue to check.'});}}catch(error){toast({title:'Review queue unavailable',description:(error as Error).message,variant:'destructive'});}}:undefined}/>
+              onNextReview={reviewQueue?async()=>{try{const next=await nextReviewNote(selectedNote?.id);if(next)await handleOpenNoteById(next,true);else{setReviewQueue(false);toast({title:ui('End of this review pass'),description:ui('Earlier or skipped notes may still need review. Restart the queue to check.')});}}catch(error){toast({title:ui('Review queue unavailable'),description:(error as Error).message,variant:'destructive'});}}:undefined}/>
           )}
           {currentView === "patients" && (
             <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
@@ -1127,7 +1153,7 @@ export default function Index() {
               onOpenNote={handleOpenNoteById}
               onOpenLetter={(kind) => setCurrentView(kind === 'referral_letter' ? 'referral-letter' : 'work-note')}
               onDocumentVisit={selectedPatient ? () => handleDocumentVisit(selectedPatient) : undefined}
-              onOpenWorkbenchDraft={seed=>{setWorkbenchSeed(seed);if(seed.kind==='note'){setSelectedNote(null);setIsNewNote(true);setCurrentView('note-detail');}else if(seed.kind==='referral')setCurrentView('referral-letter');}}
+              onOpenWorkbenchDraft={seed=>{if(seed.kind==='note'&&newNoteRefused())return;setWorkbenchSeed(seed);if(seed.kind==='note'){setSelectedNote(null);setIsNewNote(true);setCurrentView('note-detail');}else if(seed.kind==='referral')setCurrentView('referral-letter');}}
             />
           )}
           {currentView === "prescriptions" && (
@@ -1325,6 +1351,7 @@ export default function Index() {
           )}
           </>)}
         </Suspense>
+        </div>
       </main></OpenChartNoteContext.Provider>
       <Suspense fallback={null}>
         <MobileClinicNav currentView={currentView} onViewChange={setCurrentView} />
@@ -1337,6 +1364,7 @@ export default function Index() {
         <SessionTimeoutWarning
           open={showWarning}
           remainingSeconds={remainingSeconds}
+          unsaved={showWarning && unsavedWork.wouldBeLost()}
           onExtend={extendSession}
           onLogout={logout}
         />

@@ -37,6 +37,7 @@ A platform administrator has full access without a plan.
 | **A subscription that has ended, is set to end, or is paid for by a different Stripe customer does not replace the one in use.** | A clinician who cancels and subscribes again has two, and the first one's late events must not overwrite the second. One who paid twice and cancels one keeps the other: followed to its end, the cancelled one would have closed a paid account. | `subscription-routes.test.ts` |
 | **An account that has a subscription is not sold a second.** Changing the plan, or paying what is owed, is done in Stripe's portal. | A second subscription is a second charge every month. | `subscription-routes.test.ts` |
 | **Two paid subscriptions for one thing are reported**, to the person on their return from checkout and to the operator (`duplicate_subscription`). The account or clinic keeps its access. The same purchase started again within half an hour is answered with the checkout page already open, which can be paid once. | Two pages opened before either is paid can both be, and nobody was told: with a second Stripe customer the second payment was ignored in silence, every month. | `subscription-routes.test.ts`, `SubscriptionView.test.tsx` |
+| **Deleting an account stops what it pays for.** Before anything is deleted every subscription is set not to renew; if Stripe cannot be told, nothing is deleted. Once the account is gone each is cancelled for good. A deletion that fails puts the renewals back. | The row went and the subscription stayed: the card was charged every month for an account nobody could sign in to, to cancel it. | `account/delete-billing.test.ts` |
 | **A payment is applied when the clinician returns from checkout**, without waiting for the webhook. The session is fetched from Stripe and must name the signed-in account. | The webhook can lag the redirect, and a doctor who has just paid would be looking at "no plan". | `subscription-routes.test.ts` |
 
 ## Clinic plan
@@ -53,6 +54,18 @@ One subscription for a practice, charged per seat (CAD 79.00 per doctor seat per
 | **The clinic plan is written only from a subscription fetched from Stripe**, by the same webhook and return-from-checkout path as a personal one, with the same rule against a stale or foreign subscription replacing an active one. The practice is the `practice_id` written into the subscription's metadata at checkout. | As for personal plans. | `subscription-sync.ts` |
 | **Inviting a clinician past the seats paid for says so** before the invitation is created. It is not refused: the colleague keeps their own plan until a seat is added. | The owner may be about to add a seat. | `clinicPlan.test.ts` |
 | **The plan does not share patient charts.** Each clinician's records stay their own. | The same as joining a clinic without a plan. | — |
+
+### Who is in the clinic
+
+The owner and admins see the clinicians under the plan, in the order the seats cover them, once there is more than one (`server/src/billing/clinic-members.ts`, `ClinicianRoster.tsx`).
+
+| Rule | Why | Kept by |
+|---|---|---|
+| **A clinician who has left is taken out, and their seat passes to the next in line.** They keep their account, charts and notes. They lose the clinic's plan, and the front desk loses their schedule. Restoring puts them at the back of the line. | A departed clinician held a paid seat for good: nothing outside the database could take it back. | `billing/clinic-members.test.ts` |
+| **Nobody removes the owner, and an admin changes only providers.** | The same boundary the database draws for signed-in accounts (`guard_practice_role_change`, migration 0052). | `billing/clinic-members.test.ts` |
+| **The owner can hand the clinic to one of its clinicians**, after giving their password (and code) again. They become an administrator; the clinic always has exactly one owner. The new owner is told by email. The plan goes on charging the card on file until the new owner changes it in Stripe's portal. | An owner who left, or stopped wanting to run it, had no way out. It is done by the server: the database still lets no signed-in account make an owner, so an invited admin cannot make themself one. | `billing/clinic-members.test.ts`, `ClinicianRoster.test.tsx` |
+| **An owner whose clinic has other clinicians hands it over before deleting their account.** A clinic with nobody else but office staff closes with the account: its plan and staff seats are cancelled and the staff lose the front desk. | Otherwise nobody could manage the plan of a clinic that is still working. | `account/delete-billing.test.ts` |
+| **A membership goes with its account** (`practice_members_user_id_fkey`, migration 0138). | A deleted receptionist or clinician went on holding a seat that no screen could show. | `account/delete-billing.test.ts` |
 
 ## Office staff seats
 
@@ -77,6 +90,9 @@ A seat for each member of a practice's office staff (an admin/assistant seat), C
 | `POST /billing/checkout/confirm` | signed in | Applies a completed checkout on return. `duplicate: true` when there was an active subscription for the same thing already. |
 | `POST /billing/portal` | signed in | A Stripe customer portal address. |
 | `POST /billing/clinic` | signed in, in no clinic | Creates the clinic `name` names, in the account's country, with the account as its owner. `409 already_in_clinic` for a member of any clinic. |
+| `GET /billing/clinic/clinicians` | practice owner or admin | The clinicians (`practiceId`), in the order the seats cover them, then those who have left. |
+| `PATCH /billing/clinic/clinicians/:userId` | practice owner or admin | Takes a clinician out (`practiceId`, `active: false`) or restores them; answers with the list. |
+| `POST /billing/clinic/clinicians/:userId/owner` | practice owner | Makes that clinician the owner (`practiceId`, `password`, `code`). As few attempts an hour as deleting an account. |
 | `POST /billing/clinic/checkout` | practice owner | A Stripe Checkout address for the practice's clinic plan (`practiceId`, `seats` — doctor seats; seats can be changed on Stripe's page). |
 | `POST /billing/clinic/portal` | practice owner | Stripe's portal for the clinic plan and the office staff seats: seats, card, cancellation. |
 | `POST /billing/clinic/staff/checkout` | practice owner | A Stripe Checkout address for the practice's office staff seats (`practiceId`, `seats` — assistant seats). |

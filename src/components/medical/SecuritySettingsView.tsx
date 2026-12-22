@@ -7,17 +7,6 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { 
   Shield, 
   Key, 
@@ -30,7 +19,6 @@ import {
   Lock,
   Eye,
   EyeOff,
-  Trash2,
   Loader2,
   RefreshCw,
   AudioLines
@@ -58,6 +46,7 @@ import { TwoFactorCodeField } from "@/components/auth/TwoFactorCodeField";
 import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { Translate } from '@/lib/uiMessages';
+import { DeleteAccountCard } from './DeleteAccountCard';
 
 /**
  * A login_attempts row, as the account holder reads it. One literal per
@@ -146,15 +135,8 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
   const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(30);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [signingOutAll, setSigningOutAll] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState('');
-  // Re-authentication for the deletion itself. The server requires whatever
-  // the account actually has, so a password-only account never sees the code
-  // field and an OAuth account with 2FA never sees the password one.
-  const [deletePassword, setDeletePassword] = useState('');
-  const [deleteCode, setDeleteCode] = useState('');
   
   // Password change form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -196,9 +178,7 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
         (!Number.isFinite(audioRetentionDays) ||
           audioRetentionDays < AUDIO_RETENTION_BOUNDS.min ||
           audioRetentionDays > AUDIO_RETENTION_BOUNDS.max)) {
-      toast.error(
-        `Enter between ${AUDIO_RETENTION_BOUNDS.min} and ${AUDIO_RETENTION_BOUNDS.max} days, or leave blank to keep recordings.`,
-      );
+      toast.error(ui('Enter between {min} and {max} days, or leave blank to keep recordings.', { ...AUDIO_RETENTION_BOUNDS }));
       return;
     }
     setSavingRetention(true);
@@ -206,13 +186,13 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
     setSavingRetention(false);
 
     if (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save retention setting');
+      toast.error(ui('That change was not saved.'));
       return;
     }
     toast.success(
       audioRetentionDays === null
-        ? 'Recordings will be kept indefinitely.'
-        : `Recordings will be deleted after ${audioRetentionDays} days.`,
+        ? ui('Recordings will be kept indefinitely.')
+        : ui('Recordings will be deleted after {days} days.', { days: audioRetentionDays }),
     );
   };
 
@@ -220,9 +200,7 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
     if (!Number.isFinite(sessionTimeoutMinutes) ||
         sessionTimeoutMinutes < SESSION_TIMEOUT_BOUNDS.min ||
         sessionTimeoutMinutes > SESSION_TIMEOUT_BOUNDS.max) {
-      toast.error(
-        `Enter between ${SESSION_TIMEOUT_BOUNDS.min} and ${SESSION_TIMEOUT_BOUNDS.max} minutes.`,
-      );
+      toast.error(ui('Enter between {min} and {max} minutes.', { ...SESSION_TIMEOUT_BOUNDS }));
       return;
     }
     setSavingTimeout(true);
@@ -230,12 +208,12 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
     setSavingTimeout(false);
 
     if (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save session timeout');
+      toast.error(ui('That change was not saved.'));
       return;
     }
     // The timer re-arms from this value, so the change is in force immediately
     // rather than at the next sign-in.
-    toast.success(`You will be signed out after ${sessionTimeoutMinutes} minutes of inactivity.`);
+    toast.success(ui('You will be signed out after {minutes} minutes of inactivity.', { minutes: sessionTimeoutMinutes }));
   };
 
   /**
@@ -253,7 +231,7 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
     try {
       const { error } = await supabase.auth.signOut({ scope: 'global' });
       if (error) {
-        toast.error(error.message);
+        toast.error(ui('The other devices were not signed out. Try again.'));
         return;
       }
       // This path calls supabase.auth.signOut() directly rather than going
@@ -726,7 +704,7 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
               )}
               {ui("Sign out on all devices")}
             </Button>
-            <Button variant="ghost" onClick={signOut}>
+            <Button variant="ghost" onClick={() => void signOut()}>
               {ui("Sign out on this device")}
             </Button>
           </div>
@@ -799,194 +777,7 @@ export function SecuritySettingsView({ clinicalSettings = true }: SecuritySettin
         </CardContent>
       </Card>
 
-      {/* Danger Zone - Account Deletion */}
-      <Card className="border-destructive/50">
-        <CardHeader className="bg-destructive/5">
-          <CardTitle className="flex items-center gap-2 text-destructive">
-            <Trash2 className="w-5 h-5" />
-            {ui("Danger Zone")}
-          </CardTitle>
-          <CardDescription>
-            {ui("Irreversible actions that permanently affect your account")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-6">
-          <div className="space-y-4">
-            <div className="p-4 bg-destructive/5 border border-destructive/20 rounded-lg">
-              <h4 className="font-medium text-foreground mb-2">{ui("Delete Account")}</h4>
-              <p className="text-sm text-muted-foreground mb-4">
-                {ui("Permanently delete your account, every patient chart in it and the files you uploaded. This action cannot be undone. The confirmation lists what is deleted and what is kept.")}
-              </p>
-              
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="destructive">
-                    <Trash2 className="w-4 h-4 mr-2" />
-                    {ui("Delete My Account")}
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle className="flex items-center gap-2 text-destructive">
-                      <AlertTriangle className="w-5 h-5" />
-                      {ui("Are you absolutely sure?")}
-                    </AlertDialogTitle>
-                    <AlertDialogDescription className="space-y-4">
-                      <p>
-                        <strong>{ui("This action cannot be undone.")}</strong>{" "}
-                        {ui("This permanently deletes your account and the following from our servers:")}
-                      </p>
-                      <ul className="list-disc list-inside space-y-1 text-sm">
-                        <li>{ui("Your profile and sign-in")}</li>
-                        <li>{ui("Every patient chart: history, notes (including signed notes), letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, forms and documents")}</li>
-                        <li>{ui("Clinic tools: tasks and handoffs, patient intake reports, results follow-up, form drafts and the blank forms you published")}</li>
-                        <li>{ui("Tasks and reminders, messages, scribe workspaces and phrases, templates and favourites")}</li>
-                        <li>{ui("OHIP claims and batches, EMR hand-off records, fax records, lab interface messages, superbills and patient payments")}</li>
-                        <li>{ui("The files you uploaded: documents, photos and recordings")}</li>
-                      </ul>
-                      <p className="text-sm">
-                        <strong>{ui("Kept:")}</strong>{" "}
-                        {ui("The audit log (who opened or changed records) is kept, as are sign-in records and consent and merge history; none of these hold chart content. Records from tools outside the pilot (care plans, flowsheets, medication reconciliations, billing claims and remittances, and AI request logs) are not removed automatically. Contact support to have those removed.")}
-                      </p>
-                      <div className="pt-2">
-                        <Label htmlFor="delete-confirm" className="text-foreground">
-                          {/* The word itself is what the check compares against, so it is
-                              never translated: a French clinician types DELETE. */}
-                          {ui("Type {word} to confirm:", { word: "DELETE" })}
-                        </Label>
-                        <Input
-                          id="delete-confirm"
-                          value={deleteConfirmText}
-                          onChange={(e) => setDeleteConfirmText(e.target.value)}
-                          placeholder="DELETE"
-                          className="mt-2"
-                        />
-                      </div>
-                      {/*
-                        Typing DELETE is this browser checking itself, and it is
-                        worth keeping — it stops the wrong button being clicked.
-                        It is not what makes the deletion safe. The credential
-                        below is, and it is checked by the server.
-                      */}
-                      <div className="pt-2">
-                        <Label htmlFor="delete-password" className="text-foreground">
-                          {ui(twoFactorEnabled || twoFactorUnknown ? "Confirm your password (if you have one):" : "Confirm your password:")}
-                        </Label>
-                        <Input
-                          id="delete-password"
-                          type="password"
-                          autoComplete="current-password"
-                          value={deletePassword}
-                          onChange={(e) => setDeletePassword(e.target.value)}
-                          className="mt-2"
-                        />
-                      </div>
-                      {(twoFactorEnabled || twoFactorUnknown) && (
-                        <div className="pt-2">
-                          <Label htmlFor="delete-code" className="text-foreground">
-                            {ui("Authenticator code, or a backup code:")}
-                          </Label>
-                          <Input
-                            id="delete-code"
-                            inputMode="text"
-                            autoComplete="one-time-code"
-                            value={deleteCode}
-                            onChange={(e) => setDeleteCode(e.target.value)}
-                            className="mt-2"
-                          />
-                        </div>
-                      )}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel
-                      onClick={() => {
-                        setDeleteConfirmText('');
-                        setDeletePassword('');
-                        setDeleteCode('');
-                      }}
-                    >
-                      {ui("Cancel")}
-                    </AlertDialogCancel>
-                    <AlertDialogAction
-                      // At least one credential, not a guess about which. Only
-                      // the server knows whether this account has a password —
-                      // an OAuth account that has enabled 2FA has none — and
-                      // requiring the wrong one here would lock it out of its
-                      // own deletion. Requiring *something* is what stops an
-                      // empty submit spending one of three attempts an hour on
-                      // a message the client could have given for free.
-                      disabled={
-                        deleteConfirmText !== 'DELETE' ||
-                        (!deletePassword && !deleteCode) ||
-                        isDeleting
-                      }
-                      onClick={async (e) => {
-                        e.preventDefault();
-                        if (deleteConfirmText !== 'DELETE') return;
-                        
-                        setIsDeleting(true);
-                        try {
-                          const { data: { session } } = await supabase.auth.getSession();
-                          
-                          if (!session) {
-                            toast.error(ui("Please sign in again to delete your account"));
-                            return;
-                          }
-
-                          const response = await supabase.functions.invoke('delete-account', {
-                            headers: {
-                              Authorization: `Bearer ${session.access_token}`,
-                            },
-                            // The server decides which of these it needs; an
-                            // account with no password ignores the first and an
-                            // account without 2FA ignores the second.
-                            body: { password: deletePassword, code: deleteCode },
-                          });
-
-                          if (response.error) {
-                            throw new Error(response.error.message || 'Failed to delete account');
-                          }
-
-                          // The server says whether the uploaded files could be
-                          // removed too. If not, the account is gone but the
-                          // files are not, and the clinician is told so.
-                          const storageCleared = (response.data as { storageCleared?: boolean | null } | null)?.storageCleared;
-                          if (storageCleared === false) {
-                            toast.warning(ui("Your account was deleted, but some stored files could not be removed. Contact support to have them removed."));
-                          } else {
-                            toast.success(ui("Account deleted successfully"));
-                          }
-                          await signOut();
-                          navigate('/');
-                        } catch (error) {
-                          console.error('Account deletion error:', error);
-                          toast.error(error instanceof Error ? error.message : 'Failed to delete account');
-                        } finally {
-                          setIsDeleting(false);
-                        }
-                      }}
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    >
-                      {isDeleting ? (
-                        <>
-                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          {ui("Deleting...")}
-                        </>
-                      ) : (
-                        <>
-                          <Trash2 className="w-4 h-4 mr-2" />
-                          {ui("Delete Account Permanently")}
-                        </>
-                      )}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <DeleteAccountCard officeStaff={!clinicalSettings} />
     </div>
   );
 }

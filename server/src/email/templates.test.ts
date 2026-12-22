@@ -41,6 +41,7 @@ describe('account emails', () => {
   const cases = [
     { name: 'verification', build: () => templates.verifyEmail('tok-v'), mode: 'verify', token: 'tok-v', english: /Confirm your email address/, french: /Confirmez votre adresse courriel/ },
     { name: 'password reset', build: () => templates.passwordReset('tok-r'), mode: 'reset', token: 'tok-r', english: /choose a new password/, french: /choisir un nouveau mot de passe/ },
+    { name: 'finished sign-up', build: () => templates.finishSignUp('tok-f'), mode: 'reset', token: 'tok-f', english: /Choose a password to finish/, french: /Choisissez un mot de passe pour terminer/ },
     { name: 'sign-in link', build: () => templates.magicLink('tok-m'), mode: 'magic', token: 'tok-m', english: /Sign in with this link/, french: /Connectez-vous avec ce lien/ },
   ];
 
@@ -59,8 +60,23 @@ describe('account emails', () => {
     });
   }
 
+  it('tells a clinic’s new owner what is theirs now, and does not put the clinic’s own words under our name', () => {
+    const mail = accountMail('new-owner@example.test', { kind: 'clinicOwner' });
+    assert.match(mail.subject, /GPTDoc .*\/ .*GPTDoc/);
+    assert.match(mail.text, /previous owner’s card[\s\S]*carte de l’ancien propriétaire/);
+  });
+
+  it('tells an address that already has an account how to get into it, in both languages', () => {
+    const mail = accountMail('here-already@example.test', { kind: 'accountExists' });
+    assert.match(mail.subject, /GPTDoc .*\/ .*GPTDoc/);
+    assert.match(mail.text, /already has an account[\s\S]*a déjà un compte/);
+    assert.equal(mail.text.match(/\/auth\n/g)?.length, 2, 'the way in, once in each half');
+    assert.doesNotMatch(mail.text, /token=/, 'nothing in it opens the account');
+  });
+
   it('keeps the expiry the same in both languages', () => {
     assert.match(templates.verifyEmail('t').text, /expires in 24 hours[\s\S]*expire dans 24 heures/);
+    assert.match(templates.finishSignUp('t').text, /expires in 24 hours[\s\S]*expire dans 24 heures/);
     assert.match(templates.passwordReset('t').text, /expires in 60 minutes[\s\S]*expire dans 60 minutes/);
     assert.match(templates.magicLink('t').text, /expires in 15 minutes[\s\S]*expire dans 15 minutes/);
   });

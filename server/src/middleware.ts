@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { ipKeyGenerator, rateLimit, type Options } from 'express-rate-limit';
+import { accountRefusal } from './auth/account-state.js';
 import { verifyAccessToken } from './auth/tokens.js';
 import { accessRefusal, accountAccess, aiAccessRefusal, type AccessLevel } from './billing/access.js';
 import type { Actor } from './db.js';
-import { adminPool } from './db.js';
 
 /**
  * Shared HTTP middleware.
@@ -53,38 +53,15 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
 
   void verifyAccessToken(header.slice(7))
     .then((claims) => {
-      // JWTs are intentionally short-lived, but a suspension must not leave a
-      // clinician or administrator with up to fifteen minutes of access. The
-      // current account state is checked for every protected request; refresh
-      // sessions are revoked separately by the suspension action.
-      void adminPool
-        .query<{
-          is_active: boolean;
-          platform_role: 'doctor' | 'superadmin';
-          professional_verification_status: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
-          professional_verification_deadline: Date;
-        }>(
-          `SELECT is_active,platform_role,professional_verification_status,
-                  professional_verification_deadline
-             FROM public.users WHERE id=$1`,
-          [claims.sub],
-        )
-        .then(({ rows }) => {
-          const account = rows[0];
-          if (!account?.is_active) {
-            res.status(403).json({ error: 'This account has been suspended. Please contact the GPTDoc administrator.', code: 'account_inactive' });
+      // A valid token is not enough: the account is read on every request, so
+      // a suspension or "sign out everywhere" takes effect now rather than
+      // when the token runs out. See auth/account-state.ts.
+      void accountRefusal(claims)
+        .then((refusal) => {
+          if (refusal) {
+            res.status(refusal.status).json(refusal.body);
             return;
           }
-
-          if (account.platform_role === 'doctor' && account.professional_verification_status === 'suspended') {
-            res.status(403).json({
-              error: 'This account has been suspended. Please contact the GPTDoc administrator.',
-              code: 'professional_verification_suspended',
-            });
-            return;
-          }
-          // PENDING verification never blocks a paying doctor. The five-day
-          // window is an administrative SLA only; SUSPENDED uses is_active.
           req.actor = { userId: claims.sub, email: claims.email };
           next();
         })

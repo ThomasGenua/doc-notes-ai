@@ -5,6 +5,8 @@ import { Label } from '@/components/ui/label';
 import { Mail, Loader2, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { authProblemText } from '@/lib/authProblem';
 
 interface MagicLinkButtonProps {
   email?: string;
@@ -12,6 +14,7 @@ interface MagicLinkButtonProps {
 }
 
 export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: MagicLinkButtonProps) {
+  const ui = useUiTranslation();
   const [showEmailInput, setShowEmailInput] = useState(false);
   const [email, setEmail] = useState(initialEmail);
   const [isLoading, setIsLoading] = useState(false);
@@ -19,7 +22,7 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
 
   const handleSendMagicLink = async () => {
     if (!email.trim()) {
-      toast.error('Please enter your email address');
+      toast.error(ui('Please enter your email address'));
       return;
     }
 
@@ -33,10 +36,10 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
       });
 
       if (error) {
-        toast.error(error.message);
+        toast.error(authProblemText(error, ui));
       } else {
         setIsSent(true);
-        toast.success('Magic link sent! Check your inbox.');
+        toast.success(ui('Sign-in link sent. Check your inbox.'));
         onEmailSent?.(email);
       }
     } finally {
@@ -48,9 +51,9 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
     return (
       <div className="text-center py-4 px-6 bg-primary/5 rounded-lg border border-primary/20">
         <CheckCircle2 className="w-8 h-8 text-primary mx-auto mb-2" />
-        <p className="text-sm font-medium text-foreground">Magic link sent!</p>
+        <p className="text-sm font-medium text-foreground">{ui('Sign-in link sent')}</p>
         <p className="text-xs text-muted-foreground mt-1">
-          Check your inbox at <strong>{email}</strong>
+          {ui('Check your inbox at')} <strong translate="no">{email}</strong>
         </p>
         <Button
           variant="link"
@@ -62,7 +65,7 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
           }}
           className="mt-2"
         >
-          Send to a different email
+          {ui('Send to a different email')}
         </Button>
       </div>
     );
@@ -77,15 +80,16 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
             size="icon"
             className="h-6 w-6"
             onClick={() => setShowEmailInput(false)}
+            aria-label={ui('Back')}
           >
             <ArrowLeft className="w-4 h-4" />
           </Button>
-          <span className="text-sm font-medium">Sign in with email link</span>
+          <span className="text-sm font-medium">{ui('Sign in with an email link')}</span>
         </div>
         
         <div className="space-y-2">
           <Label htmlFor="magic-link-email" className="text-xs">
-            Enter your email address
+            {ui('Enter your email address')}
           </Label>
           <Input
             id="magic-link-email"
@@ -109,13 +113,13 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
           ) : (
             <>
               <Mail className="w-4 h-4 mr-2" />
-              Send Magic Link
+              {ui('Send the link')}
             </>
           )}
         </Button>
         
         <p className="text-xs text-muted-foreground text-center">
-          We'll send you a link to sign in without a password
+          {ui('We’ll send you a link to sign in without a password.')}
         </p>
       </div>
     );
@@ -128,7 +132,7 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
       onClick={() => setShowEmailInput(true)}
     >
       <Mail className="w-4 h-4 mr-2" />
-      Sign in with Email Link
+      {ui('Sign in with an email link')}
     </Button>
   );
 }

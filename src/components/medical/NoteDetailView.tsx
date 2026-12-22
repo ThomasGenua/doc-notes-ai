@@ -54,6 +54,9 @@ import { useReviewSessionSync } from '@/hooks/useReviewSessionSync';
 import { audioLinkForQuote, transcriptHash, type ListeningIndex } from "@/lib/audioReviewIndex";
 import { ListeningIndexPanel } from "./ListeningIndexPanel";
 import { useAuditLog } from "@/hooks/useAuditLog";
+import { useDemoMode } from "@/hooks/useDemoMode";
+import { useNewNoteDraft } from "@/hooks/useNewNoteDraft";
+import { draftExcerpt } from "@/lib/newNoteDraft";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
 import { escapeHtml } from "@/lib/htmlEscape";
@@ -315,6 +318,21 @@ export function NoteDetailView({
     status: (note?.status ?? "draft") as NoteStatus,
     rejectionReason: note?.rejectionReason ?? "",
   });
+  // The same protection for a note that has no row yet: kept while it is typed,
+  // on no chart, and offered back if this page ends before it is saved.
+  const { isDemoMode } = useDemoMode();
+  const newNoteDraft = useNewNoteDraft({
+    physicianId: user?.id ?? null,
+    enabled: isNew && !note && !isDemoMode,
+    offer: !workbenchSeed,
+    fields: {
+      patientId: chartPatientId,
+      appointmentId: linkedVisitId,
+      chiefComplaint: formData.chiefComplaint,
+      notes: formData.notes,
+      transcript: formData.transcript,
+    },
+  });
   const [regenerating, setRegenerating] = useState(false);
   // Computed here rather than reused from the `isLocked` declared below: this
   // is the one place that needs it before that point in the component, and a
@@ -479,6 +497,8 @@ export function NoteDetailView({
     isLocked || !chartPatient
       ? formData.patientName
       : `${chartPatient.firstName} ${chartPatient.lastName}`;
+  /** What the line under the patient says about text that is not in the record. */
+  const shownSaveState = isNew ? newNoteDraft.state : saveState;
   /** Whether this note still needs to be put on a chart. */
   const needsChart = !note?.patientId;
   /**
@@ -1149,6 +1169,9 @@ export function NoteDetailView({
    * them whether they are sure.
    */
   const openSignDialog = () => {
+    // Asked here, before the read-back. Signing skipped what Save asks for, and
+    // locked "Not specified" and an empty note into the record for good.
+    if (!isLocked && !readyForRecord({ signing: true })) return;
     setAdvanceAfterSign(false);
     setAttested(false);
     setShowSignDialog(true);
@@ -1158,6 +1181,33 @@ export function NoteDetailView({
         setReviewSummary(merged && merged.sessionCount > 0 ? merged : 'unavailable'),
       );
     }
+  };
+
+  /**
+   * What the record needs before this text goes into it, said on the spot, with
+   * the cursor put where the answer goes. A signed note cannot be put right
+   * afterwards, so signing asks for the text as well.
+   */
+  const readyForRecord = ({ signing: toSign = false } = {}): boolean => {
+    const refuse = (title: string, description: string, field: HTMLElement | null) => {
+      toast({ title, description, variant: "destructive" });
+      field?.focus();
+      return false;
+    };
+    if (!notePatientId) {
+      return refuse(
+        ui("Choose a patient"),
+        ui("A note has to be on a chart. Without one it is filed against a name and appears on nobody's record."),
+        document.getElementById("note-patient"),
+      );
+    }
+    if (!formData.chiefComplaint.trim()) {
+      return refuse(ui("Missing Information"), ui("Please fill in the chief complaint."), document.getElementById("chiefComplaint"));
+    }
+    if (toSign && !formData.notes.trim()) {
+      return refuse(ui("This note is empty"), ui("Write the note before signing it. A signed note cannot be changed."), notesRef.current);
+    }
+    return true;
   };
 
   const { phrases: smartPhrases } = useSmartPhrases();
@@ -1223,6 +1273,7 @@ export function NoteDetailView({
     // A smart phrase left a "***" for the doctor to fill. Signing it would lock
     // a placeholder into the legal record, so the dialog refuses until it's gone.
     if (unfilledBlanks(formData.notes) > 0) return;
+    if (!readyForRecord({ signing: true })) { setShowSignDialog(false); return; }
     // Closed before the save, not after: 'approved' is the true reason this
     // visit ended, and the row this closes is itself one of the sessions the
     // merge just below reads back.
@@ -1273,6 +1324,8 @@ export function NoteDetailView({
       toast({ title: ui("Reason required"), description: ui("Add a short rejection reason."), variant: "destructive" });
       return;
     }
+    // A rejected note is filed too, so it needs a chart; it does not need the rest.
+    if (!notePatientId && !readyForRecord()) { setShowRejectDialog(false); return; }
     const rejectedNote = buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() });
     const ok = await onSave(rejectedNote, { stay: true });
     if (ok === false || editorAbandoned.current) return;
@@ -1392,6 +1445,7 @@ export function NoteDetailView({
    * awaited so the removal cannot be overtaken by it.
    */
   const clearDraftAfterSave = async (saved: DraftFields) => {
+    if (isNew) await newNoteDraft.settle();
     draftEpochRef.current += 1;
     try { await draftWriteRef.current; } catch { /* reported where it was made */ }
     if (note?.id) {
@@ -1419,6 +1473,29 @@ export function NoteDetailView({
     setSaveState('clean');
   };
 
+  /** Carries on with a new note that was started earlier and never saved. */
+  const handleContinueEarlier = () => {
+    const draft = newNoteDraft.restore();
+    if (!draft) return;
+    setFormData((prev) => ({
+      ...prev,
+      chiefComplaint: draft.chiefComplaint,
+      notes: draft.notes,
+      transcript: draft.transcript,
+    }));
+    // A chart archived or merged since is not on the list to choose from.
+    const chart = patients.some((patient) => patient.id === draft.patientId) ? draft.patientId : "";
+    if (!chart) return;
+    linkTouchedRef.current = Boolean(draft.appointmentId);
+    setChartPatientId(chart);
+    setLinkedVisitId(draft.appointmentId);
+  };
+
+  const handleDiscardEarlier = async () => {
+    const problem = await newNoteDraft.discardEarlier();
+    if (problem) toast({ title: ui("Could not discard the draft"), description: problem, variant: 'destructive' });
+  };
+
   const handleDiscardDraft = async () => {
     if (!pendingDraft) return;
     const { error } = await deleteDraft(pendingDraft.noteId);
@@ -1435,23 +1512,7 @@ export function NoteDetailView({
 
   const handleSave = async (stay = false) => {
     if (isLocked || editorAbandoned.current) return false;
-    if (!notePatientId) {
-      toast({
-        title: ui("Choose a patient"),
-        description:
-          ui("A note has to be on a chart. Without one it is filed against a name and appears on nobody's record."),
-        variant: "destructive",
-      });
-      return false;
-    }
-    if (!formData.chiefComplaint.trim()) {
-      toast({
-        title: ui("Missing Information"),
-        description: ui("Please fill in the chief complaint."),
-        variant: "destructive",
-      });
-      return false;
-    }
+    if (!readyForRecord()) return false;
 
     const savedNote = buildSaveNote();
     const ok = await onSave(savedNote, { stay: true });
@@ -1468,8 +1529,8 @@ export function NoteDetailView({
     // may not have committed before Back requests navigation in this microtask.
     guardSettled.current = guardSignature;
     toast({
-      title: isNew ? "Note Created" : "Note Saved",
-      description: `Patient note for ${savedNote.patientName} has been ${isNew ? "created" : "updated"}.`,
+      title: isNew ? ui("New note saved") : ui("Note saved"),
+      description: ui("Saved to {name}’s chart. It is not signed yet.", { name: savedNote.patientName }),
     });
     if (!stay) void unsavedWork.request(onBack);
     return true;
@@ -1497,8 +1558,10 @@ export function NoteDetailView({
       setFormData(previous => ({ ...previous, ...baseline }));
       setChartPatientId(note?.patientId ?? ''); setLinkedVisitId(note?.appointmentId ?? ''); setTurns(note?.transcriptTurns ?? []);
       setSaveState('clean');
+      if (isNew) await newNoteDraft.settle();
     },
-    abandon: () => { editorAbandoned.current = true; draftEpochRef.current++; },
+    abandon: () => { editorAbandoned.current = true; draftEpochRef.current++; newNoteDraft.stop(); },
+    kept: () => isNew && newNoteDraft.isKept(),
   });
 
   const handleDelete = async () => {
@@ -1610,7 +1673,9 @@ export function NoteDetailView({
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap justify-end">
+        {/* On a phone the actions are one row that slides sideways, Save first:
+            wrapped, they were five rows and took half the screen. */}
+        <div className="-mx-4 -my-1 flex items-center gap-2 overflow-x-auto px-4 py-1 [&>*]:shrink-0 sm:m-0 sm:flex-wrap sm:justify-end sm:overflow-visible sm:p-0">
           {!isLocked && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -1675,116 +1740,79 @@ export function NoteDetailView({
             </Button>
           )}
           {!isLocked && (
-            <Button variant="medical" onClick={() => void handleSave()} className="min-h-11">
+            <Button variant="medical" onClick={() => void handleSave()} className="order-first min-h-11 sm:order-none">
               <Save className="w-4 h-4" />{ui("Save Note")}</Button>
           )}
         </div>
       </div>
 
+      {/* Everything under the header scrolls as one page. The panels used to sit
+          above the only part that scrolled: once a note was saved they filled
+          the screen, and its text was below the edge with no way down to it. */}
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
       {onNextReview&&onExitReview&&<NoteReviewControls key={note?.id} signed={isLocked} onNext={onNextReview} onSave={()=>handleSave(true)} onExit={onExitReview}
         onSignNext={()=>{openSignDialog();setAdvanceAfterSign(true);}}/>}
-      {!isNew&&note?.patientId&&patients.find((item)=>item.id===note.patientId&&!item.archivedAt)&&<BookNextVisit patient={patients.find((item)=>item.id===note.patientId)!}/>}
-      {!isNew&&note?.signedAt&&note.patientId&&<SignedVisitBooking key={note.id+note.patientId} noteId={note.id} patientId={note.patientId}/>}
-      {!isNew&&note?.signedAt&&note.patientId&&<ChartExpectedTest key={'test:'+note.id+note.patientId} noteId={note.id} patientId={note.patientId}/>}
 
-      {isLocked&&note?.id&&note.patientId&&<NoteLetterFollowThrough patientId={note.patientId} noteId={note.id}
-        onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
-        onStartReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter',sourceNoteId:note.id});onNavigate('referral-letter');});}:undefined}
-        onStartWorkNote={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'work_note',sourceNoteId:note.id});onNavigate('work-note');});}:undefined}/>}
-
-      {!isNew&&note?.id&&note.patientId&&<FinishVisitPanel noteId={note.id} patientId={note.patientId}
-        onDocumentsPrepared={()=>setPaperworkEpoch(e=>e+1)} onOpenDocuments={()=>document.getElementById('visit-document-tabs')?.scrollIntoView({block:'start'})}
-        refreshKey={`${note.version}:${note.signedAt}:${followUpTaskEpoch}:${noteAddenda.length}`}
-        hasUnsavedEdits={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==(note.patientId??'')||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
-        signed={isLocked} onReviewNote={()=>{document.getElementById('notes')?.scrollIntoView({block:'center'});document.getElementById('notes')?.focus();}}
-        onSign={openSignDialog} onInstructions={()=>setInstructionVisit(note.id)}
-        onReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter',...(isLocked?{sourceNoteId:note.id}:{})});onNavigate('referral-letter');});}:undefined}
-        onWorkNote={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'work_note',...(isLocked?{sourceNoteId:note.id}:{})});onNavigate('work-note');});}:undefined}
-        onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
-        onFollowUp={()=>setShowFollowUpReview(true)} onTasks={()=>document.getElementById('finish-visit-tasks')?.scrollIntoView({block:'start'})}
-        onPacket={()=>document.getElementById('finish-visit-packet')?.scrollIntoView({block:'start'})}
-        onHandoff={()=>document.getElementById('finish-visit-handoff')?.scrollIntoView({block:'start'})}/>}
-
-      {!isNew&&note?.id&&note.patientId&&<>
-        <ConsultationCalculators key={JSON.stringify([note.id,chartPatientId])} note={formData.notes}
-          onInsert={!isLocked&&loadedNoteId===note.id&&chartPatientId===note.patientId&&saveState!=='saving'
-            ? text=>setFormData(current=>current.notes.includes(text)?current:{...current,notes:[current.notes.trimEnd(),text].filter(Boolean).join('\n\n')})
-            : null}/>
-        <ResearchWorkbench scope={`${note.patientId}:${note.id}`} region={workspaceRegion.clinicalRegion ?? 'international'} province={workspaceRegion.province}/>
-      </>}
-
-      {/* On the note as well as on the task list. The task screen is not in
-          the pilot surface (viewReadiness.ts), so without this a clinician
-          creates tasks from a note and has nowhere to see them — and "what did
-          this visit commit us to" is a question asked while reading the visit
-          anyway. */}
+      {/* What is next for this visit, short enough to stand above the note. */}
       {!isNew && note?.id && (
-        <div id="finish-visit-tasks"><NoteFollowUpTasks noteId={note.id} epoch={followUpTaskEpoch} /></div>
-      )}
+        <div className="mx-auto max-w-2xl space-y-4 p-4 pb-0 md:p-6 md:pb-0">
+          {!isNew&&note?.patientId&&patients.find((item)=>item.id===note.patientId&&!item.archivedAt)&&<BookNextVisit patient={patients.find((item)=>item.id===note.patientId)!}/>}
+          {!isNew&&note?.signedAt&&note.patientId&&<SignedVisitBooking key={note.id+note.patientId} noteId={note.id} patientId={note.patientId}/>}
+          {!isNew&&note?.signedAt&&note.patientId&&<ChartExpectedTest key={'test:'+note.id+note.patientId} noteId={note.id} patientId={note.patientId}/>}
 
-      {/* A signed note or a draft: composeNotePdf watermarks a draft rather
-          than refusing it, so there is no reason to hide the packet builder
-          until signing — a clinician preparing a referral often wants exactly
-          that, clearly marked. */}
-      {!isNew && note?.id && (
-        <div id="finish-visit-packet"><VisitPacketPanel
-          noteId={note.id}
-          // Signing and correcting both change what a packet holds; the panel
-          // reads its sources again and sets aside a packet built before.
-          refreshKey={`${note.signedAt ? new Date(note.signedAt).getTime() : 'draft'}:${noteAddenda.length}`}
-        /></div>
-      )}
+          {isLocked&&note?.id&&note.patientId&&<NoteLetterFollowThrough patientId={note.patientId} noteId={note.id}
+            onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
+            onStartReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter',sourceNoteId:note.id});onNavigate('referral-letter');});}:undefined}
+            onStartWorkNote={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'work_note',sourceNoteId:note.id});onNavigate('work-note');});}:undefined}/>}
 
-      {isLocked && note?.id && (
-        <div id="finish-visit-handoff"><EmrHandoffCard
-          noteId={note.id}
-          documentHash={note.contentHash}
-          refreshKey={handoffRefreshKey}
-          exportNote={{
-            patientName: formData.patientName || note.patientName,
-            chiefComplaint: formData.chiefComplaint || note.chiefComplaint,
-            noteText: formData.notes || note.notes,
-            // The clinic's calendar day, like every other date on this screen: the
-            // UTC date of an evening visit is tomorrow's.
-            encounterDate: formatClinicTime(
-              note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt),
-              'yyyy-MM-dd',
-            ),
-          }}
-          addenda={noteAddenda}
-          headings={note?.sections?.map((s) => s.heading) ?? []}
-        /></div>
-      )}
+          {!isNew&&note?.id&&note.patientId&&<FinishVisitPanel noteId={note.id} patientId={note.patientId}
+            onDocumentsPrepared={()=>setPaperworkEpoch(e=>e+1)} onOpenDocuments={()=>document.getElementById('visit-document-tabs')?.scrollIntoView({block:'start'})}
+            refreshKey={`${note.version}:${note.signedAt}:${followUpTaskEpoch}:${noteAddenda.length}`}
+            hasUnsavedEdits={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==(note.patientId??'')||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
+            signed={isLocked} onReviewNote={()=>{document.getElementById('notes')?.scrollIntoView({block:'center'});document.getElementById('notes')?.focus();}}
+            onSign={openSignDialog} onInstructions={()=>setInstructionVisit(note.id)}
+            onReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter',...(isLocked?{sourceNoteId:note.id}:{})});onNavigate('referral-letter');});}:undefined}
+            onWorkNote={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'work_note',...(isLocked?{sourceNoteId:note.id}:{})});onNavigate('work-note');});}:undefined}
+            onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
+            onFollowUp={()=>setShowFollowUpReview(true)} onTasks={()=>document.getElementById('finish-visit-tasks')?.scrollIntoView({block:'start'})}
+            onPacket={()=>document.getElementById('finish-visit-packet')?.scrollIntoView({block:'start'})}
+            onHandoff={()=>document.getElementById('finish-visit-handoff')?.scrollIntoView({block:'start'})}/>}
 
-      {/* Prescriptions the signed plan writes out, drafted word for word. */}
-      {isLocked && note?.id && (
-        <PrescriptionDraftsCard noteText={note.notes ?? ''} sections={note.sections ?? []} hasCorrections={noteAddenda.length > 0} />
-      )}
+          {/* On the note as well as on the task list. The task screen is not in
+              the pilot surface (viewReadiness.ts), so without this a clinician
+              creates tasks from a note and has nowhere to see them — and "what did
+              this visit commit us to" is a question asked while reading the visit
+              anyway. */}
+          {!isNew && note?.id && (
+            <div id="finish-visit-tasks"><NoteFollowUpTasks noteId={note.id} epoch={followUpTaskEpoch} /></div>
+          )}
 
-      {/* Any other document the visit calls for, asked for in the clinician's
-          own words. A draft on screen: it changes nothing in the note. */}
-      {!isNew && note?.id && (
-        <WriteFromVisitCard
-          key={note.id}
-          refreshKey={paperworkEpoch}
-          patientId={note.patientId ?? null}
-          noteId={note.id}
-          note={formData.notes || note.notes || ''}
-          transcript={formData.transcript || note.transcript || null}
-          noteLanguage={note.noteLanguage ?? null}
-          signed={isLocked}
-          fileStem={`visit-document-${formatClinicTime(note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt), 'yyyy-MM-dd')}`}
-        />
-      )}
+          {isLocked && note?.id && (
+            <div id="finish-visit-handoff"><EmrHandoffCard
+              noteId={note.id}
+              documentHash={note.contentHash}
+              refreshKey={handoffRefreshKey}
+              exportNote={{
+                patientName: formData.patientName || note.patientName,
+                chiefComplaint: formData.chiefComplaint || note.chiefComplaint,
+                noteText: formData.notes || note.notes,
+                // The clinic's calendar day, like every other date on this screen: the
+                // UTC date of an evening visit is tomorrow's.
+                encounterDate: formatClinicTime(
+                  note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt),
+                  'yyyy-MM-dd',
+                ),
+              }}
+              addenda={noteAddenda}
+              headings={note?.sections?.map((s) => s.heading) ?? []}
+            /></div>
+          )}
 
-      {!isNew && note?.id && (
-        <VisitCopilotPanel
-          key={`copilot:${note.id}`}
-          patientId={note.patientId ?? null}
-          note={formData.notes || note.notes || ''}
-          transcript={formData.transcript || note.transcript || null}
-          signed={isLocked}
-        />
+          {/* Prescriptions the signed plan writes out, drafted word for word. */}
+          {isLocked && note?.id && (
+            <PrescriptionDraftsCard noteText={note.notes ?? ''} sections={note.sections ?? []} hasCorrections={noteAddenda.length > 0} />
+          )}
+        </div>
       )}
 
       {note && (
@@ -2033,7 +2061,7 @@ export function NoteDetailView({
       </Dialog>
 
       {/* Form */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
+      <div className="p-4 md:p-6">
         <div className="max-w-2xl mx-auto space-y-6">
           {!isNew&&note?.id&&note.patientId&&<EncounterDesk patientId={note.patientId} noteId={note.id} signed={isLocked}
             disabled={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==note.patientId||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
@@ -2073,15 +2101,37 @@ export function NoteDetailView({
                 </div>
               )}
 
-              {!isLocked && saveState !== 'clean' && (
+              {newNoteDraft.earlier && (
+                <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
+                  <p className="text-sm font-medium text-foreground">{ui("You started a note and did not save it")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {(() => {
+                      const chart = patients.find((patient) => patient.id === newNoteDraft.earlier?.patientId);
+                      const date = formatClinicTime(new Date(newNoteDraft.earlier.updatedAt), 'yyyy-MM-dd HH:mm');
+                      return chart
+                        ? ui('For {name}, last typed {date}.', { name: `${chart.firstName} ${chart.lastName}`, date })
+                        : ui('Last typed {date}. No patient is chosen.', { date });
+                    })()}
+                  </p>
+                  <p className="text-sm text-foreground break-words" translate="no">{draftExcerpt(newNoteDraft.earlier)}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={handleContinueEarlier}>{ui("Continue this note")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => void handleDiscardEarlier()}>{ui("Discard")}</Button>
+                  </div>
+                </div>
+              )}
+
+              {!isLocked && shownSaveState !== 'clean' && (
                 <p
                   className={
-                    saveState === 'failed'
+                    shownSaveState === 'failed'
                       ? 'text-sm text-destructive'
                       : 'text-sm text-muted-foreground'
                   }
                 >
-                  {describeSaveState(saveState, ui)}
+                  {isNew && shownSaveState === 'saved'
+                    ? ui('Kept as you type. It goes on the chart when you save it.')
+                    : describeSaveState(shownSaveState, ui)}
                 </p>
               )}
 
@@ -2763,6 +2813,59 @@ export function NoteDetailView({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+      </div>
+
+      {/* Tools that read the note, after it: opening a note shows the note. */}
+      {!isNew && note?.id && (
+        <div className="mx-auto max-w-4xl space-y-4 p-4 pt-0 md:p-6 md:pt-0">
+          {/* Any other document the visit calls for, asked for in the clinician's
+              own words. A draft on screen: it changes nothing in the note. */}
+          {!isNew && note?.id && (
+            <WriteFromVisitCard
+              key={note.id}
+              refreshKey={paperworkEpoch}
+              patientId={note.patientId ?? null}
+              noteId={note.id}
+              note={formData.notes || note.notes || ''}
+              transcript={formData.transcript || note.transcript || null}
+              noteLanguage={note.noteLanguage ?? null}
+              signed={isLocked}
+              fileStem={`visit-document-${formatClinicTime(note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt), 'yyyy-MM-dd')}`}
+            />
+          )}
+
+          {!isNew && note?.id && (
+            <VisitCopilotPanel
+              key={`copilot:${note.id}`}
+              patientId={note.patientId ?? null}
+              note={formData.notes || note.notes || ''}
+              transcript={formData.transcript || note.transcript || null}
+              signed={isLocked}
+            />
+          )}
+
+          {/* A signed note or a draft: composeNotePdf watermarks a draft rather
+              than refusing it, so there is no reason to hide the packet builder
+              until signing — a clinician preparing a referral often wants exactly
+              that, clearly marked. */}
+          {!isNew && note?.id && (
+            <div id="finish-visit-packet"><VisitPacketPanel
+              noteId={note.id}
+              // Signing and correcting both change what a packet holds; the panel
+              // reads its sources again and sets aside a packet built before.
+              refreshKey={`${note.signedAt ? new Date(note.signedAt).getTime() : 'draft'}:${noteAddenda.length}`}
+            /></div>
+          )}
+
+          {!isNew&&note?.id&&note.patientId&&<>
+            <ConsultationCalculators key={JSON.stringify([note.id,chartPatientId])} note={formData.notes}
+              onInsert={!isLocked&&loadedNoteId===note.id&&chartPatientId===note.patientId&&saveState!=='saving'
+                ? text=>setFormData(current=>current.notes.includes(text)?current:{...current,notes:[current.notes.trimEnd(),text].filter(Boolean).join('\n\n')})
+                : null}/>
+            <ResearchWorkbench scope={`${note.patientId}:${note.id}`} region={workspaceRegion.clinicalRegion ?? 'international'} province={workspaceRegion.province}/>
+          </>}
+        </div>
+      )}
       </div>
     </div>
   );

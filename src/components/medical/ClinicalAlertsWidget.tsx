@@ -9,6 +9,7 @@ import {
   X,
   Activity,
   Syringe,
+  ClipboardList,
   FlaskConical,
   Pill
 } from "lucide-react";
@@ -74,6 +75,7 @@ export function ClinicalAlertsWidget({ patientId, compact = false, onSelectPatie
       case 'overdue-immunization': return Syringe;
       case 'lab-abnormal': return FlaskConical;
       case 'drug-allergy': return Pill;
+      case 'patient-screening': return ClipboardList;
       default: return AlertCircle;
     }
   };

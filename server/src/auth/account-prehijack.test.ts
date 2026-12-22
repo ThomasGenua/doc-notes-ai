@@ -2,6 +2,9 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * Pre-hijacking an account through the passwordless doors.
@@ -42,9 +45,13 @@ describe('account pre-hijacking', { skip: !HAS_DB }, () => {
   let service: typeof import('./service.js');
   let tokens: typeof import('./tokens.js');
   const accounts: string[] = [];
+  const mailbox = mkdtempSync(join(tmpdir(), 'prehijack-mail-'));
 
   before(async () => {
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
+    // Read when the mailer loads, so before anything imports it.
+    process.env.MAIL_CAPTURE_DIR = mailbox;
+    delete process.env.RESEND_API_KEY;
     process.env.LOGIN_REQUESTS_PER_MINUTE = '10000';
 
     const { buildApp } = await import('../app.js');
@@ -64,7 +71,18 @@ describe('account pre-hijacking', { skip: !HAS_DB }, () => {
     });
     if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
+    rmSync(mailbox, { recursive: true, force: true });
   });
+
+  /** What reached this address, oldest first. */
+  const mailTo = (email: string) =>
+    readdirSync(mailbox)
+      .sort()
+      .map((file) => JSON.parse(readFileSync(join(mailbox, file), 'utf8')) as { to: string; subject: string; text: string })
+      .filter((mail) => mail.to === email);
+  const tokenIn = (text: string) => /[?&]token=([A-Za-z0-9_-]+)/.exec(text)?.[1] ?? '';
+  const post = (path: string, body: unknown) =>
+    fetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
   /**
    * Step 1 of the attack, through the real registration route: an account
@@ -219,6 +237,54 @@ describe('account pre-hijacking', { skip: !HAS_DB }, () => {
 
     // And the attacker's password is still no good afterwards.
     assert.equal((await signIn(email, ATTACKER_PASSWORD)).status, 401);
+  });
+
+  it('trusts neither password when an unconfirmed address is signed up twice, and lets its mailbox choose', async () => {
+    // The victim signs up as if the squatter were not there, which used to keep
+    // the squatter's password and send nothing: confirming from the first email
+    // would then have opened the account to it.
+    const { email } = await squattedAccount('twice');
+    const answer = await post('/auth/register', { email, password: 'Victim-Own-Password-7' });
+    assert.equal(answer.status, 201, 'the page must not say that the address was taken');
+    assert.equal(await passwordHash(email), null);
+
+    const [first, second] = mailTo(email);
+    assert.match(second!.text, /signed up more than once/);
+    assert.equal((await post('/auth/verify-email', { token: tokenIn(first!.text) })).status, 400, 'the squatter’s link still confirmed the address');
+
+    const chosen = await post('/auth/password-reset/confirm', { token: tokenIn(second!.text), password: 'Mailbox-Chosen-Password-8' });
+    assert.equal(chosen.status, 200);
+    assert.equal((await signIn(email, 'Mailbox-Chosen-Password-8')).status, 200, 'the same link confirms the address');
+    assert.notEqual((await signIn(email, ATTACKER_PASSWORD)).status, 200);
+  });
+
+  it('sends the link again when the same person signs up twice before confirming', async () => {
+    const { email } = await squattedAccount('again');
+    await post('/auth/register', { email, password: ATTACKER_PASSWORD });
+    const [, second] = mailTo(email);
+    assert.match(second!.text, /Confirm your email address/);
+    assert.equal((await post('/auth/verify-email', { token: tokenIn(second!.text) })).status, 200);
+    assert.equal((await signIn(email, ATTACKER_PASSWORD)).status, 200, 'their one password is kept');
+  });
+
+  it('tells the mailbox, and only the mailbox, that an address already has an account', async () => {
+    const { email } = await squattedAccount('exists');
+    await post('/auth/verify-email', { token: tokenIn(mailTo(email)[0]!.text) });
+    const hash = await passwordHash(email);
+
+    const stranger = `prehijack-new-${randomUUID()}@example.test`;
+    accounts.push(stranger);
+    const taken = await post('/auth/register', { email, password: 'Another-Password-9' });
+    const fresh = await post('/auth/register', { email: stranger, password: 'Another-Password-9' });
+    assert.deepEqual([taken.status, Object.keys((await taken.json()) as object)], [fresh.status, Object.keys((await fresh.json()) as object)]);
+
+    assert.equal(await passwordHash(email), hash, 'signing up again must not touch the account');
+    const mails = mailTo(email);
+    assert.equal(mails.length, 2);
+    assert.match(mails[1]!.subject, /already have/);
+    // And "Resend", on the page that says an email was sent, does send one.
+    assert.equal((await post('/auth/resend-verification', { email })).status, 202);
+    assert.equal(mailTo(email).length, 3);
   });
 
   it('leaves a confirmed account its password when it signs in the same way', async () => {

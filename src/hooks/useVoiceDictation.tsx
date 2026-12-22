@@ -22,7 +22,16 @@ import {
   encodeWav,
   segmentForTranscription,
 } from '@/lib/audio';
+import { inEnglish } from '@/lib/uiMessages';
+import { useUiTranslation } from './useUiTranslation';
 
+/**
+ * Errors are held in English and translated once, where the hook hands them
+ * over. The callbacks that set them must not be rebuilt in the middle of a
+ * recording because somebody changed the interface language. Written through
+ * `ui` so uiMessageCoverage.test.ts holds each of them to the catalog.
+ */
+const ui = inEnglish;
 
 interface SpeechRecognitionEvent extends Event {
   results: SpeechRecognitionResultList;
@@ -268,6 +277,7 @@ export function useVoiceDictation({
   onAcousticSegments,
   onLifecycle,
 }: VoiceDictationOptions = {}) {
+  const translate = useUiTranslation();
   const practice = usePracticeJurisdiction();
   const permitBrowserSpeech = !practice.loading && !practice.failed && practice.code !== 'US';
   const [isListening, setIsListening] = useState(false);
@@ -436,8 +446,8 @@ export function useVoiceDictation({
 
         setError(
           event.error === 'not-allowed'
-            ? 'Microphone access is blocked. Allow it in your browser settings to dictate.'
-            : `Speech recognition error: ${event.error}`,
+            ? ui('Microphone access is blocked. Allow it for this site in your browser settings, then try again.')
+            : ui('Speech recognition stopped. Try again, or type instead.'),
         );
         setIsListening(false);
       };
@@ -638,11 +648,11 @@ export function useVoiceDictation({
       }
       for (const track of sources.call?.getTracks() ?? []) {
         track.onended = () => {
-          setError('Call sharing stopped. Capture is paused; share the call audio again before resuming.');
+          setError(ui('Call sharing stopped. Capture is paused; share the call audio again before resuming.'));
           interrupt('device-disconnected');
         };
         if (track.kind === 'audio') track.onmute = () => {
-          setError('Shared call audio became unavailable. Capture is paused; check the call source before resuming.');
+          setError(ui('Shared call audio became unavailable. Capture is paused; check the call source before resuming.'));
           interrupt('device-disconnected');
         };
       }
@@ -670,7 +680,7 @@ export function useVoiceDictation({
       sink.connect(ctx.destination);
       return true;
     } catch (cause) {
-      if (captureMode === 'telehealth'||remoteMicrophone) captureErrorRef.current = cause instanceof Error ? cause.message : 'Audio capture failed.';
+      if (captureMode === 'telehealth'||remoteMicrophone) captureErrorRef.current = cause instanceof Error ? cause.message : ui('Audio capture failed.');
       cleanupRecorder();
       return false;
     }
@@ -796,7 +806,7 @@ export function useVoiceDictation({
   const transcribeCaptured = useCallback(async (chunks: Int16Array[], isRetry = false) => {
     const totalBytes = chunks.reduce((n, c) => n + c.length * 2, 0);
     if (totalBytes < 2048) {
-      setError('That recording was empty — please try again.');
+      setError(ui('That recording was empty. Please try again.'));
       return;
     }
 
@@ -819,7 +829,7 @@ export function useVoiceDictation({
         // a token refresh once, so a 401 here means the session is genuinely
         // gone, and saying so beats reporting it as a transcription failure.
         if (error?.status === 401) {
-          setError('Your session has expired. Sign in again, then retry this recording.');
+          setError(ui('Your session has expired. Sign in again, then retry this recording.'));
           // The audio is kept: signing back in and pressing retry is the whole
           // recovery, and it only works if the samples survived the refusal.
           keepForRetry(chunks);
@@ -861,7 +871,7 @@ export function useVoiceDictation({
       // what the pilot needs to find out.
       if (isRetry) onLifecycle?.('transcription_recovered');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Transcription failed');
+      setError(e instanceof Error ? e.message : ui('Transcription failed'));
       keepForRetry(chunks);
       onLifecycle?.('transcription_failed');
     } finally {
@@ -914,7 +924,7 @@ export function useVoiceDictation({
       if (mode === 'server') {
         if (!captured) {
           dispatch('startFailed');
-          setError(captureErrorRef.current ?? 'Microphone access is needed to record. Allow it and try again.');
+          setError(captureErrorRef.current ?? ui('Microphone access is needed to record. Allow it and try again.'));
           onLifecycle?.('recording_failed', 'mic_permission_denied');
           return;
         }
@@ -955,7 +965,7 @@ export function useVoiceDictation({
         listeningRef.current = true;
       } catch (e) {
         console.error('Failed to start speech recognition:', e);
-        setError('Failed to start voice recognition');
+        setError(ui('Speech recognition could not start. Try again, or type instead.'));
         cleanupRecorder();
       }
     } finally {
@@ -1033,7 +1043,7 @@ export function useVoiceDictation({
       // holds everything captured before the pause — which stays finishable,
       // and resumable again once the device is plugged back in.
       dispatch('resumeFailed');
-      setError(captureErrorRef.current ?? 'The microphone could not be re-opened. Check it is connected, then resume again.');
+      setError(captureErrorRef.current ?? ui('The microphone could not be re-opened. Check it is connected, then resume again.'));
       // Deliberately not an interruption: nothing was interrupted, a restart
       // failed. The audio already captured is untouched.
       return;
@@ -1263,7 +1273,8 @@ export function useVoiceDictation({
      */
     previewTranscript: preview,
     fullTranscript: getFullTranscript(),
-    error,
+    /** In the interface language when it is one of ours; as the server wrote it otherwise. */
+    error: error === null ? null : translate(error),
     // Dictation is now available everywhere: browser recognition where it
     // exists, server transcription everywhere else.
     isSupported: true,

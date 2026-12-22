@@ -37,6 +37,7 @@ import { publicSymptomCheckerRoutes } from './public/symptomChecker.js';
 import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
 import { billingRoutes } from './billing/routes.js';
+import { clinicMemberRoutes } from './billing/clinic-members.js';
 import { stripeWebhookRoute, subscriptionRoutes } from './billing/subscription-routes.js';
 import { platformAdminRoutes } from './platform/routes.js';
 import { frontDeskRoutes } from './frontdesk/routes.js';
@@ -61,7 +62,7 @@ import { unsubscribeRoutes } from './notifications/unsubscribe.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { practiceCodingJurisdiction } from './ai/practiceJurisdiction.js';
 import { authenticate, globalLimiters } from './middleware.js';
-import { pool } from './db.js';
+import { adminPool, pool } from './db.js';
 import { versionRoutes } from './version.js';
 
 export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = {}): Express {
@@ -107,20 +108,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
     pinoHttp({
       level: isProduction ? 'info' : 'debug',
       serializers: {
-        // The default serializer copies every enumerable property of an error.
-        // A Postgres error's `detail` quotes the offending value — "Key
-        // (email)=(dr@clinic.ca) already exists", a check violation's row —
-        // and `where`/`internalQuery` carry the statement. The HTTP response
-        // is scrubbed elsewhere; this scrubs the log line, which is the copy
-        // that persists. `message` and `code` stay: they name the failure
-        // without repeating the data.
-        err: (err: unknown) => {
-          const out = pino.stdSerializers.err(err as Error) as Record<string, unknown>;
-          for (const key of ['detail', 'hint', 'where', 'internalQuery', 'internalPosition']) {
-            delete out[key];
-          }
-          return out;
-        },
+        err: errorForLog,
       },
       // Request bodies on this API routinely contain PHI. Never let the
       // framework log them, and keep credentials out of the log even in dev.
@@ -149,17 +137,23 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   // route reads them unparsed (billing/subscription-routes.ts).
   stripeWebhookRoute(app);
 
-  // 10MB matches the previous bodyLimit. Uploads do not pass through here —
-  // storage issues presigned S3 URLs and the file goes straight to the bucket —
-  // so this bounds JSON payloads only.
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: false, limit: '10mb' }));
-  app.use(cookieParser());
-
   // Global floor: per signed-in clinician, per address for everything else,
   // and a ceiling per address over both (see globalLimiters). Individual routes
   // tighten this considerably; see the per-route limiters in auth/routes.ts.
+  //
+  // Before the parsers, because a body that does not parse goes straight to the
+  // error handler: counted after them, malformed requests were never counted,
+  // and reading ten megabytes of each was free to send without limit.
   app.use(...globalLimiters(config.RATE_LIMIT_MAX_PER_MINUTE, 60_000));
+
+  // 10MB matches the previous bodyLimit. Uploads do not pass through here —
+  // storage issues presigned S3 URLs and the file goes straight to the bucket —
+  // so this bounds JSON payloads only. Compressed bodies are refused (415): no
+  // client of this API sends one, and ten kilobytes of gzip inflates to the
+  // full ten megabytes.
+  app.use(express.json({ limit: '10mb', inflate: false }));
+  app.use(express.urlencoded({ extended: false, limit: '10mb', inflate: false }));
+  app.use(cookieParser());
 
   /**
    * Nothing this API returns may be cached by the browser.
@@ -213,9 +207,12 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   // could not read a chart. Draining on readiness while staying alive on
   // liveness is what lets an instance ride out a database restart instead of
   // being killed and restarted into the same outage.
+  //
+  // Both pools, because they sign in to the database as different roles.
+  // Signing in, and checking the account on every request, use the admin one:
+  // with only its password wrong, this said ready while nobody could sign in.
   app.get('/ready', (_req, res) => {
-    void pool
-      .query('SELECT 1')
+    void Promise.all([pool.query('SELECT 1'), adminPool === pool ? null : adminPool.query('SELECT 1')])
       .then(() => res.json({ status: 'ready' }))
       .catch(() => {
         // Deliberately no detail in the body: this endpoint is reachable
@@ -270,6 +267,9 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   });
   billingRoutes(app);
   subscriptionRoutes(app);
+  // A clinic's clinicians, for its owner and admins: who holds a seat, removing
+  // one who has left, and handing the clinic over.
+  clinicMemberRoutes(app);
   // A clinic's office staff, with a paid seat, on the schedules of the
   // clinicians who allow it. Its own guard covers everything under /front-desk.
   frontDeskRoutes(app);
@@ -320,6 +320,33 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   app.use(handleError);
 
   return app;
+}
+
+/**
+ * An error as the request log may hold it.
+ *
+ * The default serializer copies every enumerable property of an error. A
+ * Postgres error's `detail` quotes the offending value — "Key
+ * (email)=(dr@clinic.ca) already exists", a check violation's row — and
+ * `where`/`internalQuery` carry the statement. The HTTP response is scrubbed
+ * elsewhere; this scrubs the log line, which is the copy that persists.
+ * `message` and `code` stay: they name the failure without repeating the data.
+ *
+ * `body` is the request itself. The JSON parser attaches everything it could
+ * not parse to its error, so a lab that posted HL7 labelled as JSON had names,
+ * birth dates and results written to the log. That one error's message quotes
+ * the text around the mistake too, and its stack repeats the message.
+ */
+export function errorForLog(err: unknown): Record<string, unknown> {
+  const out = pino.stdSerializers.err(err as Error) as Record<string, unknown>;
+  for (const key of ['detail', 'hint', 'where', 'internalQuery', 'internalPosition', 'body']) {
+    delete out[key];
+  }
+  if ((err as { type?: unknown } | null)?.type === 'entity.parse.failed') {
+    out.message = 'The request body is not valid JSON';
+    delete out.stack;
+  }
+  return out;
 }
 
 /**
