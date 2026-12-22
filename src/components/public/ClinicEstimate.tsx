@@ -1,41 +1,41 @@
 import { useState } from 'react';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { SeatCountInput } from '@/components/SeatCountInput';
+import { seatCount } from '@/lib/seatCount';
 import { clinicTotal, type PublicPrices } from '@/lib/publicPrices';
 
-/** A whole number of people from what was typed, within what a clinic can buy seats for. */
-const people = (typed: string, least: number) => Math.min(500, Math.max(least, Math.floor(Number(typed)) || least));
-
-/**
- * What a clinic would pay a month, from the prices checkout will charge.
- * Two prices per person leave the reader to do the sum; this does it.
- * Nothing is shown while the clinic price is not confirmed.
- */
-export function ClinicEstimate({ language, prices }: { language: string; prices: PublicPrices }) {
+/** The clinic and front desk subscriptions can be purchased independently. */
+export function ClinicEstimate({ language, prices, heading: Heading = 'h2' }: { language: string; prices: PublicPrices; heading?: 'h2' | 'h4' }) {
   const fr = language === 'fr';
-  // Kept as typed, so a number can be cleared and typed again: replacing an empty
-  // box with "1" as soon as it was empty turned a 5 typed next into 15.
   const [clinicians, setClinicians] = useState('2');
   const [staff, setStaff] = useState('1');
-  const total = clinicTotal(language, prices, people(clinicians, 1), prices.clinic_staff_monthly ? people(staff, 0) : 0);
-  if (!total) return null;
+  const clinic = prices.clinic_monthly;
+  const office = prices.clinic_staff_monthly;
+  if (!clinic && !office) return null;
+  const minimum = clinic && office ? 0 : 1;
+  const doctors = clinic ? seatCount(clinicians, minimum) : 0;
+  const assistants = office ? seatCount(staff, minimum) : 0;
+  const total = doctors === null || assistants === null ? null : clinicTotal(language, prices, doctors, assistants);
+  const fields = [clinic && 'estimate-clinicians', office && 'estimate-staff'].filter(Boolean).join(' ');
   return (
-    <section aria-labelledby="clinic-estimate" className="rounded-2xl border border-border bg-muted/30 p-6">
-      <h2 id="clinic-estimate" className="text-xl font-semibold">{fr ? 'Ce que paierait votre clinique' : 'What your clinic would pay'}</h2>
-      <div className="mt-4 flex flex-wrap items-end gap-4">
-        <div className="w-32 space-y-1">
-          <Label htmlFor="estimate-clinicians">{fr ? 'Cliniciens' : 'Clinicians'}</Label>
-          <Input id="estimate-clinicians" type="number" inputMode="numeric" min={1} max={500} value={clinicians} onChange={(event) => setClinicians(event.target.value)} onBlur={() => setClinicians(String(people(clinicians, 1)))} />
-        </div>
-        {prices.clinic_staff_monthly && (
-          <div className="w-32 space-y-1">
-            <Label htmlFor="estimate-staff">{fr ? 'Personnel' : 'Office staff'}</Label>
-            <Input id="estimate-staff" type="number" inputMode="numeric" min={0} max={500} value={staff} onChange={(event) => setStaff(event.target.value)} onBlur={() => setStaff(String(people(staff, 0)))} />
-          </div>
-        )}
-        <p className="text-2xl font-semibold"><output htmlFor="estimate-clinicians estimate-staff">{total}</output></p>
+    <section aria-labelledby="clinic-estimate" className="rounded-xl border border-border bg-muted/30 p-4 sm:p-5">
+      <Heading id="clinic-estimate" className="text-lg font-semibold">{fr ? 'Ce que paierait votre clinique' : 'What your clinic would pay'}</Heading>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {clinic && office
+          ? (fr ? 'Comptez le propriétaire parmi les cliniciens. Le personnel de bureau a ses propres places.' : 'Include the owner in the clinician count. Office staff use separate seats.')
+          : clinic
+            ? (fr ? 'Places de clinicien seulement, y compris celle du propriétaire.' : 'Clinician seats only, including the owner.')
+            : (fr ? 'Places du personnel de bureau seulement.' : 'Office staff seats only.')}
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        {clinic && <SeatCountInput id="estimate-clinicians" label={fr ? 'Cliniciens' : 'Clinicians'} minimum={minimum} value={clinicians} onChange={setClinicians} />}
+        {office && <SeatCountInput id="estimate-staff" label={fr ? 'Personnel' : 'Office staff'} minimum={minimum} value={staff} onChange={setStaff} />}
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">{fr ? 'Avant taxes. Le propriétaire de la clinique peut changer le nombre de places par la suite.' : 'Before taxes. The clinic’s owner can change the number of seats later.'}</p>
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-3 border-t pt-3">
+        <span className="text-sm text-muted-foreground" id="estimate-label">{fr ? 'Estimation avant taxes' : 'Estimate before tax'}</span>
+        <output htmlFor={fields} aria-labelledby="estimate-label" className={total ? 'text-xl font-semibold tabular-nums text-primary' : 'text-sm'}>
+          {total ?? (fr ? 'Entrez un nombre entier de places, au moins une au total.' : 'Enter whole numbers with at least one seat in total.')}
+        </output>
+      </div>
     </section>
   );
 }

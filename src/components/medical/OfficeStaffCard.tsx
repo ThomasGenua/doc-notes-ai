@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { SeatCountInput } from '@/components/SeatCountInput';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
@@ -16,6 +16,7 @@ import {
   type StaffSeat,
 } from '@/lib/api/client';
 import { formatUiInstantDate, formatUiPrice } from '@/lib/clinicTime';
+import { seatCount } from '@/lib/seatCount';
 import { STAFF_SEAT_MESSAGES, staffSeatsState, suggestedStaffSeats } from '@/lib/officeStaff';
 import { OfficeStaffRoster } from './OfficeStaffRoster';
 
@@ -123,7 +124,8 @@ function OwnSeat({ seat }: { seat: StaffSeat }) {
 function PracticeSeats({ practice, onSale, checkoutAvailable }: { practice: ClinicPracticeBilling; onSale: boolean; checkoutAvailable: boolean }) {
   const ui = useUiTranslation();
   const language = useUiLanguage();
-  const [seats, setSeats] = useState(() => suggestedStaffSeats(practice.staff));
+  const [quantity, setQuantity] = useState(() => String(suggestedStaffSeats(practice.staff)));
+  const seats = seatCount(quantity);
   const [busy, setBusy] = useState(false);
   // Staff in the practice now: from the plan status, then from the roster below as it changes.
   const [inUse, setInUse] = useState(practice.staff?.seatsUsed ?? 0);
@@ -183,12 +185,8 @@ function PracticeSeats({ practice, onSale, checkoutAvailable }: { practice: Clin
             <p className="text-sm text-muted-foreground">
               {ui('{count} office staff in this practice now.', { count: inUse })}
             </p>
-            <div className="max-w-[10rem] space-y-1">
-              <Label htmlFor={seatsId}>{ui('Seats')}</Label>
-              <Input id={seatsId} type="number" min={1} max={500} value={seats}
-                onChange={(e) => setSeats(Math.min(500, Math.max(1, Math.floor(Number(e.target.value) || 1))))} />
-            </div>
-            <Button variant="medical" disabled={busy || !checkoutAvailable} onClick={() => go(() => api.billing.staffCheckout(practice.id, seats), ui('Checkout could not be opened.'))}>
+            <SeatCountInput id={seatsId} label={ui('Seats')} value={quantity} onChange={setQuantity} disabled={busy} />
+            <Button variant="medical" disabled={busy || !checkoutAvailable || seats === null} onClick={() => seats !== null && go(() => api.billing.staffCheckout(practice.id, seats), ui('Checkout could not be opened.'))}>
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{ui('Buy office staff seats')}
             </Button>
             {!checkoutAvailable && <p className="text-sm text-muted-foreground">{ui('Online payment is not set up on this site yet. Contact support to subscribe.')}</p>}

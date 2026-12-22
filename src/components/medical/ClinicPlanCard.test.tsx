@@ -26,6 +26,15 @@ it('lets the owner buy a seat for each clinician the practice has', async () => 
   expect(screen.getByText('CAD 79')).toBeTruthy();
   const seats = screen.getByLabelText('Seats') as HTMLInputElement;
   expect(seats.value).toBe('3');
+  for (const value of ['', '0', '-1', '1.5', '501']) {
+    fireEvent.change(seats, { target: { value } });
+    expect(seats.value).toBe(value);
+    expect(seats.getAttribute('aria-invalid')).toBe('true');
+    const buy = screen.getByRole<HTMLButtonElement>('button', { name: 'Buy clinic plan' });
+    expect(buy.disabled).toBe(true);
+    fireEvent.click(buy);
+    expect(clinicCheckout).not.toHaveBeenCalled();
+  }
   fireEvent.change(seats, { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Buy clinic plan' }));
   await waitFor(() => expect(clinicCheckout).toHaveBeenCalledWith('p1', 5));

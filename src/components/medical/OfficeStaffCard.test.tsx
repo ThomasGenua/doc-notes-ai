@@ -53,6 +53,14 @@ it('sells the owner a seat for each office staff member, at the price per staff 
   expect(screen.getByText(/Staff never see notes, recordings, prescriptions or results/)).toBeTruthy();
   const seats = screen.getByLabelText('Seats') as HTMLInputElement;
   expect(seats.value).toBe('2');
+  for (const value of ['', '0', '2.5', '501']) {
+    fireEvent.change(seats, { target: { value } });
+    expect(seats.value).toBe(value);
+    const buy = screen.getByRole<HTMLButtonElement>('button', { name: 'Buy office staff seats' });
+    expect(buy.disabled).toBe(true);
+    fireEvent.click(buy);
+    expect(staffCheckout).not.toHaveBeenCalled();
+  }
   fireEvent.change(seats, { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: 'Buy office staff seats' }));
   await waitFor(() => expect(staffCheckout).toHaveBeenCalledWith('p1', 3));

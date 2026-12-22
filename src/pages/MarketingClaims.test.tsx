@@ -74,6 +74,12 @@ describe('public claims match the shipped product', () => {
     expect(screen.getByText('CAD $207/month')).toBeTruthy();
     // Cleared and typed again: the box keeps what is typed, so 5 is five and not fifteen.
     const clinicians = screen.getByLabelText<HTMLInputElement>('Clinicians');
+    expect(screen.getByText(/covered in joining order while seats are available/)).toBeTruthy();
+    for (const value of ['501', '-1', '1.5', '']) {
+      fireEvent.change(clinicians, { target: { value } });
+      expect(clinicians.value).toBe(value);
+      expect(screen.getByRole('status', { name: 'Estimate before tax' }).textContent).not.toMatch(/CAD/);
+    }
     fireEvent.change(clinicians, { target: { value: '' } });
     expect(clinicians.value).toBe('');
     fireEvent.change(clinicians, { target: { value: '5' } });
@@ -84,6 +90,19 @@ describe('public claims match the shipped product', () => {
     fireEvent.blur(staff);
     expect(staff.value).toBe('0');
     expect(screen.getByText('CAD $395/month')).toBeTruthy();
+  });
+  it('estimates office staff seats even when the clinic plan is unavailable', () => {
+    offer.prices = { clinic_staff_monthly: monthly(34.25) };
+    show(<Pricing />);
+    expect(screen.queryByLabelText('Clinicians')).toBeNull();
+    expect(screen.getByText('Office staff seats only.')).toBeTruthy();
+    const staff = screen.getByLabelText('Office staff');
+    fireEvent.change(staff, { target: { value: '3' } });
+    const estimate = screen.getByRole('status', { name: 'Estimate before tax' });
+    expect(estimate.getAttribute('for')).toBe(staff.id);
+    expect(estimate.textContent).toBe('CAD $102.75/month');
+    fireEvent.change(staff, { target: { value: '0' } });
+    expect(estimate.textContent).not.toContain('CAD');
   });
   it('answers whether a clinic and its front desk can use it, with the price only when it is confirmed', () => {
     offer.prices = { pro_monthly: monthly(79), clinic_monthly: monthly(79), clinic_staff_monthly: monthly(49) };

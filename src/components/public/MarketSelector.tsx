@@ -5,19 +5,16 @@ const french = { CA: 'Canada', US: 'États-Unis', GB: 'Royaume-Uni', internation
 export function MarketSelector({
   market,
   fr,
-  references = false,
 }: {
   market: Market;
   fr: boolean;
-  references?: boolean;
 }) {
   const names = fr ? french : REGION_LABELS;
   return (
-    <div className="my-4 space-y-2 text-sm">
-      <label className="inline-flex flex-wrap items-center gap-2">
+      <label className="inline-flex max-w-full flex-wrap items-center gap-2 text-sm">
         {fr ? 'Région affichée' : 'Featured region'}
         <select
-          className="rounded border bg-background px-2 py-1"
+          className="min-h-10 max-w-full rounded-md border bg-background px-2 py-1"
           value={market.selection}
           onChange={(event) => market.select(event.target.value as Market['selection'])}
         >
@@ -31,19 +28,17 @@ export function MarketSelector({
           ))}
         </select>
       </label>
-      {references && (
-        <p>
-          {fr ? 'Références cliniques' : 'Clinical references'} ·{' '}
-          {REFERENCE_LINKS[market.region].map((item, i) => (
-            <span key={item.url}>
-              {i > 0 && ' · '}
-              <a className="underline" href={item.url} target="_blank" rel="noreferrer">
-                {item.name}
-              </a>
-            </span>
-          ))}
-        </p>
-      )}
-    </div>
+  );
+}
+
+export function RegionReferences({ region }: { region: Market['region'] }) {
+  return (
+    <ul className="mt-3 space-y-2 text-sm text-primary">
+      {REFERENCE_LINKS[region].map(item => (
+        <li key={item.url}>
+          <a className="underline underline-offset-4" href={item.url} target="_blank" rel="noreferrer">{item.name}</a>
+        </li>
+      ))}
+    </ul>
   );
 }

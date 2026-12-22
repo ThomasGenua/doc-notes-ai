@@ -60,7 +60,7 @@ export default function Pricing() {
     />
     <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
       <div className="max-w-2xl">
-        <h1 className="text-4xl font-bold">{fr ? 'Tarifs' : 'Pricing'}</h1>
+        <h1 className="mb-4 text-4xl font-bold">{fr ? 'Tarifs' : 'Pricing'}</h1>
         <MarketSelector market={market} fr={fr} />
       </div>
 
@@ -82,8 +82,8 @@ export default function Pricing() {
             audience={fr ? 'Une seule facture mensuelle pour la clinique, une place par clinicien.' : 'One monthly bill for the clinic, a seat for each clinician.'}
             price={amount(clinic)}
             points={fr
-              ? ['Tout ce que comprend le forfait Professionnel, pour chaque place', 'Le propriétaire du cabinet achète le forfait et choisit le nombre de places', 'Les collègues se joignent par invitation et sont couverts dès qu’ils acceptent', 'Chaque clinicien garde ses propres dossiers : le forfait ne partage pas les dossiers des patients', 'Le personnel n’occupe pas de place']
-              : ['Everything in Professional, for each seat', 'The practice owner buys the plan and chooses the number of seats', 'Colleagues join by invitation and are covered as soon as they accept', 'Each clinician keeps their own records: the plan does not share patient charts', 'Staff do not take a seat']}
+              ? ['Tout ce que comprend le forfait Professionnel, pour chaque place', 'Le propriétaire choisit le nombre de places et occupe la première', 'Les collègues invités sont couverts dans leur ordre d’arrivée, selon les places disponibles', 'Chaque clinicien garde ses propres dossiers', 'Les places du personnel de bureau sont facturées séparément']
+              : ['Everything in Professional, for each seat', 'The owner chooses the number of seats and takes the first one', 'Invited colleagues are covered in joining order while seats are available', 'Each clinician keeps their own patient charts', 'Office staff seats are billed separately']}
           />
         )}
         {staff && (
@@ -98,7 +98,7 @@ export default function Pricing() {
         )}
       </div>
 
-      {clinic && (
+      {(clinic || staff) && (
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <ClinicEstimate language={language} prices={prices} />
           <section className="rounded-2xl border border-border p-6">
