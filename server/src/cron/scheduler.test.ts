@@ -174,12 +174,14 @@ describe('scheduled jobs', { skip: !HAS_DB }, () => {
 
   it('counts a run in which everything failed as a failure, and keeps its numbers', () => {
     // Every reminder refused by the mail provider used to be recorded as a success.
+    const reminders = (result: { sent: number; failed: number }) =>
+      jobs.outcomeOf('Reminder emails', result, result.sent);
     assert.throws(
-      () => jobs.outcomeOf('Reminder emails', { sent: 0, failed: 3 }, 0),
+      () => reminders({ sent: 0, failed: 3 }),
       (err: unknown) => err instanceof jobs.JobFailed && /3 failed/.test(err.message) && err.detail.failed === 3,
     );
-    assert.deepEqual(jobs.outcomeOf('Reminder emails', { sent: 2, failed: 1 }, 2), { detail: { sent: 2, failed: 1 } });
-    assert.deepEqual(jobs.outcomeOf('Reminder emails', { sent: 0, failed: 0 }, 0), { detail: { sent: 0, failed: 0 } });
+    assert.deepEqual(reminders({ sent: 2, failed: 1 }), { detail: { sent: 2, failed: 1 } });
+    assert.deepEqual(reminders({ sent: 0, failed: 0 }), { detail: { sent: 0, failed: 0 } });
   });
 
   it('keeps the ledger out of the data API', async () => {

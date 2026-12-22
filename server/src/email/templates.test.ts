@@ -12,17 +12,18 @@ import assert from 'node:assert/strict';
 
 describe('account emails', () => {
   let templates: typeof import('./mailer.js').templates;
+  let accountMail: typeof import('./mailer.js').accountMail;
 
   before(async () => {
     // mailer.ts reads config.ts, which validates the environment at import.
     // Nothing here connects to anything; these only have to be well-formed.
     process.env.DATABASE_URL ??= 'postgres://user:pw@localhost:5432/db';
     process.env.JWT_SIGNING_KEY ??= 'a-signing-key-that-is-at-least-32-bytes-long';
-    ({ templates } = await import('./mailer.js'));
+    ({ templates, accountMail } = await import('./mailer.js'));
   });
 
   it('constructs token mail from permitted inputs and rejects US clinical recipients before transport', async () => {
-    const {accountMail, sendClinicalMail} = await import('./mailer.js');
+    const { sendClinicalMail } = await import('./mailer.js');
     const to='clinician@example.test';
     const token='A'.repeat(43);
     for (const kind of ['passwordReset','verifyEmail','magicLink'] as const) {
