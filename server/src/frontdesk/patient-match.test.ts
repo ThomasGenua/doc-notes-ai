@@ -34,7 +34,11 @@ describe('names at the front desk', () => {
     assert.ok(FOLD_TO.length < FOLD_FROM.length);
     assert.match(FOLD_TO, /^[A-Za-z ]+$/);
     // What SQL translate() deletes is punctuation and separate accents, never a letter of a name.
-    assert.match(FOLD_FROM.slice(FOLD_TO.length), /^['\u2018\u2019\u02bc`\u00b4.,\u0300-\u036f]+$/);
+    const deleted = FOLD_FROM.slice(FOLD_TO.length);
+    assert.match(deleted, /^(?:['\u2018\u2019\u02bc`\u00b4.,]|[\u0300-\u036f])+$/u);
+    for (let mark = 0x0300; mark <= 0x036f; mark++) {
+      assert.ok(deleted.includes(String.fromCodePoint(mark)), `missing combining mark U+${mark.toString(16)}`);
+    }
   });
 });
 
