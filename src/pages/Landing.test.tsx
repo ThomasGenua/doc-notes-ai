@@ -189,11 +189,20 @@ describe('landing page for a clinic', () => {
     expect(screen.getByText('CAD $79 per clinician/month')).toBeTruthy();
     expect(screen.getByText('CAD $49 per staff member/month')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'See what your clinic would pay' }).getAttribute('href')).toBe('/pricing');
+    expect(screen.getByRole('link', { name: 'Estimate clinic costs' }).getAttribute('href')).toBe('#clinic-cost');
+    const estimate = within(document.getElementById('clinic-cost')!).getByRole('status', { name: 'Estimate before tax' });
+    expect(estimate.textContent).toBe('CAD $207/month');
+    fireEvent.change(screen.getByLabelText('Clinicians'), { target: { value: '4' } });
+    expect(estimate.textContent).toBe('CAD $365/month');
+    fireEvent.change(screen.getByLabelText('Featured region'), { target: { value: 'US' } });
+    expect(screen.queryByRole('link', { name: 'Estimate clinic costs' })).toBeNull();
+    expect(document.getElementById('clinic-cost')).toBeNull();
   });
 
   it('offers no clinic plan that checkout has not confirmed a price for', () => {
     renderLanding();
     expect(screen.queryByRole('heading', { name: 'For your clinic' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Estimate clinic costs' })).toBeNull();
   });
 
   it('answers a clinic that asks about colleagues and its front desk', async () => {

@@ -4,7 +4,7 @@ import { seatCount } from '@/lib/seatCount';
 import { clinicTotal, type PublicPrices } from '@/lib/publicPrices';
 
 /** The clinic and front desk subscriptions can be purchased independently. */
-export function ClinicEstimate({ language, prices }: { language: string; prices: PublicPrices }) {
+export function ClinicEstimate({ language, prices, heading: Heading = 'h2' }: { language: string; prices: PublicPrices; heading?: 'h2' | 'h4' }) {
   const fr = language === 'fr';
   const [clinicians, setClinicians] = useState('2');
   const [staff, setStaff] = useState('1');
@@ -18,7 +18,7 @@ export function ClinicEstimate({ language, prices }: { language: string; prices:
   const fields = [clinic && 'estimate-clinicians', office && 'estimate-staff'].filter(Boolean).join(' ');
   return (
     <section aria-labelledby="clinic-estimate" className="rounded-xl border border-border bg-muted/30 p-4 sm:p-5">
-      <h2 id="clinic-estimate" className="text-lg font-semibold">{fr ? 'Ce que paierait votre clinique' : 'What your clinic would pay'}</h2>
+      <Heading id="clinic-estimate" className="text-lg font-semibold">{fr ? 'Ce que paierait votre clinique' : 'What your clinic would pay'}</Heading>
       <p className="mt-1 text-sm text-muted-foreground">
         {clinic && office
           ? (fr ? 'Comptez le propriétaire parmi les cliniciens. Le personnel de bureau a ses propres places.' : 'Include the owner in the clinician count. Office staff use separate seats.')

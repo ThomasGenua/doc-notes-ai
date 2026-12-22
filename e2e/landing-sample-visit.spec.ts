@@ -146,6 +146,49 @@ for (const [timezoneId, market, reference] of [
   });
 }
 
+test('a clinic can reach its estimate on a phone and compare only confirmed seat prices', async ({ page }) => {
+  const monthly = (amount: number) => ({ amount, currency: 'cad', interval: 'month' });
+  await page.route('**/billing/offer', route => route.fulfill({ json: {
+    signInCountry: 'CA', prices: { clinic_monthly: monthly(62.25), clinic_staff_monthly: monthly(34) },
+  } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Estimate clinic costs' }).click();
+  const card = page.locator('#clinic-cost');
+  await expect(card.getByRole('heading', { name: 'For your clinic' })).toBeInViewport();
+  const total = card.getByRole('status', { name: 'Estimate before tax' });
+  await expect(total).toBeInViewport();
+  await expect(total).toHaveText('CAD $158.50/month');
+  await card.getByLabel('Clinicians').fill('1.5');
+  await expect(total).not.toContainText('CAD');
+  await card.getByLabel('Clinicians').fill('0');
+  await expect(total).toHaveText('CAD $34/month');
+  await page.getByLabel('Featured region').selectOption('GB');
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Estimate clinic costs' })).toHaveCount(0);
+});
+
+test('French public navigation fits a tablet and can be dismissed by keyboard', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'fr'));
+  await page.setViewportSize({ width: 768, height: 800 });
+  await page.goto('/pricing');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tarifs');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const menu = page.getByRole('button', { name: 'Menu principal' });
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  const panel = page.locator('#public-menu');
+  await expect(panel.getByRole('link', { name: 'Tarifs' })).toHaveAttribute('aria-current', 'page');
+  await panel.getByRole('link', { name: 'FAQ' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await menu.click();
+  await panel.getByRole('link', { name: 'FAQ' }).click();
+  await expect(page).toHaveURL(/\/faq$/);
+  await expect(panel).toHaveCount(0);
+});
+
 for (const path of ['/', '/faq']) {
   test(`${path} FAQ answers stay in the DOM but collapse visually`, async ({ page }) => {
     await page.goto(path);

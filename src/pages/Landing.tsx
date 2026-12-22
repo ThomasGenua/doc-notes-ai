@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
@@ -18,7 +18,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import {
-  Heart,
   Shield,
   Users,
   FileText,
@@ -37,7 +36,8 @@ import {
 import { publicSiteUrl } from "@/lib/publicSite";
 import { usePublicMarket } from '@/lib/publicRegion';
 import { HomepageVisit } from '@/components/public/HomepageVisit';
-import { MarketSelector } from '@/components/public/MarketSelector';
+import { MarketSelector, RegionReferences } from '@/components/public/MarketSelector';
+import { ClinicEstimate } from '@/components/public/ClinicEstimate';
 import { priceLabel, unconfirmedPrice } from "@/lib/publicPrices";
 import { SampleCorrection } from "@/components/public/SampleCorrection";
 import { AccountAccessSummary } from '@/components/public/AccountAccessSummary';
@@ -58,6 +58,7 @@ const Logo = ({ size = 40 }: { size?: number }) => (
 
 const Landing = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
   const { t, language } = useLanguage();
@@ -85,7 +86,7 @@ const Landing = () => {
 
   const features = [
     { icon: FileText, title: language === "fr" ? "Documentation ambiante" : "Ambient documentation", description: language === "fr" ? "Enregistrez avec consentement, révisez la transcription et le brouillon, puis signez la note." : "Record with consent, review the transcript and draft, then sign the note." },
-    { icon: Users, title: language === 'fr' ? 'Recherche clinique' : 'Clinical research',
+    { icon: Users, references: true, title: language === 'fr' ? 'Recherche clinique' : 'Clinical research',
       description: (language === 'fr' ? {
         CA:'Consultez le Guide canadien d’immunisation et les ressources de Santé Canada.',
         US:'Consultez les recommandations de l’USPSTF et les monographies américaines de DailyMed.',
@@ -159,18 +160,6 @@ const Landing = () => {
         "The clinic's certified EMR remains the system of record",
       ];
 
-  const clinicPoints = language === "fr"
-    ? [
-        "Une seule facture pour la clinique; le propriétaire choisit le nombre de places",
-        "Chaque clinicien garde ses propres dossiers",
-        "Le personnel de bureau tient l’horaire et ne voit jamais les notes",
-      ]
-    : [
-        "One bill for the clinic; the owner chooses the number of seats",
-        "Each clinician keeps their own charts",
-        "Office staff run the schedule and never see notes",
-      ];
-
   return (
     <>
       <Helmet>
@@ -198,8 +187,14 @@ const Landing = () => {
         {language === "fr" ? "Passer au contenu" : "Skip to content"}
       </a>
       {/* Navigation */}
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border pt-safe">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
+      <nav className="fixed top-0 left-0 right-0 z-50 bg-background/90 backdrop-blur-lg border-b border-border pt-safe"
+        onKeyDown={event => {
+          if (mobileMenuOpen && event.key === 'Escape') {
+            setMobileMenuOpen(false);
+            menuToggle.current?.focus();
+          }
+        }}>
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             <Link to="/" className="flex shrink-0 items-center gap-2">
               <Logo size={36} />
@@ -226,6 +221,7 @@ const Landing = () => {
               <ThemeToggle />
               <LanguageToggle />
               <button
+                ref={menuToggle}
                 className="touch-target p-2 rounded-lg hover:bg-muted transition-colors"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 aria-label={language === "fr" ? "Menu principal" : "Main menu"}
@@ -239,7 +235,7 @@ const Landing = () => {
         </div>
 
         {mobileMenuOpen && (
-          <div id="mobile-menu" className={`${nav.panel} bg-background border-b border-border`}>
+          <div id="mobile-menu" className={`${nav.panel} max-h-[calc(100dvh-5rem-env(safe-area-inset-top,0px))] overflow-y-auto bg-background border-b border-border`}>
             <div className="px-4 py-4 space-y-3">
               {[
                 { href: "#features", label: t("nav.features") },
@@ -284,60 +280,63 @@ const Landing = () => {
 
       <main id="main" tabIndex={-1} className="outline-none">
       {/* Hero Section — two columns */}
-      <section aria-labelledby="hero-title" className="pt-[calc(7rem+env(safe-area-inset-top,0px))] pb-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
-        <div className="absolute inset-0 -z-10">
-          <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-primary/10 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-primary/10 rounded-full blur-3xl" />
-        </div>
-
-        <LanguageCoverageNotice className="relative mx-auto mb-8 max-w-5xl text-center" />
-        <div className="max-w-[1600px] mx-auto grid lg:grid-cols-2 gap-12 items-center">
+      <section aria-labelledby="hero-title" className="bg-gradient-to-br from-background via-background to-primary/5 px-4 pt-[calc(6rem+env(safe-area-inset-top,0px))] sm:px-6 lg:px-8 lg:pt-[calc(8rem+env(safe-area-inset-top,0px))]">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 pb-8 lg:grid-cols-2 lg:gap-14 lg:pb-14">
           {/* Left — text */}
-          <div className="text-center lg:text-left">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary/30 bg-background/80 text-primary text-sm font-medium mb-6">
-              <Heart className="w-4 h-4" />
+          <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left">
+            <div className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">
+              <Mic className="h-4 w-4" aria-hidden />
               {language === 'fr' ? 'Documentation clinique' : 'Clinical documentation'}
             </div>
-            <h1 id="hero-title" className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground leading-tight mb-6">
+            <h1 id="hero-title" className="mb-5 text-balance text-4xl font-bold leading-tight tracking-tight text-foreground sm:text-5xl xl:text-6xl">
               {t("hero.title.1")}{' '}
-              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary to-primary/60">
+              <span className="block text-primary">
                 {t("hero.title.2")}
               </span>
             </h1>
-            <p className="text-xl text-muted-foreground mb-8 max-w-xl mx-auto lg:mx-0">
+            <p className="mb-6 text-pretty text-lg leading-relaxed text-muted-foreground sm:text-xl">
               {t("hero.subtitle")}
             </p>
-            <div className="flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-4">
-              <Button size="lg" className="text-lg px-8 py-6 bg-primary hover:bg-primary/90 w-full sm:w-auto" asChild>
+            <div className="flex flex-col items-center justify-center gap-2 sm:flex-row sm:flex-wrap lg:justify-start">
+              <Button size="lg" className="w-full px-5 py-6 text-base sm:w-auto sm:text-lg" asChild>
                 {/* Full document navigation keeps the practice environment isolated from clinical providers. */}
                 <a href="/practice" aria-describedby="sample-visit-limits">
                   <Play className="w-5 h-5 mr-2" aria-hidden="true" />
                   {t("hero.cta.practice")}
                 </a>
               </Button>
-              <Button size="lg" variant="ghost" className="text-base px-4 py-6 w-full sm:w-auto" asChild>
+              <Button size="lg" variant="ghost" className="w-full px-3 text-base sm:w-auto" asChild>
                 <Link to="/auth?mode=signup">
                   {t("hero.cta.trial")}
                   <ArrowRight className="w-5 h-5 ml-2" />
                 </Link>
               </Button>
             </div>
-            <MarketSelector market={market} fr={language === 'fr'} references />
-            <p id="sample-visit-limits" className="mt-3 text-sm text-muted-foreground max-w-xl mx-auto lg:mx-0">{t("hero.demo.note")}</p>
-            <p className="mt-4 text-sm text-muted-foreground">
-              <a href="/pricing" className="text-primary underline underline-offset-4">{monthly ?? t("nav.pricing")}</a>
-            </p>
-            <p className="mt-4 text-sm text-muted-foreground max-w-xl mx-auto lg:mx-0">
-              {t("hero.privacy")}{' '}
-              <Link to="/privacy" className="text-primary underline underline-offset-4">{t("footer.privacy")}</Link>
+            <p id="sample-visit-limits" className="mt-3 text-pretty text-sm text-muted-foreground">{t("hero.demo.note")}</p>
+            <p className="mt-5 flex items-start gap-2 border-t pt-4 text-left text-sm leading-relaxed text-muted-foreground">
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
+              <span>{t("hero.privacy")}{' '}
+                <Link to="/privacy" className="text-primary underline underline-offset-4">{t("footer.privacy")}</Link>
+              </span>
             </p>
           </div>
 
           {/* The exact example visitors can try, before any signup or microphone prompt. */}
-          <div className="relative">
-            <div className="absolute -inset-6 bg-gradient-to-tr from-primary/20 via-transparent to-primary/20 blur-3xl -z-10" />
+          <div className="mx-auto w-full max-w-xl rounded-2xl shadow-xl shadow-primary/10">
             <SampleCorrection />
           </div>
+        </div>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-8 gap-y-3 border-t py-5 text-sm sm:justify-between">
+          <MarketSelector market={market} fr={language === 'fr'} />
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
+            <span>{monthly && <span className="mr-2 text-muted-foreground">{t("pricing.pilot.name")}</span>}
+              <a href="/pricing" className="font-semibold text-primary underline underline-offset-4">{monthly ?? t("nav.pricing")}</a>
+            </span>
+            {hasClinicPrices && <a href="#clinic-cost" className="inline-flex items-center gap-1 font-semibold text-primary underline underline-offset-4">
+              {language === 'fr' ? 'Estimer les frais de la clinique' : 'Estimate clinic costs'}<ArrowRight className="h-4 w-4" aria-hidden />
+            </a>}
+          </div>
+          <LanguageCoverageNotice className="w-full text-center" />
         </div>
       </section>
 
@@ -399,6 +398,7 @@ const Landing = () => {
                     </div>
                     <h3 className="text-lg font-semibold text-foreground mb-2">{feature.title}</h3>
                     <p className="text-sm text-muted-foreground">{feature.description}</p>
+                    {feature.references && <RegionReferences region={market.region} />}
                   </CardContent>
                 </Card>
               ))}
@@ -465,7 +465,7 @@ const Landing = () => {
 
       {/* One product. A clinic pays for it by the seat, and only once checkout
           confirms what a seat costs: no amount here is written by hand. */}
-      <section id="pilot" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
+      <section id="pilot" className="bg-muted/30 px-4 py-12 sm:px-6 lg:px-8">
         <div className="max-w-[1600px] mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("pricing.title")}</h2>
@@ -473,7 +473,7 @@ const Landing = () => {
           </div>
           <div className={hasClinicPrices ? "mx-auto grid max-w-5xl gap-6 lg:grid-cols-2" : "max-w-xl mx-auto"}>
             <Card className="border-primary shadow-lg">
-              <CardContent className="p-6">
+              <CardContent className="flex h-full flex-col p-6">
                 <h3 className="text-xl font-semibold text-foreground mb-2">{t("pricing.pilot.name")}</h3>
                 <p className="text-muted-foreground mb-4">{t("pricing.pilot.desc")}</p>
                 <div className="mb-6">
@@ -488,16 +488,18 @@ const Landing = () => {
                   ))}
                 </ul>
                 <AccountAccessSummary />
-                <Button className="w-full bg-primary hover:bg-primary/90" asChild>
+                <Button className="mt-auto w-full bg-primary hover:bg-primary/90" asChild>
                   <Link to="/auth?mode=signup">{t("pricing.pilot.cta")}</Link>
                 </Button>
               </CardContent>
             </Card>
             {hasClinicPrices && (
-              <Card>
+              <Card id="clinic-cost" tabIndex={-1} className="scroll-mt-[calc(5rem+env(safe-area-inset-top,0px))]">
                 <CardContent className="flex h-full flex-col p-6">
                   <h3 className="text-xl font-semibold text-foreground mb-2">{language === "fr" ? "Pour votre clinique" : "For your clinic"}</h3>
-                  <p className="text-muted-foreground mb-4">{language === "fr" ? "Une place pour chaque clinicien et chaque membre du personnel de bureau." : "A seat for each clinician and each member of your office staff."}</p>
+                  <p className="mb-4 text-muted-foreground">{language === "fr"
+                    ? "Chaque clinicien garde ses propres dossiers. Le personnel de bureau peut gérer les horaires autorisés sans voir les notes."
+                    : "Each clinician keeps their own charts. Office staff can manage permitted schedules without seeing notes."}</p>
                   <dl className="mb-6 space-y-3">
                     {clinicPrice && (
                       <div>
@@ -512,15 +514,8 @@ const Landing = () => {
                       </div>
                     )}
                   </dl>
-                  <ul className="space-y-3 mb-6">
-                    {clinicPoints.map((item) => (
-                      <li key={item} className="flex items-start gap-2 text-muted-foreground">
-                        <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" aria-hidden />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Button variant="outline" className="mt-auto w-full" asChild>
+                  <div className="mb-5"><ClinicEstimate language={language} prices={prices} heading="h4" /></div>
+                  <Button variant="outline" className="mt-auto h-auto min-h-10 w-full whitespace-normal text-center" asChild>
                     <a href="/pricing">{language === "fr" ? "Voir ce que paierait votre clinique" : "See what your clinic would pay"}</a>
                   </Button>
                 </CardContent>

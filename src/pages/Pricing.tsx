@@ -60,7 +60,7 @@ export default function Pricing() {
     />
     <main className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
       <div className="max-w-2xl">
-        <h1 className="text-4xl font-bold">{fr ? 'Tarifs' : 'Pricing'}</h1>
+        <h1 className="mb-4 text-4xl font-bold">{fr ? 'Tarifs' : 'Pricing'}</h1>
         <MarketSelector market={market} fr={fr} />
       </div>
 

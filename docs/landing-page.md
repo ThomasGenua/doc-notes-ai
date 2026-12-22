@@ -29,7 +29,9 @@ The primary action, **Try a sample visit**, opens the existing `/practice` exerc
 ## Layout notes
 
 - The full navigation bar shows at `xl` (1280px) in English and `2xl` (1536px) in French, whose labels run about a third longer. At 1366px it fitted in English with 105px to spare and had none in French. Below that, the menu.
-- The language notice ("Some screens remain in English…") sits inside the hero, so it no longer leaves a gap above it.
+- The sample limits and real-visit privacy notice sit directly below the actions. The region, price and language notice sit together at the bottom of the hero. Regional links appear with Clinical research.
+- **Estimate clinic costs** takes visitors straight to the clinic card, including on phones. The same calculator runs on Pricing. The owner takes the first clinician seat. Staff seats can be purchased separately. Only confirmed prices contribute to the estimate, and an invalid count hides the total until corrected.
+- The secondary public pages use a menu below 1280px, with Escape returning focus to the menu button.
 - The typeface, DM Sans, is served from this site (`@fontsource-variable/dm-sans`, OFL-1.1, imported in `src/index.css`). It came from Google Fonts, which sent every visitor's address to Google. `src/lib/firstPartyAssets.test.ts` fails if the page shell or a stylesheet fetches from another origin, and `e2e/landing.spec.ts` checks that the page asks only this site and the API. The content-security policy covers framing and the base address only (`deploy/nginx-frontend.conf`: no other site can show the app inside its own page). One that also limits what the page loads would need only this site, the API and the storage bucket.
 - Images: the illustration is a 1000px WebP (62 KB, was a 1 MB PNG), the logo a 192px PNG (was 816px, 432 KB). `doctor-consult.png` was unused and is deleted. `public/favicon.png` is still 816px because the web-app manifest declares that size.
 
