@@ -430,17 +430,22 @@ const Landing = () => {
               </div>
             ))}
           </div>
-          <div className="mt-12 mx-auto grid max-w-5xl items-center gap-8 lg:grid-cols-2">
-          <div><DemoTour /><p className="mt-3 text-center text-xs text-muted-foreground">{t("hero.preview.note")}</p></div>
-          <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
-            <h3 className="text-xl font-semibold">{t("how.practice")}</h3>
-            <p className="text-sm text-muted-foreground">{t("how.practice.note")}</p>
-            <Button size="lg" asChild><a href="/practice">{t("hero.cta.practice")}<ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" /></a></Button>
-            <div className="border-t border-border pt-4">
-              <p className="text-sm text-muted-foreground">{t("how.demo.note")}</p>
-              <Button variant="link" onClick={handleTryDemo}>{t("hero.cta.demo")}</Button>
+          <div className="mt-12 mx-auto grid max-w-5xl grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+            <div>
+              <DemoTour />
+              <p className="mt-3 text-center text-xs text-muted-foreground">{t("hero.preview.note")}</p>
             </div>
-          </div>
+            <div className="rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+              <h3 className="text-xl font-semibold">{t("how.practice")}</h3>
+              <p className="text-sm text-muted-foreground">{t("how.practice.note")}</p>
+              <Button size="lg" className="h-auto min-h-11 whitespace-normal px-4 py-2 sm:px-8" asChild>
+                <a href="/practice">{t("hero.cta.practice")}<ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" /></a>
+              </Button>
+              <div className="border-t border-border pt-4">
+                <p className="text-sm text-muted-foreground">{t("how.demo.note")}</p>
+                <Button variant="link" className="h-auto min-h-10 whitespace-normal" onClick={handleTryDemo}>{t("hero.cta.demo")}</Button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -553,13 +558,13 @@ const Landing = () => {
           <h2 className="text-3xl sm:text-4xl font-bold text-primary-foreground mb-4">{t("cta.title")}</h2>
           <p className="text-xl text-primary-foreground mb-8">{t("cta.subtitle")}</p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Button size="lg" variant="secondary" className="text-lg px-8 py-6" asChild>
+            <Button size="lg" variant="secondary" className="h-auto min-h-12 max-w-full whitespace-normal px-4 py-3 text-lg sm:px-8" asChild>
               <a href="/practice">
                 {t("hero.cta.practice")}
                 <ArrowRight className="w-5 h-5 ml-2" />
               </a>
             </Button>
-            <Button size="lg" variant="outline" className="text-lg px-8 py-6 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10" asChild>
+            <Button size="lg" variant="outline" className="h-auto min-h-12 max-w-full whitespace-normal px-4 py-3 text-lg sm:px-8 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10" asChild>
               <Link to="/privacy">{t("cta.schedule")}</Link>
             </Button>
           </div>

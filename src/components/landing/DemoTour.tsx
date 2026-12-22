@@ -308,11 +308,11 @@ function StepHandoff({ copy }: { copy: TourCopy["steps"][3] }) {
     <div className="p-4 sm:p-6 space-y-2">
       <div className="text-xs text-muted-foreground">{copy.heading}</div>
       {copy.notes.map((n) => (
-        <div key={n.name} className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
+        <div key={n.name} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
           <div className="font-medium text-foreground">{n.name}</div>
           <span
             className={cn(
-              "flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full shrink-0",
+              "flex max-w-full items-center gap-1 text-[11px] px-2 py-0.5 rounded-full",
               n.done ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
             )}
           >

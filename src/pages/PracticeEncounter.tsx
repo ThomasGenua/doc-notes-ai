@@ -55,7 +55,7 @@ export default function PracticeEncounter({ staticPreview = false }: { staticPre
           </div>
         </div>
       </header>
-      <main className="max-w-5xl mx-auto p-4 sm:p-8 space-y-6">
+      <main className="max-w-5xl mx-auto p-4 sm:p-8 space-y-6 max-sm:[&_button]:h-auto max-sm:[&_button]:min-h-10 max-sm:[&_button]:whitespace-normal">
         <div className="flex flex-wrap justify-between items-center gap-2">
           <p className="text-sm text-muted-foreground">{ui('Guided encounter · Step {step} of 5', { step: PRACTICE_PHASES.indexOf(state.phase) + 1 })}</p>
           <Button variant="ghost" onClick={restart}>{ui("Restart practice")}</Button>

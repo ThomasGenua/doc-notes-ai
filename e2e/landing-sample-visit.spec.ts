@@ -73,6 +73,43 @@ for (const language of ['en', 'fr'] as const) {
   });
 }
 
+test('French sample controls fit a narrow phone through filing confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'fr'));
+  const expectFit = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  };
+  const advance = async (label: string) => {
+    const button = page.getByRole('button', { name: uiMessage('fr', label), exact: true });
+    await expect(button).toBeEnabled();
+    await expectFit();
+    await button.click();
+  };
+  await page.goto('/');
+  const hero = page.getByRole('region', { name: /Terminez votre note/ });
+  await expect(hero).toBeVisible();
+  await expectFit();
+  const tour = page.getByRole('region', { name: 'Visite guidée du produit' });
+  await tour.getByRole('button', { name: /Classement dans le DME/ }).click();
+  await expect(tour.getByText('Classement confirmé par le clinicien')).toBeVisible();
+  expect(await tour.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await hero.getByRole('link', { name: 'Essayer une visite fictive' }).click();
+  await page.getByRole('checkbox').check();
+  await advance('Load sample transcript and draft');
+  await advance('Review correction diff');
+  await advance('Accept practice correction');
+  await advance('Continue to signing review');
+  await page.getByRole('checkbox').check();
+  await advance('Simulate signing — practice only');
+  await advance('Preview practice export');
+  await advance('Simulate copy/export');
+  await page.getByRole('checkbox').check();
+  await advance('Simulate EMR filing confirmation');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(uiMessage('fr', 'Finish the practice day'));
+  await expectFit();
+});
+
 test('pricing and the sample each have a direct document before JavaScript, including on refresh', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
