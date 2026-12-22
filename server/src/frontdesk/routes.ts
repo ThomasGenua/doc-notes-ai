@@ -27,7 +27,7 @@ import {
   TWO_FACTOR_REQUIRED,
   type FrontDeskClinician,
 } from './access.js';
-import { birthDatesIn, cardKey, FOLD_FROM, FOLD_TO, foldName, nameKey, SQL_CARD_KEY, sqlFoldedName, sqlNameKey } from './patient-match.js';
+import { birthDatesIn, cardKey, FOLD_FROM, FOLD_TO, foldName, nameKey, SQL_CARD_KEY, sqlNameKey } from './patient-match.js';
 
 /**
  * The front desk: what a clinic's office staff can do with a paid seat.
@@ -405,18 +405,20 @@ export function frontDeskRoutes(app: Express): void {
     await sharedClinician(membership.practiceId, clinicianId);
     const q = queryText(req, 'q') ?? '';
     const dates = birthDatesIn(q);
-    // Wildcards are taken out of what was typed: a search for "%" is not a list of everyone.
-    const words = dates.length > 0 ? [] : foldName(q.replace(/[%_\\]/g, ' ')).split(' ').filter(Boolean).slice(0, 3);
+    // A comma separates "surname,given name". Strip wildcards before constructing LIKE patterns.
+    const words = dates.length > 0 ? [] : foldName(q.replace(/[,%_\\]/g, ' ')).split(' ').filter(Boolean).slice(0, 3);
     const digits = q.replace(/\D/g, '');
     if (q.length < 2 || q.length > 80 || (dates.length === 0 && digits.length < 6 && words.join('').length < 2)) {
       return void res.status(400).json(NOTHING_TO_SEARCH);
     }
+    // A joined spelling can span a hyphen in either name, never the boundary between them.
+    const searchableName = `(${sqlNameKey('first_name', '$6', '$7')} || ' ' || ${sqlNameKey('last_name', '$6', '$7')})`;
     const { rows } = await adminPool.query<PatientRow>(
       `SELECT ${patientColumns}
          FROM public.patients
         WHERE physician_id = $2 AND archived_at IS NULL
           AND (
-            (cardinality($3::text[]) > 0 AND ${sqlFoldedName("first_name || ' ' || last_name", '$6', '$7')} LIKE ALL ($3::text[]))
+            (cardinality($3::text[]) > 0 AND ${searchableName} LIKE ALL ($3::text[]))
             OR date_of_birth = ANY($4::date[])
             OR (NOT $1::boolean AND length($5::text) >= 6 AND regexp_replace(coalesce(health_card_number, ''), '\\D', '', 'g') LIKE $5::text || '%')
           )

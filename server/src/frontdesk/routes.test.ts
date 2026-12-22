@@ -345,6 +345,8 @@ describe('the front desk', { skip: !HAS_DB }, () => {
       return body.patients.map((p) => p.id);
     };
     for (const q of ['cote', 'CÔTÉ', 'cote levesque', 'zoe cote-lev', 'levesque zoe', '1951-02-03', '1951/2/3', '19510203', '03/02/1951', '02/03/1951']) assert.deepEqual(await found(q), [cote], q);
+    for (const q of ['cotelevesque', 'zoe cotelevesque', 'Côté-Lévesque,Zoé']) assert.deepEqual(await found(q), [cote], q);
+    assert.deepEqual(await found('zoecote'), [], 'a partial match cannot cross from the given name into the surname');
     for (const q of ["o'brien", 'obrien', 'O’Brien']) assert.deepEqual(await found(q), [obrien], q);
     for (const q of ['belanger', 'renée bél']) assert.deepEqual(await found(q), [marked], q);
     assert.deepEqual(await found('nobody-like-this'), []);
