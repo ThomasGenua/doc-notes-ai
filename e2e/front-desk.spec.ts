@@ -80,6 +80,18 @@ test.describe('the front desk', () => {
       await expect(clinic.getByText(`${patient.first} ${patient.last}`).first()).toBeVisible();
       await expect(clinic.getByText('Dana Newcomer').first()).toBeVisible();
 
+      // Leave a result open while the clinician withdraws access. Editing the
+      // query must also clear the original row before another search is sent.
+      await desk.getByRole('button', { name: 'Book visit' }).click();
+      const search = dialog.getByLabel('Name, date of birth or health card number');
+      await search.fill('dana');
+      await dialog.getByRole('button', { name: 'Search' }).click();
+      await expect(dialog.getByText('Newcomer, Dana')).toBeVisible();
+      await search.fill(patient.last);
+      await expect(dialog.getByRole('button', { name: 'Select' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Search' }).click();
+      await expect(dialog.getByText(`${patient.last}, ${patient.first}`)).toBeVisible();
+
       // The clinician closes their schedule; the desk loses it on its next look.
       await clinic.getByRole('button', { name: 'Subscription', exact: true }).first().click();
       const open = clinic.getByRole('switch', { name: `Let the office staff of ${practice} run my schedule` });
@@ -87,6 +99,11 @@ test.describe('the front desk', () => {
       await open.click();
       await expect(open).not.toBeChecked();
 
+      await desk.bringToFront();
+      await desk.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(dialog).toHaveCount(0);
+      await expect(desk.getByText('No clinician has opened their schedule', { exact: false })).toBeVisible();
+      await expect(desk.getByText('Dana Newcomer')).toHaveCount(0);
       await desk.reload();
       await expect(desk.getByText('No clinician has opened their schedule to the front desk yet.', { exact: false })).toBeVisible({ timeout: 20_000 });
       await expect(desk.getByText('Dana Newcomer')).toHaveCount(0);
