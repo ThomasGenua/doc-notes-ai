@@ -19,6 +19,12 @@ describe('public checkout price labels', () => {
     expect(clinicTotal('en', parsePublicPrices({ clinic_monthly: at(62.1) }), 3, 0)).toBe('CAD $186.30/month');
     expect(clinicTotal('en', parsePublicPrices({ clinic_monthly: at(79) }), 3, 1)).toBeNull();
     expect(clinicTotal('en', parsePublicPrices({ clinic_staff_monthly: at(49) }), 1, 1)).toBeNull();
+    expect(clinicTotal('en', parsePublicPrices({ clinic_staff_monthly: at(49) }), 0, 3)).toBe('CAD $147/month');
+    expect(clinicTotal('en', prices, 0, 0)).toBeNull();
+    for (const count of [-1, 1.5, 501, NaN, Infinity]) {
+      expect(clinicTotal('en', prices, count, 1)).toBeNull();
+      expect(clinicTotal('en', prices, 1, count)).toBeNull();
+    }
     expect(clinicTotal('en', { ...prices, clinic_staff_monthly: { amount: 49, currency: 'usd', interval: 'month' } }, 1, 1)).toBeNull();
   });
   it.each([undefined, null, {}, { pro_monthly: { amount: 79, currency: 'cad', interval: 'year' } },

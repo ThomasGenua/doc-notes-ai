@@ -1,3 +1,5 @@
+import { MAX_SEATS } from './seatCount';
+
 const intervals = { pro_monthly: 'month', pro_yearly: 'year', clinic_monthly: 'month', clinic_staff_monthly: 'month' } as const;
 export type PublicPrices = Partial<Record<keyof typeof intervals, { amount: number; currency: 'cad' | 'usd' | 'gbp'; interval: 'month' | 'year' }>>;
 
@@ -36,12 +38,14 @@ export function priceLabel(language: string, prices: PublicPrices, key: keyof Pu
 
 /** What a clinic would pay a month for these seats. Null when a price it needs is not known. */
 export function clinicTotal(language: string, prices: PublicPrices, clinicians: number, staff: number): string | null {
-  const clinician = prices.clinic_monthly;
-  const office = prices.clinic_staff_monthly;
-  if (!clinician || (staff > 0 && (!office || office.currency !== clinician.currency))) return null;
+  if (![clinicians, staff].every(count => Number.isInteger(count) && count >= 0 && count <= MAX_SEATS)) return null;
+  const clinician = clinicians > 0 ? prices.clinic_monthly : undefined;
+  const office = staff > 0 ? prices.clinic_staff_monthly : undefined;
+  const currency = clinician?.currency ?? office?.currency;
+  if (!currency || (clinicians && !clinician) || (staff && office?.currency !== currency)) return null;
   // In cents: 62.10 three times is 186.29999999999998 in dollars.
-  const cents = Math.round(clinician.amount * 100) * clinicians + (staff > 0 ? Math.round(office.amount * 100) * staff : 0);
-  return `${money(language, cents / 100, clinician.currency)}/${language === 'fr' ? 'mois' : 'month'}`;
+  const cents = Math.round((clinician?.amount ?? 0) * 100) * clinicians + Math.round((office?.amount ?? 0) * 100) * staff;
+  return `${money(language, cents / 100, currency)}/${language === 'fr' ? 'mois' : 'month'}`;
 }
 
 export const unconfirmedPrice = (language: string) => language === 'fr'

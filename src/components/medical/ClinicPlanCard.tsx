@@ -4,11 +4,11 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { SeatCountInput } from '@/components/SeatCountInput';
 import { useUiLanguage, useUiTranslation } from '@/hooks/useUiTranslation';
 import { api, type ClinicBilling, type ClinicPracticeBilling } from '@/lib/api/client';
 import { formatUiInstantDate, formatUiPrice } from '@/lib/clinicTime';
+import { seatCount } from '@/lib/seatCount';
 import { clinicSeatState, suggestedSeats } from '@/lib/clinicPlan';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -74,7 +74,8 @@ function PlanPrice({ plan }: { plan: NonNullable<ClinicBilling['plan']> }) {
 function PracticePlan({ practice, checkoutAvailable, onSale }: { practice: ClinicPracticeBilling; checkoutAvailable: boolean; onSale: boolean }) {
   const ui = useUiTranslation();
   const language = useUiLanguage();
-  const [seats, setSeats] = useState(() => suggestedSeats(practice));
+  const [quantity, setQuantity] = useState(() => String(suggestedSeats(practice)));
+  const seats = seatCount(quantity);
   const [busy, setBusy] = useState(false);
   const state = clinicSeatState(practice);
   const isOwner = practice.role === 'owner';
@@ -130,12 +131,8 @@ function PracticePlan({ practice, checkoutAvailable, onSale }: { practice: Clini
             <p className="text-sm text-muted-foreground">
               {ui('{count} clinicians in this practice now. Staff do not take a seat.', { count: practice.seatsUsed })}
             </p>
-            <div className="max-w-[10rem] space-y-1">
-              <Label htmlFor={seatsId}>{ui('Seats')}</Label>
-              <Input id={seatsId} type="number" min={1} max={500} value={seats}
-                onChange={(e) => setSeats(Math.min(500, Math.max(1, Math.floor(Number(e.target.value) || 1))))} />
-            </div>
-            <Button variant="medical" disabled={busy || !checkoutAvailable} onClick={() => go(() => api.billing.clinicCheckout(practice.id, seats), ui('Checkout could not be opened.'))}>
+            <SeatCountInput id={seatsId} label={ui('Seats')} value={quantity} onChange={setQuantity} disabled={busy} />
+            <Button variant="medical" disabled={busy || !checkoutAvailable || seats === null} onClick={() => seats !== null && go(() => api.billing.clinicCheckout(practice.id, seats), ui('Checkout could not be opened.'))}>
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{ui('Buy clinic plan')}
             </Button>
             {!checkoutAvailable && <p className="text-sm text-muted-foreground">{ui('Online payment is not set up on this site yet. Contact support to subscribe.')}</p>}
