@@ -143,8 +143,8 @@ describe('abandoned encounter recordings', { skip: !HAS_DB }, () => {
         [physician],
       );
       await tx.query(
-        `INSERT INTO public.patient_notes (id, physician_id, patient_id, chief_complaint, notes, audio_path, created_at)
-         VALUES ($1, $2, $3, 'Synthetic', 'Synthetic', $4, now() - interval '3 days')`,
+        `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, chief_complaint, notes, audio_path, created_at)
+         VALUES ($1, $2, $3, 'Held Synthetic', 'Synthetic', 'Synthetic', $4, now() - interval '3 days')`,
         [note, physician, patient, `${physician}/${note}.wav`],
       );
     });

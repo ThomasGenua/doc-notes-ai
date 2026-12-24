@@ -3,6 +3,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useGuardedState } from '@/hooks/useGuardedState';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield, Stethoscope, Calendar } from 'lucide-react';
 import { addDays } from 'date-fns';
 import { clinicToday } from '@/lib/clinicTime';
@@ -121,7 +122,9 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       }
       return saved !== null;
     },
-    discard: async () => { setFormData(savedForm.current); },
+    // Rendered at once: the guard asks again straight away whether anything is
+    // still unsaved, and would otherwise see the typing just thrown away.
+    discard: async () => { flushSync(() => setFormData(savedForm.current)); },
     abandon: () => { formAbandoned.current = true; },
   });
 

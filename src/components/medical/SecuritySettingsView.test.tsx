@@ -14,6 +14,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 const h = vi.hoisted(() => ({
   changePassword: vi.fn(),
+  account: { closing: vi.fn(), remove: vi.fn() },
   signInWithPassword: vi.fn(),
   refetchHistory: vi.fn(),
   refetchStatus: vi.fn(),
@@ -50,7 +51,7 @@ vi.mock('@/hooks/useSecurityPreferences', () => ({
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { auth: { signInWithPassword: h.signInWithPassword, signOut: vi.fn(), getSession: vi.fn() }, functions: { invoke: vi.fn() } },
 }));
-vi.mock('@/lib/api/client', () => ({ changePassword: h.changePassword }));
+vi.mock('@/lib/api/client', () => ({ changePassword: h.changePassword, api: { account: h.account } }));
 vi.mock('sonner', () => ({ toast: h.toast }));
 // The dialogs have their own tests; here they only need to exist.
 vi.mock('@/components/auth/TwoFactorSetup', () => ({ TwoFactorSetup: () => null }));
@@ -78,6 +79,7 @@ beforeEach(() => {
   h.twoFactor = { isEnabled: false, isLoading: false, isStatusUnknown: false };
   h.history = { attempts: [], successfulSignIns: 0, windowDays: 30, isLoading: false, failed: false };
   h.changePassword.mockResolvedValue({ error: null });
+  h.account.closing.mockResolvedValue({ data: { paying: false, clinics: [] }, error: null });
 });
 afterEach(cleanup);
 
@@ -196,9 +198,7 @@ describe('deleting the account', () => {
   });
 
   async function confirmDeletion(response: { data: unknown; error: unknown }) {
-    const { supabase } = await import('@/integrations/supabase/client');
-    (supabase.auth.getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { session: { access_token: 'tok' } } });
-    (supabase.functions.invoke as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(response);
+    h.account.remove.mockResolvedValue(response);
     show();
     openDialog();
     fireEvent.change(screen.getByLabelText(/Type DELETE to confirm/), { target: { value: 'DELETE' } });
