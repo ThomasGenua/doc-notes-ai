@@ -29,7 +29,7 @@ export function useNewNoteDraft({ physicianId, enabled, offer, fields }: Options
   const [state, setState] = useState<SaveState>('clean');
   const [failures, setFailures] = useState(0);
   const [ownId] = useState(() => crypto.randomUUID());
-  const id = useRef(ownId);
+  const id = useRef<string>(ownId);
   /** What the server holds for this editor; null when it holds nothing. */
   const kept = useRef<string | null>(null);
   /** Whether the server may hold a row, from the moment one is first sent. */
