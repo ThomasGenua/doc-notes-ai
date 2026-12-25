@@ -10,6 +10,7 @@ import { api, type ClinicBilling, type ClinicPracticeBilling } from '@/lib/api/c
 import { formatUiInstantDate, formatUiPrice } from '@/lib/clinicTime';
 import { seatCount } from '@/lib/seatCount';
 import { clinicSeatState, suggestedSeats } from '@/lib/clinicPlan';
+import { staffSeatsState } from '@/lib/officeStaff';
 import { ClinicianRoster } from './ClinicianRoster';
 
 const STATUS_LABELS: Record<string, string> = {
@@ -29,7 +30,10 @@ const STATUS_LABELS: Record<string, string> = {
  */
 export function ClinicPlanCard({ clinic, onChanged = () => {} }: { clinic: ClinicBilling; onChanged?: () => void }) {
   const ui = useUiTranslation();
-  if (!clinic.plan && clinic.practices.every((p) => !p.subscription && !p.plan) && !clinic.coveredBy) return null;
+  // Membership outlives a subscription. An owner must be able to hand over
+  // their clinic even if checkout is unavailable or only staff seats exist.
+  const hasPlan = clinic.plan || clinic.coveredBy || clinic.practices.some(p => p.subscription || p.plan);
+  if (!hasPlan && !clinic.practices.length) return null;
   const price = clinic.plan ? <PlanPrice plan={clinic.plan} /> : null;
 
   return (
@@ -37,7 +41,7 @@ export function ClinicPlanCard({ clinic, onChanged = () => {} }: { clinic: Clini
       <CardHeader>
         <div className="flex items-center gap-2">
           <Building2 className="h-5 w-5 text-primary" aria-hidden />
-          <CardTitle>{ui('Clinic plan')}</CardTitle>
+          <CardTitle>{ui(hasPlan ? 'Clinic plan' : 'Your clinic')}</CardTitle>
         </div>
         {clinic.practices.every(p=>p.plan===undefined) && price}
       </CardHeader>
@@ -83,6 +87,7 @@ function PracticePlan({ practice, checkoutAvailable, onSale, onChanged }: { prac
   // Clinicians in the practice now: from the plan status, then from the list below as it changes.
   const [inUse, setInUse] = useState(practice.seatsUsed);
   const state = clinicSeatState({ ...practice, seatsUsed: inUse });
+  const staff = staffSeatsState(practice.staff);
   const isOwner = practice.role === 'owner';
   const seatsId = `clinic-seats-${practice.id}`;
 
@@ -151,6 +156,7 @@ function PracticePlan({ practice, checkoutAvailable, onSale, onChanged }: { prac
         practiceName={practice.name}
         isOwner={isOwner}
         hasOthers={practice.seatsUsed > 1}
+        hasBilling={state.kind === 'covered' || state.kind === 'over' || staff.kind === 'covered' || staff.kind === 'over'}
         onRoster={(clinicians) => setInUse(clinicians.filter((clinician) => clinician.active).length)}
         onHandedOver={onChanged}
       />

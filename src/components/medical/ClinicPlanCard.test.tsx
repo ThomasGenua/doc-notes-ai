@@ -5,8 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '@/hooks/useLanguage';
 import type { ClinicBilling, ClinicPracticeBilling } from '@/lib/api/client';
 
-const { clinicCheckout, clinicPortal } = vi.hoisted(() => ({ clinicCheckout: vi.fn(), clinicPortal: vi.fn() }));
-vi.mock('@/lib/api/client', () => ({ api: { billing: { clinicCheckout, clinicPortal } } }));
+const { clinicCheckout, clinicPortal, clinicians, makeClinicOwner } = vi.hoisted(() => ({
+  clinicCheckout: vi.fn(), clinicPortal: vi.fn(), clinicians: vi.fn(), makeClinicOwner: vi.fn(),
+}));
+vi.mock('@/lib/api/client', () => ({ api: { billing: { clinicCheckout, clinicPortal, clinicians, makeClinicOwner } } }));
+vi.mock('@/hooks/useTwoFactorAuth', () => ({ useTwoFactorAuth: () => ({ isEnabled: true, isStatusUnknown: false }) }));
 import { ClinicPlanCard } from './ClinicPlanCard';
 
 const render = (element: ReactElement) => rtlRender(element, { wrapper: LanguageProvider });
@@ -17,7 +20,10 @@ const practice = (over: Partial<ClinicPracticeBilling> = {}): ClinicPracticeBill
 const billing = (over: Partial<ClinicBilling> = {}): ClinicBilling =>
   ({ plan: PLAN, checkoutAvailable: true, coveredBy: null, practices: [practice()], ...over });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  clinicians.mockResolvedValue({ data: null, error: { message: 'unavailable' } });
+});
 afterEach(cleanup);
 
 it('lets the owner buy a seat for each clinician the practice has', async () => {
@@ -62,4 +68,38 @@ it('shows seats in use, says who is not covered, and sends the owner to the port
 it('tells a clinician which clinic covers them', () => {
   render(<ClinicPlanCard clinic={billing({ coveredBy: 'Maple Clinic', practices: [] })} />);
   expect(screen.getByText('Your notes are covered by the clinic plan of Maple Clinic.')).toBeTruthy();
+});
+
+it.each([false, true])('keeps handover available without a clinician plan or a price (staff subscription: %s)', async staff => {
+  const member = { active: true, joinedAt: '2026-09-01T12:00:00Z', covered: null };
+  clinicians.mockResolvedValue({ data: { clinicians: [
+    { ...member, userId: 'own', role: 'owner', name: 'Olive Owner', email: 'owner@example.test', changeable: false },
+    { ...member, userId: 'pat', role: 'provider', name: 'Pat Provider', email: 'pat@example.test', changeable: true },
+  ] }, error: null });
+  makeClinicOwner.mockResolvedValue({ data: { clinicians: [] }, error: null });
+  const onChanged = vi.fn();
+  const managed = practice({ plan: null, seatsUsed: 2, staff: {
+    seatsUsed: staff ? 1 : 0,
+    subscription: staff ? { status: 'active', seats: 1, current_period_end: null, cancel_at_period_end: false } : null,
+  } });
+  render(<ClinicPlanCard clinic={billing({ plan: null, checkoutAvailable: false, practices: [managed] })} onChanged={onChanged} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Make Pat Provider the owner' }));
+  expect(screen.queryByRole('button', { name: 'Buy clinic plan' })).toBeNull();
+  expect(screen.queryByText(/in the order the seats cover them/)).toBeNull();
+  expect(Boolean(screen.queryByText(/keeps charging the card/))).toBe(staff);
+  const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Yes, hand it over' });
+  expect(submit.disabled).toBe(true);
+  expect(makeClinicOwner).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(/Confirm your password/), { target: { value: 'synthetic' } });
+  fireEvent.change(screen.getByLabelText(/Authenticator code/), { target: { value: '123456' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(makeClinicOwner).toHaveBeenCalledWith('p1', 'pat', { password: 'synthetic', code: '123456' });
+  expect(clinicCheckout).not.toHaveBeenCalled();
+});
+
+it('does not show a clinic card to someone with no clinic, coverage or price', () => {
+  const { container } = render(<ClinicPlanCard clinic={billing({ plan: null, practices: [], checkoutAvailable: false })} />);
+  expect(container.textContent).toBe('');
+  expect(clinicians).not.toHaveBeenCalled();
 });

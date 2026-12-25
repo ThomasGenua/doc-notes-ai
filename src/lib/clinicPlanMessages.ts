@@ -229,6 +229,26 @@ export const CLINIC_PLAN_MESSAGES = {
     '{name} を {clinic} から外しますか？アカウント、カルテ、ノートは本人に残りますが、クリニックプランと受付は使えなくなります。席は次の順番の臨床医に移ります。',
     'Rimuovere {name} da {clinic}? Conserva account, cartelle e note, ma perde il piano della clinica e la reception. Il suo posto passa al clinico successivo.',
   ],
+  'Remove {name} from {clinic}? They keep their account, charts and notes. The front desk loses access to their schedule.': [
+    'Retirer {name} de {clinic} ? Cette personne garde son compte, ses dossiers et ses notes. L’accueil perd l’accès à son horaire.',
+    '¿Quitar a {name} de {clinic}? Conserva su cuenta, sus historias y sus notas. La recepción pierde el acceso a su agenda.',
+    'Remover {name} de {clinic}? A pessoa mantém a conta, os prontuários e as notas. A recepção perde o acesso à agenda dela.',
+    '要将 {name} 从 {clinic} 移除吗？此人保留自己的账户、病历和笔记。前台将无法再查看此人的日程。',
+    '{name} を {clinic} から外しますか？アカウント、カルテ、ノートは本人に残ります。受付はこの人の予定にアクセスできなくなります。',
+    'Rimuovere {name} da {clinic}? Conserva account, cartelle e note. La segreteria perde l’accesso alla sua agenda.',
+  ],
+  'Restore {name} to {clinic}?': [
+    'Réintégrer {name} à {clinic} ?', '¿Reincorporar a {name} a {clinic}?', 'Reintegrar {name} a {clinic}?',
+    '要将 {name} 恢复到 {clinic} 吗？', '{name} を {clinic} に復帰させますか？', 'Reintegrare {name} in {clinic}?',
+  ],
+  '{name} is no longer in {clinic}.': [
+    '{name} ne fait plus partie de {clinic}.', '{name} ya no forma parte de {clinic}.', '{name} não faz mais parte de {clinic}.',
+    '{name} 已不在 {clinic}。', '{name} は {clinic} のメンバーではなくなりました。', '{name} non fa più parte di {clinic}.',
+  ],
+  '{name} is in {clinic} again.': [
+    '{name} fait de nouveau partie de {clinic}.', '{name} vuelve a formar parte de {clinic}.', '{name} voltou a fazer parte de {clinic}.',
+    '{name} 已重新加入 {clinic}。', '{name} は {clinic} に復帰しました。', '{name} fa di nuovo parte di {clinic}.',
+  ],
   'Restore {name} to {clinic}? They join the back of the line for a seat.': [
     'Réintégrer {name} à {clinic} ? Cette personne se place à la fin de la file pour une place.',
     '¿Restaurar a {name} en {clinic}? Se coloca al final de la lista para una plaza.',
