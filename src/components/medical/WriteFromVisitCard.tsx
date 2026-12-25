@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ClipboardCopy, Download, FileCheck2, Loader2, PenLine, Printer, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpenCheck, ClipboardCopy, Download, FileCheck2, Loader2, PenLine, Printer, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,6 +16,7 @@ import { escapeHtml } from '@/lib/htmlEscape';
 import {apiPost} from '@/lib/api/client';
 import type {PaperworkPreview} from '@/lib/api/database.types';
 import {formatClinicTime} from '@/lib/clinicTime';
+import { analyzePatientReadability } from '@/lib/patientReadability';
 import {
   checkVisitDocumentGroundingLocal,
   VISIT_DOCUMENT_KIND_LABELS,
@@ -35,6 +36,8 @@ const STARTERS = [
   { label: 'Note for work or school', kind: 'work_note' as VisitDocumentKind, request: 'Write a short note for work or school: what the patient needs and for how long.' },
   { label: 'Summary for the patient', kind: 'patient_take_home' as VisitDocumentKind, request: 'Write a summary of this visit for the patient, in plain language.' },
   { label: 'Letter to the family doctor', kind: 'gp_letter' as VisitDocumentKind, request: 'Write a letter to the patient’s family doctor summarising this visit.' },
+  { label: 'Lab / imaging follow-up note', kind: 'patient_take_home' as VisitDocumentKind, request: 'Write a plain-language follow-up note summarizing only the reviewed test results and documented next steps.' },
+  { label: 'Return-to-work functional note', kind: 'work_note' as VisitDocumentKind, request: 'Write a return-to-work accommodations note stating only documented functional limits and review dates.' },
 ] as const;
 
 interface Props {
@@ -97,6 +100,10 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
 
   const blanks = (draft.match(/\*\*\*/g) ?? []).length;
   const grounding = draft.trim() ? checkVisitDocumentGroundingLocal(draft, note, transcript) : null;
+  const readability = useMemo(
+    () => (kind === 'patient_take_home' && draft.trim() ? analyzePatientReadability(draft) : null),
+    [kind, draft],
+  );
   const canWrite = Boolean(patientId) && note.trim().length > 0 && request.trim().length > 0 && !writing;
 
   const write = async () => {
@@ -383,6 +390,29 @@ export function WriteFromVisitCard({ patientId, noteId = null, note, transcript,
                         {grounding.unverifiedNumbers.join(', ')}
                       </span>
                     )}
+                  </div>
+                )}
+                {readability && (
+                  <div className="space-y-1 rounded border bg-muted/20 p-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <BookOpenCheck className="h-3.5 w-3.5 text-primary shrink-0" />
+                      <span>{ui('Plain-language readability check:')}</span>
+                      <Badge variant={readability.level === 'plain' ? 'secondary' : 'outline'}>
+                        {readability.gradeLevel !== null
+                          ? ui('Est. grade {grade}', { grade: readability.gradeLevel })
+                          : ui('Short note')}
+                      </Badge>
+                      {readability.jargonHits.length === 0 ? (
+                        <span className="text-muted-foreground">{ui('No common medical jargon flagged')}</span>
+                      ) : (
+                        <span className="text-amber-800 dark:text-amber-300">
+                          {ui('Consider plain wording for:')}{' '}
+                          <span translate="no">
+                            {readability.jargonHits.slice(0, 5).map((h) => `${h.term} → ${h.plainSuggestion}`).join('; ')}
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2">

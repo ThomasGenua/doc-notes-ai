@@ -33,8 +33,8 @@ it('refuses malformed, out-of-range, missing or future-dated inputs',()=>{
   for(const patch of [{weight:''},{weight:'-7'},{weight:'Infinity'},{height:'1.8'},{height:'170cm'},{date:''},{date:'2026-02-30'},{date:'2026-11-21'}])
     expect(calculateConsultation('bmi',{...base,height:'170',weight:'65',...patch},today)).toBeNull();
 });
-it('computes all 30 validated clinical calculators accurately with safety alerts',()=>{
-  expect(Object.keys(consultationEquations)).toHaveLength(30);
+it('computes all 38 validated clinical calculators accurately with safety alerts',()=>{
+  expect(Object.keys(consultationEquations)).toHaveLength(38);
   expect(cockcroftGault(1,60,72,'male')).toBeCloseTo(80,5);
   expect(calculateConsultation('crcl',{...base,age:'60',sex:'male',weight:'72',creatinine:'88.4'},today)?.value).toBe('80 mL/min');
   expect(calculateConsultation('map',{...base,sbp:'120',dbp:'80'},today)?.value).toBe('93 mmHg');
@@ -85,15 +85,31 @@ it('computes all 30 validated clinical calculators accurately with safety alerts
   const highTg=calculateConsultation('ldl_friedewald',{...base,totalChol:'6.4',hdlChol:'1.0',triglycerides:'5.2'},today);
   expect(highTg?.value).toContain('Non-HDL-C 5.40 mmol/L');
   expect(highTg?.alert).toContain('4.5 mmol/L');
+  // Wave 3 Canadian clinical calculators (31–38)
+  expect(calculateConsultation('a1c_eag',{...base,a1c:'7.0'},today)?.value).toBe('8.5 mmol/L (154 mg/dL)');
+  expect(calculateConsultation('free_water_deficit',{...base,weight:'70',tbwFactor:'0.6',sodium:'154'},today)?.value).toBe('4.20 L free water deficit');
+  expect(calculateConsultation('free_water_deficit',{...base,weight:'70',tbwFactor:'0.6',sodium:'138'},today)).toBeNull();
+  const qtcHigh=calculateConsultation('qtc',{...base,qtMs:'460',hrBpm:'80'},today);
+  expect(qtcHigh?.value).toContain('Fridericia 506 ms');
+  expect(qtcHigh?.value).toContain('Bazett 531 ms');
+  expect(qtcHigh?.alert).toContain('Torsades');
+  expect(calculateConsultation('fena',{...base,sodium:'140',urineSodium:'15',creatinine:'180',urineCreatinineMmol:'10'},today)?.value).toContain('0.19%');
+  expect(calculateConsultation('parkland',{...base,weight:'80',tbsaPct:'25'},today)?.value).toContain('8000 mL / 24 hr');
+  const maddreyHigh=calculateConsultation('maddrey',{...base,patientPt:'20',controlPt:'12',bilirubin:'171'},today);
+  expect(maddreyHigh?.value).toContain('46.8 (Severe (≥32))');
+  expect(maddreyHigh?.alert).toContain('Maddrey DF ≥ 32');
+  expect(calculateConsultation('rpi',{...base,reticPct:'3.0',hematocritPct:'30'},today)?.value).toBe('1.33 (Hypoproliferative (<2.0))');
+  expect(calculateConsultation('epworth',{...base,scores:{e1:2,e2:2,e3:2,e4:2,e5:2,e6:1,e7:2,e8:1}},today)?.value).toContain('14 (Moderate excessive sleepiness');
 });
 it('extracts deterministic unconfirmed measurement suggestions from draft text',()=>{
-  const hits=extractCalculatorSuggestions('62-year-old male. Weight: 82 kg, Height: 178 cm, BP 138/84. Labs: Cr 96 µmol/L, Na 139, Cl 101, HCO3 24, Ca 2.15, albumin 32 g/L, glucose 11.4 mmol/L, urea 6.2 mmol/L, AST 42 U/L, ALT 38 U/L, platelets 210, TC 5.4 mmol/L, HDL 1.1 mmol/L, TG 2.0 mmol/L.');
+  const hits=extractCalculatorSuggestions('62-year-old male. Weight: 82 kg, Height: 178 cm, BP 138/84, HR 78 bpm. Labs: Cr 96 µmol/L, Na 139, Cl 101, HCO3 24, Ca 2.15, albumin 32 g/L, glucose 11.4 mmol/L, urea 6.2 mmol/L, AST 42 U/L, ALT 38 U/L, platelets 210, TC 5.4 mmol/L, HDL 1.1 mmol/L, TG 2.0 mmol/L, HbA1c 7.4%.');
   const map=Object.fromEntries(hits.map(h=>[h.field,h.value]));
   expect(map.age).toBe('62');
   expect(map.weight).toBe('82');
   expect(map.height).toBe('178');
   expect(map.sbp).toBe('138');
   expect(map.dbp).toBe('84');
+  expect(map.hrBpm).toBe('78');
   expect(map.creatinine).toBe('96');
   expect(map.sodium).toBe('139');
   expect(map.albumin).toBe('32');
@@ -105,4 +121,5 @@ it('extracts deterministic unconfirmed measurement suggestions from draft text',
   expect(map.totalChol).toBe('5.4');
   expect(map.hdlChol).toBe('1.1');
   expect(map.triglycerides).toBe('2.0');
+  expect(map.a1c).toBe('7.4');
 });
