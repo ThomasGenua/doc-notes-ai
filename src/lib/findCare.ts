@@ -99,14 +99,14 @@ export function canSearchDoctors(params: Pick<DoctorSearchParams, 'city' | 'regi
   return Boolean(city || region || specialty);
 }
 
-export async function searchDoctors(params: DoctorSearchParams): Promise<DoctorListing[]> {
+export async function searchDoctors(params: DoctorSearchParams, signal?: AbortSignal): Promise<DoctorListing[]> {
   const query = new URLSearchParams();
   if (params.city) query.set('city', params.city);
   if (params.region) query.set('region', params.region);
   if (params.specialty) query.set('specialty', params.specialty);
   if (params.acceptingOnly) query.set('acceptingOnly', 'true');
 
-  const response = await fetch(`${API_URL}/public/doctors?${query.toString()}`);
+  const response = await fetch(`${API_URL}/public/doctors?${query.toString()}`, { credentials: 'omit', signal });
 
   if (!response.ok) {
     throw new Error(await readError(response, 'Something went wrong. Please try again.'));

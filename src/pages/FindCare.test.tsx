@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { LanguageProvider } from '@/hooks/useLanguage';
@@ -31,13 +31,18 @@ beforeAll(() => {
     }),
   });
   Element.prototype.scrollIntoView = vi.fn();
-  // jsdom does not implement PointerEvent capture, which Radix's Select
-  // reaches for; the tests here never open a Select, so a stub is enough.
-  Element.prototype.hasPointerCapture = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.releasePointerCapture = vi.fn();
 });
 
 beforeEach(() => {
   cleanup();
+  // Radix measures controls inside forms. jsdom has no layout observer.
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
 });
 
 afterEach(() => {
@@ -175,6 +180,67 @@ describe('checking symptoms', () => {
 });
 
 describe('finding a doctor', () => {
+  const listing = {
+    display_name: 'Dr. Example', city: 'Ottawa', region: 'ON', specialty: 'Family Medicine',
+    accepting_new_patients: true, contact_url: 'https://example.test/contact', bio: '',
+  };
+
+  it.each([200, 500])('ignores a delayed %s response after a different search', async status => {
+    let finish!: (response: Response) => void;
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(jsonResponse({ doctors: [listing] }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderFindCare();
+    const city = screen.getByLabelText('City');
+    fireEvent.change(city, { target: { value: 'Toronto' } });
+    fireEvent.submit(screen.getByRole('search'));
+    expect(screen.getByRole('button', { name: /Searching/ })).toBeTruthy();
+    fireEvent.change(city, { target: { value: 'Ottawa' } });
+    expect(fetchMock.mock.calls[0]![1]?.signal?.aborted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('link', { name: 'Contact Dr. Example' })).toBeTruthy();
+    await act(async () => { finish(new Response(JSON.stringify({ doctors: [] }), { status })); });
+    expect(screen.getByRole('status').textContent).toContain('Matching listings (1)');
+    expect(screen.queryByText(/could not be searched/)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(screen.queryByTestId('doctor-results')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the province, other filters and results without submitting another search', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ doctors: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderFindCare();
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Province / territory' }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: 'Ontario' }));
+    expect(screen.getByTestId('registry-fallback').textContent).toContain('College of Physicians and Surgeons of Ontario');
+    fireEvent.change(screen.getByLabelText('Specialty'), { target: { value: 'Dermatology' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByTestId('doctor-results');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.queryByTestId('doctor-results')).toBeNull();
+    expect(screen.getByTestId('registry-fallback').textContent).toContain('Choose a province');
+    expect((screen.getByLabelText('Specialty') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+    expect(document.activeElement).toBe(screen.getByLabelText('City'));
+    expect((screen.getByRole('button', { name: 'Search' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed search distinct from an empty directory and clears it on edit', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('offline', { status: 503 })));
+    renderFindCare();
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Ottawa' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByText(/could not be searched/);
+    expect(screen.queryByTestId('doctor-results')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Specialty'), { target: { value: 'ENT' } });
+    expect(screen.queryByText(/could not be searched/)).toBeNull();
+  });
+
   it('does not enable Search with no filter entered', () => {
     renderFindCare();
     expect((screen.getByRole('button', { name: /^Search$/i }) as HTMLButtonElement).disabled).toBe(true);

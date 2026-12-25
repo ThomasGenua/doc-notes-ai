@@ -110,6 +110,11 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.doctors.specialty": "Specialty",
     "findcare.doctors.acceptingOnly": "Accepting new patients only",
     "findcare.doctors.submit": "Search",
+    "findcare.doctors.clear": "Clear filters",
+    "findcare.doctors.anyRegion": "Any province or territory",
+    "findcare.doctors.matches": "Matching listings",
+    "findcare.doctors.limit": "Showing the first 50 matches. Narrow your search to see more specific results.",
+    "findcare.doctors.error": "The directory could not be searched. Try again or use the provincial registry below.",
     "findcare.doctors.searching": "Searching…",
     "findcare.doctors.needsFilter": "Enter at least 3 letters of a city or specialty, or choose a province, to search.",
     "findcare.doctors.noResults":
@@ -225,6 +230,11 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.doctors.specialty": "Spécialité",
     "findcare.doctors.acceptingOnly": "Accepte de nouveaux patients seulement",
     "findcare.doctors.submit": "Rechercher",
+    "findcare.doctors.clear": "Effacer les filtres",
+    "findcare.doctors.anyRegion": "Toutes les provinces et tous les territoires",
+    "findcare.doctors.matches": "Résultats trouvés",
+    "findcare.doctors.limit": "Les 50 premiers résultats sont affichés. Précisez votre recherche pour mieux cibler les résultats.",
+    "findcare.doctors.error": "La recherche dans l’annuaire a échoué. Réessayez ou consultez le registre provincial ci-dessous.",
     "findcare.doctors.searching": "Recherche…",
     "findcare.doctors.needsFilter": "Entrez au moins 3 lettres d’une ville ou d’une spécialité, ou choisissez une province, pour rechercher.",
     "findcare.doctors.noResults":
