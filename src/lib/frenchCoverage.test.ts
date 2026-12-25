@@ -79,6 +79,8 @@ const INVARIANT_IN_FRENCH = new Set([
   'Wells et al. (2000)', 'Wells et al. (2003)',
   'Albert et al. (1967)', 'Chung et al. (2008)', 'Katz (1973) · Hillier et al. (1999)',
   'Seymour et al. (2016)', 'Sterling et al. (2006)', 'Teasdale & Jennett (1974)',
+  'Adrogué & Madias (2000)', 'Baxter & Shires (1968)', 'Bazett (1920) · Fridericia (1920)',
+  'Espinel (1976)', 'HbA1c (%)', 'Hillman (1969)', 'Johns (1991)', 'Maddrey et al. (1978)',
   'via {method}', '{name} ({relationship})', '{time} · {source} · correction', 'Correction — {reason}',
   '{title} — {language}, {date}', '· version',
 ]);

@@ -48,24 +48,33 @@ type Props = {
 
 export function ConsultationCalculators({ onInsert, note, standalone = false, initialKind = 'bmi' }: Props) {
   const ui = useUiTranslation();
+  const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState<'all' | CalculatorCategory>('all');
   const [kind, setKind] = useState<ConsultEquation>(initialKind);
   const [v, setV] = useState<ConsultInputs>(emptyConsultInputs);
   const [result, setResult] = useState<Calculation | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  const [copiedResult, setCopiedResult] = useState(false);
   const [prefilled, setPrefilled] = useState<CalculatorPrefillSuggestion[]>([]);
   const [prefillConfirmed, setPrefillConfirmed] = useState(true);
 
-  const visibleEquations = (Object.keys(consultationEquations) as ConsultEquation[]).filter(
-    (key) => category === 'all' || consultationEquations[key].category === category,
-  );
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+  const visibleEquations = (Object.keys(consultationEquations) as ConsultEquation[]).filter((key) => {
+    const eq = consultationEquations[key];
+    if (category !== 'all' && eq.category !== category) return false;
+    if (!normalizedSearch) return true;
+    return `${key} ${eq.label} ${eq.source} ${CALCULATOR_CATEGORY_LABELS[eq.category]}`
+      .toLowerCase()
+      .includes(normalizedSearch);
+  });
   const spec = consultationEquations[kind];
 
   function reset() {
     setResult(null);
     setReviewed(false);
     setInvalid(false);
+    setCopiedResult(false);
   }
 
   function change(patch: Partial<ConsultInputs>) {
@@ -94,6 +103,16 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
       | 'ast'
       | 'alt'
       | 'platelets'
+      | 'a1c'
+      | 'qtMs'
+      | 'hrBpm'
+      | 'urineSodium'
+      | 'urineCreatinineMmol'
+      | 'tbsaPct'
+      | 'patientPt'
+      | 'controlPt'
+      | 'reticPct'
+      | 'hematocritPct'
       | 'calcium'
       | 'albumin'
       | 'bilirubin'
@@ -145,6 +164,33 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
       {!standalone && (
         <>
           <summary className="cursor-pointer font-semibold">{ui('Consultation calculators')}</summary>
+          <input
+            type="search"
+            className={input}
+            value={searchTerm}
+            onChange={(e) => {
+              const nextTerm = e.target.value;
+              setSearchTerm(nextTerm);
+              const q = nextTerm.trim().toLowerCase();
+              const matched = (Object.keys(consultationEquations) as ConsultEquation[]).filter((key) => {
+                const eq = consultationEquations[key];
+                if (category !== 'all' && eq.category !== category) return false;
+                if (!q) return true;
+                return `${key} ${eq.label} ${eq.source} ${CALCULATOR_CATEGORY_LABELS[eq.category]}`
+                  .toLowerCase()
+                  .includes(q);
+              });
+              if (matched.length && !matched.includes(kind)) {
+                setKind(matched[0]!);
+                setV(emptyConsultInputs());
+                setPrefilled([]);
+                setPrefillConfirmed(true);
+                reset();
+              }
+            }}
+            placeholder={ui('Search 38 calculators (e.g. eGFR, QTc, A1c, FIB-4, Wells, STOP-BANG)…')}
+            aria-label={ui('Search calculators')}
+          />
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={ui('Calculator category')}>
             {CATEGORY_ORDER.map((cat) => (
               <Button
@@ -437,6 +483,90 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
           </>
         )}
 
+        {kind === 'a1c_eag' && field('a1c', ui('HbA1c (%)'))}
+
+        {kind === 'free_water_deficit' && (
+          <>
+            <label>
+              {ui('Weight unit')}
+              <select className={input} value={v.system} onChange={(e) => change({ system: e.target.value as ConsultInputs['system'], weight: '' })}>
+                <option value="metric">{ui('kg')}</option>
+                <option value="imperial">{ui('lb')}</option>
+              </select>
+            </label>
+            {field('weight', ui(v.system === 'metric' ? 'Weight (kg)' : 'Weight (lb)'))}
+            <label>
+              {ui('Total body water factor')}
+              <select className={input} value={v.tbwFactor} onChange={(e) => change({ tbwFactor: e.target.value as ConsultInputs['tbwFactor'] })}>
+                <option value="">{ui('Choose explicitly')}</option>
+                <option value="0.6">{ui('0.6 (adult male)')}</option>
+                <option value="0.5">{ui('0.5 (adult female or older male)')}</option>
+                <option value="0.45">{ui('0.45 (older female)')}</option>
+              </select>
+            </label>
+            {field('sodium', ui('Serum sodium (mmol/L)'))}
+          </>
+        )}
+
+        {kind === 'qtc' && (
+          <>
+            {field('qtMs', ui('Measured QT interval (ms)'))}
+            {field('hrBpm', ui('Heart rate (bpm)'))}
+          </>
+        )}
+
+        {kind === 'fena' && (
+          <>
+            {field('sodium', ui('Serum sodium (mmol/L)'))}
+            {field('urineSodium', ui('Urine sodium (mmol/L)'))}
+            <label>
+              {ui('Creatinine unit')}
+              <select className={input} value={v.crUnit} onChange={(e) => change({ crUnit: e.target.value as ConsultInputs['crUnit'], creatinine: '' })}>
+                <option value="µmol/L">{ui('µmol/L')}</option>
+                <option value="mg/dL">{ui('mg/dL')}</option>
+              </select>
+            </label>
+            {field('creatinine', ui('Serum creatinine ({unit})', { unit: v.crUnit }))}
+            {field('urineCreatinineMmol', ui('Urine creatinine (mmol/L)'))}
+          </>
+        )}
+
+        {kind === 'parkland' && (
+          <>
+            <label>
+              {ui('Weight unit')}
+              <select className={input} value={v.system} onChange={(e) => change({ system: e.target.value as ConsultInputs['system'], weight: '' })}>
+                <option value="metric">{ui('kg')}</option>
+                <option value="imperial">{ui('lb')}</option>
+              </select>
+            </label>
+            {field('weight', ui(v.system === 'metric' ? 'Weight (kg)' : 'Weight (lb)'))}
+            {field('tbsaPct', ui('Total body surface area burned (% TBSA)'))}
+          </>
+        )}
+
+        {kind === 'maddrey' && (
+          <>
+            {field('patientPt', ui('Patient PT (seconds)'))}
+            {field('controlPt', ui('Laboratory control PT (seconds)'))}
+            <label>
+              {ui('Bilirubin unit')}
+              <select className={input} value={v.biliUnit} onChange={(e) => change({ biliUnit: e.target.value as ConsultInputs['biliUnit'], bilirubin: '' })}>
+                <option value="µmol/L">{ui('µmol/L')}</option>
+                <option value="mg/dL">{ui('mg/dL')}</option>
+              </select>
+            </label>
+            {field('bilirubin', ui('Total bilirubin'))}
+          </>
+        )}
+
+        {kind === 'rpi' && (
+          <>
+            {field('reticPct', ui('Reticulocyte count (%)'))}
+            {field('hematocritPct', ui('Hematocrit (%)'))}
+          </>
+        )}
+
         {kind === 'centor' && field('age', ui('Age (3–120 years)'))}
 
         {checklist && (
@@ -525,6 +655,24 @@ export function ConsultationCalculators({ onInsert, note, standalone = false, in
           <p>
             {ui(standalone ? 'Calculation:' : 'Note preview:')} <span lang="en" translate="no">{result.note}</span>
           </p>
+          {standalone && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(result.note);
+                  setCopiedResult(true);
+                  setTimeout(() => setCopiedResult(false), 2000);
+                } catch {
+                  // Clipboard unavailable; clinician can select text directly.
+                }
+              }}
+            >
+              {ui(copiedResult ? 'Copied' : 'Copy calculation')}
+            </Button>
+          )}
           {!standalone && (
             <>
               <label className="block">

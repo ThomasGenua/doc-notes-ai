@@ -231,6 +231,62 @@ export const consultationEquations = {
     url: 'https://pubmed.ncbi.nlm.nih.gov/4337382/',
     caution: 'Canadian SI lipid calculation (mmol/L). Friedewald LDL-C is invalid when triglycerides exceed 4.5 mmol/L; use Non-HDL-C or ApoB per CCS dyslipidemia guidance.',
   },
+  a1c_eag: {
+    label: 'HbA1c to estimated average glucose (eAG)',
+    category: 'dosing_conversions' as CalculatorCategory,
+    source: 'Nathan et al. (2008) · Diabetes Canada',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/18540046/',
+    caution: 'Converts HbA1c (%) to estimated average glucose (mmol/L and mg/dL); hemoglobinopathies, anemia or altered RBC turnover can make HbA1c unreliable.',
+  },
+  free_water_deficit: {
+    label: 'Free water deficit (hypernatremia)',
+    category: 'hepatic_electrolytes' as CalculatorCategory,
+    source: 'Adrogué & Madias (2000)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/10816188/',
+    caution: 'Estimates total free water deficit to return serum Na toward 140 mmol/L; limit correction rate in chronic hypernatremia and account for ongoing losses.',
+  },
+  qtc: {
+    label: 'Corrected QT interval (QTc · Bazett & Fridericia)',
+    category: 'cardiovascular' as CalculatorCategory,
+    source: 'Bazett (1920) · Fridericia (1920)',
+    url: 'https://www.ncbi.nlm.nih.gov/books/NBK549867/',
+    caution: 'Fridericia is preferred over Bazett at heart rates below 60 or above 100 bpm. Confirm manual ECG QT measurement and QRS duration.',
+  },
+  fena: {
+    label: 'Fractional excretion of sodium (FENa)',
+    category: 'anthropometrics_renal' as CalculatorCategory,
+    source: 'Espinel (1976)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/947260/',
+    caution: 'Validated for oliguric AKI without recent diuretic use; consider FEUrea when diuretics have been administered.',
+  },
+  parkland: {
+    label: 'Parkland burn resuscitation formula (24-hr)',
+    category: 'acute_critical' as CalculatorCategory,
+    source: 'Baxter & Shires (1968)',
+    url: 'https://www.ncbi.nlm.nih.gov/books/NBK537190/',
+    caution: 'Starting crystalloid estimate only (first half over 8 hours from time of burn); titrate strictly to urine output, hemodynamics and burn centre protocol.',
+  },
+  maddrey: {
+    label: 'Modified Maddrey’s Discriminant Function',
+    category: 'hepatic_electrolytes' as CalculatorCategory,
+    source: 'Maddrey et al. (1978)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/352788/',
+    caution: 'Assesses severe alcoholic hepatitis prognosis; corticosteroid decisions require screening for infection, GI bleeding and hepatology guidance.',
+  },
+  rpi: {
+    label: 'Reticulocyte Production Index (RPI)',
+    category: 'dosing_conversions' as CalculatorCategory,
+    source: 'Hillman (1969)',
+    url: 'https://www.ncbi.nlm.nih.gov/books/NBK542172/',
+    caution: 'Adjusts reticulocyte percentage for anemia severity and marrow release maturation time; interpret with MCV, smear and iron/B12/folate studies.',
+  },
+  epworth: {
+    label: 'Epworth Sleepiness Scale (ESS)',
+    category: 'mental_health' as CalculatorCategory,
+    source: 'Johns (1991)',
+    url: 'https://pubmed.ncbi.nlm.nih.gov/1798888/',
+    caution: 'Subjective daytime sleepiness questionnaire; evaluate driving safety and sleep-disordered breathing clinically when elevated.',
+  },
 } as const;
 
 export type ConsultEquation = keyof typeof consultationEquations;
@@ -267,6 +323,17 @@ export type ConsultInputs = {
   ast: string;
   alt: string;
   platelets: string;
+  a1c: string;
+  tbwFactor: '' | '0.6' | '0.5' | '0.45';
+  qtMs: string;
+  hrBpm: string;
+  urineSodium: string;
+  urineCreatinineMmol: string;
+  tbsaPct: string;
+  patientPt: string;
+  controlPt: string;
+  reticPct: string;
+  hematocritPct: string;
   calcium: string;
   caUnit: 'mmol/L' | 'mg/dL';
   albumin: string;
@@ -313,6 +380,17 @@ export const emptyConsultInputs = (): ConsultInputs => ({
   ast: '',
   alt: '',
   platelets: '',
+  a1c: '',
+  tbwFactor: '',
+  qtMs: '',
+  hrBpm: '',
+  urineSodium: '',
+  urineCreatinineMmol: '',
+  tbsaPct: '',
+  patientPt: '',
+  controlPt: '',
+  reticPct: '',
+  hematocritPct: '',
   calcium: '',
   caUnit: 'mmol/L',
   albumin: '',
@@ -533,6 +611,16 @@ export const DOMAIN_SCORES: Partial<Record<ConsultEquation, readonly SelectScore
     { id: 'verbal', label: 'Verbal response (V)', options: [{ value: 1, label: '1 None' }, { value: 2, label: '2 Sounds' }, { value: 3, label: '3 Words' }, { value: 4, label: '4 Confused' }, { value: 5, label: '5 Oriented' }] },
     { id: 'motor', label: 'Motor response (M)', options: [{ value: 1, label: '1 None' }, { value: 2, label: '2 Extension' }, { value: 3, label: '3 Abnormal flexion' }, { value: 4, label: '4 Normal flexion' }, { value: 5, label: '5 Localizing' }, { value: 6, label: '6 Obeys commands' }] },
   ],
+  epworth: [
+    { id: 'e1', label: '1. Sitting and reading', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+    { id: 'e2', label: '2. Watching TV', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+    { id: 'e3', label: '3. Sitting inactive in a public place', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+    { id: 'e4', label: '4. Passenger in a car for an hour', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+    { id: 'e5', label: '5. Lying down to rest in the afternoon', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+    { id: 'e6', label: '6. Sitting and talking to someone', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+    { id: 'e7', label: '7. Sitting quietly after lunch without alcohol', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+    { id: 'e8', label: '8. In a car, stopped for a few minutes in traffic', options: [{ value: 0, label: '0 Never doze' }, { value: 1, label: '1 Slight chance' }, { value: 2, label: '2 Moderate chance' }, { value: 3, label: '3 High chance' }] },
+  ],
 };
 
 export type Calculation = { value: string; note: string; band?: string; alert?: string };
@@ -725,6 +813,77 @@ export function calculateConsultation(kind: ConsultEquation, v: ConsultInputs, t
       value = `LDL-C ${ldl.toFixed(2)} mmol/L · Non-HDL-C ${nonHdl.toFixed(2)} mmol/L`;
     }
     inputs = `TC ${tc} mmol/L; HDL-C ${hdl} mmol/L; TG ${tg} mmol/L`;
+  } else if (kind === 'a1c_eag') {
+    const a1c = num(v.a1c);
+    if (!(a1c >= 3.5 && a1c <= 20)) return null;
+    const eagMmol = 1.59 * a1c - 2.59;
+    const eagMg = 28.7 * a1c - 46.7;
+    value = `${eagMmol.toFixed(1)} mmol/L (${Math.round(eagMg)} mg/dL)`;
+    inputs = `HbA1c ${a1c}%`;
+  } else if (kind === 'free_water_deficit') {
+    const wt = num(v.weight);
+    const kg = v.system === 'metric' ? wt : wt * 0.45359237;
+    const na = num(v.sodium);
+    const factor = v.tbwFactor ? Number(v.tbwFactor) : NaN;
+    if (!(kg >= 20 && kg <= 400 && na >= 141 && na <= 200 && Number.isFinite(factor))) return null;
+    const deficitL = factor * kg * (na / 140 - 1);
+    value = `${deficitL.toFixed(2)} L free water deficit`;
+    inputs = `weight ${wt}${v.system === 'metric' ? ' kg' : ' lb'}; TBW factor ${v.tbwFactor}; serum Na ${na} mmol/L`;
+  } else if (kind === 'qtc') {
+    const qt = num(v.qtMs);
+    const hr = num(v.hrBpm);
+    if (!(qt >= 150 && qt <= 900 && hr >= 20 && hr <= 260)) return null;
+    const rr = 60 / hr;
+    const bazett = Math.round(qt / Math.sqrt(rr));
+    const fridericia = Math.round(qt / Math.cbrt(rr));
+    const maxQtc = Math.max(bazett, fridericia);
+    if (maxQtc >= 500) {
+      alert = 'QTc ≥ 500 ms carries elevated risk of Torsades de Pointes — review QT-prolonging medications and electrolytes urgently.';
+    }
+    value = `Fridericia ${fridericia} ms · Bazett ${bazett} ms`;
+    inputs = `QT ${qt} ms; HR ${hr} bpm`;
+  } else if (kind === 'fena') {
+    const pNa = num(v.sodium);
+    const uNa = num(v.urineSodium);
+    const pCr = num(v.creatinine);
+    const pCrUmol = v.crUnit === 'µmol/L' ? pCr : pCr * 88.4;
+    const uCrMmol = num(v.urineCreatinineMmol);
+    if (!(pNa >= 90 && pNa <= 200 && uNa > 0 && uNa <= 400 && pCrUmol > 0 && pCrUmol <= 3536 && uCrMmol > 0 && uCrMmol <= 100)) return null;
+    const fena = ((uNa * pCrUmol) / (pNa * (uCrMmol * 1000))) * 100;
+    band = fena < 1 ? '<1% (prerenal pattern if oliguric & off diuretics)' : fena <= 2 ? '1–2% (indeterminate)' : '>2% (suggests intrinsic tubular injury)';
+    value = `${fena.toFixed(2)}% (${band})`;
+    inputs = `serum Na ${pNa} mmol/L; urine Na ${uNa} mmol/L; serum Cr ${pCr} ${v.crUnit}; urine Cr ${uCrMmol} mmol/L`;
+  } else if (kind === 'parkland') {
+    const wt = num(v.weight);
+    const kg = v.system === 'metric' ? wt : wt * 0.45359237;
+    const tbsa = num(v.tbsaPct);
+    if (!(kg >= 10 && kg <= 350 && tbsa >= 1 && tbsa <= 100)) return null;
+    const totalMl = Math.round(4 * kg * tbsa);
+    const halfMl = Math.round(totalMl / 2);
+    value = `${totalMl} mL / 24 hr (${halfMl} mL in first 8 hr [${Math.round(halfMl / 8)} mL/hr], then ${halfMl} mL over 16 hr [${Math.round(halfMl / 16)} mL/hr])`;
+    inputs = `weight ${wt}${v.system === 'metric' ? ' kg' : ' lb'}; burn area ${tbsa}% TBSA`;
+  } else if (kind === 'maddrey') {
+    const pt = num(v.patientPt);
+    const ctrl = num(v.controlPt);
+    const bili = num(v.bilirubin);
+    const biliMg = v.biliUnit === 'µmol/L' ? bili / 17.1 : bili;
+    if (!(pt >= 8 && pt <= 120 && ctrl >= 8 && ctrl <= 20 && biliMg > 0 && biliMg <= 80)) return null;
+    const df = 4.6 * (pt - ctrl) + biliMg;
+    band = df >= 32 ? 'Severe (≥32)' : 'Non-severe (<32)';
+    if (df >= 32) {
+      alert = 'Maddrey DF ≥ 32 indicates severe alcoholic hepatitis — assess contraindications and specialist hepatology guidance.';
+    }
+    value = `${df.toFixed(1)} (${band})`;
+    inputs = `patient PT ${pt} s; control PT ${ctrl} s; bilirubin ${bili} ${v.biliUnit}`;
+  } else if (kind === 'rpi') {
+    const retic = num(v.reticPct);
+    const hct = num(v.hematocritPct);
+    if (!(retic >= 0.05 && retic <= 50 && hct >= 5 && hct <= 70)) return null;
+    const maturation = hct >= 35 ? 1.0 : hct >= 25 ? 1.5 : hct >= 15 ? 2.0 : 2.5;
+    const rpi = (retic * (hct / 45)) / maturation;
+    band = rpi < 2 ? 'Hypoproliferative (<2.0)' : 'Appropriate marrow response (≥2.0)';
+    value = `${rpi.toFixed(2)} (${band})`;
+    inputs = `reticulocytes ${retic}%; hematocrit ${hct}% (maturation factor ${maturation})`;
   } else if (kind === 'centor') {
     const age = num(v.age);
     if (!Number.isInteger(age) || age < 3 || age > 120) return null;
@@ -773,6 +932,8 @@ export function calculateConsultation(kind: ConsultEquation, v: ConsultInputs, t
       band = total <= 4 ? 'Minimal (0–4)' : total <= 9 ? 'Mild (5–9)' : total <= 14 ? 'Moderate (10–14)' : 'Severe (15–21)';
     } else if (kind === 'auditc') {
       band = total >= 4 ? 'Positive screen (≥4 men / ≥3 women)' : total === 3 ? 'Positive screen for women (≥3)' : 'Negative screen';
+    } else if (kind === 'epworth') {
+      band = total <= 10 ? 'Normal (0–10)' : total <= 12 ? 'Mild excessive sleepiness (11–12)' : total <= 15 ? 'Moderate excessive sleepiness (13–15)' : 'Severe excessive sleepiness (16–24)';
     } else if (kind === 'gcs') {
       const e = v.scores.eye;
       const vr = v.scores.verbal;
@@ -805,7 +966,7 @@ export function calculateConsultation(kind: ConsultEquation, v: ConsultInputs, t
 export interface CalculatorPrefillSuggestion {
   field: keyof Pick<
     ConsultInputs,
-    'age' | 'weight' | 'height' | 'sbp' | 'dbp' | 'creatinine' | 'sodium' | 'chloride' | 'bicarbonate' | 'calcium' | 'albumin' | 'glucose' | 'urea' | 'ast' | 'alt' | 'platelets' | 'totalChol' | 'hdlChol' | 'triglycerides'
+    'age' | 'weight' | 'height' | 'sbp' | 'dbp' | 'creatinine' | 'sodium' | 'chloride' | 'bicarbonate' | 'calcium' | 'albumin' | 'glucose' | 'urea' | 'ast' | 'alt' | 'platelets' | 'totalChol' | 'hdlChol' | 'triglycerides' | 'a1c' | 'hrBpm'
   >;
   value: string;
   matchedText: string;
@@ -848,6 +1009,8 @@ export function extractCalculatorSuggestions(noteText: string): CalculatorPrefil
   push('totalChol', /\b(?:total\s+cholesterol|tc)\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\s*mmol\/L\b/i.exec(noteText));
   push('hdlChol', /\bhdl(?:-c)?\s*[:=]?\s*(\d(?:\.\d+)?)\s*mmol\/L\b/i.exec(noteText));
   push('triglycerides', /\b(?:triglycerides|tg)\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\s*mmol\/L\b/i.exec(noteText));
+  push('a1c', /\b(?:hba1c|a1c)\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)\s*%/i.exec(noteText));
+  push('hrBpm', /\b(?:hr|heart rate|pulse)\s*[:=]?\s*(\d{2,3})\s*(?:bpm|\/min)?\b/i.exec(noteText));
 
   return suggestions;
 }

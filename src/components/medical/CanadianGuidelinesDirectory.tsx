@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookMarked, ExternalLink, Search } from 'lucide-react';
+import { BookMarked, Copy, ExternalLink, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -44,6 +44,7 @@ export function CanadianGuidelinesDirectory() {
   const [dinLookup, setDinLookup] = useState('');
   const [items, setItems] = useState<GuidelineEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const runSearch = async (nextQuery: string, nextCategory: GuidelineCategory) => {
     const res = await client.run<{ items: GuidelineEntry[] }>('research-deep/canadian-index', {
@@ -153,6 +154,25 @@ export function CanadianGuidelinesDirectory() {
                 <div className="flex items-center gap-1.5">
                   <Badge variant="outline" translate="no">{entry.jurisdiction}</Badge>
                   <Badge variant="secondary" translate="no">#{entry.digest}</Badge>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-xs gap-1"
+                    onClick={async () => {
+                      const citation = `${entry.title}. ${entry.publisher} (${entry.jurisdiction}, ${entry.licence}). Checked ${entry.checkedOn}. ${entry.url}`;
+                      try {
+                        await navigator.clipboard.writeText(citation);
+                        setCopiedId(entry.id);
+                        setTimeout(() => setCopiedId((cur) => (cur === entry.id ? null : cur)), 2000);
+                      } catch {
+                        // Clipboard unavailable in restricted contexts; ignore silently.
+                      }
+                    }}
+                  >
+                    <Copy className="h-3 w-3" />
+                    {ui(copiedId === entry.id ? 'Copied' : 'Copy reference')}
+                  </Button>
                 </div>
               </div>
               <p className="text-muted-foreground">
