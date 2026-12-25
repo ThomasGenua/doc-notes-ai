@@ -41,6 +41,7 @@ let newDraftRow: Record<string, unknown> | null = null;
 const upserted: Array<{ table: string; row: unknown }> = [];
 /** Tables a delete was issued against, so a test can assert a draft was removed. */
 const deletedFrom: string[] = [];
+let draftDeleteFails = false;
 /** Makes the draft write fail, to prove the screen says so. */
 let upsertFails = false;
 
@@ -59,7 +60,13 @@ function query(table?: string): Record<string, unknown> {
   ]) {
     builder[method] = () => builder;
   }
-  builder.delete = () => { deletedFrom.push(table ?? ''); return builder; };
+  builder.delete = () => {
+    deletedFrom.push(table ?? '');
+    if (table === 'new_note_drafts' && draftDeleteFails) {
+      builder.then = (resolve: (value: unknown) => void) => resolve({ data: null, error: { message: 'offline' } });
+    }
+    return builder;
+  };
   builder.single = async () => ({ data: null, error: null });
   // note_drafts is read with maybeSingle; everything else still answers empty.
   builder.maybeSingle = async () =>
@@ -191,6 +198,7 @@ beforeEach(() => {
   draftRow = null;
   newDraftRow = null;
   deletedFrom.length = 0;
+  draftDeleteFails = false;
   upserted.length = 0;
   upsertFails = false;
   invoke.mockReset();
@@ -1003,6 +1011,27 @@ describe('NoteDetailView — link to visit', () => {
     const link = await screen.findByRole('combobox', { name: /link to visit/i });
     expect(link.textContent).toMatch(/Not linked to a visit/);
   });
+
+  it('clears a selected visit when switching to a chart without a visit', async () => {
+    tableRows.appointments = [visit('appt-old', 'completed', '2026-09-29T13:00:00Z')];
+    const onSave = vi.fn(async (_note: unknown) => true);
+    render(<NoteDetailView note={null} isNew onBack={noop} onSave={onSave} patients={PATIENTS} />);
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+    Element.prototype.releasePointerCapture = vi.fn();
+    const patient = screen.getByRole('combobox', { name: /^patient$/i });
+    fireEvent.keyDown(patient, { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /Okoye/ }));
+    await pickVisit(/Visit at/);
+    tableRows.appointments = [];
+    fireEvent.keyDown(patient, { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /Larsson/ }));
+    expect(screen.queryByRole('combobox', { name: /link to visit/i })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/chief complaint/i), { target: { value: 'Synthetic visit' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save note$/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ patientId: 'pat-2', appointmentId: undefined });
+  });
 });
 
 /**
@@ -1052,6 +1081,16 @@ describe('a new note that is not saved yet', () => {
     expect(screen.queryByRole('button', { name: 'Continue this note' })).toBeNull();
   });
 
+  it('keeps an unlinked draft unlinked when a visit is now in progress', async () => {
+    newDraftRow = started;
+    tableRows.appointments = [{ id: 'today', patient_id: 'pat-2', scheduled_at: '2026-09-29T13:00:00Z', status: 'in-room', appointment_type: 'follow-up' }];
+    newNote();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue this note' }));
+    const visit = await screen.findByRole('combobox', { name: /link to visit/i });
+    expect(visit.textContent).toMatch(/Not linked to a visit/);
+    expect(unsavedWork.wouldBeLost()).toBe(false);
+  });
+
   it('can be thrown away', async () => {
     newDraftRow = started;
     newNote();
@@ -1070,6 +1109,23 @@ describe('a new note that is not saved yet', () => {
     fireEvent.click(screen.getByRole('button', { name: /^save note$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     await waitFor(() => expect(deletedFrom).toContain('new_note_drafts'));
+  });
+
+  it('keeps the editor open and retries the same discard when recovery cleanup fails', async () => {
+    newDraftRow = started;
+    const back = vi.fn();
+    render(<NoteDetailView note={null} isNew onBack={back} onSave={noop} patients={PATIENTS} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue this note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    draftDeleteFails = true;
+    await act(async () => { await unsavedWork.decide('discard'); });
+    expect(back).not.toHaveBeenCalled();
+    expect(unsavedWork.wouldBeLost()).toBe(true);
+    expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(started.notes);
+    draftDeleteFails = false;
+    await act(async () => { await unsavedWork.decide('discard'); });
+    expect(deletedFrom.filter(table => table === 'new_note_drafts')).toHaveLength(2);
+    expect(back).toHaveBeenCalledOnce();
   });
 });
 

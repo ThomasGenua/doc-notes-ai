@@ -103,6 +103,24 @@ describe('keeping a new note while it is typed', () => {
     expect(result.current.state).toBe('saved');
   });
 
+  it.each(['a newer version', ''])('keeps an undo while a write of "%s" is still in flight', async (change) => {
+    const { result, rerender } = open(typed('original'));
+    await wait(3_000);
+    let finish!: (value: unknown) => void;
+    (change ? store.keep : store.remove).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    rerender({ fields: typed(change) });
+    await wait(3_000);
+    rerender({ fields: typed('original') });
+    expect(result.current.isKept()).toBe(false);
+    expect(result.current.state).not.toBe('saved');
+    await act(async () => { finish({ data: true, error: null }); });
+    await wait(3_000);
+    expect(store.keep).toHaveBeenCalledTimes(change ? 3 : 2);
+    expect(store.keep).toHaveBeenLastCalledWith('phys-1', store.keep.mock.calls[0]![1], typed('original'));
+    expect(result.current.isKept()).toBe(true);
+    expect(result.current.state).toBe('saved');
+  });
+
   it('removes what it kept once the note is saved, and writes nothing afterwards', async () => {
     const { result, rerender } = open();
     rerender({ fields: typed('Cough') });
@@ -167,6 +185,47 @@ describe('a new note left from earlier', () => {
     await act(async () => { expect(await result.current.discardEarlier()).toBe('offline'); });
     expect(result.current.earlier).not.toBeNull();
     await act(async () => { expect(await result.current.discardEarlier()).toBeNull(); });
+    expect(result.current.earlier).toBeNull();
+  });
+
+  it('does not restore an earlier draft into another selected chart or visit', async () => {
+    store.latest.mockResolvedValue({ data: { ...EARLIER, patientId: 'p1', appointmentId: 'v1' }, error: null });
+    const { result, rerender } = open({ ...EMPTY, patientId: 'p2' });
+    await wait(0);
+    expect(result.current.earlier).toBeNull();
+    expect(result.current.restore()).toBeNull();
+    rerender({ fields: { ...EMPTY, patientId: 'p1', appointmentId: 'v2' } });
+    expect(result.current.earlier).toBeNull();
+    rerender({ fields: { ...EMPTY, patientId: 'p1', appointmentId: 'v1' } });
+    expect(result.current.earlier?.id).toBe('draft-1');
+  });
+
+  it('waits for the cleared editor to finish deleting its own row before offering another', async () => {
+    store.latest.mockResolvedValue({ data: EARLIER, error: null });
+    let finish!: (value: unknown) => void;
+    store.remove.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { result, rerender } = open(typed('other text'));
+    await wait(3_000);
+    rerender({ fields: EMPTY });
+    await wait(3_000);
+    expect(result.current.earlier).toBeNull();
+    await act(async () => { finish({ data: true, error: null }); });
+    expect(result.current.earlier?.id).toBe('draft-1');
+    act(() => { result.current.restore(); });
+    rerender({ fields: typed(EARLIER.notes) });
+    expect(result.current.isKept()).toBe(true);
+    expect(store.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents continuing a draft while discarding it', async () => {
+    store.latest.mockResolvedValue({ data: EARLIER, error: null });
+    let finish!: (value: unknown) => void;
+    store.remove.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { result } = open();
+    await wait(0);
+    act(() => { void result.current.discardEarlier(); });
+    expect(result.current.restore()).toBeNull();
+    await act(async () => { finish({ data: true, error: null }); });
     expect(result.current.earlier).toBeNull();
   });
 });
