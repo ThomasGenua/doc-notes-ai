@@ -1445,7 +1445,10 @@ export function NoteDetailView({
    * awaited so the removal cannot be overtaken by it.
    */
   const clearDraftAfterSave = async (saved: DraftFields) => {
-    if (isNew) await newNoteDraft.settle();
+    if (isNew && !await newNoteDraft.settle()) {
+      // The chart save succeeded. Do not invite a second save of the same note.
+      toast({ title: ui("Could not discard the draft"), variant: 'destructive' });
+    }
     draftEpochRef.current += 1;
     try { await draftWriteRef.current; } catch { /* reported where it was made */ }
     if (note?.id) {
@@ -1485,10 +1488,11 @@ export function NoteDetailView({
     }));
     // A chart archived or merged since is not on the list to choose from.
     const chart = patients.some((patient) => patient.id === draft.patientId) ? draft.patientId : "";
-    if (!chart) return;
-    linkTouchedRef.current = Boolean(draft.appointmentId);
+    // The draft may be from a different day. Even an empty link is part of
+    // what was kept, so today's visit must not silently take it over.
+    linkTouchedRef.current = true;
     setChartPatientId(chart);
-    setLinkedVisitId(draft.appointmentId);
+    setLinkedVisitId(chart ? draft.appointmentId : "");
   };
 
   const handleDiscardEarlier = async () => {
@@ -1553,12 +1557,16 @@ export function NoteDetailView({
       draftEpochRef.current++;
       try { await draftWriteRef.current; } catch { /* The confirmed baseline remains authoritative. */ }
       if (editorAbandoned.current) return;
+      if (isNew && !await newNoteDraft.settle()) {
+        toast({ title: ui("Could not discard the draft"), variant: 'destructive' });
+        throw new Error('New note draft deletion was not confirmed');
+      }
+      if (editorAbandoned.current) return;
       guardSettled.current = guardSignature;
       const baseline = savedTextRef.current ?? { chiefComplaint: '', notes: '', transcript: '' };
       setFormData(previous => ({ ...previous, ...baseline }));
       setChartPatientId(note?.patientId ?? ''); setLinkedVisitId(note?.appointmentId ?? ''); setTurns(note?.transcriptTurns ?? []);
       setSaveState('clean');
-      if (isNew) await newNoteDraft.settle();
     },
     abandon: () => { editorAbandoned.current = true; draftEpochRef.current++; newNoteDraft.stop(); },
     kept: () => isNew && newNoteDraft.isKept(),
@@ -2115,8 +2123,8 @@ export function NoteDetailView({
                   </p>
                   <p className="text-sm text-foreground break-words" translate="no">{draftExcerpt(newNoteDraft.earlier)}</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={handleContinueEarlier}>{ui("Continue this note")}</Button>
-                    <Button size="sm" variant="outline" onClick={() => void handleDiscardEarlier()}>{ui("Discard")}</Button>
+                    <Button size="sm" disabled={newNoteDraft.discardingEarlier} onClick={handleContinueEarlier}>{ui("Continue this note")}</Button>
+                    <Button size="sm" variant="outline" disabled={newNoteDraft.discardingEarlier} onClick={() => void handleDiscardEarlier()}>{ui("Discard")}</Button>
                   </div>
                 </div>
               )}
@@ -2145,7 +2153,15 @@ export function NoteDetailView({
                       {ui('Written as “{name}”. Choose the chart it belongs to.', { name: formData.patientName })}
                     </p>
                   )}
-                  <Select value={chartPatientId} onValueChange={setChartPatientId}>
+                  <Select value={chartPatientId} onValueChange={(patientId) => {
+                    if (patientId === chartPatientId) return;
+                    // Clear both the selection and its choices in the same render.
+                    // The next patient's visit lookup may take time or return none.
+                    setVisitOptions([]);
+                    setLinkedVisitId("");
+                    linkTouchedRef.current = false;
+                    setChartPatientId(patientId);
+                  }}>
                     <SelectTrigger id="note-patient">
                       <SelectValue placeholder={ui("Choose a patient...")} />
                     </SelectTrigger>

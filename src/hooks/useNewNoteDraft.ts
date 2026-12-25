@@ -26,11 +26,12 @@ interface Options {
  */
 export function useNewNoteDraft({ physicianId, enabled, offer, fields }: Options) {
   const [earlier, setEarlier] = useState<NewNoteDraft | null>(null);
+  const [discardingEarlier, setDiscardingEarlier] = useState(false);
   const [state, setState] = useState<SaveState>('clean');
   const [failures, setFailures] = useState(0);
   const [ownId] = useState(() => crypto.randomUUID());
   const id = useRef<string>(ownId);
-  /** What the server holds for this editor; null when it holds nothing. */
+  /** The last confirmed text, or null while the server's copy is uncertain. */
   const kept = useRef<string | null>(null);
   /** Whether the server may hold a row, from the moment one is first sent. */
   const sent = useRef(false);
@@ -71,6 +72,11 @@ export function useNewNoteDraft({ physicianId, enabled, offer, fields }: Options
       const text = latest.current;
       const written = newNoteSignature(text);
       const words = hasWords(text);
+      // A queued timer can see the same text the previous write just confirmed.
+      if (written === kept.current || (!words && !sent.current)) return;
+      // An undo may return to the previous text before this request finishes.
+      // That text is no longer safe to skip, even if the request later times out.
+      kept.current = null;
       setState((now) => (now === 'failed' ? now : 'saving'));
       if (words) sent.current = true;
       const { error } = await (words ? keepNewNoteDraft(physicianId, id.current, text) : removeNewNoteDraft(id.current))
@@ -95,43 +101,62 @@ export function useNewNoteDraft({ physicianId, enabled, offer, fields }: Options
     return () => clearTimeout(timer);
   }, [enabled, physicianId, signature, failures]);
 
+  // Do not switch row ids while a write or deletion from this editor can
+  // still land. A selected chart or visit must agree with the recovered text.
+  const offered = enabled && offer && !sent.current && !hasWords(fields)
+    && (!fields.patientId || fields.patientId === earlier?.patientId)
+    && (!fields.appointmentId || fields.appointmentId === earlier?.appointmentId)
+    ? earlier : null;
+
   /** Puts the earlier note's id behind this editor and hands its text over. */
   const restore = (): NewNoteDraft | null => {
-    if (!earlier) return null;
-    if (sent.current && id.current !== earlier.id) void removeNewNoteDraft(id.current);
-    id.current = earlier.id;
+    if (!offered || discardingEarlier) return null;
+    epoch.current += 1;
+    id.current = offered.id;
     sent.current = true;
-    kept.current = newNoteSignature(earlier);
+    kept.current = newNoteSignature(offered);
     setEarlier(null);
     setState('saved');
-    return earlier;
+    return offered;
   };
 
   /** Throws the earlier note away. The message when it could not be, else null. */
   const discardEarlier = async (): Promise<string | null> => {
-    if (!earlier) return null;
-    const { error } = await removeNewNoteDraft(earlier.id);
-    if (error) return error.message;
-    setEarlier(null);
-    return null;
+    if (!offered || discardingEarlier) return null;
+    setDiscardingEarlier(true);
+    try {
+      const { error } = await removeNewNoteDraft(offered.id);
+      if (error) return error.message;
+      setEarlier(current => current?.id === offered.id ? null : current);
+      return null;
+    } finally {
+      setDiscardingEarlier(false);
+    }
   };
 
-  /** The text is in the record now, or was thrown away: there is nothing to offer back. */
-  const settle = async (): Promise<void> => {
+  /** Wait for any pending write before removing this editor's recovery row. */
+  const settle = async (): Promise<boolean> => {
     epoch.current += 1;
     await writing.current;
     kept.current = null;
     failedOn.current = null;
+    if (sent.current) {
+      const removed = await removeNewNoteDraft(id.current).then(result => !result.error, () => false);
+      if (!removed) {
+        // Keep the id so an explicit discard can be retried without losing the text.
+        setState('failed');
+        return false;
+      }
+      sent.current = false;
+    }
     setState('clean');
-    if (!sent.current) return;
-    sent.current = false;
-    const { error } = await removeNewNoteDraft(id.current);
-    if (error) console.error('could not clear the new note draft', error.message);
+    return true;
   };
 
   return {
     /** Offered only while this editor is empty, so taking it never overwrites typing. */
-    earlier: hasWords(fields) ? null : earlier,
+    earlier: offered,
+    discardingEarlier,
     state,
     restore,
     discardEarlier,

@@ -17,6 +17,8 @@ interface Props {
   isOwner: boolean;
   /** The plan status says the clinic has clinicians besides its owner: a list that cannot be read is then worth saying. */
   hasOthers: boolean;
+  /** A staff subscription can keep billing even without clinician seats. */
+  hasBilling?: boolean;
   /** The list as it now is, after it loads and after each change: the seat counts beside it follow it. */
   onRoster?: (clinicians: ClinicClinician[]) => void;
   /** The clinic was handed over: what this account may do on the screen has changed. */
@@ -32,7 +34,7 @@ interface Props {
  * and nobody to hand it to. The server decides who may change whom
  * (server/src/billing/clinic-members.ts).
  */
-export function ClinicianRoster({ practiceId, practiceName, isOwner, hasOthers, onRoster, onHandedOver }: Props) {
+export function ClinicianRoster({ practiceId, practiceName, isOwner, hasOthers, hasBilling, onRoster, onHandedOver }: Props) {
   const ui = useUiTranslation();
   const [roster, setRoster] = useState<Loaded>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -72,8 +74,10 @@ export function ClinicianRoster({ practiceId, practiceName, isOwner, hasOthers, 
     setRoster({ state: 'ready', clinicians });
     onRoster?.(clinicians);
   };
+  const hasSeats = roster.clinicians.some(clinician => clinician.covered !== null);
   const row = (clinician: ClinicClinician) => (
     <ClinicianRow key={clinician.userId} clinician={clinician} practiceId={practiceId} practiceName={practiceName}
+      hasSeats={hasSeats} hasBilling={hasBilling || hasSeats}
       mayHandOver={isOwner && clinician.active && clinician.role !== 'owner'} onChanged={changed} onHandedOver={onHandedOver} />
   );
   const current = roster.clinicians.filter((clinician) => clinician.active);
@@ -81,7 +85,9 @@ export function ClinicianRoster({ practiceId, practiceName, isOwner, hasOthers, 
   return (
     <div className="space-y-3">
       <section className="space-y-2" aria-label={ui('Clinicians of {clinic}', { clinic: practiceName })}>
-        <h4 className="text-sm font-medium">{ui('Clinicians, in the order the seats cover them')}</h4>
+        <h4 className="text-sm font-medium">{hasSeats
+          ? ui('Clinicians, in the order the seats cover them')
+          : ui('Clinicians of {clinic}', { clinic: practiceName })}</h4>
         <ul className="space-y-2">{current.map(row)}</ul>
       </section>
       {former.length > 0 && (
@@ -94,10 +100,12 @@ export function ClinicianRoster({ practiceId, practiceName, isOwner, hasOthers, 
   );
 }
 
-function ClinicianRow({ clinician, practiceId, practiceName, mayHandOver, onChanged, onHandedOver }: {
+function ClinicianRow({ clinician, practiceId, practiceName, hasSeats, hasBilling, mayHandOver, onChanged, onHandedOver }: {
   clinician: ClinicClinician;
   practiceId: string;
   practiceName: string;
+  hasSeats: boolean;
+  hasBilling: boolean;
   mayHandOver: boolean;
   onChanged: (clinicians: ClinicClinician[]) => void;
   onHandedOver: () => void;
@@ -126,8 +134,12 @@ function ClinicianRow({ clinician, practiceId, practiceName, mayHandOver, onChan
       return;
     }
     ask(null);
-    if (active) toast.success(ui('{name} is no longer in {clinic}. If you do not need their seat, change the number of seats in Manage clinic billing.', said));
-    else toast.success(ui('{name} is in {clinic} again, after the others in line for a seat.', said));
+    if (active) toast.success(clinician.covered
+      ? ui('{name} is no longer in {clinic}. If you do not need their seat, change the number of seats in Manage clinic billing.', said)
+      : ui('{name} is no longer in {clinic}.', said));
+    else toast.success(hasSeats
+      ? ui('{name} is in {clinic} again, after the others in line for a seat.', said)
+      : ui('{name} is in {clinic} again.', said));
     onChanged(result.data.clinicians);
   };
 
@@ -170,9 +182,11 @@ function ClinicianRow({ clinician, practiceId, practiceName, mayHandOver, onChan
       {asking === 'membership' && (
         <div className="space-y-2 rounded-md bg-muted/40 p-3 text-sm">
           <p>
-            {active
+            {active ? (clinician.covered
               ? ui('Remove {name} from {clinic}? They keep their account, charts and notes, and lose the clinic plan and the front desk. Their seat passes to the next clinician in line.', said)
-              : ui('Restore {name} to {clinic}? They join the back of the line for a seat.', said)}
+              : ui('Remove {name} from {clinic}? They keep their account, charts and notes. The front desk loses access to their schedule.', said))
+              : (hasSeats ? ui('Restore {name} to {clinic}? They join the back of the line for a seat.', said)
+                : ui('Restore {name} to {clinic}?', said))}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant={active ? 'destructive' : 'default'} disabled={busy} onClick={() => void change()}>{ui(active ? 'Yes, remove' : 'Yes, restore')}</Button>
@@ -183,8 +197,8 @@ function ClinicianRow({ clinician, practiceId, practiceName, mayHandOver, onChan
       {asking === 'owner' && (
         <form className="space-y-3 rounded-md bg-muted/40 p-3 text-sm" onSubmit={(event) => { event.preventDefault(); void handOver(); }}>
           <p>{ui('Make {name} the owner of {clinic}? From then on only they can change its plan and seats, and only they can hand it back. You stay on as an administrator.', said)}</p>
-          <p>{ui('The plan keeps charging the card on file until they put in their own under Manage clinic billing.')}</p>
-          <ConfirmIdentityFields id={`owner-${clinician.userId}`} proof={proof} onChange={setProof} />
+          {hasBilling && <p>{ui('The plan keeps charging the card on file until they put in their own under Manage clinic billing.')}</p>}
+          <ConfirmIdentityFields id={`owner-${practiceId}-${clinician.userId}`} proof={proof} onChange={setProof} />
           {problem && <p role="alert" className="text-destructive">{problem}</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" disabled={busy || !proofGiven(proof)}>

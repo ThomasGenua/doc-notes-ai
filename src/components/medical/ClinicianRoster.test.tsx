@@ -100,6 +100,26 @@ describe('the clinicians of a clinic', () => {
     expect(billing.makeClinicOwner).toHaveBeenLastCalledWith('p1', 'pat', { password: 'right', code: '' });
   });
 
+  it('removes and restores a colleague without promising seats at an unsubscribed clinic', async () => {
+    const owner = { ...OWNER, covered: null };
+    const colleague = { ...PAT, covered: null };
+    billing.clinicians.mockResolvedValue(ok([owner, colleague]));
+    billing.setClinicianActive
+      .mockResolvedValueOnce(ok([owner, { ...colleague, active: false }]))
+      .mockResolvedValueOnce(ok([owner, colleague]));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Pat Provider' }));
+    expect(screen.getByText(/front desk loses access/).textContent).not.toMatch(/seat/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, remove' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Pat Provider' }));
+    expect(toast.success).toHaveBeenLastCalledWith('Pat Provider is no longer in Maple Clinic.');
+    expect(screen.getByText('Restore Pat Provider to Maple Clinic?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, restore' }));
+    expect(await screen.findByRole('button', { name: 'Remove Pat Provider' })).toBeTruthy();
+    expect(toast.success).toHaveBeenLastCalledWith('Pat Provider is in Maple Clinic again.');
+    expect(billing.setClinicianActive).toHaveBeenLastCalledWith('p1', 'pat', true);
+  });
+
   it('asks for a code as well where two-factor is on', async () => {
     twoFactor.isEnabled = true;
     show();

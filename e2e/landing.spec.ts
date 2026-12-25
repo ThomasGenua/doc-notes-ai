@@ -113,6 +113,42 @@ test.describe('landing page', () => {
     await expect(page.getByText(/outside Canada/).first()).toBeVisible();
   });
 
+  test('a visitor can search by keyboard, remove a province and clear the directory on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const searches: URL[] = [];
+    await page.route('**/public/doctors**', route => {
+      searches.push(new URL(route.request().url()));
+      return route.fulfill({ json: { doctors: [{
+        display_name: 'Dr. Example', city: 'Ottawa', region: 'ON', specialty: 'Family Medicine',
+        accepting_new_patients: true, contact_url: 'https://example.test/contact', bio: '',
+      }] } });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Main menu' }).click();
+    await page.locator('#mobile-menu').getByRole('link', { name: 'Find a doctor' }).click();
+    await expect(page.getByTestId('emergency-banner')).toBeVisible();
+    const city = page.getByLabel('City', { exact: true });
+    const province = page.getByRole('combobox', { name: 'Province / territory' });
+    await province.click();
+    await page.getByRole('option', { name: 'Ontario', exact: true }).click();
+    await city.fill('Ottawa');
+    await city.press('Enter');
+    await expect(page.getByRole('link', { name: 'Contact Dr. Example' })).toBeVisible();
+    expect(searches[0].searchParams.get('region')).toBe('ON');
+    await province.click();
+    await page.getByRole('option', { name: 'Any province or territory' }).click();
+    await expect(page.getByTestId('doctor-results')).toHaveCount(0);
+    await city.press('Enter');
+    await expect(page.getByTestId('doctor-results')).toBeVisible();
+    expect(searches[1].searchParams.has('region')).toBe(false);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(city).toBeFocused();
+    await expect(city).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeDisabled();
+    expect(searches).toHaveLength(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
   test('on a phone the logo is not covered by the language switch', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();

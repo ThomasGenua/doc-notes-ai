@@ -88,6 +88,7 @@ describe('searchDoctors', () => {
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit | undefined];
     expect(init?.method ?? 'GET').toBe('GET');
+    expect(init?.credentials).toBe('omit');
     const headers = (init?.headers ?? {}) as Record<string, string>;
     expect(headers.Authorization).toBeUndefined();
     const parsed = new URL(url, 'http://x');
