@@ -8,6 +8,7 @@ import { LanguageProvider } from '@/hooks/useLanguage';
 import { DemoModeProvider } from '@/hooks/useDemoMode';
 import { UI_LANGUAGE_KEY } from '@/lib/uiLanguage';
 import Landing from '@/pages/Landing';
+import { PRACTICE_CORRECTED, PRACTICE_DRAFT, PRACTICE_KEY } from '@/lib/practiceEncounter';
 const offer = vi.hoisted(() => ({ limit: 10 as number | null, clinic: {} as Record<string, unknown> }));
 vi.mock('@/hooks/useTrialOffer', () => ({ useTrialOffer: () => offer.limit, usePublicOffer: () => ({
   trialNoteLimit: offer.limit, prices: { pro_monthly: { amount: 62.50, currency: 'cad', interval: 'month' }, ...offer.clinic },
@@ -93,6 +94,34 @@ describe('landing page claims', () => {
 });
 
 describe('landing page links', () => {
+  it.each(['en', 'fr'] as const)('compares the exact sample wording in %s without changing practice progress', language => {
+    renderLanding(language);
+    const card = within(screen.getByRole('figure'));
+    const [original, correction] = card.getAllByRole('radio') as HTMLInputElement[];
+    const sentence = card.getByRole('status');
+    const prior = sessionStorage.getItem(PRACTICE_KEY);
+    expect(correction.checked).toBe(true);
+    expect(sentence.lang).toBe('en');
+    expect(PRACTICE_CORRECTED).toContain(sentence.textContent);
+    fireEvent.click(original);
+    expect(original.checked).toBe(true);
+    expect(sentence.textContent).toContain('three months');
+    expect(PRACTICE_DRAFT).toContain(sentence.textContent);
+    fireEvent.click(correction);
+    expect(sentence.textContent).toContain('three weeks');
+    expect(sessionStorage.getItem(PRACTICE_KEY)).toBe(prior);
+    const visit = card.getByRole('link');
+    expect(visit.getAttribute('href')).toBe('/practice');
+    expect(visit.getAttribute('aria-describedby')).toBe('sample-visit-limits');
+  });
+
+  it('links from each overview to its full guide', () => {
+    renderLanding();
+    expect(screen.getByRole('link', { name: 'Explore features and limits' }).getAttribute('href')).toBe('/features');
+    expect(screen.getByRole('link', { name: 'Read the step-by-step guide' }).getAttribute('href')).toBe('/how-it-works');
+    expect(screen.getByRole('link', { name: 'Read the account and verification FAQ' }).getAttribute('href')).toBe('/faq');
+  });
+
   it('sends every "Create your account" button to the sign-up form, and Sign In to sign-in', () => {
     renderLanding();
     // Signup is open (there is no invitation or approval step), so the button says what it does

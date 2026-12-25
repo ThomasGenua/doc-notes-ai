@@ -323,7 +323,7 @@ const Landing = () => {
 
           {/* The exact example visitors can try, before any signup or microphone prompt. */}
           <div className="mx-auto w-full max-w-xl rounded-2xl shadow-xl shadow-primary/10">
-            <SampleCorrection />
+            <SampleCorrection compare />
           </div>
         </div>
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-8 gap-y-3 border-t py-5 text-sm sm:justify-between">
@@ -378,7 +378,7 @@ const Landing = () => {
             <p className="text-xl text-muted-foreground max-w-2xl mx-auto">{t("features.subtitle")}</p>
           </div>
 
-          <div className="grid lg:grid-cols-5 gap-10 items-center mb-16">
+          <div className="grid lg:grid-cols-5 gap-10 items-center">
             <div className="lg:col-span-2 flex justify-center">
               <img
                 src={doctorTabletUrl}
@@ -403,6 +403,12 @@ const Landing = () => {
                 </Card>
               ))}
             </div>
+          </div>
+          <div className="mt-8 text-center">
+            <a className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline underline-offset-4" href="/features">
+              {language === 'fr' ? 'Voir les fonctionnalités et leurs limites' : 'Explore features and limits'}
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
+            </a>
           </div>
         </div>
       </section>
@@ -441,6 +447,10 @@ const Landing = () => {
               <Button size="lg" className="h-auto min-h-11 whitespace-normal px-4 py-2 sm:px-8" asChild>
                 <a href="/practice">{t("hero.cta.practice")}<ArrowRight className="ml-2 w-4 h-4" aria-hidden="true" /></a>
               </Button>
+              <a href="/how-it-works" className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium text-primary underline underline-offset-4">
+                {language === 'fr' ? 'Lire les étapes de la visite' : 'Read the step-by-step guide'}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
+              </a>
               <div className="border-t border-border pt-4">
                 <p className="text-sm text-muted-foreground">{t("how.demo.note")}</p>
                 <Button variant="link" className="h-auto min-h-10 whitespace-normal" onClick={handleTryDemo}>{t("hero.cta.demo")}</Button>
@@ -549,6 +559,12 @@ const Landing = () => {
               </AccordionItem>
             ))}
           </Accordion>
+          <div className="mt-8 text-center">
+            <a href="/faq" className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary underline underline-offset-4">
+              {language === 'fr' ? 'Consulter la FAQ sur les comptes et la vérification' : 'Read the account and verification FAQ'}
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
+            </a>
+          </div>
         </div>
       </section>
 

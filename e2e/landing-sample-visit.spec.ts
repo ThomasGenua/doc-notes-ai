@@ -73,6 +73,26 @@ for (const language of ['en', 'fr'] as const) {
   });
 }
 
+test('comparing the fictional note by keyboard on a phone still starts a fresh guided review', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'fr'));
+  await page.goto('/');
+  const card = page.getByRole('figure');
+  const correction = card.getByRole('radio', { name: /Correction à vérifier/ });
+  await expect(correction).toBeChecked();
+  await correction.press('ArrowLeft');
+  await expect(card.getByRole('radio', { name: /Brouillon initial/ })).toBeChecked();
+  await expect(card.getByRole('status')).toContainText('three months');
+  await page.keyboard.press('ArrowRight');
+  await expect(card.getByRole('status')).toContainText('three weeks');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await card.getByRole('link', { name: 'Revoir la visite fictive complète' }).click();
+  await expect(page).toHaveURL(/\/practice$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(uiMessage('fr', 'Confirm the fictional patient'));
+  await expect(page.getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByRole('button', { name: uiMessage('fr', 'Load sample transcript and draft') })).toBeDisabled();
+});
+
 test('French sample controls fit a narrow phone through filing confirmation', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
