@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { unsavedWork } from '@/lib/unsavedWork';
 import { Button } from '@/components/ui/button';
@@ -63,13 +63,26 @@ export function InstructionEditor({ row, onSaved, onCancel }: { row: Instruction
 }
 
 interface Version { id: string; content_version: number; source_text: string; translated_text: string | null; change_reason: string; occurred_at: string; language: string }
-export function InstructionHistory({ id }: { id: string }) {
+export function InstructionHistory({ id, revision }: { id: string; revision: string }) {
   const ui = useUiTranslation();
   const [data, setData] = useState<{ rows: Version[]; hasMore: boolean } | null>(null);
   const [error, setError] = useState(false);
+  const open = useRef(false);
+  const loads = useRef(0);
+  const load = useCallback(() => {
+    const request = ++loads.current;
+    void apiPost<{ rows: Version[]; hasMore: boolean }>('/instructions/history', { id }).then(result => {
+      if (request !== loads.current) return;
+      setData(result.data); setError(!!result.error);
+    });
+  }, [id]);
+  // Saving a revision changes the row's content hash. Refresh the list in place:
+  // remounting this panel on the hash closed it under a clinician who had just
+  // opened it, and the reply landed on the discarded instance.
+  useEffect(() => { if (open.current) load(); }, [revision, load]);
   return <details onToggle={event => {
-    if (!event.currentTarget.open) return;
-    void apiPost<{ rows: Version[]; hasMore: boolean }>('/instructions/history', { id }).then(result => { setData(result.data); setError(!!result.error); });
+    open.current = event.currentTarget.open;
+    if (open.current) load();
   }}><summary className="cursor-pointer text-sm">{ui('Version history')}</summary>
     {error ? <p role="alert">{ui('Could not load version history')}</p> : !data ? <p role="status">{ui('Loading…')}</p> : <>
       {data.hasMore && <p>{ui('Showing the latest 50 versions.')}</p>}
