@@ -146,7 +146,7 @@ function Instructions({ noteId, patientId, patientName, defaultText, open:contro
         </DialogHeader>
         {isDemoMode && <p role="status">{ui('Demo only. Translation and release are disabled.')}</p>}
         <p className="text-xs text-muted-foreground">{ui('Release is an internal record only. Patient portal delivery is not enabled; withdrawing release cannot recall a printed handout.')}</p>
-        {loading ? <p role="status">{ui('Loading…')}</p> : <div className="space-y-5">
+        {loading && !rows.length ? <p role="status">{ui('Loading…')}</p> : <div className="space-y-5">
           {rows.map(row => {
             const ready = canReviewInstructions(row);
             const pending = row.job_status === 'queued' || row.job_status === 'running';
@@ -178,7 +178,7 @@ function Instructions({ noteId, patientId, patientName, defaultText, open:contro
                 <Button variant="outline" disabled={row.released_to_patient || pending || !!working || !!editing || isDemoMode} onClick={() => { setEditing({ ...row }); setReviewed({}); }}>{ui('Edit handout')}</Button>
               </div>
               {editing?.id === row.id && <InstructionEditor row={editing} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); setReviewed({}); await fetchRows(); }} />}
-              {!isDemoMode && <InstructionHistory key={row.id + ':' + row.content_hash} id={row.id} />}
+              {!isDemoMode && <InstructionHistory id={row.id} revision={row.content_hash} />}
             </section>;
           })}
         </div>}
