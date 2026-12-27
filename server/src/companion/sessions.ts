@@ -65,7 +65,7 @@ export class CompanionSessions {
     return {approved:true};
   }
   exchange(owner:string,id:string,role:Role,participant:string,description:Description|null){
-    const p=this.get(owner,id,role,participant);p.last[role]=this.now();
+    const p=this.get(owner,id,role,participant);p.last[role==='phone'?'phone':'desktop']=this.now();
     if(description){
       if(!p.approved)throw new PairingError(409,'Confirm both devices before sending audio.');
       if(!validDescription(role,description))throw new PairingError(400,'Only one audio stream is permitted.');
@@ -79,7 +79,7 @@ export class CompanionSessions {
   /** ICE restart on the same encounter: replaces one side of the negotiation
    * without creating a second pair or a second audio track. */
   renegotiate(owner:string,id:string,role:Role,participant:string,description:Description){
-    const p=this.get(owner,id,role,participant);p.last[role]=this.now();
+    const p=this.get(owner,id,role,participant);p.last[role==='phone'?'phone':'desktop']=this.now();
     if(!p.approved)throw new PairingError(409,'Confirm both devices before reconnecting audio.');
     if(!validDescription(role,description))throw new PairingError(400,'Only one audio stream is permitted.');
     if(role==='desktop'){p.offer=description;p.answer=null;}
