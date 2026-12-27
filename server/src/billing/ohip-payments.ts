@@ -6,7 +6,19 @@ import { outcomeLine } from './ohip-schedule.js';
 const request = z
   .object({
     filter: z
-      .enum(['open', 'due', 'awaiting', 'short', 'excess', 'tracked', 'closed', 'all', 'variance'])
+      .enum([
+        'open',
+        'due',
+        'awaiting',
+        'short',
+        'excess',
+        'tracked',
+        'closed',
+        'all',
+        'variance',
+        'unplanned',
+        'upcoming',
+      ])
       .default('open'),
     practiceId: id.optional(),
     maxAge: z.int().min(0).max(36500).optional(),
@@ -97,6 +109,9 @@ export const paymentAttempts = `
     )`;
 export const recentRejection = `reported BETWEEN $3::date-364 AND $3::date AND line->>'status'='rejected'`;
 export const variance = `pending OR short>0 OR excess>0`;
+export const unplanned = `stage IS NULL AND (${variance})`;
+export const due = `"nextDay"<=$3::date OR changed`;
+export const upcoming = `"nextDay">$3::date AND NOT changed`;
 
 export async function payments(s: Scope, raw: unknown) {
   const { filter, search, offset, minAge, maxAge, pattern, practiceId } = parse(request, raw);
@@ -105,7 +120,9 @@ export async function payments(s: Scope, raw: unknown) {
     `${paymentAttempts}, selected AS (
       SELECT * FROM attempts WHERE CASE $6
         WHEN 'open' THEN NOT closed AND (pending OR short>0 OR excess>0 OR stage IS NOT NULL)
-        WHEN 'due' THEN "nextDay"<=$3::date OR changed
+        WHEN 'due' THEN ${due}
+        WHEN 'unplanned' THEN ${unplanned}
+        WHEN 'upcoming' THEN ${upcoming}
         WHEN 'tracked' THEN stage IS NOT NULL AND NOT closed
         WHEN 'closed' THEN closed
         WHEN 'awaiting' THEN pending
@@ -123,7 +140,10 @@ export async function payments(s: Scope, raw: unknown) {
     SELECT count(*)::int AS count,coalesce(sum(billed) FILTER (WHERE pending),0)::float8 AS awaiting,
       coalesce(sum(short),0)::float8 AS short,coalesce(sum(excess),0)::float8 AS excess,
       (SELECT coalesce(jsonb_agg(to_jsonb(page)-'claim_id'-'outcomes'-'reported'),'[]'::jsonb) FROM (
-        SELECT * FROM selected ORDER BY changed DESC,("nextDay"<=$3::date) DESC NULLS LAST,
+        SELECT * FROM selected ORDER BY
+          CASE WHEN $6='unplanned' THEN submitted END,
+          CASE WHEN $6='unplanned' THEN CASE WHEN pending THEN billed ELSE short+excess END END DESC,
+          changed DESC,("nextDay"<=$3::date) DESC NULLS LAST,
           "nextDay",submitted,"batchId",position LIMIT 25 OFFSET $7
       ) page) AS items
     FROM selected`,
@@ -214,13 +234,23 @@ export async function payment(s: Scope, action: string, raw: unknown) {
     (!rows.length || (rows[0].stage === 'closed' && rows[0].report === (latest?.reference ?? null)))
   )
     conflict();
+  await recordFollowup(s, { batchId, claimId, patientId }, input.stage, nextDay, ref);
+  return { saved: true };
+}
+
+export async function recordFollowup(
+  s: Scope,
+  { batchId, claimId, patientId }: { batchId: string; claimId: string; patientId: string },
+  stage: z.infer<typeof logEntry>['stage'],
+  nextDay: string | null,
+  ref: string | null,
+) {
   await s.tx.query(
     `
     INSERT INTO private.ohip_followups(physician_id,practice_id,batch_id,claim_id,stage,next_day,reference,advice_id)
     VALUES($1,$2,$3,$4,$5,$6,$7,(SELECT id FROM private.ohip_advice
       WHERE physician_id=$1 AND batch_id=$3 AND claim_id=$4 ORDER BY id DESC LIMIT 1))`,
-    [s.actor.userId, s.clinic, batchId, claimId, input.stage, nextDay, ref],
+    [s.actor.userId, s.clinic, batchId, claimId, stage, nextDay, ref],
   );
-  await audit(s, 'follow-up-' + input.stage, claimId, patientId);
-  return { saved: true };
+  await audit(s, 'follow-up-' + stage, claimId, patientId);
 }

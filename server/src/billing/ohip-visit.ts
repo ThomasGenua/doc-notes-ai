@@ -62,7 +62,7 @@ export async function audit(s: Scope, event: string, record: string | null, pati
       s.actor.userId,
       ['export', 'download'].includes(event)
         ? 'export'
-        : ['open', 'recovery', 'remittance-lines', 'payments', 'payment', 'suggestions', 'ai-review'].includes(event)
+        : ['open', 'recovery', 'remittance-lines', 'plan-preview', 'payments', 'payment', 'suggestions', 'ai-review'].includes(event)
           ? 'view'
           : 'update',
       record,

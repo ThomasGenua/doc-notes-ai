@@ -43,6 +43,9 @@ export function recoveryCsv(data: OntarioRecovery) {
   for (const field of ['first', 'increase', 'decrease'] as const) {
     rows.push([data.today, 'recorded_' + field, '', '', '', data.week[field], '', data.week.from]);
   }
+  for (const field of ['due', 'unplanned', 'upcoming'] as const) {
+    rows.push([data.today, 'review_' + field, '', '', data.followUps[field]]);
+  }
   for (const field of ['unmatched', 'ambiguous', 'resolved'] as const) {
     rows.push([data.today, 'import_' + field, '', '', '', '', data.imports[field]]);
   }

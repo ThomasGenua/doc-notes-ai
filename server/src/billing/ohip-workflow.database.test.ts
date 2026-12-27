@@ -52,6 +52,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       aging: Array<{ minAge: number; count: number; awaiting: number; short: number; excess: number }>;
       patterns: Array<{ feeCode: string; reason: string; claims: number; latest: string }>;
       imports: { unmatched: number; ambiguous: number; resolved: number };
+      followUps: { due: number; upcoming: number; unplanned: number };
       week: { from: string; first: number; increase: number; decrease: number };
     }>('recovery', scope);
   const queue = (filter = 'open', search = '', offset = 0) =>
@@ -240,6 +241,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     const pending = await queue();
     assert.equal(pending.count, 1);
     assert.equal(pending.awaiting, 8000);
+    assert.deepEqual((await recovery()).followUps, { due: 0, upcoming: 0, unplanned: 1 });
     assert.deepEqual((await recovery()).aging, [
       { minAge: 0, count: 1, awaiting: 8000, short: 0, excess: 0 },
     ]);
@@ -308,6 +310,9 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       nextDay: '2099-01-01',
     };
     await run('follow-up', sent);
+    assert.equal((await queue('unplanned')).count, 0);
+    assert.equal((await queue('upcoming')).count, 1);
+    assert.deepEqual((await recovery()).followUps, { due: 0, upcoming: 1, unplanned: 0 });
     assert.equal((await queue('tracked', 'inq-01')).count, 1);
     assert.equal((await queue('due')).count, 0);
     assert.equal((await board(actor, outside)).billing?.paymentReminders, 0);
@@ -366,6 +371,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     const changed = await queue('due');
     assert.equal((await board(actor, outside)).billing?.paymentReminders, 1);
     assert.equal(changed.items[0]?.changed, true);
+    assert.deepEqual((await recovery()).followUps, { due: 1, upcoming: 0, unplanned: 0 });
     assert.equal(changed.short, 0);
     assert.equal(changed.items[0]?.rejected, 2000);
     assert.deepEqual((await recovery()).aging, []);
@@ -819,6 +825,29 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     }));
     const { batchId } = await run<Batch>('export', { provider, confirmed: true, claims });
     await run('submitted', { id: batchId, confirmed: true, reference: 'Test paired upload' });
+    const items = notes.map((noteId) => ({ batchId, noteId }));
+    const selected = { ...scope, items, nextDay: day };
+    const plan = () =>
+      run<{ approval: string; items: Array<{ awaiting: number; short: number; excess: number }> }>(
+        'payment-plan',
+        selected,
+      );
+    const initial = await plan();
+    assert.equal(initial.items.length, 2);
+    assert.equal(initial.items[0]?.awaiting, 1000);
+    assert.equal((await queue('unplanned', 'Test paired upload')).count, 2);
+    await assert.rejects(run('payment-plan', { ...selected, nextDay: '2000-01-01' }), /future/);
+    await assert.rejects(run('payment-plan', { ...selected, items: [] }), /Invalid/);
+    await assert.rejects(run('payment-plan', { ...selected, items: [items[0], items[0]] }), /Invalid/);
+    await assert.rejects(
+      run('payment-plan', {
+        ...selected,
+        items: Array.from({ length: 26 }, () => ({ noteId: randomUUID(), batchId })),
+      }),
+      /Invalid/,
+    );
+    await assert.rejects(run('payment-plan', { ...selected, practiceId: randomUUID() }), /Refresh/);
+    await assert.rejects(action(other, 'payment-plan', selected), /Refresh/);
     const sheet = async (adjustments?: true) =>
       (await run<{ download: string }>('worksheet', { batchId, adjustments })).download;
     const preview = async (input: unknown) =>
@@ -870,6 +899,43 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(rows.excess, 100);
     const { reports } = await run<{ reports: { reference: string; amount: number }[] }>('deposits', {});
     assert.equal(reports.find((r) => r.reference === 'Paired revision')?.amount, -100);
+
+    // Both submissions still have differences. The old preview is nevertheless
+    // stale because the reports and balances changed.
+    const before = (await recovery()).followUps;
+    const commit = { ...selected, confirmed: true, approval: initial.approval };
+    await assert.rejects(run('payment-plan', commit), /Refresh/);
+    const freshPlan = await plan();
+    assert.equal(
+      freshPlan.items.reduce((sum, i) => sum + i.short, 0),
+      250,
+    );
+    assert.equal(
+      freshPlan.items.reduce((sum, i) => sum + i.excess, 0),
+      100,
+    );
+    const save = { ...commit, approval: freshPlan.approval };
+    await assert.rejects(run('payment-plan', { ...save, confirmed: false }), /Invalid/);
+    await assert.rejects(run('payment-plan', { ...save, nextDay: '2099-12-31' }), /Refresh/);
+    await assert.rejects(run('payment-plan', { ...save, items: [items[0]] }), /Refresh/);
+    assert.equal((await queue('unplanned', 'Paired revision')).count, 2);
+    const race = await Promise.allSettled([run('payment-plan', save), run('payment-plan', save)]);
+    assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.deepEqual((await recovery()).followUps, {
+      ...before,
+      unplanned: before.unplanned - 2,
+      due: before.due + 2,
+    });
+    assert.equal((await queue('due', 'Paired revision')).count, 2);
+    assert.equal((await queue('unplanned', 'Paired revision')).count, 0);
+    assert.deepEqual((await queue('all', 'Paired revision')).short, rows.short);
+    for (const note of notes) {
+      const history = (await inspect(batchId, note)).history;
+      assert.equal(history.length, 1);
+      assert.equal(history[0]?.stage, 'planned');
+      assert.equal(history[0]?.report, 'Paired revision');
+    }
+    await assert.rejects(plan(), /Refresh/);
   });
 
   it('counts distinct claims with a recurring rejection and drills into the matching attempts', async () => {

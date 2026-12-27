@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { id, parse } from '../clinical/connected/shared.js';
-import { paymentAttempts, recentRejection, variance } from './ohip-payments.js';
+import { due, paymentAttempts, recentRejection, unplanned, upcoming, variance } from './ohip-payments.js';
 import { audit, conflict, type Scope } from './ohip-visit.js';
 
 const practice = z.object({ practiceId: id }).strict();
@@ -67,6 +67,11 @@ export async function recovery(s: Scope, raw: unknown) {
     SELECT
       (SELECT coalesce(jsonb_agg(a ORDER BY "minAge"),'[]'::jsonb) FROM aging a) AS aging,
       (SELECT coalesce(jsonb_agg(p ORDER BY claims DESC,latest DESC,"feeCode",reason),'[]'::jsonb) FROM patterns p) AS patterns,
+      (SELECT jsonb_build_object(
+        'unplanned',count(*) FILTER (WHERE ${unplanned}),
+        'due',count(*) FILTER (WHERE ${due}),
+        'upcoming',count(*) FILTER (WHERE ${upcoming})
+      ) FROM attempts) AS "followUps",
       (SELECT jsonb_build_object(
         'unmatched',count(*) FILTER (WHERE stage<>'resolved' AND match='unmatched'),
         'ambiguous',count(*) FILTER (WHERE stage<>'resolved' AND match='ambiguous'),

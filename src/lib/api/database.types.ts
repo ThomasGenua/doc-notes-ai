@@ -7191,8 +7191,16 @@ export interface OntarioPaymentRow {
   changed: boolean;
   closed: boolean;
 }
+export interface OntarioPlanPreview {
+  approval: string;
+  nextDay: string;
+  items: Array<Pick<OntarioPaymentRow, 'noteId' | 'batchId' | 'patient' | 'day' | 'position' | 'file' | 'short' | 'excess'> & {
+    awaiting: number;
+  }>;
+}
 export interface OntarioRecovery {
   today: string;
+  followUps: { unplanned: number; due: number; upcoming: number };
   aging: Array<{
     minAge: number;
     count: number;

@@ -283,7 +283,15 @@ export function PaymentRow({
   );
 }
 
-export function OhipPayments({ done, reminders }: { done: () => void; reminders: number }) {
+export function OhipPayments({
+  done,
+  reminders: due,
+  onReminders,
+}: {
+  done: () => void;
+  reminders: number;
+  onReminders: (count: number) => void;
+}) {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-payments');
   const [filter, setFilter] = useState('open'),
@@ -291,11 +299,12 @@ export function OhipPayments({ done, reminders }: { done: () => void; reminders:
   const [search, setSearch] = useState(''),
     [offset, setOffset] = useState(0);
   const [data, set] = useState<OntarioPayments | null>(null);
-  const [due, setDue] = useState(reminders);
   const filters = {
     open: ui('Needs attention'),
     due: ui('Due or changed'),
     tracked: ui('Open inquiries'),
+    unplanned: ui('No follow-up yet'),
+    upcoming: ui('Upcoming reviews'),
     awaiting: ui('Awaiting payment'),
     short: ui('Shortfall'),
     excess: ui('Overpayment'),
@@ -311,7 +320,7 @@ export function OhipPayments({ done, reminders }: { done: () => void; reminders:
       offset: start,
     });
     if (result) {
-      setDue(result.reminders);
+      onReminders(result.reminders);
       setOffset(start);
       set(result);
     }

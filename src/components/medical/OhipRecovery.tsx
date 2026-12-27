@@ -13,12 +13,13 @@ import { formatClinicTime } from '@/lib/clinicTime';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { downloadOhipFile, formatCents } from '@/lib/ohip';
 import { recoveryBands, recoveryCsv } from '@/lib/ohipRecovery';
+import { OhipReviewPlanner } from './OhipReviewPlanner';
 import { PaymentRow } from './OhipPayments';
 
 type Selection = { label: string } & (
   | {
       kind: 'payments';
-      filter: 'awaiting' | 'short' | 'excess' | 'variance' | 'all';
+      filter: 'awaiting' | 'short' | 'excess' | 'variance' | 'all' | 'due' | 'unplanned' | 'upcoming';
       minAge?: number;
       maxAge?: number;
       pattern?: { feeCode: string; reason: string };
@@ -121,11 +122,20 @@ function ImportRow({
   );
 }
 
-export function OhipRecovery({ practiceId, done }: { practiceId: string; done: () => void }) {
+export function OhipRecovery({
+  practiceId,
+  done,
+  onReminders,
+}: {
+  practiceId: string;
+  done: () => void;
+  onReminders?: (count: number) => void;
+}) {
   const ui = useUiTranslation(),
     client = useWorkflowClient(practiceId);
   const [data, setData] = useState<OntarioRecovery | null>(null);
   const [page, setPage] = useState<Page | null>(null);
+  const [saved, setSaved] = useState<{ count: number; nextDay: string } | null>(null);
   const results = useRef<HTMLDivElement>(null);
   const amounts = { awaiting: ui('Awaiting payment'), short: ui('Shortfall'), excess: ui('Overpayment') };
   const categories = ['awaiting', 'short', 'excess'] as const;
@@ -134,12 +144,18 @@ export function OhipRecovery({ practiceId, done }: { practiceId: string; done: (
     ambiguous: ui('Ambiguous'),
     resolved: ui('Reviewed externally'),
   };
+  const work = {
+    due: ui('Due or changed'),
+    unplanned: ui('No follow-up yet'),
+    upcoming: ui('Upcoming reviews'),
+  };
   const movements = {
     first: ui('First payments'),
     increase: ui('Upward revisions'),
     decrease: ui('Downward revisions'),
   };
   async function load() {
+    setSaved(null);
     setPage(null);
     setData(null);
     const fresh = await client.run<OntarioRecovery>('ohip/recovery', { practiceId });
@@ -147,6 +163,7 @@ export function OhipRecovery({ practiceId, done }: { practiceId: string; done: (
     return fresh;
   }
   async function show(selection: Selection, offset = 0) {
+    setSaved(null);
     setPage(null);
     if (selection.kind === 'payments') {
       const { filter, minAge, maxAge, pattern } = selection;
@@ -168,6 +185,19 @@ export function OhipRecovery({ practiceId, done }: { practiceId: string; done: (
       if (result) setPage({ kind: 'imports', selection, offset, result });
     }
     results.current?.focus();
+  }
+  async function refreshFollowups(count?: number, nextDay?: string) {
+    const previous = page;
+    const fresh = await load();
+    if (count && nextDay) setSaved({ count, nextDay });
+    if (!fresh) return;
+    onReminders?.(fresh.followUps.due);
+    if (!count && previous) {
+      await show(
+        previous.selection,
+        previous.result.items.length === 1 ? Math.max(0, previous.offset - 25) : previous.offset,
+      );
+    }
   }
   async function update(row: OntarioImportLine, stage: OntarioReviewStage) {
     if (!page) return;
@@ -249,8 +279,26 @@ export function OhipRecovery({ practiceId, done }: { practiceId: string; done: (
               );
             })}
           </div>
+          <section className="space-y-2">
+            <h4 className="font-medium">{ui('Payment reviews')}</h4>
+            <div className="flex flex-wrap gap-2">
+              {(['due', 'unplanned', 'upcoming'] as const).map((filter) => (
+                <Button
+                  key={filter}
+                  variant={page?.selection.filter === filter ? 'default' : 'outline'}
+                  size="sm"
+                  disabled={client.busy || !data.followUps[filter]}
+                  onClick={() => show({ kind: 'payments', filter, label: work[filter] })}
+                >
+                  {work[filter]} · {data.followUps[filter]}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {ui('Choose submissions without a follow-up to schedule several reviews at once.')}
+            </p>
+          </section>
           <section className="space-y-1">
-            <h4 className="font-medium">{ui('Days since upload')}</h4>
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs tabular-nums">
                 <thead>
@@ -382,6 +430,11 @@ export function OhipRecovery({ practiceId, done }: { practiceId: string; done: (
             {client.error}
           </p>
         )}
+        {saved && (
+          <p role="status" className="rounded-md bg-primary/10 p-2 font-medium">
+            {ui('Reminders scheduled')} · {saved.count} · {saved.nextDay}
+          </p>
+        )}
         {page && (
           <div className="space-y-2 border-t pt-2">
             <div className="flex items-center justify-between">
@@ -392,25 +445,65 @@ export function OhipRecovery({ practiceId, done }: { practiceId: string; done: (
                 {ui('Close')}
               </Button>
             </div>
-            <div className="divide-y">
-              {page.kind === 'payments'
-                ? page.result.items.map((row) => (
-                    <PaymentRow
-                      key={row.noteId + row.batchId}
-                      row={row}
-                      today={page.result.today}
-                      done={done}
-                      reload={() => show(page.selection, page.offset)}
-                    />
-                  ))
-                : page.result.items.map((row) => (
-                    <ImportRow
-                      key={row.lineId + row.version}
-                      row={row}
-                      busy={client.busy}
-                      update={(stage) => update(row, stage)}
-                    />
+            {page.selection.filter === 'unplanned' && (
+              <label className="flex flex-wrap items-center gap-2 text-sm">
+                {ui('Days since upload')}
+                <select
+                  className="h-9 rounded-md border bg-background px-2"
+                  value={page.selection.minAge ?? 0}
+                  disabled={client.busy}
+                  onChange={(event) =>
+                    show({
+                      kind: 'payments',
+                      filter: 'unplanned',
+                      label: work.unplanned,
+                      minAge: Number(event.currentTarget.value),
+                    })
+                  }
+                >
+                  {[0, 7, 14, 30, 60, 90].map((age) => (
+                    <option key={age} value={age}>
+                      {age}+
+                    </option>
                   ))}
+                </select>
+              </label>
+            )}
+            {page.kind === 'payments' && !page.result.items.length && (
+              <p role="status">{ui('No matching visits')}</p>
+            )}
+            <div className="divide-y">
+              {page.kind === 'payments' &&
+              page.selection.filter === 'unplanned' &&
+              page.result.items.length > 0 ? (
+                <OhipReviewPlanner
+                  practiceId={practiceId}
+                  page={page.result}
+                  client={client}
+                  done={done}
+                  scheduled={refreshFollowups}
+                  reload={() => refreshFollowups()}
+                />
+              ) : page.kind === 'payments' ? (
+                page.result.items.map((row) => (
+                  <PaymentRow
+                    key={row.noteId + row.batchId}
+                    row={row}
+                    today={page.result.today}
+                    done={done}
+                    reload={() => refreshFollowups()}
+                  />
+                ))
+              ) : (
+                page.result.items.map((row) => (
+                  <ImportRow
+                    key={row.lineId + row.version}
+                    row={row}
+                    busy={client.busy}
+                    update={(stage) => update(row, stage)}
+                  />
+                ))
+              )}
             </div>
             {(page.offset > 0 || page.result.count > 25) && (
               <div className="flex flex-wrap items-center justify-between gap-2">
