@@ -340,6 +340,14 @@ const schema = z.object({
    */
   FAX_INBOUND_FEED_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   /**
+   * Comma-separated hostnames the inbound fax envelope may name as the
+   * document host. The URL in the envelope is fetched server-side, so this is
+   * an SSRF allowlist: when set, no other host is fetched; in production an
+   * unset list refuses the fetch (503) instead of trusting the body. In
+   * development an unset list allows public hostnames only.
+   */
+  FAX_DOCUMENT_HOSTS: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /**
    * Stripe, for GPTDoc's own subscription. This is not patient billing.
    *
    * All optional. Without the secret key and both price IDs the Subscription

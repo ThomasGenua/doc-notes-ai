@@ -125,6 +125,8 @@ self.addEventListener('fetch', (event) => {
  * and the next.
  */
 self.addEventListener('message', (event) => {
+  // Only this app's own pages may ask the worker to drop its caches.
+  if (event.origin !== self.location.origin) return;
   if (event.data === 'clear-caches') {
     event.waitUntil(caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))));
   }

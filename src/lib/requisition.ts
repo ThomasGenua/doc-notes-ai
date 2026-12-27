@@ -75,8 +75,15 @@ export function requisitionPriority(orders: readonly RequisitionOrder[]): LabPri
   }, 'routine');
 }
 
+/** Cryptographically secure default so a requisition number cannot be predicted. */
+function secureRandom(): number {
+  const word = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(word);
+  return word[0]! / 2 ** 32;
+}
+
 /** A requisition number. Tests ordered together share one. */
-export function newRequisitionNumber(now: number = Date.now(), random: () => number = Math.random): string {
+export function newRequisitionNumber(now: number = Date.now(), random: () => number = secureRandom): string {
   const suffix = Math.floor(random() * 36 ** 3).toString(36).toUpperCase().padStart(3, '0');
   return `REQ-${now.toString(36).toUpperCase()}${suffix}`;
 }

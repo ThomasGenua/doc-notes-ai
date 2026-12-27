@@ -91,7 +91,7 @@ export function EvidenceBenchmark({ initialRegion }: { initialRegion: ResourceRe
     {snapshot && <>
       <p>{ui('Retrieved sources')} · {snapshot.sources.length} · {snapshot.retrievedAt}</p>
       {snapshot.sources.map(s=><details key={s.pmid}><summary>{s.title} · PMID {s.pmid}</summary>
-        <a href={'https://pubmed.ncbi.nlm.nih.gov/'+s.pmid+'/'} rel="noreferrer" target="_blank">PubMed</a>
+        {/^\d{1,9}$/.test(s.pmid) && <a href={'https://pubmed.ncbi.nlm.nih.gov/'+s.pmid+'/'} rel="noreferrer" target="_blank">PubMed</a>}
         {!!s.notices.length && <p role="alert">{s.notices.join(' · ')}</p>}
         <p className="whitespace-pre-wrap">{s.abstract}</p>{s.openAccessExcerpt && <p className="whitespace-pre-wrap">{s.openAccessExcerpt}</p>}
       </details>)}

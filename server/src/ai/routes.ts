@@ -235,7 +235,7 @@ export function aiRoutes(app: Express): void {
           );
         });
       } catch (err) {
-        request.log.error({ err }, `${name}: disclosure audit failed, refusing to send`);
+        request.log.error({ err, function: name }, 'disclosure audit failed, refusing to send');
         return void response
           .status(500)
           .json({ error: 'Unable to record disclosure; request refused' });
@@ -317,7 +317,7 @@ export function aiRoutes(app: Express): void {
         // connection is cut rather than closed: closing it politely would show
         // half an answer as if it were all of it.
         nodeStream.on('error', (err) => {
-          request.log.error({ err }, `${name}: the answer was cut off`);
+          request.log.error({ err, function: name }, 'the answer was cut off');
           response.destroy();
         });
 

@@ -72,7 +72,9 @@ export function summarizeEvidencePyramid(sources: readonly Pick<LiteratureSource
 }
 
 function mdCell(value: string): string {
-  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
+  // Backslash first: escaping the pipe afterwards must not double the escape it
+  // produces for a value that already carried a backslash.
+  return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
 }
 
 export function formatDeepBriefMarkdown(

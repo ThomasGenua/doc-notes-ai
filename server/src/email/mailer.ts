@@ -117,7 +117,9 @@ async function deliver(mail: Mail): Promise<SendResult> {
       throw new Error('RESEND_API_KEY is not configured; refusing to drop mail in production');
     }
     if (!CAPTURE_DIR) {
-      console.info(`\n--- mail (dev) ---\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n---\n`);
+      // JSON.stringify escapes line breaks, so a newline in the recipient, subject
+      // or body cannot start what looks like a new console record in this preview.
+      console.info(`\n--- mail (dev) ---\nTo: ${JSON.stringify(mail.to)}\nSubject: ${JSON.stringify(mail.subject)}\n\n${JSON.stringify(mail.text)}\n---\n`);
     }
     return { id: null };
   }
