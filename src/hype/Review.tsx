@@ -1,4 +1,4 @@
-import { useRef, useState, useImperativeHandle, useEffect } from 'react';
+import { useRef, useState, useImperativeHandle, useEffect, useMemo } from 'react';
 import {
   ArrowRight,
   Check,
@@ -30,6 +30,18 @@ function Player({
   const [error, setError] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const { peaks, duration, turns } = recording;
+  // The clip ships inside the generated page as base64 JSON text; decode it to a
+  // Blob URL instead of splicing DOM text into a data: URL string.
+  const clip = useMemo(
+    () =>
+      URL.createObjectURL(
+        new Blob([Uint8Array.from(atob(recording.audio), (char) => char.charCodeAt(0))], {
+          type: 'audio/mpeg',
+        }),
+      ),
+    [recording.audio],
+  );
+  useEffect(() => () => URL.revokeObjectURL(clip), [clip]);
   const active = turns.reduce((index, turn, i) => (time >= turn.start ? i : index), 0);
   function play(start?: number) {
     const el = audio.current!;
@@ -55,7 +67,7 @@ function Player({
       <audio
         ref={audio}
         preload="metadata"
-        src={'data:audio/mpeg;base64,' + recording.audio}
+        src={clip}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onError={() => setError(true)}

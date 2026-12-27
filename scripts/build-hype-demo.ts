@@ -147,7 +147,7 @@ async function generate() {
   const script = js.code.replaceAll('\r\n', '\n');
   const content = JSON.stringify(data).replaceAll('<', '\\u003c');
   const html = `<!doctype html><html lang="en-CA"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hash(script)}; style-src ${hash(css)}; media-src data:; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hash(script)}; style-src ${hash(css)}; media-src data: blob:; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GPTDoc · Proposed HYPE Systems walkthrough</title>
 <style>${css}</style></head><body><div id="root"></div>
