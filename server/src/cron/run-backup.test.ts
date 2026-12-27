@@ -118,6 +118,13 @@ describe('backup configuration problems', () => {
     assert.match(problemsWith({ ...READY, BACKUP_AGE_RECIPIENT: 'age1typo' }).join(' '), /not an age public key/);
   });
 
+  it('names a post-quantum recipient and says how to generate one the image can encrypt to', () => {
+    const pq = 'age1pq1' + 'q'.repeat(1900);
+    const problems = problemsWith({ ...READY, BACKUP_AGE_RECIPIENT: pq }).join(' ');
+    assert.match(problems, /post-quantum age recipient/);
+    assert.match(problems, /age-keygen -pq=false/);
+  });
+
   it('refuses a backup account that is the clinical account', () => {
     const problems = problemsWith({ ...READY, BACKUP_S3_EXPECTED_BUCKET_OWNER: '111111111111' });
     assert.match(problems.join(' '), /separate AWS account/);
