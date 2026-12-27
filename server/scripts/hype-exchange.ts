@@ -1,12 +1,11 @@
 // Offline only. Keep any returned receipts and the trusted public key outside the checkout.
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { SignJWT } from 'jose';
 import {
   checkExchange,
+  verifyRehearsal,
   ExchangeError,
   prepareExchange,
   replyTemplate,
@@ -26,19 +25,7 @@ async function run() {
   const revision = git('rev-parse', 'HEAD');
   if (command === 'self-test' && !args.length) {
     const exercise = prepareExchange(revision);
-    const keys = generateKeyPairSync('ed25519');
-    const replies = replyTemplate(exercise);
-    for (const event of Object.values(exercise.receipts).flat()) {
-      replies[event.reference] = await new SignJWT(event)
-        .setProtectedHeader({ alg: exercise.algorithm })
-        .setAudience(exercise.audience)
-        .setIssuer(exercise.issuer)
-        .setIssuedAt()
-        .setExpirationTime('5m')
-        .sign(keys.privateKey);
-    }
-    const key = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
-    return { status: 'LOCAL_SELF_TEST_ONLY', ...(await checkExchange(exercise, replies, key, revision)) };
+    return { status: 'LOCAL_SELF_TEST_ONLY', ...(await verifyRehearsal(exercise)) };
   }
 
   if (git('status', '--porcelain'))
