@@ -100,15 +100,29 @@ describe('real Poppler/Tesseract synthetic qualification', { skip: process.env.R
     const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
     pdf.setTitle('SYNTHETIC PRIVATE METADATA\nPages: 1');
     for (let page = 1; page <= 21; page++) pdf.addPage([612, 792]).drawText(`SYNTHETIC PAGE ${page} - NOT A PATIENT`, { x: 40, y: 700, size: 14, font });
-    const tools: string[] = []; let source = '';
-    await assert.rejects(extractDocument(Buffer.from(await pdf.save()), 'en', async (tool, args, signal) => {
-      tools.push(tool); source = args[0]!;
-      const info = await runTool(tool, args, signal);
-      if (tool === 'pdfinfo') {
-        assert.match(info, /^Pages: 1$/m); assert.match(info, /^Pages: +21$/m);
-      }
-      return info;
-    }), error => error instanceof DocumentTextError && error.status === 422 && !error.message.includes('PRIVATE'));
+    const tools: string[] = []; let source = '', info = '';
+    let refusal: DocumentTextError | undefined;
+    try {
+      await extractDocument(Buffer.from(await pdf.save()), 'en', async (tool, args, signal) => {
+        tools.push(tool); source = args[0]!;
+        const output = await runTool(tool, args, signal);
+        if (tool === 'pdfinfo') info = output;
+        return output;
+      });
+    } catch (error) {
+      if (!(error instanceof DocumentTextError)) throw error;
+      refusal = error;
+    }
+    assert.ok(refusal, 'a 21-page document must be refused');
+    assert.equal(refusal.message.includes('PRIVATE'), false);
+    // Poppler 24.02 (the server image) prints the newline embedded in the Title verbatim, so the forged
+    // `Pages: 1` record appears before the real one and pdfPageCount refuses ambiguous metadata (422).
+    // Poppler 26.09 on Windows replaces that newline with ? (Title: SYNTHETIC PRIVATE METADATA?Pages: 1),
+    // so the forgery cannot be expressed: pdfinfo prints one canonical Pages record and the same file is
+    // refused by the page limit instead (413). Either way nothing is extracted and only pdfinfo runs.
+    const forged = /^Pages: 1$/m.test(info);
+    assert.equal(info.replace(/\r\n?/g, '\n').split('\n').filter(line => /^[ \t]*Pages[ \t]*:/i.test(line)).length, forged ? 2 : 1);
+    assert.equal(refusal.status, forged ? 422 : 413);
     assert.deepEqual(tools, ['pdfinfo']);
     await assert.rejects(access(source), { code: 'ENOENT' });
   });
