@@ -43,6 +43,7 @@ describe('synthetic remittance parser', () => {
     assert.equal(parsed.lines.length, 3);
     assert.deepEqual(parsed.warnings, []);
     assert.deepEqual(parsed.lines[0], {
+      sourcePosition: 1,
       healthNumber: '9876543217',
       serviceDate: '2026-09-04',
       feeCode: 'A007A',
@@ -85,10 +86,11 @@ describe('synthetic remittance parser', () => {
   });
 
   it('rejects a value that is not a real calendar date', () => {
-    const notADate = RA_TEXT.replace('2026-09-05', '2026-02-31');
+    const notADate = RA_TEXT.replace('2026-09-04', '2026-02-31');
     const parsed = parseRemittance(notADate);
     assert.equal(parsed.lines.length, 2);
     assert.ok(parsed.warnings.some((warning) => /service date/.test(warning)));
+    assert.deepEqual(parsed.lines.map((l) => l.sourcePosition), [2, 3]);
   });
 });
 

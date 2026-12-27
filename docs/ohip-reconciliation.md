@@ -40,6 +40,18 @@ status; a line is evidence that arrived, and paying or rejecting a claim remains
 an explicit action on the claim (or an eventual, separately reviewed
 reconciliation step).
 
+## Review imported lines
+
+Under **End of Day → Visit billing and reconciliation → Review visits → OHIP revenue recovery**, choose **Unmatched** or **Ambiguous**. This queue covers new reports imported by the signed-in clinician while the current Ontario practice was active. Reports imported before practice tracking or without an eligible Ontario practice remain in the clinician's period reconciliation. Uploading an identical file again keeps its original scope.
+
+Use the report period, import time, service date, fee, amounts and original one-based line number to check the source. Skipped entries keep their places in that numbering. The queue omits health numbers, filenames and free-text explanations. A batch edit report carries no payment.
+
+1. Choose **Start review** and **Save review** to record work in progress.
+2. After verifying the line outside the application, choose **Mark reviewed externally** and confirm. If several claims remain plausible, keep the line under review.
+3. Find completed lines under **Reviewed externally**. Use **Reopen** and **Save review** to return a line to its original queue.
+
+Each step adds a dated review event. Concurrent stale changes require a refresh. The original match status and reconciliation counts stay intact. Reviewing a line never assigns a claim, posts a payment or transmits a correction. The current import path accepts the documented synthetic format only.
+
 ## What still needs a real sample
 
 The importer reads a labelled synthetic JSON document, not a fixed-width MC EDT

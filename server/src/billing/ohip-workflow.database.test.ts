@@ -46,6 +46,14 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       rejected: number;
     }>;
   };
+  const scope = { practiceId: practice };
+  const recovery = () =>
+    run<{
+      aging: Array<{ minAge: number; count: number; awaiting: number; short: number; excess: number }>;
+      patterns: Array<{ feeCode: string; reason: string; claims: number; latest: string }>;
+      imports: { unmatched: number; ambiguous: number; resolved: number };
+      week: { from: string; first: number; increase: number; decrease: number };
+    }>('recovery', scope);
   const queue = (filter = 'open', search = '', offset = 0) =>
     run<Queue>('payments', { filter, search, offset });
   const inspect = (batchId: string, note = noteId) =>
@@ -232,6 +240,40 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     const pending = await queue();
     assert.equal(pending.count, 1);
     assert.equal(pending.awaiting, 8000);
+    assert.deepEqual((await recovery()).aging, [
+      { minAge: 0, count: 1, awaiting: 8000, short: 0, excess: 0 },
+    ]);
+    assert.equal(
+      (await run<Queue>('payments', { ...scope, filter: 'variance', minAge: 0, maxAge: 29 })).count,
+      1,
+    );
+    assert.equal(
+      (await run<Queue>('payments', { ...scope, filter: 'variance', minAge: 30, maxAge: 59 })).count,
+      0,
+    );
+    // Advance only the report date, keeping the actual upload immutable.
+    const { recovery: snapshot } = await import('./ohip-recovery.js');
+    const { payments } = await import('./ohip-payments.js');
+    const { readBook } = await import('./ohip-schedule.js');
+    await db.withActor(actor, async (tx) => {
+      const book = await readBook(tx, actor.userId, practice);
+      for (const age of [29, 30, 59, 60, 89, 90, 180]) {
+        const date = new Date(pending.today + 'T12:00:00Z');
+        date.setUTCDate(date.getUTCDate() + age);
+        const context = { tx, actor, clinic: practice, book, today: date.toISOString().slice(0, 10) };
+        const minAge = Math.min(90, Math.floor(age / 30) * 30);
+        const maxAge = minAge === 90 ? undefined : minAge + 29;
+        const { aging } = await snapshot(context, scope);
+        assert.deepEqual(aging, [{ minAge, count: 1, awaiting: 8000, short: 0, excess: 0 }]);
+        const matching = await payments(context, { ...scope, filter: 'variance', minAge, maxAge });
+        assert.equal(matching.count, 1);
+        const earlier = await payments(context, { ...scope, filter: 'variance', maxAge: age - 1 });
+        assert.equal(earlier.count, 0);
+      }
+    });
+    await assert.rejects(run('recovery', { practiceId: randomUUID() }), /Refresh/);
+    await assert.rejects(action(other, 'recovery', scope), /membership/);
+    assert.ok(!('outcomes' in pending.items[0]!));
     assert.equal((await run<Queue>('payments', { minAge: 30 })).count, 0);
     assert.equal((await queue('awaiting', 'Synthetic upload')).count, 1);
     await assert.rejects(run('payments', { minAge: -30 }), /Invalid/);
@@ -326,12 +368,16 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(changed.items[0]?.changed, true);
     assert.equal(changed.short, 0);
     assert.equal(changed.items[0]?.rejected, 2000);
+    assert.deepEqual((await recovery()).aging, []);
+    assert.deepEqual((await recovery()).patterns, []);
     const row = await current();
     assert.deepEqual(row.firstReport, { channel: 'ohip', status: 'rejected', paidCents: 6000 });
     assert.equal(row.flag, 'rejected');
     assert.equal(row.paid, 6000);
     assert.equal(row.rejectedFee, 2000);
-    assert.deepEqual(await denials(), [{code:'K030A',total:1,rejected:1,reasons:[{code:'EX',count:1}]}]);
+    assert.deepEqual(await denials(), [
+      { code: 'K030A', total: 1, rejected: 1, reasons: [{ code: 'EX', count: 1 }] },
+    ]);
     assert.equal(row.daysLeft, 7);
     const reviseMixed = async (paidCents: number) =>
       run('payment-report', {
@@ -346,7 +392,10 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal((await current()).shortCents, 500);
     assert.equal((await current()).daysLeft, 7);
     assert.equal((await queue('short')).short, 500);
+    assert.deepEqual((await recovery()).aging, [{ minAge: 0, count: 1, awaiting: 0, short: 500, excess: 0 }]);
     await reviseMixed(6000);
+    const { first, increase, decrease } = (await recovery()).week;
+    assert.deepEqual({ first, increase, decrease }, { first: 6000, increase: 500, decrease: 500 });
     assert.equal((await current()).shortCents, 0);
     assert.equal((await current()).daysLeft, 7);
     const fix = await open();
@@ -507,7 +556,9 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(revision.history.length, 3);
     assert.equal(revision.advice.length, 4);
     // Corrections count as separate attempts, revisions never count twice.
-    assert.deepEqual(await denials(), [{code:'K030A',total:2,rejected:1,reasons:[{code:'EX',count:1}]}]);
+    assert.deepEqual(await denials(), [
+      { code: 'K030A', total: 2, rejected: 1, reasons: [{ code: 'EX', count: 1 }] },
+    ]);
     assert.equal((await inspect(correction.batchId)).advice[0]?.reference, 'Clawback');
     assert.deepEqual(
       (await run<{ reports: { amount: number }[] }>('deposits', {})).reports.map((r) => r.amount),
@@ -726,6 +777,11 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(posted.shortCents, 200);
     assert.equal(posted.flag, 'difference');
     assert.equal(result.excess, 200);
+    const [bucket] = (await recovery()).aging;
+    const all = await queue('variance');
+    assert.equal(bucket?.count, all.count);
+    assert.equal(bucket?.short, all.short);
+    assert.equal(bucket?.excess, all.excess);
     assert.equal(result.awaiting, 0);
     assert.equal((await queue('excess', 'diff')).count, 1);
     assert.equal((await queue('short', 'Split payment')).count, 1);
@@ -814,5 +870,157 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(rows.excess, 100);
     const { reports } = await run<{ reports: { reference: string; amount: number }[] }>('deposits', {});
     assert.equal(reports.find((r) => r.reference === 'Paired revision')?.amount, -100);
+  });
+
+  it('counts distinct claims with a recurring rejection and drills into the matching attempts', async () => {
+    await install();
+    const n = randomUUID(),
+      p = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        "INSERT INTO public.patients(id,physician_id,first_name,last_name,date_of_birth,health_card_number,health_card_province) VALUES($1,$2,'Synthetic','Second','1980-04-01','1234567897AB','ON')",
+        [p, actor.userId],
+      );
+      await tx.query(
+        "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Second','Synthetic encounter','approved',now(),$2)",
+        [n, actor.userId, p],
+      );
+    });
+    const visit = await open(n);
+    const input = { noteId: n, stamp: visit.stamp, fields: { ...visit.fields, items: [lines[1]] } };
+    const preview = await run<{ hash: string; issues: string[] }>('preview', input);
+    assert.deepEqual(preview.issues, []);
+    await run('save', { ...input, approval: preview.hash });
+    const revision = (await board(actor, { from: day, through: day })).billing!.items.find(
+      (i) => i.noteId === n,
+    )!.localRevision;
+    const { batchId } = await run<Batch>('export', {
+      provider,
+      confirmed: true,
+      claims: [{ noteId: n, revision }],
+    });
+    await run('submitted', { id: batchId, confirmed: true, reference: 'Synthetic upload 2' });
+    const pattern = { feeCode: 'K030A', reason: 'EX' };
+    await run('advice', {
+      noteId: n,
+      stamp: (await open(n)).stamp,
+      confirmed: true,
+      day,
+      reference: 'Another rejection',
+      lines: [{ ...pattern, status: 'rejected', paidCents: 0 }],
+    });
+    assert.deepEqual((await recovery()).patterns, [{ ...pattern, claims: 2, latest: day }]);
+    const matched = await run<Queue>('payments', { ...scope, filter: 'all', pattern });
+    assert.equal(matched.count, 2);
+    assert.ok(matched.items.every((i) => i.rejected === 2000));
+    await db.withoutActor((tx) => tx.query('UPDATE public.patients SET archived_at=now() WHERE id=$1', [p]));
+    assert.deepEqual((await recovery()).patterns, []);
+  });
+
+  it('scopes new imports, protects identities and appends confirmed, versioned review events only', async () => {
+    const report = randomUUID(),
+      lineId = randomUUID(),
+      legacy = randomUUID();
+    const addReport = `INSERT INTO public.ohip_remittances
+      (id,physician_id,imported_by,kind,file_sha256,period,line_count,matched_count,unmatched_count,ambiguous_count)
+      VALUES ($1,$2,$2,'ra',$3,'202611',2,0,1,1)`;
+    const addLines = `INSERT INTO public.ohip_remittance_lines
+      (id,remittance_id,physician_id,health_number,service_date,fee_code,submitted_cents,paid_cents,rejection_text,match_status)
+      VALUES ($1,$2,$3,'9876543217',$4,'A007A',6000,5000,'Sensitive detail','unmatched'),
+        (gen_random_uuid(),$2,$3,'9876543217',$4,'K030A',2000,0,'Sensitive detail','ambiguous')`;
+    // Without a signed-in importer, a report has no verifiable practice.
+    await db.withoutActor(async (tx) => {
+      await tx.query(addReport, [legacy, actor.userId, 'b'.repeat(64)]);
+      await tx.query(addLines, [randomUUID(), legacy, actor.userId, day]);
+    });
+    const before = await recovery();
+    await db.withActor(actor, async (tx) => {
+      await tx.query(addReport, [report, actor.userId, 'a'.repeat(64)]);
+      await tx.query(addLines, [lineId, report, actor.userId, day]);
+    });
+    const summary = await recovery();
+    assert.deepEqual(summary.imports, { unmatched: 1, ambiguous: 1, resolved: 0 });
+    assert.deepEqual(summary.week, before.week);
+    assert.deepEqual(summary.aging, before.aging);
+    const list = (filter = 'open') =>
+      run<{ count: number; items: Array<{ lineId: string; stage: string; history: { stage: string }[] }> }>(
+        'remittance-lines',
+        { ...scope, filter },
+      );
+    assert.equal((await list()).count, 2);
+    const page = await list('unmatched');
+    assert.equal(page.items[0]?.lineId, lineId);
+    assert.doesNotMatch(JSON.stringify(page), /9876543217|Sensitive detail|health_number/);
+    assert.equal(((await action(other, 'remittance-lines', scope)) as typeof page).count, 0);
+    const check = { ...scope, lineId, confirmed: true, version: 0, stage: 'checking' };
+    await assert.rejects(action(other, 'review-line', check), /Refresh/);
+    await assert.rejects(run('review-line', { ...check, practiceId: randomUUID() }), /Refresh/);
+    await assert.rejects(run('review-line', { ...check, confirmed: false }), /Invalid/);
+    await assert.rejects(run('review-line', { ...check, stage: 'reopened' }), /Refresh/);
+    const race = await Promise.allSettled([run('review-line', check), run('review-line', check)]);
+    assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+    await assert.rejects(run('review-line', { ...check, version: 1 }), /Refresh/);
+    await run('review-line', { ...check, stage: 'resolved', version: 1 });
+    assert.deepEqual((await recovery()).imports, { unmatched: 0, ambiguous: 1, resolved: 1 });
+    assert.equal((await list('resolved')).count, 1);
+    await run('review-line', { ...check, stage: 'reopened', version: 2 });
+    const line = (await list('unmatched')).items[0]!;
+    assert.deepEqual(
+      line.history.map((h) => h.stage),
+      ['reopened', 'resolved', 'checking'],
+    );
+    await db.withActor(actor, async (tx) => {
+      assert.deepEqual(
+        (
+          await tx.query('SELECT claim_id,match_status FROM public.ohip_remittance_lines WHERE id=$1', [
+            lineId,
+          ])
+        ).rows[0],
+        { claim_id: null, match_status: 'unmatched' },
+      );
+    });
+    await db.withoutActor(async (tx) => {
+      assert.equal(
+        (
+          await tx.query(
+            "SELECT FROM public.audit_logs WHERE record_id=$1 AND new_values->>'event'='review-line'",
+            [lineId],
+          )
+        ).rowCount,
+        3,
+      );
+    });
+    await db.withActor(other, async (tx) => {
+      assert.equal(
+        (await tx.query('SELECT FROM private.ohip_line_reviews WHERE line_id=$1', [lineId])).rowCount,
+        0,
+      );
+    });
+    const alternate = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        "INSERT INTO public.practices(id,name,country,subdivision,created_by) VALUES($1,'Other office','CA','ON',$2)",
+        [alternate, actor.userId],
+      );
+      await tx.query(
+        "INSERT INTO public.practice_members(practice_id,user_id,role,is_active,joined_at) VALUES($1,$2,'owner',true,'2000-01-01')",
+        [alternate, actor.userId],
+      );
+    });
+    try {
+      await assert.rejects(recovery(), /Refresh/);
+      const switched = await run<Awaited<ReturnType<typeof recovery>>>('recovery', { practiceId: alternate });
+      assert.deepEqual(switched.imports, { unmatched: 0, ambiguous: 0, resolved: 0 });
+      assert.deepEqual(switched.aging, []);
+      await assert.rejects(run('review-line', { ...check, practiceId: alternate, version: 3 }), /Refresh/);
+      await db.withActor(actor, async (tx) => {
+        assert.equal(
+          (await tx.query('SELECT FROM private.ohip_line_reviews WHERE line_id=$1', [lineId])).rowCount,
+          0,
+        );
+      });
+    } finally {
+      await db.withoutActor((tx) => tx.query('DELETE FROM public.practices WHERE id=$1', [alternate]));
+    }
   });
 });

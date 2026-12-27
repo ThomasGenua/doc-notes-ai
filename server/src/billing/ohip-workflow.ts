@@ -1,4 +1,5 @@
 import { visitSuggestions } from './ohip-suggestions.js';
+import { recovery, remittanceLines, reviewLine } from './ohip-recovery.js';
 import { payment, paymentContext, payments, report } from './ohip-payments.js';
 import { feeBooks } from './ohip-books.js';
 import { externalCheck, recordEligibility } from './ohip-eligibility.js';
@@ -252,6 +253,9 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     const today = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
     const book = await readBook(tx, actor.userId, clinic);
     const s: Scope = { tx, actor, clinic, book, today };
+    if (action === 'recovery') return recovery(s, raw);
+    if (action === 'remittance-lines') return remittanceLines(s, raw);
+    if (action === 'review-line') return reviewLine(s, raw);
     if (action === 'payments') return payments(s, raw);
     if (action === 'payment' || action === 'follow-up') return payment(s, action, raw);
     if (action === 'payment-report') {
