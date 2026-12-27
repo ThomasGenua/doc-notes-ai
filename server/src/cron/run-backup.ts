@@ -25,6 +25,10 @@ export function backupPlaintextRefusal(): string | null {
 }
 
 const AGE_RECIPIENT = /^age1[02-9ac-hj-np-z]{58}$/;
+// age-keygen 1.4 and later generate a post-quantum hybrid ML-KEM-768 + X25519
+// recipient (age1pq1...) by default. The age in the server image (1.1.1) cannot
+// encrypt to it without age-plugin-pq, so every backup would fail at encryption.
+const AGE_POST_QUANTUM_RECIPIENT = /^age1pq1[02-9ac-hj-np-z]+$/;
 const SSH_RECIPIENT = /^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+/;
 const AWS_ACCOUNT_ID = /^\d{12}$/;
 
@@ -62,6 +66,12 @@ export function backupConfigProblems(): string[] {
       problems.push(
         'BACKUP_AGE_RECIPIENT holds an age PRIVATE key. Use the public key (age1...) and move ' +
           'the private key off this host; treat it as exposed and generate a new pair.',
+      );
+    } else if (AGE_POST_QUANTUM_RECIPIENT.test(recipient)) {
+      problems.push(
+        'BACKUP_AGE_RECIPIENT is a post-quantum age recipient (age1pq1...). The age in the server ' +
+          'image (1.1.1) cannot encrypt to it without age-plugin-pq. Generate a classic X25519 ' +
+          'keypair with: age-keygen -pq=false -o backup-key.txt',
       );
     } else if (!AGE_RECIPIENT.test(recipient) && !SSH_RECIPIENT.test(recipient)) {
       problems.push('BACKUP_AGE_RECIPIENT is not an age public key (age1...).');

@@ -182,7 +182,7 @@ The dump contains every chart in plaintext. Set `BACKUP_AGE_RECIPIENT` to an
 then deletes the plaintext:
 
 ```bash
-age-keygen -o backup-key.txt          # keep this OFF the backup host
+age-keygen -pq=false -o backup-key.txt   # keep this OFF the backup host
 BACKUP_AGE_RECIPIENT=age1... ./scripts/backup.sh /var/backups/gptdoc
 ```
 
@@ -460,8 +460,13 @@ repository. Do it in this order; each step names exactly what goes where.
 ### 1. The age keypair — on a machine that is not the application host
 
 ```bash
-age-keygen -o gptdoc-backup-key.txt     # prints "Public key: age1..."
+age-keygen -pq=false -o gptdoc-backup-key.txt   # prints "Public key: age1..."
 ```
+
+`-pq=false` matters: age-keygen 1.4 and later default to a post-quantum hybrid
+recipient (`age1pq1...`) that needs `age-plugin-pq`, which the age in the server
+image (1.1.1) does not have. The backup job refuses an `age1pq1...` recipient
+with a message saying so rather than failing at encryption time.
 
 - **Public key** (`age1…`) → `BACKUP_AGE_RECIPIENT` in the application host's
   `.env` (`server/.env` or the Compose `.env`). It is not secret.

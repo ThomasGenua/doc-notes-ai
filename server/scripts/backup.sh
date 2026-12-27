@@ -101,6 +101,12 @@ if [[ "${BACKUP_AGE_RECIPIENT:-}" == AGE-SECRET-KEY-* ]]; then
   echo "        Use the age1... public key; treat this private key as exposed." >&2
   exit 1
 fi
+if [[ "${BACKUP_AGE_RECIPIENT:-}" == age1pq1* ]]; then
+  echo "backup: FAILED — BACKUP_AGE_RECIPIENT is a post-quantum age recipient (age1pq1...)." >&2
+  echo "        The age in this image (1.1.1) cannot encrypt to it without age-plugin-pq." >&2
+  echo "        Generate a classic X25519 key: age-keygen -pq=false -o backup-key.txt" >&2
+  exit 1
+fi
 if [[ "${NODE_ENV:-}" == "production" && -z "${BACKUP_S3_DEST:-}" && "${BACKUP_ALLOW_LOCAL_ONLY:-}" != "true" ]]; then
   echo "backup: FAILED — refusing a local-only backup in production." >&2
   echo "backup: set BACKUP_S3_DEST or BACKUP_ALLOW_LOCAL_ONLY=true." >&2
