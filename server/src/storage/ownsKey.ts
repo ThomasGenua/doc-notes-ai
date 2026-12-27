@@ -11,7 +11,9 @@
  * ownership but has no opinion about the key text inside the row, so the row
  * saying "mine" is not the same as the object being theirs.
  */
-export function ownsKey(key: string, userId: string): boolean {
-  if (key.includes('..') || key.startsWith('/')) return false;
+export function ownsKey(key: unknown, userId: string): boolean {
+  // A query-string parameter can arrive as an array, and the string methods below
+  // would run on its join. Accept one string only; anything else is not a key.
+  if (typeof key !== 'string' || key.includes('..') || key.startsWith('/')) return false;
   return key.split('/')[0] === userId;
 }

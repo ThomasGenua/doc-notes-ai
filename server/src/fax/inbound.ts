@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { withActor, withoutActor, type Actor } from '../db.js';
-import { isProduction } from '../config.js';
+import { config, isProduction } from '../config.js';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 import { sourceIdentity } from '../documents/object.js';
 import { inspectIntakePdf } from '../clinical/connected/intake-pdf.js';
@@ -162,6 +162,78 @@ export async function resolvePhysicianByFax(toFax: string): Promise<Actor> {
   return { userId: rows[0]!.physician_id, email: 'fax-inbound@local' };
 }
 
+/**
+ * Where a provider-hosted fax PDF may be fetched from.
+ *
+ * The document URL arrives in the provider's envelope and is fetched with this
+ * server's network position, so it is the one outbound request a request body
+ * can name. FAX_DOCUMENT_HOSTS lists the hostnames the operator trusts; when it
+ * is set no other host is fetched. When it is unset, production refuses the
+ * fetch rather than guess (the caller sees 503 until a host is configured),
+ * while development and tests allow public hostnames only: loopback,
+ * link-local, private-network and metadata-style names are never fetched.
+ */
+export interface FaxDocumentPolicy {
+  production: boolean;
+  allowedHosts: readonly string[];
+}
+
+const PRIVATE_V4: ReadonlyArray<readonly [number, number]> = [
+  [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
+  [0xa9fe0000, 16], [0xac100000, 12], [0xc0a80000, 16],
+];
+
+function privateIpv4(host: string): boolean {
+  const octets = host.split('.');
+  if (octets.length !== 4 || octets.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return false;
+  const value = octets.reduce((sum, part) => sum * 256 + Number(part), 0);
+  return PRIVATE_V4.some(([base, bits]) => ((value & (0xffffffff << (32 - bits))) >>> 0) === base >>> 0);
+}
+
+function privateHostName(host: string): boolean {
+  const name = host.toLowerCase();
+  if (name === 'localhost' || name.endsWith('.localhost') || name.endsWith('.local') || name.endsWith('.internal')) return true;
+  if (name.includes(':') || name.startsWith('[')) {
+    const v6 = name.replace(/^\[|\]$/g, '');
+    if (v6 === '::' || v6 === '::1') return true;
+    if (/^f[cd][0-9a-f]{0,2}:/.test(v6)) return true;
+    if (/^fe[89ab][0-9a-f]?:/.test(v6)) return true;
+    if (v6.startsWith('::ffff:')) {
+      // URL parsing rewrites an IPv4-mapped address into hex (::ffff:7f00:1).
+      const rest = v6.slice('::ffff:'.length);
+      if (rest.includes('.')) return privateIpv4(rest);
+      const parts = rest.split(':');
+      if (parts.length === 2 && parts.every((part) => /^[0-9a-f]{1,4}$/.test(part))) {
+        const high = parseInt(parts[0]!, 16); const low = parseInt(parts[1]!, 16);
+        return privateIpv4([high >> 8, high & 255, low >> 8, low & 255].join('.'));
+      }
+    }
+    return false;
+  }
+  return privateIpv4(name);
+}
+
+/** Pure check so tests can exercise every host class without a network. */
+export function faxDocumentUrl(documentUrl: string, policy: FaxDocumentPolicy): URL {
+  let url: URL;
+  try {
+    url = new URL(documentUrl);
+  } catch {
+    throw new FaxInboundError(400, 'Invalid fax document URL.');
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && !policy.production)) {
+    throw new FaxInboundError(400, 'Fax document URL must use HTTPS.');
+  }
+  const host = url.hostname.toLowerCase();
+  if (policy.allowedHosts.length) {
+    if (!policy.allowedHosts.includes(host)) throw new FaxInboundError(400, 'The fax document host is not allowed.');
+    return url;
+  }
+  if (policy.production) throw new FaxInboundError(503, 'The fax document host is not configured.');
+  if (privateHostName(host)) throw new FaxInboundError(400, 'The fax document host is not allowed.');
+  return url;
+}
+
 export interface FetchedFaxDocument {
   bytes: Buffer;
   contentType: 'application/pdf';
@@ -169,9 +241,13 @@ export interface FetchedFaxDocument {
 
 /** Fetch a provider-hosted PDF with a declared and an enforced size cap. */
 export async function fetchFaxDocument(documentUrl: string): Promise<FetchedFaxDocument> {
+  const url = faxDocumentUrl(documentUrl, {
+    production: isProduction,
+    allowedHosts: (config.FAX_DOCUMENT_HOSTS ?? '').split(',').map((host) => host.trim().toLowerCase()).filter(Boolean),
+  });
   let response: Response;
   try {
-    response = await fetch(documentUrl, {
+    response = await fetch(url, {
       method: 'GET',
       redirect: 'error',
       signal: AbortSignal.timeout(30_000),

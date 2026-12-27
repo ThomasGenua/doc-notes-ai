@@ -36,6 +36,9 @@ export function pilotSurfacePlugin({ fullSurface, legacy }: { fullSurface: boole
     load(id) {
       if (!id.startsWith("\0pilot-stub:")) return null;
       const name = id.slice("\0pilot-stub:".length);
+      // The name is pasted into the generated module as an identifier; refuse
+      // anything that is not one rather than emitting it.
+      if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
       // Rendered only if dispatch is ever reached for a screen the gate should
       // already have refused. It says so rather than failing blank.
       return `import { ViewNotInPilot } from ${JSON.stringify(MEDICAL_DIR + "ViewNotInPilot")};

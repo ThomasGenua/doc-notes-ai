@@ -117,7 +117,10 @@ async function deliver(mail: Mail): Promise<SendResult> {
       throw new Error('RESEND_API_KEY is not configured; refusing to drop mail in production');
     }
     if (!CAPTURE_DIR) {
-      console.info(`\n--- mail (dev) ---\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n---\n`);
+      // One line per field: a newline in the recipient or subject would start
+      // what looks like a new console record in the developer preview.
+      const oneLine = (value: unknown) => String(value).replace(/[\r\n]+/g, ' ');
+      console.info(`\n--- mail (dev) ---\nTo: ${oneLine(mail.to)}\nSubject: ${oneLine(mail.subject)}\n\n${oneLine(mail.text)}\n---\n`);
     }
     return { id: null };
   }

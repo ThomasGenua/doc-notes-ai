@@ -75,12 +75,14 @@ export function encodeJson(
   const jsonish = map.get(table);
   if (!jsonish) return row;
 
-  const out: Record<string, unknown> = {};
-  for (const [column, value] of Object.entries(row)) {
-    out[column] =
+  // Object.fromEntries defines own properties only, so a column named like
+  // __proto__ becomes an ordinary key instead of walking the prototype chain.
+  return Object.fromEntries(
+    Object.entries(row).map(([column, value]) => [
+      column,
       jsonish.has(column) && value !== null && value !== undefined && typeof value !== 'string'
         ? JSON.stringify(value)
-        : value;
-  }
-  return out;
+        : value,
+    ]),
+  );
 }

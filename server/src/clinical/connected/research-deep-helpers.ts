@@ -97,6 +97,8 @@ export function extractPmcIdsFromMedline(medlineText: string): Record<string, st
  * Extracts readable plain text from PMC Open Access JATS XML (Results /
  * Discussion / Conclusions sections first) bounded to 8,000 characters.
  */
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+
 export function extractPmcOpenAccessExcerpt(xml: string, maxChars = 8000): string | null {
   if (!xml || !xml.includes('<article')) return null;
   const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(xml);
@@ -108,11 +110,9 @@ export function extractPmcOpenAccessExcerpt(xml: string, maxChars = 8000): strin
     .replace(/<xref\b[^>]*>[\s\S]*?<\/xref>/gi, '')
     .replace(/<\/(?:p|title|sec)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    // One pass over the entities: chained replacements would turn the text
+    // "&amp;lt;" into "<" by decoding the result of an earlier decode.
+    .replace(/&(amp|lt|gt|quot|#39);/g, (entity: string, name: string) => XML_ENTITIES[name] ?? entity)
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

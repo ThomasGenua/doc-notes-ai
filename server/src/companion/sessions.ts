@@ -50,6 +50,10 @@ export class CompanionSessions {
     return {id:p.id,participant,code:p.code,patientId:p.patientId,visitId:p.visitId,expiresAt:new Date(p.expires).toISOString()};
   }
   get(owner:string,id:string,role:Role,participant:string){
+    // Every caller reaches the pair through here, and the role keys p.last on
+    // the way back, so a value outside the two known roles is refused here even
+    // if a caller's TypeScript type was looser than it claimed.
+    if(role!=='desktop'&&role!=='phone')throw new PairingError(400,'Invalid pairing role.');
     this.prune();const p=this.pairs.get(id);
     if(!p||p.owner!==owner||hash(participant)!==(role==='desktop'?p.desktopHash:p.phoneHash))throw new PairingError(404,'Pairing ended or is unavailable. Pair again explicitly.');
     return p;

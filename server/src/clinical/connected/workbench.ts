@@ -80,15 +80,18 @@ export async function workbenchAction(actor:Actor,action:string,raw:unknown):Pro
         const blockers=stepBlockers(payload,recipe,body.step,prepared,approvals);if(blockers.length)throw new WorkflowError(409,blockers.join(' '));
         approvals[`step:${body.step}`]=stepHash(payload,body.step);
       }else{
-        const candidate=body.documentId?documentCandidates(payload)[body.documentId]:undefined;
-        if(!candidate||candidate.hash!==body.candidateHash)throw new WorkflowError(409,'Preview the current candidate before applying or reviewing it.');
+        // The key comes from the payload's own document list, never from the request
+        // body: a request id is only used to find an entry, then its stored id is used.
+        const document=typeof body.documentId==='string'?payload.documents.find(d=>d.id===body.documentId):undefined;
+        const candidate=document?documentCandidates(payload)[document.id]:undefined;
+        if(!document||!candidate||candidate.hash!==body.candidateHash)throw new WorkflowError(409,'Preview the current candidate before applying or reviewing it.');
         if(action==='apply'){
-          prepared[body.documentId!]=candidate;delete approvals[body.documentId!];
+          prepared[document.id]=candidate;delete approvals[document.id];
           // Reapplying even identical wording revokes that document's review;
           // an earlier recipe completion must not bypass the new review gate.
           for(const key of Object.keys(approvals))if(key.startsWith('step:'))delete approvals[key];
         }
-        else{if(prepared[body.documentId!]?.hash!==candidate.hash)throw new WorkflowError(409,'Apply the proposed changes first.');approvals[body.documentId!]=candidate.hash;}
+        else{if(prepared[document.id]?.hash!==candidate.hash)throw new WorkflowError(409,'Apply the proposed changes first.');approvals[document.id]=candidate.hash;}
       }
     }
     // Deleted draft IDs cannot reappear through stale prepared copies.

@@ -4,7 +4,20 @@ import { authenticate, limiter, requirePaidSubscription } from '../middleware.js
 import { withActor } from '../db.js';
 import { sendClinicalMail } from '../email/mailer.js';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * A linear check for a deliverable-looking address. The regular expression this
+ * replaces put two quantifiers on both sides of an optional '.', which lets a
+ * hostile string backtrack quadratically; one '@', a dot-separated domain, no
+ * whitespace and a bounded length is the whole rule and runs in linear time.
+ */
+function validRecipientEmail(value: string): boolean {
+  if (!value || value.length > 254 || /\s/.test(value)) return false;
+  const at = value.indexOf('@');
+  if (at < 1 || at !== value.lastIndexOf('@')) return false;
+  const domain = value.slice(at + 1);
+  return domain.length >= 3 && domain.includes('.') && !domain.startsWith('.')
+    && !domain.endsWith('.') && !domain.includes('..');
+}
 
 /**
  * Sends a physician-owned clinical note to an explicitly supplied address via Resend.
@@ -24,7 +37,7 @@ export function noteEmailRoutes(app: Express): void {
       if (!noteId) {
         return void response.status(400).json({ error: 'Note id is required' });
       }
-      if (!EMAIL_RE.test(to)) {
+      if (!validRecipientEmail(to)) {
         return void response.status(400).json({ error: 'A valid recipient email is required' });
       }
 
