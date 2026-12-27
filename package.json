@@ -13,6 +13,8 @@
     "build:extension": "node extension/build.mjs",
     "check:bundle-scope": "node scripts/check-bundle-scope.mjs",
     "check:extension": "node extension/build.mjs --check",
+    "demo:hype": "tsx scripts/build-hype-demo.ts",
+    "test:hype": "tsx scripts/test-hype-demo.ts",
     "guidance:review": "tsx scripts/print-guidance-review.ts",
     "lint": "eslint .",
     "preview": "vite preview",

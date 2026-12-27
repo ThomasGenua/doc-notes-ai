@@ -17,6 +17,10 @@ PS Suite support remains manual export; no live TELUS connector is enabled.
 recent visits, specialty workflows, evidence comparison, the daily inbox,
 Ontario rejection history and the ten-encounter synthetic worksheet.
 
+The [proposed HYPE Systems walkthrough](docs/hype-pilot.md#run-the-interactive-walkthrough)
+is an offline meeting demo. It uses a fictional consultation and four simulated
+payment histories. No partner connection is required.
+
 **This is not production software.** `main` is not currently pilot-ready.
 See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
 that has to pass before real patients, and [Before anyone sees a patient with

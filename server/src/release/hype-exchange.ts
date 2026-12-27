@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { SignJWT } from 'jose';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { receiptAction, signedResult } from '../billing/partner-receipt.js';
@@ -196,4 +197,22 @@ export async function checkExchange(input: unknown, replies: unknown, issuerKey:
     });
   }
   return { revision, results, clinicValidated: false, liveFilingEnabled: false };
+}
+
+// The CLI and offline walkthrough use the same throwaway signer. The browser
+// receives only the invented business outcomes after the complete check passes.
+export async function verifyRehearsal(exercise: Exchange) {
+  const keys = generateKeyPairSync('ed25519');
+  const replies = replyTemplate(exercise);
+  for (const event of Object.values(exercise.receipts).flat()) {
+    replies[event.reference] = await new SignJWT(event)
+      .setProtectedHeader({ alg: exercise.algorithm })
+      .setAudience(exercise.audience)
+      .setIssuer(exercise.issuer)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(keys.privateKey);
+  }
+  const key = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  return checkExchange(exercise, replies, key, exercise.revision);
 }

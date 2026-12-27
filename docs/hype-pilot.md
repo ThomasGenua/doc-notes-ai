@@ -4,7 +4,24 @@ This is a proposed GPTDoc interface for discussion. HYPE Systems has yet to conf
 
 For a technical meeting, see the [four synthetic cases and offline verifier](hype-sandbox.md). Confirm HYPE's supported interface before exchanging files.
 
-## Demonstrate the handoff
+## Run the interactive walkthrough
+
+The root project builds a single HTML file for an offline meeting. It is separate from the public site, clinical application and live billing configuration. Use Node 22, the installed root and server packages, Git and FFmpeg with Flite and libmp3lame. Use a new output file outside a clean checkout. No microphone, credentials, patient data or server are needed to view the result.
+
+```sh
+npm run demo:hype -- --output "$HOME/ontario-walkthrough.html"
+npm run test:hype -- --file "$HOME/ontario-walkthrough.html"
+```
+
+The second command uses Playwright Chromium. Set `E2E_CHROMIUM_PATH` to a local Chromium executable if needed. The build renders the fictional practice transcript with synthetic voices. It runs the four billing exercises through the same local signer and receipt checks as `pilot:hype -- self-test`. A failed check stops the build. The page replays fixed results without carrying signing keys or signed receipts.
+
+1. Open the HTML file in a browser. Play the consultation, select the highlighted quote or use the transcript. Check the duration against the source and correct the deliberate error before signing the sample note.
+2. Choose both invented services explicitly. Review the request fields and the clinical material that would stay behind. Approve the test request. Nothing leaves the device.
+3. Compare the first report with the incoming revision. In the partial-payment case the cumulative balance goes from CAD 50 to CAD 62. Use **Next case** or the scenario selector to try a linked replacement, a reduction and a replay followed by a conflict. Restart affects only the selected example.
+4. Use **Pilot worksheet** for independently observed local comparisons. The sheet starts blank even if every walkthrough is complete. Each arm takes entry and reconciliation seconds, retyped fields, first and current payments in CAD cents and decision count. A safety issue or mismatch hides savings. Preserve actual observations and investigate discrepancies.
+5. Export the worksheet before closing or refreshing. The page keeps progress in memory. A clean build exports only the structured `billing-pilot.json` measurements for that commit. Working copies disable export. Score the file using the [paired exercise](#paired-sandbox-exercise). A local exercise stays `LOCAL_REHEARSAL` and exits 1 even if all four pairs match. Use a fresh worksheet for an authorized partner session.
+
+## Print the proposal or test the clinical workflow
 
 From `server/` run `npm run demo:hype`. The script uses invented data, an invalid test card and temporary signing keys. It makes no network requests. The proposed request includes two services worth $62 in total. A signed receipt pays $50 and rejects the second service. A later signed revision records the full $62 for the same request. Replaying either receipt leaves the balance at $62. The same checks used by signed imports refuse a conflicting revision, a different request hash and an inconsistent line total. Storage is simulated in memory.
 
