@@ -114,6 +114,17 @@ Open **End of Day → Visit billing and reconciliation → Review visits → OHI
 - **Imported lines for review** opens [unmatched and ambiguous report lines](ohip-reconciliation.md#review-imported-lines). Their amounts are excluded from all dashboard payment figures.
 - **Export summary CSV** saves counts, CAD cents and rejection patterns without patient or claim identifiers. A blank maximum age means 90 days or more. Treat the summary as confidential practice information.
 
+### Schedule payment reviews together
+
+In **OHIP revenue recovery → Payment reviews**, select **No follow-up yet**. This list contains submissions without a report or with an accepted-service payment difference and no inquiry history. The oldest uploads appear first. For the same upload date, the largest differences appear first. Closed inquiries stay out of this list.
+
+1. Check the original submission and its report. Use **Days since upload** to set a minimum age. Choose individual rows or **Select this page** for up to 25 submissions. A correction can appear separately from its original file. Changing the age filter or page clears the selection.
+2. Set **Next review date** to today or later in Toronto. Choose **Preview reminders** and verify each patient, file position and amount. Awaiting payment, shortfalls and overpayments stay separate.
+3. Use **Back** to change a selection or date. Choose **Confirm reminders** to add a planned entry to each inquiry history. If a report, visit or follow-up changed after preview, refresh the dashboard and review the selection again. The action saves all selected reminders together.
+4. Open **Upcoming reviews** for future reminders. **Due or changed** includes reviews due today or earlier, plus any tracked submission with a newer report, even after closure. Record sent inquiries and close reviews individually.
+
+These reminders are local to the signed-in clinician at the active Ontario practice. Scheduling does not send a message, submit a claim, change a payment or initiate a bank transaction. The summary CSV includes an attempt count for each review list.
+
 ### Follow up on payments across service dates
 
 In **OHIP payment follow-up across all dates**, each row represents a claim at its original position in a submitted file. A corrected service can appear in a later file. The count beside the heading shows due reviews and changes since the last review, even with the section collapsed. The date range at the top of the visit board does not limit this list. The list is restricted to your own files in the current Ontario practice and active charts.

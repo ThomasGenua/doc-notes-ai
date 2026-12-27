@@ -562,6 +562,13 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
       setError(!result.billing);
     }
   }
+  function updateReminders(count: number) {
+    setData((current) =>
+      current && current.practiceId === data?.practiceId && current.paymentReminders !== count
+        ? { ...current, paymentReminders: count }
+        : current,
+    );
+  }
   const rows = data?.items ?? [];
   const open = rows.filter((r) => r.flag !== 'closed');
   const trackedReviews = rows.filter((r) => r.caseVersion);
@@ -710,9 +717,14 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
           />
           <DenialReview history={data.denials} />
           {data.practiceId && (
-            <OhipRecovery key={data.practiceId} practiceId={data.practiceId} done={refresh} />
+            <OhipRecovery
+              key={data.practiceId}
+              practiceId={data.practiceId}
+              done={refresh}
+              onReminders={updateReminders}
+            />
           )}
-          <OhipLedger board={data} done={refresh} />
+          <OhipLedger board={data} done={refresh} onReminders={updateReminders} />
           <div ref={results} tabIndex={-1} className="flex scroll-mt-20 flex-wrap gap-2">
             {typeof list !== 'string' && (
               <p className="w-full font-semibold" role="status">

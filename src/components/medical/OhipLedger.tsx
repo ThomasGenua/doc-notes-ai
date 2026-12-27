@@ -411,7 +411,7 @@ function Batches({ board, done }: Props) {
   );
 }
 
-export function OhipLedger(props: Props) {
+export function OhipLedger(props: Props & { onReminders: (count: number) => void }) {
   const ui = useUiTranslation();
   const { rows, totals, buckets } = ohipBalances(props.board.items);
   const metrics = [
@@ -475,7 +475,11 @@ export function OhipLedger(props: Props) {
           ))}
         </details>
       )}
-      <OhipPayments done={props.done} reminders={props.board.paymentReminders} />
+      <OhipPayments
+        done={props.done}
+        reminders={props.board.paymentReminders}
+        onReminders={props.onReminders}
+      />
       <OhipDeposits />
       <FeeBook {...props} />
       <Batches {...props} />

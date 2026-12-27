@@ -1,5 +1,6 @@
 import { visitSuggestions } from './ohip-suggestions.js';
 import { recovery, remittanceLines, reviewLine } from './ohip-recovery.js';
+import { paymentPlan } from './ohip-payment-plan.js';
 import { payment, paymentContext, payments, report } from './ohip-payments.js';
 import { feeBooks } from './ohip-books.js';
 import { externalCheck, recordEligibility } from './ohip-eligibility.js';
@@ -256,6 +257,7 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     if (action === 'recovery') return recovery(s, raw);
     if (action === 'remittance-lines') return remittanceLines(s, raw);
     if (action === 'review-line') return reviewLine(s, raw);
+    if (action === 'payment-plan') return paymentPlan(s, raw);
     if (action === 'payments') return payments(s, raw);
     if (action === 'payment' || action === 'follow-up') return payment(s, action, raw);
     if (action === 'payment-report') {
