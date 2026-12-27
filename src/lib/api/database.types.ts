@@ -3924,6 +3924,7 @@ export type Database = {
           rejection_text: string | null
           remittance_id: string
           service_date: string
+          source_position: number | null
           submitted_cents: number
         }
         Insert: {
@@ -3940,6 +3941,7 @@ export type Database = {
           rejection_text?: string | null
           remittance_id: string
           service_date: string
+          source_position?: number | null
           submitted_cents?: number
         }
         Update: {
@@ -3956,6 +3958,7 @@ export type Database = {
           rejection_text?: string | null
           remittance_id?: string
           service_date?: string
+          source_position?: number | null
           submitted_cents?: number
         }
         Relationships: [
@@ -7187,6 +7190,39 @@ export interface OntarioPaymentRow {
   nextDay: string | null;
   changed: boolean;
   closed: boolean;
+}
+export interface OntarioRecovery {
+  today: string;
+  aging: Array<{
+    minAge: number;
+    count: number;
+    awaiting: number;
+    short: number;
+    excess: number;
+  }>;
+  week: { from: string; first: number; increase: number; decrease: number };
+  patterns: Array<{ feeCode: string; reason: string; claims: number; latest: string }>;
+  imports: { unmatched: number; ambiguous: number; resolved: number };
+}
+export type OntarioReviewStage = 'checking' | 'resolved' | 'reopened';
+export interface OntarioImportLine {
+  lineId: string;
+  serviceDate: string;
+  feeCode: string;
+  match: 'unmatched' | 'ambiguous';
+  submittedCents: number;
+  paidCents: number;
+  kind: 'ra' | 'batch_edit';
+  period: string;
+  receivedAt: string;
+  position: number | null;
+  stage: 'new' | OntarioReviewStage;
+  version: number;
+  history: Array<{ stage: OntarioReviewStage; at: string }>;
+}
+export interface OntarioRemittanceLines {
+  count: number;
+  items: OntarioImportLine[];
 }
 export interface OntarioPayments {
   today: string;

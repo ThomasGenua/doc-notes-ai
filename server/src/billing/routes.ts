@@ -324,6 +324,7 @@ export function billingRoutes(app: Express): void {
             // the parameter count fixed; a values list would hit Postgres's
             // parameter ceiling on a large month.
             const records = reconciled.map((line) => ({
+              source_position: line.sourcePosition,
               claim_id: line.claimId,
               health_number: line.healthNumber,
               service_date: line.serviceDate,
@@ -339,14 +340,14 @@ export function billingRoutes(app: Express): void {
               `INSERT INTO public.ohip_remittance_lines
                  (remittance_id, physician_id, claim_id, health_number, service_date,
                   fee_code, submitted_cents, paid_cents, adjustment_cents,
-                  rejection_code, rejection_text, match_status)
+                  rejection_code, rejection_text, match_status, source_position)
                SELECT $1, $2, l.claim_id, l.health_number, l.service_date,
                       l.fee_code, l.submitted_cents, l.paid_cents, l.adjustment_cents,
-                      l.rejection_code, l.rejection_text, l.match_status
+                      l.rejection_code, l.rejection_text, l.match_status, l.source_position
                  FROM jsonb_to_recordset($3::jsonb) AS l(
                    claim_id uuid, health_number text, service_date date, fee_code text,
                    submitted_cents bigint, paid_cents bigint, adjustment_cents bigint,
-                   rejection_code text, rejection_text text, match_status text)`,
+                   rejection_code text, rejection_text text, match_status text, source_position integer)`,
               [
                 remittanceId,
                 req.actor.userId,

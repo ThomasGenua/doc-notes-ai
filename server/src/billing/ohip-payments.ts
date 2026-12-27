@@ -6,8 +6,14 @@ import { outcomeLine } from './ohip-schedule.js';
 const request = z
   .object({
     filter: z
-      .enum(['open', 'due', 'awaiting', 'short', 'excess', 'tracked', 'closed', 'all'])
+      .enum(['open', 'due', 'awaiting', 'short', 'excess', 'tracked', 'closed', 'all', 'variance'])
       .default('open'),
+    practiceId: id.optional(),
+    maxAge: z.int().min(0).max(36500).optional(),
+    pattern: outcomeLine
+      .pick({ feeCode: true, reason: true })
+      .extend({ reason: outcomeLine.shape.reason.min(1) })
+      .optional(),
     search: z.string().trim().max(100).default(''),
     minAge: z.int().min(0).max(36500).default(0),
     offset: z.int().min(0).max(10000000).default(0),
@@ -40,12 +46,11 @@ export async function paymentReminders(s: Pick<Scope, 'tx' | 'actor' | 'clinic' 
 // Start at the immutable attempt, not the current claim. Rejected lines may have
 // been replaced in another file. Compare accepted fees one by one, before
 // summing, so an overpayment cannot hide a shortfall on the same claim.
-export async function payments(s: Scope, raw: unknown) {
-  const { filter, search, offset, minAge } = parse(request, raw);
-  const { rows } = await s.tx.query(
-    `
+// Common input for the ledger, dashboard and its drill-downs. The first five
+// parameters are physician, practice, Toronto day, search and minimum age.
+export const paymentAttempts = `
     WITH attempts AS (
-      SELECT r.note_id AS "noteId",a.batch_id AS "batchId",a.position,b.file_name AS file,
+      SELECT a.claim_id,d.lines AS outcomes,d.reported_on AS reported,r.note_id AS "noteId",a.batch_id AS "batchId",a.position,b.file_name AS file,
         a.payload->'items'->0->>'serviceDate' AS day,
         concat_ws(' ',p.first_name,p.last_name) AS patient,
         (b.submitted_at AT TIME ZONE 'America/Toronto')::date AS submitted,
@@ -62,7 +67,7 @@ export async function payments(s: Scope, raw: unknown) {
       JOIN public.ohip_claims c ON c.id=r.claim_id AND c.physician_id=r.physician_id AND c.note_id=r.note_id
       JOIN public.patients p ON p.id=c.patient_id AND p.physician_id=c.physician_id AND p.archived_at IS NULL
       LEFT JOIN LATERAL (
-        SELECT id,lines,reference FROM private.ohip_advice
+        SELECT id,lines,reference,reported_on FROM private.ohip_advice
         WHERE batch_id=a.batch_id AND claim_id=a.claim_id AND physician_id=$1 ORDER BY id DESC LIMIT 1
       ) d ON true
       LEFT JOIN LATERAL (
@@ -74,7 +79,7 @@ export async function payments(s: Scope, raw: unknown) {
           sum(CASE WHEN state<>'rejected' THEN greatest(billed-paid,0) ELSE 0 END) AS short,
           sum(CASE WHEN state<>'rejected' THEN greatest(paid-billed,0) ELSE 0 END) AS excess,
           sum(CASE WHEN state='rejected' THEN billed ELSE 0 END) AS rejected,
-          bool_or(strpos(lower(fee),lower($5))>0 OR strpos(lower(reason),lower($5))>0) AS matched
+          bool_or(strpos(lower(fee),lower($4))>0 OR strpos(lower(reason),lower($4))>0) AS matched
         FROM (
           SELECT (item->>'feeCents')::int AS billed,item->>'feeCode' AS fee,
             (response->>'paidCents')::int AS paid,response->>'status' AS state,response->>'reason' AS reason
@@ -83,14 +88,22 @@ export async function payments(s: Scope, raw: unknown) {
         ) fees
       ) m
       WHERE a.physician_id=$1 AND r.practice_id=$2 AND b.status='submitted'
-        AND (b.submitted_at AT TIME ZONE 'America/Toronto')::date <= $3::date-$7::int
-        AND ($5='' OR m.matched OR strpos(lower(concat_ws(' ',p.first_name,p.last_name,b.file_name,k.reference)),lower($5))>0
+        AND (b.submitted_at AT TIME ZONE 'America/Toronto')::date <= $3::date-$5::int
+        AND ($4='' OR m.matched OR strpos(lower(concat_ws(' ',p.first_name,p.last_name,b.file_name,k.reference)),lower($4))>0
           OR EXISTS (SELECT 1 FROM private.ohip_followups u WHERE u.physician_id=$1 AND u.practice_id=$2
-            AND u.batch_id=a.batch_id AND u.claim_id=a.claim_id AND strpos(lower(u.reference),lower($5))>0)
+            AND u.batch_id=a.batch_id AND u.claim_id=a.claim_id AND strpos(lower(u.reference),lower($4))>0)
           OR EXISTS (SELECT 1 FROM private.ohip_advice d2 WHERE d2.physician_id=$1
-            AND d2.batch_id=a.batch_id AND d2.claim_id=a.claim_id AND strpos(lower(d2.reference),lower($5))>0))
-    ), selected AS (
-      SELECT * FROM attempts WHERE CASE $4
+            AND d2.batch_id=a.batch_id AND d2.claim_id=a.claim_id AND strpos(lower(d2.reference),lower($4))>0))
+    )`;
+export const recentRejection = `reported BETWEEN $3::date-364 AND $3::date AND line->>'status'='rejected'`;
+export const variance = `pending OR short>0 OR excess>0`;
+
+export async function payments(s: Scope, raw: unknown) {
+  const { filter, search, offset, minAge, maxAge, pattern, practiceId } = parse(request, raw);
+  if (practiceId && practiceId !== s.clinic) conflict();
+  const { rows } = await s.tx.query(
+    `${paymentAttempts}, selected AS (
+      SELECT * FROM attempts WHERE CASE $6
         WHEN 'open' THEN NOT closed AND (pending OR short>0 OR excess>0 OR stage IS NOT NULL)
         WHEN 'due' THEN "nextDay"<=$3::date OR changed
         WHEN 'tracked' THEN stage IS NOT NULL AND NOT closed
@@ -99,16 +112,33 @@ export async function payments(s: Scope, raw: unknown) {
         WHEN 'short' THEN short>0
         WHEN 'excess' THEN excess>0
         WHEN 'all' THEN true
+        WHEN 'variance' THEN ${variance}
       END
+      AND ($8::int IS NULL OR age<=$8)
+      AND ($9::text IS NULL OR EXISTS (
+        SELECT FROM jsonb_array_elements(outcomes) line WHERE ${recentRejection}
+          AND line->>'feeCode'=$9 AND line->>'reason'=$10::text
+      ))
     )
     SELECT count(*)::int AS count,coalesce(sum(billed) FILTER (WHERE pending),0)::float8 AS awaiting,
       coalesce(sum(short),0)::float8 AS short,coalesce(sum(excess),0)::float8 AS excess,
-      (SELECT coalesce(jsonb_agg(page),'[]'::jsonb) FROM (
+      (SELECT coalesce(jsonb_agg(to_jsonb(page)-'claim_id'-'outcomes'-'reported'),'[]'::jsonb) FROM (
         SELECT * FROM selected ORDER BY changed DESC,("nextDay"<=$3::date) DESC NULLS LAST,
-          "nextDay",submitted,"batchId",position LIMIT 25 OFFSET $6
+          "nextDay",submitted,"batchId",position LIMIT 25 OFFSET $7
       ) page) AS items
     FROM selected`,
-    [s.actor.userId, s.clinic, s.today, filter, search, offset, minAge],
+    [
+      s.actor.userId,
+      s.clinic,
+      s.today,
+      search,
+      minAge,
+      filter,
+      offset,
+      maxAge ?? null,
+      pattern?.feeCode ?? null,
+      pattern?.reason ?? null,
+    ],
   );
   await audit(s, 'payments', s.clinic);
   return { ...rows[0], today: s.today, reminders: await paymentReminders(s) };

@@ -25,6 +25,7 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
   const patient = randomUUID(),
     note = randomUUID(),
     name = 'Billing ' + patient.slice(0, 8);
+  let importId: string | undefined;
   const db = new Client({ connectionString: url });
   await db.connect();
   try {
@@ -149,6 +150,70 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await board.getByLabel('Upload reference').fill('Synthetic test upload');
     await button('I uploaded this entire file through GO Secure').click();
     await expect(visit).toContainText('submitted');
+    const recovery = board
+      .locator('details')
+      .filter({
+        has: page.locator('summary', { hasText: 'OHIP revenue recovery' }),
+      })
+      .last();
+    const dashboard = recovery.locator('summary').first();
+    const imported = await page.request.post(API_URL + '/billing/ohip/remittances', {
+      headers: { ...headers, 'Content-Type': 'text/plain' },
+      data: JSON.stringify({
+        format: 'gptdoc.synthetic-remittance.v1',
+        kind: 'ra',
+        period: '202609',
+        sample: note,
+        lines: [
+          {},
+          {
+            healthNumber: '9876543217',
+            serviceDate: '2026-09-04',
+            feeCode: 'Z909A',
+            submittedCents: 2700,
+            paidCents: 2000,
+            adjustmentCents: -700,
+            rejectionText: 'Synthetic restricted detail',
+          },
+        ],
+      }),
+    });
+    expect(imported.ok()).toBe(true);
+    const receipt = await imported.json();
+    importId = receipt.remittanceId;
+    expect(receipt.unmatchedCount).toBe(1);
+    await dashboard.click();
+    await recovery.getByRole('button', { name: '0–29' }).click();
+    await expect(recovery.getByRole('button', { name: new RegExp(name) })).toContainText(
+      'Awaiting payment · $37.45',
+    );
+    const downloaded = page.waitForEvent('download');
+    await recovery.getByRole('button', { name: 'Export summary CSV' }).click();
+    const csvFile = await downloaded;
+    expect(csvFile.suggestedFilename()).toMatch(/^ohip-recovery-\d{4}-\d{2}-\d{2}\.csv$/);
+    const snapshot = await readFile(await csvFile.path(), 'utf8');
+    expect(snapshot).toContain(',awaiting,0,29,,');
+    expect(snapshot).not.toContain(name);
+    expect(snapshot).not.toContain(note);
+    expect(snapshot).not.toMatch(/9876543217|Z909A|Synthetic restricted detail|Synthetic test upload/);
+    await recovery.getByRole('button', { name: /^Unmatched/ }).click();
+    const exception = recovery.getByRole('article').filter({ hasText: 'Z909A' }).first();
+    await expect(exception).toContainText('#2');
+    await expect(exception).not.toContainText('9876543217');
+    await expect(exception).not.toContainText('Synthetic restricted detail');
+    await exception.getByRole('button', { name: 'Start review' }).click();
+    await exception.getByRole('button', { name: 'Save review' }).click();
+    await expect(exception).toContainText('Under review');
+    await exception.getByRole('button', { name: 'Mark reviewed externally' }).click();
+    await exception.getByRole('button', { name: 'I verified this line externally' }).click();
+    await recovery.getByRole('button', { name: /^Reviewed externally/ }).click();
+    await exception.locator('summary').click();
+    await expect(exception.getByRole('list')).toContainText('Under review');
+    await exception.getByRole('button', { name: 'Reopen' }).click();
+    await exception.getByRole('button', { name: 'Save review' }).click();
+    await recovery.getByRole('button', { name: /^Unmatched/ }).click();
+    await expect(exception).toContainText('Reopened');
+    await dashboard.click();
     const reports = board.locator('summary', { hasText: 'First report and current payments' });
     await reports.click();
     const local = board
@@ -269,6 +334,10 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       current_paid_cad_cents: String(Number(first.current_paid_cad_cents) - 145),
       change_cad_cents: String(Number(first.change_cad_cents) - 145),
     });
+    await dashboard.click();
+    await recovery.getByRole('button', { name: /^Shortfall/ }).click();
+    await expect(recovery.getByRole('button', { name: new RegExp(name) })).toContainText('Shortfall · $1.45');
+    await dashboard.click();
     await expand();
     await expect(claim).toContainText('New report since last review');
     await expect(claim).toContainText('Shortfall · $1.45');
@@ -329,6 +398,11 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
   } finally {
     await db.query('BEGIN');
     await db.query("SET LOCAL app.allow_destructive_purge='on'");
+    if (importId)
+      await db.query('DELETE FROM public.ohip_remittances WHERE id=$1 AND physician_id=$2', [
+        importId,
+        owner,
+      ]);
     await db.query("DELETE FROM private.ohip_books WHERE physician_id=$1 AND schedule->0->>'source'=$2", [
       owner,
       note,

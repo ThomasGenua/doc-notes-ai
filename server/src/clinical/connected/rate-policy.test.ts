@@ -15,6 +15,10 @@ test('expensive PDF operations and unknown actions keep the stricter allowance',
   for(const action of ['inspect','preview','export','reexport','draft','save','original','template','unknown'])assert.equal(connectedRateBucket('pdf',action),'workflow');
   assert.equal(connectedRateBucket('unknown','open-draft'),'workflow');
 });
+test('OHIP recovery views and review events use separate budgets', () => {
+  for (const action of ['recovery','remittance-lines']) assert.equal(connectedRateBucket('ohip',action),'read');
+  assert.equal(connectedRateBucket('ohip','review-line'),'workflow');
+});
 test('other existing queue reads and autosaves retain their budgets',()=>{
   assert.equal(connectedRateBucket('result-communication','callback-prepare'),'read');
   assert.equal(connectedRateBucket('result-communication','callback'),'workflow');

@@ -104,6 +104,16 @@ Dates are inclusive. Periods cannot overlap. Each code and diagnosis must be uni
 
 Totals follow the selected service dates. The preparation balance includes drafts, ready claims and generated files. Awaiting payment ages from the recorded upload. The submitted total counts each service once across corrections. Payments, pending amounts, rejected fees and signed payment differences reconcile to that total. Export totals for a complete range to obtain a numeric CSV without patient identifiers. The service-date totals remain independent of bank reconciliation.
 
+### Review OHIP revenue recovery
+
+Open **End of Day → Visit billing and reconciliation → Review visits → OHIP revenue recovery**. The dashboard covers your local OHIP submissions for active charts at the current Ontario practice across all service dates. It includes closed inquiries. The board's visit date range and 500-row limit do not restrict this view. Partner claims remain in their own workflow.
+
+- Select **Awaiting payment**, **Shortfall** or **Overpayment** to inspect the underlying submissions. Select a row under **Days since upload** to review all balances in that age range. Age starts on the recorded upload date in Toronto. A submission with an underpayment and an overpayment counts once in its age range. The two amounts stay separate.
+- **Payments recorded in the last 7 days** covers today and the previous six Toronto calendar days. The first entry for a submission contributes its paid amount once. Each subsequent entry contributes only the increase or decrease from the preceding entry, even when the earlier entry falls outside this week. Check bank deposits before treating a recorded payment as received.
+- **Recurring rejections** groups the latest report for each submitted attempt by fee and reason. The top ten pairs with at least two distinct claims in the last 365 report days appear here. A later correction can leave the original rejection visible for review. Opening a pair lists matching submissions, so several attempts can belong to one claim. Rejected lines never create shortfalls.
+- **Imported lines for review** opens [unmatched and ambiguous report lines](ohip-reconciliation.md#review-imported-lines). Their amounts are excluded from all dashboard payment figures.
+- **Export summary CSV** saves counts, CAD cents and rejection patterns without patient or claim identifiers. A blank maximum age means 90 days or more. Treat the summary as confidential practice information.
+
 ### Follow up on payments across service dates
 
 In **OHIP payment follow-up across all dates**, each row represents a claim at its original position in a submitted file. A corrected service can appear in a later file. The count beside the heading shows due reviews and changes since the last review, even with the section collapsed. The date range at the top of the visit board does not limit this list. The list is restricted to your own files in the current Ontario practice and active charts.

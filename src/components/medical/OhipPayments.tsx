@@ -203,7 +203,7 @@ function PaymentDetail({ target, data, reload, done }: ReviewProps & { done: () 
   );
 }
 
-function PaymentRow({
+export function PaymentRow({
   row,
   today,
   reload,

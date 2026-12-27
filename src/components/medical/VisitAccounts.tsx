@@ -1,6 +1,7 @@
 import { FirstReportReview, ReportFilterLabel, type ReportFilter } from './FirstReportReview';
 import { DenialReview } from './DenialReview';
 import { OhipFeeReview } from './OhipFeeReview';
+import { OhipRecovery } from './OhipRecovery';
 import { OhipLedger } from './OhipLedger';
 import { OhipVisit } from './OhipVisit';
 import { RecoveryReview, TomorrowReview } from './RecoveryReview';
@@ -708,6 +709,9 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
             }}
           />
           <DenialReview history={data.denials} />
+          {data.practiceId && (
+            <OhipRecovery key={data.practiceId} practiceId={data.practiceId} done={refresh} />
+          )}
           <OhipLedger board={data} done={refresh} />
           <div ref={results} tabIndex={-1} className="flex scroll-mt-20 flex-wrap gap-2">
             {typeof list !== 'string' && (

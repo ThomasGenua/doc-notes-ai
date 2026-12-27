@@ -22,6 +22,8 @@
 export const SYNTHETIC_REMITTANCE_FORMAT = 'gptdoc.synthetic-remittance.v1';
 
 export interface RemittanceLine {
+  /** Original one-based line or error index. Skipped records leave gaps. */
+  sourcePosition?: number;
   claimId?: string;
   healthNumber: string;
   serviceDate: string;
@@ -177,6 +179,7 @@ function readLine(raw: unknown, index: number, warnings: string[]): RemittanceLi
   const claimId = optionalString(raw.claimId);
 
   return {
+    sourcePosition: index + 1,
     ...(claimId ? { claimId } : {}),
     healthNumber,
     serviceDate,
