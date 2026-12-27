@@ -73,35 +73,36 @@ export async function workbenchAction(actor:Actor,action:string,raw:unknown):Pro
     const payload='payload' in body?body.payload:old!.payload;
     if(old&&(old.payload.sources.some(s=>!payload.sources.some(n=>n.id===s.id&&n.kind===s.kind))||old.payload.library.some(s=>!payload.library.some(n=>n.id===s.id))))throw new WorkflowError(409,'Retain linked sources and library versions. Start a separate workbench for unrelated material.');
     const {library}=await currentWorkbench(tx,actor,body.patientId,payload);
-    const prepared={...old?.prepared},approvals=action==='save'?{}:{...old?.approvals};
+    // Maps while editing: document ids come from the payload the user saved, and a
+    // Map treats every key as data rather than a possible prototype write.
+    const prepared=new Map<string,Prepared>(Object.entries(old?.prepared??{}));
+    const approvals=new Map<string,string>(action==='save'?[]:Object.entries(old?.approvals??{}));
     if(!('payload' in body)){
       if(action==='review-step'){
         const recipe=library.find(l=>l.id===payload.recipeId);if(!recipe||body.step===undefined)throw new WorkflowError(400,'Select a recipe step.');
-        const blockers=stepBlockers(payload,recipe,body.step,prepared,approvals);if(blockers.length)throw new WorkflowError(409,blockers.join(' '));
-        approvals[`step:${body.step}`]=stepHash(payload,body.step);
+        const blockers=stepBlockers(payload,recipe,body.step,Object.fromEntries(prepared),Object.fromEntries(approvals));if(blockers.length)throw new WorkflowError(409,blockers.join(' '));
+        approvals.set(`step:${body.step}`,stepHash(payload,body.step));
       }else{
-        // The key comes from the payload's own document list, never from the request
-        // body: a request id is only used to find an entry, then its stored id is used.
         const document=typeof body.documentId==='string'?payload.documents.find(d=>d.id===body.documentId):undefined;
         const candidate=document?documentCandidates(payload)[document.id]:undefined;
         if(!document||!candidate||candidate.hash!==body.candidateHash)throw new WorkflowError(409,'Preview the current candidate before applying or reviewing it.');
         if(action==='apply'){
-          prepared[document.id]=candidate;delete approvals[document.id];
+          prepared.set(document.id,candidate);approvals.delete(document.id);
           // Reapplying even identical wording revokes that document's review;
           // an earlier recipe completion must not bypass the new review gate.
-          for(const key of Object.keys(approvals))if(key.startsWith('step:'))delete approvals[key];
+          for(const key of [...approvals.keys()])if(key.startsWith('step:'))approvals.delete(key);
         }
-        else{if(prepared[document.id]?.hash!==candidate.hash)throw new WorkflowError(409,'Apply the proposed changes first.');approvals[document.id]=candidate.hash;}
+        else{if(prepared.get(document.id)?.hash!==candidate.hash)throw new WorkflowError(409,'Apply the proposed changes first.');approvals.set(document.id,candidate.hash);}
       }
     }
     // Deleted draft IDs cannot reappear through stale prepared copies.
-    for(const key of Object.keys(prepared))if(!payload.documents.some(d=>d.id===key))delete prepared[key];
+    for(const key of [...prepared.keys()])if(!payload.documents.some(d=>d.id===key))prepared.delete(key);
     const stamps=[];for(const ref of payload.sources)stamps.push({...ref,stamp:(await tx.query('SELECT public.care_source_stamp($1,$2) AS stamp',[ref.kind,ref.id])).rows[0]?.stamp});
     await writing(tx);
     const title='title' in body?body.title:old!.title;
     await tx.query(`INSERT INTO public.clinical_workbenches(id,physician_id,patient_id,title,payload,prepared,approvals,source_stamps) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb)
-      ON CONFLICT(id) DO UPDATE SET title=$4,payload=$5::jsonb,prepared=$6::jsonb,approvals=$7::jsonb,source_stamps=$8::jsonb,version=clinical_workbenches.version+1,updated_at=now()`,[body.id,actor.userId,body.patientId,title,JSON.stringify(payload),JSON.stringify(prepared),JSON.stringify(approvals),JSON.stringify(stamps)]);
-    await tx.query('INSERT INTO public.workbench_versions(id,workbench_id,physician_id,patient_id,version,operation,snapshot,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',[body.mutationId,body.id,actor.userId,body.patientId,body.version+1,action,JSON.stringify({title,payload,prepared,approvals}),hash]);
+      ON CONFLICT(id) DO UPDATE SET title=$4,payload=$5::jsonb,prepared=$6::jsonb,approvals=$7::jsonb,source_stamps=$8::jsonb,version=clinical_workbenches.version+1,updated_at=now()`,[body.id,actor.userId,body.patientId,title,JSON.stringify(payload),JSON.stringify(Object.fromEntries(prepared)),JSON.stringify(Object.fromEntries(approvals)),JSON.stringify(stamps)]);
+    await tx.query('INSERT INTO public.workbench_versions(id,workbench_id,physician_id,patient_id,version,operation,snapshot,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',[body.mutationId,body.id,actor.userId,body.patientId,body.version+1,action,JSON.stringify({title,payload,prepared:Object.fromEntries(prepared),approvals:Object.fromEntries(approvals)}),hash]);
     await workbenchAudit(tx,actor,body.patientId,body.id,action);return {id:body.id,version:body.version+1};
   });
 }
