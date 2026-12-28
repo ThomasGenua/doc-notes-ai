@@ -7,15 +7,10 @@ import {useUiTranslation} from '@/hooks/useUiTranslation';
 
 const base='/clinical/connected/morning-list/';
 const labels:Record<string,string>={reviewed:'Reviewed document',requested:'Follow-up not booked',rebook:'Follow-up needs rebooking',
+  prescribed:'New prescription record',dose:'Dose or frequency change',task:'Overdue task',referral:'Missing referral report',abnormal:'Abnormal result',
   booked:'Follow-up booked',overdue:'Expected result overdue',awaiting:'Awaiting expected result'};
 export function MorningChangeList({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
-  const ui=useUiTranslation(),[open,setOpen]=useState(false);
-  return <section className="rounded-lg border bg-card p-4 space-y-2">
-    <Button type="button" variant="outline" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{ui('Morning list: what changed?')}</Button>
-    {open&&<MorningRows onOpenPatient={onOpenPatient}/>}
-  </section>;
-}
-function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
+  const [open,setOpen]=useState(false);
   const ui=useUiTranslation(), [page,setPage]=useState<MorningPage|null>(null),[status,setStatus]=useState<'loading'|'ready'|'stale'|'failed'>('loading');
   const [source,setSource]=useState<{appointment:string;id:string;phase:'loading'|'ready'|'failed';text?:string}|null>(null);
   const epoch=useRef(0),detailEpoch=useRef(0),deadline=useRef(0);
@@ -27,7 +22,7 @@ function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
       if(epoch.current!==token)return;
       if(r.error||!r.data||!Array.isArray(r.data.items))throw Error();
       deadline.current=Math.min(start+60_000,clinicDayRange(clinicToday()).end.getTime());
-      if(Date.now()>=deadline.current){invalidate();return;}
+      if(document.hidden||Date.now()>=deadline.current){invalidate();return;}
       setPage(r.data);setStatus('ready');
     }catch{if(epoch.current===token)setStatus('failed');}
   },[invalidate]);
@@ -51,7 +46,16 @@ function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
       setSource({appointment:v.appointmentId,id:f.id,phase:'ready',text:r.data.text});
     }catch{if(token===detailEpoch.current)setSource({appointment:v.appointmentId,id:f.id,phase:'failed'});}
   }
-  return <div className="space-y-3"><p>{ui('Your appointments today. Shows the latest new reviewed document, the next booking request and the earliest outstanding test. GPTDoc records only.')}</p>
+  const withChanges=page?.items.filter(v=>v.facts.length).length;
+  return <section className="rounded-lg border bg-card p-4 space-y-2">
+    <Button type="button" variant="outline" aria-expanded={open} onClick={()=>{
+      if(open)invalidate();
+      else if(status!=='loading' && (!page||Date.now()>=deadline.current))void load();
+      setOpen(!open);
+    }}>{ui('Morning list: what changed?')}</Button>
+    {!open&&page&&<span className="ml-2 text-xs">{ui('Visits with updates')} · {withChanges} / {page.items.length}{page.next?' +':''}</span>}
+    {open&&<div className="space-y-3"><p>{ui('Your appointments today. Shows the latest new reviewed document, the next booking request and the earliest outstanding test. GPTDoc records only.')}</p>
+    <p className="text-xs">{ui('Also shows the latest new or changed prescription since the prior visit and one open abnormal result, overdue task and missing referral report per chart.')}</p>
     {status==='loading'?<p role="status">{ui('Loading…')}</p>:<Button type="button" variant="outline" onClick={()=>void load()}>{ui('Refresh morning list')}</Button>}
     {status==='stale'&&<p role="status">{ui('Snapshot expired. Refresh before relying on it.')}</p>}
     {status==='failed'&&<p role="alert">{ui('Schedule information unavailable. No conclusion can be drawn.')}</p>}
@@ -64,7 +68,7 @@ function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
           {v.facts.map(f=><Button type="button" key={f.kind} variant="link" size="sm" className="h-auto whitespace-normal text-left" onClick={()=>void read(v,f)}>
             {ui(labels[f.state]??'Open current source')}: {f.kind!=='booking'&&<span translate="no">{f.label} · </span>}
             {f.kind==='booking'&&!f.bookedFor&&ui('window ends')+' '}{f.bookedFor?formatClinicTime(new Date(f.bookedFor),'yyyy-MM-dd HH:mm'):
-              f.kind==='document'?formatClinicTime(new Date(f.date),'yyyy-MM-dd'):f.date}
+              (f.kind==='document'||f.kind==='prescription')?formatClinicTime(new Date(f.date),'yyyy-MM-dd'):f.date}
           </Button>)}
           {!v.facts.length&&v.patientId&&<span>{ui('No matching items in these GPTDoc records.')}</span>}
           {v.patientId&&onOpenPatient&&<Button type="button" size="sm" variant="outline" onClick={()=>onOpenPatient(v.patientId!)}>{ui('Open chart')}</Button>}
@@ -76,5 +80,6 @@ function MorningRows({onOpenPatient}:{onOpenPatient?:(id:string)=>void}){
       </li>)}</ol>
       {page.next&&<Button type="button" variant="outline" onClick={()=>void load(page.next!)}>{ui('Next appointments')}</Button>}
     </>}
-  </div>;
+  </div>}
+  </section>;
 }

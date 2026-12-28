@@ -1,3 +1,4 @@
+import { clinicFinance } from './clinic-finance.js';
 import { config } from '../../config.js';
 import { z } from 'zod';
 import { withoutActor, type Actor, type Executor } from '../../db.js';
@@ -154,7 +155,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
       : null;
   const share =
     action === 'sharing' ? parse(z.object({ practiceId: id, enabled: z.boolean() }).strict(), raw) : null;
-  if (!ack && !share) {
+  if (!ack && !share && action !== 'finance') {
     if (!['list', 'alerts'].includes(action)) throw new WorkflowError(400, 'Unknown clinic operation.');
     parse(z.object({}).strict(), raw);
   }
@@ -173,6 +174,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
     ).rows[0];
     if (!member || (share && share.practiceId !== clinic.id))
       throw new WorkflowError(403, 'Current clinical membership required.');
+    if (action === 'finance') return clinicFinance(tx, actor, clinic, member.joined_at, raw);
     if (share) {
       if (share.enabled)
         await tx.query(

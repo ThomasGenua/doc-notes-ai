@@ -2,6 +2,7 @@ import { RoutingRefusal } from '../../ai/us-routing.js';
 import type { Express } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter, requireRecordAccess, requireClinicalAccess } from '../../middleware.js';
+import {auditRecovery} from '../../billing/audit-recovery.js';
 import {accountAction} from '../../billing/visit-accounts.js';
 import {programAction} from './programs.js';
 import {clinicOutcomes} from './clinic-outcomes.js';
@@ -89,7 +90,7 @@ export function connectedWorkflowRoutes(app: Express) {
         group === 'ohip' && ['download', 'submitted', 'worksheet', 'audit-package'].includes(action);
       const access =
         ohipRelease || (group==='continuity'&&['packet-sources','packet-export'].includes(action)) ||
-        group === 'emr-context' ||
+        (group==='visit-accounts'&&action==='audit') || group === 'emr-context' ||
         (group === 'fhir-filing' && action !== 'status') ||
         ['receipt-status', 'send', 'export', 'suggest', 'check-cards'].includes(action)
           ? requireClinicalAccess
@@ -104,6 +105,7 @@ export function connectedWorkflowRoutes(app: Express) {
       if(group==='ohip')return res.json(await ohipAction(req.actor,action,body));
       if(group==='programs')return res.json(await programAction(req.actor,action,body));
       if(group==='clinic-outcomes')return res.json(await clinicOutcomes(req.actor,action,body));
+      if(group==='visit-accounts'&&action==='audit')return res.json(await auditRecovery(req.actor,body));
       if(group==='visit-accounts'&&action==='track')return res.json(await recoveryAction(req.actor,body));
       if(group==='visit-accounts'&&['tomorrow','check-cards'].includes(action))return res.json(await eligibilityBatch(req.actor,action,body));
       if(group==='visit-accounts')return res.json(action==='board'?await billingBoard(req.actor,body):await accountAction(req.actor,action,body));

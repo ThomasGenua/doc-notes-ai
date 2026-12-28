@@ -6,6 +6,8 @@ import type { ClinicOutcomes, ClinicMetric } from '@/lib/api/database.types';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 import { practiceValue as summary } from '@/lib/practiceValue';
+import { isOntarioPractice } from '@/lib/provinces';
+import { ClinicFinancePanel } from './ClinicFinancePanel';
 import { PracticeValue } from './PracticeValue';
 
 function exportSummary(rows: ClinicMetric[]) {
@@ -165,6 +167,9 @@ export function ClinicOutcomesPanel() {
             ))}
           </dl>
           <PracticeValue key={data.clinic.id} total={total} />
+          {isOntarioPractice(data.clinic.country, data.clinic.subdivision) && (
+            <ClinicFinancePanel key={data.clinic.id} practiceId={data.clinic.id} />
+          )}
           <div className="overflow-auto">
             <table className="w-full text-left">
               <thead>

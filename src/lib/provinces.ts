@@ -42,6 +42,11 @@ export function ontarioFormularyLinks(din: string, criteriaGroup?: string | null
   };
 }
 
+// Billing permissions follow the active clinic, independent of display preferences or sign-in location.
+export function isOntarioPractice(country?: string, subdivision?: string | null): boolean {
+  return country === 'CA' && ['on', 'ontario', 'ca-on'].includes(subdivision?.trim().toLowerCase() ?? '');
+}
+
 export function findProvince(code: string | null | undefined): Province | undefined {
   return PROVINCES.find((p) => p.code === code);
 }

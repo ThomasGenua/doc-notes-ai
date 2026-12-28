@@ -35,7 +35,7 @@ export function classifyBilling(row: {
 
 // Only active, configured office staff are selectable. Reading or
 // acknowledging an assignment also requires the full desk gate on every request.
-async function roster(physician: string, practice: string, staff: string[]) {
+export async function roster(physician: string, practice: string, staff: string[]) {
   if (!staff.length) return [];
   const candidates = (
     await adminPool.query<{ id: string; name: string }>(

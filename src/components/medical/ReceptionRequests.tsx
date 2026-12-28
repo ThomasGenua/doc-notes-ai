@@ -5,6 +5,14 @@ import { Button } from '@/components/ui/button';
 import { formatUiClinicDayTime } from '@/lib/clinicTime';
 import { DESK_CALL_REASONS } from '@/lib/officeStaff';
 type Data = {
+  audits?: Array<{
+    id: string;
+    visit: string;
+    line: number;
+    version: number;
+    due: string;
+    seen: string | null;
+  }>;
   team?: { id: string; count: number; unseen: number; oldest: string }[];
   followups?: Array<{
     note: string;
@@ -45,6 +53,7 @@ export function ReceptionRequests({
     handled?: string,
     acknowledge?: { note: string; version: number },
     provider = selected,
+    audit?: { id: string; version: number },
   ) {
     setBusy(true);
     setFailed(false);
@@ -57,6 +66,7 @@ export function ReceptionRequests({
         team: true,
         handled,
         acknowledge,
+        audit,
       });
       if (response.data) setResult(response.data);
       else setFailed(true);
@@ -156,6 +166,27 @@ export function ReceptionRequests({
                 · {a.patient} · {a.stage}
               </p>
             ))}
+            {!!result.audits?.length && <h4 className="font-semibold">{ui('Audit follow-up')}</h4>}
+            {result.audits?.map((a) => (
+              <div
+                key={a.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded border p-2"
+              >
+                <span>
+                  {a.visit}/{a.line} · {ui('Due')} {a.due}
+                </span>
+                {a.seen ? (
+                  ui('Acknowledged')
+                ) : (
+                  <Button
+                    disabled={busy}
+                    onClick={() => load(undefined, undefined, selected, { id: a.id, version: a.version })}
+                  >
+                    {ui('Acknowledge')}
+                  </Button>
+                )}
+              </div>
+            ))}
             {!!result.followups?.length && (
               <h3 className="font-semibold">{ui('Assigned billing reviews')}</h3>
             )}
@@ -182,6 +213,7 @@ export function ReceptionRequests({
             ))}
             {!result.calls.length &&
               !result.accounts.length &&
+              !result.audits?.length &&
               !result.followups?.length &&
               !result.exceptions?.length && <p>{ui('No matching items')}</p>}
             {result.more && <p>{ui('Up to 50 recent items per source.')}</p>}

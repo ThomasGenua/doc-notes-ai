@@ -403,6 +403,15 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         [id, actor.userId, patient],
       );
     });
+    const { clinicOutcomes } = await import('../clinical/connected/clinic-outcomes.js');
+    const monthly = async () =>
+      (
+        (await clinicOutcomes(actor, 'finance', {
+          practiceId: practice,
+          month: day.slice(0, 7),
+        })) as { rows: Array<{ claims: number; paid: number; conflicts: number }> }
+      ).rows[0]!;
+    const baseline = await monthly();
     const input = { id, kind: 'claim', fields };
     const preview = async () =>
       (await accountAction(actor, 'preview', input)) as {
@@ -476,6 +485,10 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       .sign(keys.privateKey);
     await accountAction(actor, 'receipt', { id: corrected, signed });
     assert.deepEqual(await first(), original);
+    const revised = await monthly();
+    assert.equal(revised.claims, baseline.claims + 1);
+    assert.equal(revised.paid, baseline.paid + fields.amount);
+    assert.equal(revised.conflicts, baseline.conflicts);
   });
   it('binds inbox tasks to a particular version of a source and chart', async () => {
     const { continuity } = await import('../clinical/connected/continuity.js');
@@ -567,11 +580,42 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     const address = api.address();
     assert.ok(address && typeof address !== 'string');
     const token = await issueAccessToken(desk);
-    const inbox = async (acknowledge?: { note: string; version: number }) =>
+    const { auditRecovery } = await import('./audit-recovery.js');
+    const service = {
+      visit: 'V-001A',
+      member: 'M-01AA',
+      date: day,
+      model: 'FFS',
+      line: 1,
+      revision: 1,
+      code: 'X100A',
+      units: 1,
+      billed_cents: 4000,
+      paid_cents: 500,
+      outcome: 'adjusted',
+      remit: 'R-00AA',
+    };
+    const follow = (change?: object) => auditRecovery(actor, { practiceId: practice, change });
+    const open = { type: 'open', confirmed: true, due: '2099-01-01', assignee: desk.userId, service };
+    await assert.rejects(follow({ ...open, assignee: other.userId }));
+    await assert.rejects(follow({ ...open, service: { ...service, member: 'M-1234567890' } }));
+    await assert.rejects(auditRecovery(other, { practiceId: practice, change: open }));
+    const first = (await follow(open)).items[0]!;
+    await assert.rejects(follow(open));
+    const inbox = async (
+      acknowledge?: { note: string; version: number },
+      audit?: { id: string; version: number },
+    ) =>
       fetch(`http://127.0.0.1:${address.port}/front-desk/reception`, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ practiceId: practice, clinicianId: actor.userId, acknowledge, team: true }),
+        body: JSON.stringify({
+          practiceId: practice,
+          clinicianId: actor.userId,
+          acknowledge,
+          audit,
+          team: true,
+        }),
       });
     const original = globalThis.fetch;
     const saved = process.env.PARTNER_SYNTHETIC_GATEWAY;
@@ -579,12 +623,36 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       const response = await inbox();
       assert.equal(response.status, 200);
       const queue = (await response.json()) as {
+        audits: { id: string; version: number; visit: string }[];
         team: { id: string; unseen: number }[];
         followups: { note: string; version: number }[];
         exceptions: { id: string }[];
       };
       assert.ok(!JSON.stringify(queue).includes('9876543217'));
       assert.ok(!JSON.stringify(queue).includes('encounter evidence'));
+      assert.equal(queue.audits[0]?.visit, service.visit);
+      assert.ok(!JSON.stringify(queue.audits).includes(service.member));
+      assert.ok(!JSON.stringify(queue.audits).includes(service.code));
+      const audited = { id: first.id, version: first.version };
+      assert.equal((await inbox(undefined, audited)).status, 200);
+      assert.equal((await inbox(undefined, audited)).status, 409);
+      const next = { ...service, revision: 2, paid_cents: 4000, remit: 'R-00AB', outcome: 'paid' };
+      const review = { ...audited, type: 'review', service: next, confirmed: true, version: 2 };
+      await assert.rejects(follow({ ...review, version: 1 }));
+      await assert.rejects(follow({ ...review, service: { ...next, member: 'M-01BB' } }));
+      await assert.rejects(follow({ ...review, service: { ...next, remit: '' } }));
+      const paid = await follow(review);
+      assert.equal(paid.totals.recovered, 3500);
+      assert.equal(paid.totals.open, 0);
+      await assert.rejects(follow({ ...review, version: 3 }));
+      const reversal = await follow({
+        ...review,
+        version: 3,
+        service: { ...service, revision: 3, outcome: 'void', remit: '', paid_cents: 0 },
+      });
+      assert.equal(reversal.totals.open, 1);
+      assert.equal(reversal.totals.recovered, 0);
+      await follow({ ...review, version: 4, service: { ...next, revision: 4 } });
       assert.equal(queue.exceptions[0]?.id, appointment);
       assert.equal(queue.team[0]?.id, actor.userId);
       assert.ok(queue.team[0]!.unseen > 0);
@@ -677,6 +745,22 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
           unbilled: number;
         }[];
       };
+    const finance = async (a: Actor, share?: boolean) =>
+      (await clinicOutcomes(a, 'finance', { practiceId: practice, month: day.slice(0, 7), share })) as {
+        rows: { mine: boolean; additional: number; claims: number }[];
+      };
+    const totals = await finance(actor);
+    assert.equal(totals.rows.length, 1);
+    assert.equal(totals.rows[0]?.additional, 3500);
+    assert.ok(!JSON.stringify(totals.rows).includes('V-001A'));
+    assert.equal((await finance(other, true)).rows.length, 1);
+    assert.equal((await finance(actor, true)).rows.length, 2);
+    assert.equal((await finance(other)).rows.length, 1);
+    await finance(other, false);
+    assert.equal((await finance(actor)).rows.length, 1);
+    await assert.rejects(
+      clinicOutcomes(actor, 'finance', { practiceId: randomUUID(), month: day.slice(0, 7) }),
+    );
     const own = (await list(actor)).metrics;
     assert.equal(own.length, 1);
     assert.equal(own[0]?.measured, 1);

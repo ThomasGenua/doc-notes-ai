@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { BillingMapper, CompareExport } from './BillingMapper';
+import { useRef, useState, type ReactNode } from 'react';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import {
   peerFile,
@@ -383,7 +384,9 @@ function Results({ result: r, example }: { result: AuditResult; example: boolean
     </div>
   );
 }
-export function HistoricalAudit() {
+export function HistoricalAudit({ followUp }: { followUp?: (issues: AuditIssue[]) => ReactNode }) {
+  const [mapped, setMapped] = useState(false);
+  const [serviceKey, resetService] = useState(0);
   const ui = useUiTranslation();
   const [end, date] = useState(torontoToday),
     [coverage, setCoverage] = useState(''),
@@ -404,6 +407,7 @@ export function HistoricalAudit() {
   const clear = () => {
     generation.current++;
     attach({});
+    setMapped(false);
     setCoverage('');
     reset((n) => n + 1);
     display(null);
@@ -509,10 +513,12 @@ export function HistoricalAudit() {
             <label key={k}>
               {labels[k]} {k === 'services' ? '*' : ''}
               <input
+                key={k === 'services' ? serviceKey : k}
                 type="file"
                 accept={k === 'rules' ? '.json' : '.csv'}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
+                  if (k === 'services') setMapped(false);
                   attach((f) => ({ ...f, [k]: file }));
                   display(null);
                   fail('');
@@ -521,6 +527,23 @@ export function HistoricalAudit() {
             </label>
           ))}
         </div>
+        <BillingMapper
+          invalidate={() => {
+            setMapped(false);
+            resetService((n) => n + 1);
+            attach((f) => ({ ...f, services: undefined }));
+            display(null);
+            fail('');
+          }}
+          apply={(csv) => {
+            setMapped(true);
+            resetService((n) => n + 1);
+            attach((f) => ({ ...f, services: new File([csv], 'services.csv', { type: 'text/csv' }) }));
+            display(null);
+            fail('');
+          }}
+        />
+        {mapped && <p role="status">{ui('Mapped services loaded')}</p>}
         <button
           type="button"
           className="ha-primary"
@@ -533,6 +556,10 @@ export function HistoricalAudit() {
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">{ui('Loading…')}</p>}
       {result && <Results key={generation.current} result={result.audit} example={result.example} />}
+      {result && !result.example && (
+        <CompareExport key={'compare-' + generation.current} issues={result.audit.issues} />
+      )}
+      <div key={'recovery-' + id}>{followUp?.(result && !result.example ? result.audit.issues : [])}</div>
     </section>
   );
 }

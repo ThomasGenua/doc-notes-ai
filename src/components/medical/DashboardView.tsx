@@ -21,6 +21,7 @@ import {
   Video,
 } from "lucide-react";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
+import { SafetyInbox } from './SafetyInbox';
 import { MorningChangeList } from './MorningChangeList';
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -436,6 +437,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       {!isDemoMode && isViewEnabled('research') && <WorkspaceResources openResearch={() => onNavigate('research')} openSettings={() => onNavigate('settings')}/>}
 
       {/* Onboarding checklist (first-run) */}
+      {!isDemoMode && user?.id && <SafetyInbox key={'safety-'+user.id} onOpenPatient={onOpenPatient}/>}
       {!isDemoMode && user?.id && <MorningChangeList key={user.id} onOpenPatient={onOpenPatient}/>}
       {!isDemoMode && user?.id && <WorkloadPanel key={'workload-' + user.id} />}
       {!isDemoMode && user?.id && <ClinicOutcomesPanel key={'outcomes-'+user.id} />}

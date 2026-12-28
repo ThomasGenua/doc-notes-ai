@@ -138,12 +138,14 @@ export function receptionRoutes(app: Express) {
         clinicianId: z.uuid(),
         team: z.literal(true).optional(),
         handled: z.uuid().optional(),
+        audit: z.object({ id: z.uuid(), version: z.int().positive() }).strict().optional(),
         acknowledge: z.object({ note: z.uuid(), version: z.int().positive() }).strict().optional(),
       })
       .strict()
       .safeParse(req.body);
     if (!parsed.success) return res.sendStatus(400);
-    const { practiceId, clinicianId, handled, acknowledge } = parsed.data;
+    const { practiceId, clinicianId, handled, acknowledge, audit } = parsed.data;
+    if ([handled, acknowledge, audit].filter(Boolean).length > 1) return res.sendStatus(400);
     const staff = req.actor.userId;
     const data = await frontDeskTransaction(staff, async (tx) => {
       await confirmFrontDesk(tx, staff, practiceId, clinicianId);
@@ -192,6 +194,24 @@ export function receptionRoutes(app: Express) {
           );
         }
       }
+      if (audit) {
+        if (!allowed) return null;
+        const saved = await tx.query(
+          `UPDATE private.audit_recovery SET acknowledged_at=now(),version=version+1
+           WHERE practice_id=$1 AND physician_id=$2 AND assignee_id=$3 AND id=$4 AND version=$5
+             AND closed_at IS NULL AND acknowledged_at IS NULL`,
+          [practiceId, clinicianId, staff, audit.id, audit.version],
+        );
+        if (!saved.rowCount) return null;
+      }
+      const audits = allowed
+        ? (await tx.query(
+            `SELECT id,visit,line,version,due_on::text AS due,acknowledged_at AS seen
+             FROM private.audit_recovery WHERE practice_id=$1 AND physician_id=$2 AND assignee_id=$3
+             AND closed_at IS NULL ORDER BY acknowledged_at NULLS FIRST,due_on,id LIMIT 51`,
+            [practiceId, clinicianId, staff],
+          )).rows
+        : [];
       const followups = allowed
         ? (
             await tx.query(
@@ -257,18 +277,19 @@ export function receptionRoutes(app: Express) {
         [
           clinicianId,
           staff,
-          handled || acknowledge ? 'update' : 'view',
-          handled ?? acknowledge?.note ?? null,
-          JSON.stringify({ billing: allowed, acknowledged: !!acknowledge }),
+          handled || acknowledge || audit ? 'update' : 'view',
+          handled ?? acknowledge?.note ?? audit?.id ?? null,
+          JSON.stringify({ billing: allowed, acknowledged: !!acknowledge, auditVersion: audit?.version }),
         ],
       );
       return {
         team,
+        audits: audits.slice(0, 50),
         calls: calls.slice(0, 50),
         accounts: accounts.slice(0, 50),
         followups: followups.slice(0, 50),
         exceptions: exceptions.slice(0, 50),
-        more: exceptions.length > 50 || followups.length > 50 || calls.length > 50 || accounts.length > 50,
+        more: audits.length > 50 || exceptions.length > 50 || followups.length > 50 || calls.length > 50 || accounts.length > 50,
       };
     });
     if (!data) return res.sendStatus(409);

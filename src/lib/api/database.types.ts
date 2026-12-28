@@ -216,7 +216,7 @@ export interface ClinicMetric {
  unbilled?:number|null; localRecovery?:string|null;
 }
 export interface ClinicOutcomes {
- clinic:{id:string;name:string;role:string}|null;
+ clinic:{id:string;name:string;role:string;country?:string;subdivision?:string|null}|null;
  alerts?:ClinicAlert[];
  metrics?:ClinicMetric[];
 }
@@ -308,7 +308,7 @@ export interface PaperworkPreview {
   items:{kind:PaperworkKind;title:string;content:string;existing:boolean;stale:boolean}[];
 }
 export interface PreparedPaperwork {noteId:string; patientId:string; created:PaperworkKind[]; kept:PaperworkKind[]}
-export interface MorningFact {kind:'document'|'booking'|'expected';id:string;label:string;state:string;date:string;bookedFor:string|null;hash:string}
+export interface MorningFact {kind:'document'|'booking'|'expected'|'prescription'|'lab'|'task'|'referral';id:string;label:string;state:string;date:string;bookedFor:string|null;hash:string}
 export interface MorningVisit {appointmentId:string;patientId:string|null;name:string;scheduledAt:string;comparison:string|null;status:'unlinked'|'withheld'|'no-prior'|'available';facts:MorningFact[]}
 export interface MorningCursor {day:string;at:string;id:string}
 export interface MorningPage {day:string;checkedAt:string;items:MorningVisit[];next:MorningCursor|null}
@@ -7569,4 +7569,77 @@ export interface PartnerOperations {
     received: string;
     reference: string;
   }[];
+}
+
+export interface AuditRecoveryCase {
+  id: string;
+  visit: string;
+  member: string;
+  date: string;
+  line: number;
+  code: string;
+  units: number;
+  model: 'FFS' | 'FHO' | 'FHN';
+  outcome: 'adjusted' | 'rejected' | 'paid' | 'void';
+  remit: string;
+  baseline: number;
+  billed_cents: number;
+  paid_cents: number;
+  revision: number;
+  assignee: string | null;
+  due: string;
+  seen: string | null;
+  closed: string | null;
+  version: number;
+}
+export interface AuditRecoveryBoard {
+  items: AuditRecoveryCase[];
+  more: boolean;
+  offset: number;
+  totals: { open: number; overdue: number; recovered: number };
+}
+
+export interface ClinicFinance {
+  month: string;
+  rows: Array<{
+    name: string;
+    mine: boolean;
+    sharing: boolean;
+    claims: number;
+    drafts: number;
+    outstanding: number;
+    rejected: number;
+    conflicts: number;
+    billed: number;
+    paid: number;
+    balance: number;
+    cases: number;
+    additional: number;
+  }>;
+}
+
+export type SafetyKind =
+  | 'abnormal'
+  | 'result'
+  | 'expected'
+  | 'referral'
+  | 'report'
+  | 'task'
+  | 'correction'
+  | 'evidence';
+export interface ClinicalSafetyPage {
+  day: string;
+  checked: string;
+  offset: number;
+  counts: Partial<Record<SafetyKind, number>>;
+  items: Array<{
+    id: string;
+    patientId: string;
+    name: string;
+    kind: SafetyKind;
+    label: string;
+    day: string;
+    due: string | null;
+    overdue: boolean;
+  }>;
 }

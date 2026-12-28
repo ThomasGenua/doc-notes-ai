@@ -63,6 +63,36 @@ try {
   await upload(sample.services);
   await click('Run local audit');
   await expect(page.locator('.ha-tiles')).toContainText('75.00');
+  await page.getByText(/Compare remittances/).click();
+  const payment = sample.services
+    .replaceAll('\r', '')
+    .split('\n')
+    .find((s) => s.startsWith('V-0002,') && s.includes('X100A'))!
+    .replace('FFS,1,1', 'FFS,1,2')
+    .replace('adjusted,3500,AD', 'paid,4000,');
+  await page.getByLabel('Later service export').setInputFiles({
+    name: 'later.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(sample.services.split('\n')[0] + '\n' + payment),
+  });
+  await expect(page.getByText(/Matched 1 \/ 3/)).toContainText('5.00');
+  await click('Clear');
+  await page.getByText('Map a clinic export').first().click();
+  await page
+    .getByLabel('CSV / TSV')
+    .first()
+    .setInputFiles({
+      name: 'office.tsv',
+      mimeType: 'text/plain',
+      buffer: Buffer.from(
+        sample.services.replace('visit,member', 'encounter,membercode').replaceAll(',', '\t'),
+      ),
+    });
+  await page.getByLabel('Amounts').selectOption('cents');
+  await accessible();
+  await click('Use mapped services');
+  await click('Run local audit');
+  await expect(page.locator('.ha-tiles')).toContainText('75.00');
   await end.fill('2026-04-01');
   await expect(page.locator('.ha-tiles')).toHaveCount(0);
   await page.getByLabel('Language').selectOption('fr');

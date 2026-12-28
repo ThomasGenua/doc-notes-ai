@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto';
 import { register } from '../src/auth/registration.js';
 import { withoutActor } from '../src/db.js';
-import { CALLBACK_ACCOUNTS, FRONT_DESK_ACCOUNTS } from './e2e-clinics.js';
+import { CALLBACK_ACCOUNTS, FRONT_DESK_ACCOUNTS, OHIP_ACCOUNTS } from './e2e-clinics.js';
 
 export const E2E_PASSWORD = 'e2e-Test-Password-9animals';
 
@@ -229,6 +229,7 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
   // open and one paid staff seat.
   const deskClinician = await ensureDeskClinic(FRONT_DESK_ACCOUNTS);
   await ensureDeskClinic(CALLBACK_ACCOUNTS);
+  await ensureDeskClinic(OHIP_ACCOUNTS);
   await ensurePatients(deskClinician, [{ ...FRONT_DESK_ACCOUNTS.patient, allergies: [] }]);
   await withoutActor(async tx => {
     // Only the original booking test needs an empty daily schedule.
@@ -250,7 +251,7 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
   return { alice, bob };
 }
 
-async function ensureDeskClinic(accounts: typeof FRONT_DESK_ACCOUNTS | typeof CALLBACK_ACCOUNTS): Promise<string> {
+async function ensureDeskClinic(accounts: typeof FRONT_DESK_ACCOUNTS | typeof CALLBACK_ACCOUNTS | typeof OHIP_ACCOUNTS): Promise<string> {
   const deskClinician = await ensurePhysician(accounts.clinician.email, accounts.clinician.fullName);
   const deskStaff = await ensurePhysician(accounts.staff.email, accounts.staff.fullName);
   await ensureSubscription(deskClinician);

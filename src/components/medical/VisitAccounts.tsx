@@ -23,7 +23,8 @@ import type {
 } from '@/lib/api/database.types';
 
 const Audit = lazy(() => import('./HistoricalAudit').then((m) => ({ default: m.HistoricalAudit })));
-function AuditPanel() {
+const AuditRecovery = lazy(() => import('./AuditRecovery').then((m) => ({ default: m.AuditRecovery })));
+function AuditPanel({ practiceId, staff }: { practiceId: string; staff: ClinicBilling['staff'] }) {
   const ui = useUiTranslation();
   const [open, show] = useState(false);
   return (
@@ -36,7 +37,11 @@ function AuditPanel() {
       <summary className="cursor-pointer font-semibold">{ui('90-day billing audit')}</summary>
       {open && (
         <Suspense fallback={<p role="status">{ui('Loading…')}</p>}>
-          <Audit />
+          <Audit
+            followUp={(issues) => (
+              <AuditRecovery practiceId={practiceId} staff={staff ?? []} issues={issues} />
+            )}
+          />
         </Suspense>
       )}
     </details>
@@ -748,7 +753,9 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
             }}
           />
           <DenialReview history={data.denials} />
-          {data.practiceId && <AuditPanel key={'audit-' + data.practiceId} />}
+          {data.practiceId && (
+            <AuditPanel key={'audit-' + data.practiceId} practiceId={data.practiceId} staff={data.staff} />
+          )}
           {data.practiceId && (
             <OhipRecovery
               key={data.practiceId}

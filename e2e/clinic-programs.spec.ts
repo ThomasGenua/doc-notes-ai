@@ -5,10 +5,19 @@ test('a clinic owner previews a recall, queues one review and checks tomorrow wi
   page,
 }) => {
   await signInAs(page, FRONT_DESK_ACCOUNTS.clinician);
+  const inbox = page.getByRole('button', { name: 'Clinical safety inbox' });
+  await inbox.click();
+  const safety = page.locator('section').filter({ has: inbox }).last();
+  await expect(safety.getByRole('checkbox', { name: 'Overdue only' })).toBeVisible();
+  await expect(safety.getByText(/Checked at/)).toBeVisible();
+  await inbox.click();
   await page.getByRole('button', { name: 'Review clinic outcomes' }).click();
   await expect(
     page.getByText('Last 30 days', { exact: false }).filter({ hasText: FRONT_DESK_ACCOUNTS.practice }),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Review billing', exact: true }).click();
+  await expect(page.getByLabel(/Share my named billing/)).not.toBeChecked();
+  await expect(page.getByRole('columnheader', { name: 'Open audit cases' })).toBeVisible();
   await page.getByText('Preventive recalls and office workflows', { exact: true }).click();
   await page.getByRole('button', { name: 'Load clinic protocols' }).click();
   await page.getByText('Approve a new clinic protocol', { exact: true }).click();

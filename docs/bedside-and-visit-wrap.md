@@ -38,14 +38,19 @@ or filed. Apply standalone migration **0114** before using this feature.
 
 ## Morning change list
 
-Open **Today → Morning list: what changed?** to see the signed-in physician’s appointments
-in clinic-day order. Each line offers the latest reviewed upload since the last completed
-visit, the earliest outstanding expected test and an unfilled follow-up request ahead of
-an already linked booking. Click a fact for its current chart source. Document text is read
-only if its original still matches the review. Restricted, unlinked and first visits
-are distinct; no matching records is not a normal result. The list does not read an
-external EMR, generate AI briefs or change the chart. Refresh after a minute, returning
-from another tab, or a schedule change. Pages show up to 40 appointments.
+**Today** prepares a first page of up to 40 appointments for the current clinician. Only a count appears until you expand **Morning list: what changed?**. Each row can show the latest reviewed upload, the earliest outstanding test, an unresolved booking request, one outstanding abnormal result, one overdue task and one missing referral report.
+
+A prescription appears when a new record since the previous completed visit has no earlier record with the same medication name, or the dose or frequency text differs from the previous record. Only the latest qualifying prescription is shown. Spelling and formatting changes can matter. Verify actual medication use with the patient. A first visit has no comparison period.
+
+Click an item for a fresh check of its chart source. The app discards the snapshot when closed, hidden or a minute old. Refresh after a schedule change. A missing item establishes nothing about clinical status. These checks use GPTDoc records and create no chart entries.
+
+## Clinical safety inbox
+
+Open **Today → Clinical safety inbox** to review active charts belonging to the signed-in clinician. Restricted and archived charts are omitted. Filters cover outstanding abnormal labs, overdue result follow-up, overdue investigations, overdue referrals, reports awaiting acknowledgement, overdue chart tasks, unreviewed correction links and open decisions with a current evidence assessment marked for reconsideration or uncertainty.
+
+Use **Overdue only** for items with explicit due dates before the clinic day. An abnormal result without a due date remains visible in the full inbox. The date shown for an undated obligation is its source date. The list orders overdue items first and shows 30 rows per page. It makes no clinical urgency assessment.
+
+**Open chart** leaves the source pending. Complete the work at its source, then refresh. Reviewing a linked correction clears just that link. An evidence reminder applies to the specific decision version the clinician assessed. A new version or a closed decision ends that reminder. The inbox clears the snapshot when hidden, closed or a minute old.
 
 ## Turn the screen toward the patient
 

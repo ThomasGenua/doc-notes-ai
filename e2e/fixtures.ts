@@ -71,7 +71,7 @@ export const CONSOLE_ACCOUNTS = {
   applicant: { email: 'e2e.applicant@example.test', fullName: 'Kwame Asante', licence: 'CPSO-104729' },
 } as const;
 
-export { CALLBACK_ACCOUNTS, FRONT_DESK_ACCOUNTS } from '../server/scripts/e2e-clinics';
+export { CALLBACK_ACCOUNTS, FRONT_DESK_ACCOUNTS, OHIP_ACCOUNTS } from '../server/scripts/e2e-clinics';
 
 /** Where auth.setup.ts saves each clinician's session. */
 export function STATE_FILE(who: Who): string {

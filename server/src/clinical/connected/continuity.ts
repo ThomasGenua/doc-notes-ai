@@ -1,3 +1,4 @@
+import { safetyInbox } from './safety-inbox.js';
 import { chartImpact, evidencePacket } from './clinical-impact.js';
 import { chartReview, workload } from './clinic-review.js';
 import { changeBrief } from './change-brief.js';
@@ -286,6 +287,7 @@ async function visitCourse(tx: Executor, actor: Actor, patientId: string) {
 export async function continuity(actor: Actor, action: string, raw: unknown) {
   if (action === 'suggest') return classify(actor, raw);
   return practiceTransaction(actor, async (tx) => {
+    if (action === 'safety-inbox') return safetyInbox(tx, actor, raw);
     if (['chart-impact', 'resolve-impact', 'packet-sources', 'packet-export'].includes(action)) {
       const result = action.startsWith('packet-')
         ? await evidencePacket(tx, actor, action, raw)

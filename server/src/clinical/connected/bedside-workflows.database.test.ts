@@ -93,8 +93,63 @@ describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!
     assert.equal(cancelled.state,'rebook');assert.equal(cancelled.bookedFor,null);
     await assert.rejects(morning(owner,'source',lookup),{status:409});
   });
+  async function safety(actor: typeof owner, filter: object = {}) {
+    const { continuity } = await import('./continuity.js');
+    return (await continuity(actor, 'safety-inbox', filter)) as {
+      items: { kind: string; patientId: string }[];
+      counts: Record<string, number>;
+    };
+  }
+  it('links changed prescriptions and overdue sources and rechecks each snapshot', async () => {
+    const rx = uuid();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.prescriptions(physician_id,patient_id,patient_name,medication_name,dosage,frequency,created_at,id)
+      VALUES($1,$2,'Synthetic','Sample','5 mg','daily',now()-interval '4 days',gen_random_uuid()),
+      ($1,$2,'Synthetic','Sample','10 mg','daily',now()-interval '1 day',$3)`,
+        [user, patientId, rx],
+      );
+      await tx.query(
+        "INSERT INTO public.tasks(physician_id,patient_id,title,due_date) VALUES($1,$2,'Test callback',public.clinic_today())",
+        [user, patientId],
+      );
+      await tx.query(
+        "INSERT INTO public.lab_results(physician_id,patient_id,patient_name,test_name,test_date,value,is_abnormal) VALUES($1,$2,'Synthetic','Marker',public.clinic_today()-2,42,true)",
+        [user, patientId],
+      );
+      await tx.query(
+        "INSERT INTO public.referrals(physician_id,patient_id,patient_name,specialist_name,specialty,reason,scheduled_date) VALUES($1,$2,'Synthetic','Synthetic','Other','Synthetic',public.clinic_today()-1)",
+        [user, patientId],
+      );
+    });
+    const facts = (await roster()).items[0]!.facts;
+    assert.deepEqual(
+      facts.slice(-3).map((f) => f.state),
+      ['dose', 'abnormal', 'referral'],
+    );
+    const source = {
+      appointmentId: visit,
+      patientId,
+      kind: 'prescription',
+      id: rx,
+      hash: facts.find((f) => f.id === rx)!.hash,
+    };
+    assert.match((await morning(owner, 'source', source)).text ?? '', /5 mg[\s\S]*10 mg/);
+    await db.withoutActor((tx) =>
+      tx.query("UPDATE public.prescriptions SET dosage='15 mg' WHERE id=$1", [rx]),
+    );
+    await assert.rejects(morning(owner, 'source', source), { status: 409 });
+    const all = await safety(owner);
+    assert.equal(all.counts.abnormal, 1);
+    assert.equal(all.counts.task, undefined);
+    assert.equal(all.counts.referral, 1);
+    assert.equal((await safety(owner, { kind: 'abnormal', overdue: true })).items.length, 0);
+    assert.equal((await safety(owner, { kind: 'referral' })).items[0]?.patientId, patientId);
+    assert.deepEqual((await safety(peer)).items, []);
+  });
   it('redacts a restricted chart from the roster and refuses new/replayed paperwork',async()=>{
     const p=await preview();await db.withoutActor(tx=>tx.query("INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",[user,patientId]));
+    assert.deepEqual((await safety(owner)).items,[]);
     const {items}=await roster();assert.deepEqual(items[0]?.facts,[]);assert.equal(items[0]?.status,'withheld');assert.equal(items[0]?.patientId,null);assert.equal(items[0]?.name,'');
     await assert.rejects(paper(owner,'preview',scope),{status:409});await assert.rejects(paper(owner,'prepare',{...scope,sourceHash:p.sourceHash,defaultsVersion:p.defaultsVersion,kinds:['work_note'],remember:false,confirmed:true}),{status:409});
   });

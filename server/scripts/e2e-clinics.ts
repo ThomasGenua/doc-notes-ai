@@ -12,3 +12,11 @@ export const CALLBACK_ACCOUNTS = {
   staff: { email: 'e2e.callback-staff@example.test', fullName: 'Callback Coordinator' },
   practice: 'Synthetic Callback Clinic',
 } as const;
+
+// Keep claim mutations, fee books and the per-clinician write budget independent
+// of the other Ontario workflows, even when Playwright schedules them together.
+export const OHIP_ACCOUNTS = {
+  clinician: { email: 'e2e.ohip-clinician@example.test', fullName: 'Billing Clinician' },
+  staff: { email: 'e2e.ohip-staff@example.test', fullName: 'Billing Coordinator' },
+  practice: 'Synthetic Billing Clinic',
+} as const;

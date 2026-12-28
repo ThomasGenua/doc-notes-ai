@@ -15,29 +15,29 @@ const stale = () => new WorkflowError(409, 'Refresh the chart and check the sour
 
 // Only explicit source links count. A shared patient or a similar date cannot
 // establish that an instruction or referral came from this visit.
-const impacts = `WITH amended AS (
+export const impacts = `WITH amended AS (
  SELECT n.id AS note,n.patient_id,n.physician_id,a.created_at AS amended,a.id AS addendum
  FROM public.patient_notes n JOIN public.note_addenda a ON a.note_id=n.id AND a.physician_id=n.physician_id
- WHERE n.physician_id=$1 AND n.patient_id=$2 AND n.signed_at IS NOT NULL
+ WHERE n.physician_id=$1 AND ($2::uuid IS NULL OR n.patient_id=$2) AND n.signed_at IS NOT NULL
 ), affected AS (
- SELECT m.note,m.addendum,m.amended,d.category,d.artifact,d.created
+ SELECT m.patient_id,m.note,m.addendum,m.amended,d.category,d.artifact,d.created
  FROM amended m CROSS JOIN LATERAL (
   SELECT 'letter' AS category,l.id AS artifact,l.created_at AS created FROM public.chart_letters l
-   WHERE l.source_note_id=m.note AND l.physician_id=$1 AND l.patient_id=$2
+   WHERE l.source_note_id=m.note AND l.physician_id=$1 AND l.patient_id=m.patient_id
   UNION ALL SELECT 'instructions',i.id,i.created_at FROM public.patient_instructions i
-   WHERE i.note_id=m.note AND i.physician_id=$1 AND i.patient_id=$2
+   WHERE i.note_id=m.note AND i.physician_id=$1 AND i.patient_id=m.patient_id
   UNION ALL SELECT 'referral',r.id,r.sent_at FROM public.referrals r
    JOIN public.chart_letters l ON l.id=r.chart_letter_id AND l.physician_id=r.physician_id AND l.patient_id=r.patient_id
-   WHERE l.source_note_id=m.note AND r.physician_id=$1 AND r.patient_id=$2
+   WHERE l.source_note_id=m.note AND r.physician_id=$1 AND r.patient_id=m.patient_id
   UNION ALL SELECT 'packet',v.id,v.created_at FROM public.visit_packets v
-   WHERE v.note_id=m.note AND v.physician_id=$1 AND v.patient_id=$2 AND v.status IN ('ready','expired')
+   WHERE v.note_id=m.note AND v.physician_id=$1 AND v.patient_id=m.patient_id AND v.status IN ('ready','expired')
   UNION ALL SELECT 'handoff',h.id,h.attempted_at FROM public.emr_handoffs h
-   WHERE h.note_id=m.note AND h.physician_id=$1 AND h.patient_id=$2
+   WHERE h.note_id=m.note AND h.physician_id=$1 AND h.patient_id=m.patient_id
   UNION ALL SELECT 'claim',c.id,c.created_at FROM public.ohip_claims c
    JOIN private.ohip_reviews r ON r.claim_id=c.id AND r.physician_id=c.physician_id AND r.practice_id=$3
-   WHERE c.note_id=m.note AND c.physician_id=$1 AND c.patient_id=$2
+   WHERE c.note_id=m.note AND c.physician_id=$1 AND c.patient_id=m.patient_id
   UNION ALL SELECT 'partner',p.id,p.created_at FROM private.visit_accounts p
-   WHERE p.note_id=m.note AND p.physician_id=$1 AND p.patient_id=$2 AND p.kind='claim' AND p.practice_id=$3
+   WHERE p.note_id=m.note AND p.physician_id=$1 AND p.patient_id=m.patient_id AND p.kind='claim' AND p.practice_id=$3
  ) d WHERE d.created<m.amended
 )`;
 

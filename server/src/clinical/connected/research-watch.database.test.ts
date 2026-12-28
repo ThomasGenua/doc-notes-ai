@@ -112,6 +112,14 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
       assessments: { changed: boolean; applicability: string }[];
     };
     assert.equal(saved.assessments[0]!.changed, false);
+    const pending = async () =>
+      ((await continuity(owner, 'safety-inbox', { kind: 'evidence' })) as { items: { id: string }[] }).items;
+    assert.equal((await pending())[0]?.id, choice);
+    await db.withActor(owner, async (tx) => {
+      await tx.query("SET LOCAL app.connected_workflow_write='on'");
+      await tx.query('UPDATE public.care_cases SET version=version+1 WHERE id=$1', [choice]);
+    });
+    assert.deepEqual(await pending(), []);
     assert.equal(saved.assessments[0]!.applicability, assessment.applicability);
     await assert.rejects(continuity(owner, 'review-citation', target));
     assert.equal((await chart(ids[0])).updates.length, 0);

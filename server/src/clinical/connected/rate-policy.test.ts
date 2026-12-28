@@ -34,3 +34,10 @@ test('OHIP visit review stays separate from the posting and file allowance',()=>
   for(const action of ['open','preview','books','deposits','period','corrections','payments','payment'])assert.equal(connectedRateBucket('ohip',action),'read');
   for(const action of ['book','export','download','worksheet','submitted','advice','save','reconcile','discard','cancelled','deposit','reverse-deposit','eligibility','follow-up','payment-report','statement','reverse-statement','audit-package','close-period'])assert.equal(connectedRateBucket('ohip',action),'workflow');
 });
+
+test('chart safety reads keep financial and correction mutations on their write limit', () => {
+  assert.equal(connectedRateBucket('continuity','safety-inbox'),'read');
+  assert.equal(connectedRateBucket('continuity','resolve-impact'),'workflow');
+  assert.equal(connectedRateBucket('visit-accounts','audit'),'workflow');
+  assert.equal(connectedRateBucket('clinic-outcomes','finance'),'workflow');
+});

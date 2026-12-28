@@ -100,6 +100,10 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
       impact.corrections.map((r) => r.artifact),
       [artifact],
     );
+    const pending = async () =>
+      ((await continuity(owner, 'safety-inbox', { kind: 'correction' })) as { items: { id: string }[] })
+        .items;
+    assert.equal((await pending())[0]?.id, artifact);
     const review = {
       patientId,
       addendum: impact.corrections[0]!.addendum,
@@ -116,6 +120,7 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
       corrections: { outcome: string }[];
     };
     assert.equal(saved.corrections[0]!.outcome, 'addressed');
+    assert.deepEqual(await pending(),[]);
     await assert.rejects(continuity(owner, 'resolve-impact', review), { status: 409 });
     const current = await read();
     await db.withoutActor((tx) =>

@@ -7,12 +7,21 @@ import {digest,id,parse,WorkflowError} from './shared.js';
 
 const cursor=z.object({at:z.string().datetime({offset:true}),id,day:calendarDay}).strict();
 const list=z.object({after:cursor.optional()}).strict();
-const read=z.object({appointmentId:id,patientId:id,kind:z.enum(['document','booking','expected']),id,hash:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
+const kinds = ['document', 'booking', 'expected', 'prescription', 'lab', 'task', 'referral'] as const;
+const read = z
+  .object({
+    appointmentId: id,
+    patientId: id,
+    kind: z.enum(kinds),
+    id,
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
 type Fact={id:string;label:string;state:string;date:string;revision:number;detail?:string;bookedFor?:string|null};
 const pageSize=40;
 // Bound the appointment set *before* looking up the most relevant row per
 // category. No per-patient AI calls, OCR, cached prose or EMR dependency.
-const roster=`WITH slots AS MATERIALIZED (
+const roster = `WITH slots AS MATERIALIZED (
  SELECT v.id,v.patient_id,v.patient_name,v.scheduled_at,p.id AS chart_id,
    NOT EXISTS(SELECT 1 FROM public.consent_directives cd WHERE cd.patient_id=p.id AND cd.physician_id=$1
      AND cd.effective_on<=public.clinic_today() AND (cd.withdrawn_on IS NULL OR cd.withdrawn_on>public.clinic_today())) AS allowed
@@ -23,7 +32,8 @@ const roster=`WITH slots AS MATERIALIZED (
    AND ($2::uuid IS NULL OR v.id=$2) AND ($3::timestamptz IS NULL OR (v.scheduled_at,v.id)>($3::timestamptz,$4::uuid))
  ORDER BY v.scheduled_at,v.id LIMIT 41)
  SELECT s.id,s.patient_id,s.patient_name,s.scheduled_at,s.chart_id,s.allowed,prior.scheduled_at AS prior,
-   doc.fact AS document,booking.fact AS booking,exp.fact AS expected
+   doc.fact AS document,booking.fact AS booking,exp.fact AS expected,
+   rx.fact AS prescription,lab.fact AS lab,task.fact AS task,ref.fact AS referral
  FROM slots s
  LEFT JOIN LATERAL (SELECT prev.scheduled_at FROM public.appointments prev WHERE s.allowed AND prev.patient_id=s.chart_id
    AND prev.physician_id=$1 AND prev.status='completed' AND prev.scheduled_at<least(s.scheduled_at,now())
@@ -45,10 +55,43 @@ const roster=`WITH slots AS MATERIALIZED (
       'date',e.expected_on,'revision',e.version) AS fact
    FROM public.expected_results e WHERE s.allowed AND e.physician_id=$1 AND e.patient_id=s.chart_id AND e.state='awaiting'
    ORDER BY e.expected_on,e.id LIMIT 1) exp ON true
+ LEFT JOIN LATERAL (
+   SELECT jsonb_build_object('id',rx.id,'label',rx.medication_name,'revision',1,'date',rx.created_at,
+     'state',CASE WHEN old.id IS NULL THEN 'prescribed' ELSE 'dose' END,
+     'detail',concat_ws(E'\\n',
+       CASE WHEN old.id IS NOT NULL THEN concat_ws(' · ',old.created_at,old.dosage,old.frequency) END,
+       concat_ws(' · ',rx.created_at,rx.dosage,rx.frequency,rx.status))) AS fact
+   FROM public.prescriptions rx LEFT JOIN LATERAL (
+    SELECT p.id,p.dosage,p.frequency,p.created_at FROM public.prescriptions p
+    WHERE p.physician_id=$1 AND p.patient_id=s.chart_id AND lower(trim(p.medication_name))=lower(trim(rx.medication_name))
+     AND p.created_at<rx.created_at ORDER BY p.created_at DESC,p.id LIMIT 1
+   ) old ON true
+   WHERE s.allowed AND rx.patient_id=s.chart_id AND rx.physician_id=$1 AND rx.created_at>prior.scheduled_at AND rx.created_at<=now()
+    AND (old.id IS NULL OR (rx.dosage,rx.frequency) IS DISTINCT FROM (old.dosage,old.frequency))
+   ORDER BY rx.created_at DESC,rx.id LIMIT 1) rx ON true
+ LEFT JOIN LATERAL (
+  SELECT jsonb_build_object('id',l.id,'label',l.test_name,'state','abnormal','date',l.test_date,'revision',1,
+    'detail',concat_ws(' · ',l.test_date,l.value,l.unit,l.reference_range,r.state,r.due_date)) AS fact
+   FROM public.lab_results l LEFT JOIN public.result_followthrough r ON r.source_kind='lab' AND r.source_id=l.id
+    AND r.patient_id=s.chart_id AND r.physician_id=$1
+   WHERE s.allowed AND l.patient_id=s.chart_id AND l.physician_id=$1 AND l.is_abnormal AND r.state IS DISTINCT FROM 'completed'
+   ORDER BY coalesce(r.due_date,l.test_date),l.id LIMIT 1) lab ON true
+ LEFT JOIN LATERAL (
+  SELECT jsonb_build_object('id',t.id,'label',t.title,'state','task','date',t.due_date,'revision',1,
+    'detail',concat_ws(' · ',t.due_date,t.priority,t.status,t.description)) AS fact
+   FROM public.tasks t WHERE s.allowed AND t.patient_id=s.chart_id AND t.physician_id=$1
+     AND t.status NOT IN ('completed','cancelled') AND t.due_date<public.clinic_today()
+   ORDER BY t.due_date,t.id LIMIT 1) task ON true
+ LEFT JOIN LATERAL (
+  SELECT jsonb_build_object('id',r.id,'label',r.specialty,'state','referral','date',r.scheduled_date,'revision',1,
+    'detail',concat_ws(' · ',r.scheduled_date,r.specialist_name,r.reason,r.status)) AS fact
+   FROM public.referrals r WHERE s.allowed AND r.patient_id=s.chart_id AND r.physician_id=$1
+    AND r.scheduled_date<public.clinic_today() AND r.status IS DISTINCT FROM 'cancelled'
+    AND r.report_received_at IS NULL AND r.acknowledged_at IS NULL
+   ORDER BY r.scheduled_date,r.id LIMIT 1) ref ON true
  ORDER BY s.scheduled_at,s.id`;
 type Row={id:string;patient_id:string|null;patient_name:string;scheduled_at:Date;chart_id:string|null;allowed:boolean;prior:Date|null;
-  document:Fact|null;booking:Fact|null;expected:Fact|null};
-const kinds=['document','booking','expected'] as const;
+} & Record<(typeof kinds)[number],Fact|null>;
 export async function morningChangesAction(actor:Actor,action:string,raw:unknown){
   if(action!=='list'&&action!=='source')throw new WorkflowError(400,'Unknown morning list action.');
   const selection=action==='source'?parse(read,raw):null;
@@ -68,7 +111,7 @@ export async function morningChangesAction(actor:Actor,action:string,raw:unknown
         const record=(await tx.query("SELECT plan FROM public.expected_results WHERE id=$1 AND patient_id=$2 AND physician_id=$3 AND version=$4 AND state='awaiting'",[f.id,chartId,actor.userId,f.revision])).rows[0];
         if(!record)throw new WorkflowError(409,'This expectation changed. Refresh the morning list.');
         detail=[f.label,f.date,record.plan].filter(Boolean).join('\n');
-      }else detail=[f.label,f.state,f.detail].join('\n');
+      }else detail=[f.label,f.detail].join('\n');
       await tx.query("INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id) VALUES($1,$1,'view','morning_source',$2,$3)",[actor.userId,f.id,chartId]);
       return {appointmentId:row.id,patientId:chartId,id:f.id,hash:selection.hash,text:detail};
     }

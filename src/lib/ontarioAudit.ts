@@ -173,7 +173,7 @@ function rules(text?: string) {
     throw new AuditInputError('rules', 1);
   }
 }
-type Service = z.infer<typeof service>;
+export type Service = z.infer<typeof service>;
 export type AuditFlag =
   | ReturnType<typeof reviewOntarioHistory>[number]
   | 'duplicate'
@@ -239,6 +239,12 @@ function current(rows: Service[]) {
     lines.push(s);
   }
   return { lines: lines.sort(compare), history, replays };
+}
+
+// Include voids here so that a later reversal cannot be mistaken for an absent line.
+export function latestServices(csv: string) {
+  const { history } = current(read({ services: csv }, 'services', service));
+  return new Map(Array.from(history, ([key, rows]) => [key, rows[0]]));
 }
 
 // Compare the latest state of each line. Prior reports remain reviewable but never add cash.

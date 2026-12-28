@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { ontarioLineRate, billingCodeHint, defaultBillingCode, LAB_COVERAGE_NOTES, labCoverageNote, labRequisitionRule, licenseLabel, PROVINCES, provinceFromUser, requisitionPaymentLabel, scheduleBillingCode, suggestedBillingCode } from './provinces';
+import { isOntarioPractice, ontarioLineRate, billingCodeHint, defaultBillingCode, LAB_COVERAGE_NOTES, labCoverageNote, labRequisitionRule, licenseLabel, PROVINCES, provinceFromUser, requisitionPaymentLabel, scheduleBillingCode, suggestedBillingCode } from './provinces';
 
 describe('regional billing defaults', () => {
+  it('gates Ontario practice reports on both clinic country and subdivision', () => {
+    for (const value of ['ON', ' Ontario ', 'ca-on']) expect(isOntarioPractice('CA', value)).toBe(true);
+    expect(isOntarioPractice('US', 'ON')).toBe(false);
+    expect(isOntarioPractice('CA', 'QC')).toBe(false);
+    expect(isOntarioPractice('CA', null)).toBe(false);
+  });
   it('suggests OHIP K738 for Ontario e-consults', () => {
     expect(defaultBillingCode('econsult', 'CA', 'ON')).toBe('K738');
   });

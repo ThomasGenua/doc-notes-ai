@@ -16,13 +16,21 @@ npm run audit:billing -- --output /tmp/gptdoc-ontario.html
 npm run test:billing-audit -- --file /tmp/gptdoc-ontario.html
 ```
 
-The test uses Chromium. The standalone file contains its own script and styles. Its content security policy blocks remote connections, external resources and form submission. No account is required. The in-app audit runs in memory within the authenticated workspace. Both variants use the same calculations. No claim is created or filed.
+The test uses Chromium. The standalone file contains its own script and styles. Its content security policy blocks remote connections, external resources and form submission. No account is required. The in-app audit runs in memory within the authenticated workspace. Both variants use the same calculations. No claim is created or filed. Only the signed-in app can save a case. Clearing local files leaves previously saved cases intact.
 
 ## Prepare clinic files
 
-Work on an approved device. Obtain permission and use coded identifiers assigned for this review. Keep the lookup table in the clinic. Even with codes, service dates and patterns may identify patients. Treat inputs, reports and downloads as confidential. Keep names, card numbers, birth dates, contact information and clinical text out of these files. The importer checks structure and rejects ten consecutive digits in a CSV row. It cannot verify de-identification.
+Work on an approved device. Obtain permission and use coded identifiers assigned for this review. Keep the lookup table in the clinic. Even with codes, service dates and patterns may identify patients. Treat inputs, reports and downloads as confidential. Keep names, card numbers, birth dates, contact information and clinical text out of these files. The importer checks the mapped service fields and rejects ten consecutive digits in a canonical CSV row. It cannot verify de-identification.
 
 **Files and examples** supplies the exact headers and sample rows. Use UTF-8, comma-separated fields without quotes or embedded commas, valid calendar dates in `YYYY-MM-DD` and nonnegative integer CAD cents. The limit is 8 MiB per file and 50,000 data rows per CSV. The whole run stops on a validation error. Check the file name and row shown.
+
+### Map an existing service export
+
+Expand **Map a clinic export** and select a UTF-8 file with a single header row. It can use commas, semicolons or tabs, quoted fields, escaped double quotes and CRLF or LF endings. The mapper supports up to 128 columns and two million cells overall. Use the exact templates for deposits, roster and fee rules.
+
+Confirm the proposed columns or select each one manually. Each column can supply only one field. The three optional columns are minutes, reason and remittance. Individual outcomes can still require a reason. Unmapped cells stay out of the audit. Keep the source coded even when ignoring a column.
+
+Select the date order and the units for both amounts. Enter dollar amounts with a decimal point and up to two decimal places, for example `35.75`. Use integer cents for `3575`. The mapper accepts `denied`, `pending`, `partial` and `voided` as aliases for `rejected`, `submitted`, `adjusted` and `void`. **Use mapped services** validates the converted file. Set **Through** and select **Run local audit**. Fix errors in the original export. The reported number counts logical records with the header as record 1.
 
 ### Service history
 
@@ -59,6 +67,30 @@ Only use clinic-approved terms for the applicable service dates. The example use
 The audit also accepts documentation requirements, descriptions, rejection guidance and `review.withAny` from a clinic fee book. An explicit `requiresAny` takes precedence. Companion codes must exist in that window. Apply audit-specific extensions to a separate copy. Keep the live schedule in its approved format.
 
 Same-day comparisons use the member and calendar date across visits. Frequency counts units from current coded lines, including submitted, rejected and shadow services. Check each flag against the contract, paid history and original documentation. Missing coverage is flagged. Neither a clear row nor a supplied schedule establishes eligibility. The tool never fills fee or diagnosis codes. Use the authorized system for review deadlines, appeals, corrections and filing.
+
+## Check a later payment
+
+Run the audit with the original service file, then open **Compare remittances** and load the later service file. Either file can use the mapper. The built-in synthetic preview is isolated from this workflow. To rehearse the comparison, download the sample service file and import it as the baseline.
+
+- The comparison starts with rejected and short-paid service lines. It uses the newest revision for each visit and line. The member, service date, payment model, fee code, units and billed amount must match.
+- Paid and adjusted revisions need a remittance code. Rejected and void revisions can reduce the previously reported payment to zero. Missing lines, older revisions, pending submissions and mismatches supply no payment evidence.
+- The change is the new payment less the previous payment, with each capped at the charge. A change can be negative. Compare the remittance and bank records before treating any figure as cash received.
+
+### Save a case in the Ontario workspace
+
+**Audit follow-up → Save coded case** sends the selected line’s visit, member and remittance codes, date, billing model, service code, units, revision, outcome, amounts, assignee and due date. The file, unmapped columns, draft text, reason and minutes stay local. Treat stored codes as confidential. The same clinician can open a given visit and line only once per practice. Use a stable coding system across exports.
+
+1. Assign the case to yourself or authorized billing staff. The staff reception screen shows only assigned open cases with their visit code, line and due date. Acknowledgement does not close the case.
+2. Choose **Refresh cases** to return to a saved queue without the original file. Load a newer export inside **Audit follow-up**. Expand the matching case, check the source and select **Verify and save this revision**. A full payment closes the case. A later downward revision can reopen it. Refresh on a stale update.
+3. **Additional payments** sums positive changes above each opening payment, capped at the charge. Closing a case manually creates no payment. A reversed payment reduces this total. No action resubmits a claim.
+
+### Compare clinicians
+
+Under **Today → Coverage and clinic outcomes → Review clinic outcomes**, choose **Billing by service month** and **Review billing**. These named monthly totals have a separate sharing choice from activity and workload. Each clinician sees their own numbers. Only current clinic owners can also see staff who opt in to sharing all service months. Uncheck the box to stop sharing. A new membership requires fresh consent.
+
+The report uses service dates and the current claim state. It counts drafts, recognizes linked partner replacements, excludes shadow submissions and excludes overlapping claims for the same note. Balance sums positive shortfalls per claim. It does not offset an unpaid claim against an overpayment elsewhere. The last two columns cover imported cases independently. A case can refer to a claim already counted. Never add the two sets of payments together.
+
+Deploy API migration `0149_audit_follow_through.sql` before enabling signed-in case tracking and the monthly report.
 
 ## Compare participating clinics
 

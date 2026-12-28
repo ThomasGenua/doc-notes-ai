@@ -1,7 +1,8 @@
+import { auditHeaders } from '../src/lib/ontarioAudit';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
-import { test, expect, signInAs, FRONT_DESK_ACCOUNTS, API_URL } from './fixtures';
+import { test, expect, signInAs, OHIP_ACCOUNTS, API_URL } from './fixtures';
 
 const { Client } = createRequire(new URL('../server/package.json', import.meta.url))(
   'pg',
@@ -15,7 +16,7 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
   const url = process.env.DATABASE_ADMIN_URL;
   if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname))
     throw Error('Use a local synthetic database only.');
-  await signInAs(page, FRONT_DESK_ACCOUNTS.clinician);
+  await signInAs(page, OHIP_ACCOUNTS.clinician);
   const session = (await (await page.request.post(API_URL + '/auth/refresh')).json()) as {
     user: { id: string };
     accessToken: string;
@@ -25,6 +26,7 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
   const patient = randomUUID(),
     note = randomUUID(),
     name = 'Billing ' + patient.slice(0, 8);
+  const token = 'V-A' + note.slice(0, 7).toUpperCase();
   let importId: string | undefined;
   const db = new Client({ connectionString: url });
   await db.connect();
@@ -78,6 +80,43 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await button('Try synthetic data').click();
     await expect(board.locator('.ha-tiles')).toContainText('75.00');
     await expect(board.locator('.ha-tiles')).toContainText('24.00');
+    const panel = board.locator('.ha-panel');
+    await expect(panel.getByText('Save coded case')).toHaveCount(0);
+    await button('Clear').click();
+    const day = await panel.getByLabel('Through', { exact: true }).inputValue();
+    const file = (revision: number) => ({
+      name: 'coded.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        auditHeaders.services +
+          '\n' +
+          token +
+          ',M-00AA,' +
+          day +
+          ',FFS,1,' +
+          revision +
+          ',X100A,1,,3000,' +
+          (revision === 1 ? 'rejected,0,EX,' : 'paid,3000,,R-01AA'),
+      ),
+    });
+    await panel.locator('input[type=file]').first().setInputFiles(file(1));
+    await button('Run local audit').click();
+    const queue = panel
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'Audit follow-up' }) })
+      .first();
+    await queue.locator('summary').first().click();
+    await queue.getByRole('combobox', { name: 'Service history' }).selectOption('0');
+    await button('Save coded case').click();
+    const source = queue.locator('summary').filter({ hasText: token });
+    await expect(source).toContainText('$0.00');
+    await queue.getByLabel('Later service export').setInputFiles(file(2));
+    await expect(source).toContainText('R-01AA');
+    await source.click();
+    await button('Verify and save this revision').click();
+    await expect(source).toContainText('Closed');
+    await button('Refresh cases').click();
+    await expect(source).toContainText('$30.00 / $30.00');
     await historical.click();
     await expect(board.locator('.ha-panel')).toHaveCount(0);
     await expect(visit).toBeVisible();
@@ -436,6 +475,7 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
   } finally {
     await db.query('BEGIN');
     await db.query("SET LOCAL app.allow_destructive_purge='on'");
+    await db.query('DELETE FROM private.audit_recovery WHERE physician_id=$1 AND visit=$2', [owner, token]);
     if (importId)
       await db.query('DELETE FROM public.ohip_remittances WHERE id=$1 AND physician_id=$2', [
         importId,
