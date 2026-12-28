@@ -5,6 +5,7 @@ import { apiPost } from '@/lib/api/client';
 import type { ClinicOutcomes, ClinicMetric } from '@/lib/api/database.types';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
+import { isViewEnabled } from '@/lib/viewReadiness';
 import { practiceValue as summary } from '@/lib/practiceValue';
 import { isOntarioPractice } from '@/lib/provinces';
 import { ClinicFinancePanel } from './ClinicFinancePanel';
@@ -38,7 +39,9 @@ function exportSummary(rows: ClinicMetric[]) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function ClinicOutcomesPanel() {
+export function ClinicOutcomesPanel({
+  onNavigate,
+}: { onNavigate?: (view: 'daily-schedule' | 'tasks' | 'notes') => void } = {}) {
   const ui = useUiTranslation();
   const [data, setData] = useState<ClinicOutcomes | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,6 +98,7 @@ export function ClinicOutcomesPanel() {
     expected: ui('Missing investigations'),
     task: ui('Overdue follow-ups'),
   };
+  const huddle = data?.huddle;
   const mine = data?.metrics?.find((r) => r.mine);
   const showRecovery = mine?.recovered != null;
   const total = summary(data?.metrics ?? []);
@@ -150,6 +154,63 @@ export function ClinicOutcomesPanel() {
       )}
       {data?.clinic && data.metrics && (
         <div className="mt-4 space-y-3">
+          {huddle && (
+            <section className="space-y-2 rounded-lg border p-3">
+              <h3 className="font-semibold">
+                {ui('Daily clinic huddle')} · {huddle.day}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {ui('Participating clinicians')} {huddle.clinicians} · {ui('Visits')} {huddle.visits}
+              </p>
+              <ul className="space-y-1 text-sm">
+                {(
+                  [
+                    [huddle.overdue, ui('Review overdue tasks')],
+                    [huddle.overlaps, ui('Check upcoming schedule overlaps')],
+                    [huddle.bookings, ui('Follow up on bookings due by today')],
+                    [huddle.unsigned, ui('Review completed visits without signed notes')],
+                    [huddle.unconfirmed, ui('Confirm upcoming visits')],
+                  ] as const
+                ).map(([count, label]) => (
+                  <li key={label} className="flex items-center justify-between gap-2 border-b py-1">
+                    <span>{label}</span>
+                    <strong className={count ? 'text-foreground' : 'text-muted-foreground'}>{count}</strong>
+                  </li>
+                ))}
+              </ul>
+              {onNavigate && (
+                <div className="flex flex-wrap gap-2">
+                  {isViewEnabled('daily-schedule') && (
+                    <Button size="sm" variant="outline" onClick={() => onNavigate('daily-schedule')}>
+                      {ui('My schedule')}
+                    </Button>
+                  )}
+                  {isViewEnabled('tasks') && (
+                    <Button size="sm" variant="outline" onClick={() => onNavigate('tasks')}>
+                      {ui('Open tasks')}
+                    </Button>
+                  )}
+                  {isViewEnabled('notes') && (
+                    <Button size="sm" variant="outline" onClick={() => onNavigate('notes')}>
+                      {ui('Notes')}
+                    </Button>
+                  )}
+                </div>
+              )}
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  disabled={busy}
+                  checked={!!huddle.sharing}
+                  onChange={(e) =>
+                    void load('huddle-sharing', { practiceId: data.clinic!.id, enabled: e.target.checked })
+                  }
+                />
+                {ui('Include my daily schedule, task and documentation counts in the clinic owner’s huddle')}
+              </label>
+            </section>
+          )}
           <h3 className="font-semibold">
             {data.clinic.name} · {ui('Last 30 days')}
           </h3>

@@ -1,3 +1,4 @@
+import twilio from 'twilio';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -654,6 +655,119 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       assert.equal(reversal.totals.recovered, 0);
       await follow({ ...review, version: 4, service: { ...next, revision: 4 } });
       assert.equal(queue.exceptions[0]?.id, appointment);
+      {
+        const { requestReminder, upcomingCalls, answerReminder, reminderScript } = await import(
+          '../frontdesk/automated-reminders.js'
+        );
+        const s = {
+          practice,
+          from: '+14165550101',
+          desk: '+14165550102',
+          origin: 'https://example.invalid',
+          account: 'AC' + 'c'.repeat(32),
+          token: 'synthetic-token-long-enough-for-test',
+        };
+        const noon = new Date('2026-01-13T17:00:00Z');
+        await db.adminPool.query(
+          "UPDATE public.patients SET phone='4165550199',preferred_contact_method='phone' WHERE id=$1",
+          [patient],
+        );
+        const planned = async () =>
+          (
+            await db.withoutActor((tx) =>
+              upcomingCalls(tx, desk.userId, practice, actor.userId, appointment, s, noon),
+            )
+          )?.items[0];
+        const hash = (await planned())!.hash;
+        const args = {
+          hash,
+          appointment,
+          practiceId: practice,
+          clinicianId: actor.userId,
+          consentVerified: true,
+        };
+        let calls = 0,
+          id = '';
+        const reference = 'CA' + 'a'.repeat(32);
+        const ring = async (_: unknown, call: string, number: string) => {
+          calls++;
+          id = call;
+          assert.equal(number, '+14165550199');
+          return reference;
+        };
+        await assert.rejects(
+          requestReminder(desk.userId, { ...args, consentVerified: false }, s, ring, noon),
+        );
+        await assert.rejects(requestReminder(desk.userId, args, s, ring, new Date('2026-01-13T06:00:00Z')));
+        await assert.rejects(requestReminder(other.userId, args, s, ring, noon));
+        await db.adminPool.query("UPDATE public.patients SET phone='4165550198' WHERE id=$1", [patient]);
+        await assert.rejects(requestReminder(desk.userId, args, s, ring, noon));
+        await db.adminPool.query("UPDATE public.patients SET phone='4165550199' WHERE id=$1", [patient]);
+        assert.equal((await requestReminder(desk.userId, args, s, ring, noon)).state, 'requested');
+        await assert.rejects(requestReminder(desk.userId, args, s, ring, noon));
+        assert.equal(calls, 1);
+        assert.doesNotMatch(reminderScript(s, id), /Synthetic|Fixture|416555|0199|<Record/);
+        const data = {
+          AccountSid: s.account,
+          CallSid: reference,
+          From: s.from,
+          To: '+14165550199',
+          Digits: '2',
+        };
+        const signature = twilio.getExpectedTwilioSignature(
+          s.token,
+          s.origin + '/telephony/reminder/' + id,
+          data,
+        );
+        assert.equal(await answerReminder(s, id, signature, { ...data, Digits: '1' }), false);
+        assert.equal(await answerReminder(s, id, signature, data), true);
+        assert.equal(await answerReminder(s, id, signature, data), false);
+        assert.equal((await planned())?.state, 'callback');
+        assert.equal(
+          (
+            await db.adminPool.query(
+              "SELECT 1 FROM private.desk_requests WHERE practice_id=$1 AND call_id=$2 AND reason='callback'",
+              [practice, reference],
+            )
+          ).rowCount,
+          1,
+        );
+        const upcoming = randomUUID();
+        await db.adminPool.query(
+          "INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,scheduled_at,status) VALUES($1,$2,$3,'Synthetic Fixture',now()+interval '45 hours','scheduled')",
+          [upcoming, actor.userId, patient],
+        );
+        const later = (await db.withoutActor((tx) =>
+          upcomingCalls(tx, desk.userId, practice, actor.userId, upcoming, s, noon),
+        ))!.items[0]!;
+        const stop = { ...data, CallSid: 'CA' + 'd'.repeat(32), Digits: '3' };
+        await requestReminder(
+          desk.userId,
+          { ...args, appointment: upcoming, hash: later.hash },
+          s,
+          async (_, key) => {
+            id = key;
+            return stop.CallSid;
+          },
+          noon,
+        );
+        assert.equal(
+          await answerReminder(
+            s,
+            id,
+            twilio.getExpectedTwilioSignature(s.token, s.origin + '/telephony/reminder/' + id, stop),
+            stop,
+          ),
+          true,
+        );
+        assert.equal(await planned(), undefined);
+        assert.equal(
+          (await db.adminPool.query('SELECT status FROM public.appointments WHERE id=$1', [appointment]))
+            .rows[0]?.status,
+          'scheduled',
+        );
+        await db.adminPool.query('DELETE FROM public.appointments WHERE id=$1', [upcoming]);
+      }
       assert.equal(queue.team[0]?.id, actor.userId);
       assert.ok(queue.team[0]!.unseen > 0);
       const target = queue.followups[0]!;
@@ -761,6 +875,21 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     await assert.rejects(
       clinicOutcomes(actor, 'finance', { practiceId: randomUUID(), month: day.slice(0, 7) }),
     );
+    const huddle = async (a: Actor) => {
+      const stats = await clinicOutcomes(a, 'list', {});
+      assert.ok('huddle' in stats);
+      return stats.huddle;
+    };
+    assert.equal((await huddle(actor)).clinicians, 1);
+    await assert.rejects(
+      clinicOutcomes(other, 'huddle-sharing', { practiceId: randomUUID(), enabled: true }),
+    );
+    await clinicOutcomes(other, 'huddle-sharing', { practiceId: practice, enabled: true });
+    assert.equal((await huddle(actor)).clinicians, 2);
+    assert.equal((await huddle(other)).clinicians, 1);
+    assert.ok(!JSON.stringify(await huddle(actor)).includes(patient));
+    await clinicOutcomes(other, 'huddle-sharing', { practiceId: practice, enabled: false });
+    assert.equal((await huddle(actor)).clinicians, 1);
     const own = (await list(actor)).metrics;
     assert.equal(own.length, 1);
     assert.equal(own[0]?.measured, 1);
@@ -1233,6 +1362,144 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       }
     } finally {
       await writeFile(file, original);
+    }
+  });
+  it('learns just the approved presentation difference once per encounter and waits for explicit enablement', async () => {
+    const { documentationAction, documentationPreferencePrompt } = await import(
+      '../documentation/preferences.js'
+    );
+    for (const value of ['One', 'Two', 'Three']) {
+      const draft = 'Subjective:\n' + value + '\nPlan:\nReview';
+      const final = 'SUBJECTIVE:\n' + value + '\nPLAN:\nReview' + (value === 'Three' ? ' changed' : '');
+      await db.adminPool.query(
+        "INSERT INTO public.patient_notes(physician_id,patient_id,patient_name,ai_draft,notes,status,signed_at,signed_by) VALUES($1,$2,'Synthetic Fixture',$3,$4,'approved',now(),$1)",
+        [actor.userId, patient, draft, final],
+      );
+    }
+    await assert.rejects(documentationAction(other, 'learn', { noteId: note }));
+    for (let i = 0; i < 2; i++) {
+      const result = await documentationAction(actor, 'learn', { noteId: note });
+      assert.deepEqual(result.observations, [{ rule_id: 'uppercase-headings', count: 2 }]);
+      assert.equal(result.preferences.length, 0);
+      assert.ok(!JSON.stringify(result).includes('Review'));
+    }
+    const beforePrompt = await documentationPreferencePrompt(actor, {});
+    await documentationAction(actor, 'save', {
+      noteId: note,
+      ruleId: 'uppercase-headings',
+      enabled: true,
+      mutationId: randomUUID(),
+      expectedVersion: 0,
+    });
+    const afterPrompt = await documentationPreferencePrompt(actor, {});
+    assert.notEqual(beforePrompt, afterPrompt);
+    assert.doesNotMatch(afterPrompt, /Synthetic Fixture|Three/);
+  });
+  it('matches local filing receipts and uses only original first decisions for the active partner', async () => {
+    const { billingBoard } = await import('./visit-board.js');
+    const { digest } = await import('../clinical/connected/shared.js');
+    const { config } = await import('../config.js');
+    const conf = process.env.FHIR_CONNECTIONS_FILE,
+      token = process.env.FHIR_TOKEN_FAKE_CHECK;
+    const baseUrl = 'https://receipt-check.invalid/r4';
+    try {
+      process.env.FHIR_CONNECTIONS_FILE = join(dir, 'test-fhir.json');
+      process.env.FHIR_TOKEN_FAKE_CHECK = 'unused';
+      await writeFile(
+        process.env.FHIR_CONNECTIONS_FILE,
+        JSON.stringify([
+          {
+            mode: 'clinical',
+            practiceId: practice,
+            country: 'CA',
+            name: 'Synthetic EMR',
+            approvalReference: 'test',
+            tokenEnv: 'FHIR_TOKEN_FAKE_CHECK',
+            baseUrl,
+          },
+        ]),
+      );
+      const signedAt = new Date();
+      const target = randomUUID();
+      const range = { from: day, through: day, reconcile: { practiceId: practice, offset: 0 } };
+      const check = async () => (await billingBoard(actor, range)).billing!;
+      await db.withoutActor(async (tx) => {
+        for (let i = 0; i <= 11; i++) {
+          const key = i ? randomUUID() : target,
+            account = randomUUID();
+          await tx.query(
+            "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Fixture','Synthetic check','approved',$4,$2)",
+            [key, actor.userId, patient, signedAt],
+          );
+          const packet = {
+            day,
+            partner: 'sample',
+            kind: 'claim',
+            account: i === 11 ? 'different' : 'test',
+            model: 'fee',
+            code: 'X101A',
+            amount: 3300,
+          };
+          await tx.query(
+            "INSERT INTO private.visit_accounts(id,practice_id,physician_id,patient_id,note_id,kind,source_hash,record_hash,request_hash,packet,stage) VALUES($1,$2,$3,$4,$5,'claim','a','b','c',$6,$7)",
+            [account, practice, actor.userId, patient, key, packet, i ? 'paid' : 'prepared'],
+          );
+          if (i)
+            await tx.query(
+              "INSERT INTO private.visit_account_events(account_id,revision,event_hash,stage,reference,paid_cents) VALUES ($1,1,'f',$2,'S',0),($1,2,'s','paid','S',3300)",
+              [account, i <= 2 ? 'rejected' : 'paid'],
+            );
+        }
+        const stored = (
+          await tx.query(
+            `SELECT p.first_name,p.last_name,p.date_of_birth::text AS dob,p.external_reference,(n.created_at AT TIME ZONE $2)::date::text AS day,n.signed_at FROM public.patient_notes n JOIN public.patients p ON p.id=n.patient_id WHERE n.id=$1`,
+            [target, config.CLINIC_TIME_ZONE],
+          )
+        ).rows[0];
+        const local = {
+          first: stored.first_name,
+          last: stored.last_name,
+          dob: stored.dob,
+          external: stored.external_reference,
+          day: stored.day,
+          timeZone: config.CLINIC_TIME_ZONE,
+        };
+        const hash = digest({
+          noteId: target,
+          patientId: patient,
+          local,
+          signedAt: new Date(stored.signed_at).toISOString(),
+          text: 'Synthetic check',
+        });
+        await tx.query(
+          "INSERT INTO private.fhir_filings(physician_id,practice_id,note_id,source_hash,payload_sha256,destination,patient_ref,encounter_ref,remote_id,verified_at) VALUES($1,$2,$3,$4,'data',$5,'person','encounter','remote',now())",
+          [actor.userId, practice, target, hash, baseUrl],
+        );
+      });
+      const board = await check();
+      const score = board.items.find((r) => r.noteId === target)?.screen?.[0];
+      assert.equal(score?.total, 10);
+      assert.equal(score?.percent, 20);
+      await assert.rejects(
+        billingBoard(actor, { ...range, reconcile: { practiceId: randomUUID(), offset: 0 } }),
+      );
+      const row = async () => {
+        for (let offset = 0; offset < board.items.length; offset += 12) {
+          const page = (await billingBoard(actor, { ...range, reconcile: { practiceId: practice, offset } }))
+            .billing!.reconciliation;
+          assert.ok((page?.rows.length ?? 0) <= 12);
+          const found = page?.rows.find((r) => r.note === target);
+          if (found) return found;
+        }
+      };
+      assert.deepEqual(await row(), { note: target, filing: 'verified', destination: 'partner' });
+      await db.adminPool.query("UPDATE public.patients SET first_name='Corrected' WHERE id=$1", [patient]);
+      assert.equal((await row())?.filing, 'changed');
+    } finally {
+      if (conf === undefined) delete process.env.FHIR_CONNECTIONS_FILE;
+      else process.env.FHIR_CONNECTIONS_FILE = conf;
+      if (token === undefined) delete process.env.FHIR_TOKEN_FAKE_CHECK;
+      else process.env.FHIR_TOKEN_FAKE_CHECK = token;
     }
   });
 });

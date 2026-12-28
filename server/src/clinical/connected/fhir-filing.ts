@@ -274,3 +274,27 @@ async function saveReceipt(
     );
   });
 }
+
+// Reuse the exact filing source, consent and profile checks on a bounded page.
+// This is a local receipt check. It never retries an outstanding external write.
+export async function filingChecks(tx:Executor,actor:Actor,clinic:{id:string;country:string},notes:string[]){
+ const conf=await fhirConnection(clinic.id,clinic.country);
+ const results=new Map<string,'restricted'|'pending'|'verified'|'changed'|'missing'>();
+ if(!conf)return {name:null,results};
+ for(const note of notes){
+  try{
+   const current=await source(actor,note,tx);
+   if(current.clinic.id!==clinic.id)throw new WorkflowError(403,'Clinic changed.');
+   await authorizeProfile(conf,actor,current.patientId,current.local.external,note);
+   const {rows}=await tx.query(`SELECT remote_id IS NULL AS pending,
+    (remote_id IS NOT NULL AND verified_at IS NOT NULL AND source_hash=$4 AND destination=$5) AS verified
+    FROM private.fhir_filings WHERE physician_id=$1 AND practice_id=$2 AND note_id=$3`,
+    [actor.userId,clinic.id,note,current.hash,conf.baseUrl]);
+   results.set(note,rows.some(r=>r.pending)?'pending':rows.some(r=>r.verified)?'verified':rows.length?'changed':'missing');
+  }catch(err){
+   if(!(err instanceof WorkflowError)||err.status>=500)throw err;
+   results.set(note,'restricted');
+  }
+ }
+ return {name:conf.name,results};
+}

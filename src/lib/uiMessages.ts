@@ -92,6 +92,7 @@ import { BILLING_PRIVACY_MESSAGES } from './billingPrivacyMessages';
 import { PRODUCT_CLARITY_MESSAGES } from './productClarityMessages';
 import { ORDER_REQUISITION_MESSAGES } from './orderRequisitionMessages';
 import { VISIT_WORKFLOW_MESSAGES } from './visitWorkflowMessages';
+import { CLINICAL_INTELLIGENCE_MESSAGES } from './clinicalIntelligenceMessages';
 import { FOLLOW_THROUGH_MESSAGES } from './followThroughMessages';
 import { PILOT_REVIEW_MESSAGES } from './pilotReviewMessages';
 import { CLINIC_REVIEW_MESSAGES } from './clinicReviewMessages';
@@ -124,6 +125,7 @@ export const UI_MESSAGES = {
   ...HEIDI_OPENEVIDENCE_MESSAGES,
   ...PILOT_REVIEW_MESSAGES,
   ...FOLLOW_THROUGH_MESSAGES,
+  ...CLINICAL_INTELLIGENCE_MESSAGES,
   ...CLINIC_REVIEW_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.
   'PMID': ['PMID', 'PMID', 'PMID', 'PMID', 'PMID', 'PMID'],

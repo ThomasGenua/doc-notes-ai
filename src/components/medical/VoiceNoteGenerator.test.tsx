@@ -382,6 +382,31 @@ async function applyDictation(patch: Partial<typeof dictation>, rerender: () => 
 }
 
 describe('VoiceNoteGenerator — ambient pipeline', () => {
+  it('finds a live question without inserting interim speech into the saved transcript', async () => {
+    const view = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+    const update = () => view.rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await applyDictation(
+      {
+        isListening: true,
+        previewTranscript: 'Synthetic concern. ',
+        interimTranscript: 'When is follow-up?',
+      },
+      update,
+    );
+    const prompts = screen.getByText('Live visit prompts').closest('section')!;
+    fireEvent.click(prompts.querySelector('button')!);
+    fireEvent.click(screen.getByRole('button', { name: 'When is follow-up?' }));
+    expect(window.getSelection()?.toString().trim()).toBe('When is follow-up?');
+    expect(view.container.querySelector<HTMLTextAreaElement>('#transcript')?.value).toBe('');
+    expect(invoke.mock.calls.some((c) => c[0] === 'voice-to-note')).toBe(false);
+    await applyDictation(
+      { isListening: false, previewTranscript: '', interimTranscript: '', transcript: 'Final text only.' },
+      update,
+    );
+    expect(view.container.querySelector<HTMLTextAreaElement>('#transcript')?.value).toBe('Final text only.');
+    expect(screen.queryByText('When is follow-up?')).toBeNull();
+  });
   it('keeps a single capture style control when the visit and bookmark workspace change', async () => {
     const view = render(<VoiceNoteGenerator />);
     for (const id of ['first', 'second', 'third']) {

@@ -1,3 +1,4 @@
+import {literatureRounds} from './research-rounds.js';
 import { collectionAction } from './research-collections.js';
 import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import { z } from 'zod';
@@ -202,7 +203,25 @@ const threadPayloadSchema = z
   .object({
     question: plainQuestionSchema,
     queryUsed: z.string().trim().min(1).max(1600),
-    selected: z.array(pmidSchema).max(10).refine(ids => new Set(ids).size === ids.length).optional(),
+    manifest: z
+      .array(
+        z
+          .object({
+            design: z.enum(['guideline', 'review', 'trial', 'any']),
+            query: z.string().min(1).max(1600),
+            total: z.int().nonnegative(),
+            pmids: z.array(pmidSchema).max(10),
+          })
+          .strict(),
+      )
+      .length(4)
+      .refine((m) => new Set(m.map((r) => r.design)).size === 4)
+      .optional(),
+    selected: z
+      .array(pmidSchema)
+      .max(10)
+      .refine((ids) => new Set(ids).size === ids.length)
+      .optional(),
     sources: z
       .array(
         z
@@ -214,7 +233,9 @@ const threadPayloadSchema = z
             url: z.string().max(300),
             hash: z.string().regex(/^[a-f0-9]{64}$/),
             pmcid: z.string().max(32).nullable().optional(),
-            evidenceTier: z.enum(['guideline', 'systematic_review', 'randomized_trial', 'observational_or_other']).optional(),
+            evidenceTier: z
+              .enum(['guideline', 'systematic_review', 'randomized_trial', 'observational_or_other'])
+              .optional(),
           })
           .strict(),
       )
@@ -232,7 +253,7 @@ const threadPayloadSchema = z
                   .object({
                     pmid: pmidSchema,
                     quote: z.string().max(1500),
-                    sourceType: z.enum(['abstract','pmc_oa']).optional(),
+                    sourceType: z.enum(['abstract', 'pmc_oa']).optional(),
                     answer: z.string().max(1000).optional(),
                   })
                   .strict(),
@@ -291,7 +312,7 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
       z
         .object({
           question: plainQuestionSchema,
-          design: z.enum(['any', 'trial', 'review', 'guideline']).default('any'),
+          design: z.enum(['any', 'trial', 'review', 'guideline', 'combined']).default('any'),
           since: z.string().regex(/^(?:19\d{2}|20\d{2})?$/).default(''),
           maxResults: z.number().int().min(1).max(10).default(8),
           includePmcOpenAccess: z.boolean().default(true),
@@ -301,50 +322,21 @@ export async function researchDeepAction(actor: Actor, action: string, raw: unkn
         .strict(),
       raw,
     );
-    const queryUsed = buildNaturalPubmedQuery(body.question, body.design, body.since);
     return withProvider(actor, async () => {
-      let result: unknown;
-      try {
-        result = JSON.parse(
-          await retrieve('esearch', {
-            term: queryUsed,
-            retmode: 'json',
-            retmax: String(body.maxResults),
-            sort: 'relevance',
-          }),
-        );
-      } catch (e) {
-        if (e instanceof WorkflowError) throw e;
-        throw new WorkflowError(502, 'PubMed search could not be read.');
-      }
-      const found = parse(
-        z.object({
-          esearchresult: z.object({
-            idlist: z.array(pmidSchema).max(10),
-            count: z.string().regex(/^\d+$/),
-            querytranslation: z.string().max(12000).optional(),
-          }),
+      const { ids, manifest, ...summary } = await literatureRounds(body, (term, limit) =>
+        retrieve('esearch', {
+          term,
+          retmode: 'json',
+          retmax: String(limit),
+          sort: 'relevance',
         }),
-        result,
-      ).esearchresult;
-
-      if (!found.idlist.length) {
-        return {
-          queryUsed,
-          queryTranslation: found.querytranslation ?? queryUsed,
-          total: found.count,
-          sources: [] as DeepResearchSource[],
-          retrievedAt: new Date().toISOString(),
-        };
-      }
-
-      const sources = await readCitations(found.idlist, body.includePmcOpenAccess);
+      );
+      const sources = ids.length ? await readCitations(ids, body.includePmcOpenAccess) : [];
       return {
-        queryUsed,
-        queryTranslation: found.querytranslation ?? queryUsed,
-        total: found.count,
-        followupProvider: followupProvider(),
+        ...summary,
+        ...(body.design === 'combined' ? { manifest } : {}),
         sources,
+        followupProvider: followupProvider(),
         retrievedAt: new Date().toISOString(),
       };
     });
@@ -407,6 +399,8 @@ Rules:
 - Every quote MUST appear verbatim in the named PMID's supplied text.
 - Never fabricate numbers, p-values, NNTs, guideline endorsements or Canadian formulary coverage.
 - Never diagnose or prescribe for an individual patient.
+- Distinguish guideline statements, syntheses and individual trials. Contrast disagreement only for comparable populations and outcomes, citing both sides.
+- Identify gaps in the supplied material. Never infer a consensus or absence of evidence from a limited search.
 - Preserve uncertainty, negation, absolute vs relative effects and missing data explicitly.`;
 
     let rawBrief: unknown;
@@ -512,8 +506,17 @@ Rules:
       raw,
     );
     const pmids = new Set(body.payload.sources.map(s => s.pmid));
-    if (pmids.size !== body.payload.sources.length || body.payload.selected?.some(p => !pmids.has(p)) ||
-        body.payload.turns.some(t => t.claims.some(c => !pmids.has(c.pmid)))) {
+    if (
+      body.payload.manifest?.some(
+        (r) =>
+          r.pmids.some((p) => !pmids.has(p)) ||
+          r.total < r.pmids.length ||
+          new Set(r.pmids).size !== r.pmids.length,
+      ) ||
+      pmids.size !== body.payload.sources.length ||
+      body.payload.selected?.some((p) => !pmids.has(p)) ||
+      body.payload.turns.some((t) => t.claims.some((c) => !pmids.has(c.pmid)))
+    ) {
       throw new WorkflowError(400, 'Check the selected sources and cited identifiers.');
     }
     const hash = digest({ id: body.id, title: body.title, mode: body.mode, payload: body.payload });

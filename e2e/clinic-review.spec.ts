@@ -171,3 +171,46 @@ test('compares two public regional excerpts locally with distinct sources', asyn
   await expect(panel.locator('blockquote')).toHaveCount(0);
   expect(sent).toEqual([]);
 });
+
+test('live prompts select the source without changing the consultation or sending a question', async ({
+  alicePage: page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
+  await openApp(page);
+  const patient = { first: 'Prompts', last: 'Local-' + randomUUID().slice(0, 8) };
+  await page.getByRole('button', { name: 'Patients', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Add Patient', exact: true }).first().click();
+  await page.locator('#firstName').fill(patient.first);
+  await page.locator('#lastName').fill(patient.last);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(listName(patient)).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
+  await page.locator('#scribe-patient').click();
+  await page.getByRole('option', { name: listName(patient) }).click();
+  await expect(page.getByText(/Loading saved visit/)).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /I have obtained/ }).check();
+  const source = 'Synthetic concern. When is follow-up? No history of diabetes.';
+  const editor = page.locator('#transcript');
+  const requests: string[] = [];
+  page.on('request', (r) => {
+    if (/\/clinical\/connected\/research|\/voice-to-note|\/ask-guidance/.test(r.url()))
+      requests.push(new URL(r.url()).pathname);
+  });
+  await editor.fill(source);
+  const panel = page
+    .locator('section')
+    .filter({ has: page.getByText('Live visit prompts', { exact: true }) })
+    .last();
+  await panel.getByRole('button', { name: 'Open', exact: true }).click();
+  await panel.getByRole('button', { name: 'When is follow-up?' }).click();
+  await expect(editor).toBeFocused();
+  expect(
+    await editor.evaluate((field: HTMLTextAreaElement) =>
+      field.value.slice(field.selectionStart, field.selectionEnd).trim(),
+    ),
+  ).toBe('When is follow-up?');
+  await expect(editor).toHaveValue(source);
+  await editor.fill('Another synthetic concern.');
+  await expect(panel.getByText('When is follow-up?')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});

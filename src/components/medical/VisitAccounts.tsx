@@ -1,3 +1,4 @@
+import { VisitChecks } from './VisitChecks';
 import { FirstReportReview, ReportFilterLabel, type ReportFilter } from './FirstReportReview';
 import { DenialReview } from './DenialReview';
 import { OhipFeeReview } from './OhipFeeReview';
@@ -589,11 +590,15 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   const results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   if (region.clinicalRegion !== 'CA' || region.province !== 'ON') return null;
-  async function refresh() {
+  async function refresh(offset?: number) {
     setActive('');
+    const reconcile = offset == null ? undefined : { practiceId: data?.practiceId, offset };
     setError(false);
     setData(null);
-    const result = await client.run<{ billing: ClinicBilling | null }>('visit-accounts/board', range);
+    const result = await client.run<{ billing: ClinicBilling | null }>(
+      'visit-accounts/board',
+      reconcile ? { ...range, reconcile } : range,
+    );
     if (result) {
       setData(result.billing);
       setError(!result.billing);
@@ -699,7 +704,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
         <Button
           variant="outline"
           disabled={client.busy || !range.from || !range.through || range.through < range.from}
-          onClick={refresh}
+          onClick={() => void refresh()}
         >
           <RefreshCw className="size-4" />
           {ui('Review visits')}
@@ -750,6 +755,18 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               setQuery('');
               setList(filter);
               results.current?.focus();
+            }}
+          />
+          <VisitChecks
+            board={data}
+            flags={flags}
+            dollars={dollars}
+            check={(offset) => void refresh(offset)}
+            open={(note) => {
+              setActive(note);
+              setList('all');
+              setQuery('');
+              requestAnimationFrame(() => document.getElementById('billing-visit-' + note)?.focus());
             }}
           />
           <DenialReview history={data.denials} />
@@ -843,6 +860,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                 <div key={key} className="py-2">
                   <button
                     type="button"
+                    id={'billing-visit-' + key}
                     aria-expanded={active === key}
                     className="flex w-full flex-wrap items-center gap-2 py-2 text-left"
                     onClick={() => setActive(key === active ? '' : key)}

@@ -1,3 +1,4 @@
+import { LiveVisit } from './LiveVisit';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Undo2, Users, AudioLines, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -199,6 +200,7 @@ export function VoiceNoteGenerator({
   const [transcript, setTranscript] = useState("");
   const [markers,setMarkers] = useState<VisitMarker[]>([]);
   const transcriptEditor = useRef<HTMLTextAreaElement>(null);
+  const previewSource = useRef<HTMLParagraphElement>(null);
   const retainedPlayer = useRef<HTMLAudioElement>(null);
   const [transcriptTab,setTranscriptTab] = useState('raw');
   const [intakeSelection, setIntakeSelection] = useState<IntakeSelection | null>(null);
@@ -684,6 +686,8 @@ export function VoiceNoteGenerator({
       });
     },
   });
+  // Keep provisional speech out of the saved transcript and all generation inputs.
+  const provisional = isListening ? (previewTranscript ?? '') + (interimTranscript ?? '') : '';
   useEffect(() => {
     if (workspace.status === 'conflict' && isRecording) pauseListening();
   }, [workspace.status, isRecording, pauseListening]);
@@ -2060,10 +2064,7 @@ export function VoiceNoteGenerator({
           {isListening && (previewTranscript || interimTranscript) && (
             <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg space-y-1">
               <p className="text-xs text-muted-foreground">{ui("Live preview — the recording is transcribed when you stop")}</p>
-              <p className="text-sm text-muted-foreground italic">
-                {previewTranscript}
-                {interimTranscript}
-              </p>
+              <p ref={previewSource} className="text-sm text-muted-foreground italic">{provisional}</p>
             </div>
           )}
 
@@ -2081,6 +2082,33 @@ export function VoiceNoteGenerator({
           )}
 
           <PersonalDictionary disabled={encounterActive || busy} />
+          {!attachedId && (isListening || !!transcript) && <LiveVisit
+            key={JSON.stringify(['live',user?.id,encounterPatientId,appointmentId,workspace.captureId,activeTemplate?.name])}
+            text={provisional || transcript}
+            template={activeTemplate?.name}
+            canadian={workspaceRegion.clinicalRegion==='CA'}
+            locate={(start,end)=>{
+              if (provisional) {
+                const node = previewSource.current?.firstChild;
+                if (!node || node.textContent !== provisional) return;
+                const range = document.createRange();
+                range.setStart(node, start);
+                range.setEnd(node, end);
+                const selection = window.getSelection();
+                selection?.removeAllRanges();
+                selection?.addRange(range);
+                previewSource.current?.scrollIntoView?.({ block: 'nearest' });
+                return;
+              }
+              setTranscriptTab('raw');
+              requestAnimationFrame(()=>{
+                const editor=transcriptEditor.current;
+                if(!editor || editor.value!==transcript)return;
+                editor.focus();
+                editor.setSelectionRange(start,end);
+                editor.scrollTop=Math.max(0,editor.scrollHeight*start/transcript.length-editor.clientHeight/2);
+              });
+            }}/>}
           {!attachedId && <ScribeMoments
             key={JSON.stringify(['bookmarks',user?.id,encounterPatientId,appointmentId,workspace.captureId])}
             raw={transcriptEditor} text={transcript} audio={audio} player={retainedPlayer}

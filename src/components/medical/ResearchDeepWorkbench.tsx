@@ -1,5 +1,16 @@
 import { useState } from 'react';
-import { BookOpen, Copy, ExternalLink, GraduationCap, Layers, Loader2, Printer, Save, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  Copy,
+  ExternalLink,
+  GraduationCap,
+  Layers,
+  Loader2,
+  Printer,
+  Save,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
@@ -33,6 +44,12 @@ import {
   type SavedCitation,
 } from '@/lib/literatureReview';
 
+type SearchRound = {
+  design: 'trial' | 'guideline' | 'review' | 'any';
+  query: string;
+  total: number;
+  pmids: string[];
+};
 interface OntarioOdbBadge {
   term: string;
   status: 'listed' | 'limited-use' | 'non-benefit' | 'not-found' | 'outdated';
@@ -87,6 +104,7 @@ interface SavedThread {
   payload: {
     question: string;
     queryUsed: string;
+    manifest?: SearchRound[];
     selected?: string[];
     sources: Array<{
       pmid: string;
@@ -168,7 +186,8 @@ export function ResearchDeepWorkbench({
   const ontario = province === 'ON';
   const client = useWorkflowClient(`research-deep:${scope}`);
   const [question, setQuestion] = useState('');
-  const [design, setDesign] = useState<'any' | 'trial' | 'review' | 'guideline'>('any');
+  const [design, setDesign] = useState<'any' | 'trial' | 'review' | 'guideline' | 'combined'>('any');
+  const [manifest, setManifest] = useState<SearchRound[]>([]);
   const [since, setSince] = useState('');
   const [includeOa, setIncludeOa] = useState(true);
   const [confirmed, setConfirmed] = useState(false);
@@ -207,6 +226,7 @@ export function ResearchDeepWorkbench({
     setBriefNotice('');
     setTierFilter('all');
     setCoverage(null);
+    setManifest([]);
     setQueryUsed('');
     setQuestion('');
     setFollowup('');
@@ -383,6 +403,7 @@ export function ResearchDeepWorkbench({
     setActiveThreadId(null);
     setActiveThreadVersion(0);
     setQuestion('');
+    setManifest([]);
     setQueryUsed(refs.map((s) => s.pmid + '[PMID]').join(' OR '));
     setSources(
       refs.map((s) => ({
@@ -428,6 +449,7 @@ export function ResearchDeepWorkbench({
     if (!q || q.length < 5 || !confirmed || !canReplace()) return;
     const res = await client.run<{
       queryUsed: string;
+      manifest?: SearchRound[];
       sources: DeepSource[];
       followupProvider?: string | null;
     }>('research-deep/deep-search', {
@@ -452,6 +474,7 @@ export function ResearchDeepWorkbench({
     setTierFilter('all');
     setCoverage(null);
     setSaveNotice('');
+    setManifest(res.manifest ?? []);
     setQueryUsed(res.queryUsed);
     setProvider(res.followupProvider ?? null);
     approve('');
@@ -544,6 +567,7 @@ export function ResearchDeepWorkbench({
       payload: {
         question: question.trim(),
         queryUsed,
+        ...(manifest.length ? { manifest } : {}),
         selected: selected.map((s) => s.pmid),
         sources: sources.map(({ pmid, title, journal, date, hash, pmcid, evidenceTier }) => ({
           pmid,
@@ -584,6 +608,7 @@ export function ResearchDeepWorkbench({
     setActiveThreadId(t.id);
     setActiveThreadVersion(t.version);
     setQuestion(t.payload.question);
+    setManifest(t.payload.manifest ?? []);
     setQueryUsed(t.payload.queryUsed);
     setTurns(t.payload.turns);
     setSources(
@@ -698,7 +723,11 @@ export function ResearchDeepWorkbench({
         busy={client.busy}
         open={openList}
       />
-      <EvidenceDifferences key={JSON.stringify([scope, region])} region={region} sources={current ? selected : []} />
+      <EvidenceDifferences
+        key={JSON.stringify([scope, region])}
+        region={region}
+        sources={current ? selected : []}
+      />
       {/* Main plain-question search */}
       <div className="space-y-2">
         <details className="rounded border bg-muted/15 px-3 py-2 text-xs">
@@ -718,7 +747,9 @@ export function ResearchDeepWorkbench({
                   setConfirmed(false);
                 }}
               >
-                <span translate="no">{starter.topic}: {starter.question}</span>
+                <span translate="no">
+                  {starter.topic}: {starter.question}
+                </span>
               </Button>
             ))}
           </div>
@@ -741,6 +772,7 @@ export function ResearchDeepWorkbench({
           <select
             className="rounded border bg-background px-2.5 py-2 text-sm"
             value={design}
+            disabled={client.busy}
             onChange={(e) => {
               setDesign(e.target.value as typeof design);
               setConfirmed(false);
@@ -748,6 +780,7 @@ export function ResearchDeepWorkbench({
             aria-label={ui('Study design filter')}
           >
             <option value="any">{ui('Any study design')}</option>
+            <option value="combined">{ui('Compare four PubMed searches')}</option>
             <option value="guideline">{ui('Guideline')}</option>
             <option value="review">{ui('Systematic review')}</option>
             <option value="trial">{ui('Randomized controlled trial')}</option>
@@ -758,6 +791,7 @@ export function ResearchDeepWorkbench({
             maxLength={4}
             className="rounded border bg-background px-2.5 py-2 text-sm"
             value={since}
+            disabled={client.busy}
             onChange={(e) => {
               setSince(e.target.value);
               setConfirmed(false);
@@ -766,13 +800,26 @@ export function ResearchDeepWorkbench({
             aria-label={ui('Published since (optional)')}
           />
           <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={includeOa} onChange={(e) => setIncludeOa(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={includeOa}
+              disabled={client.busy}
+              onChange={(e) => {
+                setIncludeOa(e.target.checked);
+                setConfirmed(false);
+              }}
+            />
             {ui('Include PMC Open Access full-text excerpts (up to 3)')}
           </label>
         </div>
 
         <label className="flex items-start gap-2 text-xs">
-          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+          <input
+            type="checkbox"
+            disabled={client.busy}
+            checked={confirmed}
+            onChange={(e) => setConfirmed(e.target.checked)}
+          />
           <span>
             {ui(
               'I confirmed this general clinical question contains no patient-identifying details. Retrieve matching PubMed and PMC Open Access literature.',
@@ -952,7 +999,11 @@ export function ResearchDeepWorkbench({
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(formatDeepBriefCpdStarter(question, brief, sources));
-                    setBriefNotice(ui('Canadian CPD reflection starter copied — review and paste into your Personal Learning Journal.'));
+                    setBriefNotice(
+                      ui(
+                        'Canadian CPD reflection starter copied — review and paste into your Personal Learning Journal.',
+                      ),
+                    );
                   } catch {
                     setBriefNotice(ui('Could not copy. Please try again.'));
                   }
@@ -963,7 +1014,11 @@ export function ResearchDeepWorkbench({
               </Button>
             </div>
           </div>
-          {briefNotice && <p role="status" className="text-xs text-muted-foreground">{briefNotice}</p>}
+          {briefNotice && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {briefNotice}
+            </p>
+          )}
           <p className="text-sm whitespace-pre-wrap leading-relaxed" translate="no">
             {brief.summary}
           </p>
@@ -1286,13 +1341,52 @@ export function ResearchDeepWorkbench({
         </div>
       )}
 
+      {!!manifest.length && (
+        <details open className="rounded-lg border p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">{ui('Compare four PubMed searches')}</summary>
+          <p className="my-2 text-xs text-muted-foreground">
+            {ui(
+              'Search counts overlap. Up to eight unique records are retrieved across designs. Review sources before synthesis.',
+            )}
+          </p>
+          {manifest.map((r) => (
+            <details className="border-t py-2" key={r.design}>
+              <summary className="cursor-pointer">
+                {
+                  {
+                    guideline: ui('Guideline'),
+                    review: ui('Systematic review'),
+                    trial: ui('Randomized controlled trial'),
+                    any: ui('Any study design'),
+                  }[r.design]
+                }{' '}
+                · {r.total}
+              </summary>
+              <p translate="no" className="break-words text-xs">
+                {r.query}
+              </p>
+              {r.pmids
+                .filter((id) => sources.some((s) => s.pmid === id))
+                .map((id) => (
+                  <p key={id} translate="no" className="py-1 text-xs">
+                    {id} · {sources.find((s) => s.pmid === id)?.title}
+                  </p>
+                ))}
+            </details>
+          ))}
+        </details>
+      )}
       {/* Retrieved source cards */}
       {sources.length > 0 && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
             {ui('PubMed query')}: <span translate="no">{queryUsed}</span>
           </p>
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={ui('Filter by evidence level')}>
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label={ui('Filter by evidence level')}
+          >
             <Button
               type="button"
               size="sm"

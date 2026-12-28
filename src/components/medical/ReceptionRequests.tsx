@@ -4,7 +4,9 @@ import { apiPost } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { formatUiClinicDayTime } from '@/lib/clinicTime';
 import { DESK_CALL_REASONS } from '@/lib/officeStaff';
+import type { AutomatedReminders } from '@/lib/api/database.types';
 type Data = {
+  reminders?: AutomatedReminders;
   audits?: Array<{
     id: string;
     visit: string;
@@ -54,12 +56,23 @@ export function ReceptionRequests({
     acknowledge?: { note: string; version: number },
     provider = selected,
     audit?: { id: string; version: number },
+    reminder?: AutomatedReminders['items'][number],
   ) {
     setBusy(true);
     setFailed(false);
     setConfirm('');
     setResult(null);
     try {
+      if (reminder) {
+        const attempt = await apiPost('/front-desk/reminder', {
+          practiceId,
+          clinicianId: provider,
+          appointment: reminder.id,
+          hash: reminder.hash,
+          consentVerified: true,
+        });
+        if (!attempt.data) setFailed(true);
+      }
       const response = await apiPost<Data>('/front-desk/reception', {
         practiceId,
         clinicianId: provider,
@@ -127,6 +140,68 @@ export function ReceptionRequests({
                   </button>
                 ))}
               </div>
+            )}
+            {!!result.reminders?.items.length && (
+              <details className="rounded-md border p-3">
+                <summary className="cursor-pointer font-semibold">
+                  {ui('Automated appointment calls')}
+                </summary>
+                <p>
+                  {ui(
+                    'One call per booking, 1–48 hours before the visit. Verify the number, consent and local calling hours first.',
+                  )}
+                </p>
+                {!result.reminders.open && <p>{ui('Calling hours are 9 am to 6 pm clinic time.')}</p>}
+                {result.reminders.items.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center gap-2 border-t py-2">
+                    <strong>{r.patient}</strong>
+                    <span>
+                      {r.dob} · {r.phone} · {formatUiClinicDayTime(new Date(r.at), language)}
+                    </span>
+                    {r.state ? (
+                      <span role="status">
+                        {
+                          {
+                            requested: ui('Call requested · no response recorded'),
+                            reserved: ui('Call status uncertain'),
+                            unknown: ui('Call status uncertain'),
+                            acknowledged: ui('Reminder acknowledged'),
+                            callback: ui('Callback requested'),
+                            changed: ui('Booking changed after call request'),
+                          }[r.state]
+                        }
+                      </span>
+                    ) : confirm === r.id ? (
+                      <>
+                        <p>
+                          {ui(
+                            'The call mentions an appointment without giving the name, time or clinic. Key 1 acknowledges, 2 requests a callback and 3 stops reminders.',
+                          )}
+                        </p>
+                        <Button
+                          size="sm"
+                          onClick={() => void load(undefined, undefined, selected, undefined, r)}
+                        >
+                          {ui('Consent and number verified · call now')}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setConfirm('')}>
+                          {ui('Cancel')}
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!result.reminders?.open}
+                        onClick={() => setConfirm(r.id)}
+                      >
+                        {ui('Review reminder')}
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                {result.reminders.more && <p>{ui('Showing the first 50 bookings.')}</p>}
+              </details>
             )}
             {result.calls.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-3 border-t py-2">

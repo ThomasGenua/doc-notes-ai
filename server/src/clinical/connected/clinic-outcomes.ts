@@ -1,3 +1,4 @@
+import { huddle } from './huddle.js';
 import { clinicFinance } from './clinic-finance.js';
 import { config } from '../../config.js';
 import { z } from 'zod';
@@ -154,7 +155,9 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
       ? parse(z.object({ fingerprint: z.string().length(64), owner: id }).strict(), raw)
       : null;
   const share =
-    action === 'sharing' ? parse(z.object({ practiceId: id, enabled: z.boolean() }).strict(), raw) : null;
+    action === 'sharing' || action === 'huddle-sharing'
+      ? parse(z.object({ practiceId: id, enabled: z.boolean() }).strict(), raw)
+      : null;
   if (!ack && !share && action !== 'finance') {
     if (!['list', 'alerts'].includes(action)) throw new WorkflowError(400, 'Unknown clinic operation.');
     parse(z.object({}).strict(), raw);
@@ -175,7 +178,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
     if (!member || (share && share.practiceId !== clinic.id))
       throw new WorkflowError(403, 'Current clinical membership required.');
     if (action === 'finance') return clinicFinance(tx, actor, clinic, member.joined_at, raw);
-    if (share) {
+    if (share && action === 'sharing') {
       if (share.enabled)
         await tx.query(
           `INSERT INTO private.metric_sharing(practice_id,physician_id,joined_at) VALUES($1,$2,$3)
@@ -213,6 +216,14 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
     return {
       clinic,
       alerts: items,
+      huddle: await huddle(
+        tx,
+        clinic.id,
+        actor.userId,
+        clinic.role === 'owner',
+        member.joined_at,
+        action === 'huddle-sharing' ? share?.enabled : undefined,
+      ),
       metrics: await metrics(tx, actor, clinic.id, clinic.role !== 'provider'),
     };
   });

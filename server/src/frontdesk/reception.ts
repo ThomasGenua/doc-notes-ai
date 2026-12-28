@@ -1,3 +1,4 @@
+import { automatedReminderRoutes, upcomingCalls } from './automated-reminders.js';
 import type { Express } from 'express';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -53,6 +54,7 @@ export function receptionStep(path: string, data: Record<string, string>, speech
 }
 
 export function receptionRoutes(app: Express) {
+  automatedReminderRoutes(app);
   app.post(route, limiter(120, 60000), async (req, res) => {
     const s = dialSettings();
     const form = z.record(z.string(), z.string()).safeParse(req.body);
@@ -284,6 +286,7 @@ export function receptionRoutes(app: Express) {
       );
       return {
         team,
+        reminders: await upcomingCalls(tx,staff,practiceId,clinicianId),
         audits: audits.slice(0, 50),
         calls: calls.slice(0, 50),
         accounts: accounts.slice(0, 50),

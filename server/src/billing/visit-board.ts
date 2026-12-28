@@ -1,3 +1,5 @@
+import { filingChecks } from '../clinical/connected/fhir-filing.js';
+import { claimScreen } from './claim-screen.js';
 import { firstReports } from './first-reports.js';
 import { denialHistory } from './denial-history.js';
 import { z } from 'zod';
@@ -94,11 +96,18 @@ async function missedServices(
   return matches;
 }
 
-async function visits(tx: Executor, actor: Actor, from: string, through: string) {
+async function visits(
+  tx: Executor,
+  actor: Actor,
+  from: string,
+  through: string,
+  check?: { practiceId: string; offset: number },
+) {
   // Pull by service date, including completed appointments for which a chart note was never started.
   const access = await practiceBilling(tx, actor);
   if (!access) return null;
   const { clinic, contract } = access;
+  if (check && check.practiceId !== clinic.id) throw new WorkflowError(409, 'Refresh clinic billing.');
   const book = await readBook(tx, actor.userId, clinic.id);
   const batches = (
     await tx.query(
@@ -233,6 +242,23 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
       )
       .map((r) => r.noteId),
   );
+  const screens = await claimScreen(
+    tx,
+    actor.userId,
+    clinic.id,
+    contract,
+    page
+      .filter(
+        (r) =>
+          r.signed &&
+          r.noteId &&
+          !r.reportId &&
+          !r.hasAdvice &&
+          ((r.localRevision && r.claims === 1 && !r.stage && ['draft', 'ready'].includes(r.local)) ||
+            (!r.claims && r.stage === 'prepared' && r.kind === 'claim' && r.model === 'fee')),
+      )
+      .map((r) => r.noteId),
+  );
   const items = page.map((r) => {
     const rules =
       r.localRevision || (!r.stage && book.version) ? scheduleFor(book, r.day) : rulesFor(r.day, contract);
@@ -262,6 +288,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     return {
       ...r,
       firstReport: reports.get(r.noteId),
+      screen: screens.get(r.noteId),
       missingServices: cues.get(r.noteId) ?? [],
       unbilled: flag === 'missing' && r.day <= today,
       flag,
@@ -282,7 +309,49 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
       }),
     };
   });
+  const signed = page.filter((r) => r.signed && r.noteId);
+  const reconcile = async (offset: number) => {
+    const selection = signed.slice(offset, offset + 12);
+    const { name, results } = await filingChecks(
+      tx,
+      actor,
+      clinic,
+      selection.map((r) => r.noteId),
+    );
+    const accounts = await tx.query(
+      `SELECT id FROM private.visit_accounts WHERE physician_id=$1 AND practice_id=$2
+     AND id=ANY($3::uuid[]) AND kind='claim' AND packet->>'partner'=$4 AND packet->>'account'=$5
+     AND (packet->>'protocol' IS NULL OR packet->>'protocol'=$6)`,
+      [
+        actor.userId,
+        clinic.id,
+        selection.map((r) => r.accountId).filter(Boolean),
+        contract?.partner ?? null,
+        contract?.account ?? null,
+        contract?.claimProtocol ?? null,
+      ],
+    );
+    const current = new Set(accounts.rows.map((r) => r.id));
+    return {
+      name,
+      offset,
+      total: signed.length,
+      rows: selection.map((r) => ({
+        note: r.noteId,
+        filing: results.get(r.noteId) ?? 'disabled',
+        destination:
+          r.kind === 'claim'
+            ? current.has(r.accountId)
+              ? 'partner'
+              : 'changed'
+            : r.localRevision
+              ? 'ohip'
+              : 'other',
+      })),
+    };
+  };
   return {
+    reconciliation: check ? await reconcile(check.offset) : undefined,
     denials: await denialHistory(tx, actor.userId, clinic.id),
     feeBook: bookSummary(book),
     paymentReminders: await paymentReminders({ tx, actor, clinic: clinic.id, today }),
@@ -306,7 +375,14 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
 export function billingBoard(actor: Actor, raw: unknown) {
   const range = parse(
     z
-      .object({ from: z.iso.date(), through: z.iso.date() })
+      .object({
+        from: z.iso.date(),
+        through: z.iso.date(),
+        reconcile: z
+          .object({ practiceId: id, offset: z.int().min(0).max(499) })
+          .strict()
+          .optional(),
+      })
       .strict()
       .refine((b) => b.from <= b.through && Date.parse(b.through) - Date.parse(b.from) <= 366 * 86400000),
     raw,
@@ -314,7 +390,7 @@ export function billingBoard(actor: Actor, raw: unknown) {
   return practiceTransaction(
     actor,
     async (tx) => {
-      const billing = await visits(tx, actor, range.from, range.through);
+      const billing = await visits(tx, actor, range.from, range.through, range.reconcile);
       if (billing)
         await tx.query(
           `INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,new_values) VALUES($1,$1,'view','visit_accounts',$2::jsonb)`,

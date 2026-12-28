@@ -75,6 +75,80 @@ describe('private research notebook — restricted database',{skip:!process.env.
     await library.workbenchLibraryAction(owner,'withdraw',{id:lid,confirmed:true});assert.equal((await entry()).items[0]!.source_available,false);
     await assert.rejects(notebook.researchNotebookAction(owner,'save-learning',{...learningBody(),id:randomUUID()}),{status:409});await assert.rejects(research.researchAction(owner,'recheck',{libraryId:lid,libraryHash,confirmed:true}),{status:404});
   });
+  it('saves all four queries and only retained references in the clinician’s private thread', async (t) => {
+    await reserveMockPubMed(t, db.pool);
+    const { researchDeepAction } = await import('./research-deep.js');
+    const requests: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: URL | string | Request) => {
+      const url = new URL(String(input));
+      assert.equal(url.hostname, 'eutils.ncbi.nlm.nih.gov');
+      requests.push(url.pathname);
+      return url.pathname.includes('esearch')
+        ? Response.json({ esearchresult: { count: '1', idlist: ['12345'] } })
+        : new Response(medline);
+    });
+    const search = {
+      question: 'blood pressure exercise',
+      design: 'combined',
+      includePmcOpenAccess: false,
+      noPatientData: true,
+      confirmed: true,
+    };
+    await assert.rejects(researchDeepAction(owner, 'deep-search', { ...search, confirmed: false }));
+    assert.equal(requests.length, 0);
+    const result = (await researchDeepAction(owner, 'deep-search', search)) as {
+      queryUsed: string;
+      manifest: Array<{ query: string; pmids: string[] }>;
+      sources: Array<{
+        pmid: string;
+        title: string;
+        journal: string;
+        date: string;
+        hash: string;
+        url: string;
+      }>;
+    };
+    assert.equal(requests.length, 5);
+    assert.equal(result.sources.length, 1);
+    assert.equal(new Set(result.manifest.map((r) => r.query)).size, 4);
+    const payload = {
+      queryUsed: result.queryUsed,
+      question: search.question,
+      manifest: result.manifest,
+      turns: [],
+      sources: result.sources.map(({ pmid, title, journal, date, hash, url }) => ({
+        pmid,
+        title,
+        journal,
+        date,
+        hash,
+        url,
+      })),
+    };
+    const save = {
+      id: randomUUID(),
+      title: 'Synthetic comparison',
+      mode: 'cited_chat',
+      payload,
+      expectedVersion: 0,
+      mutationId: randomUUID(),
+      confirmed: true,
+      noPatientData: true,
+    };
+    await assert.rejects(
+      researchDeepAction(owner, 'thread-save', {
+        ...save,
+        payload: { ...payload, manifest: result.manifest.map((r) => ({ ...r, pmids: ['98765'] })) },
+      }),
+    );
+    await researchDeepAction(owner, 'thread-save', save);
+    const list = async (user: typeof owner) =>
+      ((await researchDeepAction(user, 'thread-list', {})) as { items: Array<{ payload: typeof payload }> })
+        .items;
+    assert.deepEqual((await list(owner))[0]?.payload.manifest, result.manifest);
+    assert.equal((await list(peer)).length, 0);
+    assert.equal(requests.length, 5);
+  });
   it('paginates saved entries without losing or duplicating the boundary row',async()=>{
     for(let i=0;i<31;i++)await notebook.researchNotebookAction(owner,'save-question',{...questionBody(),id:randomUUID(),name:`Synthetic question ${i}`});
     const list=(cursor?:string)=>notebook.researchNotebookAction(owner,'list',{kind:'research-question',...(cursor?{cursor}:{})}) as Promise<{items:Array<{id:string}>;nextCursor:string|null}>;

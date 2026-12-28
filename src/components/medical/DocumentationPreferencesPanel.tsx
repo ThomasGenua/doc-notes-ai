@@ -43,7 +43,7 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
     return () => { requestEpoch.current++; };
   }, [noteId, language, open]);
 
-  const run = async (action: 'observe' | 'save' | 'undo' | 'delete' | 'list', ruleId?: DocumentationRule, row?: DocumentationPreference, enabled?: boolean) => {
+  const run = async (action: 'learn' | 'observe' | 'save' | 'undo' | 'delete' | 'list', ruleId?: DocumentationRule, row?: DocumentationPreference, enabled?: boolean) => {
     if (operation.current || busy) return;
     operation.current = true;
     const generation = epoch.current;
@@ -58,7 +58,7 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
       });
       if (epoch.current !== generation) return;
       setState(result); retry.current = null;
-      setMessage(action === 'observe' ? ui('Presentation edits checked.') : action === 'list' ? null : action === 'delete' ? ui('Preference removed.') : ui('Preference saved for future drafts.'));
+      setMessage(action==='learn'?ui('Matching signed notes reviewed: {count}',{count:result.reviewed??0}):action === 'observe' ? ui('Presentation edits checked.') : action === 'list' ? null : action === 'delete' ? ui('Preference removed.') : ui('Preference saved for future drafts.'));
     } catch (problem) {
       // The service's own message is shown as it came; only this screen's wording is translated.
       if (epoch.current === generation) setError(problem instanceof Error ? problem.message : ui('Could not confirm documentation preferences'));
@@ -76,6 +76,8 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
     {open && <>
       <p className="text-sm text-muted-foreground">{ui('Check repeated presentation edits, then approve a preference for future drafts with this section structure and language. Existing notes stay as written.')}</p>
       <p className="text-xs text-muted-foreground">{ui('Layout and vital-sign formatting are checked. Preferences store only a rule name. Examples use placeholders.')}</p>
+      <p className="text-xs text-muted-foreground">{ui('Compare my last 40 edited and signed notes. Only exact layout changes with matching headings and language count. Approve each preference separately.')}</p>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void run('learn')}>{ui('Learn layout from signed notes')}</Button>
       {busy && <p role="status">{ui('Loading…')}</p>}
       {/* Translated where they are set, so the catalog check can see each one. */}
       {error && <p role="alert" className="text-sm text-destructive">{error === LOAD_FAILED ? ui('Could not load documentation preferences.') : error}</p>}

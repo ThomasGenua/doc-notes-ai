@@ -1,3 +1,4 @@
+import {signedLayout} from './layout-history.js';
 import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import { withActor, type Actor, type Executor } from '../db.js';
@@ -16,6 +17,7 @@ export interface DocumentationState {
   preferences: DocumentationPreference[];
   observations: Array<{ rule_id: DocumentationRule; count: number }>;
   language: string;
+  reviewed?:number;
 }
 interface Scope { key: string; language: string }
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -57,11 +59,65 @@ async function state(tx: Executor, actor: Actor, scope: Scope): Promise<Document
 export async function documentationAction(actor: Actor, action: string, body: Record<string, unknown>): Promise<DocumentationState> {
   const allowed = ['noteId', 'ruleIds', 'ruleId', 'expectedVersion', 'preferenceId', 'mutationId', 'enabled'];
   if (Object.keys(body).some(key => !allowed.includes(key))) throw new InstructionError(400, 'Only presentation rule identifiers may be submitted');
-  if (!['list', 'observe', 'save', 'undo', 'delete'].includes(action)) throw new InstructionError(404, 'No such preference operation');
+  if (!['list', 'observe', 'save', 'undo', 'delete','learn'].includes(action)) throw new InstructionError(404, 'No such preference operation');
   return withActor(actor, async tx => {
     const scope = await noteScope(tx, actor, body.noteId);
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['documentation:' + actor.userId]);
     if (action === 'list') return state(tx, actor, scope);
+    if (action === 'learn') {
+      const rows = (
+        await tx.query<{
+          id: string;
+          sections: unknown;
+          note_language: string | null;
+          ai_draft: string;
+          notes: string;
+        }>(
+          `SELECT n.id,n.sections,n.note_language,n.ai_draft,n.notes FROM public.patient_notes n
+       JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL
+       WHERE n.physician_id=$1 AND n.signed_by=$1 AND n.signed_at IS NOT NULL AND n.status='approved'
+         AND n.ai_draft IS NOT NULL AND n.notes IS NOT NULL AND n.ai_draft<>n.notes
+         AND length(n.notes)<=100000 AND length(n.ai_draft)<=100000
+         AND NOT EXISTS(SELECT FROM public.consent_directives d WHERE d.patient_id=p.id AND d.physician_id=$1
+          AND d.effective_on<=public.clinic_today() AND (d.withdrawn_on IS NULL OR d.withdrawn_on>public.clinic_today()))
+       ORDER BY n.signed_at DESC,n.id LIMIT 40`,
+          [actor.userId],
+        )
+      ).rows;
+      const keys: string[] = [],
+        rules: DocumentationRule[] = [];
+      let reviewed = 0;
+      for (const row of rows) {
+        let past: Scope;
+        try {
+          past = documentationScope(row.sections, row.note_language);
+        } catch {
+          continue;
+        }
+        if (scope.key !== past.key || scope.language !== past.language) continue;
+        reviewed++;
+        for (const rule of signedLayout(row.ai_draft, row.notes)) {
+          keys.push(digest(actor.userId + ':' + row.id));
+          rules.push(rule);
+        }
+      }
+      await tx.query(
+        `INSERT INTO public.physician_documentation_observations(physician_id,scope_key,language,rule_id,encounter_key)
+        SELECT $1,$2,$3,c.rule,c.key FROM unnest($4::text[],$5::text[]) AS c(rule,key)
+        WHERE NOT EXISTS(SELECT FROM public.physician_documentation_observations o
+         WHERE o.physician_id=$1 AND o.scope_key=$2 AND o.language=$3 AND o.rule_id=c.rule AND o.encounter_key=c.key)
+        LIMIT greatest(0,2000-(SELECT count(*) FROM public.physician_documentation_observations WHERE physician_id=$1))
+        ON CONFLICT DO NOTHING`,
+        [actor.userId, scope.key, scope.language, rules, keys],
+      );
+      if (rows.length)
+        await tx.query(
+          `INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id)
+        SELECT $1,$1,'view','documentation_layout',n.id,n.patient_id FROM public.patient_notes n WHERE n.physician_id=$1 AND n.id=ANY($2::uuid[])`,
+          [actor.userId, rows.map((r) => r.id)],
+        );
+      return { ...(await state(tx, actor, scope)), reviewed };
+    }
     if (action === 'observe') {
       if (!Array.isArray(body.ruleIds) || body.ruleIds.length > DOCUMENTATION_RULES.length) throw new InstructionError(400, 'Invalid presentation observations');
       const rules = [...new Set(body.ruleIds.map(rule))];

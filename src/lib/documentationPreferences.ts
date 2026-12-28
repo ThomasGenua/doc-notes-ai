@@ -19,6 +19,7 @@ export interface DocumentationState {
   preferences: DocumentationPreference[];
   observations: Array<{ rule_id: DocumentationRule; count: number }>;
   language: string;
+  reviewed?:number;
 }
 export const DOCUMENTATION_RULE_LABELS: Record<DocumentationRule, string> = {
   bullets: 'Use bullet points',
@@ -198,7 +199,7 @@ export function detectDocumentationEdits(
 }
 
 export async function documentationPreferenceAction(
-  action: 'list' | 'observe' | 'save' | 'undo' | 'delete',
+  action: 'list' | 'learn' | 'observe' | 'save' | 'undo' | 'delete',
   body: {
     noteId: string;
     ruleIds?: DocumentationRule[];

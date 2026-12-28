@@ -440,7 +440,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       {!isDemoMode && user?.id && <SafetyInbox key={'safety-'+user.id} onOpenPatient={onOpenPatient}/>}
       {!isDemoMode && user?.id && <MorningChangeList key={user.id} onOpenPatient={onOpenPatient}/>}
       {!isDemoMode && user?.id && <WorkloadPanel key={'workload-' + user.id} />}
-      {!isDemoMode && user?.id && <ClinicOutcomesPanel key={'outcomes-'+user.id} />}
+      {!isDemoMode && user?.id && <ClinicOutcomesPanel key={'outcomes-'+user.id} onNavigate={onNavigate} />}
       {!isDemoMode && <TeamHandoffPanel />}
       {!isDemoMode && <PracticeWorkPanel />}
       {!isDemoMode && <WorkbenchConsultInbox />}

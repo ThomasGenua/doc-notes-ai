@@ -24,6 +24,7 @@ export interface VisitAccountRow {
   local?: string | null;
   localRevision?:string|null;
   localItems?:OntarioItem[]|null;
+  screen?: Array<{channel:'ohip'|'partner';code:string;total:number;rejected:number;reason:string|null;amount:number;percent:number;low:number;high:number}>;
   firstReport?: {
     channel: 'ohip' | 'partner';
     status: 'pending' | 'paid' | 'adjusted' | 'rejected';
@@ -65,6 +66,7 @@ export interface DenialSummary {
   reasons: Array<{code: string; count: number}>;
 }
 export interface ClinicBilling {
+  reconciliation?:{name:string|null;offset:number;total:number;rows:{note:string;filing:'pending'|'verified'|'missing'|'disabled'|'restricted'|'changed';destination:'partner'|'changed'|'ohip'|'other'}[]};
   denials?: DenialSummary[];
   claimProtocol?: 'services-v2';
   feeBook:OntarioBook;
@@ -219,6 +221,7 @@ export interface ClinicOutcomes {
  clinic:{id:string;name:string;role:string;country?:string;subdivision?:string|null}|null;
  alerts?:ClinicAlert[];
  metrics?:ClinicMetric[];
+ huddle?:{day:string;sharing:boolean;clinicians:number;visits:number;overlaps:number;overdue:number;bookings:number;unconfirmed:number;unsigned:number};
 }
 export interface ContinuityTimeline {
   identity?:string;
@@ -7643,3 +7646,17 @@ export interface ClinicalSafetyPage {
     overdue: boolean;
   }>;
 }
+
+export type AutomatedReminders = {
+  open: boolean;
+  more: boolean;
+  items: {
+    id: string;
+    at: string;
+    patient: string;
+    dob: string;
+    phone: string;
+    hash: string;
+    state: 'requested' | 'reserved' | 'unknown' | 'acknowledged' | 'callback' | 'changed' | null;
+  }[];
+};
