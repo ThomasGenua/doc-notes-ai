@@ -229,3 +229,33 @@ export function ontarioLineRate(
     return null;
   return rate * units;
 }
+
+// Review a historical service against the clinic's dated, verified terms.
+// A missing observation window is always reported as incomplete.
+export type OntarioHistoryTerms = {
+  unitCents?: number;
+  maxUnits?: number;
+  minutesPerUnit?: number;
+  requiresAny?: string[];
+  excludes?: string[];
+  frequency?: { days: number; maxUnits: number };
+};
+export function reviewOntarioHistory(
+  terms: OntarioHistoryTerms,
+  service: { units: number; minutes: number | null; billed: number },
+  peers: { has: (key: string) => boolean },
+  recentUnits: number,
+  coveredDays: number,
+) {
+  const flags: ('rate'|'units'|'duration'|'companion'|'conflict'|'history'|'frequency')[] = [];
+  if (terms.unitCents && terms.unitCents * service.units !== service.billed) flags.push('rate');
+  if (terms.maxUnits && service.units > terms.maxUnits) flags.push('units');
+  if (terms.minutesPerUnit && (service.minutes == null || service.minutes < terms.minutesPerUnit * service.units)) flags.push('duration');
+  if (terms.requiresAny?.length && !terms.requiresAny.some(c => peers.has(c))) flags.push('companion');
+  if (terms.excludes?.some(c => peers.has(c))) flags.push('conflict');
+  if (terms.frequency) {
+    if (recentUnits > terms.frequency.maxUnits) flags.push('frequency');
+    else if (coveredDays < terms.frequency.days) flags.push('history');
+  }
+  return flags;
+}

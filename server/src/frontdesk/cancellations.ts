@@ -61,7 +61,7 @@ export async function cancellationAction(staff:string,action:string,raw:unknown)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[v.mutationId,w.id,b.practiceId,b.clinicianId,chart.id,staff,v.type,v.minutes,v.first,v.last,v.part]);
       return {saved:true};
     }
-    const v=action==='board'?{kind:'board' as const,...slot.parse(raw)}:action==='claim'?{kind:'claim' as const,...slot.extend({entryId:id}).strict().parse(raw)}:
+    const v=action==='board'?{kind:'board' as const,...slot.parse(raw)}:action==='next'?{kind:'claim' as const,...slot.parse(raw),entryId:null}:action==='claim'?{kind:'claim' as const,...slot.extend({entryId:id}).strict().parse(raw)}:
       action==='outcome'?{kind:'outcome' as const,...slot.extend({offerId:id,outcome:z.enum(['released','no-answer','declined','booked'])}).strict().parse(raw)}:null;
     if(!v)throw new FrontDeskRefusal(400,'invalid_request','Unknown cancellation action.');
     const a=(await tx.query(`SELECT id,patient_id,appointment_type,scheduled_at,duration_minutes,status,scheduled_at>clock_timestamp() AS future
@@ -88,14 +88,14 @@ export async function cancellationAction(staff:string,action:string,raw:unknown)
       return {available:!!available,candidates,mine:offer,booked};
     }
     if(v.kind==='claim'){
-      if(mine&&active.entry_id===v.entryId)return {claimed:true};
+      if(mine&&(!v.entryId||active.entry_id===v.entryId))return {claimed:true};
       if(!available)return conflict('This opening is no longer available to offer.');
-      const entry=(await tx.query(`SELECT e.id ${join} WHERE ${eligible} AND e.id=$8
+      const entry=(await tx.query(`SELECT e.id ${join} WHERE ${eligible} AND ($8::uuid IS NULL OR e.id=$8)
         AND NOT EXISTS(SELECT 1 FROM ${offers} o WHERE o.entry_id=e.id AND (o.outcome IN ('calling','booked') OR (slot_id=$9 AND outcome IN ('no-answer','declined'))))
-        FOR UPDATE OF e,w FOR SHARE OF p`,[...args,v.entryId,v.slotId])).rows[0];
+        ORDER BY e.enrolled_at,e.id LIMIT 1 FOR UPDATE OF e,w FOR SHARE OF p`,[...args,v.entryId,v.slotId])).rows[0];
       if(!entry)return conflict('This patient is no longer eligible for this opening.');
       await tx.query(`INSERT INTO ${offers}(slot_id,entry_id,clinician_id,staff_id,starts_at,ends_at,expires_at)
-        VALUES($1,$2,$3,$4,$5,$5::timestamptz+make_interval(mins=>$6),least($5::timestamptz,clock_timestamp()+interval '10 minutes'))`,[v.slotId,v.entryId,b.clinicianId,staff,a.scheduled_at,a.duration_minutes]);
+        VALUES($1,$2,$3,$4,$5,$5::timestamptz+make_interval(mins=>$6),least($5::timestamptz,clock_timestamp()+interval '10 minutes'))`,[v.slotId,entry.id,b.clinicianId,staff,a.scheduled_at,a.duration_minutes]);
       return {claimed:true};
     }
     const old=(await tx.query(`SELECT o.id,o.outcome,o.booking_id,o.entry_id FROM ${offers} o JOIN ${ledger} e ON e.id=o.entry_id

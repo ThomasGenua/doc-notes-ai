@@ -4,7 +4,9 @@ import { Input } from '@/components/ui/input';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { formatClinicTime } from '@/lib/clinicTime';
-import type { ChartReview } from '@/lib/api/database.types';
+import { ImpactReview, DecisionReview, DecisionHistory } from './ImpactReview';
+import { SupportingPacket } from './SupportingPacket';
+import type { ChartReview, EvidenceAssessment } from '@/lib/api/database.types';
 
 export function ChartReviewPanel({
   patientId,
@@ -18,7 +20,7 @@ export function ChartReviewPanel({
   const [data, set] = useState<ChartReview | null>(null);
   const [years, select] = useState(3),
     [query, search] = useState('');
-  async function load(n: number, update?: ChartReview['updates'][number]) {
+  async function load(n: number, update?: ChartReview['updates'][number], assessment?: EvidenceAssessment) {
     set(null);
     select(n);
     const result = await client.run<ChartReview>(
@@ -26,6 +28,7 @@ export function ChartReviewPanel({
       {
         patientId,
         years: n,
+        ...(assessment ? { assessment } : {}),
         ...(update ? { event: update.id, generation: update.generation, confirmed: true } : {}),
       },
     );
@@ -91,11 +94,14 @@ export function ChartReviewPanel({
                   {notice}
                 </p>
               ))}
-              <Button size="sm" variant="outline" onClick={() => load(years, row)}>
-                {ui('Mark reviewed for this chart')}
-              </Button>
+              <DecisionReview decisions={data.decisions ?? []} onReview={(a) => load(years, row, a)} />
             </article>
           ))}
+          <DecisionHistory items={data.assessments ?? []} />
+          <ImpactReview key={patientId} patientId={patientId} onOpenNote={onOpenNote} />
+          {data.visits.length > 0 && (
+            <SupportingPacket key={'support-' + patientId} patientId={patientId} visits={data.visits} />
+          )}
           <Input
             type="search"
             aria-label={ui('Find a visit or test')}

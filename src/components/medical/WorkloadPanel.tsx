@@ -13,9 +13,11 @@ export function WorkloadPanel() {
     [days, select] = useState(30),
     [query, search] = useState('');
   const [waiting, filter] = useState(false);
+  const [compare, setCompare] = useState('');
   async function load(n: number) {
     select(n);
     set(null);
+    setCompare('');
     set(await client.run<ClinicalWorkload>('continuity/workload', { days: n }));
   }
   const rows = data?.referrals.filter(
@@ -23,6 +25,9 @@ export function WorkloadPanel() {
       (!waiting || r.outstanding > 0 || r.unreviewed > 0) &&
       [r.specialty, r.destination].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   );
+  const comparisons = data?.referrals
+    .filter((r) => r.specialty === compare && r.destination && r.returned >= 3 && r.median != null)
+    .sort((a, b) => a.median! - b.median!);
   return (
     <details
       className="rounded-xl border bg-card p-4 text-sm"
@@ -77,6 +82,34 @@ export function WorkloadPanel() {
           <p className="text-xs text-muted-foreground">
             {ui('Weekday hours')} · 08:00–18:00 · {data.zone}
           </p>
+          <label className="flex flex-wrap items-center gap-2">
+            {ui('Compare report times by specialty')}
+            <select
+              className="max-w-full rounded border bg-background p-2"
+              value={compare}
+              onChange={(e) => setCompare(e.target.value)}
+            >
+              <option value="">—</option>
+              {Array.from(new Set(data.referrals.map((r) => r.specialty)))
+                .sort()
+                .map((s) => s && <option key={s}>{s}</option>)}
+            </select>
+          </label>
+          {compare && (
+            <section className="rounded border p-3">
+              <p>{ui('At least three reports per destination. Confirm availability and clinical fit.')}</p>
+              {comparisons?.length ? (
+                comparisons.map((r) => (
+                  <p key={r.destination} className="mt-1 tabular-nums">
+                    <strong>{r.destination}</strong> · {ui('Median days')} {r.median} · {ui('Reports')}{' '}
+                    {r.returned}/{r.sent}
+                  </p>
+                ))
+              ) : (
+                <p>{ui('Insufficient data')}</p>
+              )}
+            </section>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <Input
               type="search"

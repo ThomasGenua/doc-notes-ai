@@ -95,7 +95,58 @@ export interface AccountReview {
   partner?: string;
   prior: string | null;
 }
+export interface EvidenceAssessment {
+  decisionId: string;
+  version: number;
+  applicability: string;
+  limitations: string;
+  disposition: 'revisit' | 'unchanged' | 'uncertain';
+}
+export interface ClinicalImpact {
+  corrections: {
+    note: string;
+    addendum: string;
+    amended: string;
+    created: string;
+    artifact: string;
+    category: 'letter' | 'referral' | 'handoff' | 'instructions' | 'packet' | 'claim' | 'partner';
+    outcome: 'addressed' | 'unaffected' | null;
+  }[];
+  medication: {
+    name: string;
+    dosage: string | null;
+    frequency: string | null;
+    status: string | null;
+    at: string;
+  }[];
+  symptoms: { name: string; score: number; at: string }[];
+  partial: boolean;
+}
+export interface SupportingSources {
+  stamp: string;
+  notes: { id: string; at: string; body: string; additions: { at: string; body: string }[] }[];
+}
 export interface ChartReview {
+  decisions: {
+    id: string;
+    version: number;
+    title: string;
+    state: string;
+    due: string | null;
+    choice: string | null;
+    criteria: string | null;
+    at: string;
+  }[];
+  assessments: {
+    pmid: string;
+    publication: string;
+    decision: string;
+    applicability: string;
+    limitations: string;
+    disposition: EvidenceAssessment['disposition'];
+    at: string;
+    changed: boolean;
+  }[];
   visits: { id: string; at: string; label: string | null; diagnosis: string | null; addenda: number }[];
   total: number;
   partial: boolean;
@@ -133,6 +184,7 @@ export interface ClinicalWorkload {
     specialty: string | null;
     destination: string | null;
     sent: number;
+    returned: number;
     outstanding: number;
     oldest: string | null;
     median: number | null;
@@ -7486,4 +7538,35 @@ export interface OntarioVisit {
     items: OntarioItem[];
     advice: Array<{ day: string; reference: string; lines: OntarioAdvice[] }>;
   }>;
+}
+
+export type PartnerStage = 'new' | 'meeting' | 'sandbox' | 'pilot' | 'won' | 'lost';
+export interface PartnerOperations {
+  leads: {
+    lead: string;
+    stage: PartnerStage;
+    nextContact: string | null;
+    overdue: boolean | null;
+    version: number;
+  }[];
+  periods: {
+    month: string;
+    currency: string;
+    invoices: number;
+    commission: string;
+    subscriptions: number;
+    renewals: number;
+    unclassified: number;
+    gross: string;
+  }[];
+  settlements: {
+    month: string;
+    currency: string;
+    invoices: number;
+    commission: string;
+    version: number;
+    deductions: string;
+    received: string;
+    reference: string;
+  }[];
 }

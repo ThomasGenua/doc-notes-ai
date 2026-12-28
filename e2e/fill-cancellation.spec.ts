@@ -26,7 +26,8 @@ test('reception records phone consent, fills a cancellation and sees the confirm
     await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
     const cancelled=page.getByRole('group',{name:new RegExp('Original Cancelled'+suffix+'$')});
     await cancelled.getByRole('button',{name:'Cancel visit',exact:true}).click();await cancelled.getByRole('button',{name:'Yes, cancel it'}).click();
-    await cancelled.getByRole('button',{name:'Fill this cancellation'}).click();await cancelled.getByRole('button',{name:'Hold for my call'}).click();
+    await cancelled.getByRole('button',{name:'Fill this cancellation'}).click();await expect(cancelled.getByRole('button',{name:'Hold for my call'})).toBeVisible();
+    await cancelled.getByRole('button',{name:'Hold for the longest waiting match'}).click();
     await expect(cancelled.getByText('4165550101')).toBeVisible();await cancelled.getByRole('button',{name:'Patient accepts — book this slot'}).click();
     await expect(page.getByRole('group',{name:new RegExp('Synthetic Waiting'+suffix+'$')})).toBeVisible();
     await page.reload();await page.getByLabel('Date',{exact:true}).fill(day);

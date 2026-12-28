@@ -86,7 +86,33 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
     assert.equal((await chart(ids[0])).updates[0]!.id, event);
     await assert.rejects(continuity(peer, 'review-citation', target));
     await assert.rejects(continuity(owner, 'review-citation', { ...target, confirmed: false }));
-    await continuity(owner, 'review-citation', target);
+    const choice = randomUUID();
+    await db.withActor(owner, async (tx) => {
+      await tx.query("SET LOCAL app.connected_workflow_write='on'");
+      await tx.query(
+        "INSERT INTO public.care_cases(id,patient_id,physician_id,kind,title,state,payload,due_on) VALUES($1,$2,$3,'decision','Synthetic','open','{}',public.clinic_today())",
+        [choice, ids[0], owner.userId],
+      );
+    });
+    const assessment = {
+      decisionId: choice,
+      version: 1,
+      applicability: 'Synthetic relevance',
+      limitations: 'Uncertain',
+      disposition: 'revisit',
+    };
+    await assert.rejects(
+      continuity(owner, 'review-citation', { ...target, assessment: { ...assessment, version: 2 } }),
+      { status: 409 },
+    );
+    await assert.rejects(continuity(owner, 'review-citation', { ...target, patientId: ids[1], assessment }), {
+      status: 409,
+    });
+    const saved = (await continuity(owner, 'review-citation', { ...target, assessment })) as {
+      assessments: { changed: boolean; applicability: string }[];
+    };
+    assert.equal(saved.assessments[0]!.changed, false);
+    assert.equal(saved.assessments[0]!.applicability, assessment.applicability);
     await assert.rejects(continuity(owner, 'review-citation', target));
     assert.equal((await chart(ids[0])).updates.length, 0);
     assert.equal((await chart(ids[1])).updates.length, 1);

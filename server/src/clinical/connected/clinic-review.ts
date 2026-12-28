@@ -9,6 +9,16 @@ const decision = request.extend({
   event: z.string().regex(/^[1-9][0-9]{0,17}$/),
   generation: id,
   confirmed: z.literal(true),
+  assessment: z
+    .object({
+      decisionId: id,
+      version: z.int().positive(),
+      applicability: z.string().trim().min(3).max(1200),
+      limitations: z.string().trim().min(3).max(1200),
+      disposition: z.enum(['revisit', 'unchanged', 'uncertain']),
+    })
+    .strict()
+    .optional(),
 });
 
 // No search is created here. Changes stay local, and acknowledgements never
@@ -21,13 +31,33 @@ export async function chartReview(tx: Tx, actor: Actor, action: string, raw: unk
   const args = [actor.userId, patientId];
   const scope = [...args, years];
   if (update) {
+    const a = update.assessment;
+    if (
+      a &&
+      !(
+        await tx.query(
+          "SELECT FROM public.care_cases WHERE physician_id=$1 AND patient_id=$2 AND kind='decision' AND id=$3 AND version=$4 FOR SHARE",
+          [...args, a.decisionId, a.version],
+        )
+      ).rowCount
+    )
+      throw new WorkflowError(409, 'Review the current version of the decision on this chart.');
     const saved = await tx.query(
-      `INSERT INTO private.chart_evidence_reviews(physician_id,patient_id,generation,event_seq)
-   SELECT l.physician_id,l.patient_id,l.generation,e.seq FROM private.patient_watches l
+      `INSERT INTO private.chart_evidence_reviews(physician_id,patient_id,generation,event_seq,decision_id,decision_version,applicability,limitations,disposition)
+   SELECT l.physician_id,l.patient_id,l.generation,e.seq,$5,$6,$7,$8,$9 FROM private.patient_watches l
    JOIN private.research_watch_events e ON e.generation=l.generation AND e.detected_at>=l.since
    WHERE l.physician_id=$1 AND l.patient_id=$2 AND l.generation=$3 AND e.seq=$4
    ON CONFLICT DO NOTHING`,
-      [...args, update.generation, update.event],
+      [
+        ...args,
+        update.generation,
+        update.event,
+        a?.decisionId ?? null,
+        a?.version ?? null,
+        a?.applicability ?? null,
+        a?.limitations ?? null,
+        a?.disposition ?? null,
+      ],
     );
     if (!saved.rowCount) throw new WorkflowError(409, 'Refresh this chart before reviewing the publication.');
   }
@@ -72,12 +102,38 @@ export async function chartReview(tx: Tx, actor: Actor, action: string, raw: unk
       args,
     )
   ).rows;
+  const decisions = (
+    await tx.query(
+      `SELECT id,version,title,state,due_on AS due,payload->'decisionMemory'->>'choice' AS choice,
+   payload->'decisionMemory'->>'revisitWhen' AS criteria,updated_at AS at
+   FROM public.care_cases WHERE patient_id=$2 AND physician_id=$1 AND kind='decision'
+   ORDER BY (state='open') DESC, updated_at DESC,id LIMIT 51`,
+      args,
+    )
+  ).rows;
+  const assessments = (
+    await tx.query(
+      `SELECT e.pmid,e.title AS publication,c.title AS decision,
+    r.applicability,r.limitations,r.disposition,r.reviewed_at AS at,c.version<>r.decision_version AS changed
+    FROM private.chart_evidence_reviews r JOIN private.research_watch_events e ON e.seq=r.event_seq AND e.generation=r.generation
+    JOIN public.care_cases c ON c.id=r.decision_id AND c.physician_id=r.physician_id AND c.patient_id=r.patient_id
+    WHERE r.physician_id=$1 AND r.patient_id=$2 ORDER BY r.reviewed_at DESC,r.event_seq DESC LIMIT 51`,
+      args,
+    )
+  ).rows;
   return {
+    decisions: decisions.slice(0, 50),
+    assessments: assessments.slice(0, 50),
     visits: visits.slice(0, 100),
     total: visits[0]?.total ?? 0,
     labs: labs.slice(0, 50),
     updates: updates.slice(0, 30),
-    partial: visits.length > 100 || labs.length > 50 || updates.length > 30,
+    partial:
+      assessments.length > 50 ||
+      decisions.length > 50 ||
+      visits.length > 100 ||
+      labs.length > 50 ||
+      updates.length > 30,
   };
 }
 
@@ -115,6 +171,7 @@ export async function workload(tx: Tx, actor: Actor, raw: unknown) {
   WHERE r.physician_id=$1 AND r.sent_at IS NOT NULL AND r.status IS DISTINCT FROM 'cancelled'
  )
  SELECT specialty,specialist_name AS destination,count(*)::int AS sent,
+ count(*) FILTER(WHERE report_received_at>=sent_at)::int AS returned,
  count(*) FILTER(WHERE report_received_at IS NULL)::int AS outstanding,
  count(*) FILTER(WHERE report_received_at IS NOT NULL AND acknowledged_at IS NULL)::int AS "unreviewed",
  min(day) FILTER(WHERE report_received_at IS NULL) AS oldest,

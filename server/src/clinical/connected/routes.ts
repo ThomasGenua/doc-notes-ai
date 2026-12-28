@@ -88,7 +88,7 @@ export function connectedWorkflowRoutes(app: Express) {
       const ohipRelease =
         group === 'ohip' && ['download', 'submitted', 'worksheet', 'audit-package'].includes(action);
       const access =
-        ohipRelease ||
+        ohipRelease || (group==='continuity'&&['packet-sources','packet-export'].includes(action)) ||
         group === 'emr-context' ||
         (group === 'fhir-filing' && action !== 'status') ||
         ['receipt-status', 'send', 'export', 'suggest', 'check-cards'].includes(action)

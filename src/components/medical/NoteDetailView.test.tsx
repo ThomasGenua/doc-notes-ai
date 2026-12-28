@@ -47,6 +47,8 @@ let upsertFails = false;
 
 /** Rows a table answers a list query with; empty unless a test sets them. */
 const tableRows: Record<string, unknown[]> = {};
+const activeClinician = vi.hoisted(() => ({ id: 'phys-1' }));
+let delayedTemplates: Promise<unknown[]> | undefined;
 
 /** A PostgREST-shaped builder that resolves to an empty result. */
 function query(table?: string): Record<string, unknown> {
@@ -59,6 +61,10 @@ function query(table?: string): Record<string, unknown> {
     'gt', 'gte', 'lt', 'lte', 'not', 'or', 'order', 'limit', 'range',
   ]) {
     builder[method] = () => builder;
+  }
+  if (table === 'note_templates' && delayedTemplates) {
+    const pending = delayedTemplates;
+    builder.then = (resolve: (value: unknown) => void) => pending.then(data => resolve({ data, error: null }));
   }
   builder.delete = () => {
     deletedFrom.push(table ?? '');
@@ -103,7 +109,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'phys-1' } }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: activeClinician.id } }) }));
 const toastCalls: Array<{ title?: unknown; description?: unknown }> = [];
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: (call: { title?: unknown; description?: unknown }) => { toastCalls.push(call); } }) }));
 vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: vi.fn() }) }));
@@ -1177,6 +1183,28 @@ describe('reading a saved note', () => {
 });
 
 describe('visit templates', () => {
+  it('ignores templates that arrive after switching clinician accounts', async () => {
+    let finish!: (rows: unknown[]) => void;
+    delayedTemplates = new Promise(resolve => { finish = resolve; });
+    const note = { ...baseNote, status: 'draft' as const };
+    const view = () => <DemoModeProvider><NoteDetailView note={note} onBack={noop} onSave={noop} patients={PATIENTS} /></DemoModeProvider>;
+    try {
+      const screenView = renderRaw(view());
+      await screen.findByLabelText(/^notes$/i);
+      delayedTemplates = undefined;
+      activeClinician.id = 'phys-2';
+      tableRows.note_templates = [{ id: 'new', name: 'New account template' }];
+      screenView.rerender(view());
+      fireEvent.keyDown(screen.getByRole('button', { name: /templates/i }), { key: 'Enter' });
+      expect(await screen.findByText('New account template')).toBeTruthy();
+      await act(async () => finish([{ id: 'old', name: 'Old account template' }]));
+      expect(screen.queryByText('Old account template')).toBeNull();
+      expect(screen.getByText('New account template')).toBeTruthy();
+    } finally {
+      activeClinician.id = 'phys-1';
+      delayedTemplates = undefined;
+    }
+  });
   it('offers visit templates on an empty new note and fills the note with blanks to complete', async () => {
     render(<NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />);
     const starters = screen.getByRole('group', { name: 'Start from a visit template' });

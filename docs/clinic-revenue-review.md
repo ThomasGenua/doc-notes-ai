@@ -1,8 +1,10 @@
 # Clinic revenue and chart review
 
-Apply API migrations through `0146_chart_evidence_links.sql`. Migration `0145_ohip_period_reviews.sql` adds private clinician statements and month-end records. Use synthetic data in an isolated environment to rehearse the workflow. No partner or ministry connection is enabled by these migrations.
+Apply API migrations through `0148_clinical_impact.sql`. Migrations 0147 and 0148 add partner operations, versioned decision links and correction reviews. Migration `0145_ohip_period_reviews.sql` adds private clinician statements and month-end records. Use synthetic data in an isolated environment to rehearse the workflow. No partner or ministry connection is enabled by these migrations.
 
 ## Billing review
+
+Start with the [90-day billing audit](historical-billing-audit.md) for historical exports and optional clinic comparisons. Use the existing visit and month-end workflows for ongoing billing.
 
 Open **End of Day → Visit billing and reconciliation** as a clinician with an active Ontario practice. The [Ontario workflow](ohip-workflow.md) describes access, dated schedules, eligibility and test files.
 
@@ -51,3 +53,13 @@ Reception sees assigned work for covered clinicians and can acknowledge an assig
 - Link only an existing de-identified research question. Literature matches and notices detected after linking are reviewed separately for each chart. Chart identifiers stay local. Check the publication and its applicability before acting.
 - In note review, choose the specialty and inspect matching passages and measurement differences. English keyword matches can include negations and past history. The review leaves the note unchanged.
 - Open **My workload and referral times** on the dashboard. Choose 30, 90 or 365 days. Signing times use the clinic time zone and weekday hours of 08:00–18:00. Unsigned notes and overdue tasks are current counts. Median days measure time from sending to receiving a report for referrals sent in the period. Review outstanding and unacknowledged reports separately.
+
+## From research to follow-up
+
+Open a patient’s continuity timeline and expand **Longitudinal review and linked evidence**.
+
+- For a linked article, optionally choose a related decision. Document applicability, limitations and your assessment. Saving marks the article reviewed on this chart and captures the decision version. Refresh if the decision changed before saving. A subsequent change is flagged in the assessment history. These are clinician-authored assessments. They never update orders or send chart data to PubMed.
+- **Corrections and treatment history** shows explicitly linked letters, sent referrals, instructions, handoffs, released packets and accessible claim records that predate an addendum. Review each item and record whether it was unaffected or follow-up was completed. Contact recipients separately and record the clinical action in the appropriate record. Unlinked documents and external copies require a separate check. Prescription entries and changes between successive scores for the same screening instrument describe recorded history. Verify actual use, clinical significance and timing independently.
+- **Insurance and disability paperwork** accepts up to eight signed visits and 24 exact excerpts. Check addenda, select a purpose and topic, and highlight the minimum supporting text. The API checks access, consent directives, the original text and the source snapshot again before download. Ambiguous excerpts and changes require review. Files may contain identifying clinical information. Store them securely and follow the clinic’s release process. The export is a draft for review, with no eligibility determination or automatic filing.
+- **Compare report times by specialty** on the dashboard includes destinations with three or more dated reports received after or at referral. Medians measure time from sending to receiving a report. Confirm current availability with the recipient.
+- In **Specialty review**, prioritize topics on this device. Only fixed topic keys are stored, scoped to the account and specialty. All original checks remain available. Review status resets after a note edit.

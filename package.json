@@ -13,6 +13,8 @@
     "build:extension": "node extension/build.mjs",
     "check:bundle-scope": "node scripts/check-bundle-scope.mjs",
     "check:extension": "node extension/build.mjs --check",
+    "audit:billing": "tsx scripts/build-billing-audit.ts",
+    "test:billing-audit": "tsx scripts/test-billing-audit.ts",
     "demo:hype": "tsx scripts/build-hype-demo.ts",
     "test:hype": "tsx scripts/test-hype-demo.ts",
     "guidance:review": "tsx scripts/print-guidance-review.ts",

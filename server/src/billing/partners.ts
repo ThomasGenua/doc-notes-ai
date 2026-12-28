@@ -1,3 +1,4 @@
+import { channelLedger, manageChannel } from './channel-operations.js';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Express } from 'express';
@@ -188,7 +189,7 @@ export async function partnerPerformance(tx: Executor, p: Channel) {
     )
   ).rows;
   const counts = (
-    await tx.query(
+    await tx.query<{ paid: number; active: number; upcoming: number }>(
       `WITH paid AS (SELECT DISTINCT subscription_id FROM private.channel_earnings WHERE partner=$1),
    subscriptions AS (SELECT stripe_subscription_id AS id,status,current_period_end,cancel_at_period_end FROM public.gptdoc_subscriptions
    UNION SELECT stripe_subscription_id,status,current_period_end,cancel_at_period_end FROM public.practice_subscriptions
@@ -201,6 +202,7 @@ export async function partnerPerformance(tx: Executor, p: Channel) {
   ).rows[0];
   return {
     ...counts,
+    ...(await channelLedger(tx, p.code)),
     clinics: clinics.map((row) => {
       const contract = p.clinics.find((c) => c.practiceId === row.id);
       return {
@@ -219,6 +221,12 @@ export function channelRoutes(app: Express) {
     const p = (await channels()).find((p) => p.code === req.params.code);
     if (!p) return res.sendStatus(404);
     return res.json({ name: p.name, code: p.code, sso: !!p.oidc && !!process.env[p.oidc.secretEnv] });
+  });
+  app.post('/partners/operations', authenticate, limiter(30, 60000), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const status = await manageChannel(adminPool, req.actor.userId, await channels(), req.body);
+    if (status !== 200) return res.sendStatus(status);
+    return res.json({ saved: true });
   });
   app.post('/partners/onboarding', authenticate, limiter(30, 60000), async (req, res) => {
     const status = await onboarding(adminPool, req.actor.userId, req.body);

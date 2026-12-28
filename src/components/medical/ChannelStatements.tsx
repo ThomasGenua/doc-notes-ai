@@ -1,18 +1,10 @@
+import { ChannelOperations } from './ChannelOperations';
+import type { PartnerOperations } from '@/lib/api/database.types';
 import { useState } from 'react';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
-type Period = {
-  month: string;
-  currency: string;
-  invoices: number;
-  subscriptions: number;
-  renewals: number;
-  unclassified: number;
-  gross: string;
-  commission: string;
-};
 type Enrollment = {
   services: boolean;
   statusUpdates: boolean;
@@ -23,7 +15,7 @@ type Enrollment = {
   stage: string;
   changed: string | null;
 };
-type Statement = {
+type Statement = PartnerOperations & {
   clinics: Enrollment[];
   active: number;
   paid: number;
@@ -32,7 +24,6 @@ type Statement = {
   code: string;
   total: number;
   verified: number;
-  periods: Period[];
 };
 export function ChannelStatements() {
   const ui = useUiTranslation();
@@ -55,6 +46,23 @@ export function ChannelStatements() {
         practiceId: clinic.id,
         version: clinic.version,
         stage,
+      });
+      if (response.data?.saved) await load();
+      else setFailed(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function record(partner: string, body: Record<string, unknown>) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const response = await apiPost<{ saved: boolean }>('/partners/operations', {
+        ...body,
+        partner,
+        confirmed: true,
       });
       if (response.data?.saved) await load();
       else setFailed(true);
@@ -105,6 +113,9 @@ export function ChannelStatements() {
             {ui('Paid subscriptions')} · {p.paid} · {ui('Active')} · {p.active} ·{' '}
             {ui('Renewing within 30 days')} · {p.upcoming}
           </p>
+          {p.leads && p.settlements && (
+            <ChannelOperations data={p} busy={busy} save={(values) => record(p.code, values)} />
+          )}
           {!!p.clinics?.length && (
             <section className="space-y-2 rounded-lg bg-muted/40 p-3">
               <h4 className="font-semibold">{ui('Clinic onboarding')}</h4>

@@ -7,7 +7,7 @@ import { OhipRecovery } from './OhipRecovery';
 import { OhipLedger } from './OhipLedger';
 import { OhipVisit } from './OhipVisit';
 import { RecoveryReview, TomorrowReview } from './RecoveryReview';
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Banknote, CheckCircle2, ChevronRight, Download, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,27 @@ import type {
   VisitAccountKind,
   VisitAccountRow,
 } from '@/lib/api/database.types';
+
+const Audit = lazy(() => import('./HistoricalAudit').then((m) => ({ default: m.HistoricalAudit })));
+function AuditPanel() {
+  const ui = useUiTranslation();
+  const [open, show] = useState(false);
+  return (
+    <details
+      className="rounded-lg border p-3"
+      onToggle={(event) => {
+        if (event.target === event.currentTarget) show(event.currentTarget.open);
+      }}
+    >
+      <summary className="cursor-pointer font-semibold">{ui('90-day billing audit')}</summary>
+      {open && (
+        <Suspense fallback={<p role="status">{ui('Loading…')}</p>}>
+          <Audit />
+        </Suspense>
+      )}
+    </details>
+  );
+}
 
 const dollars = (n: number) =>
   new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(n / 100);
@@ -727,6 +748,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
             }}
           />
           <DenialReview history={data.denials} />
+          {data.practiceId && <AuditPanel key={'audit-' + data.practiceId} />}
           {data.practiceId && (
             <OhipRecovery
               key={data.practiceId}

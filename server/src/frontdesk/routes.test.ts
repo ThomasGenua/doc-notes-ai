@@ -181,12 +181,16 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     await db.adminPool.query('UPDATE public.appointments SET duration_minutes=15 WHERE id=$1',[later.slotId]);
     assert.deepEqual((await boardFor(later)).candidates,[],'wrong duration is not an offer');
     await db.adminPool.query('UPDATE public.appointments SET duration_minutes=30 WHERE id=$1',[later.slotId]);
-    const expired=await claimFor(later);
+    await assert.rejects(cancellationAction(staff.id,'next',morning),{status:409});
+    assert.equal((await act(staff,'next',later)).status,200);
+    const expired=(await boardFor(later)).mine!.id;
+    assert.equal(await claimFor(later),expired);
     await db.adminPool.query("UPDATE private.short_notice_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expired]);
     await assert.rejects(cancellationAction(staff.id,'outcome',{...later,offerId:expired,outcome:'booked'}),{status:409});
     const again=await claimFor(later);assert.notEqual(again,expired);
     await cancellationAction(staff.id,'outcome',{...later,offerId:again,outcome:'no-answer'});
     assert.deepEqual((await boardFor(later)).candidates,[],'no repeat calls for that slot');
+    await assert.rejects(cancellationAction(staff.id,'next',later),{status:409});
     const stillEligible=await claimFor(another);
     assert.equal((await act(staff,'withdraw',{...base,patientId:remaining.patientId,entryId:remaining.mutationId,confirmed:true})).status,200);
     await assert.rejects(cancellationAction(staff.id,'outcome',{...another,offerId:stillEligible,outcome:'booked'}),{status:409});

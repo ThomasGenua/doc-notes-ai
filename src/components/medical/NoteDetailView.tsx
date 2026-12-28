@@ -221,7 +221,9 @@ export function NoteDetailView({
   const { code: practiceCountry, loading: countryLoading, failed: countryFailed } = usePracticeJurisdiction();
   const { toast } = useToast();
   const { defaultTemplate } = usePdfTemplatePreferences();
-  const [templates, setTemplates] = useState<NoteTemplate[]>([]);
+  const [templateSet, setTemplateSet] = useState<{ owner: string; items: NoteTemplate[] } | null>(null);
+  const templateOwner = user?.id;
+  const templates = templateSet && templateSet.owner === templateOwner ? templateSet.items : [];
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [showFollowUpReview, setShowFollowUpReview] = useState(false);
   const [instructionVisit,setInstructionVisit]=useState<string|null>(null);
@@ -744,34 +746,32 @@ export function NoteDetailView({
   }, [transcript, clearTranscript]);
 
   useEffect(() => {
-    if (user) {
-      fetchTemplates();
+    setTemplateSet(null);
+    if (!templateOwner) return;
+    let current = true;
+    // A response from the previous account cannot populate this clinician's editor.
+    async function loadTemplates(owner: string) {
+      const { data } = await supabase.from('note_templates').select('*').eq('physician_id', owner);
+      if (!current || !data) return;
+      setTemplateSet({
+        owner,
+        items: data.map(t => ({
+          id: t.id,
+          name: t.name,
+          templateType: t.template_type as NoteTemplate['templateType'],
+          subjective: t.subjective || undefined,
+          objective: t.objective || undefined,
+          assessment: t.assessment || undefined,
+          plan: t.plan || undefined,
+          isDefault: t.is_default,
+          createdAt: new Date(t.created_at),
+          updatedAt: new Date(t.updated_at),
+        })),
+      });
     }
-  }, [user]);
-
-  const fetchTemplates = async () => {
-    if (!user) return;
-    const { data } = await supabase
-      .from('note_templates')
-      .select('*')
-      .eq('physician_id', user.id);
-    
-    if (data && data.length > 0) {
-      setTemplates(data.map(t => ({
-        id: t.id,
-        name: t.name,
-        templateType: t.template_type as NoteTemplate['templateType'],
-        subjective: t.subjective || undefined,
-        objective: t.objective || undefined,
-        assessment: t.assessment || undefined,
-        plan: t.plan || undefined,
-        isDefault: t.is_default,
-        createdAt: new Date(t.created_at),
-        updatedAt: new Date(t.updated_at),
-      })));
-    }
-  };
-
+    void loadTemplates(templateOwner);
+    return () => { current = false; };
+  }, [templateOwner]);
 
   /**
    * The dictation this note carries.
@@ -2604,7 +2604,7 @@ export function NoteDetailView({
             </div>
           </div>
 
-          {!isLocked && formData.notes.trim() && <SpecialtyReview key={note?.id ?? notePatientId ?? 'new'} body={formData.notes} editor={notesRef} template={note?.templateName} transcript={turns.length ? turnsToPrompt(turns) : formData.transcript} />}
+          {!isLocked && formData.notes.trim() && <SpecialtyReview owner={user?.id} key={(user?.id ?? '') + (note?.id ?? notePatientId ?? 'new')} body={formData.notes} editor={notesRef} template={note?.templateName} transcript={turns.length ? turnsToPrompt(turns) : formData.transcript} />}
 
           {note?.id && note.aiDraft && <DocumentationPreferencesPanel
             key={note.id}

@@ -73,6 +73,14 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       await expect(visit).toBeVisible();
     }
     await review();
+    const historical = board.locator('summary').filter({ hasText: '90-day billing audit' });
+    await historical.click();
+    await button('Try synthetic data').click();
+    await expect(board.locator('.ha-tiles')).toContainText('75.00');
+    await expect(board.locator('.ha-tiles')).toContainText('24.00');
+    await historical.click();
+    await expect(board.locator('.ha-panel')).toHaveCount(0);
+    await expect(visit).toBeVisible();
     const calendar = board.getByText('Corrections and filing calendar', { exact: true });
     await calendar.click();
     await board.getByRole('button', { name: /Initial filing/ }).click();

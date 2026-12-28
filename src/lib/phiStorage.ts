@@ -164,6 +164,9 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   // Which note template and which languages the scribe is set to. A template
   // id and two language codes — no patient, and nothing said in the room.
   'scribe_preferences_v1',
+  // Ordered catalog identifiers by clinician account and specialty. No visit,
+  // patient, note text, measurements or completed review state is stored.
+  'gptdoc.review-order.v1',
   // The clinician's own OHIP billing particulars: provider number, group,
   // specialty, MOH office. Practice identity, not patient data — the same
   // numbers printed on every claim envelope the clinic mails.

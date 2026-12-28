@@ -64,6 +64,28 @@ test('ten signed visit fixtures stay in their own charts and browsing never atta
     expect(review.visits.map((v: { id: string }) => v.id).sort()).toEqual(
       visits.map((v: { id: string }) => v.id).sort(),
     );
+    const connected = (action: string, data: Record<string, unknown> = {}) =>
+      http.post(API_URL + '/clinical/connected/continuity/' + action, {
+        headers,
+        data: { patientId: row.id, ...data },
+      });
+    const impact = await connected('chart-impact');
+    expect(impact.ok(), await impact.text()).toBeTruthy();
+    expect((await impact.json()).corrections).toEqual([]);
+    const note = review.visits[0].id;
+    const packet = { notes: [note], purpose: 'disability' };
+    const sources = await connected('packet-sources', packet);
+    expect(sources.ok(), await sources.text()).toBeTruthy();
+    const { stamp } = await sources.json();
+    const draft = await connected('packet-export', {
+      ...packet,
+      confirmed: true,
+      stamp,
+      passages: [{ note, quote: 'Synthetic cough review.', topic: 'onset' }],
+    });
+    expect(draft.ok(), await draft.text()).toBeTruthy();
+    expect(await draft.text()).not.toContain(first);
+    expect((await draft.json()).passages[0].excerpt).toEqual('Synthetic cough review.');
     charts.push({ patient, id: row.id });
   }
   const other = await (await bobPage.request.post(API_URL + '/auth/refresh')).json();

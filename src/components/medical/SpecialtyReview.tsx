@@ -10,11 +10,13 @@ import {
 } from '@/lib/specialtyReview';
 
 export function SpecialtyReview({
+  owner,
   body,
   editor,
   template,
   transcript,
 }: {
+  owner?: string;
   transcript?: string;
   body: string;
   editor: RefObject<HTMLTextAreaElement>;
@@ -123,18 +125,33 @@ export function SpecialtyReview({
           </div>
         )}
       </div>
-      <Steps mode={mode} key={mode} body={body} editor={editor} labels={labels} />
+      <Steps owner={owner} mode={mode} key={mode} body={body} editor={editor} labels={labels} />
     </details>
   );
 }
 
+const ORDER_KEY = 'gptdoc.review-order.v1';
+function readOrders(): Record<string, ReviewCue[]> {
+  const value: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '{}');
+  if (!value || Array.isArray(value) || typeof value !== 'object') return {};
+  const valid = new Set<string>(Object.values(specialtySteps).flat());
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([key, order]) =>
+        /^[a-z0-9-]{1,64}\.[a-z]+$/i.test(key) && Array.isArray(order) && order.every((k) => valid.has(k)),
+    ),
+  );
+}
+
 function Steps({
+  owner,
   body,
   mode,
   editor,
   labels,
 }: {
   body: string;
+  owner?: string;
   mode: Specialty;
   editor: RefObject<HTMLTextAreaElement>;
   labels: Record<ReviewCue, string>;
@@ -146,12 +163,60 @@ function Steps({
     positions: Partial<Record<ReviewCue, number>>;
   }>({ body, done: [], positions: {} });
   if (state.body !== body) set({ body, done: [], positions: {} });
-  const steps: readonly ReviewCue[] = specialtySteps[mode];
+  const standard: readonly ReviewCue[] = specialtySteps[mode];
+  // The only value stored is an ordered subset of fixed catalog keys.
+  const storageKey = owner ? owner + '.' + mode : null;
+  const [priority, sort] = useState<ReviewCue[]>(() => {
+    try {
+      const saved = storageKey && readOrders()[storageKey];
+      return Array.isArray(saved) ? Array.from(new Set(saved.filter((k) => standard.includes(k)))) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [failed, warn] = useState(false);
+  function prioritize(next: ReviewCue[]) {
+    sort(next);
+    try {
+      if (storageKey) {
+        const orders = readOrders();
+        if (next.length) orders[storageKey] = next;
+        else delete orders[storageKey];
+        localStorage.setItem(ORDER_KEY, JSON.stringify(orders));
+      }
+      warn(false);
+    } catch {
+      warn(true);
+    }
+  }
+  const steps = [...priority, ...standard.filter((k) => !priority.includes(k))];
   return (
     <div className="space-y-2">
       <p aria-live="polite">
         {ui('Reviewed')} · {state.done.length} / {steps.length}
       </p>
+      {storageKey && (
+        <details className="rounded border p-2">
+          <summary className="cursor-pointer">{ui('Personalize review order on this device')}</summary>
+          {steps.map((k) => (
+            <label className="block py-1" key={k}>
+              <input
+                type="checkbox"
+                checked={priority.includes(k)}
+                onChange={(e) =>
+                  prioritize(e.target.checked ? [...priority, k] : priority.filter((v) => v !== k))
+                }
+              />{' '}
+              {priority.includes(k) && <span>{priority.indexOf(k) + 1} · </span>}
+              {labels[k]}
+            </label>
+          ))}
+          <Button type="button" variant="outline" size="sm" onClick={() => prioritize([])}>
+            {ui('Reset order')}
+          </Button>
+          {failed && <p role="alert">{ui('Preference could not be saved.')}</p>}
+        </details>
+      )}
       {steps.map((id) => {
         const hit = findCue(body, id, state.positions[id]) ?? findCue(body, id);
         return (

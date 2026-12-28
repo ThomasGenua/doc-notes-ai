@@ -11,18 +11,45 @@ const requireCarrier = createRequire(import.meta.url);
 const route = '/telephony/reception';
 const reasons = ['book', 'change', 'cancel', 'callback'] as const;
 const intents = [
-  /\b(book|booking|new appointment|schedule)\b/,
-  /\b(change|reschedule|move)\b/,
-  /\b(cancel|cancellation)\b/,
-  /\b(call back|callback|return my call)\b/,
-  /\b(hours|opening|open|close|address|location|directions)\b/,
+  /\b(book|booking|new appointment|schedule|make an appointment|prendre rendez vous|prendre un rendez vous)\b/,
+  /\b(change|reschedule|move|modifier|deplacer|reporter)\b/,
+  /\b(cancel|cancellation|annuler|annulation)\b/,
+  /\b(call back|callback|return my call|rappeler|rappel)\b/,
+  /\b(hours|opening|open|close|address|location|directions|adresse|heures|horaire)\b/,
 ];
 export function receptionIntent(digit?: string, speech?: string) {
-  if (digit && /^[1-5]$/.test(digit)) return Number(digit);
-  const words = (speech ?? '').toLowerCase().slice(0, 300);
-  if (/\b(no|not|don|urgent|emergency|pain|symptoms|medication)\b/.test(words)) return 0;
+  if (digit) return !speech && /^[1-5]$/.test(digit) ? Number(digit) : 0;
+  if (!speech || speech.length > 300) return 0;
+  const words = speech
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Mark}/gu, '')
+    .replace(/[^a-z0-9]+/g, ' ');
+  if (
+    /\b(no|not|don|dont|never|cannot|can t|cant|urgent|emergency|pain|symptoms?|medications?|bleeding|breathing|911|pas|non|jamais|urgence|douleur|medicament|symptomes?)\b/.test(
+      words,
+    )
+  )
+    return 0;
   const hits = intents.map((e, i) => (e.test(words) ? i + 1 : 0)).filter(Boolean);
   return hits.length === 1 ? hits[0]! : 0;
+}
+
+// Twilio signs the entire callback URL, including the proposed intent. Only
+// a subsequent keypad confirmation is allowed to create a desk request.
+export function receptionStep(path: string, data: Record<string, string>, speech: boolean) {
+  const proposed = /^\/telephony\/reception\?confirm=([1-4])$/.exec(path);
+  if (proposed)
+    return { intent: data.Digits === '1' && !data.SpeechResult ? Number(proposed[1]) : 0, confirmed: true };
+  if (path !== route) return null;
+  const lowConfidence =
+    data.SpeechResult &&
+    data.Confidence !== undefined &&
+    !(Number(data.Confidence) >= 0.8 && Number(data.Confidence) <= 1);
+  return {
+    intent: lowConfidence ? 0 : receptionIntent(data.Digits, speech ? data.SpeechResult : undefined),
+    confirmed: false,
+  };
 }
 
 export function receptionRoutes(app: Express) {
@@ -38,18 +65,20 @@ export function receptionRoutes(app: Express) {
       return res.sendStatus(403);
     const twilio = requireCarrier('twilio') as typeof import('twilio');
     const data = form.data;
+    const speech = process.env.CLINIC_RECEPTION_SPEECH === 'true';
+    const step = receptionStep(req.originalUrl, data, speech);
     if (
+      !step ||
       data.AccountSid !== s.account ||
       data.To !== s.from ||
       !/^CA[\da-f]{32}$/i.test(data.CallSid ?? '') ||
-      !twilio.validateRequest(s.token, req.get('x-twilio-signature') ?? '', s.origin + route, data)
+      !twilio.validateRequest(s.token, req.get('x-twilio-signature') ?? '', s.origin + req.originalUrl, data)
     )
       return res.sendStatus(403);
     const xml = new twilio.twiml.VoiceResponse();
-    const speech = process.env.CLINIC_RECEPTION_SPEECH === 'true';
-    const intent = receptionIntent(data.Digits, speech ? data.SpeechResult : undefined);
+    const { intent, confirmed } = step;
     const caller = patientNumber(data.From ?? null);
-    if (!data.Digits && !data.SpeechResult) {
+    if (!confirmed && !data.Digits && !data.SpeechResult) {
       const options = speech ? 'You can also say book, change, cancel, callback or hours.' : '';
       xml.say(
         'This is an automated service for routine requests. For emergencies call 911. Do not share medical details.',
@@ -69,7 +98,28 @@ export function receptionRoutes(app: Express) {
       xml.dial({ timeout: 20, record: 'do-not-record' }).number(s.desk);
     } else if (intent === 5 && process.env.CLINIC_RECEPTION_INFORMATION) {
       xml.say(process.env.CLINIC_RECEPTION_INFORMATION.slice(0, 1200));
-    } else if (caller && reasons[intent - 1]) {
+    } else if (caller && !confirmed && reasons[intent - 1]) {
+      const label = [
+        'a new appointment',
+        'changing an appointment',
+        'cancelling an appointment',
+        'a general request',
+      ][intent - 1];
+      xml
+        .gather({
+          input: ['dtmf'],
+          numDigits: 1,
+          timeout: 6,
+          method: 'POST',
+          action: s.origin + route + '?confirm=' + intent,
+        })
+        .say(
+          'Press 1 to request a call at this number about ' +
+            label +
+            '. For staff press 0. No appointment has been changed.',
+        );
+      xml.dial({ timeout: 20, record: 'do-not-record' }).number(s.desk);
+    } else if (caller && confirmed && reasons[intent - 1]) {
       await adminPool.query(
         `INSERT INTO private.desk_requests(practice_id,call_id,phone,reason) VALUES($1,$2,$3,$4) ON CONFLICT(call_id) DO NOTHING`,
         [s.practice, data.CallSid, caller, reasons[intent - 1]],

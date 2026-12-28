@@ -47,9 +47,10 @@ export function FillCancellation({practiceId,clinicianId,slotId,onBooked}:{slotI
   useEffect(()=>{if(!open)return;let alive=true;setBoard(null);
     void run<CancellationBoard>('board',{practiceId,clinicianId,slotId}).then(r=>{if(alive)setBoard(r);});
     return ()=>{alive=false;};},[open,refresh,run,practiceId,clinicianId,slotId]);
+  const holdUntil=board?.mine?.expiresAt;
   useEffect(()=>{if(!open)return;const recheck=()=>{setBoard(null);next(n=>n+1);};window.addEventListener('focus',recheck);
-    const timer=board?.mine?window.setTimeout(recheck,Math.max(0,Date.parse(board.mine.expiresAt)-Date.now())):undefined;
-    return ()=>{window.removeEventListener('focus',recheck);window.clearTimeout(timer);};},[open,board?.mine?.expiresAt]);
+    const timer=holdUntil?window.setTimeout(recheck,Math.max(0,Date.parse(holdUntil)-Date.now())):undefined;
+    return ()=>{window.removeEventListener('focus',recheck);window.clearTimeout(timer);};},[open,holdUntil]);
   async function act(action:string,extra:Record<string,string>){setBoard(null);
     const result=await run<{bookingId?:string}>(action,{practiceId,clinicianId,slotId,...extra});
     if(result?.bookingId){setNotice(true);onBooked();} if(result)reload();}
@@ -62,6 +63,6 @@ export function FillCancellation({practiceId,clinicianId,slotId,onBooked}:{slotI
       <div className="flex flex-wrap gap-2">{([['booked','Patient accepts — book this slot'],['no-answer','No answer'],['declined','Patient declined'],['released','Release without calling']] as const).map(([value,label])=>
         <Button type="button" key={value} onClick={()=>void act('outcome',{offerId:board.mine!.id,outcome:value})}>{ui(label)}</Button>)}</div></>:
       board.booked?<p>{ui('Replacement visit booked.')}</p>:!board.available?<p>{ui('This opening is unavailable or held by another caller.')}</p>:
-      board.candidates.length?<ul>{board.candidates.map(c=><li key={c.entryId}>{c.name}{' '}<Button type="button" onClick={()=>void act('claim',{entryId:c.entryId})}>{ui('Hold for my call')}</Button></li>)}</ul>:<p>{ui('No opted-in patients match this opening.')}</p>)}
+      board.candidates.length?<><Button type="button" onClick={()=>void act('next',{})}>{ui('Hold for the longest waiting match')}</Button><ul>{board.candidates.map(c=><li key={c.entryId}>{c.name}{' '}<Button type="button" onClick={()=>void act('claim',{entryId:c.entryId})}>{ui('Hold for my call')}</Button></li>)}</ul></>:<p>{ui('No opted-in patients match this opening.')}</p>)}
   </fieldset>;
 }

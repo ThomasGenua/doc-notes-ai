@@ -13,7 +13,7 @@ const hasDatabase = Boolean(
 );
 process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
 process.env.JWT_SIGNING_KEY ??= 'synthetic-test-key-for-clinic-workflows-only';
-const { receptionIntent } = await import('../frontdesk/reception.js');
+const { receptionIntent, receptionStep } = await import('../frontdesk/reception.js');
 const { classifyBilling } = await import('./visit-board.js');
 const { deadline } = await import('./visit-review.js');
 const { confirmSuggestion } = await import('../clinical/connected/continuity.js');
@@ -35,6 +35,18 @@ it('keeps draft claims outstanding, flags discrepancies and clamps monthly windo
   assert.equal(deadline('2026-12-31', { unit: 'days', value: 10 }), '2027-01-10');
 });
 it('routes ambiguous calls to staff and checks AI grounding', () => {
+  const route = '/telephony/reception';
+  assert.deepEqual(receptionStep(route, { Digits: '3' }, false), { intent: 3, confirmed: false });
+  assert.deepEqual(receptionStep(route + '?confirm=3', { Digits: '1' }, false), {
+    intent: 3,
+    confirmed: true,
+  });
+  assert.equal(receptionStep(route + '?confirm=3', { Digits: '0' }, false)?.intent, 0);
+  assert.equal(receptionStep(route + '?confirm=3', { SpeechResult: 'book' }, true)?.intent, 0);
+  assert.equal(receptionStep(route + '?confirm=1&confirm=3', { Digits: '1' }, true), null);
+  assert.equal(receptionStep(route, { SpeechResult: 'cancel', Confidence: '0.31' }, true)?.intent, 0);
+  assert.equal(receptionIntent(undefined, 'Déplacer mon rendez-vous'), 2);
+  assert.equal(receptionIntent(undefined, 'Ne pas annuler'), 0);
   assert.equal(receptionIntent('3'), 3);
   assert.equal(receptionIntent(undefined, 'What are your hours?'), 5);
   assert.equal(receptionIntent(undefined, 'book or cancel'), 0);
@@ -188,12 +200,61 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       assert.equal(await onboarding(tx, other.userId, stage), 409);
       const renewal = randomUUID();
       await recordEarning(tx, subscription, renewal, 'cad', 12000, paid, true);
+      const { manageChannel } = await import('./channel-operations.js');
+      const r = randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+      const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      const lead = {
+        partner: 'sample',
+        kind: 'lead',
+        lead: 'L-' + r,
+        version: 0,
+        confirmed: true,
+        stage: 'new',
+        nextContact: tomorrow,
+      };
+      const save = (input: unknown) => manageChannel(tx, other.userId, [channel], input);
+      assert.equal(await manageChannel(tx, actor.userId, [channel], lead), 403);
+      assert.equal(await save({ ...lead, name: 'Do not store patient names' }), 400);
+      assert.equal(await save(lead), 200);
+      assert.equal(await save(lead), 409);
+      assert.equal(await save({ ...lead, version: 1, stage: 'pilot' }), 200);
+      assert.equal(await save({ ...lead, version: 1, stage: 'lost', nextContact: null }), 409);
+      const old = '2002-02';
+      const older = randomUUID();
+      await tx.query("UPDATE private.channel_referrals SET created_at='2001-01-01' WHERE user_id=$1", [
+        actor.userId,
+      ]);
+      await recordEarning(tx, subscription, older, 'cad', 10000, Date.parse(old + '-03') / 1000, true);
+      const check = {
+        partner: 'sample',
+        kind: 'settlement',
+        month: old,
+        currency: 'CAD',
+        version: 0,
+        confirmed: true,
+        reference: 'S-' + r,
+        invoices: 1,
+        commission: 1200,
+        deductions: 120,
+        received: 1080,
+      };
+      assert.equal(await save({ ...check, commission: 1199 }), 409);
+      assert.equal(await save({ ...check, deductions: 1201 }), 400);
+      assert.equal(await save(check), 200);
+      assert.equal(await save(check), 409);
       const report = await partnerPerformance(tx, channel);
+      assert.equal(report.leads.find((row) => row.lead === lead.lead)?.stage, 'pilot');
+      assert.equal(report.settlements.find((row) => row.reference === check.reference)?.received, '1080');
+      await tx.query('DELETE FROM private.partner_leads WHERE partner=$1 AND lead=$2', ['sample', lead.lead]);
+      await tx.query('DELETE FROM private.partner_settlements WHERE partner=$1 AND reference=$2', [
+        'sample',
+        check.reference,
+      ]);
       assert.equal(report.clinics[0]?.stage, 'training');
       assert.equal(report.periods[0]?.renewals, 1);
       assert.equal(JSON.stringify(report).includes(actor.userId), false);
       await tx.query('DELETE FROM private.channel_earnings WHERE invoice_id=ANY($1::text[])', [
-        [invoice, renewal],
+        [invoice, renewal, older],
       ]);
     });
   });
@@ -259,7 +320,11 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     await recoveryAction(actor, { ...track, stamp: (await latest()).stamp, close: true });
     await accountAction(actor, 'receipt', { id: requestId, signed: await seal(out.requestHash, 3, 3900) });
     assert.equal((await latest()).recovered, 100);
-    assert.deepEqual((await latest()).firstReport, { channel: 'partner', status: 'adjusted', paidCents: 3800 });
+    assert.deepEqual((await latest()).firstReport, {
+      channel: 'partner',
+      status: 'adjusted',
+      paidCents: 3800,
+    });
   });
   it('supports partial invoice payments, exact retries and eligibility checks', async () => {
     const { accountAction } = await import('./visit-accounts.js');
@@ -375,7 +440,8 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         .sign(keys.privateKey);
     const { billingBoard } = await import('./visit-board.js');
     const first = async () =>
-      (await billingBoard(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === id)!.firstReport;
+      (await billingBoard(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === id)!
+        .firstReport;
     assert.equal(await first(), undefined);
     await accountAction(actor, 'receipt', { id: requestId, signed: await response(1, 'received') });
     assert.equal(await first(), undefined);
@@ -395,10 +461,19 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     assert.deepEqual(await first(), original);
     const packet = (await accountAction(actor, 'export', { id: corrected })) as { requestHash: string };
     const signed = await new SignJWT({
-      requestId: corrected, requestHash: packet.requestHash, revision: 1,
-      reference: 'R2', stage: 'paid', paidCents: fields.amount,
-    }).setIssuer('sample').setAudience('gptdoc-visit-v1').setIssuedAt()
-      .setExpirationTime('1h').setProtectedHeader({ alg: 'EdDSA' }).sign(keys.privateKey);
+      requestId: corrected,
+      requestHash: packet.requestHash,
+      revision: 1,
+      reference: 'R2',
+      stage: 'paid',
+      paidCents: fields.amount,
+    })
+      .setIssuer('sample')
+      .setAudience('gptdoc-visit-v1')
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .setProtectedHeader({ alg: 'EdDSA' })
+      .sign(keys.privateKey);
     await accountAction(actor, 'receipt', { id: corrected, signed });
     assert.deepEqual(await first(), original);
   });
@@ -584,21 +659,31 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         [actor.userId, patient],
       );
     });
-    await db.withoutActor(tx => tx.query(
-      `INSERT INTO public.pilot_metric_events(physician_id,note_id,event,duration_ms,edited_sections)
-       VALUES($1,$2,'note_approved',120000,8),($1,$2,'note_approved',120000,8)`, [actor.userId,note]));
+    await db.withoutActor((tx) =>
+      tx.query(
+        `INSERT INTO public.pilot_metric_events(physician_id,note_id,event,duration_ms,edited_sections)
+       VALUES($1,$2,'note_approved',120000,8),($1,$2,'note_approved',120000,8)`,
+        [actor.userId, note],
+      ),
+    );
     const list = async (a: Actor) =>
       (await clinicOutcomes(a, 'list', {})) as {
         alerts: { owner: string; fingerprint: string; seen: string | null }[];
-        metrics: { recovered: string; measured:number; edited:number; reviewedMinutes:number; unbilled:number }[];
+        metrics: {
+          recovered: string;
+          measured: number;
+          edited: number;
+          reviewedMinutes: number;
+          unbilled: number;
+        }[];
       };
     const own = (await list(actor)).metrics;
     assert.equal(own.length, 1);
     assert.equal(own[0]?.measured, 1);
     assert.equal(own[0]?.edited, 1);
     assert.equal(own[0]?.reviewedMinutes, 2);
-    const { billing } = await billingBoard(actor, {from:day,through:day});
-    assert.equal(billing?.items.find(row => row.noteId === note)?.reviewMs,120000);
+    const { billing } = await billingBoard(actor, { from: day, through: day });
+    assert.equal(billing?.items.find((row) => row.noteId === note)?.reviewMs, 120000);
     assert.equal(typeof own[0]?.unbilled, 'number');
     await clinicOutcomes(other, 'sharing', { practiceId: practice, enabled: true });
     assert.equal((await list(actor)).metrics.length, 2);
@@ -930,9 +1015,11 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       assert.equal(mixed.shortCents, 200);
       assert.equal(mixed.rejectedServices, 1);
       assert.deepEqual(mixed.firstReport, { channel: 'partner', status: 'rejected', paidCents: 3800 });
-      const rejected = async () => (await billingBoard(actor, { from: day, through: day })).billing!.denials
-        .find(d => d.code === extra.code);
-      assert.deepEqual(await rejected(), {code:extra.code, total:1, rejected:1, reasons:[]});
+      const rejected = async () =>
+        (await billingBoard(actor, { from: day, through: day })).billing!.denials.find(
+          (d) => d.code === extra.code,
+        );
+      assert.deepEqual(await rejected(), { code: extra.code, total: 1, rejected: 1, reasons: [] });
       assert.equal(mixed.stage, 'adjusted');
       assert.ok((await preview(input)).issues.length);
       const h = (await accountAction(actor, 'history', target)) as { events: { service_lines: unknown[] }[] };

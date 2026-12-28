@@ -50,6 +50,94 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
       "SELECT new_values FROM public.audit_logs WHERE patient_id=$1 AND new_values->>'event'='course'",[patient]));
     assert.deepEqual(logs.rows.map(r=>r.new_values),[{event:'course'}]);
   });
+  it('ties disclosures and correction checks to exact signed chart sources', async () => {
+    const { continuity } = await import('./continuity.js');
+    const note = randomUUID(),
+      artifact = randomUUID(),
+      patientId = patient;
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Fixture','Specific excerpt. Do not share the rest.','approved',now(),$2)",
+        [note, owner.userId, patient],
+      );
+      await tx.query(
+        "INSERT INTO public.patient_instructions(id,patient_id,note_id,physician_id,title,source_text,language,translated_text,status) VALUES($1,$2,$3,$4,'Synthetic instructions','original wording','fr','Synthetic existing translation','translated')",
+        [artifact, patient, note, owner.userId],
+      );
+    });
+    const packet = { patientId, purpose: 'disability', notes: [note] };
+    const read = () => continuity(owner, 'packet-sources', packet) as Promise<{ stamp: string }>;
+    await assert.rejects(continuity(outsider, 'packet-sources', packet));
+    const { stamp } = await read();
+    const body = {
+      ...packet,
+      stamp,
+      confirmed: true,
+      passages: [{ note, quote: 'Specific excerpt.', topic: 'onset' }],
+    };
+    const exported = await continuity(owner, 'packet-export', body);
+    assert.match(JSON.stringify(exported), /Specific excerpt/);
+    assert.doesNotMatch(JSON.stringify(exported), /Do not share/);
+    await assert.rejects(
+      continuity(owner, 'packet-export', {
+        ...body,
+        passages: [{ note, quote: 'Invented', topic: 'onset' }],
+      }),
+      { status: 422 },
+    );
+    await db.withActor(owner, (tx) =>
+      tx.query('SELECT public.add_note_addendum($1,$2,$3)', [
+        note,
+        'Synthetic clarification.',
+        'Synthetic correction.',
+      ]),
+    );
+    await assert.rejects(continuity(owner, 'packet-export', body), { status: 409 });
+    const impact = (await continuity(owner, 'chart-impact', { patientId })) as {
+      corrections: { addendum: string; artifact: string }[];
+    };
+    assert.deepEqual(
+      impact.corrections.map((r) => r.artifact),
+      [artifact],
+    );
+    const review = {
+      patientId,
+      addendum: impact.corrections[0]!.addendum,
+      artifact,
+      category: 'instructions',
+      outcome: 'addressed',
+      confirmed: true,
+    };
+    await assert.rejects(continuity(outsider, 'resolve-impact', review));
+    await assert.rejects(continuity(owner, 'resolve-impact', { ...review, artifact: randomUUID() }), {
+      status: 409,
+    });
+    const saved = (await continuity(owner, 'resolve-impact', review)) as {
+      corrections: { outcome: string }[];
+    };
+    assert.equal(saved.corrections[0]!.outcome, 'addressed');
+    await assert.rejects(continuity(owner, 'resolve-impact', review), { status: 409 });
+    const current = await read();
+    await db.withoutActor((tx) =>
+      tx.query(
+        "INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",
+        [owner.userId, patientId],
+      ),
+    );
+    try {
+      await assert.rejects(read(), { status: 409 });
+      await assert.rejects(continuity(owner, 'packet-export', { ...body, stamp: current.stamp }), {
+        status: 409,
+      });
+    } finally {
+      await db.withoutActor((tx) =>
+        tx.query(
+          'UPDATE public.consent_directives SET withdrawn_on=public.clinic_today() WHERE patient_id=$1',
+          [patientId],
+        ),
+      );
+    }
+  });
   it('compares matching units within the period and keeps pending referrals out of turnaround times', async () => {
     const { continuity } = await import('./continuity.js');
     await db.withActor(owner, async (tx) => {

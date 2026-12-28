@@ -2,6 +2,8 @@
 
 Open **End of Day → Visit billing and reconciliation**, set a service-date range and select **Review visits**. The local workflow is available to an active owner, admin or provider in an Ontario practice, for their own signed visits. It requires no billing partner. Choosing a regional display preference or connecting from an Ontario IP does not authorize access. A staff assignment on a recovery review confers no access to the local billing API.
 
+For a first review of an existing clinic export, try the [90-day historical billing audit](historical-billing-audit.md). It also runs offline with synthetic files.
+
 ## Scope and readiness
 
 This workflow prepares Ontario HCP fee-for-service claims, produces **test files** and records manual responses. Run the complete workflow with synthetic records before any live use. The existing fixed-width writer has not passed ministry conformance testing. No live MC EDT or Health Card Validation session is created. Confirm eligibility through an authorized service. No schedule, cutoff, office code, pricing exception or filing deadline is supplied by the application.
