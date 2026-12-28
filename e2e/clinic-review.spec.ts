@@ -54,6 +54,16 @@ test('ten signed visit fixtures stay in their own charts and browsing never atta
     const { visits } = await res.json();
     expect(visits).toHaveLength(5);
     for (const v of visits) expect(v.body).toContain(first);
+    const history = await http.post(API_URL + '/clinical/connected/continuity/chart-review', {
+      headers,
+      data: { patientId: row.id, years: 3 },
+    });
+    expect(history.ok(), await history.text()).toBeTruthy();
+    const review = await history.json();
+    expect(review.total).toBe(5);
+    expect(review.visits.map((v: { id: string }) => v.id).sort()).toEqual(
+      visits.map((v: { id: string }) => v.id).sort(),
+    );
     charts.push({ patient, id: row.id });
   }
   const other = await (await bobPage.request.post(API_URL + '/auth/refresh')).json();
@@ -66,6 +76,10 @@ test('ten signed visit fixtures stay in their own charts and browsing never atta
     ).status(),
   ).toBe(404);
   await openApp(page);
+  const workload = page.getByText('My workload and referral times', { exact: true });
+  await workload.click();
+  await expect(page.getByText('Outside weekday hours', { exact: true })).toBeVisible();
+  await workload.click();
   await page.getByRole('button', { name: 'Consultations', exact: true }).first().click();
   await page.locator('#scribe-patient').click();
   await page.getByRole('option', { name: listName(charts[0]!.patient) }).click();
@@ -92,6 +106,11 @@ test('specialty checklist navigates the draft and resets after a text edit', asy
   await expect(editor).toBeFocused();
   await editor.fill('Updated synthetic note.');
   await expect(check).not.toBeChecked();
+  await page.getByLabel('Specialty review', { exact: true }).selectOption('procedure');
+  await editor.fill('Procedure discussed. Consent obtained.');
+  await expect(page.getByRole('checkbox', { name: 'Consent and alternatives' })).toBeVisible();
+  await expect(page.getByText(/Topic coverage/)).toContainText('2 / 5');
+  await expect(editor).toHaveValue('Procedure discussed. Consent obtained.');
 });
 
 test('compares two public regional excerpts locally with distinct sources', async ({ alicePage: page }) => {

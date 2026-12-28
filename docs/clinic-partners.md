@@ -2,7 +2,7 @@
 
 See [Ontario visit billing](ohip-workflow.md) for local fee-for-service preparation, test batches, payment worksheets and corrections.
 
-Run the API migrations through `0136_partner_service_receipts.sql` before enabling the new screens. End of Day includes the clinical inbox. The patient chart includes recent clinical events, lab comparisons, renewal review, links to existing followed research questions and optional schedule import. A research link stays in the local database. Use de-identified research questions. Linking a chart does not send its contents to a literature service.
+Run the API migrations through `0146_chart_evidence_links.sql` before enabling the new screens. End of Day includes the clinical inbox. The patient chart includes recent clinical events, lab comparisons, renewal review, links to existing followed research questions and optional schedule import. A research link stays in the local database. Use de-identified research questions. Linking a chart does not send its contents to a literature service.
 
 Ontario clinicians can review visits, document a reason to skip a claim, or record uninsured services and partial payments. The API checks the active Ontario practice and clinical role on each operation. IP location alone never authorizes billing. The date filter is a search range. Verify filing deadlines with the applicable program. A local draft still needs follow-up. An exported request is not evidence that a claim was submitted.
 
@@ -31,6 +31,7 @@ Add `clinics` to the channel only after privacy review and written technical app
 
 - `practiceId` identifies the Ontario practice. `approval` records the approval reference. `account` is its billing identifier.
 - `issuerKey` is the partner's Ed25519 **public** key as PEM SPKI. For direct exchange, add `endpoint` (fixed HTTPS URL) and `tokenEnv` (the name of a server secret starting with `PARTNER_`). Omit these two to use manual request download and signed receipt import.
+- For an approved direct exchange, `statusEndpoint` can point to a separate HTTPS path at the same origin as `endpoint`. Confirm the [status and pilot reporting contract](clinic-revenue-review.md#partner-exchange) before enabling it.
 - Optional `billingStaff` lists existing office staff UUIDs allowed to see billing status on the desk. An active seat and access to the selected clinician are also required.
 - `rules` contains non-overlapping date windows. Each has inclusive ISO dates `from` and `through`, a verified `source`, an `initial` window with `unit` of `days` or `months` and positive integer `value`, optional `resubmitDays`, a `rejections` map from codes to approved instructions and `codes` entries with `code` and a `requirements` array of documentation prompts. Use current reviewed rules for each program. Empty rules block claim preparation. The physician enters the fee, code, units, diagnosis and applicable referring number. The app checks literal supporting passages for each prompt. It cannot establish entitlement, calculate a capitation payment or adjudicate a claim.
 

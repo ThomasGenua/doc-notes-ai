@@ -33,6 +33,18 @@ function BookChanges({ preview }: { preview: OntarioBookPreview }) {
       <p className="break-all font-mono text-xs text-muted-foreground">
         {ui('SHA-256')} · {preview.checksum}
       </p>
+      {preview.estimate && (
+        <div className="rounded-md bg-muted p-3 text-sm">
+          <strong>
+            {ui('Estimated rate impact')} · {formatCents(preview.estimate.delta)}
+          </strong>
+          <p>
+            {ui('Services with a price change')} · {preview.estimate.changed} ·{' '}
+            {ui('Without comparable rates')} · {preview.estimate.unknown}
+          </p>
+          <p>{ui('Historical units at both rates. Saved amounts stay unchanged.')}</p>
+        </div>
+      )}
       {preview.differences
         .filter((p) => p.rulesChanged)
         .map((p) => (

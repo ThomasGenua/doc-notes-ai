@@ -1,3 +1,4 @@
+import { denialHistory } from './denial-history.js';
 import type { Actor, Executor } from '../db.js';
 import { digest, WorkflowError } from '../clinical/connected/shared.js';
 import { eligibility } from './ohip-eligibility.js';
@@ -12,7 +13,14 @@ import {
 } from './ohip-schedule.js';
 import { healthNumberValid, totalFeeCents, type OhipClaimInput } from './ohip.js';
 
-export type Scope = { tx: Executor; actor: Actor; clinic: string; today: string; book: Book };
+export type Scope = {
+  tx: Executor;
+  actor: Actor;
+  clinic: string;
+  today: string;
+  book: Book;
+  denials?: Awaited<ReturnType<typeof denialHistory>>;
+};
 export type Review = {
   source: string | null;
   checklist: string[];
@@ -62,7 +70,18 @@ export async function audit(s: Scope, event: string, record: string | null, pati
       s.actor.userId,
       ['export', 'download'].includes(event)
         ? 'export'
-        : ['open', 'recovery', 'remittance-lines', 'plan-preview', 'payments', 'payment', 'suggestions', 'ai-review'].includes(event)
+        : [
+              'open',
+              'corrections',
+              'period',
+              'recovery',
+              'remittance-lines',
+              'plan-preview',
+              'payments',
+              'payment',
+              'suggestions',
+              'ai-review',
+            ].includes(event)
           ? 'view'
           : 'update',
       record,
@@ -191,6 +210,20 @@ export async function assess(s: Scope, v: Visit, fields: ClaimFields) {
     items: fields.items.map((i) => ({ ...i, serviceDate: src.day })),
   };
   const { issues, checklist } = checkFees(claim, schedule, !!s.book.version, s.today, settled);
+  // Only use reviewed guidance from the applicable book. A count alone
+  // cannot justify a code change. Bind these reminders to the approval.
+  if (schedule && Object.keys(schedule.rejections).length) {
+    s.denials ??= await denialHistory(s.tx, s.actor.userId, s.clinic);
+    const selected = new Set(fields.items.map((item) => item.feeCode));
+    for (const fee of s.denials)
+      if (selected.has(fee.code)) {
+        for (const reason of fee.reasons) {
+          const advice = schedule.rejections[reason.code];
+          if (reason.count >= 2 && typeof advice === 'string')
+            checklist.push(fee.code + ' · ' + reason.code + ' · ' + advice);
+        }
+      }
+  }
   if (v.check && v.check.result !== 'eligible')
     issues.push('Resolve the eligibility check for this service date before billing.');
   if (src.restricted) issues.push('Resolve chart consent restrictions before preparing a file.');

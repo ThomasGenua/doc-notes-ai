@@ -76,6 +76,7 @@ export interface ClinicBilling {
   staff?:Array<{id:string;name:string}>;
   practice: string;
   partner?: string;
+  statusUpdates?: boolean;
   direct: boolean;
   items: VisitAccountRow[];
   scheduled: VisitAccountRow[];
@@ -93,6 +94,50 @@ export interface AccountReview {
   ruleSource?: string;
   partner?: string;
   prior: string | null;
+}
+export interface ChartReview {
+  visits: { id: string; at: string; label: string | null; diagnosis: string | null; addenda: number }[];
+  total: number;
+  partial: boolean;
+  labs: {
+    name: string;
+    unit: string;
+    latest: string;
+    baseline: string;
+    firstDay: string;
+    lastDay: string;
+    flagged: boolean | null;
+    samples: number;
+  }[];
+  updates: {
+    id: string;
+    generation: string;
+    name: string;
+    title: string;
+    kind: string;
+    at: string;
+    pmid: string;
+    notices: string[];
+  }[];
+}
+export interface ClinicalWorkload {
+  signed: number;
+  measured: number;
+  totalMs: number;
+  afterHours: number;
+  zone: string;
+  overdue: number;
+  unsigned: number;
+  partial: boolean;
+  referrals: {
+    specialty: string | null;
+    destination: string | null;
+    sent: number;
+    outstanding: number;
+    oldest: string | null;
+    median: number | null;
+    unreviewed: number;
+  }[];
 }
 export interface ContinuityItem {
   kind: 'message' | 'referral' | 'lab' | 'prescription' | 'document' | 'research';
@@ -7266,7 +7311,75 @@ export type OntarioBookHistory = {
   versions: Array<{ version: string; installed: string; periods: number; source: string }>;
   older: boolean;
 };
+export interface OntarioCorrections {
+  today: string;
+  total: number;
+  counts: Record<'open' | 'waiting' | 'resolved' | 'filing', number>;
+  calendar: { date: string; count: number; amount: number }[];
+  missing: number;
+  items: {
+    noteId: string;
+    day: string;
+    patient: string;
+    local: string | null;
+    localRevision: string | null;
+    amount: number;
+    paid: number;
+    due: string | null;
+    history: { day: string; fee: string; reason: string; amount: number; file: string; current: boolean }[];
+  }[];
+}
+export type OntarioProgram = 'capitation' | 'shadow' | 'premium' | 'incentive';
+export interface OntarioSummary {
+  month: string;
+  bank: {
+    first: number;
+    adjustments: number;
+    unmatched: number;
+    openReports: number;
+    deposits: number;
+    allocated: number;
+    variances: number;
+    reversed: number;
+  };
+  programs: { program: OntarioProgram; expected: number; actual: number }[];
+  services: { billed: number; paid: number; pending: number; corrections: number; visits: number };
+}
+export interface OntarioPeriod {
+  summary: OntarioSummary;
+  today: string;
+  approval: string;
+  current: boolean;
+  history: { version: number; reviewedAt: string; snapshot: OntarioSummary }[];
+  statements: {
+    id: string;
+    paidOn: string;
+    program: OntarioProgram;
+    reference: string;
+    expected: number;
+    actual: number;
+  }[];
+  forecast: {
+    from: number;
+    balance: number;
+    samples: number;
+    estimate: number | null;
+    range: number[] | null;
+  }[];
+  visits: {
+    category: string;
+    visits: number;
+    minutes: number;
+    billed: number;
+    paid: number;
+    pending: number;
+    corrections: number;
+    reviewed: number;
+    reviewMs: number;
+  }[];
+}
 export type OntarioBookPreview = OntarioBook & {
+  estimate?: { changed: number; unknown: number; delta: number };
   hash: string;
   checksum: string;
   differences: Array<{

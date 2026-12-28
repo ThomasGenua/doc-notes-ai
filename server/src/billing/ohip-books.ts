@@ -63,6 +63,52 @@ export function compareBooks(before: FeeWindow[], after: FeeWindow[]) {
     .filter((p) => p.rulesChanged || p.changes.length);
 }
 
+// Reprice each current line once, including the accepted part of old mixed attempts.
+// Draft corrections replace rejected lines. Variable prices stay out of the estimate.
+async function impact(s: Scope, next: FeeWindow[]) {
+  const { rows } = await s.tx.query<{ day: string; code: string; units: number; count: number }>(
+    `
+ WITH fees AS (
+   SELECT r.service_day AS day,l AS item FROM private.ohip_reviews r
+   JOIN public.ohip_claims c ON c.id=r.claim_id AND c.physician_id=$1
+   CROSS JOIN LATERAL jsonb_array_elements(c.items) l
+   WHERE r.physician_id=$1 AND r.practice_id=$2
+   UNION ALL
+   SELECT (l->>'serviceDate')::date,l FROM private.ohip_reviews r
+   JOIN public.ohip_claims c ON c.id=r.claim_id AND c.physician_id=$1
+   JOIN private.ohip_attempts a ON a.claim_id=r.claim_id AND a.physician_id=$1
+   JOIN LATERAL (SELECT lines FROM private.ohip_advice d WHERE d.batch_id=a.batch_id AND d.claim_id=a.claim_id AND d.physician_id=$1 ORDER BY id DESC LIMIT 1) d ON true
+   CROSS JOIN LATERAL jsonb_array_elements(a.payload->'items') WITH ORDINALITY lines(l,i)
+   WHERE r.physician_id=$1 AND r.practice_id=$2 AND a.batch_id IS DISTINCT FROM c.batch_id
+     AND d.lines->(i::int-1)->>'status'<>'rejected'
+ )
+ SELECT day,item->>'feeCode' AS code,sum((item->>'services')::int)::float8 AS units,count(*)::int AS count
+ FROM fees GROUP BY 1,2 ORDER BY 1,2`,
+    [s.actor.userId, s.clinic],
+  );
+  const index = (windows: FeeWindow[]) =>
+    windows.map((w) => ({
+      from: w.from,
+      through: w.through,
+      rates: new Map(w.codes.map((c) => [c.code, c.unitCents])),
+    }));
+  const prior = index(s.book.windows),
+    proposed = index(next);
+  let changed = 0,
+    unknown = 0,
+    delta = 0;
+  for (const { day, code, units, count } of rows) {
+    const rate = (list: typeof prior) => list.find((w) => w.from <= day && w.through >= day)?.rates.get(code);
+    const a = rate(prior),
+      b = rate(proposed);
+    if (a == null || b == null) unknown += count;
+    else if (a !== b) {
+      changed += count;
+      delta += (b - a) * units;
+    }
+  }
+  return { changed, unknown, delta };
+}
 export async function feeBooks(s: Scope, action: string, raw: unknown) {
   const { actor, clinic, tx, book } = s;
   if (action === 'books') {
@@ -82,11 +128,13 @@ export async function feeBooks(s: Scope, action: string, raw: unknown) {
   const prior = 'restore' in body ? await readBook(tx, actor.userId, clinic, body.restore) : null;
   if (prior && (!prior.version || prior.version === book.version)) conflict();
   const imp = readImport('restore' in body ? prior?.windows : body.schedule, book.version, clinic);
-  const hash = digest({ preview: imp.hash, actor: actor.userId, restore: prior?.version });
+  const estimate = await impact(s, imp.windows);
+  const hash = digest({ estimate, preview: imp.hash, actor: actor.userId, restore: prior?.version });
   if (!body.approve)
     return {
       ...bookSummary({ version: book.version, windows: imp.windows }),
       hash,
+      estimate,
       checksum: digest(imp.windows),
       differences: compareBooks(book.windows, imp.windows),
     };

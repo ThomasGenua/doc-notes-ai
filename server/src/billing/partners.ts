@@ -37,6 +37,7 @@ const partner = z
             issuerKey: z.string().min(30),
             claimProtocol: z.literal('services-v2').optional(),
             endpoint: endpoint.optional(),
+            statusEndpoint: endpoint.optional(),
             tokenEnv: key.optional(),
             billingStaff: z.array(z.uuid()).default([]),
             rules: z
@@ -65,7 +66,16 @@ const partner = z
               )
               .default([]),
           })
-          .strict(),
+          .strict()
+          .refine(
+            (c) =>
+              !c.statusEndpoint ||
+              (!!c.endpoint &&
+                !!c.tokenEnv &&
+                new URL(c.statusEndpoint).origin === new URL(c.endpoint).origin &&
+                new URL(c.statusEndpoint).pathname !== new URL(c.endpoint).pathname),
+            'Status requires a separate path on the configured partner origin.',
+          ),
       )
       .default([]),
   })
@@ -189,7 +199,19 @@ export async function partnerPerformance(tx: Executor, p: Channel) {
       [p.code],
     )
   ).rows[0];
-  return { ...counts, clinics, periods };
+  return {
+    ...counts,
+    clinics: clinics.map((row) => {
+      const contract = p.clinics.find((c) => c.practiceId === row.id);
+      return {
+        ...row,
+        services: contract?.claimProtocol === 'services-v2',
+        statusUpdates: !!contract?.statusEndpoint,
+        staffCount: contract?.billingStaff.length ?? 0,
+      };
+    }),
+    periods,
+  };
 }
 
 export function channelRoutes(app: Express) {

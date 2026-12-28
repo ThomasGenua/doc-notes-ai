@@ -7,9 +7,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
-import { formatCents } from '@/lib/ohip';
+import { downloadOhipFile, formatCents } from '@/lib/ohip';
 import { ontarioLineRate } from '@/lib/provinces';
-import type { DenialSummary, OntarioVisit, OntarioFields, OntarioItem, VisitAccountRow } from '@/lib/api/database.types';
+import type {
+  DenialSummary,
+  OntarioVisit,
+  OntarioFields,
+  OntarioItem,
+  VisitAccountRow,
+} from '@/lib/api/database.types';
 
 type Props = { noteId: string; visit: OntarioVisit; done: () => void };
 const selectStyle = 'block h-10 w-full rounded-md border bg-background px-2';
@@ -92,7 +98,13 @@ function Eligibility({
   );
 }
 
-function ClaimEditor({ noteId, visit, done, update, denials }: Props & { denials?: DenialSummary[]; update: (v: OntarioVisit) => void }) {
+function ClaimEditor({
+  noteId,
+  visit,
+  done,
+  update,
+  denials,
+}: Props & { denials?: DenialSummary[]; update: (v: OntarioVisit) => void }) {
   const ui = useUiTranslation(),
     client = useWorkflowClient(noteId);
   const [fields, set] = useState(visit.fields);
@@ -446,6 +458,7 @@ function ClaimEditor({ noteId, visit, done, update, denials }: Props & { denials
 
 export function OhipVisit({
   row,
+  practiceId,
   done,
   children,
   onHold,
@@ -453,7 +466,8 @@ export function OhipVisit({
 }: {
   denials?: DenialSummary[];
   onHold: () => void;
-  row: VisitAccountRow;
+  practiceId?: string;
+  row: Pick<VisitAccountRow, 'noteId' | 'accountId' | 'flag' | 'local' | 'localRevision'>;
   done: () => void;
   children: ReactNode;
 }) {
@@ -501,6 +515,33 @@ export function OhipVisit({
             <p className="text-xs text-muted-foreground">
               {ui('Card format check only. Verify eligibility separately.')}
             </p>
+          )}
+          {visit.status && practiceId && !visit.restricted && (
+            <details key={visit.stamp} className="rounded-md border p-3">
+              <summary className="cursor-pointer font-medium">{ui('Audit preparation')}</summary>
+              <p className="my-2 text-xs">
+                {ui(
+                  'Includes signed chart text, addenda, fees and payment history. Save only on an approved device.',
+                )}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={client.busy}
+                onClick={async () => {
+                  const packet = await client.run('ohip/audit-package', {
+                    practiceId,
+                    noteId,
+                    stamp: visit.stamp,
+                    confirmed: true,
+                  });
+                  if (packet)
+                    downloadOhipFile('ohip-review-' + visit.day + '.json', JSON.stringify(packet, null, 2));
+                }}
+              >
+                {ui('Confirm confidential export')}
+              </Button>
+            </details>
           )}
           {visit.history.map((h) => (
             <details

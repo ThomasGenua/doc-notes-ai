@@ -496,7 +496,7 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       fetch(`http://127.0.0.1:${address.port}/front-desk/reception`, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ practiceId: practice, clinicianId: actor.userId, acknowledge }),
+        body: JSON.stringify({ practiceId: practice, clinicianId: actor.userId, acknowledge, team: true }),
       });
     const original = globalThis.fetch;
     const saved = process.env.PARTNER_SYNTHETIC_GATEWAY;
@@ -504,12 +504,15 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       const response = await inbox();
       assert.equal(response.status, 200);
       const queue = (await response.json()) as {
+        team: { id: string; unseen: number }[];
         followups: { note: string; version: number }[];
         exceptions: { id: string }[];
       };
       assert.ok(!JSON.stringify(queue).includes('9876543217'));
       assert.ok(!JSON.stringify(queue).includes('encounter evidence'));
       assert.equal(queue.exceptions[0]?.id, appointment);
+      assert.equal(queue.team[0]?.id, actor.userId);
+      assert.ok(queue.team[0]!.unseen > 0);
       const target = queue.followups[0]!;
       const ack = { note: target.note, version: target.version };
       assert.equal((await inbox(ack)).status, 200);
@@ -814,6 +817,13 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       beforeToken = process.env.PARTNER_SYNTHETIC_GATEWAY;
     try {
       contract.claimProtocol = 'services-v2';
+      const { channels } = await import('./partners.js');
+      for (const bad of ['https://elsewhere.invalid/status', 'https://billing-sandbox.invalid/']) {
+        contract.statusEndpoint = bad;
+        await writeFile(file, JSON.stringify(config));
+        await assert.rejects(channels(), /separate path/);
+      }
+      contract.statusEndpoint = 'https://billing-sandbox.invalid/status';
       contract.rules[0].codes.push({ code: extra.code, requirements: ['Second check'] });
       await writeFile(file, JSON.stringify(config));
       const { ohipAction } = await import('./ohip-workflow.js');
@@ -892,6 +902,27 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
         return Response.json({ signed });
       };
       await accountAction(actor, 'send', target);
+      const status = { ...target, confirmed: true, revision: 1 };
+      let nextReceipt = signed;
+      let lookups = 0;
+      globalThis.fetch = async (url, init) => {
+        lookups++;
+        assert.equal(url, 'https://billing-sandbox.invalid/status');
+        assert.equal(init?.redirect, 'error');
+        assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer synthetic');
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+          requestId,
+          requestHash: out.requestHash,
+          revision: 1,
+        });
+        return Response.json({ signed: nextReceipt });
+      };
+      const refresh = () => accountAction(actor, 'receipt-status', status);
+      await assert.rejects(accountAction(actor, 'receipt-status', { ...status, revision: 2 }), /Refresh/);
+      await assert.rejects(accountAction(actor, 'receipt-status', { ...status, confirmed: false }));
+      assert.equal(lookups, 0);
+      await refresh();
+      assert.equal(lookups, 1);
       await receive(signed);
       const board = async () =>
         (await billingBoard(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === id)!;
@@ -912,15 +943,19 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       await writeFile(file, original);
       await assert.rejects(accountAction(actor, 'export', target), /destination/);
       await writeFile(file, JSON.stringify(config));
-      await receive(
-        await seal(
-          [
-            { ...first, status: 'paid', paidCents: 4000 },
-            { ...last, status: 'paid', paidCents: 1000 },
-          ],
-          { revision: 2, stage: 'paid', paidCents: 5000 },
-        ),
+      nextReceipt = await seal([first, last], { revision: 2, requestId: randomUUID() });
+      await assert.rejects(refresh(), /signed response/);
+      assert.equal((await board()).paid, 3800);
+      nextReceipt = await seal(
+        [
+          { ...first, status: 'paid', paidCents: 4000 },
+          { ...last, status: 'paid', paidCents: 1000 },
+        ],
+        { revision: 2, stage: 'paid', paidCents: 5000 },
       );
+      await refresh();
+      await assert.rejects(refresh(), /Refresh/);
+      assert.equal(lookups, 3);
       assert.equal((await board()).flag, 'closed');
       assert.equal((await board()).shortCents, 0);
       assert.equal(await rejected(), undefined);

@@ -5,7 +5,7 @@ import { adminPool } from '../db.js';
 import { limiter } from '../middleware.js';
 import { channels } from '../billing/partners.js';
 import { dialSettings, patientNumber } from './clinic-dial-provider.js';
-import { confirmFrontDesk, frontDeskTransaction } from './access.js';
+import { allowedClinicians, confirmFrontDesk, frontDeskTransaction } from './access.js';
 
 const requireCarrier = createRequire(import.meta.url);
 const route = '/telephony/reception';
@@ -86,6 +86,7 @@ export function receptionRoutes(app: Express) {
       .object({
         practiceId: z.uuid(),
         clinicianId: z.uuid(),
+        team: z.literal(true).optional(),
         handled: z.uuid().optional(),
         acknowledge: z.object({ note: z.uuid(), version: z.int().positive() }).strict().optional(),
       })
@@ -110,6 +111,37 @@ export function receptionRoutes(app: Express) {
       const allowed = (await channels()).some((p) =>
         p.clinics.some((c) => c.practiceId === practiceId && c.billingStaff.includes(staff)),
       );
+      // The shared overview exposes counts only for this staff member's own
+      // assignments. Opening a provider reuses the guarded single-provider route.
+      let team: { id: string; count: number; unseen: number; oldest: string }[] | undefined;
+      if (allowed && parsed.data.team) {
+        const providers = await allowedClinicians(practiceId, tx);
+        team = (
+          await tx.query(
+            `SELECT c.physician_id AS id,count(*)::int AS count,
+          count(*) FILTER(WHERE c.acknowledged_at IS NULL)::int AS unseen,
+          (min(c.opened_at) AT TIME ZONE 'America/Toronto')::date AS oldest
+          FROM private.recovery_cases c
+          JOIN public.practices t ON t.id=c.practice_id AND t.country='CA' AND lower(t.subdivision) IN ('on','ca-on','ontario')
+          JOIN public.patient_notes n ON n.id=c.note_id AND n.physician_id=c.physician_id
+          JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=c.physician_id AND p.archived_at IS NULL
+          JOIN public.practice_front_desk_access access ON access.practice_id=c.practice_id AND access.physician_id=c.physician_id
+          JOIN public.practice_members m ON m.practice_id=c.practice_id AND m.user_id=c.physician_id AND m.is_active AND m.role IN ('owner','admin','provider')
+          WHERE c.practice_id=$1 AND c.physician_id=ANY($2::uuid[]) AND c.assignee_id=$3 AND c.closed_at IS NULL
+          AND NOT EXISTS(SELECT FROM public.consent_directives d WHERE d.patient_id=p.id AND d.physician_id=c.physician_id
+          AND d.effective_on<=public.clinic_today() AND (d.withdrawn_on IS NULL OR d.withdrawn_on>public.clinic_today()))
+          GROUP BY c.physician_id ORDER BY unseen DESC, oldest,c.physician_id`,
+            [practiceId, providers.map((p) => p.id), staff],
+          )
+        ).rows;
+        for (const row of team) {
+          await tx.query(
+            `INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,new_values)
+           VALUES($1,$2,'view','recovery_cases','{"counts":true}'::jsonb)`,
+            [row.id, staff],
+          );
+        }
+      }
       const followups = allowed
         ? (
             await tx.query(
@@ -181,6 +213,7 @@ export function receptionRoutes(app: Express) {
         ],
       );
       return {
+        team,
         calls: calls.slice(0, 50),
         accounts: accounts.slice(0, 50),
         followups: followups.slice(0, 50),

@@ -737,6 +737,15 @@ function AuthForm() {
           <section className="mb-4 space-y-2 rounded-xl border bg-card p-4 text-sm">
             <h2 className="font-semibold" translate="no">GPTDoc × {partner.name}</h2>
             <p>{ui('Partner registration may earn a software referral commission.')}</p>
+            <details className="space-y-2 rounded-md bg-muted/50 p-3">
+              <summary className="cursor-pointer font-medium">{ui('Clinic onboarding')} · {partner.name}</summary>
+              <ol className="list-decimal space-y-1 pl-5">
+                <li>{ui('Use your clinic email or approved partner sign-in.')}</li>
+                <li>{ui('Confirm the clinic and billing destination with your administrator.')}</li>
+                <li>{ui('Rehearse a fictional visit and check the signed receipt before live use.')}</li>
+              </ol>
+              <p>{ui('Registration does not authorize access to patient records or claim submission.')}</p>
+            </details>
             <Link className="block text-primary underline" to="/practice">{ui('Try a fictional visit')}</Link>
             {partner.sso && <Button asChild variant="outline"><a href={API_URL + '/auth/partner/start?partner=' + partner.code}>
               {ui('Sign in through')} {partner.name}

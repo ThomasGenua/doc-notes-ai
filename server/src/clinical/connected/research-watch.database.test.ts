@@ -57,6 +57,43 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
     await act(owner,'unfollow',{id:b.id,generation:next.generation});assert.equal((await act(owner,'list',{})).items.length,0);
     assert.equal((await db.withActor(owner,tx=>tx.query('SELECT * FROM private.research_watches WHERE question_id=$1',[b.id]))).rowCount,1);
   });
+  it('separates chart review from personal inbox state and other charts', async () => {
+    const { continuity } = await import('./continuity.js');
+    const b = await request();
+    const { generation } = await watch.researchWatchAction(owner, 'follow', b);
+    const ids = [randomUUID(), randomUUID()] as const;
+    for (const patientId of ids) {
+      await db.withoutActor((tx) =>
+        tx.query(
+          "INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Synthetic','Fixture')",
+          [patientId, owner.userId],
+        ),
+      );
+      await continuity(owner, 'link', { patientId, generation, follow: true });
+    }
+    const event = await db.withoutActor(
+      async (tx) =>
+        (
+          await tx.query(
+            "INSERT INTO private.research_watch_events(generation,pmid,kind,fingerprint,title,notices) VALUES($1,'3456','notice','version1','Correction',ARRAY['Notice']) RETURNING seq::text",
+            [generation],
+          )
+        ).rows[0].seq,
+    );
+    const chart = (patientId: string) =>
+      continuity(owner, 'chart-review', { patientId, years: 1 }) as Promise<{ updates: { id: string }[] }>;
+    const target = { generation, event, patientId: ids[0], years: 1, confirmed: true };
+    assert.equal((await chart(ids[0])).updates[0]!.id, event);
+    await assert.rejects(continuity(peer, 'review-citation', target));
+    await assert.rejects(continuity(owner, 'review-citation', { ...target, confirmed: false }));
+    await continuity(owner, 'review-citation', target);
+    await assert.rejects(continuity(owner, 'review-citation', target));
+    assert.equal((await chart(ids[0])).updates.length, 0);
+    assert.equal((await chart(ids[1])).updates.length, 1);
+    await continuity(owner, 'link', { patientId: ids[1], generation, follow: false });
+    await assert.rejects(continuity(owner, 'review-citation', { ...target, patientId: ids[1] }));
+    await watch.researchWatchAction(owner, 'unfollow', { id: b.id, generation });
+  });
   it('checks source hashes and notices before model disclosure and sends only the selected source material',async t=>{
     await reserveMockPubMed(t,db.pool);
     const active=config.AI_RESEARCH_FOLLOWUPS_ENABLED,oldKey=process.env.AI_GATEWAY_API_KEY;

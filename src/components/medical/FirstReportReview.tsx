@@ -1,3 +1,4 @@
+import { PartnerPilotReport } from './PartnerPilotReport';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -116,6 +117,7 @@ export function FirstReportReview({
           'Amounts in CAD include corrections and reversals. The export contains monthly counts and amounts in cents.',
         )}
       </p>
+      <PartnerPilotReport board={board} range={range} key={board.practiceId + range.from + range.through} />
       <Button
         variant="outline"
         size="sm"

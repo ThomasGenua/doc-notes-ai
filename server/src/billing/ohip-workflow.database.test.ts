@@ -47,6 +47,22 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     }>;
   };
   const scope = { practiceId: practice };
+  const cases = (view: string) =>
+    run<{ total: number; items: { amount: number; due: string; history: { current: boolean }[] }[] }>(
+      'corrections',
+      { ...scope, view },
+    );
+  const period = (month: string) =>
+    run<{
+      approval: string;
+      current: boolean;
+      statements: { id: string }[];
+      summary: {
+        bank: { first: number; adjustments: number };
+        services: { paid: number };
+        programs: { actual: number }[];
+      };
+    }>('period', { ...scope, month });
   const recovery = () =>
     run<{
       aging: Array<{ minAge: number; count: number; awaiting: number; short: number; excess: number }>;
@@ -381,6 +397,17 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(row.flag, 'rejected');
     assert.equal(row.paid, 6000);
     assert.equal(row.rejectedFee, 2000);
+    const pendingCorrection = await cases('open');
+    assert.equal(pendingCorrection.items[0]?.amount, 2000);
+    assert.equal(pendingCorrection.items[0]?.history[0]?.current, true);
+    assert.equal(pendingCorrection.items[0]?.due, row.due);
+    assert.equal((await cases('resolved')).total, 0);
+    await assert.rejects(run('corrections', { practiceId: randomUUID(), view: 'open' }), /Refresh/);
+    const packet = { ...scope, noteId, stamp: (await open()).stamp, confirmed: true };
+    const audit = await run<{ history: unknown[] }>('audit-package', packet);
+    assert.ok(audit.history.length);
+    assert.ok(!JSON.stringify(audit).includes('9876543217'));
+    await assert.rejects(run('audit-package', { ...packet, confirmed: false }));
     assert.deepEqual(await denials(), [
       { code: 'K030A', total: 1, rejected: 1, reasons: [{ code: 'EX', count: 1 }] },
     ]);
@@ -425,6 +452,9 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.ok(!correction.content.includes('A007A'));
     assert.equal(correction.totalFeeCents, 2000);
     await run('submitted', { id: correction.batchId, confirmed: true, reference: 'Test correction' });
+    assert.equal((await cases('open')).total, 0);
+    assert.equal((await cases('waiting')).total, 1);
+    await assert.rejects(run('audit-package', packet), /Refresh/);
     const amount = async (paidCents: number) =>
       run('advice', {
         ...receipt,
@@ -437,6 +467,10 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal((await current()).paid, 7550);
     await amount(2000);
     assert.equal((await current()).paid, 8000);
+    assert.equal((await cases('resolved')).items[0]?.history[0]?.current, false);
+    const monthReport = await period(day.slice(0, 7));
+    assert.equal(monthReport.summary.services.paid, 8000);
+    assert.equal(monthReport.summary.bank.first + monthReport.summary.bank.adjustments, 8000);
     assert.deepEqual((await current()).firstReport, row.firstReport);
     assert.equal((await current()).flag, 'closed');
     const history = (await open()).history;
@@ -635,7 +669,10 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     await run('book', { restore, approve: preview.hash });
     assert.notEqual((await versions()).versions[0]?.version, restore);
     await assert.rejects(run('book', { restore, approve: preview.hash }), /Refresh/);
-    const changed = await run<{ differences: Array<{ changes: unknown[] }> }>('book', {
+    const changed = await run<{
+      differences: Array<{ changes: unknown[] }>;
+      estimate: { changed: number; unknown: number; delta: number };
+    }>('book', {
       schedule: [
         {
           ...schedule[0],
@@ -646,11 +683,52 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
         },
       ],
     });
+    // Two units of the accepted assessment and one corrected premium from two different uploads.
+    assert.deepEqual(changed.estimate, { changed: 1, unknown: 1, delta: 400 });
     assert.deepEqual(changed.differences[0]?.changes, [
       { code: 'A007A', kind: 'changed', previous: 3000, next: 3200 },
       { code: 'K030A', kind: 'removed', previous: 2000, next: null },
       { code: 'K031A', kind: 'added', previous: null, next: null },
     ]);
+  });
+
+  it('rechecks a month review and separates supplemental statements from claim payments', async () => {
+    const month = '2021-02',
+      target = { ...scope, month, confirmed: true };
+    const record = {
+      ...target,
+      program: 'capitation',
+      paidOn: month + '-14',
+      reference: 'pilot-2',
+      expected: 4200,
+      actual: 4100,
+    };
+    const before = await period(month);
+    await run('statement', record);
+    await assert.rejects(run('statement', { ...record, reference: 'PILOT-2' }), /already/);
+    await assert.rejects(run('close-period', { ...target, approval: before.approval }), /Refresh/);
+    const fresh = await period(month);
+    assert.equal(fresh.summary.programs[0]?.actual, 4100);
+    assert.equal(fresh.summary.services.paid, 0);
+    const review = { ...target, approval: fresh.approval };
+    assert.deepEqual(await run('close-period', review), { version: 1 });
+    await assert.rejects(run('close-period', review), /Refresh/);
+    assert.equal((await period(month)).current, true);
+    const reverse = { ...target, id: fresh.statements[0]?.id };
+    await assert.rejects(action(other, 'reverse-statement', reverse));
+    await run('reverse-statement', reverse);
+    await assert.rejects(run('reverse-statement', reverse), /Refresh/);
+    const changed = await period(month);
+    assert.equal(changed.current, false);
+    assert.deepEqual(await run('close-period', { ...target, approval: changed.approval }), { version: 2 });
+    const currentMonth = day.slice(0, 7);
+    await assert.rejects(
+      run('close-period', {
+        ...target,
+        month: currentMonth,
+        approval: (await period(currentMonth)).approval,
+      }),
+    );
   });
 
   it('discards only an initial draft and denies another clinician in the same Ontario office', async () => {
@@ -954,8 +1032,10 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     });
     const visit = await open(n);
     const input = { noteId: n, stamp: visit.stamp, fields: { ...visit.fields, items: [lines[1]] } };
-    const preview = await run<{ hash: string; issues: string[] }>('preview', input);
+    const preview = await run<{ hash: string; issues: string[]; checklist: string[] }>('preview', input);
     assert.deepEqual(preview.issues, []);
+    const reminder = 'K030A · EX · Review details';
+    assert.ok(!preview.checklist.includes(reminder));
     await run('save', { ...input, approval: preview.hash });
     const revision = (await board(actor, { from: day, through: day })).billing!.items.find(
       (i) => i.noteId === n,
@@ -976,6 +1056,10 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       lines: [{ ...pattern, status: 'rejected', paidCents: 0 }],
     });
     assert.deepEqual((await recovery()).patterns, [{ ...pattern, claims: 2, latest: day }]);
+    const next = await open(n);
+    const reviewed = await run<{ checklist: string[] }>('preview', { ...input, stamp: next.stamp });
+    assert.ok(reviewed.checklist.includes(reminder));
+    assert.deepEqual(next.fields.items, input.fields.items);
     const matched = await run<Queue>('payments', { ...scope, filter: 'all', pattern });
     assert.equal(matched.count, 2);
     assert.ok(matched.items.every((i) => i.rejected === 2000));

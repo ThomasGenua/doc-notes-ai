@@ -2604,7 +2604,7 @@ export function NoteDetailView({
             </div>
           </div>
 
-          {!isLocked && formData.notes.trim() && <SpecialtyReview key={note?.id ?? notePatientId ?? 'new'} body={formData.notes} editor={notesRef} template={note?.templateName} />}
+          {!isLocked && formData.notes.trim() && <SpecialtyReview key={note?.id ?? notePatientId ?? 'new'} body={formData.notes} editor={notesRef} template={note?.templateName} transcript={turns.length ? turnsToPrompt(turns) : formData.transcript} />}
 
           {note?.id && note.aiDraft && <DocumentationPreferencesPanel
             key={note.id}

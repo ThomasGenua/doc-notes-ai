@@ -73,6 +73,12 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       await expect(visit).toBeVisible();
     }
     await review();
+    const calendar = board.getByText('Corrections and filing calendar', { exact: true });
+    await calendar.click();
+    await board.getByRole('button', { name: /Initial filing/ }).click();
+    const filing = board.locator('summary').filter({ hasText: name }).first();
+    await expect(filing).toBeVisible();
+    await calendar.click();
     await board.getByRole('button', { name: /Potential missed billing/ }).click();
     await expect(visit).toBeVisible();
     await button('Needs attention').click();
@@ -109,6 +115,13 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await expect(code).toHaveValue('A007A');
     await expect(service.getByLabel('Diagnostic code', { exact: true })).toHaveValue('250');
     await expect(service.getByLabel('Total in CAD cents', { exact: true })).toHaveValue('3745');
+    const audit = board.getByText('Audit preparation', { exact: true });
+    await audit.click();
+    const proof = page.waitForEvent('download');
+    await button('Confirm confidential export').click();
+    const auditFile = await proof;
+    expect(auditFile.suggestedFilename()).toMatch(/^ohip-review-.*\.json$/);
+    expect(await readFile((await auditFile.path())!, 'utf8')).not.toContain('9876543217');
     await button('Review billing details').click();
     const ready = board.getByRole('button', { name: /Mark ready/ });
     await expect(ready).toBeDisabled();
@@ -227,6 +240,10 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await recovery.getByRole('button', { name: /^Due or changed/ }).click();
     await expect(recovery.getByRole('button', { name: new RegExp(name) })).toContainText('Due');
     await dashboard.click();
+    const period = board.getByText('Month-end review', { exact: true });
+    await period.click();
+    await expect(board.getByText('By report date', { exact: true })).toBeVisible();
+    await period.click();
     const reports = board.locator('summary', { hasText: 'First report and current payments' });
     await reports.click();
     const local = board

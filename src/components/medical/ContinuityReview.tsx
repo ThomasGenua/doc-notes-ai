@@ -6,6 +6,7 @@ import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import type { ContinuityItem, ContinuityTimeline } from '@/lib/api/database.types';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime } from '@/lib/clinicTime';
+import { ChartReviewPanel } from './ChartReviewPanel';
 import { RefillReview } from './RefillReview';
 
 const field = 'rounded-md border bg-background p-2 text-sm';
@@ -232,6 +233,11 @@ export function ContinuityTimelinePanel({ patientId, onOpenNote }: TimelineProps
           {data.brief && data.patient && (
             <ChartBrief key={patientId} patientId={patientId} onOpenNote={onOpenNote} brief={data.brief} />
           )}
+          <ChartReviewPanel
+            key={[patientId, ...data.watches.filter((w) => w.linked).map((w) => w.generation)].join('/')}
+            patientId={patientId}
+            onOpenNote={onOpenNote}
+          />
           <ScheduleImport key={'emr-' + patientId} patientId={patientId} identity={data.identity} />
           <h3 className="font-semibold">{ui('Research alerts for this chart')}</h3>
           <p className="text-muted-foreground">

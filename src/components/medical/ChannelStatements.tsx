@@ -13,7 +13,16 @@ type Period = {
   gross: string;
   commission: string;
 };
-type Enrollment = { id: string; name: string; version: number; stage: string; changed: string | null };
+type Enrollment = {
+  services: boolean;
+  statusUpdates: boolean;
+  staffCount: number;
+  id: string;
+  name: string;
+  version: number;
+  stage: string;
+  changed: string | null;
+};
 type Statement = {
   clinics: Enrollment[];
   active: number;
@@ -101,7 +110,13 @@ export function ChannelStatements() {
               <h4 className="font-semibold">{ui('Clinic onboarding')}</h4>
               {p.clinics.map((c) => (
                 <label key={c.id} className="flex flex-wrap items-center justify-between gap-2">
-                  {c.name}
+                  <span>
+                    {c.name}
+                    <small className="block text-muted-foreground">
+                      {c.services ? 'services-v2' : 'v1'} · {ui('Status updates')}{' '}
+                      {c.statusUpdates ? '✓' : '—'} · {ui('Billing staff')} {c.staffCount}
+                    </small>
+                  </span>
                   <select
                     className="rounded-md border bg-background p-2"
                     value={c.stage}

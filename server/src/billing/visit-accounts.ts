@@ -146,6 +146,48 @@ async function receive(actor: Actor, accountId: string, signed: string) {
 }
 
 export async function accountAction(actor: Actor, action: string, raw: unknown) {
+  if (action === 'receipt-status') {
+    const b = parse(target.extend({ confirmed: z.literal(true), revision: z.int().positive() }), raw);
+    const { body, c } = await practiceTransaction(actor, async (tx) => {
+      const { a, contract } = await entry(tx, actor, b.id);
+      const c = destination(a, contract);
+      if (
+        !c.statusEndpoint ||
+        !c.tokenEnv ||
+        !process.env[c.tokenEnv] ||
+        a.revision !== b.revision ||
+        a.kind !== 'claim'
+      )
+        throw new WorkflowError(409, 'Refresh the existing claim and verify the partner connection.');
+      const current = await billingSource(tx, actor, { kind: 'claim', id: a.note_id! });
+      if (current.restricted || current.recordHash !== a.record_hash || current.previous?.id !== a.id)
+        throw new WorkflowError(409, 'Review the current visit before checking for a payment update.');
+      await tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)', [
+        actor.userId,
+        a.patient_id,
+        'billing:receipt-status',
+        JSON.stringify({ partner: c.partner, id: a.id }),
+      ]);
+      await audit(tx, actor, a, 'release');
+      return { body: { requestId: a.id, requestHash: a.request_hash, revision: a.revision }, c };
+    });
+    // Poll only for an already acknowledged request. Never resend the claim packet.
+    let signed: string;
+    try {
+      const response = await fetch(c.statusEndpoint!, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env[c.tokenEnv!] },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw Error();
+      signed = receiptInput.shape.signed.parse(((await response.json()) as { signed?: unknown }).signed);
+    } catch {
+      throw new WorkflowError(502, 'Unable to verify an updated receipt. The claim was not resubmitted.');
+    }
+    return receive(actor, b.id, signed);
+  }
   if (action === 'preview' || action === 'prepare') {
     const commit = action === 'prepare' ? parse(save, raw) : null;
     const b = commit ?? parse(prepare, raw);

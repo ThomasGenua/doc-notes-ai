@@ -38,9 +38,56 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
     assert.deepEqual(data.visits.map(v=>v.body), ['Prior visit']);
     await assert.rejects(continuity(outsider,'course',{patientId:patient}), /Active chart/);
     await assert.rejects(continuity(owner,'course',{patientId:patient,actor:outsider.userId}), /Invalid workflow/);
+    const chartInput = { patientId: patient, years: 3 };
+    const review = (await continuity(owner, 'chart-review', chartInput)) as { total: number };
+    assert.equal(review.total, 1);
+    await assert.rejects(continuity(outsider, 'chart-review', chartInput), /Active chart/);
+    await assert.rejects(continuity(owner, 'chart-review', { ...chartInput, years: 80 }), /Invalid workflow/);
+    const times = (await continuity(owner, 'workload', { days: 30 })) as { signed: number; unsigned: number };
+    assert.equal(times.signed, 1);
+    assert.equal(times.unsigned, 1);
     const logs=await db.withoutActor(tx=>tx.query(
       "SELECT new_values FROM public.audit_logs WHERE patient_id=$1 AND new_values->>'event'='course'",[patient]));
     assert.deepEqual(logs.rows.map(r=>r.new_values),[{event:'course'}]);
+  });
+  it('compares matching units within the period and keeps pending referrals out of turnaround times', async () => {
+    const { continuity } = await import('./continuity.js');
+    await db.withActor(owner, async (tx) => {
+      await tx.query(
+        `INSERT INTO public.lab_results(physician_id,patient_id,patient_name,test_name,test_date,value,unit)
+         VALUES ($1,$2,'Synthetic','Fixture',public.clinic_today()-420,1,'mmol/L'),
+                ($1,$2,'Synthetic','Fixture',public.clinic_today()-3,2,'mmol/L'),
+                ($1,$2,'Synthetic','Fixture',public.clinic_today()-2,88,'mg/dL'),
+                ($1,$2,'Synthetic','Fixture',public.clinic_today()-1,3,'mmol/L')`,
+        [owner.userId, patient],
+      );
+      await tx.query(
+        `INSERT INTO public.referrals(physician_id,patient_id,patient_name,specialist_name,specialty,reason,sent_at,report_received_at)
+         SELECT $1,$2,'Synthetic','Specialist','Fixture','Synthetic reason',now()-interval '10 days',
+           now()-interval '10 days'+delay FROM (VALUES(interval '2 days'),(interval '5 days'),(null)) v(delay)`,
+        [owner.userId, patient],
+      );
+    });
+    const chart = async (years: number) => (await continuity(owner, 'chart-review', { patientId: patient, years })) as {
+      labs: { baseline: string; latest: string; samples: number; unit: string }[];
+    };
+    const { labs } = await chart(1);
+    assert.equal(labs.length, 1);
+    assert.equal(labs[0]!.unit, 'mmol/L');
+    assert.equal(labs[0]!.samples, 2);
+    assert.equal(Number(labs[0]!.baseline), 2);
+    assert.equal(Number(labs[0]!.latest), 3);
+    assert.equal(Number((await chart(3)).labs[0]!.baseline), 1);
+    const times = async (actor: typeof owner) => (await continuity(actor, 'workload', { days: 30 })) as {
+      referrals: { sent: number; outstanding: number; unreviewed: number; median: number }[];
+    };
+    const { referrals } = await times(owner);
+    assert.equal(referrals.length, 1);
+    assert.equal(referrals[0]!.sent, 3);
+    assert.equal(referrals[0]!.outstanding, 1);
+    assert.equal(referrals[0]!.unreviewed, 2);
+    assert.equal(referrals[0]!.median, 3.5);
+    assert.deepEqual((await times(outsider)).referrals, []);
   });
   it('creates no membership until the verified intended recipient accepts',async()=>{
     const body={id:randomUUID(),practiceId:practice,email:recipient.email.toUpperCase(),role:'staff',confirmed:true};

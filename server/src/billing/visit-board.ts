@@ -294,6 +294,7 @@ async function visits(tx: Executor, actor: Actor, from: string, through: string)
     staff: await roster(actor.userId, clinic.id, contract?.billingStaff ?? []),
     partner: contract?.name,
     claimProtocol: contract?.claimProtocol,
+    statusUpdates: !!contract?.statusEndpoint && !!contract.tokenEnv && !!process.env[contract.tokenEnv],
     direct: !!contract?.endpoint && !!contract.tokenEnv && !!process.env[contract.tokenEnv],
     items,
     scheduled: scheduled

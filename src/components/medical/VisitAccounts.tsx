@@ -1,6 +1,8 @@
 import { FirstReportReview, ReportFilterLabel, type ReportFilter } from './FirstReportReview';
 import { DenialReview } from './DenialReview';
 import { OhipFeeReview } from './OhipFeeReview';
+import { OhipCorrections } from './OhipCorrections';
+import { OhipPeriod } from './OhipPeriod';
 import { OhipRecovery } from './OhipRecovery';
 import { OhipLedger } from './OhipLedger';
 import { OhipVisit } from './OhipVisit';
@@ -488,6 +490,15 @@ function Existing({ row, board, done }: { row: VisitAccountRow; board: ClinicBil
               )}
             </>
           )}
+          {row.kind === 'claim' && board.statusUpdates && row.revision > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => update('receipt-status', { confirmed: true, revision: row.revision })}
+            >
+              {ui('Check for a signed update without resending the claim')} · {board.partner}
+            </Button>
+          )}
           {!invoice && !resolved && (
             <div className="space-y-3">
               <label className="flex items-center gap-2">
@@ -724,6 +735,15 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
               onReminders={updateReminders}
             />
           )}
+          {data.practiceId && (
+            <OhipCorrections
+              key={'cases' + data.practiceId}
+              practiceId={data.practiceId}
+              denials={data.denials}
+              done={refresh}
+            />
+          )}
+          {data.practiceId && <OhipPeriod key={'period' + data.practiceId} practiceId={data.practiceId} />}
           <OhipLedger board={data} done={refresh} onReminders={updateReminders} />
           <div ref={results} tabIndex={-1} className="flex scroll-mt-20 flex-wrap gap-2">
             {typeof list !== 'string' && (
@@ -866,6 +886,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                       <RecoveryReview row={row} board={data} done={refresh} />
                       {row.accountId && <Existing row={row} board={data} done={refresh} />}
                       <OhipVisit
+                        practiceId={data.practiceId}
                         denials={data.denials}
                         row={row}
                         done={refresh}

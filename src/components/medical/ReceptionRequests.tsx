@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { formatUiClinicDayTime } from '@/lib/clinicTime';
 import { DESK_CALL_REASONS } from '@/lib/officeStaff';
 type Data = {
+  team?: { id: string; count: number; unseen: number; oldest: string }[];
   followups?: Array<{
     note: string;
     version: number;
@@ -40,7 +41,11 @@ export function ReceptionRequests({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [confirm, setConfirm] = useState('');
-  async function load(handled?: string, acknowledge?: { note: string; version: number }) {
+  async function load(
+    handled?: string,
+    acknowledge?: { note: string; version: number },
+    provider = selected,
+  ) {
     setBusy(true);
     setFailed(false);
     setConfirm('');
@@ -48,7 +53,8 @@ export function ReceptionRequests({
     try {
       const response = await apiPost<Data>('/front-desk/reception', {
         practiceId,
-        clinicianId: selected,
+        clinicianId: provider,
+        team: true,
         handled,
         acknowledge,
       });
@@ -91,13 +97,35 @@ export function ReceptionRequests({
             <p className="text-muted-foreground">
               {ui('Verify the caller before changing a booking. Closing a request only clears the callback.')}
             </p>
+            {!!result.team?.length && (
+              <div className="space-y-2 rounded-md border p-2">
+                <h3 className="font-semibold">{ui('My billing assignments')}</h3>
+                {result.team.map((t) => (
+                  <button
+                    className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md p-2 text-left hover:bg-muted aria-pressed:bg-muted"
+                    key={t.id}
+                    aria-pressed={selected === t.id}
+                    onClick={() => {
+                      setSelected(t.id);
+                      void load(undefined, undefined, t.id);
+                    }}
+                  >
+                    <strong>{clinicians.find((c) => c.id === t.id)?.name}</strong>
+                    <span>
+                      {ui('Open')} {t.count} · {ui('Unacknowledged')} {t.unseen} · {ui('Oldest')} {t.oldest}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {result.calls.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-3 border-t py-2">
                 <a className="underline" href={'tel:' + c.phone}>
                   {c.phone}
                 </a>
                 <span>
-                  {ui(DESK_CALL_REASONS[c.reason] ?? 'Asked for a call back')} · {formatUiClinicDayTime(new Date(c.created_at), language)}
+                  {ui(DESK_CALL_REASONS[c.reason] ?? 'Asked for a call back')} ·{' '}
+                  {formatUiClinicDayTime(new Date(c.created_at), language)}
                 </span>
                 {c.reason === 'book' && (
                   <Button size="sm" variant="outline" onClick={() => onBook(selected)}>

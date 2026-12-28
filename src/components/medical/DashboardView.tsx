@@ -57,6 +57,7 @@ import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { PracticeWorkPanel } from './PracticeWorkPanel';
 import { WorkbenchConsultInbox } from './WorkbenchConsultInbox';
 import {ClinicPrograms} from './ClinicPrograms';
+import { WorkloadPanel } from './WorkloadPanel';
 import {ClinicOutcomesPanel} from './ClinicOutcomesPanel';
 import {ClinicPilotPanel} from './ClinicPilotPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
@@ -436,6 +437,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
       {/* Onboarding checklist (first-run) */}
       {!isDemoMode && user?.id && <MorningChangeList key={user.id} onOpenPatient={onOpenPatient}/>}
+      {!isDemoMode && user?.id && <WorkloadPanel key={'workload-' + user.id} />}
       {!isDemoMode && user?.id && <ClinicOutcomesPanel key={'outcomes-'+user.id} />}
       {!isDemoMode && <TeamHandoffPanel />}
       {!isDemoMode && <PracticeWorkPanel />}

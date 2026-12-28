@@ -1,19 +1,30 @@
 import { useState, type RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { findCue, specialtySteps, type Specialty, type ReviewCue } from '@/lib/specialtyReview';
+import {
+  unmatchedMeasures,
+  findCue,
+  specialtySteps,
+  type Specialty,
+  type ReviewCue,
+} from '@/lib/specialtyReview';
 
 export function SpecialtyReview({
   body,
   editor,
   template,
+  transcript,
 }: {
+  transcript?: string;
   body: string;
   editor: RefObject<HTMLTextAreaElement>;
   template?: string | null;
 }) {
   const ui = useUiTranslation();
   const names = {
+    procedure: ui('Procedure review'),
+    dermatology: ui('Dermatology'),
+    endocrine: ui('Endocrinology'),
     family: ui('Family medicine'),
     psych: ui('Psychiatry consultation'),
     cardio: ui('Cardiology / internal medicine consult'),
@@ -21,6 +32,11 @@ export function SpecialtyReview({
     emergency: ui('Emergency / urgent care'),
   };
   const labels: Record<ReviewCue, string> = {
+    consent: ui('Consent and alternatives'),
+    technique: ui('Site and technique'),
+    complications: ui('Complications and aftercare'),
+    lesion: ui('Appearance and distribution'),
+    monitoring: ui('Monitoring'),
     concern: ui('Reason for visit'),
     medicines: ui('Medications'),
     plan: ui('Follow-up'),
@@ -50,6 +66,8 @@ export function SpecialtyReview({
     if (template === ui('Mental health visit')) return 'psych';
     return (Object.keys(names) as Specialty[]).find((id) => template === names[id]) ?? 'family';
   });
+  const missing = unmatchedMeasures(body, transcript ?? '');
+  const found = specialtySteps[mode].filter((cue) => findCue(body, cue)).length;
   return (
     <details className="min-w-0 space-y-3 rounded-lg border p-3 text-sm">
       <summary className="cursor-pointer font-medium">{ui('Specialty review')}</summary>
@@ -68,6 +86,43 @@ export function SpecialtyReview({
       <p className="text-xs text-muted-foreground">
         {ui('English word matches only. Review each topic yourself. Editing resets the checklist.')}
       </p>
+      <div className="rounded-lg bg-muted/50 p-2">
+        <p>
+          {ui('Topic coverage')} · {found} / {specialtySteps[mode].length}
+        </p>
+        <progress
+          aria-label={ui('Topic coverage')}
+          max={specialtySteps[mode].length}
+          value={found}
+          className="w-full"
+        />
+        <p className="text-xs">{ui('Word matches do not verify accuracy or completeness.')}</p>
+        {missing.length > 0 && (
+          <div className="mt-2">
+            <p>
+              {ui('Measurements without an exact transcript match')} · {missing.length}
+            </p>
+            <div className="flex max-h-36 flex-wrap gap-1 overflow-auto">
+              {missing.map((m) => (
+                <Button
+                  key={m.offset}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (editor.current?.value === body) {
+                      editor.current.focus();
+                      editor.current.setSelectionRange(m.offset, m.offset + m.value.length);
+                    }
+                  }}
+                >
+                  {m.value}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
       <Steps mode={mode} key={mode} body={body} editor={editor} labels={labels} />
     </details>
   );

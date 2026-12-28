@@ -1,3 +1,5 @@
+import { corrections, auditPackage } from './ohip-corrections.js';
+import { periodAction } from './ohip-period.js';
 import { visitSuggestions } from './ohip-suggestions.js';
 import { recovery, remittanceLines, reviewLine } from './ohip-recovery.js';
 import { paymentPlan } from './ohip-payment-plan.js';
@@ -254,6 +256,10 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
     const today = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
     const book = await readBook(tx, actor.userId, clinic);
     const s: Scope = { tx, actor, clinic, book, today };
+    if (action === 'corrections') return corrections(s, raw);
+    if (action === 'audit-package') return auditPackage(s, raw);
+    if (['period', 'close-period', 'statement', 'reverse-statement'].includes(action))
+      return periodAction(s, action, raw);
     if (action === 'recovery') return recovery(s, raw);
     if (action === 'remittance-lines') return remittanceLines(s, raw);
     if (action === 'review-line') return reviewLine(s, raw);

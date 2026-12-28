@@ -85,8 +85,15 @@ export function connectedWorkflowRoutes(app: Express) {
     const bucket=connectedRateBucket(group,action);
     const applyLimit = bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit;
     if (['ohip','visit-accounts','continuity','emr-context','clinic-outcomes','programs','fhir-filing'].includes(group)) {
-      const ohipRelease = group === 'ohip' && ['download','submitted','worksheet'].includes(action);
-      const access = ohipRelease || group === 'emr-context' || (group==='fhir-filing'&&action!=='status') || ['send', 'export', 'suggest','check-cards'].includes(action) ? requireClinicalAccess : requireRecordAccess;
+      const ohipRelease =
+        group === 'ohip' && ['download', 'submitted', 'worksheet', 'audit-package'].includes(action);
+      const access =
+        ohipRelease ||
+        group === 'emr-context' ||
+        (group === 'fhir-filing' && action !== 'status') ||
+        ['receipt-status', 'send', 'export', 'suggest', 'check-cards'].includes(action)
+          ? requireClinicalAccess
+          : requireRecordAccess;
       return access(req, res, err => err ? next(err) : applyLimit(req, res, next));
     }
     return applyLimit(req,res,next);

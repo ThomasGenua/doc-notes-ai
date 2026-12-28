@@ -1,3 +1,4 @@
+import { chartReview, workload } from './clinic-review.js';
 import { changeBrief } from './change-brief.js';
 import { z } from 'zod';
 import type { Actor, Executor } from '../../db.js';
@@ -45,7 +46,7 @@ async function log(tx: Executor, actor: Actor, event: string, patientId?: string
  VALUES($1,$1,$2,'clinical_actions',$3,$4::jsonb)`,
     [
       actor.userId,
-      ['track', 'link', 'unlink'].includes(event) ? 'update' : 'view',
+      ['track', 'link', 'unlink', 'review-citation'].includes(event) ? 'update' : 'view',
       patientId ?? null,
       JSON.stringify({ event }),
     ],
@@ -77,7 +78,8 @@ async function queue(tx: Executor, actor: Actor) {
  UNION ALL
  (SELECT 'research',e.seq::text,l.patient_id,e.title,e.detected_at,e.kind FROM private.patient_watches l
  JOIN private.research_watch_events e ON e.generation=l.generation AND e.detected_at>=l.since
- WHERE l.physician_id=$1 ORDER BY e.detected_at DESC LIMIT 51))
+ WHERE l.physician_id=$1 AND NOT EXISTS(SELECT FROM private.chart_evidence_reviews v WHERE v.patient_id=l.patient_id AND v.event_seq=e.seq AND v.physician_id=$1)
+ ORDER BY e.detected_at DESC LIMIT 51))
  SELECT w.kind,w.id AS "sourceId",w.patient_id AS "patientId",concat_ws(' ',p.first_name,p.last_name) AS patient,w.label,w.at_time AS "at",w.detail
  FROM work w JOIN public.patients p ON p.id=w.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL ORDER BY w.at_time DESC,w.id`,
       [actor.userId],
@@ -279,6 +281,16 @@ async function visitCourse(tx: Executor, actor: Actor, patientId: string) {
 export async function continuity(actor: Actor, action: string, raw: unknown) {
   if (action === 'suggest') return classify(actor, raw);
   return practiceTransaction(actor, async (tx) => {
+    if (action === 'workload') {
+      const result = await workload(tx, actor, raw);
+      await log(tx, actor, action);
+      return result;
+    }
+    if (action === 'chart-review' || action === 'review-citation') {
+      const result = await chartReview(tx, actor, action, raw);
+      await log(tx, actor, action, parse(scope.strip(), raw).patientId);
+      return result;
+    }
     if (action === 'list') return queue(tx, actor);
     if (action === 'brief-source') {
       const b = parse(scope.extend({ stamp: z.string().length(64) }), raw);

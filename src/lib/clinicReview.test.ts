@@ -35,7 +35,16 @@ describe('chart review without inference', () => {
     expect(prescriptionChanges(rows)).toEqual([{ newer: rows[0], earlier: rows[2] }]);
   });
   it('navigates exact specialty matches without treating a negative as a finding', () => {
-    expect(Object.keys(specialtySteps)).toHaveLength(5);
+    expect(Object.keys(specialtySteps).sort()).toEqual([
+      'cardio',
+      'child',
+      'dermatology',
+      'emergency',
+      'endocrine',
+      'family',
+      'procedure',
+      'psych',
+    ]);
     const text = 'No chest pain. No dyspnea.';
     const hit = findCue(text, 'function')!;
     expect(text.slice(hit.start, hit.end)).toBe('chest pain');

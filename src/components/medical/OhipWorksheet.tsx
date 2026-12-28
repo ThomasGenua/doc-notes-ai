@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { OhipMapping } from './OhipMapping';
 import { Input } from '@/components/ui/input';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
@@ -35,6 +36,7 @@ export function OhipWorksheet({ batch, adjustments, done }: Props) {
     [day, setDay] = useState(''),
     [csv, setCsv] = useState('');
   const [preview, setPreview] = useState<WorksheetPreview | null>(null);
+  const [partner, mode] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [reading, setReading] = useState(false);
   const target = { batchId: batch.id, adjustments: adjustments || undefined };
@@ -92,15 +94,28 @@ export function OhipWorksheet({ batch, adjustments, done }: Props) {
         )}
       </summary>
       <fieldset disabled={client.busy || reading} className="space-y-3">
-        <p>
-          {adjustments
-            ? ui(
-                'This worksheet covers all previously paid claims in the file. Enter full revised amounts in cents. Leave rejected services unchanged. Only changed claims will post. Keep the file secure.',
-              )
-            : ui(
-                'Use the clinic worksheet only. Enter paid, adjusted or rejected and whole cents for every line. Keep the file secure.',
-              )}
-        </p>
+        <label className="block">
+          <input
+            type="checkbox"
+            checked={partner}
+            onChange={(e) => {
+              mode(e.target.checked);
+              void choose();
+            }}
+          />{' '}
+          {ui('Map a partner payment file')}
+        </label>
+        {!partner && (
+          <p>
+            {adjustments
+              ? ui(
+                  'This worksheet covers all previously paid claims in the file. Enter full revised amounts in cents. Leave rejected services unchanged. Only changed claims will post. Keep the file secure.',
+                )
+              : ui(
+                  'Use the clinic worksheet only. Enter paid, adjusted or rejected and whole cents for every line. Keep the file secure.',
+                )}
+          </p>
+        )}
         <Button variant="outline" size="sm" onClick={issue}>
           <Download />
           {ui('Download worksheet')}
@@ -114,10 +129,22 @@ export function OhipWorksheet({ batch, adjustments, done }: Props) {
             {adjustments ? ui('New report date') : ui('Report date')}
             <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
           </label>
-          <label className="sm:col-span-2">
-            {ui('Completed worksheet (CSV)')}
-            <Input type="file" accept=".csv" onChange={(e) => choose(e.target.files?.[0])} />
-          </label>
+          {partner ? (
+            <OhipMapping
+              revised={!!adjustments}
+              reset={() => {
+                setPreview(null);
+                setCsv('');
+              }}
+              apply={setCsv}
+              reading={setReading}
+            />
+          ) : (
+            <label className="sm:col-span-2">
+              {ui('Completed worksheet (CSV)')}
+              <Input type="file" accept=".csv" onChange={(e) => choose(e.target.files?.[0])} />
+            </label>
+          )}
         </div>
         {preview && (
           <div className="max-h-80 divide-y overflow-auto rounded-md bg-muted p-2">
