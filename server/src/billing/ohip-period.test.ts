@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forecast } from './ohip-period.js';
+import { forecast } from './ohip-forecast.js';
 
 test('uses complete 30-day observation windows with the same delay and never projects overpayments', () => {
   const waiting = { age: 12, delay: null, billed: 6300, paid: 0 };
