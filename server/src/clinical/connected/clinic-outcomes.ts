@@ -1,3 +1,4 @@
+import {locationCapacity} from './location-capacity.js';
 import { huddle } from './huddle.js';
 import { clinicFinance } from './clinic-finance.js';
 import { config } from '../../config.js';
@@ -159,7 +160,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
       ? parse(z.object({ practiceId: id, enabled: z.boolean() }).strict(), raw)
       : null;
   if (!ack && !share && action !== 'finance') {
-    if (!['list', 'alerts'].includes(action)) throw new WorkflowError(400, 'Unknown clinic operation.');
+    if (!['list', 'alerts','locations'].includes(action)) throw new WorkflowError(400, 'Unknown clinic operation.');
     parse(z.object({}).strict(), raw);
   }
   return withoutActor(async (tx) => {
@@ -177,6 +178,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
     ).rows[0];
     if (!member || (share && share.practiceId !== clinic.id))
       throw new WorkflowError(403, 'Current clinical membership required.');
+    if(action==='locations')return {clinic,...await locationCapacity(tx,actor,clinic.id)};
     if (action === 'finance') return clinicFinance(tx, actor, clinic, member.joined_at, raw);
     if (share && action === 'sharing') {
       if (share.enabled)

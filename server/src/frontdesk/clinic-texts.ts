@@ -1,3 +1,4 @@
+import {recordDelivery} from '../notifications/delivery.js';
 import type { Express } from 'express';
 import { createRequire } from 'node:module';
 import { randomInt } from 'node:crypto';
@@ -25,11 +26,11 @@ const input = z
     consent: z.literal(true),
   })
   .strict();
-const configured = () =>
+export const configured = () =>
   process.env.CLINIC_TEXTS_ENABLED === 'true' && process.env.CLINIC_RECEPTION_ENABLED === 'true'
     ? dialSettings()
     : null;
-const recipient = (s: Settings, phone: string) => digest(['clinic-text', s.practice, phone]);
+export const recipient = (s: Settings, phone: string) => digest(['clinic-text', s.practice, phone]);
 const choices = {
   visit: ['acknowledged', 'change', 'callback'],
   opening: ['interested', 'declined', 'callback'],
@@ -159,7 +160,7 @@ async function transmit(s: Settings, phone: string, message: string) {
     redirect: 'error',
     signal: AbortSignal.timeout(8000),
     headers: { Authorization: 'Basic ' + Buffer.from(s.account + ':' + s.token).toString('base64') },
-    body: new URLSearchParams({ From: s.from, To: phone, Body: message }),
+    body: new URLSearchParams({ From: s.from, To: phone, Body: message, StatusCallback:s.origin+statusPath }),
   });
   if (!res.ok) throw new Error('Unconfirmed');
   return z
@@ -175,6 +176,7 @@ export async function sendClinicText(
   s = configured(),
   send = transmit,
   now = new Date(),
+  automatic=false,
 ) {
   const parsed = input.safeParse(raw);
   if (!parsed.success || !s || parsed.data.practiceId !== s.practice) throw NOT_SHARED;
@@ -188,6 +190,18 @@ export async function sendClinicText(
     if (!queue?.open || !r || r.state || r.snapshot !== snapshot) throw NOT_SHARED;
     const code = String(randomInt(100000, 1000000));
     const key = recipient(s, r.phone);
+    if (
+      automatic &&
+      !(
+        await tx.query(
+          `SELECT FROM private.opening_runs c JOIN private.short_notice_offers o ON o.id=c.offer_id
+    JOIN private.short_notice_entries e ON e.id=o.entry_id JOIN public.users u ON u.id=c.staff_id AND u.is_active
+    WHERE c.staff_id=$1 AND c.state='active' AND c.offer_id=$2 AND e.sms_recipient=$3 AND c.practice_id=$4 AND c.clinician_id=$5 FOR UPDATE OF c`,
+          [staff, source, key, practiceId, clinicianId],
+        )
+      ).rowCount
+    )
+      throw NOT_SHARED;
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
     const held = (
       await tx.query(
@@ -303,7 +317,38 @@ export async function textReply(s: Settings, signature: string, data: Record<str
   });
   return true;
 }
+const statusPath = '/telephony/text-status';
+export async function textReceipt(s: Settings, signature: string, data: Record<string, string>) {
+  if (
+    data.AccountSid !== s.account ||
+    !sid.test(data.MessageSid ?? '') ||
+    !(requireCarrier('twilio') as typeof import('twilio')).validateRequest(
+      s.token,
+      signature,
+      s.origin + statusPath,
+      data,
+    )
+  )
+    return false;
+  const status = data.MessageStatus;
+  if (status === 'delivered' || status === 'undelivered' || status === 'failed') {
+    await recordDelivery('sms', data.MessageSid!, status === 'delivered' ? 'delivered' : 'failed');
+  }
+  return true;
+}
 export function clinicTextRoutes(app: Express) {
+ app.post(statusPath, limiter(180, 60000), async (req, res) => {
+   const s = dialSettings(),
+     form = z.record(z.string(), z.string()).safeParse(req.body);
+   return res.sendStatus(
+     s &&
+       req.is('application/x-www-form-urlencoded') &&
+       form.success &&
+       (await textReceipt(s, req.get('x-twilio-signature') ?? '', form.data))
+       ? 204
+       : 403,
+   );
+ });
   app.post('/front-desk/text', limiter(12, 60000), async (req, res) =>
     res.json(await sendClinicText(req.actor.userId, req.body)),
   );

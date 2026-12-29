@@ -1,3 +1,4 @@
+import { BankReview, type BankData } from './StatementReview';
 import { useState } from 'react';
 import { Landmark } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,7 @@ function Movement({ item }: { item: OntarioMovement }) {
   );
 }
 
-function Match({ data, reload }: { data: OntarioDeposits; reload: () => void }) {
+function Match({ data, reload, bank }: { data: OntarioDeposits; reload: () => void; bank: BankData }) {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-deposit');
   const [selected, set] = useState<string[]>([]);
@@ -42,11 +43,25 @@ function Match({ data, reload }: { data: OntarioDeposits; reload: () => void }) 
         reports: selected,
         reason: difference ? reason : undefined,
       })
-    )
+    ) {
+      bank.set(bank.credits.filter((c) => c.reference.toLowerCase() !== reference.trim().toLowerCase()));
       reload();
+    }
   }
   return (
     <fieldset className="min-w-0 space-y-3" disabled={client.busy}>
+      <BankReview
+        data={data}
+        bank={bank}
+        select={(row) => {
+          confirm(false);
+          set(row?.keys ?? []);
+          setDay(row?.day ?? data.today);
+          setActual(row ? String(row.amount) : '');
+          setReference(row?.reference ?? '');
+          setReason('');
+        }}
+      />
       <div className="space-y-3" onChange={() => confirm(false)}>
         <p className="text-sm">
           {ui('Choose the reports on one statement. Adjustments show only the change in payment.')}
@@ -204,6 +219,7 @@ export function OhipDeposits() {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-deposits');
   const [data, set] = useState<OntarioDeposits | null>(null);
+  const [credits, setCredits] = useState<BankData['credits']>([]);
   const [offset, setOffset] = useState(0);
   async function load(start = 0) {
     set(null);
@@ -217,6 +233,13 @@ export function OhipDeposits() {
     <details
       className="min-w-0 space-y-3 rounded-lg border bg-card p-3"
       onToggle={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (!e.currentTarget.open) {
+          client.invalidate();
+          set(null);
+          setCredits([]);
+          return;
+        }
         if (e.currentTarget.open && !data && !client.busy) void load();
       }}
     >
@@ -243,7 +266,7 @@ export function OhipDeposits() {
             </span>
           </div>
           {data.reports.length ? (
-            <Match data={data} reload={() => load()} />
+            <Match data={data} bank={{ credits, set: setCredits }} reload={() => load()} />
           ) : (
             <p>{ui('No unmatched payments')}</p>
           )}

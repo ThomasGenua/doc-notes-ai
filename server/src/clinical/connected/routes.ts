@@ -1,3 +1,5 @@
+import {postvisitAction} from './postvisit.js';
+import {contactHistory} from '../../notifications/delivery.js';
 import { RoutingRefusal } from '../../ai/us-routing.js';
 import type { Express } from 'express';
 import { z } from 'zod';
@@ -85,11 +87,11 @@ export function connectedWorkflowRoutes(app: Express) {
     const action=String(req.params.action),group=String(req.params.group);
     const bucket=connectedRateBucket(group,action);
     const applyLimit = bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit;
-    if (['ohip','visit-accounts','continuity','emr-context','clinic-outcomes','programs','fhir-filing'].includes(group)) {
+    if (['postvisit','ohip','visit-accounts','continuity','emr-context','clinic-outcomes','programs','fhir-filing'].includes(group)) {
       const ohipRelease =
         group === 'ohip' && ['download', 'submitted', 'worksheet', 'audit-package'].includes(action);
       const access =
-        ohipRelease || (group==='continuity'&&['packet-sources','packet-export'].includes(action)) ||
+        ohipRelease || (group==='postvisit'&&action==='approve') || (group==='continuity'&&['packet-sources','packet-export'].includes(action)) ||
         (group==='visit-accounts'&&action==='audit') || group === 'emr-context' ||
         (group === 'fhir-filing' && action !== 'status') ||
         ['receipt-status', 'send', 'export', 'suggest', 'check-cards'].includes(action)
@@ -102,6 +104,7 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if(group==='postvisit')return res.json(action==='delivery'?await contactHistory(req.actor):await postvisitAction(req.actor,action,body));
       if(group==='ohip')return res.json(await ohipAction(req.actor,action,body));
       if(group==='programs')return res.json(await programAction(req.actor,action,body));
       if(group==='clinic-outcomes')return res.json(await clinicOutcomes(req.actor,action,body));

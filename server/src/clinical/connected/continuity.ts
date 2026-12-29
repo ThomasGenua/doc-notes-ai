@@ -1,3 +1,4 @@
+import {checkList} from './postvisit.js';
 import { safetyInbox } from './safety-inbox.js';
 import { chartImpact, evidencePacket } from './clinical-impact.js';
 import { chartReview, workload } from './clinic-review.js';
@@ -64,14 +65,16 @@ async function queue(tx: Executor, actor: Actor) {
     await tx.query(
       `WITH work AS (
  (SELECT 'message' AS kind,m.id::text AS id,m.patient_id,m.subject AS label,m.created_at AS at_time,m.urgency AS detail
- FROM public.portal_messages m WHERE physician_id=$1 AND sender_type='patient' AND is_read IS NOT TRUE ORDER BY created_at DESC LIMIT 51)
+ FROM public.portal_messages m WHERE physician_id=$1 AND sender_type='patient' AND is_read IS NOT TRUE AND NOT public.portal_message_withdrawn(m.thread_root_id)
+ ORDER BY (m.urgency IN ('urgent','high')) DESC NULLS LAST,(m.subject ILIKE 'Refill Request:%') DESC,created_at DESC LIMIT 51)
  UNION ALL
  (SELECT 'document',d.id::text,d.patient_id,d.file_name,d.uploaded_at,coalesce(i.source,'upload')
  FROM public.patient_documents d JOIN public.document_text_reviews v ON v.document_id=d.id AND v.patient_id=d.patient_id AND v.physician_id=d.physician_id
  LEFT JOIN public.document_intake_filings f ON f.document_id=d.id AND f.physician_id=$1 LEFT JOIN public.document_intakes i ON i.id=f.intake_id AND i.physician_id=$1
  WHERE d.physician_id=$1 AND d.withdrawn_at IS NULL AND v.state='approved' ORDER BY d.uploaded_at DESC LIMIT 51)
  UNION ALL
- (SELECT 'lab',id::text,patient_id,test_name,created_at,CASE WHEN is_abnormal THEN 'Flagged by source' ELSE '' END FROM public.lab_results WHERE physician_id=$1 ORDER BY created_at DESC LIMIT 51)
+ (SELECT 'lab',id::text,patient_id,test_name,created_at,CASE WHEN is_abnormal THEN 'Flagged by source' ELSE '' END FROM public.lab_results l WHERE physician_id=$1 AND NOT EXISTS(SELECT FROM public.result_followthrough r WHERE r.physician_id=$1 AND r.patient_id=l.patient_id AND r.source_kind='lab' AND r.source_id=l.id AND r.state='completed')
+ ORDER BY is_abnormal DESC NULLS LAST,created_at DESC LIMIT 51)
  UNION ALL
  (SELECT 'prescription',id::text,patient_id,medication_name,created_at,coalesce(expiration_date::text,'') FROM public.prescriptions
  WHERE physician_id=$1 AND status NOT IN ('cancelled','discontinued') AND (expiration_date<=public.clinic_today()+30 OR refills_remaining=0) ORDER BY created_at DESC LIMIT 51)
@@ -86,8 +89,13 @@ async function queue(tx: Executor, actor: Actor) {
  JOIN private.research_watch_events e ON e.generation=l.generation AND e.detected_at>=l.since
  WHERE l.physician_id=$1 AND NOT EXISTS(SELECT FROM private.chart_evidence_reviews v WHERE v.patient_id=l.patient_id AND v.event_seq=e.seq AND v.physician_id=$1)
  ORDER BY e.detected_at DESC LIMIT 51))
- SELECT w.kind,w.id AS "sourceId",w.patient_id AS "patientId",concat_ws(' ',p.first_name,p.last_name) AS patient,w.label,w.at_time AS "at",w.detail
- FROM work w JOIN public.patients p ON p.id=w.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL ORDER BY w.at_time DESC,w.id`,
+ SELECT w.kind,w.id AS "sourceId",w.patient_id AS "patientId",concat_ws(' ',p.first_name,p.last_name) AS patient,w.label,w.at_time AS "at",w.detail,
+ CASE WHEN w.kind='lab' AND w.detail='Flagged by source' OR w.kind='message' AND w.detail IN ('high','urgent') THEN 1
+ WHEN w.kind='message' AND w.label ILIKE 'Refill Request:%' OR w.kind='document' AND w.detail='efax'
+ OR w.kind='referral' AND w.detail='Report awaiting review' THEN 2
+ WHEN w.kind IN ('message','prescription','lab') THEN 3 ELSE 4 END AS priority
+ FROM work w JOIN public.patients p ON p.id=w.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL WHERE NOT EXISTS(SELECT FROM public.consent_directives d WHERE d.patient_id=p.id AND d.physician_id=$1 AND d.effective_on<=public.clinic_today() AND (d.withdrawn_on IS NULL OR d.withdrawn_on>public.clinic_today()))
+ ORDER BY priority,w.at_time DESC,w.id`,
       [actor.userId],
     )
   ).rows;
@@ -99,6 +107,13 @@ async function queue(tx: Executor, actor: Actor) {
   await log(tx, actor, 'queue');
   return {
     items,
+    checks: await checkList(tx, actor.userId),
+    faxes: (
+      await tx.query(
+        "SELECT id,coalesce(received_at,created_at) AS at,page_count AS pages FROM public.document_intakes WHERE physician_id=$1 AND source='efax' AND state='held' ORDER BY 2 LIMIT 51",
+        [actor.userId],
+      )
+    ).rows,
     more: rows.length > items.length,
     ai: config.AI_CARE_DRAFTS_ENABLED && !!process.env.AI_GATEWAY_API_KEY,
     provider: new URL(gatewayUrl()).host,
@@ -121,7 +136,7 @@ async function read(tx: Executor, actor: Actor, b: z.infer<typeof source>) {
   } else if (b.kind === 'message') {
     const m = (
       await tx.query(
-        `SELECT subject,content FROM public.portal_messages WHERE id=$1 AND patient_id=$2 AND physician_id=$3 AND sender_type='patient'`,
+        `SELECT subject,content FROM public.portal_messages WHERE id=$1 AND patient_id=$2 AND physician_id=$3 AND sender_type='patient' AND NOT public.portal_message_withdrawn(thread_root_id)`,
         [parse(id, b.sourceId), b.patientId, actor.userId],
       )
     ).rows[0];

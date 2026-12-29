@@ -1,3 +1,5 @@
+import { downloadOhipFile, formatCents } from '@/lib/ohip';
+import type { PartnerMonth } from '@/lib/api/database.types';
 import { ChannelOperations } from './ChannelOperations';
 import type { PartnerOperations } from '@/lib/api/database.types';
 import { useState } from 'react';
@@ -6,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 type Enrollment = {
+  months?: PartnerMonth[];
   services: boolean;
   statusUpdates: boolean;
   staffCount: number;
@@ -96,7 +99,10 @@ export function ChannelStatements() {
       {result?.length === 0 && <p>{ui('No partner access for this account.')}</p>}
       {result?.map((p) => (
         <section key={p.code} className="mt-3 space-y-2">
-          <h3 className="font-semibold">{p.name}</h3>
+          <h3 className="font-semibold">
+            {p.name} · {ui('Partner workspace')}
+          </h3>
+          {p.clinics?.map((c) => c.months && <Monthly key={c.id} clinic={c} rows={c.months} />)}
           <label className="block">
             {ui('Registration link')}
             <input
@@ -183,6 +189,50 @@ export function ChannelStatements() {
             </table>
           </div>
         </section>
+      ))}
+    </details>
+  );
+}
+
+function Monthly({ clinic, rows }: { clinic: Enrollment; rows: PartnerMonth[] }) {
+  const ui = useUiTranslation();
+  return (
+    <details className="rounded-lg border p-3">
+      <summary className="cursor-pointer font-semibold">
+        {clinic.name} · {ui('Monthly correction report')}
+      </summary>
+      <p>
+        {ui(
+          'At least five claims per service month. Gains compare corrected claims with the preceding rejection. Confirm deposits separately.',
+        )}
+      </p>
+      {!!rows.length && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            downloadOhipFile(
+              'corrections.csv',
+              [
+                'month,claims,rejected,corrected,due_in_7_days_or_overdue,paid_cents,increment_cents',
+                ...rows.map((r) =>
+                  [r.month, r.claims, r.rejected, r.corrected, r.due, r.paid, r.gain].join(','),
+                ),
+              ].join('\r\n'),
+            )
+          }
+        >
+          {ui('Export summary CSV')}
+        </Button>
+      )}
+      {rows.map((r) => (
+        <div key={r.month} className="border-t py-2">
+          <strong>{r.month}</strong> · {ui('Claims')} {r.claims} · {ui('Rejected')} {r.rejected} ·{' '}
+          {ui('Corrected')} {r.corrected} · {ui('Due within 7 days or overdue')} {r.due}
+          <p>
+            {ui('Paid')} {formatCents(Number(r.paid))} · {ui('Recovery')} {formatCents(Number(r.gain))}
+          </p>
+        </div>
       ))}
     </details>
   );

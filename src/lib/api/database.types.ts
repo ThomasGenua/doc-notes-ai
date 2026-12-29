@@ -37,6 +37,8 @@ export interface VisitAccountRow {
   rejectedServices?: number;
   carriedFee?:number|null;
   carriedPaid?:number|null;
+  correction?:{code:string;reason:string;sample:number;success:number;change:'fee'|'diagnosis'|'quantity'|'rate'|'other'|null;estimate:number};
+  feeAlert?:Array<{code:string;from:string|null;before:number;after:number|null}>;
   rejectedFee?:number|null;
   disposition?: string | null;
   revision: number;
@@ -153,7 +155,9 @@ export interface ChartReview {
   visits: { id: string; at: string; label: string | null; diagnosis: string | null; addenda: number }[];
   total: number;
   partial: boolean;
+  medicationChanges?:Array<{id:string;prior:string;name:string;at:string;earlier:string;dosage:string;frequency:string;status:string;dose:string;freq:string;previous:string}>;
   labs: {
+    id?:string;original?:string;flags?:number;
     name: string;
     unit: string;
     latest: string;
@@ -187,6 +191,7 @@ export interface ClinicalWorkload {
   referrals: {
     specialty: string | null;
     destination: string | null;
+    requirements?:string[]|null;verified?:string|null;
     sent: number;
     returned: number;
     outstanding: number;
@@ -195,7 +200,11 @@ export interface ClinicalWorkload {
     unreviewed: number;
   }[];
 }
+export type VisitCheck={id:string;questions:string;replies:number|null;snapshot:string;scheduled:string;patientId:string;name:string;state:'pending'|'sent'|'blocked';due:string|null;reply:string|null;replyId:string|null;urgent:boolean;overdue:boolean};
+export type ContactAttempt={name:string;patientId:string;at:string;kind:string;channel:string;state:string;delivery:'delivered'|'failed'|'bounced'|'delayed'|'unverified'};
+export type CheckRecipient={patient:{first_name:string;last_name:string;date_of_birth:string|null};accounts:{id:string;email:string}[];snapshot:string;subject:string;footer:string};
 export interface ContinuityItem {
+  priority?:number;
   kind: 'message' | 'referral' | 'lab' | 'prescription' | 'document' | 'research';
   patientId: string;
   patient: string;
@@ -7253,7 +7262,7 @@ export const Constants = {
 
 // API projection only. Reception never receives waitlist notes or any clinical fields.
 export type CancellationOffer = {id:string;entryId:string;name:string;phone:string;expiresAt:string};
-export type CancellationBoard = {available:boolean; candidates:{entryId:string;name:string}[]; mine:CancellationOffer|null; booked:boolean};
+export type CancellationBoard = {entries?:string[];sequence?:string;reply?:string|null;available:boolean; candidates:{entryId:string;name:string}[]; mine:CancellationOffer|null; booked:boolean};
 
 /** Ontario workflow projections. Private billing tables are reachable only via the API. */
 export type OntarioItem = { feeCode: string; services: number; feeCents: number; diagnosticCode: string };
@@ -7629,6 +7638,7 @@ export interface ClinicFinance {
 }
 
 export type SafetyKind =
+  | 'questionnaire'
   | 'abnormal'
   | 'result'
   | 'expected'
@@ -7735,3 +7745,6 @@ export interface DrugReference {
   contraindications: string[];
   renal: { metric: 'CrCl' | 'eGFR'; lower: number; upper: number | null; text: string }[];
 }
+
+export type LocationReport={id:string;name:string;staff:number|null;clinicians:number;visits:number;cancellations:number;missed:number;late:number;paid:string|null;cancellations_by_hour:{weekday:number;hour:number;visits:number;cancelled:number}[];patterns:{weekday:number;hour:number;gaps:number;minutes:number}[]};
+export type PartnerMonth={month:string;claims:number;rejected:number;corrected:number;paid:string;gain:string;due:number};

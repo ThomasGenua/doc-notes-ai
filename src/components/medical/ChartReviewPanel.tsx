@@ -1,3 +1,4 @@
+import { Questionnaire } from './Postvisit';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -94,7 +95,12 @@ export function ChartReviewPanel({
                   {notice}
                 </p>
               ))}
-              {!!row.priorDecisions?.length&&<p className="rounded bg-muted p-2"><strong>{ui('Prior decisions citing this publication')}</strong> · <span translate="no">{row.priorDecisions.join(' · ')}</span></p>}
+              {!!row.priorDecisions?.length && (
+                <p className="rounded bg-muted p-2">
+                  <strong>{ui('Prior decisions citing this publication')}</strong> ·{' '}
+                  <span translate="no">{row.priorDecisions.join(' · ')}</span>
+                </p>
+              )}
               <DecisionReview decisions={data.decisions ?? []} onReview={(a) => load(years, row, a)} />
             </article>
           ))}
@@ -110,17 +116,44 @@ export function ChartReviewPanel({
             value={query}
             onChange={(e) => search(e.target.value)}
           />
+          {!!data.medicationChanges?.length && (
+            <details>
+              <summary>
+                {ui('Prescription changes by medication name')} · {data.medicationChanges.length}
+              </summary>
+              {data.medicationChanges
+                .filter((r) => r.name.toLowerCase().includes(term))
+                .map((r) => (
+                  <div className="border-t py-2" key={r.id}>
+                    <strong>{r.name}</strong>
+                    <p>
+                      {r.earlier.slice(0, 10)} · {[r.dose, r.freq, r.previous].join(' · ')} →{' '}
+                      {r.at.slice(0, 10)} · {[r.dosage, r.frequency, r.status].join(' · ')}
+                    </p>
+                    <Sources patientId={patientId} kind="prescription" before={r.prior} after={r.id} />
+                  </div>
+                ))}
+            </details>
+          )}
           <h4 className="font-semibold">{ui('First and latest results with matching units')}</h4>
           <div className="max-h-56 divide-y overflow-auto">
             {data.labs
               .filter((r) => r.name.toLowerCase().includes(term))
               .map((r) => (
-                <p key={JSON.stringify([r.name, r.unit])} className="py-1 tabular-nums">
+                <div key={JSON.stringify([r.name, r.unit])} className="py-1 tabular-nums">
                   <strong>{r.name}</strong> · {ui('Observations')} {r.samples} {r.flagged && ui('Flagged')}
                   <span className="block">
                     {r.firstDay} · {r.baseline} {r.unit} → {r.lastDay} · {r.latest} {r.unit}
                   </span>
-                </p>
+                  {!!r.flags && (
+                    <span>
+                      {ui('Flagged')} · {r.flags}/{r.samples}
+                    </span>
+                  )}
+                  {r.id && r.original && (
+                    <Sources patientId={patientId} kind="lab" before={r.original} after={r.id} />
+                  )}
+                </div>
               ))}
           </div>
           <h4 className="font-semibold">
@@ -135,8 +168,12 @@ export function ChartReviewPanel({
                     <span className="text-xs text-muted-foreground">
                       {formatClinicTime(new Date(v.at), 'yyyy-MM-dd')} · {ui('Addenda')} {v.addenda}
                     </span>
+                    {changedDiagnosis(data.visits, v) && (
+                      <strong>{ui('Diagnosis differs from previous signed visit')}</strong>
+                    )}
                     <p>{[v.label, v.diagnosis].filter(Boolean).join(' · ') || '—'}</p>
                   </div>
+                  <Questionnaire patientId={patientId} noteId={v.id} />
                   {onOpenNote && (
                     <Button size="sm" variant="outline" onClick={() => onOpenNote(v.id)}>
                       {ui('Open note')}
@@ -151,5 +188,61 @@ export function ChartReviewPanel({
         </>
       )}
     </details>
+  );
+}
+
+function changedDiagnosis(visits: ChartReview['visits'], visit: ChartReview['visits'][number]) {
+  const previous = visits[visits.indexOf(visit) + 1];
+  return (
+    previous?.diagnosis?.trim() &&
+    visit.diagnosis?.trim() &&
+    previous.diagnosis.trim().toLowerCase() !== visit.diagnosis.trim().toLowerCase()
+  );
+}
+function Sources({
+  patientId,
+  kind,
+  before,
+  after,
+}: {
+  patientId: string;
+  kind: 'lab' | 'prescription';
+  before: string;
+  after: string;
+}) {
+  const ui = useUiTranslation(),
+    client = useWorkflowClient(before + after);
+  const [value, set] = useState('');
+  return (
+    <div>
+      {[before, after].map((id, i) => (
+        <Button
+          key={id}
+          size="sm"
+          variant="link"
+          disabled={client.busy}
+          onClick={async () => {
+            set('');
+            const response = await client.run<{ text: string }>('continuity/read', {
+              kind,
+              patientId,
+              sourceId: id,
+            });
+            if (response) set(response.text);
+          }}
+        >
+          {i ? ui('Latest source') : ui('Earlier source')}
+        </Button>
+      ))}
+      {client.error && <p role="alert">{client.error}</p>}
+      {value && (
+        <div className="whitespace-pre-line break-words rounded bg-muted p-2">
+          {value}{' '}
+          <Button size="sm" variant="ghost" onClick={() => set('')}>
+            {ui('Close')}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

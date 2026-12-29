@@ -130,6 +130,140 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     return { clinic, doctor, desk };
   }
 
+  it('offers a cancelled time sequentially and leaves acceptance for staff confirmation', async () => {
+    const { doctor, desk, clinic } = await openDesk('Sequential opening');
+    const settings = {
+      CLINIC_DIAL_ENABLED: 'true',
+      CLINIC_RECEPTION_ENABLED: 'true',
+      CLINIC_TEXTS_ENABLED: 'true',
+      CLINIC_DIAL_PRACTICE_ID: clinic,
+      CLINIC_DIAL_CALLER_ID: '+14165550121',
+      CLINIC_DIAL_DESK_NUMBER: '+14165550122',
+      CLINIC_DIAL_PUBLIC_ORIGIN: 'https://clinic.invalid',
+      CLINIC_DIAL_ACCOUNT_SID: 'AC' + '1'.repeat(32),
+      CLINIC_DIAL_AUTH_TOKEN: 'x'.repeat(32),
+    };
+    const original = process.env;
+    process.env = { ...original, ...settings };
+    try {
+      const { cancellationAction, runOpenings } = await import('./cancellations.js');
+      const { sendClinicText, textReceipt, textReply, configured } = await import('./clinic-texts.js');
+      const { default: twilio } = await import('twilio');
+      const s = configured()!;
+      async function reply(phone: string, choice: string) {
+        const msg = (
+          await db.adminPool.query(
+            "SELECT provider_id,challenge FROM private.clinic_texts WHERE practice_id=$1 AND state='accepted'",
+            [clinic],
+          )
+        ).rows[0]!;
+        const status = { AccountSid: s.account, MessageSid: msg.provider_id, MessageStatus: 'delivered' };
+        const sign = (path: string, form: Record<string, string>) =>
+          twilio.getExpectedTwilioSignature(s.token, s.origin + path, form);
+        assert.equal(await textReceipt(s, 'invalid', status), false);
+        assert.equal(await textReceipt(s, sign('/telephony/text-status', status), status), true);
+        assert.equal(
+          (
+            await db.adminPool.query(
+              "SELECT outcome FROM private.clinic_delivery WHERE channel='sms' AND provider_id=$1",
+              [msg.provider_id],
+            )
+          ).rows[0]?.outcome,
+          'delivered',
+        );
+        const data = {
+          AccountSid: s.account,
+          To: s.from,
+          From: phone,
+          MessageSid: 'SM' + randomUUID().replaceAll('-', ''),
+          Body: choice + ' ' + msg.challenge,
+        };
+        assert.equal(await textReply(s, sign('/telephony/text-reply', data), data), true);
+      }
+      const scope = { practiceId: clinic, clinicianId: doctor.id };
+      const slotId = randomUUID(),
+        date = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+      const slot = { ...scope, slotId },
+        at = new Date(date + 'T17:00:00Z');
+      const originalId = await patient(doctor, 'Original', 'Only');
+      await db.adminPool.query("UPDATE public.practices SET country='CA',subdivision='ON' WHERE id=$1", [
+        clinic,
+      ]);
+      await db.adminPool.query(
+        "INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,appointment_type,scheduled_at,duration_minutes,status) VALUES($1,$2,$3,'Synthetic','follow-up',$4,30,'scheduled')",
+        [slotId, doctor.id, originalId, date + 'T20:00:00Z'],
+      );
+      assert.equal(
+        (
+          await send(desk, 'PATCH', '/front-desk/visits/' + slotId, {
+            practiceId: clinic,
+            status: 'cancelled',
+          })
+        ).status,
+        200,
+      );
+      for (const i of [1, 2, 3]) {
+        const patientId = await patient(doctor, 'Waiting', String(i));
+        await db.adminPool.query(
+          "UPDATE public.patients SET phone=$2,preferred_contact_method='phone' WHERE id=$1",
+          [patientId, '416555013' + i],
+        );
+        const { sms } = (await cancellationAction(desk.id, 'preference', { ...scope, patientId })) as {
+          sms: { snapshot: string; ending: string };
+        };
+        assert.equal(sms.ending, '013' + i);
+        await cancellationAction(desk.id, 'enrol', {
+          ...scope,
+          patientId,
+          mutationId: randomUUID(),
+          confirmed: true,
+          texts: i < 3 ? sms.snapshot : undefined,
+          first: date,
+          last: date,
+          type: 'follow-up',
+          minutes: 30,
+          part: 'any',
+        });
+      }
+      const board = (await cancellationAction(desk.id, 'board', slot)) as { entries: string[] };
+      assert.equal(board.entries.length, 2);
+      await cancellationAction(desk.id, 'sequence', { ...slot, confirmed: true, entries: board.entries });
+      const sent: string[] = [];
+      const tick = () =>
+        runOpenings(at, (staff, body, s) =>
+          sendClinicText(
+            staff,
+            body,
+            s,
+            async (_, phone) => {
+              sent.push(phone);
+              return 'SM' + randomUUID().replaceAll('-', '');
+            },
+            at,
+            true,
+          ),
+        );
+      assert.equal((await tick()).sent, 1);
+      await tick();
+      assert.equal(sent.length, 1);
+      await reply(sent[0]!, '2');
+      assert.equal((await tick()).sent, 1);
+      assert.equal(new Set(sent).size, 2);
+      await reply(sent[1]!, '1');
+      await tick();
+      const ready = (await cancellationAction(desk.id, 'board', slot)) as {
+        mine: { id: string };
+        sequence: string;
+        booked: boolean;
+      };
+      assert.equal(ready.sequence, 'interested');
+      assert.equal(ready.booked, false);
+      assert.ok(ready.mine.id);
+    } finally {
+      process.env = original;
+    }
+  });
+
   it('requires short-notice opt-in and makes concurrent phone holds and bookings exclusive',async()=>{
     const [provider,staff,lateStaff]=await Promise.all([account('Short-notice Clinician'),account('Short-notice Desk One'),account('Short-notice Desk Two')]);
     const practiceId=await practice([[provider,'owner'],[staff,'staff'],[lateStaff,'staff']]);

@@ -1,3 +1,4 @@
+import {mailDeliveryRoute} from './notifications/delivery.js';
 import { RoutingRefusal } from './ai/us-routing.js';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import cookieParser from 'cookie-parser';
@@ -151,6 +152,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   // so this bounds JSON payloads only. Compressed bodies are refused (415): no
   // client of this API sends one, and ten kilobytes of gzip inflates to the
   // full ten megabytes.
+  mailDeliveryRoute(app);
   app.use(express.json({ limit: '10mb', inflate: false }));
   app.use(express.urlencoded({ extended: false, limit: '10mb', inflate: false }));
   app.use(cookieParser());

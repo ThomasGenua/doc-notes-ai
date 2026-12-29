@@ -1,3 +1,4 @@
+import { RosterReview } from './StatementReview';
 import { useState } from 'react';
 import { Landmark } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -51,6 +52,7 @@ function ProgramEntries({
         )}
       </p>
       <ul className="divide-y">
+        <RosterReview key={data.summary.month}/>
         {data.summary.programs.map((p) => (
           <li key={p.program} className="flex flex-wrap justify-between gap-2 py-1">
             <strong>{labels[p.program]}</strong>

@@ -1,3 +1,5 @@
+import { runOpenings } from '../frontdesk/cancellations.js';
+import { sendDueChecks } from '../clinical/connected/postvisit.js';
 import { runEncounterAudioPurge } from './purge-encounter-audio.js';
 import { runResearchWatches } from '../clinical/connected/research-watches.js';
 import { runProtocolSourceReviews } from '../clinical/connected/protocol-reviews.js';
@@ -29,7 +31,10 @@ export interface JobResult {
 
 /** A failed run that still has something to say about what it did. */
 export class JobFailed extends Error {
-  constructor(message: string, readonly detail: Record<string, unknown>) {
+  constructor(
+    message: string,
+    readonly detail: Record<string, unknown>,
+  ) {
     super(message);
   }
 }
@@ -75,25 +80,61 @@ export interface JobDefinition {
 
 export const JOBS: readonly JobDefinition[] = [
   {
-    name:'protocol-source-reviews', description:'Rechecks explicitly linked public PMIDs and routes changes to the clinic protocol owner.',
-    intervalMs:5*MINUTE,graceMs:30*MINUTE,
-    run:async()=>{const detail=await runProtocolSourceReviews();if(detail.failed)throw new Error('Protocol source checks deferred for retry.');return {detail};},
+    name: 'short-notice-offers',
+    description: 'Check approved offers and contact the next eligible match.',
+    intervalMs: 5 * MINUTE,
+    graceMs: 15 * MINUTE,
+    run: async () => {
+      const result = await runOpenings();
+      return outcomeOf('Opening offers', result, result.sent);
+    },
   },
   {
-    name:'research-question-watches',
-    description:'Checks opted-in patient-free PubMed questions and their publication notices in bounded pages.',
-    intervalMs:5*MINUTE,graceMs:30*MINUTE,
-    run:async()=>{const detail=await runResearchWatches();if(detail.failed)throw new Error(`Research watch pages deferred for retry: ${detail.failed}.`);return {detail};},
+    name: 'postvisit-checks',
+    description: 'Deliver approved visit questions to verified portal recipients.',
+    intervalMs: 15 * MINUTE,
+    graceMs: HOUR,
+    run: async () => {
+      const result = await sendDueChecks();
+      return outcomeOf('Portal checks', result, result.sent + result.blocked);
+    },
+  },
+  {
+    name: 'protocol-source-reviews',
+    description: 'Rechecks explicitly linked public PMIDs and routes changes to the clinic protocol owner.',
+    intervalMs: 5 * MINUTE,
+    graceMs: 30 * MINUTE,
+    run: async () => {
+      const detail = await runProtocolSourceReviews();
+      if (detail.failed) throw new Error('Protocol source checks deferred for retry.');
+      return { detail };
+    },
+  },
+  {
+    name: 'research-question-watches',
+    description:
+      'Checks opted-in patient-free PubMed questions and their publication notices in bounded pages.',
+    intervalMs: 5 * MINUTE,
+    graceMs: 30 * MINUTE,
+    run: async () => {
+      const detail = await runResearchWatches();
+      if (detail.failed) throw new Error(`Research watch pages deferred for retry: ${detail.failed}.`);
+      return { detail };
+    },
   },
   {
     name: 'purge-recording-uploads',
-    description: 'Reconciles retired, orphaned and abandoned working-audio upload receipts; retries storage cleanup without patient data in logs.',
+    description:
+      'Reconciles retired, orphaned and abandoned working-audio upload receipts; retries storage cleanup without patient data in logs.',
     intervalMs: 10 * MINUTE,
     graceMs: 30 * MINUTE,
     run: async () => {
       const result = await purgeRecordingUploads();
       // A normal return with failed deletions must not report a healthy job.
-      if (result.failed) throw new Error(`Working-audio cleanup failed for ${result.failed} receipt(s); references retained for retry.`);
+      if (result.failed)
+        throw new Error(
+          `Working-audio cleanup failed for ${result.failed} receipt(s); references retained for retry.`,
+        );
       return { detail: { ...result } };
     },
   },
@@ -128,7 +169,7 @@ export const JOBS: readonly JobDefinition[] = [
   {
     name: 'purge-encounter-audio',
     description:
-      'Deletes encounter recordings past their physician\'s retention period. ' +
+      "Deletes encounter recordings past their physician's retention period. " +
       'Runs in-process; also reachable at POST /cron/purge-encounter-audio.',
     intervalMs: DAY,
     graceMs: 6 * HOUR,

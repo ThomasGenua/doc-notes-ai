@@ -1,3 +1,4 @@
+import {unsavedWork} from '@/lib/unsavedWork';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, CheckCircle2, ChevronRight, Clock, FileText, Link2, Mic, RefreshCw, Radio,
@@ -100,6 +101,7 @@ export function DayCloseoutView({
 }: DayCloseoutViewProps) {
   const ui = useUiTranslation();
   const day = useMemo(() => clinicToday(), []);
+  const [fax,setFax]=useState<{id:string}>();
   const [ownFilters, setOwnFilters] = useState<FinishDayFilters>(DEFAULT_FINISH_DAY_FILTERS);
   const filters = controlledFilters ?? ownFilters;
   const setFilters = onFiltersChange ?? setOwnFilters;
@@ -157,7 +159,7 @@ export function DayCloseoutView({
       <div className="p-4 md:p-6 space-y-4">
         <ClinicActionInbox daily onOpenPatient={onOpenPatient} onOpenNote={onOpenNote}/>
         <VisitAccounts onOpenNote={onOpenNote} onOpenPatient={onOpenPatient}/>
-        <ContinuityReview onOpenPatient={onOpenPatient}/>
+        <ContinuityReview onOpenPatient={onOpenPatient} onOpenFax={id=>void unsavedWork.request(()=>setFax({id}))}/>
         <PromiseSweep onOpenNote={onOpenNote}/>
         <ScopeNote sources={sources} loading={loading} />
 
@@ -280,7 +282,7 @@ export function DayCloseoutView({
         )}
         <DueTaskReminders onOpenNote={onOpenNote} />
         <DocumentReviewInbox />
-        <DocumentIntakeWorkspace />
+        <DocumentIntakeWorkspace fax={fax}/>
         <PatientConversationInbox />
         <CorrectionResolutionPanel />
         <details className="rounded border p-4"><summary>{ui('Expected results register')}</summary><ExpectedResultsPanel /></details>

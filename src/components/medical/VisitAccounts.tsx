@@ -56,6 +56,7 @@ const field = 'w-full rounded-md border bg-background p-2 text-sm';
 type PartnerLine = Pick<typeof blank, 'code' | 'diagnosis' | 'units' | 'amount'>;
 type Opening = { onOpenNote?: (id: string) => void; onOpenPatient?: (id: string) => void };
 type History = {
+  paymentLink?:string;
   packet: Record<string, unknown>;
   events: Array<{
     revision: number;
@@ -232,6 +233,37 @@ function Prepare({ row, done, board }: { row: VisitAccountRow; done: () => void;
           </label>
         )}
       </div>
+      {kind === 'invoice' && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={
+            !fields.description.trim() ||
+            !Number.isInteger(fields.amount) ||
+            fields.amount < 1 ||
+            fields.amount > 999999
+          }
+          onClick={() =>
+            savePacket(
+              new Blob(
+                [
+                  [
+                    ui('Estimate only · no payment due'),
+                    board.practice,
+                    row.day,
+                    fields.description,
+                    dollars(fields.amount),
+                  ].join('\r\n'),
+                ],
+                { type: 'text/plain;charset=utf-8' },
+              ),
+              'estimate.txt',
+            )
+          }
+        >
+          {ui('Download estimate')}
+        </Button>
+      )}
       {kind === 'claim' && fields.model === 'fee' && (
         <DenialReview history={board.denials} codes={multi ? selected : [fields.code]} />
       )}
@@ -399,13 +431,13 @@ function Existing({ row, board, done }: { row: VisitAccountRow; board: ClinicBil
   const invoice = row.kind === 'invoice';
   const resolved = ['paid', 'excluded', 'eligible', 'ineligible', 'rejected'].includes(row.stage ?? '');
   const load = async () => setHistory(await client.run<History>('visit-accounts/history', { id }));
-  async function downloadInvoice() {
+  async function downloadInvoice(receipt=false) {
     const invoice = await client.run<History>('visit-accounts/invoice', { id });
     if (!invoice) return;
     const total = Number(invoice.packet.amount);
     const paid = invoice.events.at(-1)?.paid_cents ?? 0;
     const lines = [
-      ui('Uninsured invoice') + '  ' + id,
+      (receipt?ui('Payment receipt'):ui('Uninsured invoice')) + '  ' + id,
       String(invoice.packet.clinic),
       row.patient + '  ·  ' + invoice.packet.day,
       '',
@@ -423,10 +455,11 @@ function Existing({ row, board, done }: { row: VisitAccountRow; board: ClinicBil
       '',
       ui('Amount paid') + '  ' + dollars(paid),
       ui('Balance due') + '  ' + dollars(total - paid),
+      ...(!receipt&&invoice.paymentLink&&total>paid?[ui('Payment link'),invoice.paymentLink]:[]),
     ];
     savePacket(
       new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }),
-      'invoice-' + id + '.txt',
+      (receipt?'receipt-':'invoice-') + id + '.txt',
     );
   }
   const update = async (action: string, fields: Record<string, unknown>) => {
@@ -482,10 +515,11 @@ function Existing({ row, board, done }: { row: VisitAccountRow; board: ClinicBil
           </div>
           {invoice && (
             <>
-              <Button variant="outline" size="sm" onClick={downloadInvoice}>
+              <Button variant="outline" size="sm" onClick={()=>downloadInvoice()}>
                 <Download />
                 {ui('Download invoice')}
               </Button>
+              {row.paid>0&&<Button variant="outline" size="sm" onClick={()=>downloadInvoice(true)}>{ui('Payment receipt')}</Button>}
               {!resolved && (
                 <div className="grid gap-2 sm:grid-cols-3">
                   <label>

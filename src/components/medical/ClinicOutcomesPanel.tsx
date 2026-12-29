@@ -1,3 +1,4 @@
+import {LocationCapacity} from './LocationCapacity';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -250,6 +251,7 @@ export function ClinicOutcomesPanel({
               </div>
             ))}
           </dl>
+          <LocationCapacity key={'capacity-'+data.clinic.id}/>
           <PracticeValue key={data.clinic.id} total={total} />
           {isOntarioPractice(data.clinic.country, data.clinic.subdivision) && (
             <ClinicFinancePanel key={data.clinic.id} practiceId={data.clinic.id} />

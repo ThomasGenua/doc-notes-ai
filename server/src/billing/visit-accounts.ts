@@ -33,6 +33,7 @@ const payment = target.extend({
 });
 type Entry = {
   id: string;
+  practice_id:string;
   patient_id: string;
   physician_id: string;
   appointment_id: string | null;
@@ -288,7 +289,11 @@ export async function accountAction(actor: Actor, action: string, raw: unknown) 
           [a.id],
         )
       ).rows;
-      return { packet: a.packet, events };
+      const paymentLink =
+        action === 'invoice' && a.stage === 'invoiced' && a.packet.amount && a.packet.amount > a.paid_cents
+          ? invoiceLink(a.practice_id, a.id, a.revision, a.packet.amount - a.paid_cents)
+          : undefined;
+      return { packet: a.packet, events, paymentLink };
     });
   if (action !== 'export' && action !== 'send') throw new WorkflowError(400, 'Unknown billing operation.');
   const { body, c } = await practiceTransaction(actor, async (tx) => {
@@ -335,4 +340,15 @@ export async function accountAction(actor: Actor, action: string, raw: unknown) 
     throw new WorkflowError(502, 'Receipt unconfirmed. Retry using the existing request.');
   }
   return receive(actor, b.id, signed);
+}
+
+// Operator-provisioned, invoice-specific hosted checkout. A partial payment
+// invalidates the association. Never put patient or invoice data in a query.
+export function invoiceLink(practice:string,id:string,revision:number,balance:number,raw=process.env.CLINIC_CHECKOUT_LINKS){
+ if(!raw||balance<=0)return;
+ try{
+ const item=JSON.parse(raw)?.[practice]?.[id];
+ if(!item||item.revision!==revision||item.cents!==balance||typeof item.url!=='string')return;
+ if(/^https:\/\/buy\.stripe\.com\/[A-Za-z0-9_]{8,150}$/.test(item.url))return item.url as string;
+ }catch{return;}
 }

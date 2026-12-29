@@ -21,6 +21,7 @@ export function SafetyInbox(props: Props) {
 function SafetyRows({ onOpenPatient }: Props) {
   const ui = useUiTranslation();
   const labels: Record<SafetyKind, string> = {
+    questionnaire:ui('Post-visit questionnaires'),
     abnormal: ui('Abnormal result'),
     result: ui('Result follow-up'),
     expected: ui('Expected result overdue'),
@@ -135,7 +136,7 @@ function SafetyRows({ onOpenPatient }: Props) {
                 <div className="min-w-0 text-sm">
                   <strong translate="no">{item.name}</strong> · {labels[item.kind]}
                   <p className="break-words">
-                    <span translate="no">{item.label}</span> ·{' '}
+                    <span translate="no">{item.kind==='questionnaire'?(item.label==='blocked'?ui('Blocked'):item.due?ui('Awaiting reply'):ui('Flagged')):item.label}</span> ·{' '}
                     <span className={item.overdue ? 'font-semibold text-destructive' : ''}>
                       {item.overdue ? ui('Overdue') : item.due ? ui('Due') : ui('Date')} {item.day}
                     </span>

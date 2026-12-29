@@ -65,7 +65,7 @@ import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages'
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import { CLINICAL_EXCHANGE_MESSAGES } from './clinicalExchangeMessages';
 import { CLINIC_PROGRAM_MESSAGES } from './clinicProgramMessages';
-import { CLINIC_OPERATIONS_MESSAGES } from './clinicOperationsMessages';
+import { CLINIC_FOLLOWUP_MESSAGES } from './clinicFollowupReviewMessages';
 import { WORKSPACE_REGION_MESSAGES } from './workspaceRegionMessages';
 import {RESEARCH_HUB_MESSAGES} from './researchHubMessages';
 import {CONSULTATION_TOOL_MESSAGES} from './consultationToolMessages';
@@ -92,6 +92,7 @@ import { BILLING_PRIVACY_MESSAGES } from './billingPrivacyMessages';
 import { PRODUCT_CLARITY_MESSAGES } from './productClarityMessages';
 import { ORDER_REQUISITION_MESSAGES } from './orderRequisitionMessages';
 import { VISIT_WORKFLOW_MESSAGES } from './visitWorkflowMessages';
+import { CLINIC_OPERATIONS_MESSAGES } from './clinicOperationsMessages';
 import { CLINIC_DELIVERY_MESSAGES } from './clinicDeliveryMessages';
 import { CLINICAL_INTELLIGENCE_MESSAGES } from './clinicalIntelligenceMessages';
 import { FOLLOW_THROUGH_MESSAGES } from './followThroughMessages';
@@ -127,6 +128,7 @@ export const UI_MESSAGES = {
   ...PILOT_REVIEW_MESSAGES,
   ...FOLLOW_THROUGH_MESSAGES,
   ...CLINIC_DELIVERY_MESSAGES,
+  ...CLINIC_FOLLOWUP_MESSAGES,
   ...CLINICAL_INTELLIGENCE_MESSAGES,
   ...CLINIC_REVIEW_MESSAGES,
   // Standard identifiers retain their spelling in every interface language.

@@ -1,3 +1,4 @@
+import {replyFlag} from './postvisit.js';
 import { z } from 'zod';
 import type { Actor } from '../../db.js';
 import { practiceBilling } from '../../billing/visit-review.js';
@@ -7,7 +8,7 @@ import { parse, type Tx } from './shared.js';
 const request = z
   .object({
     kind: z
-      .enum(['abnormal', 'result', 'expected', 'task', 'referral', 'report', 'correction', 'evidence'])
+      .enum(['abnormal', 'result', 'expected', 'task', 'referral', 'report', 'correction', 'evidence','questionnaire'])
       .optional(),
     overdue: z.boolean().default(false),
     offset: z.int().min(0).max(1000000).default(0),
@@ -38,6 +39,14 @@ export async function safetyInbox(tx: Tx, actor: Actor, raw: unknown) {
   WHERE r.physician_id=$1 AND r.state<>'completed' AND r.due_date<public.clinic_today()
    AND NOT EXISTS(SELECT FROM public.lab_results l WHERE r.source_kind='lab' AND l.id=r.source_id
     AND l.patient_id=r.patient_id AND l.physician_id=$1 AND l.is_abnormal)
+  UNION ALL
+  SELECT c.patient_id,c.id,'questionnaire',c.state,coalesce(c.due_at,c.scheduled_at)::date,
+  CASE WHEN c.due_at<now() AND r.answers=0 THEN c.due_at::date END
+  FROM private.postvisit_checks c
+  LEFT JOIN LATERAL (SELECT count(*) AS answers,bool_or(${replyFlag}) AS flagged FROM public.portal_messages m
+    WHERE m.thread_root_id=c.message_id AND m.sender_type='patient' AND m.patient_id=c.patient_id AND m.physician_id=c.physician_id
+    AND NOT public.portal_message_withdrawn(m.thread_root_id)) r ON true
+  WHERE c.physician_id=$1 AND (c.state='blocked' OR c.state='sent' AND (r.flagged OR (c.due_at<now() AND r.answers=0)))
   UNION ALL
   SELECT e.patient_id,e.id,'expected',e.title,e.expected_on,e.expected_on FROM public.expected_results e
   WHERE e.physician_id=$1 AND e.state='awaiting' AND e.expected_on<public.clinic_today()

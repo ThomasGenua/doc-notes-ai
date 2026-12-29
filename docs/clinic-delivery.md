@@ -1,5 +1,7 @@
 # Clinic delivery and verification
 
+See [clinic operations review](clinic-operations-review.md) for the follow-on migration, provider delivery events, questionnaires, automatic opening offers and billing reconciliation.
+
 Apply `server/migrations/0151_clinic_delivery.sql` before deploying the server and web build. The service owns the message reservations, phone suppression list and callback assignments. Keep them when rolling back a build so the next deployment honours prior sends and opt-outs. Use a synthetic clinic and test destinations for rehearsal.
 
 ## Appointment reminders

@@ -148,7 +148,21 @@ export function WorkloadPanel() {
               <tbody>
                 {rows?.map((r, i) => (
                   <tr className="border-t" key={i}>
-                    <td className="p-2">{[r.destination, r.specialty].filter(Boolean).join(' · ') || '—'}</td>
+                    <td className="p-2">
+                      {[r.destination, r.specialty].filter(Boolean).join(' · ') || '—'}
+                      {!!r.requirements?.length && (
+                        <details className="mt-1">
+                          <summary>
+                            {ui('Destination requirements')} · {r.verified ?? ui('Unverified')}
+                          </summary>
+                          {r.requirements.map((v) => (
+                            <p key={v} className="whitespace-pre-line break-words">
+                              {v}
+                            </p>
+                          ))}
+                        </details>
+                      )}
+                    </td>
                     {[r.sent, r.outstanding, r.oldest, r.unreviewed, r.median].map((v, j) => (
                       <td key={j} className="p-2">
                         {v ?? '—'}

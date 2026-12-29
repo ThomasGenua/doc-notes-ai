@@ -34,6 +34,7 @@ const partner = z
           .object({
             practiceId: z.uuid(),
             approval: z.string().trim().min(1),
+            reportsApproved:z.boolean().optional(),
             account: z.string().trim().min(1).max(100),
             issuerKey: z.string().min(30),
             claimProtocol: z.literal('services-v2').optional(),
@@ -179,6 +180,34 @@ export async function partnerPerformance(tx: Executor, p: Channel) {
       [p.code, p.clinics.map((c) => c.practiceId)],
     )
   ).rows;
+  const authorized = p.clinics.filter((c) => c.reportsApproved === true);
+  const reports = authorized.length
+    ? (
+        await tx.query(
+          `WITH permitted AS (
+ SELECT * FROM unnest($2::uuid[],$3::text[]) AS destinations(site,account)
+ ), series AS (
+ SELECT a.id,a.practice_id,a.physician_id,a.note_id,a.stage,a.correction_due,a.paid_cents,(a.packet->>'amount')::int AS fee,
+ a.packet->>'corrects' AS replaces,substr(a.packet->>'day',1,7) AS month
+ FROM private.visit_accounts a JOIN permitted p ON a.practice_id=p.site AND a.packet->>'account'=p.account
+ WHERE a.kind='claim' AND a.packet->>'model'='fee' AND a.packet->>'partner'=$1 AND a.revision>0
+ AND (a.packet->>'day')::date BETWEEN (date_trunc('month',public.clinic_today())-interval '11 months')::date AND public.clinic_today()
+ ), current AS (
+ SELECT a.*,old.paid_cents AS baseline FROM series a LEFT JOIN series old ON old.id::text=a.replaces
+ AND old.practice_id=a.practice_id AND old.physician_id=a.physician_id AND old.note_id=a.note_id AND old.stage='rejected'
+ WHERE NOT EXISTS(SELECT FROM series x WHERE x.replaces=a.id::text AND x.practice_id=a.practice_id AND x.note_id=a.note_id AND x.physician_id=a.physician_id)
+ )
+ SELECT practice_id,month,count(*)::int AS claims,
+ count(*) FILTER(WHERE stage='rejected')::int AS rejected,
+ count(*) FILTER(WHERE baseline IS NOT NULL)::int AS corrected,
+ count(*) FILTER(WHERE stage='rejected' AND correction_due<=public.clinic_today()+7)::int AS due,
+ coalesce(sum(paid_cents),0)::text AS paid,
+ coalesce(sum(greatest(0,least(fee,paid_cents)-baseline)) FILTER(WHERE baseline IS NOT NULL AND stage IN ('paid','adjusted')),0)::text AS gain
+ FROM current GROUP BY practice_id,month HAVING count(*)>=5 ORDER BY month DESC`,
+          [p.code, authorized.map((c) => c.practiceId), authorized.map((c) => c.account)],
+        )
+      ).rows
+    : [];
   const periods = (
     await tx.query(
       `SELECT to_char(paid_on,'YYYY-MM') AS month,currency,count(*)::int AS invoices,
@@ -207,6 +236,7 @@ export async function partnerPerformance(tx: Executor, p: Channel) {
       const contract = p.clinics.find((c) => c.practiceId === row.id);
       return {
         ...row,
+        ...(contract?.reportsApproved?{months:reports.filter(r=>r.practice_id===row.id).map(r=>({month:r.month,claims:r.claims,rejected:r.rejected,corrected:r.corrected,paid:r.paid,gain:r.gain,due:r.due}))}:{}),
         services: contract?.claimProtocol === 'services-v2',
         statusUpdates: !!contract?.statusEndpoint,
         staffCount: contract?.billingStaff.length ?? 0,

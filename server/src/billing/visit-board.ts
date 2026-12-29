@@ -1,3 +1,4 @@
+import {correctionOutcomes} from './correction-outcomes.js';
 import { filingChecks } from '../clinical/connected/fhir-filing.js';
 import { claimScreen } from './claim-screen.js';
 import {depositMatches} from './ohip-deposit-matches.js';
@@ -261,6 +262,7 @@ async function visits(
       )
       .map((r) => r.noteId),
   );
+  const outcomes=await correctionOutcomes(tx,actor.userId,clinic.id,page.filter(r=>r.signed && r.local==='rejected'&&r.claims===1&&!r.stage&&r.localRevision).map(r=>r.noteId));
   const items = page.map((r) => {
     const rules =
       r.localRevision || (!r.stage && book.version) ? scheduleFor(book, r.day) : rulesFor(r.day, contract);
@@ -298,6 +300,23 @@ async function visits(
     return {
       ...r,
       firstReport,
+      correction: outcomes.get(r.noteId),
+      feeAlert:
+        r.localRevision &&
+        book.version &&
+        ['ready', 'draft', 'rejected'].includes(r.local) &&
+        book.version !== r.bookVersion
+          ? (r.localItems ?? []).map((i: { feeCode: string; feeCents: number; services: number }) => {
+              const window = scheduleFor(book, r.day);
+              const rate = window?.codes.find((c) => c.code === i.feeCode)?.unitCents;
+              return {
+                code: i.feeCode,
+                from: window?.from ?? null,
+                before: i.feeCents,
+                after: rate == null ? null : rate * i.services,
+              };
+            })
+          : undefined,
       depositMatch: match && gain > 0 ? { ...match, gain } : undefined,
       screen: screens.get(r.noteId),
       missingServices: cues.get(r.noteId) ?? [],

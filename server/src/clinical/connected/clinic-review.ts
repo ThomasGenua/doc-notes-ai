@@ -73,6 +73,21 @@ export async function chartReview(tx: Tx, actor: Actor, action: string, raw: unk
       scope,
     )
   ).rows;
+  const medicationChanges = (
+    await tx.query(
+      `WITH history AS (
+ SELECT id,medication_name AS name,dosage,frequency,status,created_at,
+ lag(id) OVER w AS prior,lag(dosage) OVER w AS dose,lag(frequency) OVER w AS freq,
+ lag(status) OVER w AS previous,lag(created_at) OVER w AS earlier
+ FROM public.prescriptions WHERE physician_id=$1 AND patient_id=$2
+ AND created_at BETWEEN now()-make_interval(years=>$3::int) AND now()
+ WINDOW w AS (PARTITION BY lower(trim(medication_name)) ORDER BY created_at,id))
+ SELECT id,prior,name,created_at AS at,earlier,dosage,frequency,status,dose,freq,previous
+ FROM history WHERE prior IS NOT NULL AND (dosage,frequency,status) IS DISTINCT FROM (dose,freq,previous)
+ ORDER BY created_at DESC,id LIMIT 51`,
+      scope,
+    )
+  ).rows;
   const labs = (
     await tx.query(
       `WITH readings AS (
@@ -81,10 +96,11 @@ export async function chartReview(tx: Tx, actor: Actor, action: string, raw: unk
    AND public.clinic_today() AND value IS NOT NULL AND unit IS NOT NULL AND btrim(unit)<>''
    ), ranked AS (
     SELECT *,row_number() OVER w AS pos, count(*) OVER w AS n,
+     last_value(id) OVER w AS original,count(*) FILTER(WHERE is_abnormal) OVER w AS flags,
      last_value(value) OVER w AS baseline,last_value(test_date) OVER w AS first_day
      FROM readings WINDOW w AS (PARTITION BY test_name,unit ORDER BY test_date DESC,created_at DESC,id
       ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
-   ) SELECT test_name AS name,unit,value::text AS latest,baseline::text AS baseline,
+   ) SELECT id,original,flags::int AS flags,test_name AS name,unit,value::text AS latest,baseline::text AS baseline,
        first_day AS "firstDay",test_date AS "lastDay",is_abnormal AS flagged,n::int AS samples
     FROM ranked WHERE pos=1 AND n>=2 ORDER BY is_abnormal DESC NULLS LAST,test_date DESC,test_name,unit LIMIT 51`,
       scope,
@@ -131,13 +147,14 @@ export async function chartReview(tx: Tx, actor: Actor, action: string, raw: unk
     assessments: assessments.slice(0, 50),
     visits: visits.slice(0, 100),
     total: visits[0]?.total ?? 0,
+    medicationChanges:medicationChanges.slice(0,50),
     labs: labs.slice(0, 50),
     updates: updates.slice(0, 30),
     partial:
       assessments.length > 50 ||
       decisions.length > 50 ||
       visits.length > 100 ||
-      labs.length > 50 ||
+      labs.length > 50 || medicationChanges.length>50 ||
       updates.length > 30,
   };
 }
@@ -170,12 +187,16 @@ export async function workload(tx: Tx, actor: Actor, raw: unknown) {
   const referrals = (
     await tx.query(
       `WITH sent AS (
-  SELECT r.specialty,r.specialist_name,r.sent_at,r.report_received_at,r.acknowledged_at,
+  SELECT r.specialty,r.specialist_name,r.sent_at,c.requirements,c.last_verified_on,r.report_received_at,r.acknowledged_at,
    (r.sent_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date AS day
   FROM public.referrals r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL
-  WHERE r.physician_id=$1 AND r.sent_at IS NOT NULL AND r.status IS DISTINCT FROM 'cancelled'
+  LEFT JOIN public.referral_contacts c ON c.id=r.contact_id AND c.physician_id=$1 AND c.status='active'
+  WHERE r.physician_id=$1 AND NOT EXISTS(SELECT FROM public.consent_directives d WHERE d.physician_id=$1 AND d.patient_id=p.id AND d.effective_on<=public.clinic_today() AND (d.withdrawn_on IS NULL OR d.withdrawn_on>public.clinic_today()))
+  AND r.sent_at IS NOT NULL AND r.status IS DISTINCT FROM 'cancelled'
  )
- SELECT specialty,specialist_name AS destination,count(*)::int AS sent,
+ SELECT specialty,specialist_name AS destination,
+ array_agg(DISTINCT requirements) FILTER(WHERE nullif(trim(requirements),'') IS NOT NULL) AS requirements,
+ min(last_verified_on) AS verified,count(*)::int AS sent,
  count(*) FILTER(WHERE report_received_at>=sent_at)::int AS returned,
  count(*) FILTER(WHERE report_received_at IS NULL)::int AS outstanding,
  count(*) FILTER(WHERE report_received_at IS NOT NULL AND acknowledged_at IS NULL)::int AS "unreviewed",

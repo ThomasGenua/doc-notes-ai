@@ -1,3 +1,5 @@
+import {Responses,ContactLog} from './Postvisit';
+import type {VisitCheck} from '@/lib/api/database.types';
 import { useState } from 'react';
 import { ClipboardList, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,7 +18,7 @@ type Schedule = {
   items: Array<{ id: string; start: string; minutes: number; review: string }>;
   more: boolean;
 };
-type Queue = { items: ContinuityItem[]; ai: boolean; provider: string; more: boolean };
+type Queue = {checks?:{items:VisitCheck[];more:boolean};faxes?:{id:string;at:string;pages:number}[]; items: ContinuityItem[]; ai: boolean; provider: string; more: boolean };
 type Detail = {
   patient: ContinuityTimeline['patient'];
   hash: string;
@@ -569,7 +571,7 @@ function ChartBrief({
   );
 }
 
-export function ContinuityReview({ onOpenPatient }: { onOpenPatient?: (id: string) => void }) {
+export function ContinuityReview({ onOpenPatient,onOpenFax }: { onOpenPatient?: (id: string) => void;onOpenFax?:(id:string)=>void }) {
   const ui = useUiTranslation();
   const client = useWorkflowClient('continuity');
   const [queue, setQueue] = useState<Queue | null>(null);
@@ -622,6 +624,10 @@ export function ContinuityReview({ onOpenPatient }: { onOpenPatient?: (id: strin
         )}
       </div>
       {client.error && <p role="alert">{client.error}</p>}
+      <ContactLog open={onOpenPatient}/>
+      <Responses checks={queue?.checks} open={onOpenPatient} reload={async()=>setQueue(await client.run<Queue>('continuity/list',{}))}/>
+      {!!queue?.faxes?.length&&<details className="rounded border p-3"><summary>{ui('Held faxes · verify patient in document intake')} · {Math.min(50,queue.faxes.length)}{queue.faxes.length>50?' +':''}</summary>
+      {queue.faxes.slice(0,50).map(f=><p key={f.id}>{formatClinicTime(new Date(f.at),'yyyy-MM-dd HH:mm')} · {ui('Pages')} {f.pages} {onOpenFax&&<Button type="button" variant="link" size="sm" onClick={()=>onOpenFax(f.id)}>{ui('Sort document')}</Button>}</p>)}</details>}
       {queue?.more && <p>{ui('Up to 50 recent items per source.')}</p>}
       {items?.length === 0 && <p>{ui('No matching items')}</p>}
       <div className="max-h-[65vh] divide-y overflow-auto">
@@ -636,7 +642,9 @@ export function ContinuityReview({ onOpenPatient }: { onOpenPatient?: (id: strin
                 onClick={() => setSelected(selected === key ? '' : key)}
               >
                 <span className="text-xs font-medium text-primary">{labels[row.kind]}</span>
+                {row.priority===1&&<strong className="text-destructive">{ui('Flagged')}</strong>}
                 <strong>{row.patient}</strong>
+                {row.priority&&<span className="text-xs">{row.kind==='message'&&/^Refill Request:/i.test(row.label??'')||row.kind==='prescription'?ui('Review renewal'):row.kind==='lab'?ui('Review result'):row.kind==='document'?ui('Verify filing'):row.kind==='message'?ui('Review reply'):ui('Review')}</span>}
                 <span>{row.label}</span>
                 <span className="ml-auto text-xs text-muted-foreground">
                   {row.detail} · {row.at?.slice(0, 10)}
