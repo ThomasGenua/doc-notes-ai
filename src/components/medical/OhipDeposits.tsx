@@ -33,6 +33,9 @@ function Match({ data, reload, bank }: { data: OntarioDeposits; reload: () => vo
   const expected = reports.reduce((sum, r) => sum + r.amount, 0);
   const valid = /^-?\d{1,12}$/.test(actual);
   const difference = valid ? Number(actual) - expected : null;
+  const duplicate =
+    data.statement?.posted.some((p) => p.reference.toLowerCase() === reference.trim().toLowerCase()) ||
+    data.history.some((p) => !p.reversed && p.reference.toLowerCase() === reference.trim().toLowerCase());
   async function save() {
     if (
       await client.run('ohip/deposit', {
@@ -62,93 +65,105 @@ function Match({ data, reload, bank }: { data: OntarioDeposits; reload: () => vo
           setReason('');
         }}
       />
-      <div className="space-y-3" onChange={() => confirm(false)}>
-        <p className="text-sm">
-          {ui('Choose the reports on one statement. Adjustments show only the change in payment.')}
-        </p>
-        <div className="max-h-60 divide-y overflow-auto rounded-md border px-3">
-          {data.reports.map((r) => (
-            <label key={r.key} className="flex gap-2 py-2">
-              <input
-                type="checkbox"
-                checked={selected.includes(r.key)}
-                disabled={selected.length >= 100 && !selected.includes(r.key)}
-                onChange={(e) =>
-                  set(e.target.checked ? [...selected, r.key] : selected.filter((key) => key !== r.key))
-                }
-              />
-              <Movement item={r} />
-            </label>
-          ))}
-        </div>
-        {data.more && <p role="status">{ui('Showing the oldest 500 unmatched reports.')}</p>}
-        <div className="grid gap-2 sm:grid-cols-3">
-          <label>
-            {ui('Deposit date')}
-            <Input type="date" value={day} max={data.today} onChange={(e) => setDay(e.target.value)} />
+      {!data.reports.length ? (
+        <p>{ui('No unmatched payments')}</p>
+      ) : (
+        <>
+          <div className="space-y-3" onChange={() => confirm(false)}>
+            <p className="text-sm">
+              {ui('Choose the reports on one statement. Adjustments show only the change in payment.')}
+            </p>
+            <div className="max-h-60 divide-y overflow-auto rounded-md border px-3">
+              {data.reports.map((r) => (
+                <label key={r.key} className="flex gap-2 py-2">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(r.key)}
+                    disabled={selected.length >= 100 && !selected.includes(r.key)}
+                    onChange={(e) =>
+                      set(e.target.checked ? [...selected, r.key] : selected.filter((key) => key !== r.key))
+                    }
+                  />
+                  <Movement item={r} />
+                </label>
+              ))}
+            </div>
+            {data.more && <p role="status">{ui('Showing the oldest 500 unmatched reports.')}</p>}
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label>
+                {ui('Deposit date')}
+                <Input type="date" value={day} max={data.today} onChange={(e) => setDay(e.target.value)} />
+              </label>
+              <label>
+                {ui('Deposit reference')}
+                <Input
+                  maxLength={64}
+                  autoComplete="off"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                />
+              </label>
+              <label>
+                {ui('Bank amount in CAD cents')}
+                <Input
+                  inputMode="text"
+                  maxLength={13}
+                  value={actual}
+                  onChange={(e) => setActual(e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {ui('Use a reference without patient or bank details.')}
+            </p>
+            <div
+              className="flex flex-wrap gap-3 rounded-md bg-muted p-3 font-medium tabular-nums"
+              aria-live="polite"
+            >
+              <span>
+                {ui('Report total')} · {formatCents(expected)}
+              </span>
+              {difference !== null && (
+                <span>
+                  {ui('Difference')} · {formatCents(difference)}
+                </span>
+              )}
+            </div>
+            {duplicate && (
+              <p role="alert" className="text-destructive">
+                {ui('Reference already in use')}
+              </p>
+            )}
+            {!!difference && (
+              <label className="block">
+                {ui('Reason for difference')}
+                <Input maxLength={160} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </label>
+            )}
+          </div>
+          <label className="flex gap-2">
+            <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
+            {ui('I checked the bank statement and report totals.')}
           </label>
-          <label>
-            {ui('Deposit reference')}
-            <Input
-              maxLength={64}
-              autoComplete="off"
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-            />
-          </label>
-          <label>
-            {ui('Bank amount in CAD cents')}
-            <Input
-              inputMode="text"
-              maxLength={13}
-              value={actual}
-              onChange={(e) => setActual(e.target.value)}
-            />
-          </label>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {ui('Use a reference without patient or bank details.')}
-        </p>
-        <div
-          className="flex flex-wrap gap-3 rounded-md bg-muted p-3 font-medium tabular-nums"
-          aria-live="polite"
-        >
-          <span>
-            {ui('Report total')} · {formatCents(expected)}
-          </span>
-          {difference !== null && (
-            <span>
-              {ui('Difference')} · {formatCents(difference)}
-            </span>
-          )}
-        </div>
-        {!!difference && (
-          <label className="block">
-            {ui('Reason for difference')}
-            <Input maxLength={160} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </label>
-        )}
-      </div>
-      <label className="flex gap-2">
-        <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
-        {ui('I checked the bank statement and report totals.')}
-      </label>
-      <Button
-        disabled={
-          !confirmed ||
-          !reports.length ||
-          !day ||
-          day > data.today ||
-          reports.some((r) => r.day > day) ||
-          !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$/.test(reference.trim()) ||
-          !valid ||
-          (!!difference && !reason.trim())
-        }
-        onClick={save}
-      >
-        {ui('Record deposit')}
-      </Button>
-      {client.error && <p role="alert">{client.error}</p>}
+          <Button
+            disabled={
+              !confirmed ||
+              duplicate ||
+              !reports.length ||
+              !day ||
+              day > data.today ||
+              reports.some((r) => r.day > day) ||
+              !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$/.test(reference.trim()) ||
+              !valid ||
+              (!!difference && !reason.trim())
+            }
+            onClick={save}
+          >
+            {ui('Record deposit')}
+          </Button>
+          {client.error && <p role="alert">{client.error}</p>}
+        </>
+      )}
     </fieldset>
   );
 }
@@ -219,12 +234,13 @@ export function OhipDeposits() {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-deposits');
   const [data, set] = useState<OntarioDeposits | null>(null);
-  const [credits, setCredits] = useState<BankData['credits']>([]);
+  const [bank, store] = useState<{ scope: string; credits: BankData['credits'] } | null>(null);
   const [offset, setOffset] = useState(0);
   async function load(start = 0) {
     set(null);
-    const result = await client.run<OntarioDeposits>('ohip/deposits', { offset: start });
+    const result = await client.run<OntarioDeposits>('ohip/deposits', { offset: start, statement: true });
     if (result) {
+      if (!result.statement || result.statement.scope !== bank?.scope) store(null);
       setOffset(start);
       set(result);
     }
@@ -237,7 +253,7 @@ export function OhipDeposits() {
         if (!e.currentTarget.open) {
           client.invalidate();
           set(null);
-          setCredits([]);
+          store(null);
           return;
         }
         if (e.currentTarget.open && !data && !client.busy) void load();
@@ -265,11 +281,15 @@ export function OhipDeposits() {
               {formatCents(data.totals.actual - data.totals.expected)}
             </span>
           </div>
-          {data.reports.length ? (
-            <Match data={data} bank={{ credits, set: setCredits }} reload={() => load()} />
-          ) : (
-            <p>{ui('No unmatched payments')}</p>
-          )}
+          <Match
+            data={data}
+            bank={{
+              credits: bank && bank.scope === data.statement?.scope ? bank.credits : [],
+              set: (credits) =>
+                store(credits.length && data.statement ? { credits, scope: data.statement.scope } : null),
+            }}
+            reload={() => load()}
+          />
           {!!data.history.length && <h4 className="font-medium">{ui('Deposit history')}</h4>}
           {data.history.map((row) => (
             <Posted key={row.id} row={row} reload={() => load()} />

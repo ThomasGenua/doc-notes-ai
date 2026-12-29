@@ -77,7 +77,12 @@ export async function deposits(s: Scope, action: string, raw: unknown) {
     return { reversed: true };
   }
   if (action === 'deposits') {
-    const { offset = 0 } = parse(z.object({ offset: z.int().min(0).max(10000000).optional() }).strict(), raw);
+    const { offset = 0, statement = false } = parse(
+      z
+        .object({ offset: z.int().min(0).max(10000000).optional(), statement: z.boolean().optional() })
+        .strict(),
+      raw,
+    );
     const reports = await unmatched(s);
     const history = (
       await tx.query(
@@ -106,9 +111,29 @@ export async function deposits(s: Scope, action: string, raw: unknown) {
         [actor.userId, clinic],
       )
     ).rows[0];
+    // Keep the imported statement local. The history page alone cannot rule
+    // out an older posting. Include only the fields needed for comparison.
+    const active = statement
+      ? (
+          await tx.query(
+            `SELECT reference,deposited_on::text AS day,actual_cents::float8 AS actual
+       FROM private.ohip_deposits
+       WHERE physician_id=$1 AND practice_id=$2 AND reversed_at IS NULL
+       ORDER BY created_at DESC,id LIMIT 10001`,
+            [actor.userId, clinic],
+          )
+        ).rows
+      : undefined;
     await audit(s, 'open', clinic);
     return {
       today: s.today,
+      ...(active && {
+        statement: {
+          scope: digest([actor.userId, clinic]),
+          posted: active.slice(0, 10000),
+          truncated: active.length > 10000,
+        },
+      }),
       totals,
       more: reports.length > 500,
       history: history.slice(0, 25),

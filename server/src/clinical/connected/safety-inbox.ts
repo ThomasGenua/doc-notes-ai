@@ -8,7 +8,7 @@ import { parse, type Tx } from './shared.js';
 const request = z
   .object({
     kind: z
-      .enum(['abnormal', 'result', 'expected', 'task', 'referral', 'report', 'correction', 'evidence','questionnaire'])
+      .enum(['abnormal', 'result', 'expected', 'task', 'referral', 'report', 'correction', 'evidence','questionnaire','delivery'])
       .optional(),
     overdue: z.boolean().default(false),
     offset: z.int().min(0).max(1000000).default(0),
@@ -39,6 +39,9 @@ export async function safetyInbox(tx: Tx, actor: Actor, raw: unknown) {
   WHERE r.physician_id=$1 AND r.state<>'completed' AND r.due_date<public.clinic_today()
    AND NOT EXISTS(SELECT FROM public.lab_results l WHERE r.source_kind='lab' AND l.id=r.source_id
     AND l.patient_id=r.patient_id AND l.physician_id=$1 AND l.is_abnormal)
+  UNION ALL
+  SELECT a.patient_id,a.attempt_id,'delivery',a.delivery,a.due_on,a.due_on
+  FROM private.delivery_attempts() a WHERE a.due_on IS NOT NULL
   UNION ALL
   SELECT c.patient_id,c.id,'questionnaire',c.state,coalesce(c.due_at,c.scheduled_at)::date,
   CASE WHEN c.due_at<now() AND r.answers=0 THEN c.due_at::date END

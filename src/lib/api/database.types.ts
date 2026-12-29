@@ -201,7 +201,39 @@ export interface ClinicalWorkload {
   }[];
 }
 export type VisitCheck={id:string;questions:string;replies:number|null;snapshot:string;scheduled:string;patientId:string;name:string;state:'pending'|'sent'|'blocked';due:string|null;reply:string|null;replyId:string|null;urgent:boolean;overdue:boolean};
-export type ContactAttempt={name:string;patientId:string;at:string;kind:string;channel:string;state:string;delivery:'delivered'|'failed'|'bounced'|'delayed'|'unverified'};
+export type DeliveryDecision = 'retry' | 'reached' | 'unnecessary' | 'reopen';
+export type ContactAttempt = {
+  id: string;
+  name: string;
+  patientId: string;
+  at: string;
+  kind: 'visit-reminder' | 'portal-message' | 'follow-up' | 'visit' | 'opening' | 'followup';
+  channel: 'sms' | 'email';
+  state: string;
+  delivery: 'delivered' | 'failed' | 'bounced' | 'delayed' | 'unverified' | 'suppressed';
+  revision: number;
+  snapshot: string;
+  decision: DeliveryDecision | null;
+  due: string | null;
+  overdue: boolean;
+  history: Array<{
+    revision: number;
+    delivery: 'failed' | 'bounced';
+    decision: DeliveryDecision;
+    due: string | null;
+    at: string;
+  }>;
+};
+export interface DeliveryPage {
+  items: ContactAttempt[];
+  today: string;
+  latest: string;
+  total: number;
+  pending: number;
+  overdue: number;
+  offset: number;
+  more: boolean;
+}
 export type CheckRecipient={patient:{first_name:string;last_name:string;date_of_birth:string|null};accounts:{id:string;email:string}[];snapshot:string;subject:string;footer:string};
 export interface ContinuityItem {
   priority?:number;
@@ -7463,6 +7495,11 @@ export type OntarioBookPreview = OntarioBook & {
 };
 export type OntarioMovement = { day: string; reference: string; amount: number; count: number };
 export type OntarioDeposits = {
+  statement?: {
+    scope: string;
+    posted: Array<{reference: string; day: string; actual: number}>;
+    truncated: boolean;
+  };
   today: string;
   totals: { actual: number; expected: number; differences: number };
   more: boolean;
@@ -7638,6 +7675,7 @@ export interface ClinicFinance {
 }
 
 export type SafetyKind =
+  | 'delivery'
   | 'questionnaire'
   | 'abnormal'
   | 'result'

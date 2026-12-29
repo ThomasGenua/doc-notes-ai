@@ -483,6 +483,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       reports: Array<{ key: string; amount: number }>;
       totals: { actual: number; expected: number; differences: number };
       history: Array<{ id: string; reversal: string | null }>;
+      statement?: { posted: { reference: string; day: string; actual: number }[]; truncated: boolean };
     };
     const list = () => run<Summary>('deposits', {});
     const start = await list();
@@ -508,6 +509,11 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(raced.filter((r) => r.status === 'fulfilled').length, 1);
     const posted = await list();
     assert.deepEqual(posted.reports, []);
+    assert.equal(posted.statement,undefined);
+    const nextPage = await run<Summary>('deposits', { offset:25, statement:true });
+    assert.equal(nextPage.history.length,0);
+    assert.deepEqual(nextPage.statement?.posted,[{reference:'Bank-01',day,actual:8000}]);
+    assert.equal(nextPage.statement?.truncated,false);
     assert.deepEqual((await current()).depositMatch,{matched:true,movements:5,gain:2000});
     assert.deepEqual(posted.totals, { actual: 8000, expected: 8000, differences: 0 });
     await run('advice', {
@@ -533,6 +539,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     await assert.rejects(run('reverse-deposit', undo), /Refresh/);
     const restored = await list();
     assert.equal(restored.history[0]?.reversal, undo.reason);
+    assert.deepEqual((await run<Summary>('deposits',{statement:true})).statement?.posted,[]);
     assert.equal(restored.reports.length, 6);
     await assert.rejects(run('deposit', entry), /Refresh/);
     await run('deposit', {

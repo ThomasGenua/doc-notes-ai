@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SafetyDelivery } from './DeliveryReview';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
@@ -21,6 +22,7 @@ export function SafetyInbox(props: Props) {
 function SafetyRows({ onOpenPatient }: Props) {
   const ui = useUiTranslation();
   const labels: Record<SafetyKind, string> = {
+    delivery: ui('Delivery follow-up'),
     questionnaire:ui('Post-visit questionnaires'),
     abnormal: ui('Abnormal result'),
     result: ui('Result follow-up'),
@@ -136,7 +138,7 @@ function SafetyRows({ onOpenPatient }: Props) {
                 <div className="min-w-0 text-sm">
                   <strong translate="no">{item.name}</strong> · {labels[item.kind]}
                   <p className="break-words">
-                    <span translate="no">{item.kind==='questionnaire'?(item.label==='blocked'?ui('Blocked'):item.due?ui('Awaiting reply'):ui('Flagged')):item.label}</span> ·{' '}
+                    <span translate="no">{item.kind==='delivery'?(item.label==='bounced'?ui('Bounced'):ui('Failed')):item.kind==='questionnaire'?(item.label==='blocked'?ui('Blocked'):item.due?ui('Awaiting reply'):ui('Flagged')):item.label}</span> ·{' '}
                     <span className={item.overdue ? 'font-semibold text-destructive' : ''}>
                       {item.overdue ? ui('Overdue') : item.due ? ui('Due') : ui('Date')} {item.day}
                     </span>
@@ -151,6 +153,12 @@ function SafetyRows({ onOpenPatient }: Props) {
                   >
                     {ui('Open chart')}
                   </Button>
+                )}
+                {item.kind === 'delivery' && (
+                  <SafetyDelivery id={item.id} refresh={() => {
+                    move(0);
+                    refresh(n => n + 1);
+                  }} />
                 )}
               </li>
             ))}

@@ -15,6 +15,7 @@ describe('clinic operations', () => {
       count: 1,
       amount,
     })),
+    statement: { scope: 'site', posted: [], truncated: false },
     history: [],
     more: false,
     older: false,
@@ -39,6 +40,23 @@ describe('clinic operations', () => {
       '2026-06-11,a,1\n2026-06-12,A,2',
     ])
       expect(() => file(row)).toThrow();
+  });
+  it('separates prior postings from equal bank rows, conflicting references and negative adjustments', () => {
+    const credits = file('2026-06-02,a,3\n2026-06-02,b,3\n2026-06-03,c,12\n2026-06-03,d,-4.50');
+    const posted = [
+      { reference: 'A', day: '2026-06-02', actual: 300 },
+      { reference: 'c', day: '2026-06-04', actual: 1200 },
+    ];
+    const review = reconcile(credits, { ...board, statement: { scope: 'site', posted, truncated: false } });
+    expect(review.rows.map((r) => r.status)).toEqual(['posted', 'suggested', 'conflict', 'manual']);
+    expect(review.rows.map((r) => r.keys)).toEqual([[], ['r1'], [], []]);
+    expect(review.counts).toEqual({ all: 4, posted: 1, suggested: 1, conflict: 1, manual: 1 });
+    expect(review.totals).toEqual({ all: 1350, posted: 300, suggested: 300, conflict: 1200, manual: -450 });
+    expect(
+      reconcile(credits, { ...board, statement: { scope: 'site', posted, truncated: true } }).counts
+        .suggested,
+    ).toBe(0);
+    expect(reconcile(file('2026-06-02,b,3'), { ...board, statement: undefined }).counts.suggested).toBe(0);
   });
   it('separates gross capitation, external use, incentives and missing amounts', () => {
     const data = rosterReview(

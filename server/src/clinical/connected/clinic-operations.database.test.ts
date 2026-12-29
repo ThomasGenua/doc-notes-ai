@@ -127,9 +127,8 @@ describe('approved clinic operations', { skip: !process.env.DATABASE_URL }, () =
     assert.equal((await read()).items[0]?.state, 'blocked');
   });
   it('verifies signed receipts, rejects stale signatures and preserves bounces', async () => {
-    const { validMailEvent, recordDelivery, contactHistory } = await import(
-      '../../notifications/delivery.js'
-    );
+    const { contactHistory } = await import('./delivery-reviews.js');
+    const { validMailEvent, recordDelivery } = await import('../../notifications/delivery.js');
     const key = Buffer.from(randomUUID()),
       secret = 'whsec_' + key.toString('base64'),
       time = String(Math.floor(Date.now() / 1000)),
@@ -251,5 +250,124 @@ describe('approved clinic operations', { skip: !process.env.DATABASE_URL }, () =
       assert.equal((await partnerPerformance(tx, channel)).clinics[0]?.months, undefined);
       assert.equal((await correctionOutcomes(tx, owner.userId, practice, [noteId])).size, 0);
     });
+  });
+  it('keeps missed contacts visible until reviewed, with consent checks, history and conflict protection', async () => {
+    const { contactHistory, reviewDelivery } = await import('./delivery-reviews.js');
+    const { continuity } = await import('./continuity.js');
+    const { recordDelivery } = await import('../../notifications/delivery.js');
+    const ref = randomUUID(),
+      mail = randomUUID(),
+      sms = randomUUID();
+    const safety = (overdue = false, actor = owner) =>
+      continuity(actor, 'safety-inbox', { kind: 'delivery', overdue }) as Promise<{
+        items: { id: string; overdue: boolean }[];
+      }>;
+    const queue = () => contactHistory(owner, { filter: 'open' });
+    const forId = async (attemptId: string) => (await contactHistory(owner, { attemptId })).items[0]!;
+    const old = async () => {
+      const { id, patientId, snapshot } = await forId(mail);
+      return { id, patientId, snapshot, confirmed: true };
+    };
+    await db.adminPool.query(
+      `INSERT INTO public.notification_log(id,physician_id,patient_id,channel,kind,status,sent_at)
+    VALUES($1,$2,$3,'email','follow-up','failed',now()-interval '60 days'),
+      (gen_random_uuid(),$2,$3,'email','follow-up','suppressed',now())`,
+      [mail, owner.userId, patientId],
+    );
+    await db.adminPool.query(
+      `INSERT INTO private.clinic_texts(id,practice_id,physician_id,patient_id,source_id,kind,snapshot,recipient_hash,challenge,expires_at,provider_id,state)
+    VALUES($1,$2,$3,$4,gen_random_uuid(),'visit','test','hidden-destination','hidden-code',now(),$5,'accepted')`,
+      [sms, practice, owner.userId, patientId, ref],
+    );
+    const recent = await contactHistory(owner);
+    assert.ok(recent.items.some((item) => item.delivery === 'suppressed'));
+    assert.ok(!recent.items.some((item) => item.id === mail));
+    assert.equal(recent.pending, 1);
+    assert.equal(recent.overdue, 1);
+    assert.deepEqual(
+      (await safety(true)).items.map((i) => i.id),
+      [mail],
+    );
+    assert.equal((await safety(false, other)).items.length, 0);
+    assert.equal((await contactHistory(other, { attemptId: mail })).items.length, 0);
+    assert.equal((await queue()).items[0]?.overdue, true);
+    assert.ok(!JSON.stringify(recent).includes(ref));
+    assert.ok(!JSON.stringify(recent).includes('hidden-'));
+    const original = await old();
+    await assert.rejects(reviewDelivery(other, { ...original, decision: 'reached' }));
+    await assert.rejects(reviewDelivery(owner, { ...original, decision: 'reached', confirmed: false }));
+    await assert.rejects(reviewDelivery(owner, { ...original, decision: 'retry' }));
+    await assert.rejects(reviewDelivery(owner, { ...original, decision: 'retry', due: '2020-01-01' }));
+    await assert.rejects(reviewDelivery(owner, { ...original, decision: 'retry', due: '2999-01-01' }));
+    await assert.rejects(reviewDelivery(owner, { ...original, decision: 'reached', due: recent.today }));
+    await assert.rejects(reviewDelivery(owner, { ...original, decision: 'reopen' }));
+    const retry = { ...original, decision: 'retry', due: recent.latest };
+    const outcomes = await Promise.allSettled([reviewDelivery(owner, retry), reviewDelivery(owner, retry)]);
+    assert.equal(outcomes.filter((a) => a.status === 'fulfilled').length, 1, JSON.stringify(outcomes));
+    assert.equal((await queue()).items[0]?.due, recent.latest);
+    assert.equal((await safety(true)).items.length, 0);
+    assert.equal((await safety()).items.length, 1);
+    await assert.rejects(reviewDelivery(owner, { ...original, decision: 'reached' }));
+    await reviewDelivery(owner, { ...(await old()), decision: 'reached' });
+    assert.equal((await safety()).items.length, 0);
+    assert.equal((await queue()).total, 0);
+    const closed = (await contactHistory(owner, { filter: 'reviewed' })).items[0]!;
+    assert.deepEqual(
+      closed.history.map((h) => h.decision),
+      ['reached', 'retry'],
+    );
+    await reviewDelivery(owner, { ...(await old()), decision: 'reopen' });
+    assert.equal((await queue()).overdue, 1);
+    await reviewDelivery(owner, { ...(await old()), decision: 'unnecessary' });
+    await recordDelivery('sms', ref, 'delayed');
+    assert.equal((await queue()).pending, 0);
+    await recordDelivery('sms', ref, 'failed');
+    const text = await forId(sms);
+    assert.equal(text.delivery, 'failed');
+    const reviewed = { id: sms, patientId, snapshot: text.snapshot, confirmed: true, decision: 'reached' };
+    await reviewDelivery(owner, reviewed);
+    assert.equal((await queue()).pending, 0);
+    await recordDelivery('sms', ref, 'bounced');
+    assert.equal((await queue()).pending, 1);
+    await assert.rejects(reviewDelivery(owner, reviewed));
+    const current = await forId(sms);
+    assert.equal(current.decision, null);
+    assert.equal(current.history[0]?.decision, 'reached');
+    assert.equal(
+      (
+        await db.adminPool.query(
+          "SELECT FROM public.audit_logs WHERE physician_id=$1 AND table_name='delivery_reviews' AND record_id=$2",
+          [owner.userId, mail],
+        )
+      ).rowCount,
+      4,
+    );
+    await db.adminPool.query('DELETE FROM private.clinic_delivery WHERE provider_id=$1', [ref]);
+  });
+  it('pages through failures, excludes restricted charts and rejects a stale review after a new directive', async () => {
+    const { contactHistory, reviewDelivery } = await import('./delivery-reviews.js');
+    await db.adminPool.query(
+      `INSERT INTO public.notification_log(physician_id,patient_id,channel,kind,status)
+      SELECT $1,$2,'email','follow-up','failed' FROM generate_series(1,105)`,
+      [owner.userId, patientId],
+    );
+    const first = await contactHistory(owner, { filter: 'open' });
+    const last = await contactHistory(owner, { filter: 'open', offset: 100 });
+    assert.equal(first.total, 105);
+    assert.equal(first.items.length, 25);
+    assert.equal(first.more, true);
+    assert.equal(last.items.length, 5);
+    assert.equal(last.more, false);
+    assert.equal(new Set([...first.items, ...last.items].map((item) => item.id)).size, 30);
+    const { id, snapshot } = last.items[0]!;
+    await db.adminPool.query(
+      "INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",
+      [owner.userId, patientId],
+    );
+    assert.equal((await contactHistory(owner)).pending, 0);
+    assert.equal((await contactHistory(owner, { attemptId: id })).items.length, 0);
+    await assert.rejects(
+      reviewDelivery(owner, { id, patientId, snapshot, confirmed: true, decision: 'reached' }),
+    );
   });
 });

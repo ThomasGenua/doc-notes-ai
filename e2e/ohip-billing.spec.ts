@@ -341,9 +341,18 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       .filter({ has: page.locator('summary', { hasText: 'Bank deposits across all dates' }) })
       .last();
     await deposits.locator('summary').click();
-    await deposits.getByRole('checkbox', { name: /Synthetic test advice/ }).check();
-    await deposits.getByLabel('Deposit reference').fill(note);
-    await deposits.getByLabel('Bank amount in CAD cents').fill('3700');
+    await deposits.getByText('Match bank deposits', { exact: true }).click();
+    const statement = {
+      name: 'synthetic.csv', mimeType: 'text/csv',
+      buffer: Buffer.from('date,reference,amount\n' + day + ',' + note + ',37.00'),
+    };
+    await deposits.getByLabel('Import CSV').setInputFiles(statement);
+    await deposits.getByRole('button', { name: 'Use bank row' }).click();
+    const advice = deposits.getByRole('checkbox', { name: /Synthetic test advice/ });
+    await expect(advice).not.toBeChecked();
+    await expect(deposits.getByLabel('Deposit reference')).toHaveValue(note);
+    await expect(deposits.getByLabel('Bank amount in CAD cents')).toHaveValue('3700');
+    await advice.check();
     await deposits.getByLabel('I checked the bank statement and report totals.').check();
     await expect(button('Record deposit')).toBeDisabled();
     await deposits.getByLabel('Reason for difference').fill('Test deduction');
@@ -351,6 +360,11 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await button('Record deposit').click();
     const match = deposits.locator('summary', { hasText: note });
     await expect(match).toContainText('-$0.45');
+    await deposits.getByText('Match bank deposits', { exact: true }).click();
+    await deposits.getByLabel('Import CSV').setInputFiles(statement);
+    await expect(deposits.getByText('Previously recorded', { exact: true })).toBeVisible();
+    await expect(deposits.getByRole('button', { name: 'Use bank row' })).toHaveCount(0);
+    await deposits.getByRole('button', { name: 'Clear statement' }).click();
     await match.click();
     await button('Reverse match').click();
     await deposits.getByLabel('Reason for reversal').fill('Test correction');

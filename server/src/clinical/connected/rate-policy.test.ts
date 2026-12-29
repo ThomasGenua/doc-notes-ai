@@ -36,6 +36,8 @@ test('OHIP visit review stays separate from the posting and file allowance',()=>
 });
 
 test('chart safety reads keep financial and correction mutations on their write limit', () => {
+  assert.equal(connectedRateBucket('postvisit','delivery'),'read');
+  assert.equal(connectedRateBucket('postvisit','delivery-review'),'workflow');
   assert.equal(connectedRateBucket('continuity','safety-inbox'),'read');
   assert.equal(connectedRateBucket('continuity','resolve-impact'),'workflow');
   assert.equal(connectedRateBucket('visit-accounts','audit'),'workflow');

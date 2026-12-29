@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime } from '@/lib/clinicTime';
-import type { VisitCheck, ContactAttempt, CheckRecipient } from '@/lib/api/database.types';
+import type { VisitCheck, CheckRecipient } from '@/lib/api/database.types';
 const date = (at: string) => formatClinicTime(new Date(at), 'yyyy-MM-dd HH:mm');
 type List<T> = { items: T[]; more: boolean };
 
@@ -197,61 +197,5 @@ export function Responses({
       ))}
       {client.error && <p role="alert">{client.error}</p>}
     </section>
-  );
-}
-
-export function ContactLog({ open }: { open?: (id: string) => void }) {
-  const ui = useUiTranslation(),
-    client = useWorkflowClient('contact-log');
-  const [data, set] = useState<List<ContactAttempt> | null>(null);
-  const labels = {
-    delivered: ui('Delivered'),
-    failed: ui('Failed'),
-    bounced: ui('Bounced'),
-    delayed: ui('Delayed'),
-    unverified: ui('Unverified'),
-  };
-  return (
-    <details
-      className="space-y-2 rounded-lg border p-3"
-      onToggle={(e) => {
-        if (!e.currentTarget.open) {
-          client.invalidate();
-          set(null);
-        }
-      }}
-    >
-      <summary className="cursor-pointer font-medium">{ui('Email and SMS delivery · 30 days')}</summary>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={client.busy}
-        aria-label={ui('Refresh') + ' · ' + ui('Email and SMS delivery · 30 days')}
-        onClick={async () => set(await client.run<List<ContactAttempt>>('postvisit/delivery', {}))}
-      >
-        {ui('Refresh')}
-      </Button>
-      {client.error && <p role="alert">{client.error}</p>}
-      {data && (
-        <div className="max-h-64 divide-y overflow-auto">
-          {!data.items.length && <p>{ui('No matching items')}</p>}
-          {data.items.map((r, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2 py-2">
-              <strong>{r.name}</strong> · {date(r.at)} · {r.channel} · {r.kind} · {r.state}
-              <span className={r.delivery === 'delivered' ? 'text-primary' : 'font-semibold'}>
-                {labels[r.delivery]}
-              </span>
-              {open && (
-                <Button size="sm" variant="link" onClick={() => open(r.patientId)}>
-                  {ui('Open chart')}
-                </Button>
-              )}
-            </div>
-          ))}
-          {data.more && <p>{ui('Showing first 100')}</p>}
-        </div>
-      )}
-    </details>
   );
 }
