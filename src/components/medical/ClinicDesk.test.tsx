@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ContactLog } from './DeliveryReview';
 import { DeskContacts } from './DeskContacts';
 import { PartnerReceipts } from './PartnerReceipts';
@@ -128,6 +128,29 @@ it('discards a delayed contact page after switching clinicians', async () => {
   expect(await screen.findByText('No matching items')).toBeTruthy();
   finish({ data: { items: [deskRow] } });
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText('Synthetic')).toBeNull();
+});
+
+it('does not fetch a new page of patient details after reception closes a pending report', async () => {
+  let finish!: (data: unknown) => void;
+  const pending = new Promise((resolve) => {
+    finish = resolve;
+  });
+  post
+    .mockResolvedValueOnce({ data: { items: [deskRow], offset: 0, more: false } })
+    .mockReturnValueOnce(pending);
+  render(<DeskContacts practiceId="site" clinicians={clinics} />);
+  fireEvent.click(screen.getByText('Assigned contacts'));
+  await screen.findByText('Synthetic');
+  change('Outcome', 'reached');
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('Report to clinician'));
+  fireEvent.click(screen.getByText('Assigned contacts'));
+  await act(async () => {
+    finish({ data: { saved: true } });
+    await pending;
+  });
+  expect(post).toHaveBeenCalledTimes(2);
   expect(screen.queryByText('Synthetic')).toBeNull();
 });
 

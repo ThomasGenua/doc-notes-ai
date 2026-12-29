@@ -89,10 +89,11 @@ function Assignments({ practiceId, clinicianId }: Scope) {
   const [busy, working] = useState(false);
   const [failed, fail] = useState(false);
   const [saved, ack] = useState(false);
-  const serial = useRef(0);
+  const active = useRef<symbol | null>(null);
   const load = useCallback(
     async (offset = 0, report?: { id: string; snapshot: string; outcome: DeskContactOutcome }) => {
-      const request = ++serial.current;
+      const request = Symbol();
+      active.current = request;
       working(true);
       ack(false);
       fail(false);
@@ -105,7 +106,7 @@ function Assignments({ practiceId, clinicianId }: Scope) {
             ...report,
             confirmed: true,
           });
-          if (serial.current !== request) return;
+          if (active.current !== request) return;
           if (!response.data?.saved || response.error) {
             fail(true);
             return;
@@ -113,13 +114,13 @@ function Assignments({ practiceId, clinicianId }: Scope) {
           ack(true);
         }
         const result = await apiPost<DeskContactPage>('/front-desk/delivery', { ...scope, offset });
-        if (serial.current !== request) return;
+        if (active.current !== request) return;
         if (result.error || !result.data) fail(true);
         else set(result.data);
       } catch {
-        if (serial.current === request) fail(true);
+        if (active.current === request) fail(true);
       } finally {
-        if (serial.current === request) working(false);
+        if (active.current === request) working(false);
       }
     },
     [practiceId, clinicianId],
@@ -127,7 +128,7 @@ function Assignments({ practiceId, clinicianId }: Scope) {
   useEffect(() => {
     void load();
     return () => {
-      serial.current++;
+      active.current = null;
     };
   }, [load]);
   return (
