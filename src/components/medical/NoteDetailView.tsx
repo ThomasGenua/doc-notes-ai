@@ -89,6 +89,7 @@ import { SignedVisitBooking } from './SignedVisitBooking';
 import {ChartExpectedTest} from './ChartExpectedTest';
 import { setLetterHandoff } from '@/lib/letterHandoff';
 import { CriticalFactsTray } from "./CriticalFactsTray";
+import { TranscriptTrace } from './TranscriptTrace';
 import { SpecialtyReview } from './SpecialtyReview';
 import { RevisionReview } from './RevisionReview';
 import { checkChanges } from '@/lib/noteRefineNumbers';
@@ -1940,6 +1941,9 @@ export function NoteDetailView({
             );
           })()}
 
+          {showSignDialog && note?.aiDraft && sourceTranscript.trim() && (
+            <TranscriptTrace key={note.id} current={formData.notes} original={note.aiDraft} transcript={sourceTranscript} listen={renderAudioLink} />
+          )}
           {showSignDialog && <RevisionReview check={checkChanges(note?.aiDraft || formData.notes, formData.notes, sourceTranscript)} />}
           {signBlanks > 0 && (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm space-y-2">

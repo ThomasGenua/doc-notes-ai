@@ -415,6 +415,84 @@ describe('reminder notifications job', { skip: !HAS_DB }, () => {
     assert.equal(calls.length, 2);
   });
 
+  it('limits manual delivery to the owned matching appointment, requires provider acceptance and prevents scheduled repeats', async () => {
+    db = await import('../db.js');
+    job = await import('./job.js');
+    const f = await fixture();
+    await settings(f, { visit: true });
+    const email = 'manual@example.test';
+    const pid = await patient(f, email),
+      reminder = randomUUID();
+    const second = randomUUID();
+    const aid = await appointment(f, pid, new Date(NOW.getTime() + 3 * 3600000));
+    await db.adminPool.query("UPDATE public.patients SET preferred_contact_method='email' WHERE id=$1", [
+      pid,
+    ]);
+    await db.adminPool.query(
+      `INSERT INTO public.appointment_reminders(id,appointment_id,physician_id,patient_id,patient_name,patient_email,channel,status,scheduled_for)
+     VALUES($1,$2,$3,$4,'Fixture','wrong@example.test','email','pending',$5)`,
+      [reminder, aid, f.physician, pid, NOW],
+    );
+    let calls = 0;
+    const send = (physician = f.physician) =>
+      job.runReminderNudges({
+        now: NOW,
+        manual: { physician, reminder },
+        mail: async (m) => {
+          calls++;
+          assert.equal(m.to, email);
+          return { id: 'confirmed' };
+        },
+      });
+    try {
+      assert.equal((await send()).sent, 0);
+      await db.adminPool.query('UPDATE public.appointment_reminders SET patient_email=$2 WHERE id=$1', [
+        reminder,
+        email,
+      ]);
+      assert.equal((await send(randomUUID())).sent, 0);
+      const outcomes = await Promise.all([send(), send()]);
+      assert.equal(outcomes[0]!.sent + outcomes[1]!.sent, 1);
+      assert.equal(
+        (
+          await run(f, async () => {
+            calls++;
+            return { id: 'duplicate' };
+          })
+        ).sent,
+        0,
+      );
+      assert.equal(calls, 1);
+      assert.equal(
+        (await db.adminPool.query('SELECT status FROM public.appointment_reminders WHERE id=$1', [reminder]))
+          .rows[0].status,
+        'sent',
+      );
+      const later = await appointment(f, pid, new Date(NOW.getTime() + 8 * 3600000));
+      await db.adminPool.query(
+        `INSERT INTO public.appointment_reminders(id,appointment_id,physician_id,patient_id,patient_name,patient_email,channel,status,scheduled_for)
+         VALUES($1,$2,$3,$4,'Fixture',$5,'email','pending',$6)`,
+        [second, later, f.physician, pid, email, NOW],
+      );
+      assert.equal((await run(f, async () => ({ id: null }))).failed, 1);
+      const status = await db.adminPool.query(
+        'SELECT status,error_message,sent_at FROM public.appointment_reminders WHERE id=$1',
+        [second],
+      );
+      assert.deepEqual(status.rows[0], {
+        status: 'failed',
+        error_message: 'mail_acceptance_unknown',
+        sent_at: null,
+      });
+      assert.equal((await run(f, async () => ({ id: 'duplicate' }))).sent, 0);
+    } finally {
+      await db.adminPool.query('DELETE FROM public.appointment_reminders WHERE id IN ($1,$2)', [
+        reminder,
+        second,
+      ]);
+    }
+  });
+
   it('nudges an overdue follow-up booking at most once every 7 days', async () => {
     if (!db) {
       db = await import('../db.js');

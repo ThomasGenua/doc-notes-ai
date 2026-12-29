@@ -486,6 +486,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     };
     const list = () => run<Summary>('deposits', {});
     const start = await list();
+    assert.deepEqual((await current()).depositMatch,{matched:false,movements:5,gain:2000});
     assert.deepEqual(
       start.reports.map((r) => r.amount).sort((a, b) => a - b),
       [-500, 450, 500, 1550, 6000],
@@ -507,6 +508,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(raced.filter((r) => r.status === 'fulfilled').length, 1);
     const posted = await list();
     assert.deepEqual(posted.reports, []);
+    assert.deepEqual((await current()).depositMatch,{matched:true,movements:5,gain:2000});
     assert.deepEqual(posted.totals, { actual: 8000, expected: 8000, differences: 0 });
     await run('advice', {
       noteId,
@@ -517,6 +519,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       lines: [{ feeCode: 'K030A', status: 'adjusted', paidCents: 1800, reason: 'AD' }],
     });
     const movements = await list();
+    assert.deepEqual((await current()).depositMatch,{matched:false,movements:6,gain:1800});
     assert.deepEqual(
       movements.reports.map((r) => r.amount),
       [-200],
@@ -540,6 +543,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     });
     assert.deepEqual((await list()).totals, { actual: 7700, expected: 7800, differences: 1 });
     assert.equal((await current()).paid, 7800);
+    assert.equal((await current()).depositMatch?.matched,false);
   });
 
   it('revises the original accepted line after resubmission without duplicating the correction or reopening a rejected line', async () => {

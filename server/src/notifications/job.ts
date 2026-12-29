@@ -35,6 +35,7 @@ export type ReminderDb = Pick<Pool, 'query'>;
 
 export interface ReminderCandidate {
   country?: 'CA' | 'GB' | 'US';
+  practice_id:string;
   physician_id: string;
   patient_id: string;
   kind: NudgeKind;
@@ -66,6 +67,7 @@ export interface ReminderJobOptions {
    * leaves it unset and processes every enabled practice.
    */
   physicianIds?: string[];
+  manual?: { physician:string; reminder:string };
   log?: Pick<Console, 'error' | 'info'>;
 }
 
@@ -97,7 +99,7 @@ visit AS (
          s.practice_name, s.include_clinic_name, a.scheduled_at AS sort_at
     FROM settings s
     JOIN public.appointments a ON a.physician_id = s.physician_id
-    JOIN public.patients pt ON pt.id = a.patient_id
+    JOIN public.patients pt ON pt.id = a.patient_id AND pt.physician_id=a.physician_id
     -- The time is part of the key. Keyed on the appointment alone, a visit
     -- moved to another day after its reminder was never mentioned again.
     CROSS JOIN LATERAL (
@@ -105,6 +107,13 @@ visit AS (
              || to_char(a.scheduled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI') AS event_key
     ) reminded
    WHERE a.status IN ('scheduled', 'confirmed')
+     AND NOT EXISTS (SELECT FROM public.consent_directives d WHERE d.patient_id=pt.id AND d.physician_id=a.physician_id
+       AND d.effective_on<=($1::timestamptz AT TIME ZONE $4)::date AND (d.withdrawn_on IS NULL OR d.withdrawn_on>($1::timestamptz AT TIME ZONE $4)::date))
+     AND ($3::uuid IS NULL OR lower(pt.preferred_contact_method) IN ('email','e-mail'))
+     AND ($3::uuid IS NULL OR EXISTS(SELECT FROM public.appointment_reminders m WHERE m.id=$3 AND m.physician_id=a.physician_id
+       AND m.appointment_id=a.id AND m.patient_id=pt.id AND m.patient_email=pt.email AND m.channel='email'
+       AND m.status IN ('pending','failed') AND m.scheduled_for<=$1::timestamptz))
+     AND NOT EXISTS (SELECT FROM private.visit_mail_reservations v WHERE v.event_key=reminded.event_key)
      AND a.scheduled_at > $1::timestamptz
      AND a.scheduled_at <= $1::timestamptz + (s.visit_reminder_hours_before * interval '1 hour')
      AND pt.archived_at IS NULL
@@ -195,8 +204,9 @@ candidates AS (
 SELECT DISTINCT ON (patient_id)
        physician_id, patient_id, kind, event_key, email,
        practice_name, include_clinic_name, sort_at,
+       (SELECT s.practice_id FROM settings s WHERE s.physician_id=candidates.physician_id) AS practice_id,
        (SELECT p.country FROM public.practices p JOIN settings s ON s.practice_id=p.id WHERE s.physician_id=candidates.physician_id) AS country
-  FROM candidates
+  FROM candidates WHERE $3::uuid IS NULL OR kind='visit-reminder'
  ORDER BY patient_id,
           CASE kind WHEN 'visit-reminder' THEN 0 WHEN 'portal-message' THEN 1 ELSE 2 END,
           sort_at,
@@ -227,13 +237,14 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
     optedOut: 0,
   };
 
-  const settings = await db.query<{ n: number }>(SETTINGS_COUNT_SQL, [options.physicianIds ?? null]);
+  const physicians = options.manual ? [options.manual.physician] : (options.physicianIds ?? null);
+  const settings = await db.query<{ n: number }>(SETTINGS_COUNT_SQL, [physicians]);
   detail.settings = settings.rows[0]?.n ?? 0;
   if (detail.settings === 0) return detail;
 
   const candidates = await db.query<ReminderCandidate>(CANDIDATES_SQL, [
     now.toISOString(),
-    options.physicianIds ?? null,
+    physicians,options.manual?.reminder??null,config.CLINIC_TIME_ZONE,
   ]);
   detail.candidates = candidates.rows.length;
   if (!candidates.rows.length) return detail;
@@ -265,6 +276,10 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
       continue;
     }
 
+    if (!options.mail && !process.env.RESEND_API_KEY?.trim()) {
+      detail.failed++;
+      continue;
+    }
     const issued = issueUnsubscribeToken(candidate.patient_id, 'email', now.getTime());
     try {
       await db.query(
@@ -282,6 +297,43 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
       continue;
     }
 
+    // Manual and hourly sends compete for the same appointment-time reservation.
+    // Never redial the provider on an ambiguous network result.
+    if (candidate.kind === 'visit-reminder') {
+      const lock = await db.query(
+        `INSERT INTO private.visit_mail_reservations(event_key,physician_id,patient_id)
+       SELECT $1,$2,$3 FROM public.appointments a JOIN public.patients p ON p.id=a.patient_id AND p.physician_id=a.physician_id
+       WHERE a.id=split_part($1,':',2)::uuid AND a.physician_id=$2 AND a.patient_id=$3 AND p.email=$4 AND p.archived_at IS NULL
+       AND a.scheduled_at=$5 AND a.status IN ('scheduled','confirmed')
+       AND EXISTS(SELECT FROM public.reminder_settings rs JOIN public.practices t ON t.id=rs.practice_id
+        WHERE rs.enabled AND rs.channel='email' AND rs.practice_id=$6 AND rs.physician_id=$2
+        AND t.country=$7 AND t.country IN ('CA','GB') AND a.scheduled_at<=$8::timestamptz+rs.visit_reminder_hours_before*interval '1 hour'
+        AND (NOT $9::boolean OR (rs.include_clinic_name AND t.name=$10
+          AND NOT EXISTS(SELECT FROM public.reminder_settings s WHERE s.physician_id=$2 AND s.enabled AND s.practice_id<>$6))))
+       AND NOT EXISTS(SELECT FROM private.preferred_practice($2) home WHERE home.country='US')
+       AND ($11::uuid IS NULL OR (lower(p.preferred_contact_method) IN ('email','e-mail') AND EXISTS(
+        SELECT FROM public.appointment_reminders m WHERE m.id=$11 AND m.appointment_id=a.id AND m.physician_id=$2
+        AND m.patient_id=$3 AND m.patient_email=$4 AND m.channel='email' AND m.status IN ('pending','failed') AND m.scheduled_for<=$8)))
+       AND NOT EXISTS(SELECT FROM public.notification_optouts o WHERE o.patient_id=p.id AND o.channel='email')
+       AND NOT EXISTS(SELECT FROM public.consent_directives d WHERE d.patient_id=p.id AND d.physician_id=a.physician_id AND d.effective_on<=($8::timestamptz AT TIME ZONE $12)::date AND (d.withdrawn_on IS NULL OR d.withdrawn_on>($8::timestamptz AT TIME ZONE $12)::date))
+       ON CONFLICT DO NOTHING RETURNING event_key`,
+        [
+          candidate.event_key,
+          candidate.physician_id,
+          candidate.patient_id,
+          candidate.email,
+          candidate.sort_at,
+          candidate.practice_id,
+          candidate.country,
+          now.toISOString(),
+          candidate.include_clinic_name,
+          candidate.practice_name,
+          options.manual?.reminder ?? null,
+          config.CLINIC_TIME_ZONE,
+        ],
+      );
+      if (!lock.rowCount) continue;
+    }
     const message = renderNudge({
       kind: candidate.kind,
       portalUrl: `${appUrl.replace(/\/$/, '')}/portal`,
@@ -292,8 +344,11 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
     let providerId: string | null = null;
     let status: 'sent' | 'failed' = 'sent';
     try {
-      const payload = { to:candidate.email, subject:message.subject, text:message.text };
-      const result = options.mail ? await options.mail(payload) : await sendClinicalMail(payload, candidate.country ?? 'US');
+      const payload = { to: candidate.email, subject: message.subject, text: message.text };
+      const result = options.mail
+        ? await options.mail(payload)
+        : await sendClinicalMail(payload, candidate.country ?? 'US');
+      if (!result.id?.trim()) throw new Error('Mail provider acceptance is unknown');
       providerId = result.id;
       detail.sent += 1;
     } catch {
@@ -306,17 +361,49 @@ export async function runReminderNudges(options: ReminderJobOptions = {}): Promi
     }
 
     try {
+      if (providerId && candidate.kind === 'visit-reminder') {
+        await db.query('UPDATE private.visit_mail_reservations SET provider_id=$2 WHERE event_key=$1', [
+          candidate.event_key,
+          providerId,
+        ]);
+      }
+      if (candidate.kind === 'visit-reminder') {
+        await db.query(
+          `UPDATE public.appointment_reminders m SET status=$5,
+            sent_at=CASE WHEN $5='sent' THEN now() END,
+            error_message=CASE WHEN $5='failed' THEN 'mail_acceptance_unknown' END
+          WHERE m.appointment_id=split_part($1,':',2)::uuid AND m.physician_id=$2 AND m.patient_id=$3 AND m.patient_email=$4
+           AND m.channel='email' AND m.status IN ('pending','failed')
+           AND EXISTS(SELECT FROM public.appointments a WHERE a.id=m.appointment_id AND a.physician_id=$2
+             AND a.patient_id=$3 AND a.scheduled_at=$6)`,
+          [
+            candidate.event_key,
+            candidate.physician_id,
+            candidate.patient_id,
+            candidate.email,
+            status,
+            candidate.sort_at,
+          ],
+        );
+      }
       await db.query(
         `INSERT INTO public.notification_log
            (patient_id, physician_id, kind, channel, status, provider_message_id, event_key)
          VALUES ($1, $2, $3, 'email', $4, $5, $6)`,
-        [candidate.patient_id, candidate.physician_id, candidate.kind, status, providerId, candidate.event_key],
+        [
+          candidate.patient_id,
+          candidate.physician_id,
+          candidate.kind,
+          status,
+          providerId,
+          candidate.event_key,
+        ],
       );
     } catch {
       if (status === 'sent') {
         // The mail left but the ledger write did not. Count it as sent: saying
         // otherwise would make the next run send a second copy.
-        log.error(`[notifications] ${candidate.kind} was delivered but could not be logged`);
+        log.error(`[notifications] ${candidate.kind} was accepted but could not be logged`);
       } else {
         log.error(`[notifications] could not record a failed ${candidate.kind}`);
       }

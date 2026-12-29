@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Bell, Send, RefreshCw, Clock, CheckCircle, XCircle, Mail, Phone, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,11 +34,7 @@ export function AppointmentRemindersView() {
   const [generating, setGenerating] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>("all");
 
-  useEffect(() => {
-    if (user) fetchReminders();
-  }, [user]);
-
-  const fetchReminders = async () => {
+  const fetchReminders = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     const { data } = await api
@@ -48,7 +44,11 @@ export function AppointmentRemindersView() {
       .order("scheduled_for", { ascending: true });
     setReminders((data as Reminder[]) || []);
     setLoading(false);
-  };
+  }, [user]);
+
+  useEffect(() => {
+    void fetchReminders();
+  }, [fetchReminders]);
 
   const generateReminders = async () => {
     if (!user) return;
@@ -136,12 +136,14 @@ export function AppointmentRemindersView() {
       // Reporting "sent" on that response is how a practice ends up trusting a
       // reminder log that describes nothing that happened.
       if (data?.success) {
-        toast({ title: ui("Reminder sent"), description: ui("The reminder was delivered.") });
+        toast({ title: ui("Provider accepted the email. Delivery is unconfirmed.") });
       } else {
         toast({
-          title: ui("Not sent"),
-          description: data?.error ?? ui("The reminder could not be delivered."),
-          variant: "destructive",
+          title: ui('No confirmation'),
+          description: ui(
+            'Check email eligibility, timing and prior attempts before contacting the patient.',
+          ),
+          variant: 'destructive',
         });
       }
       fetchReminders();
@@ -235,13 +237,17 @@ export function AppointmentRemindersView() {
                         <span>{reminder.patient_email || reminder.patient_phone || ui("No contact")}</span>
                       </div>
                       {reminder.error_message && (
-                        <p className="text-xs text-destructive mt-1">{reminder.error_message}</p>
+                        <p className="text-xs text-destructive mt-1">{reminder.error_message === 'mail_acceptance_unknown'
+                          ? ui('Check email eligibility, timing and prior attempts before contacting the patient.')
+                          : reminder.error_message}</p>
                       )}
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    {statusBadge(reminder.status)}
-                    {(reminder.status === "pending" || reminder.status === "failed") && (
+                    {reminder.error_message === 'mail_acceptance_unknown'
+                      ? <Badge variant="destructive">{ui('No confirmation')}</Badge>
+                      : statusBadge(reminder.status)}
+                    {reminder.channel === 'email' && reminder.error_message !== 'mail_acceptance_unknown' && (reminder.status === "pending" || reminder.status === "failed") && (
                       <Button
                         size="sm"
                         variant="outline"

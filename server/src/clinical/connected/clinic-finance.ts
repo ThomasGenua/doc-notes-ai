@@ -63,8 +63,17 @@ export async function clinicFinance(
        AND replacement.note_id=a.note_id AND replacement.kind='claim' AND replacement.packet->>'corrects'=a.id::text)
  ), counted AS (
   SELECT *,count(*) OVER(PARTITION BY physician_id,note_id) AS copies FROM claims
+ ), history AS (
+  SELECT physician_id,count(*)::int AS samples,
+    sum(greatest(0,least(paid,amount)))::numeric/sum(amount) AS ratio
+  FROM counted WHERE copies=1 AND amount>0 AND paid IS NOT NULL AND stage IN ('paid','adjusted','rejected')
+   AND service_day<least($4::date,public.clinic_today())-60
+   AND service_day>=least($4::date,public.clinic_today())-425 GROUP BY physician_id
  ), monthly AS (
   SELECT physician_id,
+   count(*) FILTER(WHERE copies=1 AND stage='submitted' AND amount>paid)::int AS submitted,
+   sum(greatest(amount-paid,0)) FILTER(WHERE copies=1 AND stage='submitted') AS pending,
+   sum(greatest(round(amount*h.ratio)-paid,0)) FILTER(WHERE copies=1 AND stage='submitted' AND h.samples>=10 AND amount>paid) AS forecast,
    count(DISTINCT note_id) FILTER(WHERE copies>1)::int AS conflicts,
    count(*) FILTER(WHERE copies=1)::int AS claims,
    count(*) FILTER(WHERE copies=1 AND stage IN ('draft','ready','batched','prepared','received'))::int AS drafts,
@@ -73,7 +82,7 @@ export async function clinicFinance(
    sum(amount) FILTER(WHERE copies=1) AS billed,
    sum(paid) FILTER(WHERE copies=1) AS paid,
    sum(greatest(amount-paid,0)) FILTER(WHERE copies=1) AS balance
-  FROM counted WHERE service_day>=$4::date AND service_day<$4::date+interval '1 month' GROUP BY physician_id
+  FROM counted LEFT JOIN history h USING(physician_id) WHERE service_day>=$4::date AND service_day<$4::date+interval '1 month' GROUP BY physician_id
  ), imports AS (
    SELECT a.physician_id,count(*) FILTER(WHERE a.closed_at IS NULL)::int AS cases,
     sum(greatest(least(a.billed,a.paid)-a.baseline,0)) AS additional
@@ -83,8 +92,11 @@ export async function clinicFinance(
  SELECT m.name,m.physician=$2 AS mine,m.sharing,coalesce(f.claims,0) AS claims,coalesce(f.drafts,0) AS drafts,
  coalesce(f.rejected,0) AS rejected,coalesce(f.conflicts,0) AS conflicts,coalesce(f.outstanding,0) AS outstanding,
  coalesce(f.billed,0)::float8 AS billed,coalesce(f.paid,0)::float8 AS paid,coalesce(f.balance,0)::float8 AS balance,
+ coalesce(f.submitted,0) AS submitted,coalesce(f.pending,0)::float8 AS pending,
+ coalesce(h.samples,0) AS samples,CASE WHEN h.samples>=10 THEN round(100*h.ratio,1)::float8 END AS rate,
+ CASE WHEN h.samples>=10 THEN coalesce(f.forecast,0)::float8 END AS forecast,
  coalesce(i.cases,0) AS cases,coalesce(i.additional,0)::float8 AS additional
- FROM members m LEFT JOIN monthly f ON f.physician_id=m.physician LEFT JOIN imports i ON i.physician_id=m.physician
+ FROM members m LEFT JOIN history h ON h.physician_id=m.physician LEFT JOIN monthly f ON f.physician_id=m.physician LEFT JOIN imports i ON i.physician_id=m.physician
  ORDER BY mine DESC,balance DESC,m.name,m.physician`,
       [...scope, clinic.role === 'owner', month + '-01'],
     )

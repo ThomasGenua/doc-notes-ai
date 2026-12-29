@@ -2,12 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { getLivePatient, getLiveProvider, getLiveSchedule } from '../src/oscar/adapter.js';
 import { normalizeOscarBaseUrl } from '../src/oscar/url.js';
-import { fhirConnection, fhirId, FhirTransport } from '../src/interop/fhir-r4.js';
+import { canadianBridge,checkSandboxProfile,fhirConnection, fhirId, FhirTransport } from '../src/interop/fhir-r4.js';
 const fixture = z
   .object({
     practiceId: z.uuid(),
     country: z.string().length(2),
     runId: z.uuid(),
+    bridge:canadianBridge.optional(),
     clinicianId: z.uuid().optional(),
     appointmentRef: fhirId.optional(),
     oscar: z
@@ -32,6 +33,7 @@ async function main() {
   const b = fixture.parse(JSON.parse(await readFile(path, 'utf8')));
   const c = await fhirConnection(b.practiceId, b.country, 'sandbox');
   if (!c) throw Error('No matching sandbox connection is configured.');
+  checkSandboxProfile(c,b.bridge);
   const service = new FhirTransport(c, process.env[c.tokenEnv]!);
   await service.match(b.patientRef, b.encounterRef, b);
   if (c.profile) {
@@ -84,6 +86,7 @@ async function main() {
       runId: b.runId,
       approvalReference: c.approvalReference,
       product: c.profile?.product,
+      bridge:b.bridge,
       appointmentAndChartVerified: !!c.profile,
       documentId: first,
       verified: true,

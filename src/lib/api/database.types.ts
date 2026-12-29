@@ -25,6 +25,7 @@ export interface VisitAccountRow {
   localRevision?:string|null;
   localItems?:OntarioItem[]|null;
   screen?: Array<{channel:'ohip'|'partner';code:string;total:number;rejected:number;reason:string|null;amount:number;percent:number;low:number;high:number}>;
+  depositMatch?: {matched:boolean;movements:number;gain:number};
   firstReport?: {
     channel: 'ohip' | 'partner';
     status: 'pending' | 'paid' | 'adjusted' | 'rejected';
@@ -163,6 +164,7 @@ export interface ChartReview {
     samples: number;
   }[];
   updates: {
+    priorDecisions?:string[];
     id: string;
     generation: string;
     name: string;
@@ -221,7 +223,7 @@ export interface ClinicOutcomes {
  clinic:{id:string;name:string;role:string;country?:string;subdivision?:string|null}|null;
  alerts?:ClinicAlert[];
  metrics?:ClinicMetric[];
- huddle?:{day:string;sharing:boolean;clinicians:number;visits:number;overlaps:number;overdue:number;bookings:number;unconfirmed:number;unsigned:number};
+ huddle?:{lateCalls?:number|null;completed?:number;missed?:number;cancelled?:number;day:string;sharing:boolean;clinicians:number;visits:number;overlaps:number;overdue:number;bookings:number;unconfirmed:number;unsigned:number};
 }
 export interface ContinuityTimeline {
   identity?:string;
@@ -355,7 +357,7 @@ export type ProtocolSourceSnapshot = {hash:string;title:string;date:string;journ
 export type TrackedProtocol = {id:string;name:string;version:number;hash:string;current:boolean}
 export type ProtocolSourceLink = {id:string;pmid:string;baseline:ProtocolSourceSnapshot;latest:ProtocolSourceSnapshot;checked_at:string;retrying:boolean}
 export type ProtocolReviewTask = {id:string;protocol_id:string;name:string;version:number;protocol_hash:string;owner_id:string;revision:number;created_at:string;updated_at:string;reviewed_at:string|null;changes:Record<string,{cited:ProtocolSourceSnapshot;from:ProtocolSourceSnapshot;to:ProtocolSourceSnapshot;intermediate?:ProtocolSourceSnapshot}>}
-export type ResearchWatchUpdate = {id:string;pmid:string;kind:'new'|'notice';title:string;notices:string[];detected_at:string;read_at:string|null;question_name:string;query:string}
+export type ResearchWatchUpdate = {generation?:string;id:string;pmid:string;kind:'new'|'notice';title:string;notices:string[];detected_at:string;read_at:string|null;question_name:string;query:string}
 
 export type Database = {
   // Allows to automatically instantiate createClient with right options
@@ -7618,6 +7620,11 @@ export interface ClinicFinance {
     balance: number;
     cases: number;
     additional: number;
+    submitted: number;
+    samples: number;
+    pending: number;
+    rate: number | null;
+    forecast: number | null;
   }>;
 }
 
@@ -7660,3 +7667,71 @@ export type AutomatedReminders = {
     state: 'requested' | 'reserved' | 'unknown' | 'acknowledged' | 'callback' | 'changed' | null;
   }[];
 };
+
+export type ClinicTexts = {
+  open: boolean;
+  more: boolean;
+  items: Array<{
+    id: string;
+    phone: string;
+    name: string;
+    dob: string;
+    kind: 'visit' | 'opening' | 'followup';
+    preview: string;
+    at: string;
+    expires: string;
+    snapshot: string;
+    state:
+      | 'reserved'
+      | 'unknown'
+      | 'changed'
+      | 'accepted'
+      | 'acknowledged'
+      | 'change'
+      | 'callback'
+      | 'interested'
+      | 'declined'
+      | 'complete'
+      | 'stopped'
+      | null;
+  }>;
+};
+
+export type PreVisitData = {
+  appointmentId: string;
+  patientId: string;
+  checked: string;
+  chart: {
+    medications: string[] | null;
+    allergies: string[] | null;
+    signedAt: string | null;
+    plan: string | null;
+    followUp: string | null;
+    notes: string | null;
+    addenda: { at: string; reason: string; body: string }[] | null;
+  };
+  changes: {
+    partial: boolean;
+    items: {
+      kind: string;
+      id: string;
+      label: string;
+      detail: string;
+      at: string;
+      due: string | null;
+      pending: boolean;
+    }[];
+  };
+};
+
+export interface DrugReference {
+  din: string;
+  name: string;
+  source: string;
+  publisher: string;
+  edition: string;
+  effective: string;
+  expires: string;
+  contraindications: string[];
+  renal: { metric: 'CrCl' | 'eGFR'; lower: number; upper: number | null; text: string }[];
+}

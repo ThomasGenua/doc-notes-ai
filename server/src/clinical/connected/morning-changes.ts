@@ -1,3 +1,5 @@
+import { reviewedAssessmentAndPlan } from '../note-body.js';
+import {changeBrief} from './change-brief.js';
 import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
 import {calendarDay} from './daily-shared.js';
@@ -93,13 +95,51 @@ const roster = `WITH slots AS MATERIALIZED (
 type Row={id:string;patient_id:string|null;patient_name:string;scheduled_at:Date;chart_id:string|null;allowed:boolean;prior:Date|null;
 } & Record<(typeof kinds)[number],Fact|null>;
 export async function morningChangesAction(actor:Actor,action:string,raw:unknown){
-  if(action!=='list'&&action!=='source')throw new WorkflowError(400,'Unknown morning list action.');
+  const visit =
+    action === 'brief' ? parse(z.object({ appointmentId: id, patientId: id }).strict(), raw) : null;
+  if (!visit && action !== 'list' && action !== 'source')
+    throw new WorkflowError(400, 'Unknown morning list action.');
   const selection=action==='source'?parse(read,raw):null;
-  const after=selection?undefined:parse(list,raw).after;
+  const after=selection||visit?undefined:parse(list,raw).after;
   return withActor(actor,async tx=>{
     const {day,checked}= (await tx.query('SELECT public.clinic_today()::text AS day,now() AS checked')).rows[0]!;
     if(after&&after.day!==day)throw new WorkflowError(409,'The clinic day changed. Open the first page again.');
-    const rows=(await tx.query<Row>(roster,[actor.userId,selection?.appointmentId??null,after?.at??null,after?.id??null])).rows;
+    const rows = (
+      await tx.query<Row>(roster, [
+        actor.userId,
+        visit?.appointmentId ?? selection?.appointmentId ?? null,
+        after?.at ?? null,
+        after?.id ?? null,
+      ])
+    ).rows;
+    if (visit) {
+      const row = rows[0];
+      if (!row?.allowed || !row.chart_id || row.chart_id !== visit.patientId)
+        throw new WorkflowError(409, 'This appointment changed. Refresh the morning list.');
+      const changes = await changeBrief(tx, actor, row.chart_id, undefined, {
+        id: row.id,
+        at: row.scheduled_at,
+      });
+      const { sections, ...chart } = (
+        await tx.query(
+          `SELECT p.current_medications AS medications,p.allergies,n.signed_at AS "signedAt",
+        n.sections,n.follow_up_date::text AS "followUp",n.notes,
+        (SELECT json_agg(json_build_object('at',a.created_at,'body',a.body,'reason',a.reason) ORDER BY a.created_at,a.id)
+          FROM public.note_addenda a WHERE a.physician_id=p.physician_id AND a.note_id=n.id) AS addenda
+        FROM public.patients p LEFT JOIN public.patient_notes n ON n.id=$3 AND n.patient_id=p.id AND n.physician_id=p.physician_id AND n.signed_at IS NOT NULL
+        WHERE p.id=$2 AND p.physician_id=$1`,
+          [actor.userId, row.chart_id, changes.anchor?.id ?? null],
+        )
+      ).rows[0];
+      await tx.query(
+        "INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id) VALUES($1,$1,'view','morning_brief',$2,$3)",
+        [actor.userId, row.id, row.chart_id],
+      );
+      // The plan field can still contain an earlier AI draft. Only extract
+      // text from the signed body, using stored sections for headings alone.
+      const { plan } = reviewedAssessmentAndPlan(chart.notes, sections);
+      return { ...visit, checked, chart: { ...chart, plan }, changes };
+    }
     if(selection){
       const row=rows[0],f=row?.[selection.kind];
       if(!row?.allowed||!row.chart_id||row.chart_id!==selection.patientId||!f||f.id!==selection.id||digest(f)!==selection.hash)

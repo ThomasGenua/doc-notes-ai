@@ -124,3 +124,36 @@ does not replace a pharmacist, product monograph, or clinical judgement. A
 negative or empty result is not evidence that a combination is safe. The local
 duplicate check is a list-hygiene aid, not an interaction database: it matches
 normalized ingredient strings and does not resolve brand-to-generic equivalence.
+
+## Local Canadian product reference
+
+The DIN lookup can show licensed contraindications and renal guidance alongside the Ontario formulary lookup. The interaction checker continues to require its own licensed source. No reference products or dosing cutoffs ship with GPTDoc.
+
+Use a publisher-approved dataset for one practice. Mount the UTF-8 JSON at `CLINIC_DRUG_RULES_FILE`, a detached binary Ed25519 signature over the exact file bytes at the same path with `.sig` appended, and a separately pinned publisher public key in PEM format at `CLINIC_DRUG_RULES_PUBLIC_KEY_FILE`. Use protected read-only paths in the API environment. Keep private signing keys out of the deployment. Confirm licensing rights, safe display and clinical review with the publisher and clinic before activation.
+
+This example illustrates the format with a fictional product and no dosing instructions.
+
+```json
+{
+  "country": "CA",
+  "practiceId": "22222222-2222-4222-8222-222222222222",
+  "publisher": "Synthetic test source",
+  "edition": "fixture-1",
+  "license": "test-only",
+  "effective": "2026-01-01",
+  "expires": "2026-01-31",
+  "products": [
+    {
+      "din": "00000001",
+      "name": "Synthetic product",
+      "source": "https://example.invalid/fixture",
+      "contraindications": ["Synthetic text for testing only"],
+      "renal": [{"metric": "CrCl", "lower": 0, "upper": null, "text": "Fixture only"}]
+    }
+  ]
+}
+```
+
+The practice, signature, licence window and unique eight-digit DIN must match. Renal bands are lower-inclusive and upper-exclusive. A null upper bound is open-ended. Bands for a given measure cannot overlap. Creatinine clearance uses mL/min and eGFR uses mL/min/1.73 m². The clinician chooses a measure and enters its value locally. Switching measures clears that value. Gaps are flagged, and there is no conversion or prescribing action.
+
+Only the DIN is posted to the local API. Unavailable data, a lookup failure or an expired reference requires independent review of the current product monograph.

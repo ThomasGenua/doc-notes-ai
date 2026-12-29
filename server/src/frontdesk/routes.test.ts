@@ -156,6 +156,30 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     const theirs=await (await act(other,'board',slot)).json() as Json;assert.deepEqual([theirs.mine,theirs.available],[null,false]);
     const mine=(await (await act(caller,'board',slot)).json() as {mine:{id:string;phone:string}}).mine;
     assert.equal(mine.phone,'416-555-0100');
+    const { textQueue, sendClinicText } = await import('./clinic-texts.js');
+    const sms = {
+      practice: practiceId,
+      from: '+14165550101',
+      desk: '+14165550102',
+      origin: 'https://example.invalid',
+      account: 'AC' + '1'.repeat(32),
+      token: 'synthetic-carrier-fixture',
+    };
+    const noon = new Date('2026-02-03T17:00:00Z');
+    const messages = async (who: Account, id: string) =>
+      db.withoutActor((tx) => textQueue(tx, who.id, practiceId, provider.id, id, sms, noon));
+    const offer = (await messages(caller, mine.id))?.items[0];
+    assert.equal(offer?.kind, 'opening');
+    assert.equal((await messages(other, mine.id))?.items.length, 0);
+    assert.ok(!offer?.preview.includes('Waiting'));
+    const text = { ...base, source: mine.id, kind: 'opening', consent: true, snapshot: offer!.snapshot };
+    const submit = async () => 'SM' + randomUUID().replaceAll('-', '');
+    await assert.rejects(sendClinicText(other.id, text, sms, submit, noon));
+    await db.adminPool.query('UPDATE public.appointments SET duration_minutes=15 WHERE id=$1', [slotId]);
+    await assert.rejects(sendClinicText(caller.id, text, sms, submit, noon));
+    await db.adminPool.query('UPDATE public.appointments SET duration_minutes=30 WHERE id=$1', [slotId]);
+    assert.equal((await sendClinicText(caller.id, text, sms, submit, noon)).state, 'accepted');
+    assert.equal((await messages(caller, mine.id))?.items[0]?.state, 'accepted');
     const ordinary=await send(other,'POST','/front-desk/visits',{...base,patientId:a,scheduledAt:when,appointmentType:'follow-up',durationMinutes:30});
     assert.equal(ordinary.status,409);
     const outcome={...slot,offerId:mine.id,outcome:'booked'};
@@ -186,6 +210,7 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     const expired=(await boardFor(later)).mine!.id;
     assert.equal(await claimFor(later),expired);
     await db.adminPool.query("UPDATE private.short_notice_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expired]);
+    assert.equal((await messages(staff,expired))?.items.length,0);
     await assert.rejects(cancellationAction(staff.id,'outcome',{...later,offerId:expired,outcome:'booked'}),{status:409});
     const again=await claimFor(later);assert.notEqual(again,expired);
     await cancellationAction(staff.id,'outcome',{...later,offerId:again,outcome:'no-answer'});
@@ -195,6 +220,16 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     assert.equal((await act(staff,'withdraw',{...base,patientId:remaining.patientId,entryId:remaining.mutationId,confirmed:true})).status,200);
     await assert.rejects(cancellationAction(staff.id,'outcome',{...another,offerId:stillEligible,outcome:'booked'}),{status:409});
     assert.deepEqual((await boardFor(another)).candidates,[]);
+    const completed = randomUUID();
+    await db.adminPool.query(
+      "INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,scheduled_at,status) VALUES($1,$2,$3,'Synthetic',now()-interval '1 day','scheduled')",
+      [completed, provider.id, remaining.patientId],
+    );
+    for (const status of ['checked-in', 'completed'])
+      await db.adminPool.query('UPDATE public.appointments SET status=$2 WHERE id=$1', [completed, status]);
+    const follow = (await messages(staff, completed))?.items[0];
+    assert.equal(follow?.kind, 'followup');
+    assert.ok(follow?.preview.includes('After your visit'));
     await allow(provider,false,practiceId);
   });
 

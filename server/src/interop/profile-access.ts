@@ -23,6 +23,7 @@ export async function authorizeProfile(
     !c.qualificationReference
   )
     throw denied;
+  if (c.mode !== 'clinical' || 'vendorVersion' in c.profile) throw denied;
   if (c.profile.product !== 'oscar-bridge-r4') return;
   if (!config.OSCAR_LIVE_MODE_ENABLED || c.country === 'US') throw denied;
   const integration = c.profile.integrationId;

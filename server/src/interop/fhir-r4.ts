@@ -5,6 +5,30 @@ import { WorkflowError } from '../clinical/connected/shared.js';
 
 const localId = z.string().regex(/^[A-Za-z0-9.-]{1,64}$/);
 export const fhirId = localId;
+export const canadianBridge = z
+  .object({
+    product: z.enum(['ps-suite-bridge-r4', 'accuro-bridge-r4', 'med-access-bridge-r4']),
+    vendorVersion: z.string().trim().min(1).max(80),
+    hosting: z.enum(['hosted', 'on-premises']),
+  })
+  .strict();
+export function checkSandboxProfile(c: FhirConnection, expected: unknown) {
+  if (!c.profile || !('vendorVersion' in c.profile)) {
+    if (expected !== undefined) throw new WorkflowError(409, 'Sandbox profile mismatch.');
+    return;
+  }
+  const value = canadianBridge.safeParse(expected);
+  if (
+    c.country !== 'CA' ||
+    c.mode !== 'sandbox' ||
+    !value.success ||
+    value.data.product !== c.profile.product ||
+    value.data.hosting !== c.profile.hosting ||
+    value.data.vendorVersion !== c.profile.vendorVersion
+  ) {
+    throw new WorkflowError(409, 'Check the Canadian sandbox product, version and hosting.');
+  }
+}
 const connection = z
   .object({
     mode: z.enum(['sandbox', 'clinical']),
@@ -23,6 +47,7 @@ const connection = z
     identifierSystem: z.url().optional(),
     profile: z
       .discriminatedUnion('product', [
+        canadianBridge,
         z.object({ product: z.literal('epic-r4') }).strict(),
         z.object({ product: z.literal('oscar-bridge-r4'), integrationId: z.uuid() }).strict(),
       ])
@@ -47,6 +72,7 @@ export async function fhirConnection(
     const match = rows.filter((c) => c.practiceId === practiceId && c.country === country && c.mode === mode);
     if (match.length !== 1 || !process.env[match[0]!.tokenEnv]) return null;
     const chosen = match[0]!;
+    if(chosen.profile&&'vendorVersion' in chosen.profile&&(mode!=='sandbox'||country!=='CA'))return null;
     if (
       chosen.profile &&
       (!chosen.identifierSystem ||
@@ -123,7 +149,9 @@ export class FhirTransport {
     private config: FhirConnection,
     private token: string,
     private send: FhirFetch = fetch,
-  ) {}
+  ) {
+    if (config.profile && 'vendorVersion' in config.profile) checkSandboxProfile(config, config.profile);
+  }
   private refersTo(reference: string, target: string) {
     return reference === target || reference === this.config.baseUrl.replace(/\/$/, '') + '/' + target;
   }

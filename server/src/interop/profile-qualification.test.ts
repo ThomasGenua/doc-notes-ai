@@ -1,7 +1,7 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { FhirTransport, type FhirConnection } from './fhir-r4.js';
+import { checkSandboxProfile, FhirTransport, type FhirConnection } from './fhir-r4.js';
 
 const local = {
   first: 'Synthetic',
@@ -14,6 +14,11 @@ const local = {
 const start = '2026-08-21T16:00:00Z';
 for (const profile of [
   { product: 'epic-r4' as const },
+  ...(['ps-suite-bridge-r4', 'accuro-bridge-r4', 'med-access-bridge-r4'] as const).map((product) => ({
+    product,
+    vendorVersion: 'Synthetic 1',
+    hosting: 'hosted' as const,
+  })),
   { product: 'oscar-bridge-r4' as const, integrationId: randomUUID() },
 ]) {
   it('checks a synthetic schedule, chart and conditional filing for ' + profile.product, async () => {
@@ -28,6 +33,14 @@ for (const profile of [
       tokenEnv: 'FHIR_TOKEN_TEST',
       approvalReference: 'synthetic',
     };
+    if ('vendorVersion' in profile) {
+      checkSandboxProfile(c, profile);
+      assert.throws(() => checkSandboxProfile(c, undefined));
+      assert.throws(() => checkSandboxProfile(c, { ...profile, vendorVersion: 'wrong' }));
+      assert.throws(() => checkSandboxProfile(c, { ...profile, hosting: 'on-premises' }));
+      assert.throws(() => new FhirTransport({ ...c, mode: 'clinical' }, 'test'));
+      assert.throws(() => new FhirTransport({ ...c, country: 'US' }, 'test'));
+    }
     const subject = { reference: 'Patient/A' };
     let wrongOwner = false,
       writes = 0,

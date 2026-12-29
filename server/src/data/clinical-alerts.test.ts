@@ -41,6 +41,23 @@ describe('clinical alerts HTTP regression', { skip: !process.env.DATABASE_URL },
       assert.deepEqual(rows.map(row => row.id), [alertId]);
     }
   });
+  it('does not let generic writes manufacture reminder delivery or override its destination', async () => {
+    const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+    for (const method of ['POST', 'PATCH']) {
+      const result = await fetch(url + '/data/appointment_reminders?id=eq.' + randomUUID(), {
+        method,
+        headers,
+        body: JSON.stringify({ physician_id: owner, status: 'sent', sent_at: new Date().toISOString() }),
+      });
+      assert.equal(result.status, 403);
+    }
+    const invalid = await fetch(url + '/clinical/send-reminder', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ reminderId: randomUUID(), to: 'invalid@example.test' }),
+    });
+    assert.equal(invalid.status, 400);
+  });
   it('does not expose another clinician’s alerts', async () => {
     const result = await fetch(url + '/data/clinical_alerts?physician_id=eq.' + other, { headers: { Authorization: 'Bearer ' + token } });
     assert.equal(result.status, 200);

@@ -2,7 +2,7 @@
 
 See [Ontario visit billing](ohip-workflow.md) for local fee-for-service preparation, test batches, payment worksheets and corrections.
 
-Run the API migrations through `0146_chart_evidence_links.sql` before enabling the new screens. End of Day includes the clinical inbox. The patient chart includes recent clinical events, lab comparisons, renewal review, links to existing followed research questions and optional schedule import. A research link stays in the local database. Use de-identified research questions. Linking a chart does not send its contents to a literature service.
+Run the API migrations through `0151_clinic_delivery.sql` before updating the API. See [clinic delivery and verification](clinic-delivery.md) for rollout, clinical review and financial reporting. End of Day includes the clinical inbox. The patient chart includes recent clinical events, lab comparisons, renewal review, links to existing followed research questions and optional schedule import. A research link stays in the local database. Use de-identified research questions. Linking a chart does not send its contents to a literature service.
 
 Ontario clinicians can review visits, document a reason to skip a claim, or record uninsured services and partial payments. The API checks the active Ontario practice and clinical role on each operation. IP location alone never authorizes billing. The date filter is a search range. Verify filing deadlines with the applicable program. A local draft still needs follow-up. An exported request is not evidence that a claim was submitted.
 

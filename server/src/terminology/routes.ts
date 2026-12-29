@@ -1,6 +1,7 @@
 import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import type { Express } from 'express';
-import { withActor, type Actor } from '../db.js';
+import { licensedReference, referenceRequest } from './drug-reference.js';
+import { withoutActor, withActor, type Actor } from '../db.js';
 import { authenticate, limiter } from '../middleware.js';
 import { readLanguage } from '../ai/language.js';
 import { uuid } from '../instructions/service.js';
@@ -34,6 +35,25 @@ export function terminologyRoutes(app: Express): void {
     next();
   }]);
 
+  app.post('/terminology/drug-reference', authenticate, limiter(20, 60_000), async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const input = referenceRequest.safeParse(req.body);
+    if (!input.success) return res.sendStatus(400);
+    const clinic = await withoutActor(
+      async (tx) =>
+        (
+          await tx.query(
+            `SELECT id,public.clinic_today()::text AS day FROM private.preferred_practice($1)
+      WHERE country='CA' AND member_role IN ('owner','admin','provider')`,
+            [req.actor.userId],
+          )
+        ).rows[0],
+    );
+    if (!clinic) return res.sendStatus(403);
+    const reference = await licensedReference(clinic.id, input.data.din, clinic.day);
+    if (!reference) return res.status(503).json({ error: 'Current licensed product reference unavailable.' });
+    res.json(reference);
+  });
   app.post('/terminology/:action', authenticate, limiter(90, 60_000), async (req, res) => {
     const body = req.body ?? {};
     const action = String(req.params.action);

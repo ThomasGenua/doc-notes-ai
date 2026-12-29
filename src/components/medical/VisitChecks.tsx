@@ -12,6 +12,11 @@ type Props = {
 export function VisitChecks({ board, check, open, flags, dollars }: Props) {
   const ui = useUiTranslation();
   const report = board.reconciliation;
+  const recoveries = board.items.flatMap((row) =>
+    row.noteId && row.depositMatch ? [{ note: row.noteId, row, match: row.depositMatch }] : [],
+  );
+  const recovered = (matched: boolean) =>
+    recoveries.reduce((total, r) => total + (r.match.matched === matched ? r.match.gain : 0), 0);
   const statuses = {
     pending: ui('Unresolved EMR write'),
     verified: ui('Verified current copy'),
@@ -29,6 +34,38 @@ export function VisitChecks({ board, check, open, flags, dollars }: Props) {
   const byNote = new Map(board.items.map((row) => [row.noteId, row]));
   return (
     <div className="space-y-3">
+      {!!recoveries.length && (
+        <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer font-semibold">
+            {ui('OHIP recovery matched to deposits')} · {dollars(recovered(true))}
+          </summary>
+          <p className="my-2">
+            {ui(
+              'Above the first rejected or adjusted report, capped at the fee. All payment changes must match unreversed deposits.',
+            )}
+          </p>
+          <p>
+            {ui('Awaiting reconciliation')} · {dollars(recovered(false))}
+          </p>
+          {recoveries.map(({ row, note, match }) => (
+            <div className="flex flex-wrap items-center gap-3 border-t py-2" key={note}>
+              <Button variant="link" className="p-0" onClick={() => open(note)}>
+                {row.patient} · {row.day}
+              </Button>
+              <span>
+                {row.firstReport?.status === 'rejected' ? ui('Rejected') : ui('Adjusted')} ·{' '}
+                {dollars(row.firstReport?.paidCents ?? 0)} → {dollars(row.paid)}
+              </span>
+              <strong>
+                {match.matched ? ui('Matched') : ui('Awaiting reconciliation')} · {dollars(match.gain)}
+              </strong>
+              <span>
+                {ui('Payment changes')} · {match.movements}
+              </span>
+            </div>
+          ))}
+        </details>
+      )}
       <details className="rounded-lg border p-3" open={!!screens.length}>
         <summary className="cursor-pointer font-semibold">
           {ui('Before submission')} · {screens.length}

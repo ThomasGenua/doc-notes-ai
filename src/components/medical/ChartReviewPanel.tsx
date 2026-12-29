@@ -94,6 +94,7 @@ export function ChartReviewPanel({
                   {notice}
                 </p>
               ))}
+              {!!row.priorDecisions?.length&&<p className="rounded bg-muted p-2"><strong>{ui('Prior decisions citing this publication')}</strong> · <span translate="no">{row.priorDecisions.join(' · ')}</span></p>}
               <DecisionReview decisions={data.decisions ?? []} onReview={(a) => load(years, row, a)} />
             </article>
           ))}

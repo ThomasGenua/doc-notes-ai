@@ -78,7 +78,7 @@ A clinician can start offline using device unlock and patient consent. iOS uses 
 Choose **Send to desktop review**, sign into the configured clinic, verify the patient and consent, then transfer. The server binds the recording to that clinician and patient. Retries verify the same ordered segments and the phone retains its copy until the clinician deletes it. A complete transfer appears in the desktop scribe’s unfinished recordings. Use a signed build on each supported physical device to qualify screen lock, interruptions, recording duration and recovery before clinical rollout.
 ## Epic R4 and OSCAR bridge qualification
 
-An operator can select an optional installation profile on an existing FHIR R4 connection. The two profiles are `{"product":"epic-r4"}` and `{"product":"oscar-bridge-r4","integrationId":"<OSCAR installation UUID>"}`. Both require `identifierSystem` and a `schedulePractitioners` map from GPTDoc clinician UUID to FHIR Practitioner ID. Add `qualificationReference` on the clinical connection only after installation acceptance. It records the operator’s qualification evidence. The reference alone cannot verify a vendor contract.
+An operator can select an optional installation profile on an existing FHIR R4 connection. The profiles eligible for clinical qualification are `{"product":"epic-r4"}` and `{"product":"oscar-bridge-r4","integrationId":"<OSCAR installation UUID>"}`. Both require `identifierSystem` and a `schedulePractitioners` map from GPTDoc clinician UUID to FHIR Practitioner ID. Add `qualificationReference` on the clinical connection only after installation acceptance. It records the operator’s qualification evidence. The reference alone cannot verify a vendor contract.
 
 1. Prepare a sandbox-only manifest as described above. Supply `clinicianId`, `appointmentRef` and the nonempty `external` chart identifier. Provide a booked appointment with the expected patient, practitioner and visit date, a matching encounter and at least one synthetic condition, allergy or medication request. The server must advertise Patient and Encounter reads, searches for Appointment, Condition, AllergyIntolerance and MedicationRequest, plus the existing conditional DocumentReference contract.
 2. For an OSCAR installation, add `oscar` with `appointment` and `provider` strings naming the synthetic native booking and provider. Use the OSCAR demographic number as the external identifier. Supply credentials through `OSCAR_SANDBOX_URL`, `OSCAR_SANDBOX_CONSUMER_KEY`, `OSCAR_SANDBOX_CONSUMER_SECRET`, `OSCAR_SANDBOX_TOKEN` and `OSCAR_SANDBOX_TOKEN_SECRET`. The command reads the native provider, schedule and demographic and uses the approved FHIR bridge for document filing.
@@ -87,3 +87,21 @@ An operator can select an optional installation profile on an existing FHIR R4 c
 5. Live OSCAR bridge use also requires the existing live-mode switch, REST adapter profile, active provider connection and matching linked consultation. The native OSCAR REST note writer remains disabled. Sites without a qualified R4 bridge or conditional document support must keep using their approved manual filing workflow. A product label does not guarantee these capabilities.
 
 External entries are read on demand. They stay out of the local problem list, prescriptions, allergy list and AI prompts. The first 25 entries per resource type are displayed. Review partial results, status and verification in the source system.
+
+## Canadian R4 sandbox profiles
+
+The qualification runner also accepts a clinic-approved R4 bridge for TELUS PS Suite (`ps-suite-bridge-r4`), Accuro (`accuro-bridge-r4`) or TELUS Med Access (`med-access-bridge-r4`). These profiles require a Canadian sandbox. Application filing rejects them even when a qualification reference is supplied. The bridge operator must provide the R4 server, approval and test credentials. No proprietary endpoints are bundled.
+
+Set `country` to `CA` and `mode` to `sandbox` on the connection described above. Use a single sandbox per practice, configure the identifier system and practitioner mapping, and include the following object as `profile`. Enter the same object as `bridge` in the synthetic fixture. Replace the example version with the approved installation version. Hosting accepts `hosted` or `on-premises`.
+
+```json
+{
+  "product": "ps-suite-bridge-r4",
+  "vendorVersion": "synthetic-1",
+  "hosting": "hosted"
+}
+```
+
+Run `npm run qualify:fhir -- /secure/path/to/synthetic-manifest.json` from `server`. The runner compares the product, version and hosting before network access. It verifies the appointment, practitioner, patient, encounter and coded chart, then files a synthetic note twice with one run ID and checks the same receipt and content. Retain the resulting report with the clinic's test records. A matching receipt only establishes the tested behaviour on that installation.
+
+**Check live EMR readiness** shows whether a matching sandbox manifest and token are configured and whether the signed-in clinician has a mapping. It never exposes the token, origin or approval document. It performs no test filing.

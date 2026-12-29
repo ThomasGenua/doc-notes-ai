@@ -33,11 +33,21 @@ export async function researchWatchAction(actor:Actor,action:string,raw:unknown)
   if(action==='list'){
     const b=parse(z.object({cursor:cursor.optional()}).strict(),raw);
     return withActor(actor,async tx=>{
-      const {rows}=await tx.query(`SELECT e.seq::text AS id,e.pmid,e.kind,e.title,e.notices,e.detected_at,e.read_at,q.name AS question_name,w.query
+      const {rows}=await tx.query(`SELECT e.seq::text AS id,e.generation,e.pmid,e.kind,e.title,e.notices,e.detected_at,e.read_at,q.name AS question_name,w.query
         FROM private.research_watch_events e JOIN private.research_watches w USING(generation)
         JOIN public.practice_work_configs q ON q.id=w.question_id AND q.physician_id=w.physician_id
         WHERE w.physician_id=$1 AND ($2::bigint IS NULL OR e.seq<$2) ORDER BY e.seq DESC LIMIT 31`,[actor.userId,b.cursor??null]);
-      return {items:rows.slice(0,30),nextCursor:rows.length>30?rows[29]!.id:null};
+      const watches = (
+        await tx.query(
+          `SELECT w.generation,w.query,q.name,w.checked_through,
+        (w.state='too_broad' OR coalesce(w.checked_through,w.start_day)<(now() AT TIME ZONE 'UTC')::date-2) AS behind,
+        (SELECT count(*)::int FROM private.research_watch_events e WHERE e.generation=w.generation AND e.read_at IS NULL) AS unread
+        FROM private.research_watches w JOIN public.practice_work_configs q ON q.id=w.question_id AND q.physician_id=w.physician_id
+        WHERE w.physician_id=$1 ORDER BY behind DESC,unread DESC,q.name,w.generation LIMIT 20`,
+          [actor.userId],
+        )
+      ).rows;
+      return { watches, items: rows.slice(0, 30), nextCursor: rows.length > 30 ? rows[29]!.id : null };
     });
   }
   if(action==='mark-read'){

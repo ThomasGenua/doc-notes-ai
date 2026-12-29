@@ -92,7 +92,12 @@ export async function chartReview(tx: Tx, actor: Actor, action: string, raw: unk
   ).rows;
   const updates = (
     await tx.query(
-      `SELECT e.seq::text AS id,e.kind,e.title,e.notices,e.pmid,e.detected_at AS at,l.generation,q.name
+      `SELECT e.seq::text AS id,e.kind,e.title,e.notices,e.pmid,e.detected_at AS at,l.generation,q.name,
+    ARRAY(SELECT DISTINCT c.title FROM private.chart_evidence_reviews r
+     JOIN private.research_watch_events prior ON prior.seq=r.event_seq AND prior.generation=r.generation
+     JOIN public.care_cases c ON c.id=r.decision_id AND c.physician_id=r.physician_id AND c.patient_id=r.patient_id AND c.kind='decision'
+     WHERE r.physician_id=$1 AND r.patient_id=$2 AND prior.pmid=e.pmid AND prior.seq<e.seq
+     ORDER BY c.title LIMIT 10) AS "priorDecisions"
   FROM private.patient_watches l JOIN private.research_watches w ON w.generation=l.generation AND w.physician_id=l.physician_id
   JOIN public.practice_work_configs q ON q.id=w.question_id AND q.physician_id=w.physician_id
   JOIN private.research_watch_events e ON e.generation=l.generation AND e.detected_at>=l.since

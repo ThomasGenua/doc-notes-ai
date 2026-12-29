@@ -4,8 +4,9 @@ import { apiPost } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { formatUiClinicDayTime } from '@/lib/clinicTime';
 import { DESK_CALL_REASONS } from '@/lib/officeStaff';
-import type { AutomatedReminders } from '@/lib/api/database.types';
+import type { AutomatedReminders, ClinicTexts } from '@/lib/api/database.types';
 type Data = {
+  texts?: ClinicTexts;
   reminders?: AutomatedReminders;
   audits?: Array<{
     id: string;
@@ -24,7 +25,14 @@ type Data = {
     seen: boolean | string | null;
   }>;
   exceptions?: Array<{ id: string; scheduled_at: string; patient: string; stage: string }>;
-  calls: Array<{ id: string; phone: string; reason: string; created_at: string }>;
+  calls: Array<{
+    id: string;
+    phone: string;
+    reason: string;
+    mine?: boolean;
+    overdue?: boolean;
+    created_at: string;
+  }>;
   accounts: Array<{
     id: string;
     patient: string;
@@ -57,12 +65,24 @@ export function ReceptionRequests({
     provider = selected,
     audit?: { id: string; version: number },
     reminder?: AutomatedReminders['items'][number],
+    text?: ClinicTexts['items'][number],
   ) {
     setBusy(true);
     setFailed(false);
     setConfirm('');
     setResult(null);
     try {
+      if (text) {
+        const attempt = await apiPost<{ state: string }>('/front-desk/text', {
+          practiceId,
+          clinicianId: provider,
+          source: text.id,
+          snapshot: text.snapshot,
+          kind: text.kind,
+          consent: true,
+        });
+        if (attempt.data?.state !== 'accepted') setFailed(true);
+      }
       if (reminder) {
         const attempt = await apiPost('/front-desk/reminder', {
           practiceId,
@@ -141,6 +161,75 @@ export function ReceptionRequests({
                 ))}
               </div>
             )}
+            {!!result.texts?.items.length && (
+              <section className="space-y-2 rounded-lg border p-3">
+                <h3 className="font-semibold">{ui('Patient texts')}</h3>
+                <p>{ui('English only. Verify identity and SMS permission. Staff must confirm changes.')}</p>
+                {!result.texts.open && <p>{ui('Calling hours are 9 am to 6 pm clinic time.')}</p>}
+                {result.texts.items.map((t) => (
+                  <div className="flex flex-wrap items-center gap-2 border-t pt-2" key={t.snapshot}>
+                    <strong>
+                      {t.kind === 'visit'
+                        ? ui('Appointment reminder')
+                        : t.kind === 'opening'
+                          ? ui('Offer opening')
+                          : ui('Post-visit check-in')}
+                    </strong>
+                    <span translate="no">
+                      {t.name} · {t.dob} · {t.phone} · {formatUiClinicDayTime(new Date(t.at), language)}
+                    </span>
+                    {t.state ? (
+                      <span>
+                        {t.state === 'accepted'
+                          ? ui('Accepted by carrier')
+                          : t.state === 'acknowledged'
+                            ? ui('Acknowledged')
+                            : t.state === 'change'
+                              ? ui('Change requested')
+                              : t.state === 'callback'
+                                ? ui('Callback requested')
+                                : t.state === 'interested'
+                                  ? ui('Interested')
+                                  : t.state === 'declined'
+                                    ? ui('Declined')
+                                    : t.state === 'complete'
+                                      ? ui('Completed')
+                                      : ui('Unconfirmed · check with staff')}
+                      </span>
+                    ) : confirm === t.snapshot ? (
+                      <Button
+                        size="sm"
+                        onClick={() => void load(undefined, undefined, selected, undefined, undefined, t)}
+                      >
+                        {ui('Consent verified · send text')}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!result.texts?.open}
+                        onClick={() => setConfirm(t.snapshot)}
+                      >
+                        {ui('Review text')}
+                      </Button>
+                    )}
+                    {confirm === t.snapshot && (
+                      <p className="w-full text-xs">
+                        {t.kind === 'visit'
+                          ? ui('Acknowledge, request a change or ask for a call.')
+                          : t.kind === 'opening'
+                            ? ui('Express interest, decline or ask for a call.')
+                            : ui('No help needed, call back or help with scheduling.')}
+                        <span className="mt-1 block rounded bg-muted p-2" lang="en" translate="no">
+                          {t.preview}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                ))}
+                {result.texts.more && <p>{ui('Showing the first 50 bookings.')}</p>}
+              </section>
+            )}
             {!!result.reminders?.items.length && (
               <details className="rounded-md border p-3">
                 <summary className="cursor-pointer font-semibold">
@@ -212,6 +301,8 @@ export function ReceptionRequests({
                   {ui(DESK_CALL_REASONS[c.reason] ?? 'Asked for a call back')} ·{' '}
                   {formatUiClinicDayTime(new Date(c.created_at), language)}
                 </span>
+                {c.mine && <span className="font-medium">{ui('Assigned to me')}</span>}
+                {c.overdue && <strong className="text-destructive">{ui('Overdue · team review')}</strong>}
                 {c.reason === 'book' && (
                   <Button size="sm" variant="outline" onClick={() => onBook(selected)}>
                     {ui('Book')}
@@ -287,6 +378,8 @@ export function ReceptionRequests({
               </div>
             ))}
             {!result.calls.length &&
+              !result.texts?.items.length &&
+              !result.reminders?.items.length &&
               !result.accounts.length &&
               !result.audits?.length &&
               !result.followups?.length &&

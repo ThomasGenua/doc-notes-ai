@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
 import {fileablePanel} from './fileable-panel.js';
 import { Hl7InboundError, ingestHl7Inbound, lockHl7Delivery } from './hl7-inbound.js';
+import {fhirConnection} from './fhir-r4.js';
 import { emrReadiness, requireEmrAdapter } from './emr-adapter.js';
 
 /** Result segments accepted in one ORU message; each becomes one insert. */
@@ -63,7 +64,35 @@ function isUuid(value: string): boolean {
 }
 
 export function interopRoutes(app: Express): void {
-  app.get('/interop/emr/readiness', authenticate, (_req, res) => res.json(emrReadiness()));
+  app.get('/interop/emr/readiness', authenticate, limiter(30, 60000), async (req, res) => {
+    const actor = req.actor.userId;
+    const clinic = await withoutActor(
+      async (tx) =>
+        (
+          await tx.query(
+            "SELECT id,country FROM private.preferred_practice($1) WHERE member_role IN ('owner','admin','provider')",
+            [actor],
+          )
+        ).rows[0],
+    );
+    const test = clinic?.country === 'CA' ? await fhirConnection(clinic.id, clinic.country, 'sandbox') : null;
+    const clinical = clinic ? await fhirConnection(clinic.id, clinic.country) : null;
+    const profile = test?.profile;
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({
+      ...emrReadiness(),
+      clinicalConnection: !!clinical,
+      sandbox: profile
+        ? {
+            product: profile.product,
+            mapped: !!test?.schedulePractitioners?.[actor],
+            ...('vendorVersion' in profile
+              ? { vendorVersion: profile.vendorVersion, hosting: profile.hosting }
+              : {}),
+          }
+        : null,
+    });
+  });
   // Fail closed; accepting a URL or credentials here would invent an integration.
   app.post('/interop/emr/file', authenticate, (_req, _res) => requireEmrAdapter(null));
   /**

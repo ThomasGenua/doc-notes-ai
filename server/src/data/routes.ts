@@ -166,7 +166,8 @@ export function dataRoutes(app: Express): void {
 
   router.post('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
-    if (table === 'medication_reconciliations') throw new Forbidden('Use the reviewed medication reconciliation workflow');
+    if (table === 'medication_reconciliations')
+      throw new Forbidden('Use the reviewed medication reconciliation workflow');
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
     const body = request.body;
@@ -181,10 +182,29 @@ export function dataRoutes(app: Express): void {
     // the client adapter's upsert() has a real server behaviour to call
     // instead of degrading to a plain insert.
     const prefer = request.headers['prefer'];
-    const isUpsert =
-      typeof prefer === 'string' && prefer.includes('resolution=merge-duplicates');
+    const isUpsert = typeof prefer === 'string' && prefer.includes('resolution=merge-duplicates');
+    // Only the mail worker may attest to provider acceptance.
+    if (
+      table === 'appointment_reminders' &&
+      (isUpsert ||
+        rows.some((row) => row?.status !== 'pending' || row.sent_at != null || row.error_message != null))
+    )
+      throw new Forbidden('Create a pending reminder and use the reminder delivery workflow');
     if (table === 'tasks' && isUpsert) throw new Forbidden('Use the audited task workflow');
-    if (table === 'tasks' && rows.some(row => row && ['reminder_acknowledged_on', 'reminder_snoozed_until', 'closure_outcome', 'closure_note', 'completed_at'].some(key => row[key] != null))) {
+    if (
+      table === 'tasks' &&
+      rows.some(
+        (row) =>
+          row &&
+          [
+            'reminder_acknowledged_on',
+            'reminder_snoozed_until',
+            'closure_outcome',
+            'closure_note',
+            'completed_at',
+          ].some((key) => row[key] != null),
+      )
+    ) {
       throw new Forbidden('Use the audited task workflow');
     }
     const onConflict = single(query['on_conflict'])
@@ -199,9 +219,8 @@ export function dataRoutes(app: Express): void {
     // Enforce note limits at the trusted record-creation boundary. Metering
     // ambient preview calls would exhaust a plan during one consultation, and
     // a browser-only check would not be an entitlement at all.
-    const reservation = table === 'patient_notes'
-      ? await reserveUsage(request.actor.userId, 'ai_note', rows.length)
-      : null;
+    const reservation =
+      table === 'patient_notes' ? await reserveUsage(request.actor.userId, 'ai_note', rows.length) : null;
     if (reservation && !reservation.allowed) {
       // The trial's notes are used up. Said as that, so the screen can offer the
       // plans instead of a monthly limit this account never had.
@@ -219,33 +238,33 @@ export function dataRoutes(app: Express): void {
 
     try {
       const inserted = await withActor(request.actor, async (tx) => {
-      const out: unknown[] = [];
-      for (const row of rows) {
-        out.push(
-          await insertOne(
-            tx,
-            table,
-            row as Record<string, unknown>,
-            request.actor,
-            // exactOptionalPropertyTypes forbids assigning `undefined` to an
-            // optional property outright — the key must be absent rather
-            // than present-with-undefined-value, hence omitting it instead
-            // of `{ onConflict: isUpsert ? onConflict : undefined }`.
-            isUpsert && onConflict ? { onConflict } : {},
-          ),
-        );
-      }
-      if (reservation?.allowed) {
+        const out: unknown[] = [];
+        for (const row of rows) {
+          out.push(
+            await insertOne(
+              tx,
+              table,
+              row as Record<string, unknown>,
+              request.actor,
+              // exactOptionalPropertyTypes forbids assigning `undefined` to an
+              // optional property outright — the key must be absent rather
+              // than present-with-undefined-value, hence omitting it instead
+              // of `{ onConflict: isUpsert ? onConflict : undefined }`.
+              isUpsert && onConflict ? { onConflict } : {},
+            ),
+          );
+        }
+        if (reservation?.allowed) {
           const consumed = await tx.query<{ consumed: boolean }>(
             `SELECT public.consume_own_gptdoc_usage($1) AS consumed`,
             [reservation.id],
           );
           if (consumed.rows[0]?.consumed !== true) {
-          throw new Error('Could not commit the GPTDoc usage reservation');
+            throw new Error('Could not commit the GPTDoc usage reservation');
+          }
         }
-      }
-      return out;
-    });
+        return out;
+      });
 
       response.status(201).json(inserted);
     } catch (error) {
@@ -256,6 +275,7 @@ export function dataRoutes(app: Express): void {
 
   router.patch('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
+    if (table === 'appointment_reminders') throw new Forbidden('Use the reminder delivery workflow');
     if (table === 'medication_reconciliations') throw new Forbidden('Medication reconciliation history is read-only');
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;

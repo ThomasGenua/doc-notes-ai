@@ -1,3 +1,5 @@
+import { clinicTextRoutes, textQueue } from './clinic-texts.js';
+import { routeDeskWork } from './desk-dispatch.js';
 import { automatedReminderRoutes, upcomingCalls } from './automated-reminders.js';
 import type { Express } from 'express';
 import { createRequire } from 'node:module';
@@ -55,6 +57,7 @@ export function receptionStep(path: string, data: Record<string, string>, speech
 
 export function receptionRoutes(app: Express) {
   automatedReminderRoutes(app);
+  clinicTextRoutes(app);
   app.post(route, limiter(120, 60000), async (req, res) => {
     const s = dialSettings();
     const form = z.record(z.string(), z.string()).safeParse(req.body);
@@ -151,6 +154,7 @@ export function receptionRoutes(app: Express) {
     const staff = req.actor.userId;
     const data = await frontDeskTransaction(staff, async (tx) => {
       await confirmFrontDesk(tx, staff, practiceId, clinicianId);
+      await routeDeskWork(tx, practiceId, staff);
       if (handled)
         await tx.query(
           'UPDATE private.desk_requests SET handled_at=now(),handled_by=$1 WHERE id=$2 AND practice_id=$3 AND handled_at IS NULL',
@@ -158,8 +162,9 @@ export function receptionRoutes(app: Express) {
         );
       const calls = (
         await tx.query(
-          'SELECT id,phone,reason,created_at FROM private.desk_requests WHERE practice_id=$1 AND handled_at IS NULL ORDER BY created_at LIMIT 51',
-          [practiceId],
+          `SELECT id,phone,reason,created_at,assigned_to=$2 AS mine,created_at<now()-interval '24 hours' AS overdue
+           FROM private.desk_requests WHERE practice_id=$1 AND handled_at IS NULL ORDER BY created_at,id LIMIT 51`,
+          [practiceId, staff],
         )
       ).rows;
       const allowed = (await channels()).some((p) =>
@@ -207,12 +212,14 @@ export function receptionRoutes(app: Express) {
         if (!saved.rowCount) return null;
       }
       const audits = allowed
-        ? (await tx.query(
-            `SELECT id,visit,line,version,due_on::text AS due,acknowledged_at AS seen
+        ? (
+            await tx.query(
+              `SELECT id,visit,line,version,due_on::text AS due,acknowledged_at AS seen
              FROM private.audit_recovery WHERE practice_id=$1 AND physician_id=$2 AND assignee_id=$3
              AND closed_at IS NULL ORDER BY acknowledged_at NULLS FIRST,due_on,id LIMIT 51`,
-            [practiceId, clinicianId, staff],
-          )).rows
+              [practiceId, clinicianId, staff],
+            )
+          ).rows
         : [];
       const followups = allowed
         ? (
@@ -286,13 +293,19 @@ export function receptionRoutes(app: Express) {
       );
       return {
         team,
-        reminders: await upcomingCalls(tx,staff,practiceId,clinicianId),
+        texts: await textQueue(tx, staff, practiceId, clinicianId),
+        reminders: await upcomingCalls(tx, staff, practiceId, clinicianId),
         audits: audits.slice(0, 50),
         calls: calls.slice(0, 50),
         accounts: accounts.slice(0, 50),
         followups: followups.slice(0, 50),
         exceptions: exceptions.slice(0, 50),
-        more: audits.length > 50 || exceptions.length > 50 || followups.length > 50 || calls.length > 50 || accounts.length > 50,
+        more:
+          audits.length > 50 ||
+          exceptions.length > 50 ||
+          followups.length > 50 ||
+          calls.length > 50 ||
+          accounts.length > 50,
       };
     });
     if (!data) return res.sendStatus(409);

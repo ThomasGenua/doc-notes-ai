@@ -124,6 +124,16 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
     await assert.rejects(continuity(owner, 'review-citation', target));
     assert.equal((await chart(ids[0])).updates.length, 0);
     assert.equal((await chart(ids[1])).updates.length, 1);
+    await db.withoutActor((tx) =>
+      tx.query(
+        "INSERT INTO private.research_watch_events(generation,pmid,kind,fingerprint,title,notices) VALUES($1,'3456','notice','version2','Correction',ARRAY['Notice'])",
+        [generation],
+      ),
+    );
+    const prior = async (patientId: string) =>
+      ((await chart(patientId)).updates[0] as { id: string; priorDecisions: string[] }).priorDecisions;
+    assert.deepEqual(await prior(ids[0]), ['Synthetic']);
+    assert.deepEqual(await prior(ids[1]), []);
     await continuity(owner, 'link', { patientId: ids[1], generation, follow: false });
     await assert.rejects(continuity(owner, 'review-citation', { ...target, patientId: ids[1] }));
     await watch.researchWatchAction(owner, 'unfollow', { id: b.id, generation });

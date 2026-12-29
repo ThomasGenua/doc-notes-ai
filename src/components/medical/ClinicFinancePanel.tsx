@@ -135,6 +135,38 @@ export function ClinicFinancePanel({ practiceId }: { practiceId: string }) {
               </tfoot>
             </table>
           </div>
+          {result.rows.some((r) => r.submitted > 0) && (
+            <section className="rounded-lg border p-3 text-sm">
+              <h4 className="font-semibold">{ui('Projected additional receipts')}</h4>
+              <p className="my-1 text-muted-foreground">
+                {ui(
+                  'Submitted claims only. Uses each clinician’s paid share of fees over a year, ending 60 days before the service month or today, whichever is earlier.',
+                )}
+              </p>
+              {result.rows
+                .filter((r) => r.submitted > 0)
+                .map((r, i) => (
+                  <div key={i} className="flex flex-wrap justify-between gap-2 border-t py-2">
+                    <b>{r.name}</b>
+                    <span>
+                      {ui('Submitted')} · {r.submitted} · {money.format(r.pending / 100)}
+                    </span>
+                    <span>
+                      {ui('Historical claims')} · {r.samples} {r.rate != null && <> · {r.rate}%</>}
+                    </span>
+                    <strong>
+                      {r.forecast == null ? ui('Needs 10 decided claims') : money.format(r.forecast / 100)}
+                    </strong>
+                  </div>
+                ))}
+              {result.rows.some((r) => r.submitted > 0 && r.forecast != null) && (
+                <p>
+                  {ui('Estimate for eligible clinicians')} ·{' '}
+                  {money.format(result.rows.reduce((n, r) => n + (r.forecast ?? 0), 0) / 100)}
+                </p>
+              )}
+            </section>
+          )}
           {own && (
             <label className="flex items-start gap-2 text-sm">
               <input

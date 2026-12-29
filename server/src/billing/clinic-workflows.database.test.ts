@@ -678,6 +678,64 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
               upcomingCalls(tx, desk.userId, practice, actor.userId, appointment, s, noon),
             )
           )?.items[0];
+        const { textQueue, sendClinicText, textReply } = await import('../frontdesk/clinic-texts.js');
+        const preview = () =>
+          db.withoutActor((tx) => textQueue(tx, desk.userId, practice, actor.userId, appointment, s, noon));
+        const item = (await preview())!.items[0]!;
+        const text = {
+          practiceId: practice,
+          clinicianId: actor.userId,
+          source: appointment,
+          snapshot: item.snapshot,
+          consent: true,
+          kind: 'visit',
+        };
+        let code = '';
+        const send = async (_: unknown, to: string, body: string) => {
+          assert.equal(to, '+14165550199');
+          code = body.match(/1 (\d{6})/)![1]!;
+          return 'SM' + 'a'.repeat(32);
+        };
+        await assert.rejects(sendClinicText(desk.userId, { ...text, consent: false }, s, send, noon));
+        assert.equal((await sendClinicText(desk.userId, text, s, send, noon)).state, 'accepted');
+        await assert.rejects(sendClinicText(desk.userId, text, s, send, noon));
+        const reply = {
+          AccountSid: s.account,
+          From: '+14165550199',
+          To: s.from,
+          MessageSid: 'SM' + 'b'.repeat(32),
+          Body: '2 ' + code,
+        };
+        const incoming = (form: typeof reply) =>
+          textReply(
+            s,
+            twilio.getExpectedTwilioSignature(s.token, s.origin + '/telephony/text-reply', form),
+            form,
+          );
+        assert.equal(await textReply(s, 'bad', reply), false);
+        const unstructured = { ...reply, MessageSid: 'SM' + 'e'.repeat(32), Body: 'Please explain this.' };
+        assert.ok(await incoming(unstructured));
+        assert.ok(await incoming(unstructured));
+        const callbacks = await db.adminPool.query(
+          "SELECT * FROM private.desk_requests WHERE practice_id=$1 AND call_id=$2 AND reason='callback'",
+          [practice, unstructured.MessageSid],
+        );
+        assert.equal(callbacks.rowCount, 1);
+        assert.ok(!JSON.stringify(callbacks.rows).includes(unstructured.Body));
+        assert.equal((await preview())?.items[0]?.state, 'accepted');
+        assert.ok(await incoming(reply));
+        assert.ok(await incoming(reply));
+        assert.equal((await preview())?.items[0]?.state, 'change');
+        await db.adminPool.query(
+          "UPDATE private.desk_requests SET created_at=now()-interval '25 hours' WHERE call_id=$1",
+          [reply.MessageSid],
+        );
+        const requests = (await (await inbox()).json()) as {
+          calls: Array<{ reason: string; mine: boolean; overdue: boolean }>;
+        };
+        assert.equal(requests.calls.filter((r) => r.reason === 'change' && r.mine && r.overdue).length, 1);
+        assert.ok(await incoming({ ...reply, MessageSid: 'SM' + 'd'.repeat(32), Body: 'STOP' }));
+        assert.equal((await preview())?.items.length, 0);
         const hash = (await planned())!.hash;
         const args = {
           hash,
@@ -861,11 +919,13 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       };
     const finance = async (a: Actor, share?: boolean) =>
       (await clinicOutcomes(a, 'finance', { practiceId: practice, month: day.slice(0, 7), share })) as {
-        rows: { mine: boolean; additional: number; claims: number }[];
+        rows: { mine: boolean; additional: number; claims: number;forecast:number|null;rate:number|null }[];
       };
     const totals = await finance(actor);
     assert.equal(totals.rows.length, 1);
     assert.equal(totals.rows[0]?.additional, 3500);
+    assert.equal(totals.rows[0]?.forecast, null);
+    assert.equal(totals.rows[0]?.rate, null);
     assert.ok(!JSON.stringify(totals.rows).includes('V-001A'));
     assert.equal((await finance(other, true)).rows.length, 1);
     assert.equal((await finance(actor, true)).rows.length, 2);
@@ -881,6 +941,8 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       return stats.huddle;
     };
     assert.equal((await huddle(actor)).clinicians, 1);
+    assert.ok((await huddle(actor)).lateCalls >= 1);
+    assert.equal((await huddle(other)).lateCalls, null);
     await assert.rejects(
       clinicOutcomes(other, 'huddle-sharing', { practiceId: randomUUID(), enabled: true }),
     );
@@ -1501,5 +1563,59 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       if (token === undefined) delete process.env.FHIR_TOKEN_FAKE_CHECK;
       else process.env.FHIR_TOKEN_FAKE_CHECK = token;
     }
+  });
+
+  it('forecasts only outstanding submissions using mature decisions, excluding shadow claims and drafts', async () => {
+    const { clinicFinance } = await import('../clinical/connected/clinic-finance.js');
+    await db.withoutActor(async (tx) => {
+      await tx.query('SAVEPOINT synthetic_forecast');
+      const { month, prior } = (
+        await tx.query(`SELECT to_char(public.clinic_today()-interval '3 months','YYYY-MM') AS month,
+        (public.clinic_today()-interval '8 months')::date::text AS prior`)
+      ).rows[0];
+      const request = { practiceId: practice, month };
+      const stats = async () =>
+        (
+          await clinicFinance(
+            tx,
+            actor,
+            { id: practice, role: 'owner', country: 'CA', subdivision: 'ON' },
+            day,
+            request,
+          )
+        ).rows.find((r) => r.mine);
+      const seed = async (service: string, stage: string, paid: number, model = 'fee') => {
+        const key = randomUUID();
+        await tx.query(
+          "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Fixture','Synthetic check','approved',now(),$2)",
+          [key, actor.userId, patient],
+        );
+        await tx.query(
+          "INSERT INTO private.visit_accounts(id,practice_id,physician_id,patient_id,note_id,kind,source_hash,record_hash,request_hash,packet,stage,paid_cents) VALUES($1,$2,$3,$4,$5,'claim','a','b','c',$6,$7,$8)",
+          [
+            randomUUID(),
+            practice,
+            actor.userId,
+            patient,
+            key,
+            { day: service, amount: 1000, model, kind: 'claim' },
+            stage,
+            paid,
+          ],
+        );
+      };
+      for (let i = 0; i < 9; i++) await seed(prior, 'paid', 1000);
+      await seed(prior, 'paid', 1000, 'shadow');
+      await seed(month + '-01', 'submitted', 200);
+      await seed(month + '-01', 'prepared', 0);
+      assert.equal((await stats()).forecast, null);
+      await seed(prior, 'rejected', 0);
+      const projection = await stats();
+      assert.equal(projection.samples, 10);
+      assert.equal(projection.rate, 90);
+      assert.equal(projection.pending, 800);
+      assert.equal(projection.forecast, 700);
+      await tx.query('ROLLBACK TO SAVEPOINT synthetic_forecast');
+    });
   });
 });

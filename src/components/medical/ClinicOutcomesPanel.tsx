@@ -162,6 +162,17 @@ export function ClinicOutcomesPanel({
               <p className="text-sm text-muted-foreground">
                 {ui('Participating clinicians')} {huddle.clinicians} · {ui('Visits')} {huddle.visits}
               </p>
+              {huddle.completed != null && (
+                <p className="text-sm">
+                  {ui('Previous 28 days')} · {ui('Completed')} {huddle.completed} · {ui('No-shows')}{' '}
+                  {huddle.missed} · {ui('Cancelled')} {huddle.cancelled}
+                </p>
+              )}
+              {huddle.lateCalls != null && (
+                <p className="text-sm">
+                  {ui('Clinic callbacks waiting over 24 hours')} · <b>{huddle.lateCalls}</b>
+                </p>
+              )}
               <ul className="space-y-1 text-sm">
                 {(
                   [
@@ -217,6 +228,18 @@ export function ClinicOutcomesPanel({
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
               [ui('Assisted / signed'), total.assisted + ' / ' + total.signed],
+              [
+                ui('Assisted share'),
+                total.signed ? Math.round((100 * total.assisted) / total.signed) + '%' : '—',
+              ],
+              [
+                ui('Clinicians using assistance'),
+                data.metrics.filter((m) => m.assisted > 0).length + ' / ' + data.metrics.length,
+              ],
+              [
+                ui('Review minutes per timed note'),
+                total.measured ? (Number(total.review) / total.measured).toFixed(1) : '—',
+              ],
               [ui('Open tasks'), total.open],
               [ui('Minutes saved'), total.minutes || '—'],
               ...(showRecovery ? [[ui('Recovered'), 'CAD ' + (total.recovered / 100).toFixed(2)]] : []),

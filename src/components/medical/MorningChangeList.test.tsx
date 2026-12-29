@@ -9,9 +9,10 @@ const stamp='2026-11-27T15:00:00Z';
 const visit={appointmentId:'v',patientId:'p',name:'Synthetic visit',scheduledAt:stamp,comparison:null,status:'no-prior',
   facts:[{kind:'expected',label:'Synthetic test',state:'overdue',date:'2026-11-26',id:'e',hash:'h'}]};
 const page={day:'2026-11-27',checkedAt:stamp,items:[visit],next:null};
-it('only reads on open, shows a missing comparison, and does not display the wrong source',async()=>{
+it('prefetches only the roster, shows a missing comparison, and does not display the wrong source',async()=>{
   post.mockResolvedValueOnce({data:page}).mockResolvedValueOnce({data:{appointmentId:'other',patientId:'p',id:'e',hash:'h',text:'not this chart'}});
-  render(<MorningChangeList/>);expect(post).not.toHaveBeenCalled();fireEvent.click(screen.getByText('Morning list: what changed?'));
+  render(<MorningChangeList/>);expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/clinical/connected/morning-list/list',{});fireEvent.click(screen.getByText('Morning list: what changed?'));
   await screen.findByText(/No prior completed visit/);fireEvent.click(screen.getByRole('button',{name:/Expected result overdue/}));
   await screen.findByText(/Current source unavailable/);expect(screen.queryByText('not this chart')).toBeNull();
 });

@@ -1,3 +1,4 @@
+import {PreVisitBrief} from './PreVisitBrief';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {apiPost} from '@/lib/api/client';
@@ -73,6 +74,7 @@ export function MorningChangeList({onOpenPatient}:{onOpenPatient?:(id:string)=>v
           {!v.facts.length&&v.patientId&&<span>{ui('No matching items in these GPTDoc records.')}</span>}
           {v.patientId&&onOpenPatient&&<Button type="button" size="sm" variant="outline" onClick={()=>onOpenPatient(v.patientId!)}>{ui('Open chart')}</Button>}
         </div>
+        {v.patientId&&status==='ready'&&<PreVisitBrief key={page.checkedAt+v.patientId} appointmentId={v.appointmentId} patientId={v.patientId}/>}
         {source?.appointment===v.appointmentId&&<div className="rounded border p-2">
           {source.phase==='loading'?<p role="status">{ui('Loading…')}</p>:source.phase==='failed'?<p role="alert">{ui('Current source unavailable or changed. Refresh the list.')}</p>:<pre className="whitespace-pre-wrap max-h-52 overflow-auto" translate="no">{source.text}</pre>}
           <Button type="button" size="sm" variant="ghost" onClick={()=>{detailEpoch.current++;setSource(null);}}>{ui('Close')}</Button>

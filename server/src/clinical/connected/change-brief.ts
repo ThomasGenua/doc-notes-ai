@@ -11,14 +11,16 @@ type Source = {
   pending: boolean;
   noteId: string | null;
 };
-export async function changeBrief(tx: Executor, actor: Actor, patientId: string, requested?: string) {
+export async function changeBrief(tx: Executor, actor: Actor, patientId: string, requested?: string, visit?:{at:Date;id:string}) {
   const args = [actor.userId, patientId];
   const anchor =
     (
       await tx.query<{ id: string; at: Date }>(
         `SELECT id,signed_at AS at FROM public.patient_notes
-   WHERE physician_id=$1 AND patient_id=$2 AND signed_at IS NOT NULL ORDER BY signed_at DESC,id LIMIT 1`,
-        args,
+   WHERE physician_id=$1 AND patient_id=$2 AND signed_at IS NOT NULL
+     AND ($3::timestamptz IS NULL OR (signed_at<least(now(),$3) AND appointment_id IS DISTINCT FROM $4::uuid))
+     ORDER BY signed_at DESC,id LIMIT 1`,
+        [...args, visit?.at ?? null, visit?.id ?? null],
       )
     ).rows[0] ?? null;
   const sources = (
@@ -47,7 +49,7 @@ export async function changeBrief(tx: Executor, actor: Actor, patientId: string,
   SELECT *,row_number() OVER(PARTITION BY pending ORDER BY CASE WHEN pending THEN due END ASC NULLS LAST,at DESC,id) AS rn
   FROM events WHERE pending OR ($3::timestamptz IS NOT NULL AND at>$3)
  ) SELECT kind,id,label,detail,at,due,pending,"noteId" FROM ranked WHERE rn<=21 ORDER BY pending DESC,rn`,
-      [...args, anchor?.at ?? null],
+      [...args, anchor?.at ?? (visit?'-infinity':null)],
     )
   ).rows;
   const groups = [true, false].map((pending) => sources.filter((r) => r.pending === pending));
@@ -69,6 +71,7 @@ export async function changeBrief(tx: Executor, actor: Actor, patientId: string,
       due: r.due,
       pending: r.pending,
       noteId: r.noteId,
+      ...(visit?{detail:r.detail}:{}),
       stamp: stamp(r),
     })),
   };

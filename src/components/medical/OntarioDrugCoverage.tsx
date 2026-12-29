@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { apiPost } from '@/lib/api/client';
 import { ONTARIO_EAP, ONTARIO_FORMULARY, ontarioFormularyLinks } from '@/lib/provinces';
+import {DrugReferencePanel} from './DrugReferencePanel';
 import {CoveragePaperwork} from './CoveragePaperwork';
 import {VisitDrugPicker,type PickedProduct} from './VisitDrugPicker';
 import type {CoverageChart,CoverageListing} from '@/lib/coveragePaperwork';
@@ -49,6 +50,7 @@ export function OntarioDrugCoverage({ productDin,chart }: { productDin?:string;c
       {productDin ? <span>{ui('DIN {din}',{din})}</span> : <label>{ui("Product identifier (DIN, PIN or NPN)")}<input className="block rounded border bg-background p-2" inputMode="numeric" autoComplete="off" maxLength={8} value={din} onChange={e=>{changeDin(e.target.value);setManualRevision(v=>v+1);}}/></label>}
       <Button type="submit" size="sm" variant="outline" disabled={busy||!/^\d{8}$/.test(din)}>{ui(busy?'Checking…':'Check Ontario listing')}</Button>
     </form>
+    {/^[0-9]{8}$/.test(din)&&<DrugReferencePanel key={din} din={din}/>}
     {failed && <p role="alert">{ui("The Ontario snapshot could not be checked. Retry or open the Ministry formulary.")}</p>}
     {listing && <div role="status"><p className="font-medium">{ui(labels[listing.status])}</p>
       {listing.name && <p>{[listing.name,listing.strength,listing.form].filter(Boolean).join(' · ')}</p>}

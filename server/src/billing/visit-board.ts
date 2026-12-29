@@ -1,5 +1,6 @@
 import { filingChecks } from '../clinical/connected/fhir-filing.js';
 import { claimScreen } from './claim-screen.js';
+import {depositMatches} from './ohip-deposit-matches.js';
 import { firstReports } from './first-reports.js';
 import { denialHistory } from './denial-history.js';
 import { z } from 'zod';
@@ -242,6 +243,7 @@ async function visits(
       )
       .map((r) => r.noteId),
   );
+  const matches=await depositMatches(tx,actor.userId,clinic.id,page.filter(r=>r.signed&&r.noteId&&r.localRevision&&r.claims===1&&!r.stage).map(r=>r.noteId));
   const screens = await claimScreen(
     tx,
     actor.userId,
@@ -285,9 +287,18 @@ async function visits(
           ? r.localDue
           : due;
     const daysLeft = deadlineDay ? (Date.parse(deadlineDay) - Date.parse(today)) / 86400000 : null;
+    const firstReport = reports.get(r.noteId);
+    const match = matches.get(r.noteId);
+    const gain =
+      firstReport?.channel === 'ohip' &&
+      firstReport.paidCents !== null &&
+      ['rejected', 'adjusted'].includes(firstReport.status)
+        ? Math.max(0, Math.min(r.amount, r.paid) - firstReport.paidCents)
+        : 0;
     return {
       ...r,
-      firstReport: reports.get(r.noteId),
+      firstReport,
+      depositMatch: match && gain > 0 ? { ...match, gain } : undefined,
       screen: screens.get(r.noteId),
       missingServices: cues.get(r.noteId) ?? [],
       unbilled: flag === 'missing' && r.day <= today,

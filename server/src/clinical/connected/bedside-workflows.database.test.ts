@@ -4,7 +4,7 @@ import {randomUUID as uuid} from 'node:crypto';
 
 describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!process.env.DATABASE_ADMIN_URL},()=>{
   const owner={userId:uuid(),email:uuid()+'@test.invalid'},peer={userId:uuid(),email:uuid()+'@test.invalid'};
-  const patientId=uuid(),noteId=uuid(),unsigned=uuid(),visit=uuid(),unlinked=uuid(),prior=uuid(),expected=uuid(),doc=uuid(),practice=uuid(),booking=uuid(),followUp=uuid();
+  const patientId=uuid(),priorNote=uuid(),noteId=uuid(),unsigned=uuid(),visit=uuid(),unlinked=uuid(),prior=uuid(),expected=uuid(),doc=uuid(),practice=uuid(),booking=uuid(),followUp=uuid();
   const scope={patientId,noteId}, user=owner.userId;
   let db:typeof import('../../db.js'),paper:typeof import('./paperwork-bundles.js').paperworkAction,
     documents:typeof import('./visit-documents.js').visitDocumentAction,morning:typeof import('./morning-changes.js').morningChangesAction;
@@ -21,6 +21,11 @@ describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!
       for(const status of ['checked-in','completed'])await tx.query('UPDATE public.appointments SET status=$2 WHERE id=$1',[prior,status]);
       await tx.query(`INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by,appointment_id)
         VALUES($1,$2,$3,'Synthetic',$4,'approved',now(),$2,$5)`,[noteId,user,patientId,'Assessment: Sensitive finding\nPlan: Reviewed instructions',visit]);
+      await tx.query(
+        `INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by,appointment_id,treatment_plan)
+        VALUES($1,$2,$3,'Synthetic',$4,'approved',now()-interval '2 days',$2,$5,'Superseded AI text')`,
+        [priorNote, user, patientId, 'Assessment: Synthetic\nPlan: Final reviewed plan', prior],
+      );
       await tx.query("INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name) VALUES($1,$2,$3,'Synthetic')",[unsigned,user,patientId]);
       await tx.query("INSERT INTO public.practices(id,name) VALUES($1,'Synthetic clinic')",[practice]);
       await tx.query("INSERT INTO private.visit_booking_requests(id,physician_id,patient_id,practice_id,note_id,from_day,through_day) VALUES($1,$2,$3,$4,$5,public.clinic_today(),public.clinic_today()+2)",[booking,user,patientId,practice,noteId]);
@@ -35,7 +40,7 @@ describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!
   });
   after(async()=>{try{if(db)await db.withoutActor(async tx=>{
     await tx.query("SET LOCAL app.allow_destructive_purge='on'");
-    await tx.query('DELETE FROM public.patient_notes WHERE id=ANY($1::uuid[])',[[noteId,unsigned]]);
+    await tx.query('DELETE FROM public.patient_notes WHERE id=ANY($1::uuid[])',[[noteId,unsigned,priorNote]]);
     await tx.query('DELETE FROM public.appointments WHERE id=ANY($1::uuid[])',[[prior,visit,unlinked,followUp]]);
     await tx.query('DELETE FROM public.patients WHERE id=$1',[patientId]);await tx.query('DELETE FROM public.practices WHERE id=$1',[practice]);
     await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])',[[user,peer.userId]]);
@@ -71,6 +76,15 @@ describe('morning chart and paperwork boundaries in restricted Postgres',{skip:!
     const {items}=await roster();assert.deepEqual(items.map(i=>i.appointmentId),[visit,unlinked]);assert.equal(items[1]!.status,'unlinked');
     const facts=items[0]!.facts;assert.deepEqual(facts.map(f=>[f.kind,f.state]),[['document','reviewed'],['booking','requested'],['expected','overdue']]);
     const f=facts.find(f=>f.kind==='expected')!,b={appointmentId:visit,patientId,kind:f.kind,id:f.id,hash:f.hash};
+    const brief = { appointmentId: visit, patientId };
+    const summary = (await morning(owner, 'brief', brief)) as {
+      changes: { items: { pending: boolean; detail: string }[] };
+    };
+    assert.match(JSON.stringify(summary), /"plan":"Final reviewed plan"/);
+    assert.doesNotMatch(JSON.stringify(summary), /Superseded AI text/);
+    assert.ok(summary.changes.items.some((i) => i.pending && i.detail.includes('Call with report')));
+    await assert.rejects(morning(peer, 'brief', brief), { status: 409 });
+    await assert.rejects(morning(owner, 'brief', { ...brief, appointmentId: unlinked }), { status: 409 });
     const r=await morning(owner,'source',b) as {text:string};assert.match(r.text,/Call with report/);
     await assert.rejects(morning(peer,'source',b),{status:409});await assert.rejects(morning(owner,'source',{...b,appointmentId:unlinked}),{status:409});
     await db.withActor(owner,async tx=>{await tx.query("SET LOCAL app.connected_workflow_write='on'");
