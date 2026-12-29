@@ -4,7 +4,10 @@ Chat features post to `AI_GATEWAY_URL` using the OpenAI chat-completions shape.
 Any server that speaks it can be the AI backend. Model ids were previously
 hard-coded to `google/gemini-2.5-flash` / `google/gemini-2.5-pro`; they are now
 read from `AI_MODEL_FLASH` / `AI_MODEL_PRO` (server/src/ai/models.ts). Unset
-keeps the old values, so hosted deployments do not change.
+keeps the old values, so hosted deployments do not change. With no
+`AI_GATEWAY_URL` and `DEEPSEEK_API_KEY` set, chat goes to the DeepSeek direct
+path (`https://api.deepseek.com/v1/chat/completions`, model `deepseek-flash`;
+`DEEPSEEK_API_URL` overrides the URL).
 
 ## Environment
 
@@ -15,17 +18,30 @@ keeps the old values, so hosted deployments do not change.
 | `AI_MODEL_FLASH` | model id from `GET /v1/models` on the server, e.g. the MedGemma id |
 | `AI_MODEL_PRO` | optional; defaults to `AI_MODEL_FLASH` |
 | `AI_DATA_BOUNDARY_ACKNOWLEDGED` | `true` only after the PHIPA impact assessment covers this host |
-| `AI_GATEWAY_RESIDES_IN_CANADA` | `true` only if the server really is in Canada |
+| `AI_GATEWAY_RESIDES_IN_CANADA` | `true` only if the server really is in Canada (never honoured for a deepseek.com host) |
+| `AI_TRANSCRIBE_PROVIDER` | `gateway` (default), `deepgram` or `deepseek` - which transcription service is called |
+| `AI_TRANSCRIBE_URL` | OpenAI-compatible `/v1/audio/transcriptions` endpoint for the gateway provider; independent of `AI_GATEWAY_URL` |
+| `AI_TRANSCRIBE_API_KEY` | key for `AI_TRANSCRIBE_URL`; falls back to `AI_GATEWAY_API_KEY` |
+| `DEEPSEEK_API_URL` | optional chat URL override (default `https://api.deepseek.com/v1/chat/completions`) |
+| `DEEPSEEK_ASR_URL` | optional speech-to-text endpoint (default `https://api.deepseek.com/v1/tools/asr`) |
 
 ## Things a local model may lack
 
-* **Speech-to-text.** `ai/transcribe.ts` posts audio to
-  `<AI_GATEWAY_URL origin>/v1/audio/transcriptions`. LM Studio has no such
-  endpoint. Run a Whisper server (faster-whisper-server, whisper.cpp server)
-  and route `/v1/audio/transcriptions` to it on the same origin with a reverse
-  proxy, and set `AI_TRANSCRIBE_MODEL` to the id that server expects (e.g.
-  `whisper-1`; only `whisper-1` returns segment timestamps). Deepgram is
-  ignored whenever `AI_GATEWAY_URL` is set.
+* **Speech-to-text.** Transcription no longer rides on the `AI_GATEWAY_URL`
+  origin. Set `AI_TRANSCRIBE_URL` to an OpenAI-compatible
+  `/v1/audio/transcriptions` endpoint (for example a self-hosted Whisper
+  server: faster-whisper-server, whisper.cpp server) and `AI_TRANSCRIBE_API_KEY`
+  to its key, and set `AI_TRANSCRIBE_MODEL` to the id that server expects
+  (e.g. `whisper-1`; only `whisper-1` returns segment timestamps). Without
+  `AI_TRANSCRIBE_URL` the old rule applies: `<AI_GATEWAY_URL origin>/v1/audio/transcriptions`
+  with `AI_GATEWAY_API_KEY` - LM Studio has no such endpoint. Deepgram is used
+  by the legacy rule only when `AI_GATEWAY_URL` is unset;
+  `AI_TRANSCRIBE_PROVIDER=deepgram` selects it explicitly.
+  `AI_TRANSCRIBE_PROVIDER=deepseek` uses DeepSeek speech-to-text
+  (`POST https://api.deepseek.com/v1/tools/asr` with `DEEPSEEK_API_KEY`):
+  whole-file text only, 120 s and 8 MiB per request, so the server slices WAV
+  uploads into 110 s parts - no timestamps, diarization, language hint or
+  vocabulary prompt is sent.
 * **Vision.** `ocr-chart-import` and the assistant send `image_url` blocks.
   Use a vision-capable model (MedGemma 4B/27B multimodal builds are) or those
   features fail.

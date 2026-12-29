@@ -14,11 +14,19 @@
  *   transport/provider availability error, and only by
  *   chatCompletionWithFailover() below. Never exposed to the browser.
  *
- * Transcription still expects an OpenAI-compatible /v1/audio/transcriptions
- * endpoint (AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY). DeepSeek chat does
- * not provide that endpoint. Deepgram covers ambient transcription when set.
+ * Chat and transcription are configured independently. Transcription uses
+ * AI_TRANSCRIBE_URL + AI_TRANSCRIBE_API_KEY when set (any OpenAI-compatible
+ * /v1/audio/transcriptions server, e.g. a self-hosted Whisper), otherwise the
+ * AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY as before. DeepSeek chat does not
+ * serve /v1/audio/transcriptions: DeepSeek speech-to-text is a separate
+ * endpoint (POST /v1/tools/asr), selected with AI_TRANSCRIBE_PROVIDER=deepseek
+ * and addressed through DEEPSEEK_ASR_URL. Deepgram covers ambient transcription
+ * when set, or when AI_TRANSCRIBE_PROVIDER=deepgram says so explicitly.
  */
 const DEEPSEEK_CHAT_COMPLETIONS_URL = 'https://api.deepseek.com/v1/chat/completions';
+const DEEPSEEK_ASR_DEFAULT_URL = 'https://api.deepseek.com/v1/tools/asr';
+/** DeepSeek's OpenAI-compatible chat model id (AGENTS.md 'Model providers'). */
+export const DEEPSEEK_FLASH_MODEL = 'deepseek-flash';
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 
 /** Default chat timeout for note-style calls. */
@@ -30,10 +38,30 @@ function deepseekKey(): string {
   return process.env.DEEPSEEK_API_KEY?.trim() || '';
 }
 
+/** The DeepSeek API key, for callers outside this module (chat gateway key, ASR). */
+export function deepseekApiKey(): string {
+  return deepseekKey();
+}
+
+/** DeepSeek chat URL; DEEPSEEK_API_URL overrides the public endpoint (tests, proxies). */
+export function deepseekApiUrl(): string {
+  return process.env.DEEPSEEK_API_URL?.trim() || DEEPSEEK_CHAT_COMPLETIONS_URL;
+}
+
+/** DeepSeek speech-to-text endpoint; DEEPSEEK_ASR_URL overrides it (tests, proxies). */
+export function deepseekAsrUrl(): string {
+  return process.env.DEEPSEEK_ASR_URL?.trim() || DEEPSEEK_ASR_DEFAULT_URL;
+}
+
+/** True when no explicit gateway URL is set and DeepSeek is the chat provider. */
+export function deepseekDirectPathActive(): boolean {
+  return Boolean(deepseekKey()) && !process.env.AI_GATEWAY_URL?.trim();
+}
+
 export function openAiChatUrl(): string {
   const explicit = process.env.AI_GATEWAY_URL?.trim();
   if (explicit) return explicit;
-  if (deepseekKey()) return DEEPSEEK_CHAT_COMPLETIONS_URL;
+  if (deepseekKey()) return deepseekApiUrl();
   return '';
 }
 
@@ -51,14 +79,14 @@ export function openAiFastModel(): string {
   if (explicit) return explicit;
   // The DeepSeek id retired in 2026 is deliberately not named here: the
   // provider-scan test asserts that dead id appears nowhere in server/src.
-  if (deepseekKey() && !process.env.AI_GATEWAY_URL?.trim()) return 'deepseek-flash';
+  if (deepseekDirectPathActive()) return DEEPSEEK_FLASH_MODEL;
   return 'gpt-4.1-mini';
 }
 
 export function openAiProModel(): string {
   const explicit = process.env.OPENAI_PRO_MODEL?.trim();
   if (explicit) return explicit;
-  if (deepseekKey() && !process.env.AI_GATEWAY_URL?.trim()) return 'deepseek-flash';
+  if (deepseekDirectPathActive()) return DEEPSEEK_FLASH_MODEL;
   return 'gpt-4.1';
 }
 

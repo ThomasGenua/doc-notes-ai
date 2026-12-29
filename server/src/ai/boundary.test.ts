@@ -92,6 +92,91 @@ describe('gateway residency', () => {
   });
 });
 
+describe('DeepSeek direct path boundary', () => {
+  const KEYS = ['AI_GATEWAY_URL', 'DEEPSEEK_API_KEY', 'DEEPSEEK_API_URL', 'DEEPSEEK_ASR_URL'] as const;
+
+  async function withEnv(
+    env: Partial<Record<(typeof KEYS)[number], string>>,
+    run: (mods: { config: typeof import('../config.js').config; boundary: typeof import('./boundary.js') }) => Promise<void> | void,
+  ) {
+    const saved: Record<string, string | undefined> = {};
+    for (const key of KEYS) saved[key] = process.env[key];
+    for (const key of KEYS) {
+      const value = env[key];
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    const { config } = await import('../config.js');
+    const boundary = await import('./boundary.js');
+    const prior = {
+      env: config.NODE_ENV,
+      acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED,
+      inCanada: config.AI_GATEWAY_RESIDES_IN_CANADA,
+    };
+    try {
+      await run({ config, boundary });
+    } finally {
+      config.NODE_ENV = prior.env;
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = prior.acknowledged;
+      config.AI_GATEWAY_RESIDES_IN_CANADA = prior.inCanada;
+      for (const key of KEYS) {
+        const value = saved[key];
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    }
+  }
+
+  it('names api.deepseek.com as the chat host when DeepSeek is the chat provider', async () => {
+    await withEnv({ DEEPSEEK_API_KEY: 'test-deepseek-key' }, ({ config, boundary }) => {
+      config.NODE_ENV = 'production';
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
+      assert.match(boundary.dataBoundaryRefusal() ?? '', /not been acknowledged/);
+      assert.equal(boundary.gatewayHost(), 'api.deepseek.com');
+      assert.equal(boundary.boundaryPublicState().gatewayHost, 'api.deepseek.com');
+      assert.equal(boundary.boundaryPublicState().defaultGateway, false);
+      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
+      assert.equal(boundary.dataBoundaryRefusal(), null);
+      config.AI_GATEWAY_RESIDES_IN_CANADA = true;
+      assert.equal(boundary.gatewayResidesInCanada(), false, 'DeepSeek is never in Canada');
+      assert.equal(boundary.boundaryPublicState().consentKind, 'cross-border');
+    });
+  });
+
+  it('validates an explicit DEEPSEEK_API_URL override in production', async () => {
+    await withEnv(
+      { DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_API_URL: 'https://proxy.example.ca/v1/chat/completions' },
+      ({ config, boundary }) => {
+        config.NODE_ENV = 'production';
+        config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
+        assert.equal(boundary.gatewayHost(), 'proxy.example.ca');
+        assert.equal(boundary.dataBoundaryRefusal(), null);
+      },
+    );
+    for (const url of [
+      'http://proxy.example.ca/v1/chat/completions',
+      'https://user:pw@proxy.example.ca/v1/chat/completions',
+      'https://proxy.example.ca/v1/chat/completions?token=secret',
+    ]) {
+      await withEnv({ DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_API_URL: url }, ({ config, boundary }) => {
+        config.NODE_ENV = 'production';
+        config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
+        const refusal = boundary.dataBoundaryRefusal();
+        assert.notEqual(refusal, null, url);
+        assert.ok(!(refusal ?? '').includes('pw'), 'no credential echo');
+        assert.ok(!(refusal ?? '').includes('secret'), 'no query echo');
+      });
+    }
+  });
+
+  it('keeps an explicit AI_GATEWAY_URL ahead of the DeepSeek key', async () => {
+    await withEnv(
+      { AI_GATEWAY_URL: 'https://gateway.example.ca/v1/chat/completions', DEEPSEEK_API_KEY: 'test-deepseek-key' },
+      ({ boundary }) => {
+        assert.equal(boundary.gatewayHost(), 'gateway.example.ca');
+      },
+    );
+  });
+});
+
 describe('encounter-consent request flag', () => {
   it('refuses a scribe function without aiConsent, and ignores the flag on others', async () => {
     const { requestConsentRefusal } = await import('./consent.js');

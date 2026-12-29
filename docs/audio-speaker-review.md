@@ -33,6 +33,11 @@ limits or the qualification of particular devices/languages.
 unset by default. `AI_AUDIO_REVIEW_USD_PER_MINUTE` supplies the operator’s rate;
 the ordinary transcription rate is reused only if both models are identical.
 
+`AI_AUDIO_REVIEW_MODEL` names a model on the `gateway` transcription provider
+only; with `AI_TRANSCRIBE_PROVIDER=deepseek` (or `deepgram`) the review model is
+that provider's own (`deepseek-asr`), which returns no segment links and no
+speaker diarization.
+
 The adapter recognizes the documented `gpt-4o-transcribe-diarize` model name,
 with an optional gateway prefix such as `openai/`. It sends
 `response_format=diarized_json` and `chunking_strategy=auto`, omitting unsupported
