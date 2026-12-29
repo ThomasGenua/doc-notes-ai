@@ -15,6 +15,9 @@ test('a clinic owner previews a recall, queues one review and checks tomorrow wi
   await expect(
     page.getByText('Last 30 days', { exact: false }).filter({ hasText: FRONT_DESK_ACCOUNTS.practice }),
   ).toBeVisible();
+  await page.getByText('My last two complete weeks', { exact: true }).click();
+  await expect(page.getByRole('columnheader', { name: 'Week ending' })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: 'Signed without billing decision' })).toBeVisible();
   await page.getByRole('button', { name: 'Review billing', exact: true }).click();
   await expect(page.getByLabel(/Share my named billing/)).not.toBeChecked();
   await expect(page.getByRole('columnheader', { name: 'Open audit cases' })).toBeVisible();

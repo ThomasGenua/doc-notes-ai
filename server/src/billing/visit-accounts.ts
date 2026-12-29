@@ -1,3 +1,4 @@
+import { decodeJwt } from 'jose';
 import { z } from 'zod';
 import { receiptAction, signedResult, type ServiceOutcome } from './partner-receipt.js';
 import type { Actor, Executor } from '../db.js';
@@ -87,6 +88,15 @@ function destination(a: Entry, c: Agreement | undefined) {
     throw new WorkflowError(409, 'The original billing destination is unavailable.');
   return c;
 }
+async function disposition(tx: Executor, a: Entry, event: { revision: number; stage: string }, hash: string) {
+  const prior = (
+    await tx.query(
+      'SELECT event_hash FROM private.visit_account_events WHERE account_id=$1 AND revision=$2',
+      [a.id, event.revision],
+    )
+  ).rows[0];
+  return receiptAction(a, event, prior?.event_hash, hash);
+}
 async function update(
   tx: Executor,
   actor: Actor,
@@ -102,13 +112,7 @@ async function update(
   },
   hash: string,
 ) {
-  const prior = (
-    await tx.query(
-      'SELECT event_hash FROM private.visit_account_events WHERE account_id=$1 AND revision=$2',
-      [a.id, event.revision],
-    )
-  ).rows[0];
-  if (receiptAction(a, event, prior?.event_hash, hash) === 'replay') return { stage: a.stage, id: a.id };
+  if ((await disposition(tx, a, event, hash)) === 'replay') return { stage: a.stage, id: a.id };
   const values = [a.id, event.revision, event.stage, event.reference, event.paidCents, event.reason];
   await tx.query(
     'INSERT INTO private.visit_account_events(account_id,revision,stage,reference,paid_cents,reason,event_hash,service_lines) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)',
@@ -121,32 +125,116 @@ async function update(
   await audit(tx, actor, a, event.stage);
   return { stage: event.stage, id: a.id };
 }
+async function verifiedReceipt(signed: string, a: Entry, contract: Agreement | undefined) {
+  const event = await signedResult(signed, a, destination(a, contract));
+  const rules = rulesFor(a.packet.day, contract);
+  const explanation = event.rejectionCode && rules?.rejections[event.rejectionCode];
+  const due =
+    event.rejectedOn && rules?.resubmitDays
+      ? deadline(event.rejectedOn, { unit: 'days', value: rules.resubmitDays })
+      : null;
+  const reason = [event.rejectionCode, event.reason, explanation, due && 'Correction due ' + due]
+    .filter(Boolean)
+    .join(' · ');
+  return {
+    event: { ...event, reason, correctionDue: event.stage === 'rejected' ? due : null },
+    hash: digest(event),
+  };
+}
+
 async function receive(actor: Actor, accountId: string, signed: string) {
   return practiceTransaction(actor, async (tx) => {
     // Serialize signed eligibility changes with local claim review and file generation.
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1 || ':ohip-batch'))", [actor.userId]);
     const { a, contract } = await entry(tx, actor, accountId);
-    const event = await signedResult(signed, a, destination(a, contract));
-    const rules = rulesFor(a.packet.day, contract);
-    const explanation = event.rejectionCode && rules?.rejections[event.rejectionCode];
-    const due =
-      event.rejectedOn && rules?.resubmitDays
-        ? deadline(event.rejectedOn, { unit: 'days', value: rules.resubmitDays })
-        : null;
-    const reason = [event.rejectionCode, event.reason, explanation, due && 'Correction due ' + due]
-      .filter(Boolean)
-      .join(' · ');
-    return update(
-      tx,
-      actor,
-      a,
-      { ...event, reason, correctionDue: event.stage === 'rejected' ? due : null },
-      digest(event),
-    );
+    const { event, hash } = await verifiedReceipt(signed, a, contract);
+    return update(tx, actor, a, event, hash);
+  });
+}
+
+const receipts = z
+  .object({
+    practiceId: id,
+    receipts: z.array(receiptInput.shape.signed).min(1).max(10),
+    approval: z
+      .object({ snapshot: z.string().length(64), confirmed: z.literal(true) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+async function receiptBatch(actor: Actor, raw: unknown) {
+  const b = parse(receipts, raw);
+  return practiceTransaction(actor, async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1 || ':ohip-batch'))", [actor.userId]);
+    const seen = new Set<string>();
+    const checked = [];
+    for (const [index, signed] of b.receipts.entries()) {
+      const invalid = () =>
+        new WorkflowError(422, `Check receipt ${index + 1}, its current claim and the billing destination.`);
+      // An unverified request ID is only a lookup hint. All displayed and
+      // applied fields must pass the original signature and request checks.
+      let accountId: string;
+      try {
+        accountId = id.parse(decodeJwt(signed).requestId);
+      } catch {
+        throw invalid();
+      }
+      if (seen.has(accountId)) throw new WorkflowError(400, 'Use one receipt per request.');
+      seen.add(accountId);
+      const { a, contract } = await entry(tx, actor, accountId);
+      if (a.practice_id !== b.practiceId || a.kind !== 'claim' || !a.note_id) throw invalid();
+      const { event, hash } = await verifiedReceipt(signed, a, contract);
+      const source = await billingSource(tx, actor, { kind: 'claim', id: a.note_id });
+      if (
+        source.restricted ||
+        source.localClaims.length ||
+        source.recordHash !== a.record_hash ||
+        source.clinic.id !== b.practiceId ||
+        source.previous?.id !== a.id
+      )
+        throw invalid();
+      const replay = (await disposition(tx, a, event, hash)) === 'replay';
+      const row = {
+        id: a.id,
+        patient: [source.p.first_name, source.p.last_name].join(' '),
+        day: a.packet.day,
+        amount: a.packet.amount,
+        stage: a.stage,
+        revision: a.revision,
+        paid: a.paid_cents,
+        incoming: event.stage,
+        incomingRevision: event.revision,
+        reference: event.reference,
+        balance: event.paidCents,
+        reason: event.reason,
+        services: event.services,
+        correctionDue: event.correctionDue,
+        replay,
+      };
+      checked.push({ a, event, hash, row });
+    }
+    const items = checked.map((c) => c.row);
+    const snapshot = digest([actor.userId, b.practiceId, b.receipts, items]);
+    const changes = checked.filter((c) => !c.row.replay);
+    const delta = changes.reduce((total, c) => total + c.event.paidCents - c.a.paid_cents, 0);
+    if (!b.approval) {
+      for (const { a } of checked)
+        await tx.query(
+          `INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id)
+        VALUES($1,$1,'view','visit_accounts',$2,$3)`,
+          [actor.userId, a.id, a.patient_id],
+        );
+      return { items, snapshot, changes: changes.length, delta };
+    }
+    if (snapshot !== b.approval.snapshot || !changes.length)
+      throw new WorkflowError(409, 'Refresh the receipt preview and check the current balances.');
+    for (const { a, event, hash } of changes) await update(tx, actor, a, event, hash);
+    return { saved: true, changes: changes.length, delta };
   });
 }
 
 export async function accountAction(actor: Actor, action: string, raw: unknown) {
+  if (action === 'receipt-batch') return receiptBatch(actor, raw);
   if (action === 'receipt-status') {
     const b = parse(target.extend({ confirmed: z.literal(true), revision: z.int().positive() }), raw);
     const { body, c } = await practiceTransaction(actor, async (tx) => {

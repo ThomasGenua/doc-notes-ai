@@ -9,6 +9,7 @@ import { bookingJoin, bookingState, noDirective } from '../clinical/connected/vi
 import {latestCallbackJoin} from '../clinical/connected/booking-callback-data.js';
 import {deskCallbacks} from './callbacks.js';
 import {clinicDial,clinicDialRoutes} from './clinic-dial.js';
+import { deliveryQueue, reportDelivery } from './delivery-handoffs.js';
 import { arrivalRoutes } from './arrival.js';
 import { receptionRoutes } from './reception.js';
 import { staffRosterRoutes } from './staff-roster.js';
@@ -271,6 +272,12 @@ export function frontDeskRoutes(app: Express): void {
     res.set('Cache-Control','no-store');
     const data=await cancellationAction(req.actor.userId,String(req.params.action),req.body).catch((e:unknown)=>{throw databaseRefusal(e)??e;});
     res.json(data);
+  });
+  app.post('/front-desk/delivery', reads, async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await deliveryQueue(req.actor.userId, req.body));
+  });
+  app.post('/front-desk/delivery/report', writes, async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await reportDelivery(req.actor.userId, req.body));
   });
   clinicDialRoutes(app);
   arrivalRoutes(app);

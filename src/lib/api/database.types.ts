@@ -87,6 +87,28 @@ export interface ClinicBilling {
   scheduled: VisitAccountRow[];
   more: boolean;
 }
+export interface PartnerReceiptPreview {
+  snapshot: string;
+  changes: number;
+  delta: number;
+  items: Array<{
+    id: string;
+    patient: string;
+    day: string;
+    amount: number;
+    stage: string;
+    revision: number;
+    paid: number;
+    incoming: string;
+    incomingRevision: number;
+    reference: string;
+    balance: number;
+    reason: string;
+    replay: boolean;
+    correctionDue: string | null;
+    services?: Array<{ position: number; code: string; status: string; paidCents: number; reason: string }>;
+  }>;
+}
 export interface AccountReview {
   hash: string;
   patient: string;
@@ -201,8 +223,33 @@ export interface ClinicalWorkload {
   }[];
 }
 export type VisitCheck={id:string;questions:string;replies:number|null;snapshot:string;scheduled:string;patientId:string;name:string;state:'pending'|'sent'|'blocked';due:string|null;reply:string|null;replyId:string|null;urgent:boolean;overdue:boolean};
+export type DeskContactOutcome = 'reached' | 'no_answer' | 'needs_clinician';
+export type DeskContact = {
+  id: string;
+  name: string;
+  dob: string | null;
+  phone: string | null;
+  at: string;
+  channel: 'email' | 'sms';
+  due: string;
+  overdue: boolean;
+  backup: boolean;
+  snapshot: string;
+};
+export type DeskContactPage = { items: DeskContact[]; offset: number; more: boolean };
+type DeliveryHandoff = {
+  practice: string;
+  primary: string;
+  backup: string | null;
+  active: 'primary' | 'backup' | null;
+  outcome: DeskContactOutcome | null;
+  reporter: string | null;
+  reportedAt: string | null;
+};
 export type DeliveryDecision = 'retry' | 'reached' | 'unnecessary' | 'reopen';
 export type ContactAttempt = {
+  handoff: DeliveryHandoff | null;
+  sourcePractice: string | null;
   id: string;
   name: string;
   patientId: string;
@@ -220,11 +267,18 @@ export type ContactAttempt = {
     revision: number;
     delivery: 'failed' | 'bounced';
     decision: DeliveryDecision;
+    primary: string | null;
+    backup: string | null;
+    reporter: string | null;
+    outcome: DeskContactOutcome | null;
+    reportedAt: string | null;
     due: string | null;
     at: string;
   }>;
 };
 export interface DeliveryPage {
+  staff: Array<{ practiceId: string; practice: string; name: string; token: string }>;
+  desk: number;
   items: ContactAttempt[];
   today: string;
   latest: string;
@@ -260,7 +314,18 @@ export interface ClinicMetric {
  measured?:number; reviewedMinutes?:number|null; editsMeasured?:number; edited?:number;
  unbilled?:number|null; localRecovery?:string|null;
 }
+export type PersonalWeek = {
+  from: string;
+  through: string;
+  signed: number;
+  assisted: number;
+  timed: number;
+  reviewMinutes: number | null;
+  outstanding: number;
+  unbilled: number | null;
+};
 export interface ClinicOutcomes {
+ personalWeeks?: PersonalWeek[];
  clinic:{id:string;name:string;role:string;country?:string;subdivision?:string|null}|null;
  alerts?:ClinicAlert[];
  metrics?:ClinicMetric[];

@@ -150,6 +150,42 @@ async function metrics(tx: Executor, actor: Actor, practice: string, manager: bo
   ).rows;
 }
 
+// Sharing grants cover named 30-day totals only. These two complete weeks
+// always belong to the viewer, even when the viewer manages the practice.
+async function personalWeeks(tx: Executor, actor: Actor, practice: string) {
+  return (
+    await tx.query(
+      `WITH weeks AS (
+    SELECT public.clinic_today()-days AS start FROM (VALUES (14),(7)) AS w(days)
+  ), notes AS (
+    SELECT n.id,n.signed_at::date AS day,nullif(btrim(n.ai_draft),'') IS NOT NULL AS assisted,
+      e.duration_ms,
+      NOT EXISTS(SELECT FROM private.visit_accounts a WHERE a.physician_id=$1 AND a.note_id=n.id)
+        AND NOT EXISTS(SELECT FROM public.ohip_claims h WHERE h.physician_id=$1 AND h.note_id=n.id) AS unbilled
+    FROM public.patient_notes n
+    JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=$1 AND p.archived_at IS NULL
+    LEFT JOIN LATERAL (
+      SELECT duration_ms FROM public.pilot_metric_events e
+      WHERE e.physician_id=$1 AND e.note_id=n.id AND e.event='note_approved'
+      ORDER BY e.created_at,e.id LIMIT 1
+    ) e ON true
+    WHERE n.physician_id=$1 AND n.signed_at>=public.clinic_today()-14 AND n.signed_at<public.clinic_today()
+  )
+  SELECT w.start::text AS "from",(w.start+6)::text AS through,count(n.id)::int AS signed,
+    count(*) FILTER(WHERE n.assisted)::int AS assisted,count(n.duration_ms)::int AS timed,
+    round(avg(n.duration_ms)/60000.0,1)::float AS "reviewMinutes",
+    (SELECT count(*)::int FROM public.tasks t WHERE t.physician_id=$1
+      AND t.status NOT IN ('cancelled','completed') AND t.due_date BETWEEN w.start AND w.start+6) AS outstanding,
+    CASE WHEN EXISTS(SELECT FROM public.practices c WHERE c.id=$2 AND c.country='CA'
+      AND lower(trim(c.subdivision)) IN ('on','ontario','ca-on'))
+      THEN count(*) FILTER(WHERE n.unbilled)::int END AS unbilled
+  FROM weeks w LEFT JOIN notes n ON n.day BETWEEN w.start AND w.start+6
+  GROUP BY w.start ORDER BY w.start`,
+      [actor.userId, practice],
+    )
+  ).rows;
+}
+
 export async function clinicOutcomes(actor: Actor, action: string, raw: unknown) {
   const ack =
     action === 'acknowledge'
@@ -226,6 +262,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
         member.joined_at,
         action === 'huddle-sharing' ? share?.enabled : undefined,
       ),
+      personalWeeks: await personalWeeks(tx, actor, clinic.id),
       metrics: await metrics(tx, actor, clinic.id, clinic.role !== 'provider'),
     };
   });

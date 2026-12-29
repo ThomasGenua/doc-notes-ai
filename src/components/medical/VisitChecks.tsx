@@ -1,3 +1,5 @@
+import { PartnerReceipts } from './PartnerReceipts';
+import { RecoveryPriorities } from './RecoveryPriorities';
 import { useState } from 'react';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { Button } from '@/components/ui/button';
@@ -45,6 +47,15 @@ export function VisitChecks({ board, check, open, flags, dollars }: Props) {
   const byNote = new Map(board.items.map((row) => [row.noteId, row]));
   return (
     <div className="space-y-3">
+      <RecoveryPriorities board={board} open={open} dollars={dollars} />
+      {board.partner && board.practiceId && (
+        <PartnerReceipts
+          practiceId={board.practiceId}
+          partner={board.partner}
+          dollars={dollars}
+          refresh={() => check(0)}
+        />
+      )}
       {board.partner && <PartnerCorrections board={board} open={open} check={check} />}
       {!!invoices.length && (
         <details className="rounded-lg border p-3">

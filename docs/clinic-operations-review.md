@@ -1,6 +1,6 @@
 # Clinic operations review
 
-Apply migrations through `server/migrations/0153_delivery_reviews.sql` before deploying the API and web client. Keep the existing scheduler enabled for approved questionnaires and short-notice offers. Use synthetic patients for qualification. No deployment, billing-service connection, consent or vendor authorization is implied by installing this migration.
+Apply migrations through `server/migrations/0154_delivery_handoffs.sql` before deploying the API and web client. Keep the existing scheduler enabled for approved questionnaires and short-notice offers. Use synthetic patients for qualification. No deployment, billing-service connection, consent or vendor authorization is implied by installing this migration.
 
 ## Ontario billing
 
@@ -19,6 +19,22 @@ date,reference,amount
 2026-05-15,DEMO-01,120.25
 2026-05-16,DEMO-02,-10.00
 ```
+
+### Prioritizing recoveries
+
+Open **Visit billing and reconciliation → Review visits → Recovery priorities** for an Ontario practice. The section appears when the loaded service dates contain an outstanding fee claim. The queue uses the visits currently on the board. Narrow the dates if the board flags a partial list. A blank queue cannot establish that all claims have been paid.
+
+- Filter by rejection, payment difference or awaiting payment. **Unassigned only** includes claims without a named staff reviewer. Sort by outstanding amount, estimated recovery or the earliest known deadline. Open a patient and service date to inspect that exact visit, review supporting documentation and use the existing recovery tracker.
+- Each visit contributes at most one balance. The queue omits mixed destinations, duplicate visits, drafts, closed reviews, shadow billing, zero balances and items without a linked local review or fee claim. It deducts recorded payments, counts carried fees separately on a pending resubmission and uses the higher payment when a local matched report indicates more has already been paid.
+- The estimate uses only comparable local rejections meeting the existing five-correction threshold and is capped at the remaining balance. The coverage fraction shows how many of the filtered claims have estimates. A dash means there is no estimate. Estimates and balances overlap. Do not add them together or treat either as a bank deposit.
+
+### Reviewing signed partner receipts
+
+For a configured Ontario partner, open **Reconcile signed receipts**. Paste one compact signed receipt per line, up to ten distinct claim requests. Each receipt may contain up to 24,000 characters. The app sends the receipts to the clinic API for verification. It makes no request to the partner during this step. Only use approved channels and clinic-authorized accounts.
+
+1. Select **Verify receipts**. The batch can include service dates outside the visible board range. Check the patient, service date, claim reference, stage, revision, cumulative amounts and any service-line outcomes against the original remittance. Replays of previously recorded decisions leave the balance unchanged. A negative net change indicates a downward adjustment.
+2. Confirm the reviewed changes and select **Record verified receipts**. The server locks and verifies the batch again. A changed request, new payment, conflicting revision, expired signature, restricted chart, changed destination or invalid line stops the entire batch. Refresh the board and verify the current receipts again after any interruption.
+3. Reviewing an outcome does not resubmit a claim or establish a bank deposit. Use the separate deposit workflow to reconcile cash. This workflow implements GPTDoc's proposed signed format. HYPE Systems must still approve its actual interface and sandbox use.
 
 ### FHO
 
@@ -69,7 +85,18 @@ The chart owner can open **End of Day → Clinical inbox and follow-up → Email
 2. In **Review delivery**, choose **Plan another attempt** and a date from today through 30 days ahead, **Patient reached**, or **No further contact needed**. Confirm and save. A retry stays in the queue and becomes overdue after its due date. Saving only records a decision. It sends nothing, leaves opt-outs intact and does not complete clinical tasks.
 3. Find a completed item under **Reviewed** to reopen it. The latest five decisions and total count appear with the attempt. Each decision creates an audit entry. A later bounce superseding a reviewed failure reopens the item. Refresh after an access, outcome or review change. Archived and restricted charts are omitted.
 
+### Front-desk contact handoffs
+
+The chart owner may assign a failed contact when planning another attempt. A staff member needs a covered seat at a clinic where the clinician has enabled front-desk access. Clinic two-factor rules still apply. Text failures are restricted to the sending practice. For an email, check the displayed practice before authorizing a recipient.
+
+1. Choose **Plan another attempt**, the due date, then **Assigned to**. Optionally choose different **Backup staff** at the same practice. Confirm that these staff may follow up with this patient. Changing a selection clears confirmation. Save the review. A new plan replaces the previous one. Choosing **Keep with me** returns the work to the clinician.
+2. The staff member opens **Front desk → Assigned contacts**, selects the clinician and refreshes before acting. Up to 25 rows appear at a time. Only the active recipient sees the assignment. The screen shows the patient's name, date of birth, failed channel, time and deadline. It shows the current phone number only with a phone preference. It omits message content, the original destination, notes and clinician review history. Confirm identity, consent, contact preferences and the current plan outside this queue before calling. If unsure, choose **Needs clinician review**.
+3. If the primary loses eligibility, an eligible backup takes over. The same transfer occurs on the first clinic day after the due date. With no eligible backup, an eligible primary retains overdue work. If neither is eligible, the clinician sees a warning. Eligibility is checked on load and save. There is no automatic message, calendar absence lookup or paging service. For planned leave, reassign the work explicitly.
+4. The staff member selects **Patient reached**, **No answer** or **Needs clinician review**, confirms the attempt and selects **Report to clinician**. The report removes the assignment from reception and preserves the open clinical item. In the delivery log, the **Front desk** filter shows active handoffs and puts reports and unavailable staff first. The clinician reviews the report, then closes or replans the attempt. A new delivery failure, a change of plan or revoked sharing invalidates the old handoff. A staff report never closes a clinical task.
+
 ## Clinic ownership and partners
+
+In **Coverage and clinic outcomes → Review clinic outcomes**, expand **My last two complete weeks**. The table compares the two most recent seven-day periods ending yesterday in clinic time. It counts signed notes on active charts, notes with saved AI drafts, the first recorded approval duration per timed note, and tasks due in each period that are still open today. Ontario clinicians also see signed visits still missing a billing decision. Missing timings display a dash. The comparison is personal and stays out of named 30-day sharing and the aggregate CSV.
 
 **Location capacity · 90 days** compares active staff and eligible clinician calendars across owned practices. Huddle and Ontario financial sharing use separate consents bound to current membership and the clinician's preferred location. The current clinician can see their own totals. Appointment gaps of 15–90 minutes and cancellations recurring on three distinct days at the same weekday and hour are highlighted. Check breaks, visit types and staffing. Late completion uses recorded closure 10–120 minutes after the scheduled end and can reflect delayed charting.
 

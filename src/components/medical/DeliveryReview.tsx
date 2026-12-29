@@ -6,7 +6,7 @@ import { formatClinicTime } from '@/lib/clinicTime';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import type { ContactAttempt, DeliveryDecision, DeliveryPage } from '@/lib/api/database.types';
 
-type Filter = 'recent' | 'open' | 'reviewed';
+type Filter = 'recent' | 'open' | 'desk' | 'reviewed';
 const date = (at: string) => formatClinicTime(new Date(at), 'yyyy-MM-dd HH:mm');
 type Client = ReturnType<typeof useWorkflowClient>;
 
@@ -30,6 +30,17 @@ function Attempt({
   const [decision, choose] = useState<DeliveryDecision | ''>('');
   const [due, plan] = useState('');
   const [confirmed, confirm] = useState(false);
+  const [assignee, assign] = useState('');
+  const [backup, cover] = useState('');
+  const staff = (page.staff ?? []).filter((m) => !row.sourcePractice || m.practiceId === row.sourcePractice);
+  const primary = staff.find((m) => m.token === assignee);
+  const backups = staff.filter((m) => m.practiceId === primary?.practiceId && m.token !== assignee);
+  const handoff = row.handoff;
+  const staffOutcomes = {
+    reached: ui('Patient reached'),
+    no_answer: ui('No answer'),
+    needs_clinician: ui('Needs clinician review'),
+  };
   const labels = {
     delivered: ui('Delivered'),
     failed: ui('Failed'),
@@ -77,6 +88,15 @@ function Attempt({
       decision,
       confirmed,
       ...(decision === 'retry' ? { due } : {}),
+      ...(decision === 'retry' && primary
+        ? {
+            assignment: {
+              practiceId: primary.practiceId,
+              primary: primary.token,
+              ...(backup ? { backup } : {}),
+            },
+          }
+        : {}),
     });
     if (result?.saved) saved();
     else confirm(false);
@@ -123,6 +143,8 @@ function Attempt({
                 choose('');
                 confirm(false);
                 plan('');
+                assign('');
+                cover('');
               }}
             >
               {ui('Review delivery')}
@@ -131,6 +153,35 @@ function Attempt({
           )}
         </div>
       </div>
+      {handoff && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs">
+          <span translate="no" className="break-words">
+            {handoff.practice}
+          </span>
+          {handoff.outcome ? (
+            <>
+              <strong>
+                {ui('Needs clinician review')} · {staffOutcomes[handoff.outcome]}
+              </strong>
+              <span translate="no">
+                {handoff.reporter} · {handoff.reportedAt && date(handoff.reportedAt)}
+              </span>
+            </>
+          ) : handoff.active ? (
+            <>
+              <strong>{handoff.active === 'backup' ? ui('Backup staff') : ui('Assigned to')}</strong>
+              <span translate="no">{handoff[handoff.active]}</span>
+              {handoff.active === 'primary' && handoff.backup && (
+                <span>
+                  {ui('Backup staff')} · <span translate="no">{handoff.backup}</span>
+                </span>
+              )}
+            </>
+          ) : (
+            <strong className="text-destructive">{ui('Staff unavailable. Reassign or review.')}</strong>
+          )}
+        </div>
+      )}
       {editing && needsReview && (
         <fieldset disabled={client.busy} className="min-w-0 space-y-3 rounded-md bg-muted/50 p-3">
           {!!row.history.length && (
@@ -142,6 +193,20 @@ function Attempt({
                 {row.history.map((h) => (
                   <li key={h.revision}>
                     {date(h.at)} · {labels[h.delivery]} · {outcomes[h.decision]} {h.due}
+                    {h.primary && (
+                      <span translate="no">
+                        {' '}
+                        · {h.primary}
+                        {h.backup && ' / ' + h.backup}
+                      </span>
+                    )}
+                    {h.outcome && (
+                      <span>
+                        {' '}
+                        · {staffOutcomes[h.outcome]} · <span translate="no">{h.reporter}</span>{' '}
+                        {h.reportedAt && date(h.reportedAt)}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ol>
@@ -160,6 +225,8 @@ function Attempt({
                   choose(e.target.value as DeliveryDecision | '');
                   confirm(false);
                   plan('');
+                  assign('');
+                  cover('');
                 }}
               >
                 <option value="">—</option>
@@ -191,6 +258,59 @@ function Attempt({
               </label>
             )}
           </div>
+          {decision === 'retry' && (staff.length > 0 || handoff) && (
+            <div className="space-y-2">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid min-w-0 gap-1">
+                  {ui('Assigned to')}
+                  <select
+                    className="w-full min-w-0 rounded border bg-background p-2"
+                    value={assignee}
+                    onChange={(e) => {
+                      assign(e.target.value);
+                      cover('');
+                      confirm(false);
+                    }}
+                  >
+                    <option value="">{ui('Keep with me')}</option>
+                    {staff.map((m) => (
+                      <option key={m.token} value={m.token} translate="no">
+                        {m.practice} · {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {backups.length > 0 && (
+                  <label className="grid min-w-0 gap-1">
+                    {ui('Backup staff')}
+                    <select
+                      className="w-full min-w-0 rounded border bg-background p-2"
+                      value={backup}
+                      onChange={(e) => {
+                        cover(e.target.value);
+                        confirm(false);
+                      }}
+                    >
+                      <option value="">—</option>
+                      {backups.map((m) => (
+                        <option key={m.token} value={m.token} translate="no">
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {backup && (
+                <p className="text-xs text-muted-foreground">
+                  {ui('The backup takes over if overdue or the assignee loses access.')}
+                </p>
+              )}
+              {!primary && handoff && (
+                <p className="text-xs">{ui('Saving removes this assignment from the front desk.')}</p>
+              )}
+            </div>
+          )}
           <label className="flex items-start gap-2">
             <input
               type="checkbox"
@@ -199,7 +319,9 @@ function Attempt({
               disabled={!decision}
               onChange={(e) => confirm(e.target.checked)}
             />
-            {ui('I verified the patient and reviewed this attempt.')}
+            {decision === 'retry' && primary
+              ? ui('I verified the patient and authorize these staff to follow up.')
+              : ui('I verified the patient and reviewed this attempt.')}
           </label>
           <Button type="button" size="sm" disabled={!valid} onClick={submit}>
             {ui('Save review')}
@@ -276,7 +398,12 @@ function ContactRows({ open }: { open?: (id: string) => void }) {
   const [page, set] = useState<DeliveryPage | null>(null);
   const [filter, change] = useState<Filter>('recent');
   const [saved, acknowledge] = useState(false);
-  const filters = { recent: ui('Last 30 days'), open: ui('Needs follow-up'), reviewed: ui('Reviewed') };
+  const filters = {
+    recent: ui('Last 30 days'),
+    open: ui('Needs follow-up'),
+    desk: ui('Front desk'),
+    reviewed: ui('Reviewed'),
+  };
   async function load(next: Filter, offset = 0, afterSave = false) {
     set(null);
     change(next);
@@ -298,6 +425,7 @@ function ContactRows({ open }: { open?: (id: string) => void }) {
           >
             {filters[key]}
             {page && key === 'open' ? ' · ' + page.pending : ''}
+            {page && key === 'desk' ? ' · ' + (page.desk ?? 0) : ''}
           </Button>
         ))}
         <Button

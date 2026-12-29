@@ -1,3 +1,4 @@
+import { WeeklyPractice } from './WeeklyPractice';
 import {LocationCapacity} from './LocationCapacity';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, RefreshCw } from 'lucide-react';
@@ -252,6 +253,7 @@ export function ClinicOutcomesPanel({
             ))}
           </dl>
           <LocationCapacity key={'capacity-'+data.clinic.id}/>
+          {data.personalWeeks && <WeeklyPractice weeks={data.personalWeeks}/>}
           <PracticeValue key={data.clinic.id} total={total} />
           {isOntarioPractice(data.clinic.country, data.clinic.subdivision) && (
             <ClinicFinancePanel key={data.clinic.id} practiceId={data.clinic.id} />

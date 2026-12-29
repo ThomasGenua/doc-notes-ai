@@ -1,6 +1,7 @@
 import { practiceFeatures } from '@/lib/jurisdiction';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { DeskContacts } from '@/components/medical/DeskContacts';
 import { ReceptionRequests } from '@/components/medical/ReceptionRequests';
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ConciergeBell, Loader2, LogOut, Plus, Search, Shield } from 'lucide-react';
 import { toast } from 'sonner';
@@ -313,6 +314,7 @@ function Desk({ overview, onClosed }: { overview: FrontDeskOverview; onClosed: (
       {sheet.state === 'ready' && (
         <Fragment key={clinicians.map(c => c.id).join()}>
           <ReceptionRequests practiceId={practiceId} clinicians={clinicians} onBook={setBooking} />
+          <DeskContacts key={practiceId} practiceId={practiceId} clinicians={clinicians} />
           <DeskFollowupQueue practiceId={practiceId} clinicians={clinicians} refresh={refresh} onBooked={reload} />
         </Fragment>
       )}

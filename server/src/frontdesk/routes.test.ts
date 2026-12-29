@@ -868,4 +868,273 @@ describe('the front desk', { skip: !HAS_DB }, () => {
     assert.equal((await post(provider,'save',{...phrase,expectedVersion:1,spokenTrigger:'old name'})).status,409);
     const list=await (await post(provider,'list',{})).json() as Json[];assert.deepEqual([list[0]?.version,list[0]?.body],[2,'Review {{question}}.']);
   });
+
+  it('delegates one failed contact, escalates to a backup and requires clinician closure', async () => {
+    const { contactHistory, reviewDelivery } = await import('../clinical/connected/delivery-reviews.js');
+    const { doctor, desk, clinic } = await openDesk('Contact coverage');
+    const backup = await account('Covering desk');
+    const patientId = await patient(doctor, 'Shared', 'Contact');
+    const id = randomUUID();
+    const actor = { userId: doctor.id, email: doctor.email };
+    await db.adminPool.query(
+      "INSERT INTO public.practice_members(practice_id,user_id,role) VALUES($1,$2,'staff')",
+      [clinic, backup.id],
+    );
+    await db.adminPool.query("UPDATE public.patients SET phone='4165550101' WHERE id=$1", [patientId]);
+    await db.adminPool.query(
+      "INSERT INTO public.notification_log(id,physician_id,patient_id,channel,kind,status) VALUES($1,$2,$3,'email','follow-up','failed')",
+      [id, doctor.id, patientId],
+    );
+    const load = () => contactHistory(actor, { attemptId: id });
+    const scope = { practiceId: clinic, clinicianId: doctor.id };
+    const request = (who: Account, data: unknown = scope) => send(who, 'POST', '/front-desk/delivery', data);
+    const queue = async (who: Account) => {
+      const result = await request(who);
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get('cache-control'), 'no-store');
+      return (
+        (await result.json()) as {
+          items: Array<{ id: string; name: string; phone: string; backup: boolean; snapshot: string }>;
+        }
+      ).items;
+    };
+    const report = (who: Account, snapshot: string, extra = {}) =>
+      send(who, 'POST', '/front-desk/delivery/report', {
+        ...scope,
+        id,
+        snapshot,
+        outcome: 'no_answer',
+        confirmed: true,
+        ...extra,
+      });
+    assert.equal((await load()).staff.length, 1);
+    assert.equal((await request(backup)).status, 402);
+    await staffSeats(clinic, 2);
+    const open = await load();
+    const assignment = {
+      practiceId: clinic,
+      primary: open.staff.find((m) => m.name.startsWith('Desk of'))!.token,
+      backup: open.staff.find((m) => m.name === 'Covering desk')!.token,
+    };
+    const retry = {
+      id,
+      patientId,
+      snapshot: open.items[0]!.snapshot,
+      decision: 'retry',
+      confirmed: true,
+      due: open.today,
+      assignment,
+    };
+    await assert.rejects(
+      reviewDelivery(actor, { ...retry, assignment: { ...assignment, backup: assignment.primary } }),
+    );
+    await assert.rejects(
+      reviewDelivery(actor, { ...retry, assignment: { ...assignment, practiceId: otherPracticeId } }),
+    );
+    await assert.rejects(reviewDelivery(actor, { ...retry, decision: 'reached', due: undefined }));
+    assert.equal((await load()).items[0]?.revision, 0);
+    await reviewDelivery(actor, retry);
+    const before = (await load()).items[0]!;
+    assert.equal(before.handoff?.active, 'primary');
+    assert.equal((await contactHistory(actor, { filter: 'desk' })).desk, 1);
+    assert.equal((await request(otherStaff)).status, 403);
+    assert.deepEqual(await queue(backup), []);
+    const entry = (await queue(desk))[0]!;
+    assert.deepEqual(Object.keys(entry).sort(), [
+      'at',
+      'backup',
+      'channel',
+      'dob',
+      'due',
+      'id',
+      'name',
+      'overdue',
+      'phone',
+      'snapshot',
+    ]);
+    assert.deepEqual(
+      [entry.id, entry.phone, entry.name, entry.backup],
+      [id, '4165550101', 'Shared Contact', false],
+    );
+    assert.equal((await report(backup, entry.snapshot)).status, 409);
+    assert.equal((await report(desk, entry.snapshot, { confirmed: false })).status, 400);
+    await db.adminPool.query("UPDATE public.patients SET preferred_contact_method='email' WHERE id=$1", [
+      patientId,
+    ]);
+    assert.equal((await report(desk, entry.snapshot)).status, 409);
+    assert.equal((await queue(desk))[0]?.phone, null);
+    await db.adminPool.query(
+      'UPDATE public.practice_members SET is_active=false WHERE practice_id=$1 AND user_id=$2',
+      [clinic, desk.id],
+    );
+    assert.equal((await request(desk)).status, 403);
+    assert.equal((await queue(backup))[0]?.backup, true);
+    await db.adminPool.query(
+      'UPDATE public.practice_members SET is_active=true WHERE practice_id=$1 AND user_id=$2',
+      [clinic, desk.id],
+    );
+    await db.adminPool.query(
+      'UPDATE private.delivery_reviews SET due_on=public.clinic_today()-1 WHERE physician_id=$1 AND attempt_id=$2',
+      [doctor.id, id],
+    );
+    assert.deepEqual(await queue(desk), []);
+    const covered = (await queue(backup))[0]!;
+    assert.equal(covered.backup, true);
+    const current = (await load()).items[0]!;
+    assert.equal(current.handoff?.active, 'backup');
+    const results = await Promise.all([report(backup, covered.snapshot), report(backup, covered.snapshot)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.deepEqual(await queue(backup), []);
+    const close = { id, patientId, snapshot: current.snapshot, confirmed: true, decision: 'reached' };
+    await assert.rejects(reviewDelivery(actor, close));
+    const returned = await load();
+    assert.equal(returned.pending, 1);
+    assert.equal(returned.items[0]!.handoff?.reporter, 'Covering desk');
+    assert.equal(returned.items[0]!.handoff?.outcome, 'no_answer');
+    await reviewDelivery(actor, { ...close, snapshot: returned.items[0]!.snapshot });
+    assert.equal((await load()).pending, 0);
+    assert.equal((await contactHistory(actor, { filter: 'desk' })).total, 0);
+    assert.equal(
+      (
+        await db.adminPool.query(
+          "SELECT FROM public.audit_logs WHERE physician_id=$1 AND actor_id=$2 AND table_name='delivery_handoffs' AND action='update' AND record_id=$3",
+          [doctor.id, backup.id, id],
+        )
+      ).rowCount,
+      1,
+    );
+    await assert.rejects(
+      db.withActor({ userId: desk.id, email: desk.email }, (tx) =>
+        tx.query('SELECT * FROM private.delivery_work_for($1,7)', [doctor.id]),
+      ),
+      /permission denied/,
+    );
+    assert.equal(
+      (
+        await db.withActor({ userId: desk.id, email: desk.email }, (tx) =>
+          tx.query('SELECT * FROM private.delivery_handoffs WHERE attempt_id=$1', [id]),
+        )
+      ).rowCount,
+      0,
+    );
+  });
+
+  it('withdraws the assignment on revocation, new reviews or restrictions and binds SMS to its source site', async () => {
+    const { contactHistory, reviewDelivery } = await import('../clinical/connected/delivery-reviews.js');
+    const { doctor, desk, clinic } = await openDesk('Contact access');
+    const elsewhere = await practice([
+      [doctor, 'provider'],
+      [desk, 'staff'],
+    ]);
+    await staffSeats(elsewhere, 1);
+    await allow(doctor, true, elsewhere);
+    const patientId = await patient(doctor, 'Restricted', 'Contact');
+    const id = randomUUID(),
+      actor = { userId: doctor.id, email: doctor.email };
+    await db.adminPool.query(
+      `INSERT INTO private.clinic_texts(id,practice_id,physician_id,patient_id,source_id,kind,snapshot,recipient_hash,challenge,expires_at,state,provider_id)
+      VALUES($1,$2,$3,$4,gen_random_uuid(),'visit','synthetic','hidden','hidden',now(),'accepted',$1::uuid::text)`,
+      [id, clinic, doctor.id, patientId],
+    );
+    const { recordDelivery } = await import('../notifications/delivery.js');
+    assert.ok(await recordDelivery('sms', id, 'failed'));
+    const assign = async (practiceId = clinic) => {
+      const page = await contactHistory(actor, { attemptId: id });
+      await reviewDelivery(actor, {
+        id,
+        patientId,
+        snapshot: page.items[0]!.snapshot,
+        confirmed: true,
+        decision: 'retry',
+        due: page.today,
+        assignment: { practiceId, primary: page.staff.find((m) => m.practiceId === practiceId)!.token },
+      });
+    };
+    const scope = { practiceId: clinic, clinicianId: doctor.id };
+    const queue = async () =>
+      (
+        (await (await send(desk, 'POST', '/front-desk/delivery', scope)).json()) as {
+          items: { snapshot: string }[];
+        }
+      ).items;
+    await assert.rejects(assign(elsewhere));
+    await assign();
+    const first = (await queue())[0]!;
+    await allow(doctor, false, clinic);
+    assert.equal((await send(desk, 'POST', '/front-desk/delivery', scope)).status, 404);
+    await allow(doctor, true, clinic);
+    assert.deepEqual(await queue(), []);
+    await assign();
+    assert.equal(
+      (
+        await send(desk, 'POST', '/front-desk/delivery/report', {
+          ...scope,
+          id,
+          snapshot: first.snapshot,
+          outcome: 'reached',
+          confirmed: true,
+        })
+      ).status,
+      409,
+    );
+    await staffSeats(clinic, 1, 'canceled');
+    assert.equal((await send(desk, 'POST', '/front-desk/delivery', scope)).status, 402);
+    assert.equal((await contactHistory(actor, { attemptId: id })).items[0]!.handoff?.active, null);
+    await staffSeats(clinic, 1);
+    await db.adminPool.query(
+      'INSERT INTO public.practice_front_desk_policy(practice_id,require_two_factor) VALUES($1,true)',
+      [clinic],
+    );
+    assert.deepEqual(await refusal(await send(desk, 'POST', '/front-desk/delivery', scope)), [
+      403,
+      'two_factor_required',
+    ]);
+    const unavailable = await contactHistory(actor, { attemptId: id });
+    assert.equal(unavailable.items[0]?.handoff?.active, null);
+    assert.ok(!unavailable.staff.some((m) => m.practiceId === clinic));
+    await db.adminPool.query('UPDATE public.profiles SET two_factor_enabled=true WHERE user_id=$1', [
+      desk.id,
+    ]);
+    assert.equal((await queue()).length, 1);
+    const current = await contactHistory(actor, { attemptId: id });
+    await reviewDelivery(actor, {
+      id,
+      patientId,
+      snapshot: current.items[0]!.snapshot,
+      decision: 'retry',
+      due: current.today,
+      confirmed: true,
+    });
+    assert.deepEqual(await queue(), []);
+    await assign();
+    const failed = (await queue())[0]!;
+    assert.ok(await recordDelivery('sms', id, 'bounced'));
+    assert.deepEqual(await queue(), []);
+    assert.equal((await contactHistory(actor, { attemptId: id })).items[0]?.handoff, null);
+    assert.equal(
+      (await send(desk, 'POST', '/front-desk/delivery/report', {
+        ...scope, id, snapshot: failed.snapshot, outcome: 'reached', confirmed: true,
+      })).status,
+      409,
+    );
+    await assign();
+    const latest = (await queue())[0]!;
+    await db.adminPool.query(
+      "INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",
+      [doctor.id, patientId],
+    );
+    assert.deepEqual(await queue(), []);
+    assert.equal(
+      (
+        await send(desk, 'POST', '/front-desk/delivery/report', {
+          ...scope,
+          id,
+          snapshot: latest.snapshot,
+          outcome: 'reached',
+          confirmed: true,
+        })
+      ).status,
+      409,
+    );
+  });
 });

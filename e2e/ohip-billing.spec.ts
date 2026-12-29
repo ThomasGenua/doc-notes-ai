@@ -210,6 +210,13 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await board.getByLabel('Upload reference').fill('Synthetic test upload');
     await button('I uploaded this entire file through GO Secure').click();
     await expect(visit).toContainText('submitted');
+    const priorities = board.locator('details').filter({ has: page.locator('summary', { hasText: 'Recovery priorities' }) }).last();
+    const priorityHeader = priorities.locator('summary').first();
+    await priorityHeader.click();
+    await priorities.getByRole('combobox', { name: 'Filter', exact: true }).selectOption('waiting');
+    await expect(priorities.getByRole('status')).toContainText('$37.45');
+    await expect(priorities.getByRole('button', { name: new RegExp(name) })).toBeVisible();
+    await priorityHeader.click();
     const recovery = board
       .locator('details')
       .filter({

@@ -909,6 +909,14 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     const list = async (a: Actor) =>
       (await clinicOutcomes(a, 'list', {})) as {
         alerts: { owner: string; fingerprint: string; seen: string | null }[];
+        personalWeeks: {
+          signed: number;
+          assisted: number;
+          timed: number;
+          reviewMinutes: number | null;
+          unbilled: number | null;
+          outstanding: number;
+        }[];
         metrics: {
           recovered: string;
           measured: number;
@@ -962,6 +970,33 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
     assert.equal(typeof own[0]?.unbilled, 'number');
     await clinicOutcomes(other, 'sharing', { practiceId: practice, enabled: true });
     assert.equal((await list(actor)).metrics.length, 2);
+    const weeksBefore = (await list(actor)).personalWeeks;
+    assert.equal(weeksBefore.length, 2);
+    const ownNote = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query("SELECT set_config('app.clinic_time_zone','America/Toronto',true)");
+      await tx.query(
+        `INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,ai_draft,notes,status,signed_at,signed_by)
+        VALUES($1,$2,$3,'Synthetic Fixture','Test draft','Test visit','approved',
+          (public.clinic_today()-7+time '12:00') AT TIME ZONE 'America/Toronto',$2)`,
+        [ownNote, actor.userId, patient],
+      );
+      await tx.query(
+        `INSERT INTO public.pilot_metric_events(physician_id,note_id,event,duration_ms,edited_sections)
+        VALUES($1,$2,'note_approved',90000,2),($1,$2,'note_approved',90000,2)`,
+        [actor.userId, ownNote],
+      );
+    });
+    const weeks = (await list(actor)).personalWeeks;
+    assert.deepEqual(weeks[0], weeksBefore[0]);
+    assert.equal(weeks[1]!.signed, weeksBefore[1]!.signed + 1);
+    assert.equal(weeks[1]!.assisted, weeksBefore[1]!.assisted + 1);
+    assert.equal(weeks[1]!.unbilled, weeksBefore[1]!.unbilled! + 1);
+    assert.equal(weeks[1]!.timed, 1);
+    assert.equal(weeks[1]!.reviewMinutes, 1.5);
+    const otherWeeks = (await list(other)).personalWeeks;
+    assert.equal(otherWeeks[1]!.signed, 0);
+    assert.equal(otherWeeks[1]!.reviewMinutes, null);
     assert.equal((await list(other)).metrics.length, 1);
     await clinicOutcomes(other, 'sharing', { practiceId: practice, enabled: false });
     assert.equal((await list(actor)).metrics.length, 1);
@@ -1617,5 +1652,98 @@ describe('clinic operations with restricted database access', { skip: !hasDataba
       assert.equal(projection.forecast, 700);
       await tx.query('ROLLBACK TO SAVEPOINT synthetic_forecast');
     });
+  });
+
+  it('previews signed claim batches, rechecks changes atomically and never adds a replay to the balance', async () => {
+    const { accountAction } = await import('./visit-accounts.js');
+    async function fixture() {
+      const id = randomUUID(),
+        requestId = randomUUID();
+      await db.adminPool.query(
+        "INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by) VALUES($1,$2,$3,'Synthetic Fixture','Synthetic encounter evidence','approved',now(),$2)",
+        [id, actor.userId, patient],
+      );
+      const input = { id, kind: 'claim', fields };
+      const { hash } = (await accountAction(actor, 'preview', input)) as { hash: string };
+      await accountAction(actor, 'prepare', {
+        ...input,
+        requestId,
+        hash,
+        approved: true,
+        evidence: ['encounter evidence'],
+      });
+      const { requestHash } = (await accountAction(actor, 'export', { id: requestId })) as {
+        requestHash: string;
+      };
+      const seal = (revision: number, paidCents: number) =>
+        new SignJWT({
+          requestId,
+          requestHash,
+          revision,
+          reference: 'batch-' + requestId,
+          stage: 'adjusted',
+          paidCents,
+        })
+          .setIssuer('sample')
+          .setAudience('gptdoc-visit-v1')
+          .setIssuedAt()
+          .setExpirationTime('1h')
+          .setProtectedHeader({ alg: 'EdDSA' })
+          .sign(keys.privateKey);
+      return { requestId, seal };
+    }
+    const a = await fixture(),
+      b = await fixture();
+    const first = await a.seal(1, 3100),
+      second = await b.seal(1, 2900);
+    const input = { practiceId: practice, receipts: [first, second] };
+    const batch = (change: object = {}, who = actor) =>
+      accountAction(who, 'receipt-batch', { ...input, ...change }) as Promise<{
+        items: { replay: boolean }[];
+        changes: number;
+        delta: number;
+        snapshot: string;
+        saved?: boolean;
+      }>;
+    const paid = async () =>
+      (
+        await db.adminPool.query(
+          'SELECT sum(paid_cents)::int AS cents FROM private.visit_accounts WHERE id=ANY($1::uuid[])',
+          [[a.requestId, b.requestId]],
+        )
+      ).rows[0].cents;
+    await assert.rejects(batch({}, other));
+    await assert.rejects(batch({ practiceId: randomUUID() }));
+    await assert.rejects(batch({ receipts: [first, first] }));
+    await assert.rejects(batch({ receipts: [first, second.slice(0, -12) + 'invalid'] }));
+    await assert.rejects(batch({ receipts: Array(11).fill(first) }));
+    const preview = await batch();
+    const approval = { snapshot: preview.snapshot, confirmed: true };
+    assert.equal(preview.delta, 6000);
+    assert.equal(preview.changes, 2);
+    assert.equal(await paid(), 0);
+    assert.ok(!JSON.stringify(preview).includes(first));
+    await assert.rejects(batch({ approval: { ...approval, confirmed: false } }));
+    await assert.rejects(batch({ approval, receipts: [first, await b.seal(1, 2901)] }));
+    assert.equal(await paid(), 0);
+    await accountAction(actor, 'receipt', { id: b.requestId, signed: second });
+    await assert.rejects(batch({ approval }));
+    assert.equal(await paid(), 2900);
+    const next = await batch();
+    assert.equal(next.delta, 3100);
+    assert.deepEqual(
+      next.items.map((i) => i.replay),
+      [false, true],
+    );
+    const apply = () => batch({ approval: { snapshot: next.snapshot, confirmed: true } });
+    const results = await Promise.allSettled([apply(), apply()]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(await paid(), 6000);
+    assert.equal((await batch()).changes, 0);
+    const receipts = [await a.seal(2, 3000), await b.seal(2, 2600)];
+    const lower = await batch({ receipts });
+    assert.equal(lower.delta, -400);
+    await batch({ receipts, approval: { snapshot: lower.snapshot, confirmed: true } });
+    assert.equal(await paid(), 5600);
   });
 });
