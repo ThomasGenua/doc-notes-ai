@@ -62,7 +62,11 @@ COPY --from=build /app/database ./database
 COPY --from=build /app/assets ./assets
 COPY server/scripts/docker-migrate.sh ./scripts/docker-migrate.sh
 
-RUN chmod +x ./scripts/backup.sh ./scripts/restore.sh ./scripts/restore-drill.sh ./scripts/docker-migrate.sh \
+# A checkout made with umask 077 can leave root-only files after COPY.
+# Let the runtime group read the shipped files without making it their owner.
+RUN chgrp -R node ./package.json ./scripts ./migrations ./database ./assets \
+ && chmod -R g=rX ./package.json ./scripts ./migrations ./database ./assets \
+ && chmod +x ./scripts/backup.sh ./scripts/restore.sh ./scripts/restore-drill.sh ./scripts/docker-migrate.sh \
  && mkdir -p /var/backups/gptdoc \
  && chown node:node /var/backups/gptdoc
 

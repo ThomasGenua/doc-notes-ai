@@ -19,6 +19,12 @@ test ! -e .env && cp deploy/compose.env.example .env
 chmod 600 .env
 ```
 
+For a private checkout, check that the PostgreSQL container can traverse
+the read-only `deploy/initdb` mount and read `01-roles.sh` on first boot.
+This script reads passwords from the environment. Keep `.env` private.
+The API and web images grant their runtime groups read access to the
+packaged migration files and public assets during the build.
+
 Replace every placeholder and generate separate database passwords, JWT,
 TOTP and cron secrets using the commands in the example. Use URL-safe database
 passwords (for example base64url) because Compose embeds them in connection

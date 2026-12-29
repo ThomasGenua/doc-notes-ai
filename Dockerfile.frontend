@@ -33,4 +33,6 @@ COPY --from=build /app/dist /dist
 FROM nginx:1.30-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY deploy/nginx-frontend.conf /etc/nginx/conf.d/default.conf
+# Public assets copied by Vite may retain private checkout permissions.
+RUN chgrp -R nginx /usr/share/nginx/html && chmod -R g=rX /usr/share/nginx/html
 EXPOSE 80
