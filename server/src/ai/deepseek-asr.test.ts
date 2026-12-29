@@ -1,4 +1,4 @@
-﻿import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import {
@@ -8,6 +8,12 @@ import {
   deepseekAsrTranscribe,
   wavAsrChunks,
 } from './deepseek-asr.js';
+
+// config.ts validates DATABASE_URL and JWT_SIGNING_KEY at import; the boundary
+// test below only needs the module to load (same placeholder pattern as
+// boundary.test.ts), so this file stays runnable without a database.
+process.env.DATABASE_URL ??= 'postgres://gptdoc_api@localhost:5432/gptdoc';
+process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
 
 /** A canonical 44-byte PCM16 mono WAV of the given length (synthetic samples). */
 function makeWav(seconds: number, sampleRate = 16000, channels = 1, bits = 16): Buffer {

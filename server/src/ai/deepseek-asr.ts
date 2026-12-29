@@ -1,4 +1,4 @@
-﻿/**
+/**
  * DeepSeek speech-to-text: POST https://api.deepseek.com/v1/tools/asr.
  *
  * The service is whole-file only (no streaming), takes multipart/form-data

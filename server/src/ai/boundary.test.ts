@@ -92,7 +92,7 @@ describe('gateway residency', () => {
   });
 });
 
-﻿describe('DeepSeek direct path boundary', () => {
+describe('DeepSeek direct path boundary', () => {
   const KEYS = ['AI_GATEWAY_URL', 'DEEPSEEK_API_KEY', 'DEEPSEEK_API_URL', 'DEEPSEEK_ASR_URL'] as const;
 
   async function withEnv(
