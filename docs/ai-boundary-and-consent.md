@@ -69,6 +69,16 @@ loading, absent, or failed. If the boundary cannot be verified, consent cannot
 be recorded, and the gate says so. The retry only re-asks for the notice; it
 does not grant consent.
 
+## DeepSeek chat and DeepSeek transcription
+
+When `DEEPSEEK_API_KEY` is set and `AI_GATEWAY_URL` is unset, the chat host is
+`api.deepseek.com` (or the `DEEPSEEK_API_URL` override), so `gatewayHost()`
+and the consent screen name it. `AI_GATEWAY_RESIDES_IN_CANADA` is never
+honoured for a deepseek.com host - the consent stays cross-border - and
+production still requires `AI_DATA_BOUNDARY_ACKNOWLEDGED`. DeepSeek
+transcription (`AI_TRANSCRIBE_PROVIDER=deepseek`) has its own gate,
+`deepseekBoundaryRefusal()`, which checks `DEEPSEEK_ASR_URL` the same way.
+
 ## What this does not establish
 
 The endpoint's consent notice and consent kinds are product copy with their own

@@ -6,6 +6,7 @@ import { US_SIGNED_CODING_PROMPT } from './codingJurisdiction.js';
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { dataBoundaryRefusal, gatewayUrl } from './boundary.js';
+import { deepseekApiKey } from './providers.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -85,7 +86,10 @@ export function aiRoutes(app: Express): void {
       const usRoute = await routeForTransfer(request.actor, jurisdiction, 'chat');
       const boundary = !usRoute && dataBoundaryRefusal();
       if (boundary) return void response.status(503).json({ error: boundary });
-      const apiKey = process.env.AI_GATEWAY_API_KEY;
+      // Without an explicit AI_GATEWAY_URL the DeepSeek direct path is the chat
+      // provider (AGENTS.md 'Model providers'), so its key authorises the call.
+      const apiKey = process.env.AI_GATEWAY_API_KEY?.trim()
+        || (process.env.AI_GATEWAY_URL?.trim() ? '' : deepseekApiKey());
       if (!usRoute && !apiKey) return void response.status(503).json({ error: 'AI service is not configured' });
 
       let body = (request.body ?? {}) as Record<string, any>;
