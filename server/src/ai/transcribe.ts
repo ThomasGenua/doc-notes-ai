@@ -316,7 +316,9 @@ export async function transcribeUpstream(options: {
     };
   }
   if (useDeepSeek) {
-    // Whole-file text only: no segments, no diarization, so timing is 'none'.
+    // DeepSeek returns text per part, with no diarization and no word timing:
+    // the segments are the slice boundaries, so text links to the part of the
+    // recording it came from and timing is honest at that grain.
     const asr = await deepseekAsrTranscribe({
       chunks: asrChunks,
       filenamePrefix: filename,
@@ -324,7 +326,7 @@ export async function transcribeUpstream(options: {
       log,
     });
     if (!asr.ok) return { status: asr.status, error: asr.error };
-    return { text: asr.text, segments: null, timing: 'none', diarized: false };
+    return { text: asr.text, segments: asr.segments.length ? asr.segments : null, timing: asr.segments.length ? 'segment' : 'none', diarized: false };
   }
 
   const timing = providerTiming(MODEL);
