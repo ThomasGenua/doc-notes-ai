@@ -139,7 +139,16 @@ describe('DeepSeek ASR adapter', () => {
         const chunks = wavAsrChunks(makeWav(150, 16000));
         assert.equal(chunks.length, 2);
         const result = await deepseekAsrTranscribe({ chunks, filenamePrefix: 'recording.wav', log });
-        assert.deepEqual(result, { ok: true, text: 'part one part two' });
+        // Segments are the slice boundaries (110 s + 40 s here), not the
+        // provider's duration_ms - a wrong duration_ms cannot move them.
+        assert.deepEqual(result, {
+          ok: true,
+          text: 'part one part two',
+          segments: [
+            { start: 0, end: 110, text: 'part one' },
+            { start: 110, end: 150, text: 'part two' },
+          ],
+        });
         assert.equal(requests.length, 2);
         for (const request of requests) {
           assert.equal(request.url, '/v1/tools/asr');

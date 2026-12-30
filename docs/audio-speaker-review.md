@@ -35,8 +35,10 @@ the ordinary transcription rate is reused only if both models are identical.
 
 `AI_AUDIO_REVIEW_MODEL` names a model on the `gateway` transcription provider
 only; with `AI_TRANSCRIBE_PROVIDER=deepseek` (or `deepgram`) the review model is
-that provider's own (`deepseek-asr`), which returns no segment links and no
-speaker diarization.
+that provider's own. `deepseek-asr` returns no speaker diarization and no word
+timing: its one segment per transcription part spans that part only (up to
+110 s), so a quote links to the part of the recording it came from, never to a
+word or a speaker. `nova-2` returns diarized segments.
 
 The adapter recognizes the documented `gpt-4o-transcribe-diarize` model name,
 with an optional gateway prefix such as `openai/`. It sends

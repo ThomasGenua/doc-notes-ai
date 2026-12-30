@@ -4,10 +4,12 @@
  * The service is whole-file only (no streaming), takes multipart/form-data
  * with a single `file` field (16-bit PCM WAV or Ogg Opus), and caps one
  * request at 120 seconds and 8 MiB. It returns { request_id, text,
- * duration_ms } - no timestamps, no segments, no speaker labels - and has no
- * model, language or prompt field: the language is auto-detected from the
- * audio, and a clinician's language hint or the chart vocabulary cannot be
- * sent with it.
+ * duration_ms } - no word timestamps, no speaker labels - and has no model,
+ * language or prompt field: the language is auto-detected from the audio, and
+ * a clinician's language hint or the chart vocabulary cannot be sent with it.
+ * The only timing this adapter produces is the part boundary: each request
+ * covers one slice of at most ASR_CHUNK_SECONDS, and every segment it returns
+ * spans exactly the slice its text came from.
  *
  * The app records 16 kHz mono PCM16 WAV (client segments up to 8 minutes, the
  * listening index 60-second pieces), so this module slices the PCM into parts
@@ -18,6 +20,7 @@
  */
 import { deepseekApiKey, deepseekAsrUrl, providerHost } from './providers.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
+import type { ProviderSegment } from './transcribe-capabilities.js';
 
 export const DEEPSEEK_ASR_MODEL = 'deepseek-asr';
 /** Provider limits per request (api-docs.deepseek.com, checked 2026-12-29). */
@@ -109,8 +112,15 @@ export function wavAsrChunks(wav: Buffer): Buffer[] {
   return parts;
 }
 
+/** Duration in seconds of one part produced by wavAsrChunks (its PCM only). */
+export function wavPartSeconds(part: Buffer): number {
+  const sampleRate = part.readUInt32LE(24);
+  const dataBytes = part.readUInt32LE(40);
+  return dataBytes / (sampleRate * BYTES_PER_SAMPLE);
+}
+
 export type DeepSeekAsrResult =
-  | { ok: true; text: string }
+  | { ok: true; text: string; segments: ProviderSegment[] }
   | { ok: false; status: number; error: string };
 
 export interface DeepSeekAsrOptions {
@@ -126,12 +136,18 @@ export interface DeepSeekAsrOptions {
  * a transcript with a hole in it is worse than no transcript. The request
  * carries only `file` - never model, language or prompt - and the API key
  * never appears in an error string or log line.
+ *
+ * Every part becomes one segment whose start and end are that part's offsets
+ * in the recording. The provider returns no finer timing, so the text of a
+ * part is never split across segments.
  */
 export async function deepseekAsrTranscribe(options: DeepSeekAsrOptions): Promise<DeepSeekAsrResult> {
   const doFetch = options.fetchImpl ?? globalThis.fetch;
   const url = deepseekAsrUrl();
   const key = deepseekApiKey();
   const texts: string[] = [];
+  const segments: ProviderSegment[] = [];
+  let offsetSeconds = 0;
   for (const [index, chunk] of options.chunks.entries()) {
     const form = new FormData();
     const part = new Blob([new Uint8Array(chunk)], { type: 'audio/wav' });
@@ -162,10 +178,21 @@ export async function deepseekAsrTranscribe(options: DeepSeekAsrOptions): Promis
       options.log.error({ status: res.status }, 'deepseek transcription returned no text');
       return { ok: false, status: 502, error: 'Transcription failed' };
     }
+    const endSeconds = offsetSeconds + wavPartSeconds(chunk);
     const text = wire.text.trim();
-    if (text) texts.push(text);
+    if (text) {
+      texts.push(text);
+      // The segment spans the slice that produced it: no word timing exists,
+      // so a review screen can only point at this part of the recording.
+      segments.push({ start: roundSeconds(offsetSeconds), end: roundSeconds(endSeconds), text });
+    }
+    offsetSeconds = endSeconds;
   }
-  return { ok: true, text: texts.join(' ') };
+  return { ok: true, text: texts.join(' '), segments };
+}
+
+function roundSeconds(seconds: number): number {
+  return Math.round(seconds * 1000) / 1000;
 }
 
 /** Host only, for the disclosure label. */

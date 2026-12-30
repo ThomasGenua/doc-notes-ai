@@ -194,7 +194,13 @@ describe('DeepSeek ASR transcription', { skip: !HAS_DB }, () => {
     const wav = makeWav(130);
     const res = await postAudio(wav, 'recording-1.wav', 'audio/wav', 'fr');
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { text: 'first part second part' });
+    assert.deepEqual(await res.json(), {
+      text: 'first part second part',
+      segments: [
+        { start: 0, end: 110, text: 'first part' },
+        { start: 110, end: 130, text: 'second part' },
+      ],
+    });
 
     assert.equal(chatHits.length, 0, 'the chat gateway receives nothing');
     assert.equal(asrHits.length, 2, '130 s is sliced into a 110 s part and a 20 s part');

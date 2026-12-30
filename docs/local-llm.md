@@ -39,9 +39,10 @@ path (`https://api.deepseek.com/v1/chat/completions`, model `deepseek-flash`;
   `AI_TRANSCRIBE_PROVIDER=deepgram` selects it explicitly.
   `AI_TRANSCRIBE_PROVIDER=deepseek` uses DeepSeek speech-to-text
   (`POST https://api.deepseek.com/v1/tools/asr` with `DEEPSEEK_API_KEY`):
-  whole-file text only, 120 s and 8 MiB per request, so the server slices WAV
-  uploads into 110 s parts - no timestamps, diarization, language hint or
-  vocabulary prompt is sent.
+  whole-file per request, 120 s and 8 MiB at most, so the server slices WAV
+  uploads into 110 s parts. No diarization, language hint or vocabulary prompt
+  is sent; each part becomes one segment spanning its slice, so text links to
+  the part it came from rather than to a word.
 * **Vision.** `ocr-chart-import` and the assistant send `image_url` blocks.
   Use a vision-capable model (MedGemma 4B/27B multimodal builds are) or those
   features fail.
