@@ -25,19 +25,21 @@
  * on its own. Eight invented cases is a smoke test, not a measurement of
  * accuracy on real paperwork.
  */
+import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { flashModel } from '../src/ai/models.js';
 import { FORM_EVAL_CASES } from '../src/forms/evals/cases.js';
 import { formatFormEvalReport, scoreFormCase, type FormCaseResult } from '../src/forms/evals/score.js';
 import { FORM_DRAFTING_SYSTEM_PROMPT, buildFormDraftingMessage } from '../src/forms/prompt.js';
 import { checkProposal } from '../src/forms/evidence.js';
 import type { ResolvedSource } from '../src/forms/sources.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
-const MODEL = 'google/gemini-2.5-flash';
+const GATEWAY = gatewayUrl();
+const API_KEY = gatewayApiKey();
+const MODEL = flashModel();
 
 if (!API_KEY) {
   console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
+    'No AI key is set (DEEPSEEK_API_KEY, or AI_GATEWAY_API_KEY for another AI_GATEWAY_URL).\n\n' +
       'These evals measure what the model produces from a chart, so they need a\n' +
       'real gateway. There is no stub mode: a number produced against a fake\n' +
       'gateway would look like evidence and be none. The scorer itself is\n' +
@@ -61,7 +63,7 @@ for (const testCase of FORM_EVAL_CASES) {
       method: 'POST',
       headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: MODEL,
+        ...chatModel(MODEL),
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: FORM_DRAFTING_SYSTEM_PROMPT },

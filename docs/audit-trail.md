@@ -21,9 +21,9 @@ write fails.** That is deliberate: a silent gap in an audit trail is worse than
 a rejected write.
 
 **`log_phi_disclosure()` — disclosures to third parties.**
-The AI features transmit chart content to Google (Gemini, via previous application platform's AI
-gateway) and, for dictation, to OpenAI's transcription model through the same
-gateway. That is a disclosure to an external processor and is the event a
+The AI features transmit chart content to DeepSeek (or to the gateway named by
+`AI_GATEWAY_URL`) and, for dictation, audio to the configured transcription
+provider. That is a disclosure to an external processor and is the event a
 regulator is most likely to ask about, so it is recorded under its own
 `disclose` action rather than folded into `view`.
 

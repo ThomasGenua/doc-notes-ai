@@ -3,30 +3,31 @@
  * a key by itself must never cause clinical data to start leaving for a new
  * processor that the deployment operator has not assessed.
  *
- * Supported development path for GPTDoc V1 testing:
- *   DEEPSEEK_API_KEY — uses DeepSeek's OpenAI-compatible chat API
- *   (https://api.deepseek.com/v1/chat/completions) without inventing a
- *   separate gateway product. Explicit AI_GATEWAY_URL / OPENAI_* still win
- *   when set, so production gateway deployments are unchanged.
+ * Every text AI call resolves its URL, key and model here:
+ *   DeepSeek (deepseek-flash, DEEPSEEK_API_KEY) when AI_GATEWAY_URL is empty
+ *   or names api.deepseek.com. Production requires an explicit inference
+ *   endpoint (dataBoundaryRefusal). Any other AI_GATEWAY_URL is a gateway
+ *   deployment and uses AI_GATEWAY_API_KEY with AI_MODEL_FLASH / AI_MODEL_PRO.
+ *   A key is never sent to the other provider. US practices use us-routing.ts
+ *   instead.
  *
  * AI Assistant fallback:
  *   ANTHROPIC_API_KEY — used only when DeepSeek/primary chat fails with a
  *   transport/provider availability error, and only by
  *   chatCompletionWithFailover() below. Never exposed to the browser.
  *
- * Chat and transcription are configured independently. Transcription uses
- * AI_TRANSCRIBE_URL + AI_TRANSCRIBE_API_KEY when set (any OpenAI-compatible
- * /v1/audio/transcriptions server, e.g. a self-hosted Whisper), otherwise the
- * AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY as before. DeepSeek chat does not
- * serve /v1/audio/transcriptions: DeepSeek speech-to-text is a separate
- * endpoint (POST /v1/tools/asr), selected with AI_TRANSCRIBE_PROVIDER=deepseek
- * and addressed through DEEPSEEK_ASR_URL. Deepgram covers ambient transcription
- * when set, or when AI_TRANSCRIBE_PROVIDER=deepgram says so explicitly.
+ * Audio is configured separately, because deepseek-flash does not transcribe.
+ * transcribeProvider() in transcribe.ts picks the service: an OpenAI-compatible
+ * endpoint (transcribeUrl() below, e.g. a self-hosted Whisper), Deepgram, or
+ * DeepSeek speech-to-text. That last one is its own endpoint (POST
+ * /v1/tools/asr at DEEPSEEK_ASR_URL) and is used only when
+ * AI_TRANSCRIBE_PROVIDER=deepseek says so.
  */
-const DEEPSEEK_CHAT_COMPLETIONS_URL = 'https://api.deepseek.com/v1/chat/completions';
+const DEEPSEEK_CHAT_COMPLETIONS_URL = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_ASR_DEFAULT_URL = 'https://api.deepseek.com/v1/tools/asr';
 /** DeepSeek's OpenAI-compatible chat model id (AGENTS.md 'Model providers'). */
-export const DEEPSEEK_FLASH_MODEL = 'deepseek-flash';
+export const DEEPSEEK_MODEL = 'deepseek-flash';
+export const DEEPSEEK_FLASH_MODEL = DEEPSEEK_MODEL;
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 
 /** Default chat timeout for note-style calls. */
@@ -36,6 +37,12 @@ export const AI_ASSISTANT_TIMEOUT_MS = 90_000;
 
 function deepseekKey(): string {
   return process.env.DEEPSEEK_API_KEY?.trim() || '';
+}
+
+/** True when text AI goes to DeepSeek: by default, or because the URL says so. */
+export function usesDeepSeek(): boolean {
+  const explicit = process.env.AI_GATEWAY_URL?.trim();
+  return !explicit || providerHost(explicit) === 'api.deepseek.com';
 }
 
 /** The DeepSeek API key, for callers outside this module (chat gateway key, ASR). */
@@ -53,41 +60,44 @@ export function deepseekAsrUrl(): string {
   return process.env.DEEPSEEK_ASR_URL?.trim() || DEEPSEEK_ASR_DEFAULT_URL;
 }
 
-/** True when no explicit gateway URL is set and DeepSeek is the chat provider. */
-export function deepseekDirectPathActive(): boolean {
-  return Boolean(deepseekKey()) && !process.env.AI_GATEWAY_URL?.trim();
+/** The chat-completions URL for every text AI call. */
+export function gatewayUrl(): string {
+  return process.env.AI_GATEWAY_URL?.trim() || deepseekApiUrl();
 }
 
-export function openAiChatUrl(): string {
-  const explicit = process.env.AI_GATEWAY_URL?.trim();
-  if (explicit) return explicit;
-  if (deepseekKey()) return deepseekApiUrl();
-  return '';
+/** The key belonging to gatewayUrl(), or '' when it is not configured. */
+export function gatewayApiKey(): string {
+  return usesDeepSeek() ? deepseekKey() : process.env.AI_GATEWAY_API_KEY?.trim() || '';
 }
 
-export function openAiApiKey(): string {
-  return (
-    process.env.OPENAI_API_KEY?.trim()
-    || deepseekKey()
-    || process.env.AI_GATEWAY_API_KEY?.trim()
-    || ''
-  );
+/**
+ * The model fields of a chat body. DeepSeek thinks by default and answers 400
+ * to a forced tool_choice while thinking, so it is switched off there. Other
+ * gateways never see the extra field.
+ */
+export function chatModel(model: string): { model: string; thinking?: { type: 'disabled' } } {
+  return usesDeepSeek() ? { model: DEEPSEEK_MODEL, thinking: { type: 'disabled' } } : { model };
 }
 
-export function openAiFastModel(): string {
-  const explicit = process.env.OPENAI_FAST_MODEL?.trim();
-  if (explicit) return explicit;
-  // The DeepSeek id retired in 2026 is deliberately not named here: the
-  // provider-scan test asserts that dead id appears nowhere in server/src.
-  if (deepseekDirectPathActive()) return DEEPSEEK_FLASH_MODEL;
-  return 'gpt-4.1-mini';
-}
-
-export function openAiProModel(): string {
-  const explicit = process.env.OPENAI_PRO_MODEL?.trim();
-  if (explicit) return explicit;
-  if (deepseekDirectPathActive()) return DEEPSEEK_FLASH_MODEL;
-  return 'gpt-4.1';
+/**
+ * Where the gateway transcription provider sends recordings. AI_TRANSCRIBE_URL
+ * wins when set; otherwise a gateway deployment uses its own origin. DeepSeek's
+ * chat origin has no such endpoint, so with text on DeepSeek the audio needs a
+ * processor of its own and production has no default for it. Null means not
+ * configured (or not acceptable) here.
+ */
+export function transcribeUrl(production: boolean): string | null {
+  const explicit = process.env.AI_TRANSCRIBE_URL?.trim();
+  if (!explicit && usesDeepSeek()) return production ? null : 'https://ai.gateway.lovable.dev/v1/audio/transcriptions';
+  let url: URL;
+  try {
+    url = new URL(explicit || gatewayUrl());
+  } catch {
+    return null;
+  }
+  if (!explicit) return `${url.origin}/v1/audio/transcriptions`;
+  if (url.username || url.password || url.search || url.hash) return null;
+  return production && url.protocol !== 'https:' ? null : url.href;
 }
 
 export function deepgramApiUrl(): string {
@@ -181,9 +191,8 @@ export function postCompatibleChat(url: string, key: string, body: object, signa
 /**
  * One chat call, with the one failover this deployment actually has.
  *
- * The primary is the OpenAI-compatible endpoint behind openAiChatUrl() — in a
- * deployment with no AI_GATEWAY_URL that is DeepSeek, and that is the only
- * case this helper serves: a gateway deployment posts to gatewayUrl() itself
+ * The primary is DeepSeek (usesDeepSeek()), the only case this helper serves:
+ * a gateway deployment posts to gatewayUrl() itself
  * and never reaches here. Anthropic is tried once, and only for a
  * transport/provider-availability failure. A 400/401/403/404/413/422 is a
  * content, auth or contract problem, so failing over would hide it and pay a
@@ -198,29 +207,29 @@ export async function chatCompletionWithFailover(
   const doFetch = request.fetchImpl ?? globalThis.fetch;
   const timeoutMs = request.timeoutMs ?? AI_CHAT_TIMEOUT_MS;
 
-  if (process.env.AI_GATEWAY_URL?.trim()) {
-    // Callers branch on AI_GATEWAY_URL before choosing this helper. Reaching
+  if (!usesDeepSeek()) {
+    // Callers branch on usesDeepSeek() before choosing this helper. Reaching
     // here means that branch is wrong, and silently using DeepSeek would send
     // patient content somewhere the gateway deployment did not assess.
     throw new AiProviderNotConfiguredError(
-      'AI_GATEWAY_URL is set; the chat failover helper is only used by direct-provider deployments.',
+      'AI_GATEWAY_URL names another gateway; the chat failover helper is only used by direct-provider deployments.',
     );
   }
 
-  const primaryUrl = openAiChatUrl();
-  const primaryKey = openAiApiKey();
-  if (!primaryUrl || !primaryKey) {
+  const primaryUrl = gatewayUrl();
+  const primaryKey = gatewayApiKey();
+  if (!primaryKey) {
     throw new AiProviderNotConfiguredError(
       'No primary chat provider is configured. Set DEEPSEEK_API_KEY, or configure AI_GATEWAY_URL with AI_GATEWAY_API_KEY.',
     );
   }
 
-  const primaryModel = openAiFastModel();
+  const primaryModel = DEEPSEEK_MODEL;
   let primary: Response | null = null;
   let primaryError: unknown;
   try {
     primary = await postCompatibleChat(primaryUrl, primaryKey, {
-      model:primaryModel, max_tokens:request.maxTokens,
+      ...chatModel(primaryModel), max_tokens:request.maxTokens,
       messages:[{role:'system',content:request.system},{role:'user',content:request.user}],
     }, AbortSignal.timeout(timeoutMs), doFetch);
   } catch (err) {

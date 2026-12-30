@@ -113,10 +113,10 @@ from overwriting a newer sign-in. A missing, expired or revoked cookie still
 correctly returns 401; the historical isolated 401 cannot be conclusively
 attributed without its error code.
 
-AI transcription sends audio to the configured gateway origin at
-/v1/audio/transcriptions; generation sends selected encounter text to
-AI_GATEWAY_URL. The fallback is Lovable, classified as outside Canada.
-Production requires an explicit endpoint and AI_DATA_BOUNDARY_ACKNOWLEDGED.
+AI generation sends selected encounter text to AI_GATEWAY_URL, or to DeepSeek
+when it is empty. Audio goes to a separate transcription provider (see "Keeping
+AI processing in Canada" below). Both defaults are classified as outside Canada.
+Production requires an HTTPS endpoint and AI_DATA_BOUNDARY_ACKNOWLEDGED.
 Do not enable that acknowledgement or claim Canadian processing without
 verifying the actual provider contract, region, storage and retention. The
 public policy no longer contradicts the code, but deployment geography was
@@ -212,27 +212,30 @@ Cloudflare snippets above. After deploying, run `node deploy/check-realtime.mjs`
 
 ### Keeping AI processing in Canada
 
-The default gateway sends identifiable encounter text, and audio when
-transcription is used, to `ai.gateway.lovable.dev`. That is classified as
-outside Canada. To keep processing in Canada, set all four of these in the API
-environment:
+By default identifiable encounter text goes to DeepSeek (`api.deepseek.com`),
+which stores data in China. Audio goes to the service `AI_TRANSCRIBE_PROVIDER`
+selects. That is classified as outside Canada. To keep processing in Canada, set
+all four of these, and `AI_MODEL_FLASH`, in the API environment. Leave
+`AI_TRANSCRIBE_PROVIDER` and `AI_TRANSCRIBE_URL` empty: the in-Canada setting
+below describes `AI_GATEWAY_URL` only, so it would not notice audio going
+elsewhere.
 
 - `AI_GATEWAY_URL`: the HTTPS chat-completions URL of a Canadian-resident or
   self-hosted, OpenAI-compatible gateway. It must have no credentials, query or
   fragment in the URL. Transcription uses `<same origin>/v1/audio/transcriptions`,
-  so that origin must serve transcription too. Several features request the
-  model `google/gemini-2.5-flash` by name, so the gateway has to accept or map
-  that name.
+  so that origin must serve transcription too. Set `AI_MODEL_FLASH` to the model
+  id that gateway serves.
 - `AI_GATEWAY_API_KEY`: that gateway's key.
 - `AI_DATA_BOUNDARY_ACKNOWLEDGED=true`: only after the PHIPA privacy impact
   assessment is done for that gateway. Production AI refuses requests without
   it.
 - `AI_GATEWAY_RESIDES_IN_CANADA=true`: this switches consent to the in-Canada
-  wording. It is ignored for any `*.lovable.dev` host, and it is an operator
-  attestation, not something the app verifies.
+  wording. It is ignored for DeepSeek and any `*.lovable.dev` host, and it is an
+  operator attestation, not something the app verifies.
 
-`server/src/ai/providers.ts` mentions DeepSeek, Anthropic and Deepgram keys,
-but no module imports it. Setting those keys does not currently route any data.
+`server/src/ai/providers.ts` resolves the URL, key and model for every text call
+outside US practices. `ANTHROPIC_API_KEY` is used only by deep research, when
+DeepSeek is unavailable.
 
 ### Local verification without the document tools
 

@@ -12,8 +12,9 @@ for(const language of ['en','fr'])it(`publishes customer-facing privacy and Cana
   state.language=language;render(<HelmetProvider><MemoryRouter><Privacy/></MemoryRouter></HelmetProvider>);
   const text=document.body.textContent!;
   expect(text).not.toMatch(/NPI|AI_GATEWAY|multi-region|multi-régions|not yet configured|repository|dépôt|row-level security/);
-  expect(text).toContain('CPSO');expect(text).toContain('Lovable');
+  expect(text).toContain('CPSO');expect(text).toContain('DeepSeek');expect(text).not.toContain('Lovable');
   expect(text).toMatch(language==='en'?/outside Canada/:/hors du Canada/);
+  expect(text).toMatch(language==='en'?/stores data in China/:/conserve les données en Chine/);
   expect(screen.getAllByRole('link',{name:'privacy@gptdoc.ai'}).every(a=>a.getAttribute('href')==='mailto:privacy@gptdoc.ai')).toBe(true);
   expect(text).toContain(language==='en'?'production service refuses AI processing':'production refuse le traitement IA');
 });

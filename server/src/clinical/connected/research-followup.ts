@@ -3,6 +3,7 @@ import {z} from 'zod';
 import type {Actor} from '../../db.js';
 import {config} from '../../config.js';
 import {dataBoundaryRefusal,gatewayUrl} from '../../ai/boundary.js';
+import { chatModel, gatewayApiKey } from '../../ai/providers.js';
 import {assertAiAccess} from '../../billing/access.js';
 import {parse,WorkflowError} from './shared.js';
 import {boundedText,parseMedline,retrieve,withProvider,type ResearchSource} from './research.js';
@@ -34,7 +35,7 @@ export async function researchFollowup(actor:Actor,raw:unknown){
   if(!config.AI_RESEARCH_FOLLOWUPS_ENABLED)throw new WorkflowError(503,'Model-assisted follow-ups are disabled. You can still find passages in the selected abstracts.');
   await refuseLegacyEgress(actor, 'external research');
   const refusal=dataBoundaryRefusal();if(refusal)throw new WorkflowError(503,refusal);
-  const key=process.env.AI_GATEWAY_API_KEY;if(!key)throw new WorkflowError(503,'The research model is not configured.');
+  const key=gatewayApiKey();if(!key)throw new WorkflowError(503,'The research model is not configured.');
   await assertAiAccess(actor.userId);
   const ids=body.sources.map(s=>s.pmid);
   const sources=await withProvider(actor,async()=>parseMedline(await retrieve('efetch',{id:ids.join(','),rettype:'medline',retmode:'text'}),ids));
@@ -45,7 +46,7 @@ export async function researchFollowup(actor:Actor,raw:unknown){
   let rawAnswer:unknown;
   try{
     const res=await fetch(gatewayUrl(),{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
-      body:JSON.stringify({model:flashModel(),max_tokens:2400,messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({
+      body:JSON.stringify({...chatModel(flashModel()),max_tokens:2400,messages:[{role:'system',content:instructions},{role:'user',content:JSON.stringify({
         previousQuestions:body.previousQuestions,question:body.question,sources:sources.map(({pmid,title,abstract})=>({pmid,title,abstract})),
       })}]})});
     const wire=JSON.parse(await boundedText(res,45000));

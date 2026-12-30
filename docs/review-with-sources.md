@@ -225,7 +225,7 @@ dictation-only line, an accented consultation, and a clean note — scored on
 whether the planted defect was found, whether correct lines were left alone,
 whether each quote is verbatim in a source, and whether it points at one place.
 The last two are new dependencies this screen introduced and nothing measured
-before. Needs `AI_GATEWAY_API_KEY`; the scorer itself is covered by
+before. Needs `DEEPSEEK_API_KEY`; the scorer itself is covered by
 `server/src/ai/evals/review-score.test.ts` and runs without one.
 
 ## Known limitations

@@ -3,7 +3,8 @@ import { it } from 'node:test';
 import { allowedProviders, resolveUsRoute } from './us-routing.js';
 import { usChat, usTranscribe, transcriptText } from './us-adapters.js';
 import { pieceWav } from './wav-review.js';
-import { openAiChatUrl, openAiFastModel, anthropicModel } from './providers.js';
+import { flashModel } from './models.js';
+import { gatewayUrl, anthropicModel } from './providers.js';
 
 it('distinguishes an unset US list from an empty replacement list', () => {
   assert.deepEqual([...allowedProviders(undefined)], ['aws-bedrock','aws-transcribe','self-hosted-openai']);
@@ -65,9 +66,9 @@ it('sends PCM samples only to the Transcribe adapter and retains final results o
     async()=>{assert.fail('Unsupported language reached provider');}),{name:'Error',message:''});
 });
 for (const country of ['CA','GB'] as const) it(`preserves ${country} legacy provider and model resolution`,()=>{
-  const before=[openAiChatUrl(),openAiFastModel(),anthropicModel()];
+  const before=[gatewayUrl(),flashModel(),anthropicModel()];
   const env={US_PHI_CHAT_PROVIDER:'aws-bedrock',US_PHI_ALLOWED_PROVIDERS:''};
   assert.equal(resolveUsRoute(country,'chat',env),null);
   assert.equal(resolveUsRoute(country,'transcription',env),null);
-  assert.deepEqual([openAiChatUrl(),openAiFastModel(),anthropicModel()],before);
+  assert.deepEqual([gatewayUrl(),flashModel(),anthropicModel()],before);
 });

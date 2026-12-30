@@ -3,6 +3,7 @@ import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { chatModel, gatewayApiKey } from '../ai/providers.js';
 import { patientConsentRefusal } from '../ai/consent.js';
 import { accountAccess, aiEntryRefusal, aiSpendRefusal } from '../billing/access.js';
 import { flashModel } from '../ai/models.js';
@@ -62,7 +63,7 @@ export function triageMessageRoutes(app: Express): void {
     if (boundary) return res.status(503).json({ error: boundary });
 
     const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    const apiKey = gatewayApiKey();
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
     // One paid model call per message below. Whether the account may make any
@@ -138,7 +139,7 @@ export function triageMessageRoutes(app: Express): void {
           signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: flashModel(),
+            ...chatModel(flashModel()),
             messages: [
               { role: 'system', content: SYSTEM },
               { role: 'user', content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },

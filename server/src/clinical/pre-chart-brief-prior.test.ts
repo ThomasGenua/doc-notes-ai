@@ -34,7 +34,7 @@ describe('pre-chart brief: the chosen comparison visit', { skip: !HAS_DB }, () =
   const benVisit = randomUUID();
 
   before(async () => {
-    process.env.AI_GATEWAY_API_KEY ??= 'test-only-not-a-real-key';
+    process.env.DEEPSEEK_API_KEY ??= 'test-only-not-a-real-key';
     const { buildApp } = await import('../app.js');
     const { issueAccessToken } = await import('../auth/tokens.js');
     db = await import('../db.js');

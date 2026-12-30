@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { AI_FUNCTIONS, resolveSpec, type MessageContent } from './registry.js';
 import { codingJurisdictionOf, dependsOnJurisdiction } from './codingJurisdiction.js';
 
@@ -52,11 +53,14 @@ describe('verify-note-grounding prompt', () => {
     assert.equal(spec.patientIdFrom({}), null);
   });
 
-  it('uses the stronger model', () => {
+  it('asks for the stronger tier', () => {
     // This one reads a transcript and a note side by side and has to notice a
     // changed dose or a flipped laterality. It is the wrong place to save on
     // the cheap tier, and it runs once per note rather than per keystroke.
-    assert.match(spec.model, /pro/);
+    // Read from the source because DeepSeek serves both tiers with one model,
+    // so the resolved id cannot show which tier was asked for.
+    const source = readFileSync(new URL('./registry.ts', import.meta.url), 'utf8');
+    assert.match(source, /'verify-note-grounding': \{\s+requiresEncounterConsent: true,\s+model: PRO,/);
   });
 });
 

@@ -2,6 +2,7 @@ import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { limiter } from '../middleware.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { chatModel, gatewayApiKey } from '../ai/providers.js';
 import { describeUpstreamFailure } from '../ai/upstreamFailure.js';
 import { flashModel } from '../ai/models.js';
 
@@ -70,7 +71,7 @@ export function publicSymptomCheckerRoutes(app: Express): void {
         });
       }
 
-      const apiKey = process.env.AI_GATEWAY_API_KEY;
+      const apiKey = gatewayApiKey();
       if (!apiKey) {
         req.log.error('AI_GATEWAY_API_KEY is not configured');
         return void res.status(503).json({ error: 'This service is not configured yet.' });
@@ -91,7 +92,7 @@ export function publicSymptomCheckerRoutes(app: Express): void {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: MODEL,
+            ...chatModel(MODEL),
             messages: [
               { role: 'system', content: systemPrompt(parsed.language) },
               { role: 'user', content: userMessage(parsed) },

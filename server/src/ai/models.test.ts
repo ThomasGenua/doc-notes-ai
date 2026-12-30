@@ -1,26 +1,28 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { flashModel, proModel } from './models.js';
 
+// These are gateway-deployment settings; DeepSeek ignores them (providers.test.ts).
+const savedUrl = process.env.AI_GATEWAY_URL;
+beforeEach(() => { process.env.AI_GATEWAY_URL = 'https://gateway.example.ca/v1/chat/completions'; });
 const saved = {
   flash: process.env.AI_MODEL_FLASH,
   pro: process.env.AI_MODEL_PRO,
   deepseek: process.env.DEEPSEEK_API_KEY,
-  gateway: process.env.AI_GATEWAY_URL,
-};
-const restore = (key: string, value: string | undefined) => {
-  if (value === undefined) delete process.env[key]; else process.env[key] = value;
 };
 afterEach(() => {
-  restore('AI_MODEL_FLASH', saved.flash);
-  restore('AI_MODEL_PRO', saved.pro);
-  restore('DEEPSEEK_API_KEY', saved.deepseek);
-  restore('AI_GATEWAY_URL', saved.gateway);
+  for (const [k, v] of [
+    ['AI_GATEWAY_URL', savedUrl],
+    ['AI_MODEL_FLASH', saved.flash],
+    ['AI_MODEL_PRO', saved.pro],
+    ['DEEPSEEK_API_KEY', saved.deepseek],
+  ] as const) {
+    if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 });
 
 test('defaults to the hosted gateway model ids', () => {
   delete process.env.AI_MODEL_FLASH; delete process.env.AI_MODEL_PRO;
-  delete process.env.DEEPSEEK_API_KEY; delete process.env.AI_GATEWAY_URL;
   assert.equal(flashModel(), 'google/gemini-2.5-flash');
   assert.equal(proModel(), 'google/gemini-2.5-pro');
 });
@@ -53,10 +55,11 @@ test('with AI_GATEWAY_URL set the gateway defaults stay Gemini', () => {
   assert.equal(proModel(), 'google/gemini-2.5-pro');
 });
 
-test('an explicit AI_MODEL_FLASH wins over the DeepSeek default', () => {
-  delete process.env.AI_MODEL_PRO; delete process.env.AI_GATEWAY_URL;
+test('DeepSeek ignores the gateway model overrides', () => {
+  delete process.env.AI_GATEWAY_URL;
   process.env.DEEPSEEK_API_KEY = 'test-deepseek-key';
   process.env.AI_MODEL_FLASH = 'local-model';
-  assert.equal(flashModel(), 'local-model');
-  assert.equal(proModel(), 'local-model');
+  process.env.AI_MODEL_PRO = 'local-model-pro';
+  assert.equal(flashModel(), 'deepseek-flash');
+  assert.equal(proModel(), 'deepseek-flash');
 });

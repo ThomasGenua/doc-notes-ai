@@ -1,4 +1,5 @@
 /** Synthetic note fidelity harness. Default mode makes NO network requests. */
+import { gatewayApiKey } from '../src/ai/providers.js';
 import { execFileSync } from 'node:child_process';
 import { open, readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -41,8 +42,8 @@ async function main() {
     return report.automatedChecksPassed ? 0 : 1;
   }
   if (!values.output) throw new Error('Explicit capture requires --output NEW_FILE (never overwritten).');
-  const url = gatewayUrl(process.env.AI_GATEWAY_URL), apiKey = process.env.AI_GATEWAY_API_KEY;
-  if (!apiKey?.trim()) throw new Error('Set AI_GATEWAY_API_KEY in the operator environment, not in an argument or committed file.');
+  const url = gatewayUrl(process.env.AI_GATEWAY_URL), apiKey = gatewayApiKey();
+  if (!apiKey) throw new Error('Set DEEPSEEK_API_KEY (or AI_GATEWAY_API_KEY for another gateway) in the operator environment, not in an argument or committed file.');
   // Reserve before any paid call. Interruption leaves an empty, invalid capture,
   // never a partial file that can pass. No default PHI or provider output in logs.
   const file = await open(values.output, 'wx', 0o600);

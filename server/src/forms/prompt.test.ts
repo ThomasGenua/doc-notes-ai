@@ -15,6 +15,10 @@ const source: ResolvedSource = {
 };
 
 describe('the system prompt states the rules the feature depends on', () => {
+  it('says JSON, without which DeepSeek refuses the JSON mode this route asks for', () => {
+    assert.match(FORM_DRAFTING_SYSTEM_PROMPT, /JSON/);
+  });
+
   it('makes an unquotable answer a non-answer', () => {
     assert.match(FORM_DRAFTING_SYSTEM_PROMPT, /an answer you cannot quote from a named source is not an answer/i);
   });

@@ -8,9 +8,13 @@ import {
   anthropicMessagesUrl,
   anthropicModel,
   chatCompletionWithFailover,
-  openAiChatUrl,
-  openAiFastModel,
+  gatewayUrl,
+  chatModel,
+  gatewayApiKey,
+  transcribeUrl,
 } from './providers.js';
+import { flashModel, proModel } from './models.js';
+import { AI_FUNCTIONS, resolveSpec } from './registry.js';
 
 /**
  * The one chat path, offline.
@@ -26,9 +30,9 @@ import {
 const ENV_KEYS = [
   'AI_GATEWAY_URL',
   'AI_GATEWAY_API_KEY',
-  'OPENAI_API_KEY',
-  'OPENAI_FAST_MODEL',
-  'OPENAI_PRO_MODEL',
+  'AI_MODEL_FLASH',
+  'AI_MODEL_PRO',
+  'AI_TRANSCRIBE_URL',
   'DEEPSEEK_API_KEY',
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_API_URL',
@@ -84,7 +88,7 @@ describe('chatCompletionWithFailover', () => {
       });
 
       assert.equal(calls.length, 1);
-      assert.equal(requestFrom(calls, 0).url, 'https://api.deepseek.com/v1/chat/completions');
+      assert.equal(requestFrom(calls, 0).url, 'https://api.deepseek.com/chat/completions');
       const body = bodyOf(requestFrom(calls, 0));
       assert.equal(body.model, 'deepseek-flash');
       assert.equal(body.max_tokens, 321);
@@ -117,7 +121,7 @@ describe('chatCompletionWithFailover', () => {
       });
 
       assert.equal(calls.length, 2);
-      assert.equal(requestFrom(calls, 0).url, 'https://api.deepseek.com/v1/chat/completions');
+      assert.equal(requestFrom(calls, 0).url, 'https://api.deepseek.com/chat/completions');
       assert.equal(anthropicMessagesUrl(), 'https://api.anthropic.com/v1/messages');
       assert.equal(requestFrom(calls, 1).url, anthropicMessagesUrl());
       const body = bodyOf(requestFrom(calls, 1));
@@ -221,10 +225,10 @@ describe('chatCompletionWithFailover', () => {
       process.env.AI_GATEWAY_API_KEY = 'gateway-key';
       process.env.DEEPSEEK_API_KEY = 'test-deepseek-key';
 
-      assert.equal(openAiChatUrl(), 'https://gateway.example.ca/v1/chat/completions');
-      // The DeepSeek branch is not taken: the fast model stays the gateway
-      // default rather than deepseek-flash.
-      assert.equal(openAiFastModel(), 'gpt-4.1-mini');
+      assert.equal(gatewayUrl(), 'https://gateway.example.ca/v1/chat/completions');
+      // Neither the DeepSeek key nor its extra body field reaches the gateway.
+      assert.equal(gatewayApiKey(), 'gateway-key');
+      assert.deepEqual(chatModel('gateway-model'), { model: 'gateway-model' });
 
       let calls = 0;
       await assert.rejects(
@@ -243,6 +247,85 @@ describe('chatCompletionWithFailover', () => {
     } finally {
       restoreEnv(saved);
     }
+  });
+});
+
+describe('DeepSeek is the text provider for everything', () => {
+  for (const url of [undefined, 'https://api.deepseek.com/chat/completions']) {
+    it(`uses its URL, key and model with AI_GATEWAY_URL ${url ? 'naming it' : 'empty'}`, () => {
+      const saved = saveEnv();
+      try {
+        clearChatEnv();
+        if (url) process.env.AI_GATEWAY_URL = url;
+        process.env.AI_GATEWAY_API_KEY = 'other-provider-key';
+        process.env.AI_MODEL_FLASH = 'google/left-over';
+        process.env.AI_MODEL_PRO = 'google/left-over-pro';
+        assert.equal(gatewayUrl(), 'https://api.deepseek.com/chat/completions');
+        assert.equal(gatewayApiKey(), '', "another provider's key is never sent to DeepSeek");
+        process.env.DEEPSEEK_API_KEY = 'ds-key';
+        assert.equal(gatewayApiKey(), 'ds-key');
+        assert.equal(flashModel(), 'deepseek-flash');
+        assert.equal(proModel(), 'deepseek-flash');
+        // Forced tool calls answer 400 while DeepSeek is thinking.
+        assert.deepEqual(chatModel(proModel()), { model: 'deepseek-flash', thinking: { type: 'disabled' } });
+      } finally {
+        restoreEnv(saved);
+      }
+    });
+  }
+
+  it('never derives an audio address from DeepSeek, and has no production default for it', () => {
+    const saved = saveEnv();
+    try {
+      clearChatEnv();
+      for (const url of ['', 'https://api.deepseek.com/chat/completions']) {
+        process.env.AI_GATEWAY_URL = url;
+        assert.equal(transcribeUrl(true), null);
+        assert.equal(transcribeUrl(false), 'https://ai.gateway.lovable.dev/v1/audio/transcriptions');
+      }
+      // A gateway deployment keeps audio on its own origin...
+      process.env.AI_GATEWAY_URL = 'https://gateway.example.ca/v1/chat/completions';
+      assert.equal(transcribeUrl(true), 'https://gateway.example.ca/v1/audio/transcriptions');
+      process.env.AI_GATEWAY_URL = 'not a url';
+      assert.equal(transcribeUrl(true), null);
+      // ...unless AI_TRANSCRIBE_URL names another one, which wins wherever text goes.
+      for (const url of ['https://api.deepseek.com/chat/completions', 'https://gateway.example.ca/v1/chat/completions']) {
+        process.env.AI_GATEWAY_URL = url;
+        process.env.AI_TRANSCRIBE_URL = 'https://speech.example.ca/v1/audio/transcriptions';
+        assert.equal(transcribeUrl(true), 'https://speech.example.ca/v1/audio/transcriptions');
+        for (const bad of ['http://speech.example.ca/x', 'https://u:p@speech.example.ca/x', 'https://speech.example.ca/x?k=1', 'nope']) {
+          process.env.AI_TRANSCRIBE_URL = bad;
+          assert.equal(transcribeUrl(true), null);
+        }
+      }
+    } finally {
+      restoreEnv(saved);
+    }
+  });
+
+  it('says JSON in every JSON-mode prompt, which DeepSeek requires', () => {
+    const requests: Array<[string, Record<string, unknown>]> = [
+      ...Object.keys(AI_FUNCTIONS).map((name): [string, Record<string, unknown>] => [name, {}]),
+      ['analyze-denial', {}],
+      ['analyze-denial', { mode: 'appeal' }],
+      ['visit-copilot', {}],
+      ['visit-copilot', { mode: 'icd10-suggestions' }],
+    ];
+    for (const [name, body] of requests) {
+      const spec = resolveSpec(name, body);
+      if (spec.json) assert.match(spec.systemPrompt, /json/i, name);
+    }
+  });
+
+  it('leaves no chat call resolving its own key or hard-coding a model', () => {
+    const own = ['process.env.AI', 'GATEWAY_API_KEY'].join('_');
+    const offenders = sourceFiles(SRC_ROOT)
+      .filter((file) => !file.endsWith('.test.ts') && !/[\\/]ai[\\/](providers|transcribe)\.ts$/.test(file))
+      .filter((file) => {
+        const text = readFileSync(file, 'utf8');
+        return text.includes(own) || /\bmodel: ?(flashModel|proModel)\(\)/.test(text);
+      });
+    assert.deepEqual(offenders, []);
   });
 });
 

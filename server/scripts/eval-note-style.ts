@@ -45,6 +45,7 @@
  * src/ai/routes.ts appends it (the documentation preference block). Putting it
  * in the system prompt would measure a request the application never sends.
  */
+import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { EVAL_CASES } from '../src/ai/evals/cases.js';
 import { scoreCase, summarizeRun, type CaseResult } from '../src/ai/evals/score.js';
@@ -65,12 +66,12 @@ import {
   type NoteStyle,
 } from '../src/ai/style.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
+const GATEWAY = gatewayUrl();
+const API_KEY = gatewayApiKey();
 
 if (!API_KEY) {
   console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
+    'No AI key is set (DEEPSEEK_API_KEY, or AI_GATEWAY_API_KEY for another AI_GATEWAY_URL).\n\n' +
       'This measures what the model does with a style instruction, so it needs a\n' +
       'real gateway. There is no stub mode: a number produced against a fake\n' +
       'gateway would look like evidence and be none.',
@@ -131,7 +132,7 @@ async function generate(
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: spec.model,
+      ...chatModel(spec.model),
       messages: [
         { role: 'system', content: spec.systemPrompt },
         { role: 'user', content: userMessage },

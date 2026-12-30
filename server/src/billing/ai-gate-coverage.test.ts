@@ -18,7 +18,7 @@ import { describe, it } from 'node:test';
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** A fetch whose first argument is the chat gateway or the transcription endpoint. */
-const MODEL_CALL = /\bfetch\(\s*(GATEWAY\b|TRANSCRIBE_URL\b|gatewayUrl\(\))/;
+const MODEL_CALL = /\bfetch\(\s*(GATEWAY\b|gatewayAudioUrl\b|gatewayUrl\(\)|TRANSCRIBE_URL\b)/;
 /** Any of the functions in billing/access.ts that decide and count. */
 const ASKS = /\b(aiAccessRefusal|aiSpendRefusal|assertAiAccess)\(/;
 

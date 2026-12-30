@@ -3,7 +3,7 @@
  *
  *   npm run eval:review
  *
- * Requires AI_GATEWAY_API_KEY. There is no stub mode, for the reason the other
+ * Requires DEEPSEEK_API_KEY. There is no stub mode, for the reason the other
  * eval runners give: a number produced against a fake gateway looks like a
  * score, means nothing, and someone eventually quotes it.
  *
@@ -33,6 +33,7 @@
  * that restates a finding well. A falling number is worth investigating, not
  * proof the output got worse.
  */
+import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { REVIEW_EVAL_CASES } from '../src/ai/evals/review-cases.js';
 import {
@@ -41,12 +42,12 @@ import {
   type ReviewCaseResult,
 } from '../src/ai/evals/review-score.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
+const GATEWAY = gatewayUrl();
+const API_KEY = gatewayApiKey();
 
 if (!API_KEY) {
   console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
+    'No AI key is set (DEEPSEEK_API_KEY, or AI_GATEWAY_API_KEY for another AI_GATEWAY_URL).\n\n' +
       'These evals measure what the grounding audit returns for a real note, so\n' +
       'they need a real gateway. The scorer itself is covered by\n' +
       'src/ai/evals/review-score.test.ts and runs without one.',
@@ -84,7 +85,7 @@ async function audit(testCase: (typeof REVIEW_EVAL_CASES)[number]): Promise<unkn
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: spec.model,
+      ...chatModel(spec.model),
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: spec.systemPrompt },

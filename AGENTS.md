@@ -8,13 +8,18 @@
 
 ## Model providers
 
-- `server/src/ai/providers.ts` is the whole switch. DeepSeek is primary when
-  `DEEPSEEK_API_KEY` is set and no `AI_GATEWAY_URL` is configured; the id is
-  `deepseek-flash`.
+- `server/src/ai/providers.ts` is the whole switch for text AI (US practices use
+  `us-routing.ts`). DeepSeek serves every call when `AI_GATEWAY_URL` is empty or
+  names `api.deepseek.com`; the id is `deepseek-flash`. New chat calls use
+  `gatewayUrl()`, `gatewayApiKey()` and `chatModel()`, never their own env reads.
+- `deepseek-flash` does not transcribe. `transcribeProvider()` in `transcribe.ts`
+  picks the audio service: an OpenAI-compatible endpoint (`transcribeUrl()`),
+  Deepgram, or DeepSeek's separate speech-to-text (`AI_TRANSCRIBE_PROVIDER=deepseek`).
+- A prompt that asks for JSON mode must contain the word JSON; DeepSeek requires it.
 - The Anthropic path (`ANTHROPIC_MODEL`, default `claude-sonnet-5-5`) stays as a
-  failover used only when the primary chat call fails. That is deliberate: this
-  is a clinical-notes app, and it is the only path when DeepSeek returns a
-  transport error. Do not delete it to simplify the code.
+  failover used only by deep research, when the primary chat call fails. That is
+  deliberate: this is a clinical-notes app, and it is the only path when DeepSeek
+  returns a transport error. Do not delete it to simplify the code.
 - `deepseek-chat` is retired; finding it means a bug.
 
 ## Handoff: 2026-11-26

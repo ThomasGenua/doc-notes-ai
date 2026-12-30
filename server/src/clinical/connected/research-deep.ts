@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { config } from '../../config.js';
 import { dataBoundaryRefusal, gatewayHost, gatewayUrl } from '../../ai/boundary.js';
-import { AiProviderNotConfiguredError, chatCompletionWithFailover } from '../../ai/providers.js';
+import { AiProviderNotConfiguredError, chatCompletionWithFailover, chatModel, gatewayApiKey, usesDeepSeek } from '../../ai/providers.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { accountRegion } from '../../account/workspace-region.js';
 import { loadOntarioIndex, ontarioListing } from '../ontario-formulary.js';
@@ -419,11 +419,11 @@ Rules:
       });
 
       let content: string;
-      if (process.env.AI_GATEWAY_URL?.trim()) {
+      if (!usesDeepSeek()) {
         // Gateway deployment: unchanged. This is the endpoint and model the
         // production pilot was assessed for, and the boundary gate above has
         // already refused a production start without a usable URL.
-        const key = process.env.AI_GATEWAY_API_KEY;
+        const key = gatewayApiKey();
         if (!key) throw new WorkflowError(503, 'The research model is not configured.');
         const response = await fetch(gatewayUrl(), {
           method: 'POST',
@@ -431,7 +431,7 @@ Rules:
           signal: AbortSignal.timeout(75_000),
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: flashModel(),
+            ...chatModel(flashModel()),
             max_tokens: 4500,
             messages: [
               { role: 'system', content: systemPrompt },

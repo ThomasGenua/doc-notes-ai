@@ -3,11 +3,12 @@
 Chat features post to `AI_GATEWAY_URL` using the OpenAI chat-completions shape.
 Any server that speaks it can be the AI backend. Model ids were previously
 hard-coded to `google/gemini-2.5-flash` / `google/gemini-2.5-pro`; they are now
-read from `AI_MODEL_FLASH` / `AI_MODEL_PRO` (server/src/ai/models.ts). Unset
-keeps the old values, so hosted deployments do not change. With no
-`AI_GATEWAY_URL` and `DEEPSEEK_API_KEY` set, chat goes to the DeepSeek direct
-path (`https://api.deepseek.com/v1/chat/completions`, model `deepseek-flash`;
-`DEEPSEEK_API_URL` overrides the URL).
+read from `AI_MODEL_FLASH` / `AI_MODEL_PRO` (server/src/ai/models.ts). With
+`AI_GATEWAY_URL` empty or naming `api.deepseek.com`, text AI uses `deepseek-flash`
+and these two variables are ignored; the default URL is
+`https://api.deepseek.com/chat/completions` (`DEEPSEEK_API_URL` overrides it).
+Any other `AI_GATEWAY_URL` is a gateway deployment, where unset model variables
+keep the hosted Gemini ids.
 
 ## Environment
 
@@ -22,20 +23,21 @@ path (`https://api.deepseek.com/v1/chat/completions`, model `deepseek-flash`;
 | `AI_TRANSCRIBE_PROVIDER` | `gateway` (default), `deepgram` or `deepseek` - which transcription service is called |
 | `AI_TRANSCRIBE_URL` | OpenAI-compatible `/v1/audio/transcriptions` endpoint for the gateway provider; independent of `AI_GATEWAY_URL` |
 | `AI_TRANSCRIBE_API_KEY` | key for `AI_TRANSCRIBE_URL`; falls back to `AI_GATEWAY_API_KEY` |
-| `DEEPSEEK_API_URL` | optional chat URL override (default `https://api.deepseek.com/v1/chat/completions`) |
+| `DEEPSEEK_API_URL` | optional chat URL override (default `https://api.deepseek.com/chat/completions`) |
 | `DEEPSEEK_ASR_URL` | optional speech-to-text endpoint (default `https://api.deepseek.com/v1/tools/asr`) |
 
 ## Things a local model may lack
 
-* **Speech-to-text.** Transcription no longer rides on the `AI_GATEWAY_URL`
-  origin. Set `AI_TRANSCRIBE_URL` to an OpenAI-compatible
-  `/v1/audio/transcriptions` endpoint (for example a self-hosted Whisper
-  server: faster-whisper-server, whisper.cpp server) and `AI_TRANSCRIBE_API_KEY`
-  to its key, and set `AI_TRANSCRIBE_MODEL` to the id that server expects
-  (e.g. `whisper-1`; only `whisper-1` returns segment timestamps). Without
-  `AI_TRANSCRIBE_URL` the old rule applies: `<AI_GATEWAY_URL origin>/v1/audio/transcriptions`
-  with `AI_GATEWAY_API_KEY` - LM Studio has no such endpoint. Deepgram is used
-  by the legacy rule only when `AI_GATEWAY_URL` is unset;
+* **Speech-to-text.** `deepseek-flash` does not transcribe audio, and
+  transcription no longer rides on the `AI_GATEWAY_URL` origin. Set
+  `AI_TRANSCRIBE_URL` to an OpenAI-compatible `/v1/audio/transcriptions`
+  endpoint (for example a self-hosted Whisper server: faster-whisper-server,
+  whisper.cpp server) and `AI_TRANSCRIBE_API_KEY` to its key, and set
+  `AI_TRANSCRIBE_MODEL` to the id that server expects (e.g. `whisper-1`; only
+  `whisper-1` returns segment timestamps). Without `AI_TRANSCRIBE_URL` the old
+  rule applies: `<AI_GATEWAY_URL origin>/v1/audio/transcriptions` with
+  `AI_GATEWAY_API_KEY` - LM Studio has no such endpoint. Deepgram is used by
+  the legacy rule only when text AI is on DeepSeek and no URL is set here;
   `AI_TRANSCRIBE_PROVIDER=deepgram` selects it explicitly.
   `AI_TRANSCRIBE_PROVIDER=deepseek` uses DeepSeek speech-to-text
   (`POST https://api.deepseek.com/v1/tools/asr` with `DEEPSEEK_API_KEY`):

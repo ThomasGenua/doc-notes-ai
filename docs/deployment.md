@@ -209,7 +209,8 @@ Nothing in this repository holds one, and nothing should.
 | `TOTP_ENCRYPTION_KEY` | Two-factor enrolment |
 | `DATABASE_URL` / `DATABASE_ADMIN_URL` | Everything |
 | `CRON_SECRET` | `/cron/*` fails closed — every scheduled route refuses |
-| `AI_GATEWAY_API_KEY` | AI features return 503, which is the intended degraded state |
+| `DEEPSEEK_API_KEY`, with `AI_GATEWAY_URL` empty or `https://api.deepseek.com/chat/completions` | Text AI returns 503, which is the intended degraded state |
+| `AI_TRANSCRIBE_URL` and its key, or `AI_TRANSCRIBE_PROVIDER` set to `deepgram` (with `DEEPGRAM_API_KEY` and `DEEPGRAM_API_URL`) or `deepseek` | Transcription returns 503 |
 | `BACKUP_AGE_RECIPIENT` | **Backups are written as plaintext PHI** |
 | `BACKUP_S3_DEST` | Backups exist only on the machine that made them |
 | `RESEND_API_KEY` / `MAIL_FROM` | Production refuses to drop password-reset mail |

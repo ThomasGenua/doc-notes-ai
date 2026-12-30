@@ -3,7 +3,7 @@
  *
  *   npm run eval:deep-brief
  *
- * Requires AI_GATEWAY_API_KEY. No stub mode, for the reason every eval runner
+ * Requires DEEPSEEK_API_KEY. No stub mode, for the reason every eval runner
  * here gives: a number produced against a fake gateway looks like evidence and
  * is not. The scorer itself is covered offline by
  * src/ai/evals/deep-brief-score.test.ts.
@@ -32,16 +32,18 @@
  *
  * Exit code 1 when any case fails, so a prompt change can be gated on it.
  */
+import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { flashModel } from '../src/ai/models.js';
 import { DEEP_BRIEF_EVAL_CASES } from '../src/ai/evals/deep-brief-cases.js';
 import { scoreDeepBrief } from '../src/ai/evals/deep-brief-score.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
-const MODEL = 'google/gemini-2.5-flash';
+const GATEWAY = gatewayUrl();
+const API_KEY = gatewayApiKey();
+const MODEL = flashModel();
 
 if (!API_KEY) {
   console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
+    'No AI key is set (DEEPSEEK_API_KEY, or AI_GATEWAY_API_KEY for another AI_GATEWAY_URL).\n\n' +
       'This measures how a model writes a Deep Evidence Brief, so it needs a real\n' +
       'gateway. There is no stub mode: a number produced against a fake gateway\n' +
       'would look like evidence and be none. The scorer is covered offline by\n' +
@@ -102,7 +104,7 @@ for (const testCase of DEEP_BRIEF_EVAL_CASES) {
       method: 'POST',
       headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: MODEL,
+        ...chatModel(MODEL),
         max_tokens: 4500,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },

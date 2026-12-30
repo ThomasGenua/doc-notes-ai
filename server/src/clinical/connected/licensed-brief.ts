@@ -2,7 +2,8 @@ import { z } from 'zod';
 import type { Actor } from '../../db.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { config } from '../../config.js';
-import { dataBoundaryRefusal } from '../../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl } from '../../ai/boundary.js';
+import { chatModel, gatewayApiKey } from '../../ai/providers.js';
 import { flashModel } from '../../ai/models.js';
 import { boundedText } from './research.js';
 import { practiceTransaction } from './practice-work.js';
@@ -56,11 +57,11 @@ export function verifyLicensedBrief(raw: unknown, sources: { id: string; passage
   return result;
 }
 export function licensedProcessor() {
-  const endpoint = process.env.AI_GATEWAY_URL?.trim();
-  const key = process.env.AI_GATEWAY_API_KEY;
+  const endpoint = gatewayUrl();
+  const key = gatewayApiKey();
   if (
     !config.AI_RESEARCH_BRIEFS_ENABLED ||
-    !endpoint?.startsWith('https://') ||
+    !endpoint.startsWith('https://') ||
     !key ||
     dataBoundaryRefusal()
   )
@@ -109,7 +110,7 @@ export async function licensedBrief(actor: Actor, raw: unknown) {
       signal: AbortSignal.timeout(75000),
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: flashModel(),
+        ...chatModel(flashModel()),
         max_tokens: 3200,
         messages: [
           { role: 'system', content: system },

@@ -1,16 +1,13 @@
 import { config } from '../config.js';
+import { gatewayUrl, usesDeepSeek } from './providers.js';
 import {
   AI_CONSENT_NOTICE_VERSION,
   consentNotice,
   type ConsentKind,
 } from './consent-copy.js';
-import { deepseekApiKey, deepseekApiUrl, deepseekAsrUrl, openAiChatUrl } from './providers.js';
+import { deepseekApiKey, deepseekApiUrl, deepseekAsrUrl } from './providers.js';
 
-export function gatewayUrl(): string {
-  return process.env.AI_GATEWAY_URL?.trim()
-    || openAiChatUrl()
-    || 'https://ai.gateway.lovable.dev/v1/chat/completions';
-}
+export { gatewayUrl };
 
 export function gatewayHost(): string {
   try {
@@ -31,7 +28,7 @@ export function gatewayResidesInCanada(): boolean {
   const host = gatewayHost();
   if (!host || defaultGateway()) return false;
   // DeepSeek is not a Canadian processor; the operator flag cannot make it one.
-  if (isDeepSeekHost()) return false;
+  if (isDeepSeekHost() || usesDeepSeek()) return false;
   return true;
 }
 
@@ -44,7 +41,9 @@ function isDeepSeekHost(): boolean {
   }
 }
 
+/** DeepSeek and Lovable process outside Canada, whatever the operator flag says. */
 function defaultGateway(): boolean {
+  if (usesDeepSeek()) return true;
   try { const host = new URL(gatewayUrl()).hostname; return host === 'lovable.dev' || host.endsWith('.lovable.dev'); }
   catch { return false; }
 }
