@@ -16,6 +16,7 @@ import {
   providerTiming,
   providerDiarization,
   transcribeModel,
+  transcribeProvider,
   transcribeUpstream,
   type ProviderSegment,
   type UpstreamRefusal,
@@ -136,7 +137,12 @@ export function present(row: IndexRow, extra: { reused?: boolean; resumedFrom?: 
   };
 }
 
-export function reviewModel(): string { return config.AI_AUDIO_REVIEW_MODEL ?? transcribeModel(); }
+export function reviewModel(): string {
+  // The review-model override names a gateway model; a deployment whose
+  // transcription runs on DeepSeek (or Deepgram) records that provider's own
+  // label instead, so the index and its reuse check never claim a gateway model.
+  return transcribeProvider() === 'gateway' ? (config.AI_AUDIO_REVIEW_MODEL ?? transcribeModel()) : transcribeModel();
+}
 
 /** The estimate, from what is already known about the note. Nothing is sent. */
 export function estimateFor(audioDurationSeconds: number) {

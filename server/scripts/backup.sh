@@ -113,6 +113,13 @@ if [[ "${NODE_ENV:-}" == "production" && -z "${BACKUP_S3_DEST:-}" && "${BACKUP_A
   exit 1
 fi
 
+# Local dump retention is opt-in. Unset keeps every dump; a whole number of
+# days removes local dumps older than that after each successful backup.
+# Off-machine copies are governed by the bucket's object-lock retention.
+if [[ -n "${BACKUP_KEEP_DUMPS:-}" && ! "${BACKUP_KEEP_DUMPS}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "backup: FAILED - BACKUP_KEEP_DUMPS must be a whole number of days (1 or more)." >&2
+  exit 1
+fi
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 FILE="$OUT_DIR/gptdoc-$STAMP.dump"
 
@@ -251,11 +258,18 @@ else
   echo "backup: WARNING — no BACKUP_S3_DEST set; this backup exists only on this host." >&2
 fi
 
+# --- Local dump retention -----------------------------------------------------
+# Opt-in: with BACKUP_KEEP_DUMPS set to N days, this removes local dumps whose
+# mtime is older than N days, and only after the backup above succeeded. The
+# dump just written is current and is never a candidate. The off-machine copy
+# is left to the bucket's object-lock retention - choosing the legal period is
+# not this script's decision.
+if [[ -n "${BACKUP_KEEP_DUMPS:-}" ]]; then
+  if ! find "$OUT_DIR" -maxdepth 1 -type f \( -name 'gptdoc-*.dump' -o -name 'gptdoc-*.dump.age' \) \
+      -mmin "+$(( BACKUP_KEEP_DUMPS * 1440 ))" -print -delete; then
+    echo "backup: WARNING - could not remove local dumps older than ${BACKUP_KEEP_DUMPS} days." >&2
+  fi
+fi
+
 echo "backup: ok"
 echo "$FILE"
-
-# Retention is deliberately not handled here. Deleting old backups is the kind
-# of thing that should be a decision with a stated period behind it, made by
-# whoever carries the retention obligation, not a default this script invented
-# — the same reasoning the encounter-audio retention migration used. Point a
-# scheduler at this script and expire the output somewhere with a policy.

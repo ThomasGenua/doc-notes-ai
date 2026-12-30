@@ -5,6 +5,7 @@ import {
   consentNotice,
   type ConsentKind,
 } from './consent-copy.js';
+import { deepseekApiKey, deepseekApiUrl, deepseekAsrUrl } from './providers.js';
 
 export { gatewayUrl };
 
@@ -26,7 +27,18 @@ export function gatewayResidesInCanada(): boolean {
   if (!config.AI_GATEWAY_RESIDES_IN_CANADA) return false;
   const host = gatewayHost();
   if (!host || defaultGateway()) return false;
+  // DeepSeek is not a Canadian processor; the operator flag cannot make it one.
+  if (isDeepSeekHost() || usesDeepSeek()) return false;
   return true;
+}
+
+function isDeepSeekHost(): boolean {
+  try {
+    const host = new URL(gatewayUrl()).hostname.toLowerCase();
+    return host === 'deepseek.com' || host.endsWith('.deepseek.com');
+  } catch {
+    return false;
+  }
 }
 
 /** DeepSeek and Lovable process outside Canada, whatever the operator flag says. */
@@ -45,7 +57,11 @@ export function dataBoundaryRefusal(): string | null {
   if (config.NODE_ENV !== 'production') return null;
   if (!config.AI_DATA_BOUNDARY_ACKNOWLEDGED) return 'AI data-boundary assessment has not been acknowledged for this deployment.';
   try {
-    const url = new URL(process.env.AI_GATEWAY_URL ?? '');
+    // An explicit gateway URL is validated as before; with none, the DeepSeek
+    // direct path (when its key is configured) is the effective chat endpoint.
+    const explicit = process.env.AI_GATEWAY_URL?.trim();
+    const target = explicit || (deepseekApiKey() ? deepseekApiUrl() : '');
+    const url = new URL(target);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
   } catch { return 'AI data-boundary approval requires an explicitly configured HTTPS inference endpoint.'; }
   return null;
@@ -75,6 +91,29 @@ export function deepgramBoundaryRefusal(): string | null {
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
   } catch {
     return 'Ambient transcription requires a credential-free HTTPS DEEPGRAM_API_URL without query parameters or fragments.';
+  }
+  return null;
+}
+
+/**
+ * Production gate for DeepSeek transcription.
+ *
+ * DeepSeek speech-to-text receives the audio itself, so it has its own
+ * boundary: in production the operator must acknowledge the assessment, and
+ * DEEPSEEK_ASR_URL (when set) must be credential-free HTTPS. The default
+ * endpoint is HTTPS, so acknowledgement is enough for it. Refusal strings say
+ * what is wrong and never echo the configured URL.
+ */
+export function deepseekBoundaryRefusal(): string | null {
+  if (config.NODE_ENV !== 'production') return null;
+  if (!config.AI_DATA_BOUNDARY_ACKNOWLEDGED) {
+    return 'AI data-boundary assessment has not been acknowledged for DeepSeek transcription.';
+  }
+  try {
+    const url = new URL(deepseekAsrUrl());
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
+  } catch {
+    return 'DeepSeek transcription requires a credential-free HTTPS DEEPSEEK_ASR_URL without query parameters or fragments.';
   }
   return null;
 }

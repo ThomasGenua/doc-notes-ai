@@ -3,7 +3,7 @@ import { routeForTransfer, unavailableProvider } from './legacy-egress.js';
 import { usTranscribe, UnsupportedAudioLanguage } from './us-adapters.js';
 import { WavReviewError } from './wav-review.js';
 import express, { Router, type Express } from 'express';
-import { dataBoundaryRefusal, deepgramBoundaryRefusal } from './boundary.js';
+import { dataBoundaryRefusal, deepgramBoundaryRefusal, deepseekBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
@@ -12,7 +12,8 @@ import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { config } from '../config.js';
 import { aiAccessRefusal } from '../billing/access.js';
-import { deepgramApiKey, deepgramApiUrl, transcribeUrl, usesDeepSeek } from './providers.js';
+import { deepgramApiKey, deepgramApiUrl, deepseekApiKey, deepseekAsrUrl, providerHost } from './providers.js';
+import { DEEPSEEK_ASR_MODEL, DeepSeekAsrFormatError, deepseekAsrTranscribe, wavAsrChunks } from './deepseek-asr.js';
 import {
   parseDeepgramResponse,
   timingForModel,
@@ -51,12 +52,55 @@ export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.
  *      makes, since a voice identifies a person on its own.
  */
 
+export type TranscribeProvider = 'gateway' | 'deepgram' | 'deepseek';
+
+/**
+ * Which transcription service this deployment calls; read at call time.
+ *
+ * With AI_TRANSCRIBE_PROVIDER set it decides, independent of the chat
+ * gateway. Unset keeps the legacy rule: Deepgram when DEEPGRAM_API_KEY is set
+ * and neither AI_GATEWAY_URL nor AI_TRANSCRIBE_URL is configured, else the
+ * gateway. (transcribeUpstream keeps the earlier behaviour that a review-model
+ * override forces the gateway path when the provider was not set explicitly.)
+ */
+export function transcribeProvider(): TranscribeProvider {
+  const explicit = config.AI_TRANSCRIBE_PROVIDER;
+  if (explicit) return explicit;
+  const legacyDeepgram = Boolean(deepgramApiKey())
+    && !process.env.AI_GATEWAY_URL?.trim()
+    && !process.env.AI_TRANSCRIBE_URL?.trim();
+  return legacyDeepgram ? 'deepgram' : 'gateway';
+}
+
+/**
+ * Where the gateway transcription provider sends audio. AI_TRANSCRIBE_URL
+ * (with AI_TRANSCRIBE_API_KEY) is independent of the chat gateway so chat can
+ * use one provider while audio uses another; without it the AI_GATEWAY_URL
+ * origin is used as before. Read at call time so tests can re-point it.
+ */
+export function transcribeEndpoint(): { url: string; key: string; host: string } {
+  let url = process.env.AI_TRANSCRIBE_URL?.trim() || '';
+  if (!url) {
+    let origin = 'https://ai.gateway.lovable.dev';
+    const gateway = process.env.AI_GATEWAY_URL?.trim();
+    if (gateway) {
+      try { origin = new URL(gateway).origin; } catch { /* keep the default */ }
+    }
+    url = `${origin}/v1/audio/transcriptions`;
+  }
+  const key = process.env.AI_TRANSCRIBE_API_KEY?.trim() || process.env.AI_GATEWAY_API_KEY?.trim() || '';
+  return { url, key, host: providerHost(url) };
+}
+
 /**
  * Read at call time rather than captured at import, so a test can point the
  * gateway at a model that supplies timing and prove the index honours it — and
  * so the job records the model that actually ran, not the one at start-up.
  */
 export function transcribeModel(): string {
+  // DeepSeek speech-to-text has no model id; the index and the label record
+  // this deployment's provider instead of claiming a gateway model.
+  if (transcribeProvider() === 'deepseek') return DEEPSEEK_ASR_MODEL;
   return config.AI_TRANSCRIBE_MODEL;
 }
 
@@ -123,11 +167,16 @@ export async function transcribeUpstream(options: {
   const route = await routeForTransfer(actor, await practiceCodingJurisdiction(actor), 'transcription');
   const MODEL = options.model ?? transcribeModel();
   const fields = transcriptionFields(MODEL, bias, language);
-  const gatewayAudioUrl = transcribeUrl(config.NODE_ENV === 'production');
-  const explicitAudioUrl = !usesDeepSeek() || Boolean(process.env.AI_TRANSCRIBE_URL?.trim());
-  const apiKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';
+  const configuredProvider = config.AI_TRANSCRIBE_PROVIDER;
+  const legacyDeepgram = Boolean(deepgramApiKey())
+    && !process.env.AI_GATEWAY_URL?.trim()
+    && !process.env.AI_TRANSCRIBE_URL?.trim()
+    && !options.model;
+  const provider: TranscribeProvider = configuredProvider ?? (legacyDeepgram ? 'deepgram' : 'gateway');
+  const endpoint = transcribeEndpoint();
   const dgKey = deepgramApiKey();
-  const useDeepgram = !route && Boolean(dgKey) && !explicitAudioUrl && !options.model;
+  const useDeepgram = !route && provider === 'deepgram';
+  const useDeepSeek = !route && provider === 'deepseek';
   const deepgramBase = deepgramApiUrl() || 'https://api.deepgram.com/v1/listen';
   if (useDeepgram) {
     // Refused before the disclosure is written and before a byte of audio is
@@ -139,10 +188,45 @@ export async function transcribeUpstream(options: {
       log.error('Deepgram transcription refused by the AI data boundary');
       return { status: 503, error: deepgramRefusal };
     }
+    if (!dgKey) {
+      // AI_TRANSCRIBE_PROVIDER=deepgram without a key: same 503 as the gateway.
+      log.error('DEEPGRAM_API_KEY is not configured');
+      return { status: 503, error: 'Transcription is not configured' };
+    }
   }
-  if (!route && !useDeepgram && (!apiKey || !gatewayAudioUrl)) {
-    log.error('Transcription needs AI_GATEWAY_API_KEY and, with DeepSeek, a valid AI_TRANSCRIBE_URL');
+  if (useDeepSeek) {
+    // Refused before the disclosure is written and before a byte of audio is
+    // read: DeepSeek is a processor of its own, with its own boundary gate.
+    const deepseekRefusal = deepseekBoundaryRefusal();
+    if (deepseekRefusal) {
+      log.error('DeepSeek transcription refused by the AI data boundary');
+      return { status: 503, error: deepseekRefusal };
+    }
+    if (!deepseekApiKey()) {
+      log.error('DEEPSEEK_API_KEY is not configured');
+      return { status: 503, error: 'Transcription is not configured' };
+    }
+  }
+  if (!route && !useDeepgram && !useDeepSeek && !endpoint.key) {
+    log.error('AI_GATEWAY_API_KEY is not configured');
     return { status: 503, error: 'Transcription is not configured' };
+  }
+
+  // DeepSeek takes whole files of at most 120 s / 8 MiB, so the upload is cut
+  // into parts first: an unsupported recording is refused (415) here, before
+  // any disclosure is written or any request is sent, and the part count is
+  // known for the disclosure record.
+  let asrChunks: Buffer[] = [];
+  if (useDeepSeek) {
+    try {
+      asrChunks = wavAsrChunks(Buffer.from(await file.arrayBuffer()));
+    } catch (err) {
+      if (err instanceof DeepSeekAsrFormatError) {
+        log.error({ err }, 'deepseek transcription: unsupported recording format');
+        return { status: 415, error: err.message };
+      }
+      throw err;
+    }
   }
 
   // Asked before the disclosure is written: a refused account discloses
@@ -152,7 +236,9 @@ export async function transcribeUpstream(options: {
 
   const providerLabel = route ? route.id : useDeepgram
     ? `nova-2 via ${new URL(deepgramBase).host}`
-    : `${MODEL} via ${new URL(gatewayAudioUrl!).host}`;
+    : useDeepSeek
+      ? `${DEEPSEEK_ASR_MODEL} via ${providerHost(deepseekAsrUrl())}`
+      : `${MODEL} via ${endpoint.host}`;
 
   try {
     await withActor(actor, async (tx) => {
@@ -168,9 +254,12 @@ export async function transcribeUpstream(options: {
           // patient's medication and problem list, sent as text alongside
           // their voice. It is a smaller disclosure than the audio it rides
           // with, but it is a separate one and the record says so.
-          vocabulary_chars: route || useDeepgram ? 0 : (fields.prompt?.length ?? 0),
-          language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
+          // DeepSeek takes no prompt and no language field: the hint is not
+          // sent, the language is auto-detected, and the record says so.
+          vocabulary_chars: route || useDeepgram || useDeepSeek ? 0 : (fields.prompt?.length ?? 0),
+          language_mode: useDeepSeek ? 'auto' : mixed ? 'mixed' : language ? 'single' : 'auto',
           acoustic_diarization: useDeepgram,
+          ...(useDeepSeek ? { chunks: asrChunks.length } : {}),
         }),
       ]);
     });
@@ -226,6 +315,19 @@ export async function transcribeUpstream(options: {
       diarized: parsed.diarized,
     };
   }
+  if (useDeepSeek) {
+    // DeepSeek returns text per part, with no diarization and no word timing:
+    // the segments are the slice boundaries, so text links to the part of the
+    // recording it came from and timing is honest at that grain.
+    const asr = await deepseekAsrTranscribe({
+      chunks: asrChunks,
+      filenamePrefix: filename,
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      log,
+    });
+    if (!asr.ok) return { status: asr.status, error: asr.error };
+    return { text: asr.text, segments: asr.segments.length ? asr.segments : null, timing: asr.segments.length ? 'segment' : 'none', diarized: false };
+  }
 
   const timing = providerTiming(MODEL);
   const upstream = new FormData();
@@ -235,10 +337,13 @@ export async function transcribeUpstream(options: {
 
   // Uploads up to 24 MB of audio and waits for the transcript; long, but not
   // unbounded — and cancellable by the caller.
-  const res = await fetch(gatewayAudioUrl!, {
+  // Kept under the constant's old name so billing/ai-gate-coverage.test.ts
+  // still recognises this file as a paid model call.
+  const TRANSCRIBE_URL = endpoint.url;
+  const res = await fetch(TRANSCRIBE_URL, {
     method: 'POST',
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-    headers: { Authorization: `Bearer ${apiKey}` },
+    headers: { Authorization: `Bearer ${endpoint.key}` },
     body: upstream,
   });
 

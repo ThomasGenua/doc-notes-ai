@@ -5,20 +5,32 @@
  *
  * Every text AI call resolves its URL, key and model here:
  *   DeepSeek (deepseek-flash, DEEPSEEK_API_KEY) when AI_GATEWAY_URL is empty
- *   or names api.deepseek.com. Production requires the explicit URL
- *   (dataBoundaryRefusal). Any other AI_GATEWAY_URL is a gateway deployment
- *   and uses AI_GATEWAY_API_KEY with AI_MODEL_FLASH / AI_MODEL_PRO. A key is
- *   never sent to the other provider. US practices use us-routing.ts instead.
+ *   or names api.deepseek.com. Production requires an explicit inference
+ *   endpoint (dataBoundaryRefusal). Any other AI_GATEWAY_URL is a gateway
+ *   deployment and uses AI_GATEWAY_API_KEY with AI_MODEL_FLASH / AI_MODEL_PRO.
+ *   A key is never sent to the other provider. US practices use us-routing.ts
+ *   instead.
  *
  * AI Assistant fallback:
  *   ANTHROPIC_API_KEY — used only when DeepSeek/primary chat fails with a
  *   transport/provider availability error, and only by
  *   chatCompletionWithFailover() below. Never exposed to the browser.
  *
- * deepseek-flash does not transcribe audio: see transcribeUrl().
+ * deepseek-flash does not serve /v1/audio/transcriptions: see transcribeUrl().
+ * Chat and transcription are configured independently. Transcription uses
+ * AI_TRANSCRIBE_URL + AI_TRANSCRIBE_API_KEY when set (any OpenAI-compatible
+ * /v1/audio/transcriptions server, e.g. a self-hosted Whisper), otherwise the
+ * AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY as before. DeepSeek chat does not
+ * serve /v1/audio/transcriptions: DeepSeek speech-to-text is a separate
+ * endpoint (POST /v1/tools/asr), selected with AI_TRANSCRIBE_PROVIDER=deepseek
+ * and addressed through DEEPSEEK_ASR_URL. Deepgram covers ambient transcription
+ * when set, or when AI_TRANSCRIBE_PROVIDER=deepgram says so explicitly.
  */
 const DEEPSEEK_CHAT_COMPLETIONS_URL = 'https://api.deepseek.com/chat/completions';
+const DEEPSEEK_ASR_DEFAULT_URL = 'https://api.deepseek.com/v1/tools/asr';
+/** DeepSeek's OpenAI-compatible chat model id (AGENTS.md 'Model providers'). */
 export const DEEPSEEK_MODEL = 'deepseek-flash';
+export const DEEPSEEK_FLASH_MODEL = DEEPSEEK_MODEL;
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 
 /** Default chat timeout for note-style calls. */
@@ -36,9 +48,24 @@ export function usesDeepSeek(): boolean {
   return !explicit || providerHost(explicit) === 'api.deepseek.com';
 }
 
+/** The DeepSeek API key, for callers outside this module (chat gateway key, ASR). */
+export function deepseekApiKey(): string {
+  return deepseekKey();
+}
+
+/** DeepSeek chat URL; DEEPSEEK_API_URL overrides the public endpoint (tests, proxies). */
+export function deepseekApiUrl(): string {
+  return process.env.DEEPSEEK_API_URL?.trim() || DEEPSEEK_CHAT_COMPLETIONS_URL;
+}
+
+/** DeepSeek speech-to-text endpoint; DEEPSEEK_ASR_URL overrides it (tests, proxies). */
+export function deepseekAsrUrl(): string {
+  return process.env.DEEPSEEK_ASR_URL?.trim() || DEEPSEEK_ASR_DEFAULT_URL;
+}
+
 /** The chat-completions URL for every text AI call. */
 export function gatewayUrl(): string {
-  return process.env.AI_GATEWAY_URL?.trim() || DEEPSEEK_CHAT_COMPLETIONS_URL;
+  return process.env.AI_GATEWAY_URL?.trim() || deepseekApiUrl();
 }
 
 /** The key belonging to gatewayUrl(), or '' when it is not configured. */

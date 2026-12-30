@@ -57,6 +57,7 @@ export function backupConfigProblems(): string[] {
   const dest = env('BACKUP_S3_DEST');
   const owner = env('BACKUP_S3_EXPECTED_BUCKET_OWNER');
   const clinicalOwner = env('S3_EXPECTED_BUCKET_OWNER');
+  const keepDumps = env('BACKUP_KEEP_DUMPS');
 
   const plaintext = backupPlaintextRefusal();
   if (plaintext) problems.push(plaintext);
@@ -102,6 +103,12 @@ export function backupConfigProblems(): string[] {
     problems.push(
       'BACKUP_S3_DEST is required in production: a dump on the database host does not survive ' +
         'losing the host. Set it, or BACKUP_ALLOW_LOCAL_ONLY=true for a documented exception.',
+    );
+  }
+
+  if (keepDumps && !/^[1-9][0-9]*$/.test(keepDumps)) {
+    problems.push(
+      'BACKUP_KEEP_DUMPS must be a whole number of days (1 or more). Leave it empty to keep every dump.',
     );
   }
 

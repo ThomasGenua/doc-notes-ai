@@ -13,6 +13,7 @@ import { DEEPSEEK_MODEL, usesDeepSeek } from './providers.js';
  * can serve everything. Read at call time so tests and operators can change
  * them without re-importing modules.
  */
+
 const DEFAULT_FLASH = 'google/gemini-2.5-flash';
 const DEFAULT_PRO = 'google/gemini-2.5-pro';
 

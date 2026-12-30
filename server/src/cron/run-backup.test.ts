@@ -62,6 +62,7 @@ const BACKUP_VARS = [
   'BACKUP_AGE_RECIPIENT',
   'BACKUP_ALLOW_PLAINTEXT',
   'BACKUP_ALLOW_LOCAL_ONLY',
+  'BACKUP_KEEP_DUMPS',
   'BACKUP_S3_DEST',
   'BACKUP_S3_EXPECTED_BUCKET_OWNER',
   'S3_BUCKET',
@@ -142,5 +143,17 @@ describe('backup configuration problems', () => {
   it('refuses the clinical bucket as the backup destination', () => {
     const problems = problemsWith({ ...READY, BACKUP_S3_DEST: 's3://gptdoc-clinical/backups' });
     assert.match(problems.join(' '), /must not be the clinical S3_BUCKET/);
+  });
+
+  it('accepts a whole number of retention days and refuses anything else', () => {
+    assert.deepEqual(problemsWith(READY), [], 'unset keeps every dump');
+    assert.deepEqual(problemsWith({ ...READY, BACKUP_KEEP_DUMPS: '30' }), []);
+    for (const bad of ['0', '-7', '30.5', 'thirty', '7d']) {
+      assert.match(
+        problemsWith({ ...READY, BACKUP_KEEP_DUMPS: bad }).join(' '),
+        /BACKUP_KEEP_DUMPS must be a whole number of days/,
+        bad,
+      );
+    }
   });
 });
