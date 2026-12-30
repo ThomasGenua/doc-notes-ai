@@ -15,7 +15,6 @@ import {
   FileText, 
   Printer, 
   Download, 
-  Mail,
   DollarSign,
   Users,
   Loader2,
@@ -275,7 +274,7 @@ export function PatientStatementsView() {
             <FileText className="w-6 h-6 text-primary" />
             Patient Billing Statements
           </h1>
-          <p className="text-muted-foreground">Generate and send billing statements to patients</p>
+          <p className="text-muted-foreground">Generate, print and export billing statements for patients</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={handleExportCSV}>
@@ -440,11 +439,6 @@ export function PatientStatementsView() {
                           >
                             <Printer className="w-4 h-4" />
                           </Button>
-                          {balance.email && (
-                            <Button size="sm" variant="ghost" disabled title="Email integration coming soon">
-                              <Mail className="w-4 h-4" />
-                            </Button>
-                          )}
                         </div>
                       </TableCell>
                     </TableRow>
