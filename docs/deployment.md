@@ -304,6 +304,9 @@ ceilings are capacity numbers, and the defaults assume a small practice:
 | `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinician; 3,000/min per address | a dashboard load is a dozen queries; raise if one clinic address has more than ~10 staff working at once |
 | `LOGIN_REQUESTS_PER_MINUTE` | per-minute since #37 | a Monday-morning arrival wave | raise only if a real clinic hits it while signing in normally |
 | `REFRESH_REQUESTS_PER_MINUTE` | 120 | ~6 app boots/min × 20 staff | every reload and every new tab posts one; see below |
+| `CONNECTED_WORKFLOW_REQUESTS_PER_MINUTE` | 30 | a clinician's explicit connected-workflow writes per minute | `/clinical/connected/:group/:action` costs are bucketed in `connected/rate-policy.ts`; raise the three together only if a real clinic hits them |
+| `CONNECTED_AUTOSAVE_REQUESTS_PER_MINUTE` | 120 | connected-workflow autosaves per minute | separate from reads so an autosave draft loop does not spend the read budget |
+| `CONNECTED_READ_REQUESTS_PER_MINUTE` | 120 | connected-workflow reads per minute | the end-to-end suite raises this (and the two above) on its test server only |
 | `AUTH_ANONYMOUS_REQUESTS_PER_HOUR` | 30 | a clinic onboarding its staff from one connection | per address, over registration, verification, password reset and magic link together; each email or token separately stays at 5/hour, which is the anti-mail-bombing and token-guessing control |
 
 Registration, email verification, password reset and magic-link sign-in were

@@ -306,6 +306,15 @@ jobs:
       # is valid; keep the production default, raise only the synthetic test
       # server's request budget.
       REFRESH_REQUESTS_PER_MINUTE: '5000'
+      # The connected-workflow buckets (30 write / 120 autosave / 120 read per
+      # minute per clinician, connected/rate-policy.ts) are sized for a person.
+      # This suite drives them from one clinician far faster: on a fast runner
+      # it reads more than 120 connected resources in a minute and the
+      # workbench list answers 429. Raised for the test server only; the
+      # defaults in server/src/config.ts are unchanged.
+      CONNECTED_WORKFLOW_REQUESTS_PER_MINUTE: '5000'
+      CONNECTED_AUTOSAVE_REQUESTS_PER_MINUTE: '5000'
+      CONNECTED_READ_REQUESTS_PER_MINUTE: '5000'
       # Points the API at e2e/stub-gateway.mjs, which Playwright starts
       # alongside the API and the preview server. Only the MODEL is replaced:
       # the /ai route, the PHI disclosure written before transmission, and the
