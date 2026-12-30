@@ -17,7 +17,7 @@ import { LanguageToggle } from "@/components/LanguageToggle";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-12-21T00:00:00Z");
+const LAST_UPDATED = new Date("2026-12-30T00:00:00Z");
 
 /**
  * Where data-subject requests go.
@@ -107,7 +107,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Base de données :</strong> PostgreSQL, pour les comptes et dossiers. Le pays d’hébergement doit être confirmé pour votre clinique avant l’utilisation de données patient.</li>
               <li><strong>Stockage de fichiers :</strong> stockage d'objets compatible S3, pour les documents téléversés et les enregistrements audio des consultations.</li>
-              <li><strong>Traitement IA :</strong> le fournisseur configuré pour la transcription et la rédaction. Par défaut, le logiciel utilise la passerelle Lovable, considérée comme un traitement hors du Canada.</li>
+              <li><strong>Traitement IA :</strong> les fournisseurs configurés pour la rédaction et la transcription. Par défaut, le logiciel envoie le texte à DeepSeek, qui conserve les données en Chine. Les enregistrements sont envoyés à un fournisseur de transcription distinct. Les deux sont considérés comme un traitement hors du Canada.</li>
               <li><strong>Appels vidéo :</strong> les liens de rendez-vous ouvrent la plateforme choisie par la clinique. GPTDoc ne fournit pas lui-même de service de vidéoconsultation.</li>
             </ul>
 
@@ -118,7 +118,7 @@ const Privacy = () => {
             <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, vos dossiers et tout ce qui y est classé — notes, lettres, demandes de consultation, résumés pré-visite, signes vitaux, ordonnances, demandes et résultats de laboratoire, vaccins, rendez-vous, tâches et relais, rapports d'admission des patients, formulaires, documents et enregistrements — sont supprimés de façon permanente de nos systèmes, ainsi que vos fichiers téléversés. Nous conservons le journal d'audit (qui a consulté ou modifié un dossier), les enregistrements de connexion et l'historique des consentements à l'IA et des fusions de dossiers, dont aucun ne contient le contenu des dossiers. Les données des outils hors pilote (demandes de paiement, plans de soins, feuilles de suivi) ne sont pas supprimées automatiquement; communiquez avec nous pour les faire supprimer. Il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
 
             <h2>9. Transferts internationaux de données</h2>
-            <p>Les renseignements identifiables de la consultation, y compris la voix enregistrée, sont envoyés au fournisseur d’IA pour la transcription et la rédaction lorsque le clinicien utilise ces fonctions. Le service par défaut est la passerelle Lovable, traitée comme un fournisseur hors du Canada. Utiliser ce service implique donc un transfert hors du Canada; une base de données hébergée au Canada ne rend pas ce traitement IA canadien.</p>
+            <p>Les renseignements identifiables de la consultation, y compris la voix enregistrée, sont envoyés aux fournisseurs d’IA pour la transcription et la rédaction lorsque le clinicien utilise ces fonctions. Par défaut, le texte est envoyé à DeepSeek, qui conserve les données en Chine, et les enregistrements sont envoyés à un fournisseur de transcription distinct. Les deux sont considérés comme des fournisseurs hors du Canada. Utiliser ces services implique donc un transfert hors du Canada; une base de données hébergée au Canada ne rend pas ce traitement IA canadien.</p>
             <p>Le service de production refuse le traitement IA tant que sa configuration de traitement des données n’a pas été approuvée par l’exploitant. Le clinicien doit confirmer le consentement du patient. L’avis affiché indique si le traitement est déclaré au Canada ou hors du Canada. Un autre fournisseur peut être configuré, mais une déclaration d’hébergement ne constitue pas une vérification indépendante.</p>
             <p>Les dossiers, documents et enregistrements conservés sont stockés dans les services de base de données et de fichiers configurés pour GPTDoc. Cette politique ne garantit pas que tous ces services se trouvent au Canada. Avant de transmettre des renseignements patient, demandez à <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a> la liste des fournisseurs, les pays de traitement et les conditions de conservation applicables à votre clinique.</p>
 
@@ -167,7 +167,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Database:</strong> PostgreSQL, for accounts and records. Its hosting country must be confirmed for your clinic before patient data is used.</li>
               <li><strong>File storage:</strong> S3-compatible object storage, for uploaded documents and encounter audio recordings.</li>
-              <li><strong>AI processing:</strong> the configured transcription and drafting provider. By default, the software uses Lovable’s gateway, treated as processing outside Canada.</li>
+              <li><strong>AI processing:</strong> the configured drafting and transcription providers. By default, the software sends text to DeepSeek, which stores data in China. Recordings go to a separate transcription provider. Both are treated as processing outside Canada.</li>
               <li><strong>Video calls:</strong> appointment links open the platform selected by the clinic. GPTDoc does not itself provide a video-visit service.</li>
             </ul>
 
@@ -180,7 +180,7 @@ const Privacy = () => {
 
             <h2>9. International data transfers</h2>
             <p>Calling from the clinic number is optional and off by default. If your clinic enables it, its telephone provider, Twilio, receives the clinic numbers to ring the front desk. If staff confirm the connection, Twilio also receives the patient’s phone number and carries the call audio. GPTDoc does not send the chart or patient name, or request call recording or transcription. The provider and telephone networks may process call data outside Canada; ask your clinic about its provider terms and retention.</p>
-            <p>Identifiable encounter information, including the patient’s recorded voice, is sent to the AI provider for transcription and drafting when a clinician uses these features. The default service is Lovable’s gateway, treated as a provider outside Canada. Using that service therefore involves a transfer outside Canada; hosting the database in Canada does not make this AI processing Canadian.</p>
+            <p>Identifiable encounter information, including the patient’s recorded voice, is sent to AI providers for transcription and drafting when a clinician uses these features. By default, text is sent to DeepSeek, which stores data in China, and recordings are sent to a separate transcription provider. Both are treated as providers outside Canada. Using these services therefore involves a transfer outside Canada; hosting the database in Canada does not make this AI processing Canadian.</p>
             <p>The production service refuses AI processing until the operator has approved its data-processing configuration. The clinician must confirm the patient’s consent, and the displayed notice identifies whether processing is declared to occur in Canada or outside Canada. A different provider can be configured, but a hosting declaration is not independent verification.</p>
             <p>Retained records, documents and recordings are stored in GPTDoc’s configured database and file-storage services. This policy does not guarantee that all those services are located in Canada. Before uploading patient information, contact <a href={`mailto:${PRIVACY_CONTACT}`}>{PRIVACY_CONTACT}</a> for the providers, processing countries and retention terms that apply to your clinic.</p>
 

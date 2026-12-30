@@ -307,7 +307,7 @@ none of it evidence that a note generated at `brief` still carries the dose. The
 prompt is a request to a model; compliance is a property of the model.
 
 ```
-cd server && npm run eval:style      # needs AI_GATEWAY_API_KEY
+cd server && npm run eval:style      # needs DEEPSEEK_API_KEY
 ```
 
 Runs the twelve synthetic cases at the neutral style and at each style a

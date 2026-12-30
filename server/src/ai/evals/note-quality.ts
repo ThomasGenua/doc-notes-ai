@@ -61,7 +61,7 @@ export async function captureNotes(manifest: Manifest, cases: EvalCase[], spec: 
     try {
       const response = await (options.fetcher ?? fetch)(options.url, { method: 'POST', redirect: 'error',
         signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
-        headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(requests[index]) });
+        headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(options.url.host === 'api.deepseek.com' ? { ...requests[index], thinking: { type: 'disabled' } } : requests[index]) });
       if (!response.ok) { code = 'http_error'; await response.body?.cancel(); throw new Error(); }
       if (!response.body) { code = 'invalid_response'; throw new Error(); }
       const reader = response.body.getReader(), chunks: Uint8Array[] = []; let length = 0;

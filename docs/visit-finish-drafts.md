@@ -31,7 +31,7 @@ Generate → inspect candidates alongside the full originals → explicitly appl
 - Exact text matching is **not semantic validation**. A quote can be real but assigned to the wrong decision or omit relevant surrounding negation, timing or attribution. The prompt asks for complete passages; software matching cannot prove that it obeyed. Full-source clinician review is essential. JSON-escaped/multiline referral passages may fail the existing exact-match rule; use manual review instead of weakening evidence validation.
 - Suggestions live only in transient component state until the clinician explicitly saves the edited workspace. Changing the patient identity, linked source revision or referral/report pair clears them. No model result is automatically persisted.
 - Before sending, the server checks RLS/ownership, active chart, current patient identity, source availability/hash and consent, then commits the PHI disclosure. Provider failures retain that disclosure. After generation, and again before applying in the UI, current identity, source hashes and consent are checked. Existing save-time checks remain authoritative against later changes.
-- The provider/model is the existing configured gateway with `google/gemini-2.5-flash`; this change does not introduce an OpenAI API integration or change residency claims. Only selected source contents are sent, not the whole chart.
+- The provider/model is the one every text call uses (`server/src/ai/providers.ts`, `deepseek-flash` by default); this change does not introduce an OpenAI API integration or change residency claims. Only selected source contents are sent, not the whole chart.
 
 ## Qualification before enabling
 

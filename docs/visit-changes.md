@@ -170,5 +170,5 @@ was computed from rows, not written by a model.
 
 **Model evaluation is not part of the software tests.** The brief's prose
 quality — whether the model writes up the change list faithfully and refuses
-to add to it — needs a live gateway (`AI_GATEWAY_API_KEY`) and is reported
+to add to it — needs a live gateway (`DEEPSEEK_API_KEY`) and is reported
 separately.

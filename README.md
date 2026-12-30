@@ -75,7 +75,7 @@ nothing.
 | `npm test` | Frontend tests and deployment, timezone and extension diagnostics |
 | `cd server && npm test` | API tests, including database integration tests when `DATABASE_URL` is set |
 | `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
-| `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
+| `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `DEEPSEEK_API_KEY` |
 
 CI runs the offline suites and a **Database** job that builds the schema from
 scratch on PostgreSQL. This catches defects that type checking misses. A foreign

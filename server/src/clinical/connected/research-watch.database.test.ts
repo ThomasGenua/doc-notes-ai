@@ -140,8 +140,8 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
   });
   it('checks source hashes and notices before model disclosure and sends only the selected source material',async t=>{
     await reserveMockPubMed(t,db.pool);
-    const active=config.AI_RESEARCH_FOLLOWUPS_ENABLED,oldKey=process.env.AI_GATEWAY_API_KEY;
-    config.AI_RESEARCH_FOLLOWUPS_ENABLED=true;process.env.AI_GATEWAY_API_KEY='synthetic-stub-only';
+    const active=config.AI_RESEARCH_FOLLOWUPS_ENABLED,oldKey=process.env.DEEPSEEK_API_KEY;
+    config.AI_RESEARCH_FOLLOWUPS_ENABLED=true;process.env.DEEPSEEK_API_KEY='synthetic-stub-only';
     // Trial accounts with no consumed notes can use the model under the existing access rule.
     const s=research.parseMedline(medline,['123'])[0]!,body={question:'Who was enrolled?',sources:[{pmid:'123',hash:s.hash}],previousQuestions:['What was the study population?'],confirmed:true,noPatientData:true};
     let current=medline,modelCalls=0;
@@ -156,6 +156,6 @@ describe('patient-free research watches and grounded follow-ups in a restricted 
       current=medline.replace('not enrolled','included');await assert.rejects(followup.researchFollowup(owner,body),{status:409});
       current=medline+'RIN - Synthetic retraction\n';const revised=research.parseMedline(current,['123'])[0]!;
       await assert.rejects(followup.researchFollowup(owner,{...body,sources:[{pmid:'123',hash:revised.hash}]}),{status:409});assert.equal(modelCalls,1);
-    }finally{f.mock.restore();config.AI_RESEARCH_FOLLOWUPS_ENABLED=active;if(oldKey===undefined)delete process.env.AI_GATEWAY_API_KEY;else process.env.AI_GATEWAY_API_KEY=oldKey;}
+    }finally{f.mock.restore();config.AI_RESEARCH_FOLLOWUPS_ENABLED=active;if(oldKey===undefined)delete process.env.DEEPSEEK_API_KEY;else process.env.DEEPSEEK_API_KEY=oldKey;}
   });
 });

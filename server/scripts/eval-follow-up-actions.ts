@@ -3,7 +3,7 @@
  *
  *   npm run eval:follow-up
  *
- * Requires AI_GATEWAY_API_KEY. There is no stub mode, for the reason the other
+ * Requires DEEPSEEK_API_KEY. There is no stub mode, for the reason the other
  * eval runners give: a number produced against a fake gateway looks like a
  * score, means nothing, and someone eventually quotes it.
  *
@@ -37,6 +37,7 @@
  * and creates nothing the clinician did not tick — so this degrades the
  * proposals they are shown, not the record.
  */
+import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { FOLLOW_UP_EVAL_CASES } from '../src/ai/evals/follow-up-cases.js';
 import {
@@ -45,12 +46,12 @@ import {
   type FollowUpCaseResult,
 } from '../src/ai/evals/follow-up-score.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
+const GATEWAY = gatewayUrl();
+const API_KEY = gatewayApiKey();
 
 if (!API_KEY) {
   console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
+    'No AI key is set (DEEPSEEK_API_KEY, or AI_GATEWAY_API_KEY for another AI_GATEWAY_URL).\n\n' +
       'These evals measure what the extraction returns for a real note, so they\n' +
       'need a real gateway. The scorer itself is covered by\n' +
       'src/ai/evals/follow-up-score.test.ts and runs without one.',
@@ -65,7 +66,7 @@ async function extract(testCase: (typeof FOLLOW_UP_EVAL_CASES)[number]): Promise
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: spec.model,
+      ...chatModel(spec.model),
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: spec.systemPrompt },

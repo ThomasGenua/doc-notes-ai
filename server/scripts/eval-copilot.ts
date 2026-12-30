@@ -3,7 +3,7 @@
  *
  *   npm run eval:copilot
  *
- * Requires AI_GATEWAY_API_KEY. No stub mode, for the reason every eval runner
+ * Requires DEEPSEEK_API_KEY. No stub mode, for the reason every eval runner
  * here gives: a number produced against a fake gateway looks like evidence and
  * is not. The scorer itself is covered offline by
  * src/ai/evals/copilot-score.test.ts.
@@ -30,16 +30,17 @@
  * fixtures did not anticipate still passes only if its quotes are verbatim;
  * that is the product's own requirement, not a scorer limitation.
  */
+import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
 import { resolveSpec } from '../src/ai/registry.js';
 import { COPILOT_EVAL_CASES } from '../src/ai/evals/copilot-cases.js';
 import { scoreCopilotAsk, scoreCopilotCodes } from '../src/ai/evals/copilot-score.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
+const GATEWAY = gatewayUrl();
+const API_KEY = gatewayApiKey();
 
 if (!API_KEY) {
   console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
+    'No AI key is set (DEEPSEEK_API_KEY, or AI_GATEWAY_API_KEY for another AI_GATEWAY_URL).\n\n' +
       'This measures what the copilot does with a real visit, so it needs a real\n' +
       'gateway. There is no stub mode: a number produced against a fake gateway\n' +
       'would look like evidence and be none. The scorer is covered offline by\n' +
@@ -77,7 +78,7 @@ for (const testCase of COPILOT_EVAL_CASES) {
       method: 'POST',
       headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: spec.model,
+        ...chatModel(spec.model),
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: spec.systemPrompt },

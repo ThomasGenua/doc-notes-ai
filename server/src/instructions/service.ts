@@ -2,6 +2,7 @@ import { refuseLegacyEgress } from '../ai/legacy-egress.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { withActor, adminPool, type Actor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { chatModel, gatewayApiKey } from '../ai/providers.js';
 import { patientConsentRefusal, consentKindForCurrentGateway } from '../ai/consent.js';
 import { instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM, validateInstructionTranslation } from '../ai/instructionTranslation.js';
 import { InstructionError, uuid, requireInstructionChart, lockDraftScope } from './shared.js';
@@ -50,7 +51,7 @@ async function requireConsent(actor: Actor, patientId: string): Promise<void> {
   await refuseLegacyEgress(actor, 'legacy gateway');
   const refusal = dataBoundaryRefusal() ?? await patientConsentRefusal(actor, patientId);
   if (refusal) throw new InstructionError(403, refusal);
-  if (!process.env.AI_GATEWAY_API_KEY) throw new InstructionError(503, 'Translation is not configured');
+  if (!gatewayApiKey()) throw new InstructionError(503, 'Translation is not configured');
 }
 
 export async function enqueueInstruction(actor: Actor, body: Record<string, unknown>): Promise<{ id: string }> {
@@ -195,8 +196,8 @@ export async function processNextInstruction(): Promise<boolean> {
     const prompt = instructionTranslationPrompt({ sourceText: row.source_text, targetLanguage: row.language });
     await withActor(actor, tx => tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)', [actor.userId, row.patient_id, 'ai:translate-patient-instructions', JSON.stringify({ provider: flashModel() + ' via ' + new URL(gatewayUrl()).host, prompt_chars: prompt.length, job_id: job.id })]));
     const response = await fetch(gatewayUrl(), { method: 'POST', signal: AbortSignal.timeout(60_000),
-      headers: { Authorization: 'Bearer ' + process.env.AI_GATEWAY_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: flashModel(), messages: [{ role: 'system', content: INSTRUCTION_TRANSLATION_SYSTEM }, { role: 'user', content: prompt }] }) });
+      headers: { Authorization: 'Bearer ' + gatewayApiKey(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...chatModel(flashModel()), messages: [{ role: 'system', content: INSTRUCTION_TRANSLATION_SYSTEM }, { role: 'user', content: prompt }] }) });
     if (!response.ok) throw new Error('gateway_failed');
     const result = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
     const content = result.choices?.[0]?.message?.content;

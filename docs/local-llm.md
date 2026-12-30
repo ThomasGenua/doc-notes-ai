@@ -3,8 +3,9 @@
 Chat features post to `AI_GATEWAY_URL` using the OpenAI chat-completions shape.
 Any server that speaks it can be the AI backend. Model ids were previously
 hard-coded to `google/gemini-2.5-flash` / `google/gemini-2.5-pro`; they are now
-read from `AI_MODEL_FLASH` / `AI_MODEL_PRO` (server/src/ai/models.ts). Unset
-keeps the old values, so hosted deployments do not change.
+read from `AI_MODEL_FLASH` / `AI_MODEL_PRO` (server/src/ai/models.ts). With
+`AI_GATEWAY_URL` empty or naming `api.deepseek.com`, text AI uses `deepseek-flash`
+and these two variables are ignored.
 
 ## Environment
 
@@ -25,7 +26,7 @@ keeps the old values, so hosted deployments do not change.
   and route `/v1/audio/transcriptions` to it on the same origin with a reverse
   proxy, and set `AI_TRANSCRIBE_MODEL` to the id that server expects (e.g.
   `whisper-1`; only `whisper-1` returns segment timestamps). Deepgram is
-  ignored whenever `AI_GATEWAY_URL` is set.
+  ignored whenever `AI_GATEWAY_URL` names a gateway other than DeepSeek.
 * **Vision.** `ocr-chart-import` and the assistant send `image_url` blocks.
   Use a vision-capable model (MedGemma 4B/27B multimodal builds are) or those
   features fail.

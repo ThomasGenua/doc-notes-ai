@@ -137,7 +137,7 @@ Software tests, all synthetic data, reported separately from model evaluation.
 encounters against a real gateway: completing an examination nobody performed,
 writing an instruction as a finding, hardening a hedge, inventing a measurement,
 losing a pertinent negative from another section, and resolving a contradiction
-silently. It needs `AI_GATEWAY_API_KEY` and exits 2 saying so rather than
+silently. It needs `DEEPSEEK_API_KEY` and exits 2 saying so rather than
 scoring against a fake gateway.
 
 ## End-to-end coverage

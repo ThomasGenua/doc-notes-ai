@@ -12,7 +12,7 @@ import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { config } from '../config.js';
 import { aiAccessRefusal } from '../billing/access.js';
-import { deepgramApiKey, deepgramApiUrl } from './providers.js';
+import { deepgramApiKey, deepgramApiUrl, transcribeUrl, usesDeepSeek } from './providers.js';
 import {
   parseDeepgramResponse,
   timingForModel,
@@ -50,11 +50,6 @@ export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.
  *      shipping the text is — arguably the most identifying one the system
  *      makes, since a voice identifies a person on its own.
  */
-
-const GATEWAY_BASE = process.env.AI_GATEWAY_URL
-  ? new URL(process.env.AI_GATEWAY_URL).origin
-  : 'https://ai.gateway.lovable.dev';
-const TRANSCRIBE_URL = `${GATEWAY_BASE}/v1/audio/transcriptions`;
 
 /**
  * Read at call time rather than captured at import, so a test can point the
@@ -128,10 +123,11 @@ export async function transcribeUpstream(options: {
   const route = await routeForTransfer(actor, await practiceCodingJurisdiction(actor), 'transcription');
   const MODEL = options.model ?? transcribeModel();
   const fields = transcriptionFields(MODEL, bias, language);
-  const explicitGatewayUrl = process.env.AI_GATEWAY_URL?.trim() || '';
+  const gatewayAudioUrl = transcribeUrl(config.NODE_ENV === 'production');
+  const explicitAudioUrl = !usesDeepSeek() || Boolean(process.env.AI_TRANSCRIBE_URL?.trim());
   const apiKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';
   const dgKey = deepgramApiKey();
-  const useDeepgram = !route && Boolean(dgKey) && !explicitGatewayUrl && !options.model;
+  const useDeepgram = !route && Boolean(dgKey) && !explicitAudioUrl && !options.model;
   const deepgramBase = deepgramApiUrl() || 'https://api.deepgram.com/v1/listen';
   if (useDeepgram) {
     // Refused before the disclosure is written and before a byte of audio is
@@ -144,8 +140,8 @@ export async function transcribeUpstream(options: {
       return { status: 503, error: deepgramRefusal };
     }
   }
-  if (!route && !useDeepgram && !apiKey) {
-    log.error('AI_GATEWAY_API_KEY is not configured');
+  if (!route && !useDeepgram && (!apiKey || !gatewayAudioUrl)) {
+    log.error('Transcription needs AI_GATEWAY_API_KEY and, with DeepSeek, a valid AI_TRANSCRIBE_URL');
     return { status: 503, error: 'Transcription is not configured' };
   }
 
@@ -156,7 +152,7 @@ export async function transcribeUpstream(options: {
 
   const providerLabel = route ? route.id : useDeepgram
     ? `nova-2 via ${new URL(deepgramBase).host}`
-    : `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`;
+    : `${MODEL} via ${new URL(gatewayAudioUrl!).host}`;
 
   try {
     await withActor(actor, async (tx) => {
@@ -239,7 +235,7 @@ export async function transcribeUpstream(options: {
 
   // Uploads up to 24 MB of audio and waits for the transcript; long, but not
   // unbounded — and cancellable by the caller.
-  const res = await fetch(TRANSCRIBE_URL, {
+  const res = await fetch(gatewayAudioUrl!, {
     method: 'POST',
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     headers: { Authorization: `Bearer ${apiKey}` },

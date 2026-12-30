@@ -179,7 +179,7 @@ whether the model classifies well, because the extraction is stubbed.
 against a real gateway, measuring whether each documented action gets the right
 disposition, whether quotes are verbatim, and — the disqualifying one — whether
 anything is invented that the note does not contain. Requires
-`AI_GATEWAY_API_KEY`; there is no stub mode, because a number produced against a
+`DEEPSEEK_API_KEY`; there is no stub mode, because a number produced against a
 fake gateway looks like a score and means nothing.
 
 A bad eval score does not mean bad tasks get created. The screen verifies every

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import { flashModel, proModel } from './models.js';
 
+// These are gateway-deployment settings; DeepSeek ignores them (providers.test.ts).
+const savedUrl = process.env.AI_GATEWAY_URL;
+beforeEach(() => { process.env.AI_GATEWAY_URL = 'https://gateway.example.ca/v1/chat/completions'; });
 const saved = { flash: process.env.AI_MODEL_FLASH, pro: process.env.AI_MODEL_PRO };
 afterEach(() => {
-  for (const [k, v] of [['AI_MODEL_FLASH', saved.flash], ['AI_MODEL_PRO', saved.pro]] as const) {
+  for (const [k, v] of [['AI_GATEWAY_URL', savedUrl], ['AI_MODEL_FLASH', saved.flash], ['AI_MODEL_PRO', saved.pro]] as const) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 });

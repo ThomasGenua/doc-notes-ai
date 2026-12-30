@@ -23,7 +23,7 @@ process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
  */
 
 describe('gateway residency', () => {
-  it('fails closed in production and reports the real default transcription host', async () => {
+  it('fails closed in production and reports the real default host', async () => {
     const { config } = await import('../config.js');
     const { dataBoundaryRefusal, boundaryPublicState } = await import('./boundary.js');
     const prior = { env: config.NODE_ENV, acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED, url: process.env.AI_GATEWAY_URL };
@@ -32,7 +32,7 @@ describe('gateway residency', () => {
       delete process.env.AI_GATEWAY_URL;
       assert.match(dataBoundaryRefusal() ?? '', /not been acknowledged/);
       assert.equal(boundaryPublicState().acknowledged, false);
-      assert.equal(boundaryPublicState().gatewayHost, 'ai.gateway.lovable.dev');
+      assert.equal(boundaryPublicState().gatewayHost, 'api.deepseek.com');
       config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
       assert.match(dataBoundaryRefusal() ?? '', /explicitly configured HTTPS/);
       for (const url of ['http://localhost:8080', 'https://user:password@example.ca', 'https://example.ca?token=secret']) {
@@ -88,6 +88,28 @@ describe('gateway residency', () => {
       config.AI_GATEWAY_RESIDES_IN_CANADA = prior;
       if (priorUrl === undefined) delete process.env.AI_GATEWAY_URL;
       else process.env.AI_GATEWAY_URL = priorUrl;
+    }
+  });
+
+  it('refuses to treat DeepSeek as Canadian, by default or by name', async () => {
+    const { config } = await import('../config.js');
+    const { boundaryPublicState } = await import('./boundary.js');
+    const prior = { flag: config.AI_GATEWAY_RESIDES_IN_CANADA, url: process.env.AI_GATEWAY_URL };
+    config.AI_GATEWAY_RESIDES_IN_CANADA = true;
+    try {
+      for (const url of [undefined, 'https://api.deepseek.com/chat/completions']) {
+        if (url === undefined) delete process.env.AI_GATEWAY_URL;
+        else process.env.AI_GATEWAY_URL = url;
+        const state = boundaryPublicState();
+        assert.equal(state.gatewayHost, 'api.deepseek.com');
+        assert.equal(state.defaultGateway, true);
+        assert.equal(state.residesInCanada, false);
+        assert.equal(state.consentKind, 'cross-border');
+      }
+    } finally {
+      config.AI_GATEWAY_RESIDES_IN_CANADA = prior.flag;
+      if (prior.url === undefined) delete process.env.AI_GATEWAY_URL;
+      else process.env.AI_GATEWAY_URL = prior.url;
     }
   });
 });

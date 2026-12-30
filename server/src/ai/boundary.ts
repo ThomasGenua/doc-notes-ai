@@ -1,13 +1,12 @@
 import { config } from '../config.js';
+import { gatewayUrl, usesDeepSeek } from './providers.js';
 import {
   AI_CONSENT_NOTICE_VERSION,
   consentNotice,
   type ConsentKind,
 } from './consent-copy.js';
 
-export function gatewayUrl(): string {
-  return process.env.AI_GATEWAY_URL?.trim() || 'https://ai.gateway.lovable.dev/v1/chat/completions';
-}
+export { gatewayUrl };
 
 export function gatewayHost(): string {
   try {
@@ -30,7 +29,9 @@ export function gatewayResidesInCanada(): boolean {
   return true;
 }
 
+/** DeepSeek and Lovable process outside Canada, whatever the operator flag says. */
 function defaultGateway(): boolean {
+  if (usesDeepSeek()) return true;
   try { const host = new URL(gatewayUrl()).hostname; return host === 'lovable.dev' || host.endsWith('.lovable.dev'); }
   catch { return false; }
 }

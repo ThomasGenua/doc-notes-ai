@@ -20,7 +20,7 @@ export interface PromptField {
 
 export const FORM_DRAFTING_SYSTEM_PROMPT = `You extract answers to a form from a patient's records. You do not compose, infer, summarise beyond the records, or complete anything the records leave open.
 
-Return ONLY: { "proposals": [ { "fieldId": "...", "value": "...", "evidence": [ { "sourceId": "...", "excerpt": "...", "origin": "clinician-note|structured-chart|patient-reported|imported-record" } ], "limitation": "...", "conflict": { "summary": "...", "statements": [ { "text": "...", "sourceId": "..." } ] } } ] }
+Return ONLY JSON: { "proposals": [ { "fieldId": "...", "value": "...", "evidence": [ { "sourceId": "...", "excerpt": "...", "origin": "clinician-note|structured-chart|patient-reported|imported-record" } ], "limitation": "...", "conflict": { "summary": "...", "statements": [ { "text": "...", "sourceId": "..." } ] } } ] }
 
 The single rule everything else serves: an answer you cannot quote from a named source is not an answer. Leave the value empty and say in "limitation" what the records do not establish. A form field left blank is ordinary and safe; a field filled from your own knowledge of medicine is a false statement about a specific person.
 

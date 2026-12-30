@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { Actor, Executor } from '../../db.js';
 import { config } from '../../config.js';
 import { gatewayUrl } from '../../ai/boundary.js';
+import { chatModel, gatewayApiKey } from '../../ai/providers.js';
 import { flashModel } from '../../ai/models.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { careSource } from './care-cases.js';
@@ -115,7 +116,7 @@ async function queue(tx: Executor, actor: Actor) {
       )
     ).rows,
     more: rows.length > items.length,
-    ai: config.AI_CARE_DRAFTS_ENABLED && !!process.env.AI_GATEWAY_API_KEY,
+    ai: config.AI_CARE_DRAFTS_ENABLED && !!gatewayApiKey(),
     provider: new URL(gatewayUrl()).host,
   };
 }
@@ -166,7 +167,7 @@ export function confirmSuggestion(raw: unknown, text: string) {
 
 async function classify(actor: Actor, raw: unknown) {
   const b = parse(source.extend({ hash: z.string().length(64), confirmed: z.literal(true) }), raw);
-  const key = process.env.AI_GATEWAY_API_KEY;
+  const key = gatewayApiKey();
   if (!config.AI_CARE_DRAFTS_ENABLED || !key || !['lab', 'message', 'document'].includes(b.kind))
     throw new WorkflowError(409, 'Use manual review.');
   await assertAiAccess(actor.userId);
@@ -204,7 +205,7 @@ async function classify(actor: Actor, raw: unknown) {
       signal: AbortSignal.timeout(30000),
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: flashModel(),
+        ...chatModel(flashModel()),
         max_tokens: 750,
         messages: [
           {

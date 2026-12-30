@@ -3,6 +3,7 @@ import express, { type Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
+import { chatModel, gatewayApiKey } from '../ai/providers.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
@@ -56,7 +57,7 @@ export function formDraftingRoutes(app: Express): void {
     }
 
     await refuseLegacyEgress(req.actor, 'legacy gateway');
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    const apiKey = gatewayApiKey();
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
     // Everything through the disclosure runs in one transaction that COMMITS
@@ -219,7 +220,7 @@ export function formDraftingRoutes(app: Express): void {
         signal: AbortSignal.timeout(60_000),
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: MODEL,
+          ...chatModel(MODEL),
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: FORM_DRAFTING_SYSTEM_PROMPT },

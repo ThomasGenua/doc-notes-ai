@@ -3,7 +3,7 @@
  *
  *   npm run eval:supplement
  *
- * Requires AI_GATEWAY_API_KEY. There is no stub mode, for the reason the
+ * Requires DEEPSEEK_API_KEY. There is no stub mode, for the reason the
  * note evals give: a number produced against a fake gateway looks like a score,
  * means nothing, and someone eventually quotes it.
  *
@@ -22,18 +22,19 @@
  * under-credits paraphrase: a falling recall number is worth investigating, not
  * proof the output got worse.
  */
+import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { SUPPLEMENT_EVAL_CASES } from '../src/ai/evals/supplement-cases.js';
 import {
   scoreSupplementCase, formatSupplementReport, type SupplementCaseResult,
 } from '../src/ai/evals/supplement-score.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
-const API_KEY = process.env.AI_GATEWAY_API_KEY;
+const GATEWAY = gatewayUrl();
+const API_KEY = gatewayApiKey();
 
 if (!API_KEY) {
   console.error(
-    'AI_GATEWAY_API_KEY is not set.\n\n' +
+    'No AI key is set (DEEPSEEK_API_KEY, or AI_GATEWAY_API_KEY for another AI_GATEWAY_URL).\n\n' +
       'These evals measure what the model produces when a clinician dictates into\n' +
       'a note, so they need a real gateway. The scorer itself is covered by\n' +
       'src/ai/evals/supplement-score.test.ts and runs without one.',
@@ -58,7 +59,7 @@ async function apply(testCase: (typeof SUPPLEMENT_EVAL_CASES)[number]): Promise<
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: spec.model,
+      ...chatModel(spec.model),
       messages: [
         { role: 'system', content: spec.systemPrompt },
         { role: 'user', content: spec.buildUserMessage(body) },

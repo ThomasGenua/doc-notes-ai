@@ -1,7 +1,11 @@
+import { DEEPSEEK_MODEL, usesDeepSeek } from './providers.js';
+
 /**
- * Chat model ids sent to the configured AI gateway.
+ * Chat model ids sent to the configured AI provider.
  *
- * Defaults are the hosted gateway's ids. A deployment that points
+ * On DeepSeek both tiers are deepseek-flash and the overrides are ignored: an
+ * id left over from another gateway would only fail there. The other defaults
+ * are the hosted gateway's ids. A deployment that points
  * AI_GATEWAY_URL at an OpenAI-compatible server (for example LM Studio or
  * vLLM) names the model that server serves with AI_MODEL_FLASH (every
  * standard call) and AI_MODEL_PRO (the few long-form calls). If only
@@ -13,9 +17,11 @@ const DEFAULT_FLASH = 'google/gemini-2.5-flash';
 const DEFAULT_PRO = 'google/gemini-2.5-pro';
 
 export function flashModel(): string {
+  if (usesDeepSeek()) return DEEPSEEK_MODEL;
   return process.env.AI_MODEL_FLASH?.trim() || DEFAULT_FLASH;
 }
 
 export function proModel(): string {
+  if (usesDeepSeek()) return DEEPSEEK_MODEL;
   return process.env.AI_MODEL_PRO?.trim() || process.env.AI_MODEL_FLASH?.trim() || DEFAULT_PRO;
 }
