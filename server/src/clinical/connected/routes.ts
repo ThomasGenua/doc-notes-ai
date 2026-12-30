@@ -14,6 +14,7 @@ import {billingBoard,recoveryAction} from '../../billing/visit-board.js';
 import {continuity} from './continuity.js';
 import {emrContext} from './emr-context.js';
 import { connectedRateBucket } from './rate-policy.js';
+import { config } from '../../config.js';
 import { WorkflowError, id, parse } from './shared.js';
 import { askChart, readSources, sourceCatalog, selection } from './sources.js';
 import { withActor } from '../../db.js';
@@ -79,7 +80,7 @@ export function connectedWorkflowRoutes(app: Express) {
     try {res.json(await partnerReceipt(req.body));}
     catch(error){res.status(error instanceof WorkflowError?error.status:503).json({error:'The signed accreditor receipt could not be applied.'});}
   });
-  const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
+  const workflowLimit=limiter(config.CONNECTED_WORKFLOW_REQUESTS_PER_MINUTE,60000), autosaveLimit=limiter(config.CONNECTED_AUTOSAVE_REQUESTS_PER_MINUTE,60000),readLimit=limiter(config.CONNECTED_READ_REQUESTS_PER_MINUTE,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
   // send or filing. Expensive extraction/rendering and clinical writes keep
   // the stricter budget. These buckets do not bypass global authenticated limits.

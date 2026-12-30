@@ -282,6 +282,21 @@ const schema = z.object({
   REFRESH_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(120),
 
   /**
+   * Per-clinician, per-minute budgets for /clinical/connected/:group/:action,
+   * split by what an action costs: a write, an autosave, or a read (see
+   * connected/rate-policy.ts).
+   *
+   * Configurable only because the end-to-end suite drives these routes as one
+   * clinician far faster than a person can: on a fast CI runner the read
+   * bucket (120/min) tripped mid-suite and the workbench list answered 429,
+   * which the browser showed as a banner where the list should be. The E2E
+   * server raises all three; the defaults are unchanged for deployed hosts.
+   */
+  CONNECTED_WORKFLOW_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(30),
+  CONNECTED_AUTOSAVE_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  CONNECTED_READ_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(120),
+
+  /**
    * Failed sign-ins from one address, within the lockout window, before that
    * address is refused.
    *
