@@ -12,8 +12,9 @@
   `us-routing.ts`). DeepSeek serves every call when `AI_GATEWAY_URL` is empty or
   names `api.deepseek.com`; the id is `deepseek-flash`. New chat calls use
   `gatewayUrl()`, `gatewayApiKey()` and `chatModel()`, never their own env reads.
-- `deepseek-flash` does not transcribe. Audio goes to Deepgram or
-  `AI_TRANSCRIBE_URL`; see `transcribeUrl()`.
+- `deepseek-flash` does not transcribe. `transcribeProvider()` in `transcribe.ts`
+  picks the audio service: an OpenAI-compatible endpoint (`transcribeUrl()`),
+  Deepgram, or DeepSeek's separate speech-to-text (`AI_TRANSCRIBE_PROVIDER=deepseek`).
 - A prompt that asks for JSON mode must contain the word JSON; DeepSeek requires it.
 - The Anthropic path (`ANTHROPIC_MODEL`, default `claude-sonnet-5-5`) stays as a
   failover used only by deep research, when the primary chat call fails. That is

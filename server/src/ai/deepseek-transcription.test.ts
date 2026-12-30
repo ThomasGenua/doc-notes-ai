@@ -262,6 +262,27 @@ describe('DeepSeek ASR transcription', { skip: !HAS_DB }, () => {
     }
   });
 
+  it('does not follow text to DeepSeek when no transcription setting is given', async () => {
+    const prior = { gateway: process.env.AI_GATEWAY_URL, audio: process.env.AI_TRANSCRIBE_URL, env: config.NODE_ENV };
+    process.env.AI_GATEWAY_URL = 'https://api.deepseek.com/chat/completions';
+    delete process.env.AI_TRANSCRIBE_URL;
+    try {
+      const res = await postAudio(makeWav(2));
+      assert.equal(res.status, 200);
+      assert.deepEqual(await res.json(), { text: 'deepgram text' });
+      assert.equal(deepgramHits.length, 1, 'a configured Deepgram key takes the audio');
+
+      const { transcribeEndpoint } = await import('./transcribe.js');
+      assert.notEqual(transcribeEndpoint().host, 'api.deepseek.com');
+      config.NODE_ENV = 'production';
+      assert.equal(transcribeEndpoint().url, '', 'production has no default to fall back to');
+    } finally {
+      config.NODE_ENV = prior.env;
+      process.env.AI_GATEWAY_URL = prior.gateway;
+      process.env.AI_TRANSCRIBE_URL = prior.audio;
+    }
+  });
+
   it('refuses a non-WAV upload with 415 before writing a disclosure or calling DeepSeek', async () => {
     (config as { AI_TRANSCRIBE_PROVIDER?: string }).AI_TRANSCRIBE_PROVIDER = 'deepseek';
     const before = await disclosureCount();

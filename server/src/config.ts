@@ -171,13 +171,13 @@ const schema = z.object({
   // Which transcription service the server calls; read at call time.
   //   gateway  (default) - an OpenAI-compatible /v1/audio/transcriptions endpoint:
   //            AI_TRANSCRIBE_URL + AI_TRANSCRIBE_API_KEY when set, otherwise the
-  //            AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY as before.
+  //            origin of a non-DeepSeek AI_GATEWAY_URL + AI_GATEWAY_API_KEY.
   //   deepgram - Deepgram nova-2 with diarization (DEEPGRAM_API_KEY, DEEPGRAM_API_URL).
   //   deepseek - DeepSeek speech-to-text (DEEPSEEK_API_KEY, DEEPSEEK_ASR_URL):
   //            whole-file, 120 s and 8 MiB per request, sliced server-side; text
   //            only - no timestamps, diarization, language hint or vocabulary.
-  // Unset keeps the legacy rule: Deepgram when DEEPGRAM_API_KEY is set and neither
-  // AI_GATEWAY_URL nor AI_TRANSCRIBE_URL is configured, else gateway.
+  // Unset keeps the legacy rule: Deepgram when DEEPGRAM_API_KEY is set, text AI is
+  // on DeepSeek and AI_TRANSCRIBE_URL is not configured, else gateway.
   AI_TRANSCRIBE_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['gateway', 'deepgram', 'deepseek']).optional()),
   // OpenAI-compatible transcription endpoint, independent of the chat gateway so
   // chat can point at one provider while audio goes to another (for example a
@@ -185,7 +185,7 @@ const schema = z.object({
   AI_TRANSCRIBE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   // Key for AI_TRANSCRIBE_URL; falls back to AI_GATEWAY_API_KEY.
   AI_TRANSCRIBE_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
-  // DeepSeek chat URL override (default https://api.deepseek.com/v1/chat/completions).
+  // DeepSeek chat URL override (default https://api.deepseek.com/chat/completions).
   DEEPSEEK_API_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   // DeepSeek speech-to-text endpoint override (default https://api.deepseek.com/v1/tools/asr).
   DEEPSEEK_ASR_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),

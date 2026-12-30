@@ -12,7 +12,7 @@ import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { config } from '../config.js';
 import { aiAccessRefusal } from '../billing/access.js';
-import { deepgramApiKey, deepgramApiUrl, deepseekApiKey, deepseekAsrUrl, providerHost } from './providers.js';
+import { deepgramApiKey, deepgramApiUrl, deepseekApiKey, deepseekAsrUrl, providerHost, transcribeUrl, usesDeepSeek } from './providers.js';
 import { DEEPSEEK_ASR_MODEL, DeepSeekAsrFormatError, deepseekAsrTranscribe, wavAsrChunks } from './deepseek-asr.js';
 import {
   parseDeepgramResponse,
@@ -54,40 +54,34 @@ export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.
 
 export type TranscribeProvider = 'gateway' | 'deepgram' | 'deepseek';
 
+/** The rule without AI_TRANSCRIBE_PROVIDER: Deepgram, when no gateway serves audio. */
+function legacyDeepgram(): boolean {
+  return Boolean(deepgramApiKey()) && usesDeepSeek() && !process.env.AI_TRANSCRIBE_URL?.trim();
+}
+
 /**
  * Which transcription service this deployment calls; read at call time.
  *
  * With AI_TRANSCRIBE_PROVIDER set it decides, independent of the chat
- * gateway. Unset keeps the legacy rule: Deepgram when DEEPGRAM_API_KEY is set
- * and neither AI_GATEWAY_URL nor AI_TRANSCRIBE_URL is configured, else the
+ * gateway. Unset keeps the legacy rule: Deepgram when DEEPGRAM_API_KEY is set,
+ * text AI is on DeepSeek and AI_TRANSCRIBE_URL is not configured, else the
  * gateway. (transcribeUpstream keeps the earlier behaviour that a review-model
  * override forces the gateway path when the provider was not set explicitly.)
  */
 export function transcribeProvider(): TranscribeProvider {
   const explicit = config.AI_TRANSCRIBE_PROVIDER;
   if (explicit) return explicit;
-  const legacyDeepgram = Boolean(deepgramApiKey())
-    && !process.env.AI_GATEWAY_URL?.trim()
-    && !process.env.AI_TRANSCRIBE_URL?.trim();
-  return legacyDeepgram ? 'deepgram' : 'gateway';
+  return legacyDeepgram() ? 'deepgram' : 'gateway';
 }
 
 /**
- * Where the gateway transcription provider sends audio. AI_TRANSCRIBE_URL
- * (with AI_TRANSCRIBE_API_KEY) is independent of the chat gateway so chat can
- * use one provider while audio uses another; without it the AI_GATEWAY_URL
- * origin is used as before. Read at call time so tests can re-point it.
+ * Where the gateway transcription provider sends audio, and the key for it.
+ * transcribeUrl() decides the address, so audio never follows text to
+ * DeepSeek's chat origin; an empty url means none is configured. Read at call
+ * time so tests can re-point it.
  */
 export function transcribeEndpoint(): { url: string; key: string; host: string } {
-  let url = process.env.AI_TRANSCRIBE_URL?.trim() || '';
-  if (!url) {
-    let origin = 'https://ai.gateway.lovable.dev';
-    const gateway = process.env.AI_GATEWAY_URL?.trim();
-    if (gateway) {
-      try { origin = new URL(gateway).origin; } catch { /* keep the default */ }
-    }
-    url = `${origin}/v1/audio/transcriptions`;
-  }
+  const url = transcribeUrl(config.NODE_ENV === 'production') ?? '';
   const key = process.env.AI_TRANSCRIBE_API_KEY?.trim() || process.env.AI_GATEWAY_API_KEY?.trim() || '';
   return { url, key, host: providerHost(url) };
 }
@@ -168,11 +162,8 @@ export async function transcribeUpstream(options: {
   const MODEL = options.model ?? transcribeModel();
   const fields = transcriptionFields(MODEL, bias, language);
   const configuredProvider = config.AI_TRANSCRIBE_PROVIDER;
-  const legacyDeepgram = Boolean(deepgramApiKey())
-    && !process.env.AI_GATEWAY_URL?.trim()
-    && !process.env.AI_TRANSCRIBE_URL?.trim()
-    && !options.model;
-  const provider: TranscribeProvider = configuredProvider ?? (legacyDeepgram ? 'deepgram' : 'gateway');
+  const provider: TranscribeProvider = configuredProvider
+    ?? (legacyDeepgram() && !options.model ? 'deepgram' : 'gateway');
   const endpoint = transcribeEndpoint();
   const dgKey = deepgramApiKey();
   const useDeepgram = !route && provider === 'deepgram';
@@ -207,8 +198,8 @@ export async function transcribeUpstream(options: {
       return { status: 503, error: 'Transcription is not configured' };
     }
   }
-  if (!route && !useDeepgram && !useDeepSeek && !endpoint.key) {
-    log.error('AI_GATEWAY_API_KEY is not configured');
+  if (!route && !useDeepgram && !useDeepSeek && !(endpoint.url && endpoint.key)) {
+    log.error('No transcription endpoint and key are configured');
     return { status: 503, error: 'Transcription is not configured' };
   }
 

@@ -84,7 +84,8 @@ patient.
 > DeepSeek (`deepseek-flash`), not the gateway described below. DeepSeek's
 > privacy policy says it stores data in the People's Republic of China, may use
 > inputs to improve its models, and asks users not to submit health data. This
-> assessment does not cover that transfer. Do not set
+> assessment does not cover that transfer, nor recordings sent to DeepSeek with
+> `AI_TRANSCRIBE_PROVIDER=deepseek`. Do not set
 > `AI_DATA_BOUNDARY_ACKNOWLEDGED=true` for DeepSeek until it does.
 
 The AI gateway defaults to a third-party service outside Canada:

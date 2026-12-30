@@ -37,7 +37,7 @@ keep the hosted Gemini ids.
   `whisper-1` returns segment timestamps). Without `AI_TRANSCRIBE_URL` the old
   rule applies: `<AI_GATEWAY_URL origin>/v1/audio/transcriptions` with
   `AI_GATEWAY_API_KEY` - LM Studio has no such endpoint. Deepgram is used by
-  the legacy rule only when `AI_GATEWAY_URL` is unset;
+  the legacy rule only when text AI is on DeepSeek and no URL is set here;
   `AI_TRANSCRIBE_PROVIDER=deepgram` selects it explicitly.
   `AI_TRANSCRIBE_PROVIDER=deepseek` uses DeepSeek speech-to-text
   (`POST https://api.deepseek.com/v1/tools/asr` with `DEEPSEEK_API_KEY`):

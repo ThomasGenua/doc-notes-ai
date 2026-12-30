@@ -274,24 +274,30 @@ describe('DeepSeek is the text provider for everything', () => {
     });
   }
 
-  it('never posts audio to DeepSeek, and has no production default for it', () => {
+  it('never derives an audio address from DeepSeek, and has no production default for it', () => {
     const saved = saveEnv();
     try {
       clearChatEnv();
-      process.env.AI_GATEWAY_URL = 'https://api.deepseek.com/chat/completions';
-      assert.equal(transcribeUrl(true), null);
-      assert.equal(transcribeUrl(false), 'https://ai.gateway.lovable.dev/v1/audio/transcriptions');
-      process.env.AI_TRANSCRIBE_URL = 'https://speech.example.ca/v1/audio/transcriptions';
-      assert.equal(transcribeUrl(true), 'https://speech.example.ca/v1/audio/transcriptions');
-      for (const bad of ['http://speech.example.ca/x', 'https://u:p@speech.example.ca/x', 'https://speech.example.ca/x?k=1', 'nope']) {
-        process.env.AI_TRANSCRIBE_URL = bad;
+      for (const url of ['', 'https://api.deepseek.com/chat/completions']) {
+        process.env.AI_GATEWAY_URL = url;
         assert.equal(transcribeUrl(true), null);
+        assert.equal(transcribeUrl(false), 'https://ai.gateway.lovable.dev/v1/audio/transcriptions');
       }
-      process.env.AI_GATEWAY_URL = 'not a url';
-      assert.equal(transcribeUrl(true), null);
-      // A gateway deployment keeps audio on its own origin.
+      // A gateway deployment keeps audio on its own origin...
       process.env.AI_GATEWAY_URL = 'https://gateway.example.ca/v1/chat/completions';
       assert.equal(transcribeUrl(true), 'https://gateway.example.ca/v1/audio/transcriptions');
+      process.env.AI_GATEWAY_URL = 'not a url';
+      assert.equal(transcribeUrl(true), null);
+      // ...unless AI_TRANSCRIBE_URL names another one, which wins wherever text goes.
+      for (const url of ['https://api.deepseek.com/chat/completions', 'https://gateway.example.ca/v1/chat/completions']) {
+        process.env.AI_GATEWAY_URL = url;
+        process.env.AI_TRANSCRIBE_URL = 'https://speech.example.ca/v1/audio/transcriptions';
+        assert.equal(transcribeUrl(true), 'https://speech.example.ca/v1/audio/transcriptions');
+        for (const bad of ['http://speech.example.ca/x', 'https://u:p@speech.example.ca/x', 'https://speech.example.ca/x?k=1', 'nope']) {
+          process.env.AI_TRANSCRIBE_URL = bad;
+          assert.equal(transcribeUrl(true), null);
+        }
+      }
     } finally {
       restoreEnv(saved);
     }

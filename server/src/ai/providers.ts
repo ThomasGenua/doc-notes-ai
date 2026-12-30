@@ -16,15 +16,12 @@
  *   transport/provider availability error, and only by
  *   chatCompletionWithFailover() below. Never exposed to the browser.
  *
- * deepseek-flash does not serve /v1/audio/transcriptions: see transcribeUrl().
- * Chat and transcription are configured independently. Transcription uses
- * AI_TRANSCRIBE_URL + AI_TRANSCRIBE_API_KEY when set (any OpenAI-compatible
- * /v1/audio/transcriptions server, e.g. a self-hosted Whisper), otherwise the
- * AI_GATEWAY_URL origin + AI_GATEWAY_API_KEY as before. DeepSeek chat does not
- * serve /v1/audio/transcriptions: DeepSeek speech-to-text is a separate
- * endpoint (POST /v1/tools/asr), selected with AI_TRANSCRIBE_PROVIDER=deepseek
- * and addressed through DEEPSEEK_ASR_URL. Deepgram covers ambient transcription
- * when set, or when AI_TRANSCRIBE_PROVIDER=deepgram says so explicitly.
+ * Audio is configured separately, because deepseek-flash does not transcribe.
+ * transcribeProvider() in transcribe.ts picks the service: an OpenAI-compatible
+ * endpoint (transcribeUrl() below, e.g. a self-hosted Whisper), Deepgram, or
+ * DeepSeek speech-to-text. That last one is its own endpoint (POST
+ * /v1/tools/asr at DEEPSEEK_ASR_URL) and is used only when
+ * AI_TRANSCRIBE_PROVIDER=deepseek says so.
  */
 const DEEPSEEK_CHAT_COMPLETIONS_URL = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_ASR_DEFAULT_URL = 'https://api.deepseek.com/v1/tools/asr';
@@ -83,22 +80,22 @@ export function chatModel(model: string): { model: string; thinking?: { type: 'd
 }
 
 /**
- * Where recordings go when Deepgram does not take them. A gateway deployment
- * uses its own origin. With DeepSeek the audio needs its own processor, named
- * by AI_TRANSCRIBE_URL and authorized by AI_GATEWAY_API_KEY; production has no
- * default for it. Null means not configured (or not acceptable) here.
+ * Where the gateway transcription provider sends recordings. AI_TRANSCRIBE_URL
+ * wins when set; otherwise a gateway deployment uses its own origin. DeepSeek's
+ * chat origin has no such endpoint, so with text on DeepSeek the audio needs a
+ * processor of its own and production has no default for it. Null means not
+ * configured (or not acceptable) here.
  */
 export function transcribeUrl(production: boolean): string | null {
-  const deepSeek = usesDeepSeek();
-  const configured = deepSeek ? process.env.AI_TRANSCRIBE_URL?.trim() : gatewayUrl();
-  if (!configured) return production ? null : 'https://ai.gateway.lovable.dev/v1/audio/transcriptions';
+  const explicit = process.env.AI_TRANSCRIBE_URL?.trim();
+  if (!explicit && usesDeepSeek()) return production ? null : 'https://ai.gateway.lovable.dev/v1/audio/transcriptions';
   let url: URL;
   try {
-    url = new URL(configured);
+    url = new URL(explicit || gatewayUrl());
   } catch {
     return null;
   }
-  if (!deepSeek) return `${url.origin}/v1/audio/transcriptions`;
+  if (!explicit) return `${url.origin}/v1/audio/transcriptions`;
   if (url.username || url.password || url.search || url.hash) return null;
   return production && url.protocol !== 'https:' ? null : url.href;
 }

@@ -116,7 +116,7 @@ attributed without its error code.
 AI generation sends selected encounter text to AI_GATEWAY_URL, or to DeepSeek
 when it is empty. Audio goes to a separate transcription provider (see "Keeping
 AI processing in Canada" below). Both defaults are classified as outside Canada.
-Production requires an explicit endpoint and AI_DATA_BOUNDARY_ACKNOWLEDGED.
+Production requires an HTTPS endpoint and AI_DATA_BOUNDARY_ACKNOWLEDGED.
 Do not enable that acknowledgement or claim Canadian processing without
 verifying the actual provider contract, region, storage and retention. The
 public policy no longer contradicts the code, but deployment geography was
@@ -213,9 +213,12 @@ Cloudflare snippets above. After deploying, run `node deploy/check-realtime.mjs`
 ### Keeping AI processing in Canada
 
 By default identifiable encounter text goes to DeepSeek (`api.deepseek.com`),
-which stores data in China. Audio goes to Deepgram or `AI_TRANSCRIBE_URL`. That
-is classified as outside Canada. To keep processing in Canada, set all four of
-these, and `AI_MODEL_FLASH`, in the API environment:
+which stores data in China. Audio goes to the service `AI_TRANSCRIBE_PROVIDER`
+selects. That is classified as outside Canada. To keep processing in Canada, set
+all four of these, and `AI_MODEL_FLASH`, in the API environment. Leave
+`AI_TRANSCRIBE_PROVIDER` and `AI_TRANSCRIBE_URL` empty: the in-Canada setting
+below describes `AI_GATEWAY_URL` only, so it would not notice audio going
+elsewhere.
 
 - `AI_GATEWAY_URL`: the HTTPS chat-completions URL of a Canadian-resident or
   self-hosted, OpenAI-compatible gateway. It must have no credentials, query or
