@@ -122,6 +122,21 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
     return ((await res.json()) as { pendingToken: string }).pendingToken;
   }
 
+  /**
+   * A TOTP code computed with enough of its 30 s step left for the requests
+   * that spend it. A code from a step that just ended still verifies (the
+   * drift window is +-1 step), but a test that then expects a replay error can
+   * be answered as a plain wrong code instead - the hosted-CI flake this fixes.
+   */
+  async function freshCode(stepOffset = 0): Promise<string> {
+    const stepMs = totp.TOTP_STEP_SECONDS * 1000;
+    const elapsed = Date.now() % stepMs;
+    if (elapsed > stepMs - 12_000) {
+      await new Promise((resolve) => setTimeout(resolve, stepMs - elapsed + 25));
+    }
+    return totp.currentCode(SECRET, stepOffset);
+  }
+
   describe('the protected columns', () => {
     for (const [column, value] of [
       ['two_factor_enabled', false],
@@ -167,7 +182,7 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       const acct = await account(['ABCD-EF01']);
       const regen = await twoFactor(acct, { action: 'regenerate-backup', code: 'ABCDEF01' });
       assert.equal(regen.status, 200, await regen.text());
-      const off = await twoFactor(acct, { action: 'disable', code: totp.currentCode(SECRET) });
+      const off = await twoFactor(acct, { action: 'disable', code: await freshCode() });
       assert.equal(off.status, 200, await off.text());
       assert.equal((await profile(acct.userId)).two_factor_enabled, false);
     });
@@ -176,7 +191,7 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
   describe('a code is accepted once', () => {
     it('signs in once with a code, then refuses the same code, then accepts the next step', async () => {
       const acct = await account();
-      const code = totp.currentCode(SECRET);
+      const code = await freshCode();
 
       const first = await verify2fa(await pending(acct.email), code);
       assert.equal(first.status, 200, await first.text());
@@ -184,21 +199,21 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       const again = await verify2fa(await pending(acct.email), code);
       assert.equal(again.status, 401);
 
-      const next = await verify2fa(await pending(acct.email), totp.currentCode(SECRET, 1));
+      const next = await verify2fa(await pending(acct.email), await freshCode(1));
       assert.equal(next.status, 200, await next.text());
     });
 
     it('refuses an earlier step once a later one has been accepted', async () => {
       const acct = await account();
-      assert.equal((await verify2fa(await pending(acct.email), totp.currentCode(SECRET, 1))).status, 200);
+      assert.equal((await verify2fa(await pending(acct.email), await freshCode(1))).status, 200);
       // Still inside the drift window, and a real code, but older than the last one used.
-      const older = await verify2fa(await pending(acct.email), totp.currentCode(SECRET, 0));
+      const older = await verify2fa(await pending(acct.email), await freshCode(0));
       assert.equal(older.status, 401);
     });
 
     it('lets two requests race with one code and accepts exactly one', async () => {
       const acct = await account();
-      const code = totp.currentCode(SECRET);
+      const code = await freshCode();
       const tokens = await Promise.all([pending(acct.email), pending(acct.email), pending(acct.email)]);
       const results = await Promise.all(tokens.map((t) => verify2fa(t, code)));
       assert.deepEqual(results.map((r) => r.status).sort(), [200, 401, 401]);
@@ -211,7 +226,7 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       );
       // One code for both: computing it twice gives a new, valid code whenever
       // a 30-second step passes between the calls, as it can under load.
-      const code = totp.currentCode(SECRET);
+      const code = await freshCode();
       const confirm = await twoFactor(acct, { action: 'verify-setup', code });
       assert.equal(confirm.status, 200, await confirm.text());
       const signIn = await verify2fa(await pending(acct.email), code);
@@ -220,7 +235,7 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
 
     it('tells a signed-in clinician a reused code was just used, rather than wrong', async () => {
       const acct = await account();
-      const code = totp.currentCode(SECRET);
+      const code = await freshCode();
       assert.equal((await twoFactor(acct, { action: 'verify', code })).status, 200);
       const again = await twoFactor(acct, { action: 'verify', code });
       assert.equal(again.status, 400);
@@ -231,7 +246,7 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
 
     it('applies across every door that asks for a code, not only the one that saw it', async () => {
       const acct = await account();
-      const code = totp.currentCode(SECRET);
+      const code = await freshCode();
       // Spent by a password change...
       const changed = await send(acct, 'PATCH', '/auth/user', {
         password: 'Changed-Replay-Test-43', currentPassword: PASSWORD, code,
@@ -253,7 +268,7 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       const acct = await account();
       assert.equal((await twoFactor(acct, { action: 'verify', code: '000000' })).status, 400);
       assert.equal((await profile(acct.userId)).two_factor_last_step, null);
-      assert.equal((await twoFactor(acct, { action: 'verify', code: totp.currentCode(SECRET) })).status, 200);
+      assert.equal((await twoFactor(acct, { action: 'verify', code: await freshCode() })).status, 200);
       assert.notEqual((await profile(acct.userId)).two_factor_last_step, null);
     });
 
