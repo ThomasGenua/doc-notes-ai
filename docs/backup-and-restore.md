@@ -77,12 +77,14 @@ run. When the upload fails the finished copy stays on the host, with an empty
 `.unshipped` file beside it, and only the two newest of those are kept. The
 in-process job tries again after an hour rather than every five minutes.
 
-**Dump retention is deliberately not implemented.** Deleting old backups should
-be a decision with a stated period behind it, made by whoever carries the
-retention obligation — the same reasoning the encounter-audio retention
-migration used. Point a scheduler at `backup.sh` and expire its output somewhere
-with a policy. (The separate WAL archive has its own explicit retention; see
-"Continuous WAL archiving" below.)
+**Dump retention is opt-in.** Set `BACKUP_KEEP_DUMPS` to the number of days the
+retention obligation states (a whole number, 1 or more). After each successful
+backup `backup.sh` removes local `gptdoc-*.dump` / `gptdoc-*.dump.age` files
+older than that; leaving it unset keeps every dump. The period is still the
+operator's decision - the code only carries it out. Off-machine copies are
+expired by the bucket's object-lock retention, not by this script. (The
+separate WAL archive has its own explicit retention; see "Continuous WAL
+archiving" below.)
 
 ## Where a dump must not go
 
@@ -519,6 +521,8 @@ BACKUP_S3_EXPECTED_BUCKET_OWNER=<backup account id, 12 digits>
 BACKUP_REQUIRE_OBJECT_LOCK=true
 BACKUP_ALLOW_PLAINTEXT=false
 BACKUP_ALLOW_LOCAL_ONLY=false
+# Optional: delete local dumps older than N days after a successful backup.
+BACKUP_KEEP_DUMPS=
 # Point-in-time recovery. Retention is enforced by deploy/wal-archive.sh; the
 # marker is written by deploy/restore-drill.sh and read by backup:check.
 WAL_ARCHIVE_RETENTION_DAYS=30
