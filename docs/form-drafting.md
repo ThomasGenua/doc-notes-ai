@@ -187,9 +187,10 @@ approved only while every answered field still carries one.
 | Imported document, `text/plain`, `text/markdown`, `text/csv` | Its **description** only, which is what the chart holds. |
 | Any other imported file (scanned PDF, image) | No. Named as unreadable; contributes nothing. |
 
-Export formats: **plain text**, downloaded or copied. Both come from one
-renderer, so the preview and the file are the same artifact by construction. A
-PDF format is declared in the schema but not implemented in this change.
+Export formats: **plain text**, downloaded or copied, from one renderer, so the
+preview and the file are the same artifact by construction. An approved draft
+can also be exported as a **PDF** rendered on the server from its saved answers
+snapshot (see "Known limitations" below).
 
 ## Known limitations
 
