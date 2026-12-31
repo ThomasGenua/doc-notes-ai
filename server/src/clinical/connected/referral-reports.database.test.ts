@@ -169,6 +169,9 @@ describe(
       assert.equal(review.items.length, 1);
       const id = review.items[0]!.id;
       assert.equal(review.items[0]!.document, documentId);
+      const pending = async (stage: string) =>
+        (await run(owner, 'result-checks', { patientId, stage })) as Page;
+      assert.equal((await pending('untracked')).items[0]?.id, documentId);
       const current = await open(review, id);
       assert.ok(current.report.linked);
       assert.equal(current.report.canAcknowledge, false);
@@ -189,6 +192,8 @@ describe(
       });
       await results(owner, 'advance', { ...item, version: 1, state: 'reviewed', mutationId: uuid() });
       await assert.rejects(run(owner, 'referral-acknowledge', current.save), { status: 409 });
+      assert.equal((await pending('untracked')).items.length, 0);
+      assert.equal((await pending('reviewed')).items[0]?.id, documentId);
       const ready = await open(review, id);
       assert.equal(ready.report.canAcknowledge, true);
       const { referralExceptionAction } = await import('./referral-exceptions.js');
@@ -220,6 +225,7 @@ describe(
       });
       const resolved = await open(await queue('review'), id);
       await run(owner, 'referral-acknowledge', resolved.save);
+      assert.equal((await pending('reviewed')).items[0]?.id, documentId);
       await assert.rejects(run(owner, 'referral-acknowledge', resolved.save), { status: 409 });
       assert.equal((await queue('review')).items.length, 0);
       const events = await db.adminPool.query(

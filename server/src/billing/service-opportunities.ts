@@ -14,7 +14,7 @@ type Target = {
   revision: string | null;
   status: string | null;
 };
-type Note = { id: string; content: string; prior: Previous[] };
+type Note = Target & { id: string; content: string; prior: Previous[] };
 type Signal = {
   hash: string;
   snapshot: string;
@@ -24,23 +24,16 @@ type Signal = {
   >;
 };
 
-// Only explicit phrases from the dated clinic book participate. Scan in
-// batches, including signed visits before anyone has opened a draft.
-async function scan(s: Scope, visits: Target[]) {
-  const { tx, actor, clinic, book, today } = s;
-  const signals = new Map<string, Signal>();
-  const indexes = new Map<FeeWindow, ReturnType<typeof evidenceIndex>>();
-  for (const period of new Set(visits.map((v) => scheduleFor(book, v.day)))) {
-    if (period?.codes.some((f) => f.review)) indexes.set(period, evidenceIndex(period, true));
-  }
-  const targets = visits.filter((v) => {
-    const period = scheduleFor(book, v.day);
-    return v.day <= today && period && indexes.has(period);
-  });
-  if (!targets.length) return signals;
-  const byNote = new Map(targets.map((t) => [t.note, t]));
-  const notes = await tx.query<Note>(
-    `SELECT n.id,concat_ws(E'\n',n.notes,(SELECT string_agg(a.body,E'\n' ORDER BY a.created_at,a.id)
+// Apply the same access, chart, eligibility, destination and filing checks for
+// a board suggestion and a comparison against a proposed fee book.
+export async function eligibleNotes(s: Scope, ids: string[]) {
+  const { tx, actor, clinic } = s;
+  return tx.query<Note>(
+    `SELECT n.id,n.id AS note,n.patient_id AS patient,
+   (coalesce(a.scheduled_at,n.created_at) AT TIME ZONE 'America/Toronto')::date AS day,
+   o.revision,l.status,
+   ARRAY(SELECT line->>'feeCode' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(l.items)='array' THEN l.items ELSE '[]'::jsonb END) line) AS selected,
+   concat_ws(E'\n',n.notes,(SELECT string_agg(a.body,E'\n' ORDER BY a.created_at,a.id)
    FROM public.note_addenda a WHERE a.physician_id=$1 AND a.note_id=n.id)) AS content,
    coalesce((SELECT jsonb_agg(d ORDER BY d.code) FROM (
      SELECT DISTINCT ON (r.code) r.code,r.revision,r.evidence_hash AS hash,r.decision
@@ -48,7 +41,14 @@ async function scan(s: Scope, visits: Target[]) {
        AND r.note_id=n.id ORDER BY r.code,r.revision DESC
    ) d),'[]') AS prior
    FROM public.patient_notes n JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=n.physician_id
+   LEFT JOIN public.appointments a ON a.id=n.appointment_id AND a.patient_id=n.patient_id AND a.physician_id=n.physician_id
+   LEFT JOIN LATERAL (SELECT id,status,items,count(*) OVER() AS nclaims FROM public.ohip_claims c
+     WHERE c.physician_id=$1 AND c.note_id=n.id LIMIT 1) l ON true
+   LEFT JOIN private.ohip_reviews o ON o.claim_id=l.id AND o.note_id=n.id AND o.physician_id=$1
+     AND o.practice_id=$3 AND o.service_day=(coalesce(a.scheduled_at,n.created_at) AT TIME ZONE 'America/Toronto')::date
    WHERE n.physician_id=$1 AND n.id=ANY($2::uuid[]) AND n.signed_at<=now() AND p.archived_at IS NULL
+    AND (l.id IS NULL OR (l.nclaims=1 AND o.revision IS NOT NULL AND NOT EXISTS(
+       SELECT FROM private.ohip_advice d WHERE d.claim_id=l.id AND d.physician_id=$1)))
     AND NOT EXISTS (SELECT FROM public.consent_directives d WHERE d.patient_id=n.patient_id AND d.physician_id=$1
       AND effective_on<=public.clinic_today() AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today()))
     AND NOT EXISTS (SELECT FROM private.visit_accounts a WHERE a.physician_id=$1 AND a.note_id=n.id)
@@ -64,7 +64,28 @@ async function scan(s: Scope, visits: Target[]) {
       SELECT id,stage,updated_at FROM private.visit_accounts WHERE physician_id=$1 AND practice_id=$3
         AND patient_id=p.id AND appointment_id=n.appointment_id AND kind='eligibility' AND stage IN ('eligible','ineligible')
     ) checks ORDER BY at DESC,id LIMIT 1),'eligible')='eligible'`,
-    [actor.userId, targets.map((t) => t.note), clinic],
+    [actor.userId, ids, clinic],
+  );
+}
+
+// Only explicit phrases from the dated clinic book participate. Scan in
+// batches, including signed visits before anyone has opened a draft.
+async function scan(s: Scope, visits: Target[]) {
+  const { tx, actor, book, today } = s;
+  const signals = new Map<string, Signal>();
+  const indexes = new Map<FeeWindow, ReturnType<typeof evidenceIndex>>();
+  for (const period of new Set(visits.map((v) => scheduleFor(book, v.day)))) {
+    if (period?.codes.some((f) => f.review)) indexes.set(period, evidenceIndex(period, true));
+  }
+  const targets = visits.filter((v) => {
+    const period = scheduleFor(book, v.day);
+    return v.day <= today && period && indexes.has(period);
+  });
+  if (!targets.length) return signals;
+  const byNote = new Map(targets.map((t) => [t.note, t]));
+  const notes = await eligibleNotes(
+    s,
+    targets.map((t) => t.note),
   );
   const elsewhere = await feesElsewhere(
     tx,
@@ -77,7 +98,7 @@ async function scan(s: Scope, visits: Target[]) {
     const used = [...new Set(elsewhere.get(row.id))].sort();
     const found = indexes.get(period)!(row.content, visit.selected, used);
     if (!found.length) continue;
-    const hash = digest([clinic, book.version, visit, row.content, used]);
+    const hash = decisionStamp(s, visit, row.content, used);
     const matches = found.map((m) => {
       const prior = row.prior.find((r) => r.code === m.code);
       const decision = prior?.hash === hash && prior.decision !== 'restore' ? prior.decision : null;
@@ -86,6 +107,17 @@ async function scan(s: Scope, visits: Target[]) {
     signals.set(row.id, { source: period.source, hash, matches, snapshot: digest([hash, matches]) });
   }
   return signals;
+}
+
+export function decisionStamp(s: Scope, visit: Target, content: string, used: string[]) {
+  const { note, patient, day, selected, revision, status } = visit;
+  return digest([
+    s.clinic,
+    s.book.version,
+    { note, patient, day, selected, revision, status },
+    content,
+    used,
+  ]);
 }
 
 export async function boardOpportunities(s: Scope, visits: Target[]) {

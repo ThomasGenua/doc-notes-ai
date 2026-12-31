@@ -1,3 +1,4 @@
+import { currentLabHash } from './result-checks.js';
 import { referralWork } from './referral-checks.js';
 import {replyFlag} from './postvisit.js';
 import { z } from 'zod';
@@ -35,7 +36,7 @@ export async function safetyInbox(tx: Tx, actor: Actor, raw: unknown) {
   SELECT l.patient_id,l.id,'abnormal' AS kind,l.test_name AS label,coalesce(r.due_date,l.test_date) AS day,r.due_date AS due
   FROM public.lab_results l LEFT JOIN public.result_followthrough r ON r.source_kind='lab' AND r.source_id=l.id
     AND r.physician_id=l.physician_id AND r.patient_id=l.patient_id
-  WHERE l.physician_id=$1 AND l.is_abnormal AND r.state IS DISTINCT FROM 'completed'
+  WHERE l.physician_id=$1 AND l.is_abnormal AND (r.state IS DISTINCT FROM 'completed' OR r.source_hash<>${currentLabHash})
   UNION ALL
   SELECT r.patient_id,r.id,'result',r.source_kind,r.due_date,r.due_date FROM public.result_followthrough r
   WHERE r.physician_id=$1 AND r.state<>'completed' AND r.due_date<public.clinic_today()

@@ -17,6 +17,15 @@ Open **End of Day → Referral follow-up → Track all referrals**. This list lo
 3. Under **Report ready for review**, choose **Review follow-up → Open linked report → Results follow-up**. Verify the source before adding a new result to the worklist. An existing tracked result opens directly. After clinical review, confirm **Record clinician review**. If the source has changed, verify the new source and restart its review.
 4. Close the result panel. The queue checks the linked report again. Resolve open exceptions, then confirm **Acknowledge and close referral**. This action requires a recorded review of the current report. Changes to the patient, referral, file or review can require a refresh and another check. Communication and follow-up remain separate in the results worklist. These steps send no message and place no order.
 
+## Reconcile labs and reports
+
+Open **End of Day → Reconcile labs and reports** for the clinician’s queue, or go to **Clinical workflows → Results follow-up** on one patient’s chart. Each page shows up to 25 items. Use **Review stage**, **Flagged labs only** and **Overdue only** together. Stage counts reflect the two checkboxes. Overdue means a due date before today in the clinic’s time zone.
+
+- The queue includes recorded labs, approved documents with open result work and approved reports linked to referrals awaiting acknowledgment. It excludes archived or restricted charts, withdrawn documents and filing corrections. Check the source system for anything that has yet to reach this chart.
+- Check **Changed lab** first. A change to the test name, date, value, unit, reference range, flag or physician notes brings a previously tracked result back, including after completion. A changed lab with an abnormal flag also returns to the clinical inbox. Review the current source and explicitly restart review. Prior events remain in the history.
+- Choose **Compare prior reading** for the closest earlier date on the same chart with the exact test name and unit. Compare each date’s reference range and flags. The displayed change is the selected value less the earlier value. Missing units or values, duplicate readings on either date and non-finite values prevent calculation. This comparison cannot establish clinical significance.
+- **Results follow-up** opens the source before tracking it. **Resume follow-up** returns to existing work. Verify the patient and source, then record only steps actually completed. **Communication needed** includes reviews still awaiting a communication record even if no follow-up date exists. Viewing, filtering and comparing do not record clinical steps or contact the patient.
+
 ## Labs around a chart event
 
 From a patient's **Clinical workflows**, expand **Chart trends, research alerts and EMR schedule → Review chart history → Compare labs around a visit or prescription**. Choose a signed visit or prescription from the loaded history and a 30, 90 or 180 day window on each side. Results stop at today.
@@ -44,6 +53,13 @@ Open **Visit billing and reconciliation → Review visits → My OHIP fee book �
 - Review the documented, negated, planned, already selected and already billed examples. A rule with a required base fee adds an example without it. Check the other codes that match the same example. Each column shows at most 20 matches. A dash means the book does not cover that date.
 - **Shared phrases** counts distinct phrases configured for multiple codes, ignoring case. **Rules without a price** counts configured rules without a fixed amount. These counts apply to the selected period.
 - Examples use the fee suggestion matcher and configured phrases. They do not read patient charts, change claims, approve a fee book or establish eligibility for payment. Reopen the preview if the active book changes. Verify the service and current ministry rules separately.
+
+### Compare a proposed fee book against visits
+
+1. Load **Review visits**. In **My OHIP fee book**, preview a JSON import or a restoration. Select **Impact on signed visits**, confirm the scope and select **Compare visit suggestions**. This reads signed notes and addenda for up to 500 visits on the loaded board. It leaves the active book, claims and review decisions unchanged.
+2. Check the counts before reviewing changes. The comparison excludes restricted charts, unsigned and future visits, ineligible accounts and claims already submitted. It includes unbilled visits and eligible local drafts or ready claims. A proposed schedule gap can remove suggestions. If either book reaches 20 matches for a visit, the whole visit is excluded from the differences to avoid comparing incomplete lists.
+3. Filter for added, removed or changed suggestions, or **Recheck dismissal**. Changing the active version can bring back dismissed suggestions. Both sides use the clinic’s configured phrases, base fees, exclusions and same-day billing checks.
+4. Choose **Review changed suggestions** for a single visit. The server rechecks access, the note, the fee books, billing and prior decisions before returning the supporting lines, unit rates and requirements. Refresh and repeat if the visit has changed. A match is a prompt for review and gives no assurance of payment. Approving the book and filing a claim remain separate actions.
 
 ### Deposits and fee changes
 

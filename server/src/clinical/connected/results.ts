@@ -1,3 +1,4 @@
+import { labFields } from './result-checks.js';
 import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { audit, chart, digest, id, parse, WorkflowError, writing, type Tx } from './shared.js';
@@ -25,7 +26,7 @@ export async function readResult(tx: Tx, actor: Actor, patientId: string, kind: 
     const sources = await readSources(tx, actor, patientId, [{ id: sourceId, kind: 'document' }]);
     return { title: sources[0]!.label, hash: sourceHash(sources), content: sources[0]!.content };
   }
-  const row = (await tx.query(`SELECT id,test_name,value,unit,reference_range,is_abnormal,test_date,physician_notes FROM public.lab_results
+  const row = (await tx.query(`SELECT ${labFields.join(',')} FROM public.lab_results
     WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE`, [sourceId, patientId, actor.userId])).rows[0];
   if (!row) throw new WorkflowError(404, 'Result not found.');
   return { title: String(row.test_name), hash: digest(row), content: JSON.stringify(row, null, 2) };
@@ -136,9 +137,9 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
       const state = action === 'reopen' ? 'received' : body.state;
       if (!state) throw new WorkflowError(400, 'Choose the next workflow state.');
       if (action !== 'reopen') requireTransition(row.state, state, body.plan, body.communication, body.dueDate);
-      row = (await tx.query<ResultRow>(`UPDATE public.result_followthrough SET state=$4,plan=$5,communication=$6,due_date=$7,source_hash=$8,
+      row = (await tx.query<ResultRow>(`UPDATE public.result_followthrough SET state=$4,plan=$5,communication=$6,due_date=$7,source_hash=$8,title=$11,
         version=version+1,mutation_id=$9,mutation_hash=$10,updated_at=now() WHERE id=$1 AND patient_id=$2 AND physician_id=$3 RETURNING *`,
-      [body.id, body.patientId, actor.userId, state, action === 'reopen' ? '' : body.plan, action === 'reopen' ? '' : body.communication, action === 'reopen' ? null : body.dueDate, source.hash, body.mutationId, hash])).rows[0]!;
+      [body.id, body.patientId, actor.userId, state, action === 'reopen' ? '' : body.plan, action === 'reopen' ? '' : body.communication, action === 'reopen' ? null : body.dueDate, source.hash, body.mutationId, hash, source.title.slice(0,200)])).rows[0]!;
     }
     await tx.query(`INSERT INTO public.result_followthrough_events(physician_id,patient_id,followthrough_id,state,version,details) VALUES($1,$2,$3,$4,$5,$6::jsonb)`,
       [actor.userId, body.patientId, row.id, row.state, row.version, JSON.stringify({ action, plan: row.plan, communication: row.communication, dueDate: row.due_date, sourceHash: row.source_hash })]);

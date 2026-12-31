@@ -1,3 +1,4 @@
+import { FeeImpact } from './FeeImpact';
 import { FeeRulePreview } from './FeeRulePreview';
 import { useState } from 'react';
 import { OhipWorksheet } from './OhipWorksheet';
@@ -103,6 +104,7 @@ function BookChanges({ preview }: { preview: OntarioBookPreview }) {
 function FeeBook({ board, done }: Props) {
   const ui = useUiTranslation(),
     client = useWorkflowClient('ohip-book');
+  const [expanded, setExpanded] = useState(false);
   type InputBook = { schedule: unknown } | { restore: string };
   const [preview, set] = useState<(OntarioBookPreview & { input: InputBook }) | null>(null);
   const [history, setHistory] = useState<OntarioBookHistory | null>(null);
@@ -145,7 +147,7 @@ function FeeBook({ board, done }: Props) {
     ));
   }
   return (
-    <details className={details}>
+    <details className={details} onToggle={(e) => setExpanded(e.currentTarget.open)}>
       <summary className={summary}>
         <BookOpen className="size-4" />
         {ui('My OHIP fee book')} · {board.feeBook.periods.length}
@@ -238,6 +240,7 @@ function FeeBook({ board, done }: Props) {
             {'restore' in preview.input && <span> · #{preview.input.restore}</span>}
             {periods(preview.periods)}
             <BookChanges key={preview.hash} preview={preview} />
+            {expanded && <FeeImpact key={preview.hash} board={board} preview={preview} />}
             <p>{ui('Replacing rates requires a new review of ready claims.')}</p>
             <Button
               onClick={async () => {

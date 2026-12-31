@@ -1249,7 +1249,7 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     for (const id of [candidate, duplicate, never]) {
       await db.adminPool.query(
         `INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by)
-          VALUES($1,$2,$3,'Test',$4,'approved',now(),$2)`,
+            VALUES($1,$2,$3,'Test',$4,'approved',now(),$2)`,
         [
           id,
           actor.userId,
@@ -1265,6 +1265,83 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.deepEqual(initial.missingServices, [{ code: service, unitCents: 2100 }]);
     assert.doesNotMatch(JSON.stringify(initial), /Test service performed/);
     assert.deepEqual((await find(never)).missingServices, []);
+    // Run the same visit through both schedules before approval. Patient text
+    // stays behind an explicit, fresh, single-visit evidence request.
+    const changedBook = [
+      {
+        ...book[0]!,
+        codes: [
+          { ...book[0]!.codes[0]!, unitCents: 2200 },
+          {
+            code: 'A006A',
+            description: 'Synthetic second assessment',
+            review: { phrases: ['Test service performed'] },
+          },
+        ],
+      },
+    ];
+    const previewBook = await run<{ checksum: string }>('book', { schedule: changedBook });
+    const comparison = {
+      practiceId: practice,
+      version: activeVersion,
+      confirmed: true,
+      proposal: { schedule: changedBook, checksum: previewBook.checksum },
+    };
+    const scan = { ...comparison, noteIds: [candidate, never, randomUUID()] };
+    type Impact = {
+      checked: number;
+      omitted: number;
+      uncovered: number;
+      capped: number;
+      items: { noteId: string; snapshot: string; changes: { code: string; kind: string }[] }[];
+    };
+    await assert.rejects(run('fee-impact', { ...scan, confirmed: false }), { status: 400 });
+    await assert.rejects(run('fee-impact', { ...scan, noteIds: [candidate, candidate] }), { status: 400 });
+    await assert.rejects(run('fee-impact', { ...scan, version: null }), { status: 409 });
+    await assert.rejects(run('fee-impact', { ...scan, practiceId: randomUUID() }), { status: 409 });
+    await assert.rejects(action(other, 'fee-impact', scan));
+    const summary = await run<Impact>('fee-impact', scan);
+    assert.equal(summary.checked, 2);
+    assert.equal(summary.omitted, 1);
+    assert.equal(summary.items.length, 1);
+    assert.equal(summary.items[0]!.noteId, candidate);
+    assert.deepEqual(summary.items[0]!.changes, [
+      { code: 'A006A', kind: 'added' },
+      { code: service, kind: 'changed' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(summary), /Test service performed|Verify duration/);
+    const compareOne = async (schedule: unknown[]) => {
+      const { checksum } = await run<{ checksum: string }>('book', { schedule });
+      return run<Impact>('fee-impact', {
+        ...comparison,
+        proposal: { schedule, checksum },
+        noteIds: [candidate],
+      });
+    };
+    const expired = await compareOne([{ ...book[0]!, through: '2001-01-01' }]);
+    assert.equal(expired.uncovered, 1);
+    assert.deepEqual(expired.items[0]!.changes, [{ code: service, kind: 'removed' }]);
+    const crowded = await compareOne([
+      {
+        ...book[0]!,
+        codes: Array.from({ length: 20 }, (_, i) => ({ ...book[0]!.codes[0]!, code: `K${500 + i}A` })),
+      },
+    ]);
+    assert.equal(crowded.capped, 1);
+    assert.deepEqual(crowded.items, []);
+    const detail = { ...comparison, noteId: candidate, snapshot: summary.items[0]!.snapshot };
+    const evidenceChange = await run<{ changes: { proposed: { quote: string; unitCents: number } }[] }>(
+      'impact-evidence',
+      detail,
+    );
+    assert.equal(evidenceChange.changes[0]!.proposed.quote, 'Test service performed');
+    assert.equal(evidenceChange.changes[1]!.proposed.unitCents, 2200);
+    await assert.rejects(run('impact-evidence', { ...detail, noteId: duplicate }), { status: 409 });
+    assert.equal((await find()).serviceReview!.snapshot, initial.serviceReview!.snapshot);
+    assert.equal(
+      (await db.adminPool.query('SELECT FROM public.ohip_claims WHERE note_id=$1', [candidate])).rowCount,
+      0,
+    );
     const target = { practiceId: practice, noteId: candidate, snapshot: initial.serviceReview!.snapshot };
     const evidence = await run<{ matches: { quote: string; requirements: string[] }[] }>(
       'service-evidence',
@@ -1284,6 +1361,9 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal(saves.filter((r) => r.status === 'fulfilled').length, 1);
     const reviewed = await find();
     assert.deepEqual(reviewed.missingServices, []);
+    await assert.rejects(run('impact-evidence', detail), { status: 409 });
+    const repeated = await run<Impact>('fee-impact', scan);
+    assert.equal(repeated.items[0]!.changes[1]!.kind, 'recheck');
     assert.equal(reviewed.serviceReview?.reviewed, 1);
     assert.equal(reviewed.unbilled, true);
     assert.equal((await open(candidate)).fields.items[0]?.feeCode, '');
@@ -1317,6 +1397,15 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
     assert.equal((await find()).serviceReview, undefined);
     const extra = await find(duplicate);
     assert.deepEqual(extra.missingServices, [{ code: otherCode, unitCents: 300 }]);
+    const amended = await run<Impact>('fee-impact', { ...comparison, noteIds: [candidate, duplicate] });
+    assert.deepEqual(amended.items.find((i) => i.noteId === candidate)!.changes, [
+      { code: 'A006A', kind: 'added' },
+    ]);
+    const draftChange = amended.items.find((i) => i.noteId === duplicate)!;
+    assert.deepEqual(draftChange.changes, [
+      { code: 'A006A', kind: 'added' },
+      { code: otherCode, kind: 'removed' },
+    ]);
     const active = { ...target, noteId: duplicate, snapshot: extra.serviceReview!.snapshot };
     await run('service-evidence', active);
     await db.withActor(actor, (tx) =>
@@ -1324,6 +1413,13 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
         "INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",
         [actor.userId, patient],
       ),
+    );
+    const hidden = await run<Impact>('fee-impact', scan);
+    assert.equal(hidden.checked, 0);
+    assert.deepEqual(hidden.items, []);
+    await assert.rejects(
+      run('impact-evidence', { ...comparison, noteId: duplicate, snapshot: draftChange.snapshot }),
+      { status: 409 },
     );
     assert.equal((await find(duplicate)).serviceReview, undefined);
     await assert.rejects(run('review-service', { ...decision, ...active, code: otherCode }));

@@ -1,3 +1,4 @@
+import { feeImpact } from './fee-impact.js';
 import { serviceReview } from './service-opportunities.js';
 import { corrections, auditPackage } from './ohip-corrections.js';
 import { periodAction } from './ohip-period.js';
@@ -283,6 +284,7 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
       }
       return response;
     }
+    if (action === 'fee-impact' || action === 'impact-evidence') return feeImpact(s,action,raw);
     if (action === 'fee-probe') return feeProbe(s, raw);
     if (action === 'book' || action === 'books') return feeBooks(s, action, raw);
     if (action === 'export') {

@@ -91,6 +91,36 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
     await expect(book.getByRole('row', { name: /Documented service/ })).toContainText('K030A');
     await expect(book.getByRole('row', { name: /Without the base fee/ })).toContainText('No match');
     await expect(book.getByRole('row', { name: /Negated service/ })).toContainText('No match');
+    const proposal = {
+      ...schedule[0],
+      codes: [
+        ...schedule[0].codes,
+        {
+          code: 'A006A',
+          description: 'Test additional service',
+          unitCents: 600,
+          review: { phrases: ['Synthetic assessment'] },
+        },
+      ],
+    };
+    await book.locator('input[type=file]').setInputFiles({
+      name: 'proposal.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([proposal])),
+    });
+    await button('Impact on signed visits').click();
+    const impact = book.getByRole('region', { name: 'Impact on signed visits' });
+    await expect(button('Compare visit suggestions')).toBeDisabled();
+    await impact.getByRole('checkbox').check();
+    await button('Compare visit suggestions').click();
+    const changed = impact.getByRole('listitem').filter({ hasText: name });
+    await expect(changed).toContainText('A006A · Added');
+    await expect(impact.locator('blockquote')).toHaveCount(0);
+    await changed.getByRole('button', { name: 'Review changed suggestions' }).click();
+    await expect(changed.locator('blockquote')).toContainText('Synthetic assessment completed');
+    await expect(changed).toContainText('Test additional service');
+    await button('Impact on signed visits').click();
+    await expect(impact.locator('blockquote')).toHaveCount(0);
     await book.locator('summary').first().click();
     await button('Review fee opportunities').click();
     await button('Check the evidence').click();

@@ -378,6 +378,41 @@ export interface ReferralReport {
   proof: string;
 }
 
+export type ResultCheckStage = 'changed' | 'untracked' | 'received' | 'reviewed' | 'communicated' | 'follow_up';
+export interface ResultCheckPage {
+  today: string;
+  checked: string;
+  offset: number;
+  counts: Partial<Record<ResultCheckStage, number>>;
+  items: Array<{
+    id: string;
+    patientId: string;
+    name: string;
+    dob: string | null;
+    title: string;
+    kind: 'lab' | 'document';
+    day: string;
+    stamp: string | null;
+    flagged: boolean;
+    stage: ResultCheckStage;
+    lastAction: string | null;
+    due: string | null;
+    overdue: boolean;
+  }>;
+}
+export interface LabComparison {
+  day: string;
+  value: string | null;
+  unit: string | null;
+  range: string | null;
+  previous: string | null;
+  previousValue: string | null;
+  previousRange: string | null;
+  previousFlagged: boolean | null;
+  delta: string | null;
+  ambiguous: boolean;
+}
+
 export interface MeasurementWindow {
   day: string;
   start: string;
@@ -7559,6 +7594,37 @@ export interface OntarioFeeCoverage {
   configured: number;
   shared: number;
   missingRate: number;
+}
+export type FeeImpactKind = 'added' | 'removed' | 'changed' | 'recheck';
+interface FeeImpactVisit {
+  noteId: string;
+  patientId: string;
+  day: string;
+  snapshot: string;
+}
+export interface OntarioFeeImpact {
+  checked: number;
+  omitted: number;
+  capped: number;
+  uncovered: number;
+  items: Array<FeeImpactVisit & { changes: Array<{ code: string; kind: FeeImpactKind }> }>;
+}
+export interface FeeImpactMatch {
+  code: string;
+  description: string;
+  quote: string;
+  requirements: string[];
+  unitCents: number | null;
+}
+export interface OntarioImpactEvidence extends FeeImpactVisit {
+  current: string | null;
+  proposed: string | null;
+  changes: Array<{
+    code: string;
+    kind: FeeImpactKind;
+    current: FeeImpactMatch | null;
+    proposed: FeeImpactMatch | null;
+  }>;
 }
 export interface OntarioFeeProbe {
   current: OntarioFeeCoverage | null;

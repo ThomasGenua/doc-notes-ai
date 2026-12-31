@@ -21,6 +21,7 @@ import { ExpectedResultsPanel } from './ExpectedResultsPanel';
 import { CorrectionResolutionPanel } from './CorrectionResolutionPanel';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
+import { ResultChecks } from './ResultChecks';
 import { ResultFollowthroughPanel } from './ResultFollowthroughPanel';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
@@ -287,6 +288,7 @@ export function DayCloseoutView({
         <CorrectionResolutionPanel />
         <details className="rounded border p-4"><summary>{ui('Expected results register')}</summary><ExpectedResultsPanel /></details>
         <TeamHandoffPanel />
+        <ResultChecks onOpenPatient={onOpenPatient} />
         <details className="rounded border p-4"><summary className="cursor-pointer font-medium">{ui("Results follow-up worklist")}</summary><div className="pt-4"><ResultFollowthroughPanel /></div></details>
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>

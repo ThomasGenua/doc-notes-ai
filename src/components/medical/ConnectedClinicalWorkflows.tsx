@@ -8,6 +8,7 @@ const Pdf = lazy(() => import('./OriginalPdfForms').then(m => ({ default: m.Orig
 const Intake = lazy(() => import('./VisitIntakeReview').then(m => ({ default: m.VisitIntakeReview })));
 const Medications = lazy(() => import('./MedicationComparisonPanel').then(m => ({ default: m.MedicationComparisonPanel })));
 const Chart = lazy(() => import('./ChartQuestionPanel').then(m => ({ default: m.ChartQuestionPanel })));
+const ResultChecks = lazy(() => import('./ResultChecks').then(m => ({ default: m.ResultChecks })));
 const Results = lazy(() => import('./ResultFollowthroughPanel').then(m => ({ default: m.ResultFollowthroughPanel })));
 const Expected = lazy(() => import('./ExpectedResultsPanel').then(m=>({default:m.ExpectedResultsPanel})));
 const Care = lazy(() => import('./CareCaseWorkspace').then(m=>({default:m.CareCaseWorkspace})));
@@ -21,7 +22,7 @@ export function ConnectedClinicalWorkflows({ patientId,onOpenDraft }: { patientI
     <Suspense fallback={<p role="status">{ui('Loading workflow…')}</p>}><div key={`${user?.id}:${patientId}:${selected}`}>
       {selected==='practice'&&<Practice patientId={patientId}/>}
       {selected==='workbench'&&<Workbench patientId={patientId} onOpenDraft={onOpenDraft}/>}
-      {selected === 'intake' && <Intake patientId={patientId} />}{selected === 'pdf' && <Pdf patientId={patientId} />}{selected === 'medications' && <Medications patientId={patientId} />}{selected === 'chart' && <Chart patientId={patientId} />}{selected === 'results' && <Results patientId={patientId} />}{selected === 'expected' && <Expected patientId={patientId}/>}
+      {selected === 'intake' && <Intake patientId={patientId} />}{selected === 'pdf' && <Pdf patientId={patientId} />}{selected === 'medications' && <Medications patientId={patientId} />}{selected === 'chart' && <Chart patientId={patientId} />}{selected === 'results' && <><ResultChecks patientId={patientId} /><Results patientId={patientId} /></>}{selected === 'expected' && <Expected patientId={patientId}/>}
       {(selected==='discharge'||selected==='renewal'||selected==='condition'||selected==='referral'||selected==='decision'||selected==='consultation'||selected==='discrepancy'||selected==='response'||selected==='eap')&&<Care patientId={patientId} kind={selected}/>}
     </div></Suspense>
   </div>;

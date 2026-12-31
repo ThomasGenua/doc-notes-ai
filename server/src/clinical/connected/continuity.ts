@@ -1,3 +1,4 @@
+import { compareReading, resultChecks } from './result-checks.js';
 import { referralReport } from './referral-reports.js';
 import { measurementWindow } from './measurement-window.js';
 import { referralQueue, recordReferralCheck } from './referral-checks.js';
@@ -308,6 +309,8 @@ export async function continuity(actor: Actor, action: string, raw: unknown) {
   return practiceTransaction(actor, async (tx) => {
     if (['referral-documents','referral-report','referral-receive','referral-acknowledge'].includes(action))
       return referralReport(tx,actor,action,raw);
+    if (action === 'result-checks') return resultChecks(tx, actor, raw);
+    if (action === 'result-comparison') return compareReading(tx, actor, raw);
     if (action === 'referral-queue') return referralQueue(tx, actor, raw);
     if (action === 'referral-check') return recordReferralCheck(tx, actor, raw);
     if (action === 'measurement-window') {

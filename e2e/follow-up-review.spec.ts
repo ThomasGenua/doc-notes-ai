@@ -52,6 +52,13 @@ test('a clinician logs a referral check and reviews labs around the signed visit
     await openApp(page);
     const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
     await button('End of Day').click();
+    const queue = page.getByRole('region', { name: 'Reconcile labs and reports' });
+    const markers = queue.getByRole('listitem').filter({ hasText: marker });
+    await button('Reconcile labs and reports').click();
+    await expect(markers).toHaveCount(2);
+    await markers.last().getByRole('button', { name: 'Compare prior reading' }).click();
+    await expect(markers.last()).toContainText('Change from prior reading · 2 mg');
+    await button('Reconcile labs and reports').click();
     await button('Track all referrals').click();
     const row = page
       .getByRole('listitem')
@@ -110,6 +117,29 @@ test('a clinician logs a referral check and reviews labs around the signed visit
     await expect(add).toHaveCount(0);
     await follow.getByRole('button', { name: 'Close result follow-up' }).click();
     await expect(resume).toBeVisible();
+
+    await button('End of Day').click();
+    await button('Reconcile labs and reports').click();
+    const tracked = markers.filter({ has: page.getByRole('button', { name: 'Resume follow-up' }) });
+    await expect(tracked).toContainText('Needs review');
+    await tracked.getByRole('button', { name: 'Resume follow-up' }).click();
+    await follow.getByLabel(/I confirm the selected next step/).check();
+    await follow.getByRole('button', { name: 'Record clinician review' }).click();
+    await expect(follow.getByRole('button', { name: 'Record communication outcome' })).toBeVisible();
+    await follow.getByRole('button', { name: 'Close result follow-up' }).click();
+    await expect(tracked).toContainText('Communication needed');
+    await db.query(
+      'UPDATE public.lab_results SET value=value+1 WHERE test_name=$1 AND physician_id=$2',
+      [marker, user],
+    );
+    await queue.getByRole('button', { name: 'Refresh results' }).click();
+    await expect(tracked).toContainText('Changed lab');
+    await tracked.getByRole('button', { name: 'Resume follow-up' }).click();
+    await expect(follow.getByText(/The result changed since/)).toBeVisible();
+    await expect(follow.getByRole('button', { name: 'Restart review of current result' })).toBeDisabled();
+    await expect(follow.getByRole('button', { name: 'Record communication outcome' })).toHaveCount(0);
+    await follow.getByRole('button', { name: 'Close result follow-up' }).click();
+    await expect(tracked).toContainText('Changed lab');
   } finally {
     try {
       // Limit signed-note cleanup to this run's synthetic IDs on the local test database.
