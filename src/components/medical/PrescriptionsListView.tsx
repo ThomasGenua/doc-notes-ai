@@ -184,7 +184,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
         prescriptionId={regimen.rx.id} patientId={regimen.rx.patientId} patientName={regimen.rx.patientName} onClose={()=>setRegimen(null)}/>}
       {refill?.rx.patientId && refill.owner === user?.id && <RecordRefillDialog key={refill.rx.id}
         prescriptionId={refill.rx.id} patientId={refill.rx.patientId} patientName={refill.rx.patientName}
-        onClose={()=>setRefill(null)} onRecorded={()=>{setRefill(null); void fetchPrescriptions();}}/>}
+        onClose={()=>setRefill(null)} onRecorded={()=>void fetchPrescriptions()}/>}
       {/* Header */}
       <div className="p-6 border-b border-border">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
