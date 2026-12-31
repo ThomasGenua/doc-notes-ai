@@ -1,3 +1,5 @@
+import { measurementWindow } from './measurement-window.js';
+import { referralQueue, recordReferralCheck } from './referral-checks.js';
 import {checkList} from './postvisit.js';
 import { safetyInbox } from './safety-inbox.js';
 import { chartImpact, evidencePacket } from './clinical-impact.js';
@@ -303,6 +305,13 @@ async function visitCourse(tx: Executor, actor: Actor, patientId: string) {
 export async function continuity(actor: Actor, action: string, raw: unknown) {
   if (action === 'suggest') return classify(actor, raw);
   return practiceTransaction(actor, async (tx) => {
+    if (action === 'referral-queue') return referralQueue(tx, actor, raw);
+    if (action === 'referral-check') return recordReferralCheck(tx, actor, raw);
+    if (action === 'measurement-window') {
+      const result = await measurementWindow(tx, actor, raw);
+      await log(tx, actor, action, parse(scope.strip(), raw).patientId);
+      return result;
+    }
     if (action === 'safety-inbox') return safetyInbox(tx, actor, raw);
     if (['chart-impact', 'resolve-impact', 'packet-sources', 'packet-export'].includes(action)) {
       const result = action.startsWith('packet-')

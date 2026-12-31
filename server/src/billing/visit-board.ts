@@ -11,9 +11,8 @@ import { practiceTransaction } from '../clinical/connected/practice-work.js';
 import { staffMemberships } from '../frontdesk/access.js';
 import { adminPool } from '../db.js';
 import { paymentReminders } from './ohip-payments.js';
-import { evidenceIndex } from './ohip-evidence.js';
-import { feesElsewhere } from './ohip-suggestions.js';
-import { readBook, bookSummary, scheduleFor, type Book, type FeeWindow } from './ohip-schedule.js';
+import { boardOpportunities } from './service-opportunities.js';
+import { readBook, bookSummary, scheduleFor } from './ohip-schedule.js';
 import { practiceBilling, deadline, rulesFor } from './visit-review.js';
 
 export function classifyBilling(row: {
@@ -56,46 +55,6 @@ export async function roster(physician: string, practice: string, staff: string[
     if (membership?.covered && !membership.twoFactorMissing) active.push(person);
   }
   return active;
-}
-
-// Only scan editable local claims for clinic-defined cues. The visit list
-// never returns a note or quotation. Opening a suggestion rechecks the chart.
-async function missedServices(
-  tx: Executor,
-  physician: string,
-  book: Book,
-  visits: { note: string; patient: string; day: string; selected: string[] }[],
-) {
-  const matches = new Map<string, { code: string; unitCents: number | null }[]>();
-  const indexes = new Map<FeeWindow, ReturnType<typeof evidenceIndex>>();
-  const periods = new Set(visits.map((v) => scheduleFor(book, v.day)));
-  for (const period of periods)
-    if (period?.codes.some((f) => f.review)) indexes.set(period, evidenceIndex(period, true));
-  const targets = visits.filter((v) => {
-    const period = scheduleFor(book, v.day);
-    return period && indexes.has(period);
-  });
-  if (!targets.length) return matches;
-  const elsewhere = await feesElsewhere(tx, physician, targets);
-  const notes = await tx.query<{ id: string; content: string }>(
-    `SELECT n.id,concat_ws(E'\n',n.notes,
-      (SELECT string_agg(x.body,E'\n' ORDER BY x.created_at,x.id) FROM public.note_addenda x
-        WHERE x.note_id=n.id AND x.physician_id=$1)) AS content
-     FROM public.patient_notes n WHERE n.physician_id=$1 AND n.id=ANY($2::uuid[]) AND n.signed_at IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM public.consent_directives d WHERE d.patient_id=n.patient_id AND d.physician_id=$1
-         AND effective_on<=public.clinic_today() AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today()))`,
-    [physician, targets.map((v) => v.note)],
-  );
-  const byNote = new Map(targets.map((t) => [t.note, t]));
-  for (const { id, content } of notes.rows) {
-    const visit = byNote.get(id)!;
-    const match = indexes.get(scheduleFor(book, visit.day)!)!;
-    matches.set(
-      id,
-      match(content, visit.selected, elsewhere.get(id)).map(({ code, unitCents }) => ({ code, unitCents })),
-    );
-  }
-  return matches;
 }
 
 async function visits(
@@ -206,28 +165,26 @@ async function visits(
   ).rows;
   const today = (await tx.query("SELECT (now() AT TIME ZONE 'America/Toronto')::date AS day")).rows[0]!.day;
   const page = rows.slice(0, 500);
-  const cues = await missedServices(
-    tx,
-    actor.userId,
-    book,
+  const cues = await boardOpportunities(
+    { tx, actor, clinic: clinic.id, book, today },
     page
       .filter(
         (r) =>
           r.noteId &&
           r.signed &&
           r.day <= today &&
-          r.claims === 1 &&
           !r.stage &&
-          r.localRevision &&
           !r.hasAdvice &&
           !r.reportId &&
-          ['draft', 'ready'].includes(r.local),
+          (r.claims === 0 || (r.claims === 1 && r.localRevision && ['draft', 'ready'].includes(r.local))),
       )
       .map((r) => ({
         note: r.noteId,
         patient: r.patientId,
         day: r.day,
-        selected: r.localItems.map((i: { feeCode: string }) => i.feeCode),
+        selected: (r.localItems ?? []).map((i: { feeCode: string }) => i.feeCode),
+        revision: r.localRevision ?? null,
+        status: r.local ?? null,
       })),
   );
   const reports = await firstReports(
@@ -319,7 +276,8 @@ async function visits(
           : undefined,
       depositMatch: match && gain > 0 ? { ...match, gain } : undefined,
       screen: screens.get(r.noteId),
-      missingServices: cues.get(r.noteId) ?? [],
+      missingServices: cues.get(r.noteId)?.missingServices ?? [],
+      serviceReview: cues.get(r.noteId)?.serviceReview,
       unbilled: flag === 'missing' && r.day <= today,
       flag,
       due: deadlineDay,

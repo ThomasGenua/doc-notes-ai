@@ -27,7 +27,7 @@ function SafetyRows({ onOpenPatient }: Props) {
     abnormal: ui('Abnormal result'),
     result: ui('Result follow-up'),
     expected: ui('Expected result overdue'),
-    referral: ui('Missing referral report'),
+    referral: ui('Referral follow-up'),
     report: ui('Unreviewed report'),
     task: ui('Overdue task'),
     correction: ui('Correction follow-up'),

@@ -1,10 +1,35 @@
 # Clinic operations review
 
-Apply migrations through `server/migrations/0154_delivery_handoffs.sql` before deploying the API and web client. Keep the existing scheduler enabled for approved questionnaires and short-notice offers. Use synthetic patients for qualification. No deployment, billing-service connection, consent or vendor authorization is implied by installing this migration.
+Apply migrations through `server/migrations/0155_clinician_reviews.sql` before deploying the API and web client. Keep the existing scheduler enabled for approved questionnaires and short-notice offers. Use synthetic patients for qualification. No deployment, billing-service connection, consent or vendor authorization is implied by installing this migration.
+
+## Referral tracking
+
+Open **End of Day → Referral follow-up → Track all referrals**. This list loads from current chart records and includes open referrals outside the short summary. Choose **Due today or overdue**, **Urgent and STAT**, **Report ready for review** or **Open exceptions**. The matching count follows the filter. The overdue count covers the whole accessible queue. Each page shows up to 25 items.
+
+- The queue uses clinic calendar days. An unsent referral is due 2 days after creation for STAT, 7 for urgent or 14 for routine. After sending, the intervals are 2, 7 and 30 days. An earlier appointment or exception date takes priority. A received report appears for review immediately and has a three-day deadline, subject to earlier open exceptions. Check that these defaults fit your local follow-up policy.
+- Use **Review follow-up** to inspect the dates and latest five checks. After a contact attempt, choose its outcome and the next check from today through 30 days ahead. Confirm the entry and choose **Save check**. A check can advance the due date. An overdue referral stays overdue until the underlying work changes. Updating the referral recalculates its timing.
+- Recording a check sends no message and leaves the referral status alone. Open the chart to review a received report. Acknowledgment or cancellation removes the referral from this queue. Archived and restricted charts are excluded. The safety inbox also includes due referrals and all reports awaiting review.
+
+## Labs around a chart event
+
+From a patient's **Clinical workflows**, expand **Chart trends, research alerts and EMR schedule → Review chart history → Compare labs around a visit or prescription**. Choose a signed visit or prescription from the loaded history and a 30, 90 or 180 day window on each side. Results stop at today.
+
+- Dates use the note signature or prescription entry in the clinic time zone. These timestamps cannot establish when a patient took a medicine or what caused a change.
+- **Test and unit** keeps each exact test name and unit together. The dashed line marks the event. The change is the latest later value minus the last earlier value. Same-day readings are shown separately. Missing units, duplicate readings on either comparison date, a missing side or more than 400 results prevent a calculated change. No units are converted.
+- **View source** opens the original lab entry. Flags and reference ranges come from the lab record. **Other chart events** includes up to 50 nearby signed visits, prescriptions and outstanding expected results.
 
 ## Ontario billing
 
 Open **End of Day** and load the billing board for an Ontario practice.
+
+### Fee opportunities
+
+1. Load **Visit billing and reconciliation → Review visits**. The board checks up to 500 visits in the loaded range against the clinic's approved fee schedule for each date of service. Only codes with configured review phrases can appear. The scan uses the signed note and addenda. Check that the clinic has validated the phrases and applicable billing rules before using the results.
+2. Open **Review fee opportunities** for signed, unbilled visits and editable local claims, ordered by filing time left. The scan filters uncertain language, required or excluded fee combinations and already billed services, including the same fee on another visit that day. A match still needs a clinician to verify the documentation, eligibility, fee rules and amount.
+3. Select **Check the evidence** to see the matching passage, source schedule and requirements. **Open visit** opens the normal billing workflow. Opening the review never adds a fee, diagnosis or claim.
+4. To clear a suggestion, select a reason and confirm **Dismiss suggestion**. Under **Reviewed**, confirm **Restore for review** to reverse that decision. A change to the underlying documentation, claim or fee book requires a fresh review. The decision history stores the reason and a fingerprint without copying the passage.
+
+### Deposits and fee changes
 
 - In **Bank deposits across all dates**, open **Match bank deposits**. Import a local CSV with the exact header below. Use a unique, anonymous reference, an ISO date and signed decimal CAD without thousands separators. Remove account details and unrelated transactions before importing. The browser keeps the unposted rows in memory until the panel closes. It does not upload the file.
 - Use the five filters to check the net amount and count of the rows still loaded. Previously recorded rows have the same reference (ignoring case), date and amount. A reference conflict displays the existing date and amount. Verify it against the original posting and statement. Reversed deposits release their references. The check includes the latest 10,000 active postings for the clinician and practice, independently of the current history page. If either the active index or unmatched report list is incomplete, automatic suggestions are withheld.

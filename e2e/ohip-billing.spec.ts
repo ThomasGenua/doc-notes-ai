@@ -45,7 +45,12 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
         through: '2099-12-31',
         source: note,
         codes: [
-          { code: 'A007A', description: 'Synthetic assessment', unitCents: 3745 },
+          {
+            code: 'A007A',
+            description: 'Synthetic assessment',
+            unitCents: 3745,
+            review: { phrases: ['Synthetic assessment'] },
+          },
           {
             code: 'K030A',
             description: 'Sample additional service',
@@ -75,6 +80,20 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       await expect(visit).toBeVisible();
     }
     await review();
+    await button('Review fee opportunities').click();
+    await button('Check the evidence').click();
+    await expect(board.locator('blockquote')).toContainText('Synthetic assessment completed');
+    await board.getByLabel('Reason to dismiss').selectOption('unsupported');
+    await expect(button('Dismiss suggestion')).toBeDisabled();
+    await board.getByLabel('Record this decision without changing the claim').check();
+    await button('Dismiss suggestion').click();
+    await expect(visit).not.toContainText('A007A');
+    await button('Review fee opportunities').click();
+    await button('Check the evidence').click();
+    await board.getByLabel('Record this decision without changing the claim').check();
+    await button('Restore for review').click();
+    await expect(visit).toContainText('A007A');
+    expect((await db.query('SELECT id FROM public.ohip_claims WHERE note_id=$1', [note])).rowCount).toBe(0);
     const historical = board.locator('summary').filter({ hasText: '90-day billing audit' });
     await historical.click();
     await button('Try synthetic data').click();

@@ -1,3 +1,4 @@
+import { referralWork } from './referral-checks.js';
 import {replyFlag} from './postvisit.js';
 import { z } from 'zod';
 import type { Actor } from '../../db.js';
@@ -24,6 +25,7 @@ export async function safetyInbox(tx: Tx, actor: Actor, raw: unknown) {
     await tx.query(
       impacts +
         `,
+ ${referralWork},
  charts AS MATERIALIZED (
   SELECT p.id,concat_ws(' ',p.first_name,p.last_name) AS name FROM public.patients p
   WHERE p.physician_id=$1 AND p.archived_at IS NULL AND NOT EXISTS(
@@ -57,13 +59,8 @@ export async function safetyInbox(tx: Tx, actor: Actor, raw: unknown) {
   SELECT t.patient_id,t.id,'task',t.title,t.due_date,t.due_date FROM public.tasks t
   WHERE t.physician_id=$1 AND t.status NOT IN ('cancelled','completed') AND t.due_date<public.clinic_today()
   UNION ALL
-  SELECT r.patient_id,r.id,'referral',r.specialty,coalesce(e.due_date,r.scheduled_date),coalesce(e.due_date,r.scheduled_date)
-  FROM public.referrals r LEFT JOIN public.referral_exceptions e ON e.id=r.id AND e.physician_id=$1 AND e.state='open'
-  WHERE r.physician_id=$1 AND r.status IS DISTINCT FROM 'cancelled' AND r.acknowledged_at IS NULL AND r.report_received_at IS NULL
-   AND coalesce(e.due_date,r.scheduled_date)<public.clinic_today()
-  UNION ALL
-  SELECT r.patient_id,r.id,'report',r.specialty,r.report_received_at::date,NULL::date FROM public.referrals r
-  WHERE r.physician_id=$1 AND r.status IS DISTINCT FROM 'cancelled' AND r.acknowledged_at IS NULL AND r.report_received_at IS NOT NULL
+  SELECT r.patient_id,r.id,CASE WHEN r.stage='review' THEN 'report' ELSE 'referral' END,r.specialty,r.due,r.due
+  FROM referral_work r WHERE r.stage='review' OR r.due<=public.clinic_today()
   UNION ALL
   SELECT a.patient_id,a.artifact,'correction',a.category,a.amended::date,NULL::date FROM affected a
   WHERE NOT EXISTS(SELECT FROM private.clinical_correction_reviews r WHERE r.physician_id=$1 AND r.patient_id=a.patient_id

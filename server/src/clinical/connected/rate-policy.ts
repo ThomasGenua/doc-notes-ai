@@ -2,9 +2,9 @@ const reads=new Set(['list','read','prepare','patients','candidates','sources','
 
 /** Budget by operation cost, not by HTTP method. Global auth limits still apply. */
 export function connectedRateBucket(group:string,action:string):'autosave'|'read'|'workflow' {
-  if((group==='clinic-outcomes'&&action==='alerts')||(group==='continuity'&&['brief-source','course','chart-review','chart-impact','workload','safety-inbox'].includes(action)))return 'read';
+  if((group==='clinic-outcomes'&&action==='alerts')||(group==='continuity'&&['brief-source','course','chart-review','chart-impact','workload','safety-inbox','referral-queue','measurement-window'].includes(action)))return 'read';
   if(group==='postvisit'&&action==='delivery')return 'read';
-  if(group==='ohip')return ['open','preview','books','deposits','period','corrections','recovery','remittance-lines','payments','payment'].includes(action)?'read':'workflow';
+  if(group==='ohip')return ['open','service-evidence','preview','books','deposits','period','corrections','recovery','remittance-lines','payments','payment'].includes(action)?'read':'workflow';
   if(group==='paperwork')return ['preview','verify'].includes(action)?'read':'workflow';
   if((group==='result-communication'&&action==='callback-prepare')||(group==='visit-scan'&&action==='verify'))return 'read';
   if((group==='visit-booking'&&action==='mine')||(group==='coverage-paperwork'&&['draft-status','draft-load'].includes(action))||(group==='visit-documents'&&['list','ground-check'].includes(action))||(group==='research-deep'&&['canadian-index','odb-badges','thread-list','collection-list'].includes(action)))return 'read';

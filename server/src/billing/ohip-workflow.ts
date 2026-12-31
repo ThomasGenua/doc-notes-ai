@@ -1,3 +1,4 @@
+import { serviceReview } from './service-opportunities.js';
 import { corrections, auditPackage } from './ohip-corrections.js';
 import { periodAction } from './ohip-period.js';
 import { visitSuggestions } from './ohip-suggestions.js';
@@ -300,6 +301,7 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
       const body = parse(z.object({ id, confirmed: z.literal(true) }).strict(), raw);
       return handleBatch(s, body.id);
     }
+    if (action === 'service-evidence' || action === 'review-service') return serviceReview(s, action, raw);
     if (action === 'suggestions') {
       const { matches, fingerprint } = await visitSuggestions(s, raw, 'suggestions');
       return { matches, fingerprint };

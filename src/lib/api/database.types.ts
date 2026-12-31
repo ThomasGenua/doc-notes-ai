@@ -31,6 +31,7 @@ export interface VisitAccountRow {
     status: 'pending' | 'paid' | 'adjusted' | 'rejected';
     paidCents: number | null;
   };
+  serviceReview?: { snapshot: string; reviewed: number };
   missingServices?: Array<{ code: string; unitCents: number | null }>;
   unbilled?: boolean;
   shortCents?: number;
@@ -331,6 +332,75 @@ export interface ClinicOutcomes {
  metrics?:ClinicMetric[];
  huddle?:{lateCalls?:number|null;completed?:number;missed?:number;cancelled?:number;day:string;sharing:boolean;clinicians:number;visits:number;overlaps:number;overdue:number;bookings:number;unconfirmed:number;unsigned:number};
 }
+export type ReferralOutcome = 'no_answer' | 'waiting' | 'information_requested' | 'escalated';
+export interface ReferralQueue {
+  today: string;
+  latest: string;
+  total: number;
+  offset: number;
+  overdue: number;
+  items: Array<{
+    patientId: string;
+    id: string;
+    name: string;
+    specialist: string;
+    specialty: string | null;
+    urgency: string;
+    created: string;
+    sent: string | null;
+    receipt: string | null;
+    booked: string | null;
+    received: string | null;
+    deadline: string;
+    due: string;
+    next: string | null;
+    exception: string | null;
+    stage: 'review' | 'exception' | 'report' | 'booked' | 'booking' | 'receipt' | 'send';
+    revision: number;
+    history: Array<{ revision: number; outcome: ReferralOutcome; next: string; at: string }>;
+    snapshot: string;
+  }>;
+}
+
+export interface MeasurementWindow {
+  day: string;
+  start: string;
+  through: string;
+  label: string;
+  partial: boolean;
+  moreEvents: boolean;
+  events: Array<{ id: string; day: string; kind: 'prescription' | 'note' | 'expected'; label: string }>;
+  series: Array<{
+    name: string;
+    unit: string | null;
+    delta: string | null;
+    points: Array<{
+      id: string;
+      day: string;
+      offset: number;
+      value: string;
+      flagged: boolean | null;
+      range: string | null;
+    }>;
+  }>;
+}
+
+export type ServiceDecision = 'included' | 'unsupported' | 'inapplicable';
+export interface ServiceEvidence {
+  patient: string;
+  day: string;
+  source: string;
+  matches: Array<{
+    code: string;
+    description: string;
+    quote: string;
+    unitCents: number | null;
+    requirements: string[];
+    decision: ServiceDecision | null;
+    revision: number;
+  }>;
+}
+
 export interface ContinuityTimeline {
   identity?:string;
   brief?:{anchor:{id:string;at:string}|null;partial:boolean;items:Array<{

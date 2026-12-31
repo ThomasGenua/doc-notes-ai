@@ -860,7 +860,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                   {ui('Unbilled visits')} · {visible.filter((r) => r.unbilled).length}
                 </span>
                 <span>
-                  {ui('Possible additional services')} ·{' '}
+                  {ui('Review fee opportunities')} ·{' '}
                   {visible.reduce((n, r) => n + (r.missingServices?.length ?? 0), 0)}
                 </span>
                 <span>
@@ -908,7 +908,7 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
                     {row.model && <span>{row.model}</span>}
                     {!!row.missingServices?.length && (
                       <span className="text-sm text-primary">
-                        {ui('Possible additional services')} ·{' '}
+                        {row.local ? ui('Possible additional services') : ui('Review fee opportunities')} ·{' '}
                         {row.missingServices
                           .map((m) => m.code + (m.unitCents == null ? '' : ' (' + dollars(m.unitCents) + ')'))
                           .join(', ')}

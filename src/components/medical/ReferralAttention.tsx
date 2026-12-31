@@ -4,6 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useReviewDisclosure } from '@/hooks/useReviewDisclosure';
+import { ReferralMonitor } from './ReferralMonitor';
 import { loopState, type LoopStage } from '@/lib/referralLoop';
 
 const PAGE_SIZE = 100;
@@ -44,6 +46,7 @@ export function ReferralAttention({ onOpenPatient }: { onOpenPatient?: (patientI
   const ui = useUiTranslation();
   const { user } = useAuth();
   const owner = user?.id;
+  const [tracking, setTracking] = useReviewDisclosure();
   const [epoch, setEpoch] = useState(0);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [result, setResult] = useState<ReferralResult | null>(null);
@@ -112,15 +115,18 @@ export function ReferralAttention({ onOpenPatient }: { onOpenPatient?: (patientI
   if (!owner) return null;
 
   return <Card>
-    <CardHeader className="flex flex-row items-center justify-between gap-2">
+    <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
       <CardTitle className="text-base">{ui('Referral follow-up')}</CardTitle>
-      <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => { setLimit(PAGE_SIZE); setEpoch(value => value + 1); }}>
-        {ui('Refresh referral follow-up')}
+      <Button type="button" size="sm" variant="outline" aria-expanded={tracking} onClick={() => setTracking(!tracking)}>
+        {tracking ? ui('Close') : ui('Track all referrals')}
       </Button>
+      {!tracking && <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => { setLimit(PAGE_SIZE); setEpoch(value => value + 1); }}>
+        {ui('Refresh referral follow-up')}
+      </Button>}
     </CardHeader>
     <CardContent className="space-y-2">
       <p className="text-xs text-muted-foreground">{ui('This list is not part of the documentation check above.')}</p>
-      {loading ? <p role="status">{ui('Checking referral follow-up…')}</p>
+      {tracking ? <ReferralMonitor key={owner} onOpenPatient={onOpenPatient} /> : loading ? <p role="status">{ui('Checking referral follow-up…')}</p>
         : current?.error || !current ? <p role="alert">{ui('Referral follow-up could not be checked. Do not treat this as an empty list. Refresh to retry.')}</p>
           : <>
             {!current.rows.length && <p>{ui(current.more ? 'No outstanding follow-up in the loaded referrals; more referrals remain.' : 'No outstanding referral follow-up.')}</p>}

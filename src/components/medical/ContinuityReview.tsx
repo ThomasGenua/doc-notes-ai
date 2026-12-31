@@ -9,6 +9,7 @@ import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import type { ContinuityItem, ContinuityTimeline } from '@/lib/api/database.types';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime } from '@/lib/clinicTime';
+import { MeasurementReview } from './MeasurementReview';
 import { ChartReviewPanel } from './ChartReviewPanel';
 import { RefillReview } from './RefillReview';
 
@@ -217,6 +218,7 @@ export function ContinuityTimelinePanel({ patientId, onOpenNote }: TimelineProps
   const [rx, setRx] = useState('');
   async function load() {
     setRx('');
+    setData(null);
     setData(await client.run<ContinuityTimeline>('continuity/timeline', { patientId }));
   }
   return (
@@ -236,6 +238,7 @@ export function ContinuityTimelinePanel({ patientId, onOpenNote }: TimelineProps
           {data.brief && data.patient && (
             <ChartBrief key={patientId} patientId={patientId} onOpenNote={onOpenNote} brief={data.brief} />
           )}
+          <MeasurementReview key={patientId} patientId={patientId} history={data.history} onOpenNote={onOpenNote} />
           <ChartReviewPanel
             key={[patientId, ...data.watches.filter((w) => w.linked).map((w) => w.generation)].join('/')}
             patientId={patientId}

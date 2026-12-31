@@ -1,3 +1,4 @@
+import { ServiceOpportunities } from './ServiceOpportunities';
 import { PartnerReceipts } from './PartnerReceipts';
 import { RecoveryPriorities } from './RecoveryPriorities';
 import { useState } from 'react';
@@ -8,7 +9,7 @@ import type { ClinicBilling, VisitAccountRow } from '@/lib/api/database.types';
 
 type Props = {
   board: ClinicBilling;
-  check: (offset: number) => void;
+  check: (offset?: number) => void;
   open: (note: string) => void;
   flags: Record<NonNullable<VisitAccountRow['flag']>, string>;
   dollars: (amount: number) => string;
@@ -47,6 +48,16 @@ export function VisitChecks({ board, check, open, flags, dollars }: Props) {
   const byNote = new Map(board.items.map((row) => [row.noteId, row]));
   return (
     <div className="space-y-3">
+      {board.practiceId && (
+        <ServiceOpportunities
+          key={board.practiceId}
+          rows={board.items}
+          practiceId={board.practiceId}
+          open={open}
+          dollars={dollars}
+          refresh={() => check()}
+        />
+      )}
       <RecoveryPriorities board={board} open={open} dollars={dollars} />
       {board.partner && board.practiceId && (
         <PartnerReceipts

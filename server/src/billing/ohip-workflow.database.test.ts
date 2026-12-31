@@ -1184,4 +1184,115 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
       await db.withoutActor((tx) => tx.query('DELETE FROM public.practices WHERE id=$1', [alternate]));
     }
   });
+
+  it('finds explicit evidence before drafting, never preselects fees and retires a decision after source changes', async () => {
+    const service = 'A009A',
+      otherCode = 'K099A';
+    const book = [
+      {
+        ...schedule[0]!,
+        codes: [
+          {
+            code: service,
+            description: 'Synthetic assessment',
+            unitCents: 2100,
+            review: { phrases: ['Test service performed'] },
+            requirements: ['Verify duration'],
+          },
+          {
+            code: otherCode,
+            description: 'Additional premium',
+            unitCents: 300,
+            review: { phrases: ['Test service performed'], withAny: [service] },
+          },
+        ],
+      },
+    ];
+    const { hash } = await run<{ hash: string }>('book', { schedule: book });
+    await run('book', { schedule: book, approve: hash });
+    const candidate = randomUUID(),
+      duplicate = randomUUID(),
+      never = randomUUID();
+    for (const id of [candidate, duplicate, never]) {
+      await db.adminPool.query(
+        `INSERT INTO public.patient_notes(id,physician_id,patient_id,patient_name,notes,status,signed_at,signed_by)
+          VALUES($1,$2,$3,'Test',$4,'approved',now(),$2)`,
+        [
+          id,
+          actor.userId,
+          patient,
+          id === never ? 'Plan:\nTest service performed' : 'Test service performed',
+        ],
+      );
+    }
+    const find = async (id = candidate) =>
+      (await board(actor, { from: day, through: day })).billing!.items.find((r) => r.noteId === id)!;
+    const initial = await find();
+    assert.equal(initial.unbilled, true);
+    assert.deepEqual(initial.missingServices, [{ code: service, unitCents: 2100 }]);
+    assert.doesNotMatch(JSON.stringify(initial), /Test service performed/);
+    assert.deepEqual((await find(never)).missingServices, []);
+    const target = { practiceId: practice, noteId: candidate, snapshot: initial.serviceReview!.snapshot };
+    const evidence = await run<{ matches: { quote: string; requirements: string[] }[] }>(
+      'service-evidence',
+      target,
+    );
+    assert.equal(evidence.matches[0]?.quote, 'Test service performed');
+    assert.deepEqual(evidence.matches[0]?.requirements, ['Verify duration']);
+    await assert.rejects(action(other, 'service-evidence', target));
+    await assert.rejects(run('service-evidence', { ...target, practiceId: randomUUID() }));
+    const decision = { ...target, code: service, decision: 'included', confirmed: true };
+    await assert.rejects(run('review-service', { ...decision, code: otherCode }));
+    await assert.rejects(run('review-service', { ...decision, confirmed: false }));
+    const saves = await Promise.allSettled([
+      run('review-service', decision),
+      run('review-service', decision),
+    ]);
+    assert.equal(saves.filter((r) => r.status === 'fulfilled').length, 1);
+    const reviewed = await find();
+    assert.deepEqual(reviewed.missingServices, []);
+    assert.equal(reviewed.serviceReview?.reviewed, 1);
+    assert.equal(reviewed.unbilled, true);
+    assert.equal((await open(candidate)).fields.items[0]?.feeCode, '');
+    await run('review-service', {
+      ...decision,
+      snapshot: reviewed.serviceReview!.snapshot,
+      decision: 'restore',
+    });
+    const restored = await find();
+    assert.deepEqual(restored.missingServices, initial.missingServices);
+    await run('review-service', {
+      ...decision,
+      snapshot: restored.serviceReview!.snapshot,
+      decision: 'unsupported',
+    });
+    const stale = (await find()).serviceReview!.snapshot;
+    await db.withActor(actor, (tx) =>
+      tx.query(
+        "INSERT INTO public.note_addenda(note_id,physician_id,body,reason) VALUES($1,$2,'Extra detail','Correction')",
+        [candidate, actor.userId],
+      ),
+    );
+    await assert.rejects(run('service-evidence', { ...target, snapshot: stale }), { status: 409 });
+    assert.deepEqual((await find()).missingServices, initial.missingServices);
+    const sameDay = await open(duplicate);
+    await run('save', {
+      noteId: duplicate,
+      stamp: sameDay.stamp,
+      fields: { ...sameDay.fields, items: [{ ...line, feeCode: service, services: 1, feeCents: 2100 }] },
+    });
+    assert.equal((await find()).serviceReview, undefined);
+    const extra = await find(duplicate);
+    assert.deepEqual(extra.missingServices, [{ code: otherCode, unitCents: 300 }]);
+    const active = { ...target, noteId: duplicate, snapshot: extra.serviceReview!.snapshot };
+    await run('service-evidence', active);
+    await db.withActor(actor, (tx) =>
+      tx.query(
+        "INSERT INTO public.consent_directives(physician_id,patient_id,directive,scope,effective_on) VALUES($1,$2,'withhold_records','Synthetic',public.clinic_today())",
+        [actor.userId, patient],
+      ),
+    );
+    assert.equal((await find(duplicate)).serviceReview, undefined);
+    await assert.rejects(run('review-service', { ...decision, ...active, code: otherCode }));
+  });
 });
