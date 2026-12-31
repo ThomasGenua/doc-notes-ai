@@ -251,7 +251,12 @@ describe('two-factor columns and code reuse', { skip: !HAS_DB }, () => {
       const changed = await send(acct, 'PATCH', '/auth/user', {
         password: 'Changed-Replay-Test-43', currentPassword: PASSWORD, code,
       });
-      assert.equal(changed.status, 200, await changed.text());
+      assert.equal(changed.status, 200);
+      // Password changes revoke prior sessions. Exercise the replay check with
+      // the replacement session, even when revocation has already completed.
+      const session = (await changed.json()) as { accessToken: string };
+      assert.ok(session.accessToken);
+      acct.token = session.accessToken;
       // ...so it can neither turn two-factor off, regenerate the backup codes, nor delete the account.
       for (const attempt of [
         twoFactor(acct, { action: 'disable', code }),

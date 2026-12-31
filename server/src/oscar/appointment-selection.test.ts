@@ -38,8 +38,10 @@ describe('OSCAR appointment selections', { skip: !HAS_KEY }, () => {
 
   it('rejects tampering, another provider connection, and expiry', () => {
     const token = create();
+    const changed = token.slice(0, -1) + (token.endsWith('x') ? 'y' : 'x');
+    assert.notEqual(changed, token);
     assert.throws(() => readAppointmentSelection({
-      token: `${token.slice(0, -1)}x`, integrationId, providerConnectionId, userId, now,
+      token: changed, integrationId, providerConnectionId, userId, now,
     }), /invalid or has expired/i);
     assert.throws(() => readAppointmentSelection({
       token, integrationId, providerConnectionId: randomUUID(), userId, now,
