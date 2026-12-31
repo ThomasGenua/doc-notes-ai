@@ -1,3 +1,4 @@
+import {hasPublicationNotice} from '../../../server/src/clinical/connected/research-notices';
 import {useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
@@ -13,7 +14,7 @@ export function ResearchFollowup({sources,model,host}:{sources:EvidenceSource[];
   const trimmed=question.trim(),ready=trimmed.length>=5&&!client.busy;
   const append=(mode:Turn['mode'],claims:FollowupClaim[])=>{setTurns(t=>[...t.slice(-5),{question:trimmed,mode,claims}]);setQuestion('');setConsent(false);};
   const prior=turns.filter(t=>t.mode==='model').slice(-2).map(t=>t.question);
-  const flagged=sources.some(s=>s.notices.length||s.publicationTypes.some(t=>/erratum|retract|expression of concern|corrected and republished/i.test(t)));
+  const flagged=sources.some(hasPublicationNotice);
   return <section className="rounded border p-3 space-y-3" aria-label={ui('Ask about these sources')}>
     <h5 className="font-semibold">{ui('Ask about these sources')}</h5>
     <p>{ui('Use a general question only. Passage search stays in this tab and never changes a chart.')}</p>

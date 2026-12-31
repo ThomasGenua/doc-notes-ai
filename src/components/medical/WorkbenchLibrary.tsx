@@ -36,7 +36,7 @@ export function WorkbenchLibrary({onLink,initialKind='playbook',scope='workbench
       <p>{ui(item.usable?'Current approved version':'Not available for clinical preparation')}</p>
       {item.content.studyComparison&&<StudyComparisonTable rows={item.content.studyComparison}/>}
       {onLink&&<Button disabled={!item.usable||client.busy} onClick={()=>onLink(item)}>{ui('Link this library version')}</Button>}
-      {item.is_owner&&<Button variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(()=>{setFamily({id:item.family_id,version:item.version});setName(item.name);setContent(item.content);setPracticeId(item.practice_id??'');setApproved(false);setConfirmed(false);setEditing(true);dirty.current=true;})}>{ui('Revise as new version')}</Button>}
+      {item.is_owner&&<Button variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(()=>{setFamily({id:item.family_id,version:item.version});setName(item.name);setContent({...item.content,pubmedReview:undefined});setPracticeId(item.practice_id??'');setApproved(false);setConfirmed(false);setEditing(true);dirty.current=true;})}>{ui('Revise as new version')}</Button>}
       {item.is_owner&&!item.withdrawn&&<Button variant="outline" disabled={client.busy} onClick={async()=>{if(window.confirm(ui('Withdraw this library version and block its linked work?'))&&await client.run('workbench-library/withdraw',{id:item.id,confirmed:true}))await load();}}>{ui('Withdraw')}</Button>}
     </details>)}
     {editing&&<fieldset disabled={client.busy} className="min-w-0 space-y-3 border p-3"><legend>{ui('New library version')}</legend>

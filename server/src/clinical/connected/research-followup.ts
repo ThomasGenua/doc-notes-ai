@@ -1,3 +1,4 @@
+import { hasPublicationNotice } from './research-notices.js';
 import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
 import {z} from 'zod';
 import type {Actor} from '../../db.js';
@@ -41,7 +42,7 @@ export async function researchFollowup(actor:Actor,raw:unknown){
   const sources=await withProvider(actor,async()=>parseMedline(await retrieve('efetch',{id:ids.join(','),rettype:'medline',retmode:'text'}),ids));
   if(sources.some(s=>!s.abstract||s.hash!==body.sources.find(ref=>ref.pmid===s.pmid)?.hash))
     throw new WorkflowError(409,'A selected source changed or lacks an abstract. Retrieve the current sources and select them again.');
-  if(sources.some(s=>s.notices.length||s.publicationTypes.some(t=>/erratum|retract|expression of concern|corrected and republished/i.test(t))))
+  if(sources.some(hasPublicationNotice))
     throw new WorkflowError(409,'A selected source has a publication notice. Review it independently or deselect it before asking the model.');
   let rawAnswer:unknown;
   try{

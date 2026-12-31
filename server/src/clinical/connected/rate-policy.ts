@@ -2,6 +2,7 @@ const reads=new Set(['list','read','prepare','patients','candidates','sources','
 
 /** Budget by operation cost, not by HTTP method. Global auth limits still apply. */
 export function connectedRateBucket(group:string,action:string):'autosave'|'read'|'workflow' {
+  if(group==='research'&&action==='review-history')return 'read';
   if((group==='clinic-outcomes'&&action==='alerts')||(group==='continuity'&&['brief-source','course','chart-review','chart-impact','workload','safety-inbox','result-checks','result-comparison','referral-queue','referral-documents','referral-report','measurement-window'].includes(action)))return 'read';
   if(group==='postvisit'&&action==='delivery')return 'read';
   if(group==='ohip')return ['open','service-evidence','fee-probe','fee-impact','impact-evidence','preview','books','deposits','period','corrections','recovery','remittance-lines','payments','payment'].includes(action)?'read':'workflow';

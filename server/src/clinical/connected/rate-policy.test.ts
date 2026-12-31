@@ -52,3 +52,10 @@ test('referral checks and service decisions use the write allowance',()=>{
   assert.equal(connectedRateBucket('ohip','service-evidence'),'read');
   assert.equal(connectedRateBucket('ohip','review-service'),'workflow');
 });
+
+test('research reviews keep external requests and renewals on the workflow allowance', () => {
+  assert.equal(connectedRateBucket('research', 'review-history'), 'read');
+  for (const operation of ['check-appraisals', 'recheck', 'renew-appraisal']) {
+    assert.equal(connectedRateBucket('research', operation), 'workflow');
+  }
+});

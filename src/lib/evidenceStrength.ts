@@ -1,3 +1,4 @@
+import { hasPublicationNotice } from '../../server/src/clinical/connected/research-notices';
 import type { EvidenceSource } from './researchWorkbench';
 
 // Use MEDLINE publication types, not keywords in a title or a model's guess.
@@ -42,6 +43,6 @@ export function evidenceStrength(source: Pick<EvidenceSource,'abstract'|'publica
       .filter(id=>source.publicationTypes.some(t=>evidenceDesigns[id].pattern.test(t)))
       .map(id=>({id,label:evidenceDesigns[id].label})),
     fields:fields.map(([id,tags])=>({id,label:evidenceFieldLabels[id],excerpts:[...tags,...(id==='certainty'?['CERTAINTY WORDING']:[])].flatMap(t=>(sections.get(t)??[]).map(text=>({heading:t,text})))})),
-    flagged:source.notices.length>0 || source.publicationTypes.some(t=>/retract|erratum|expression of concern|corrected and republished/i.test(t)),
+    flagged:hasPublicationNotice(source),
   };
 }

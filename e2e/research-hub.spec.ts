@@ -14,6 +14,24 @@ test('standalone questions, compared evidence, due review and learning persist p
     if(path.endsWith('/search'))return route.fulfill({json:{sources,total:'2',queryTranslation:'(Adults) AND (Exercise)',retrievedAt:new Date().toISOString()}});
     if(path.endsWith('/capabilities'))return route.fulfill({json:{synthesisEnabled:false,gatewayHost:'disabled'}});
     if(path.endsWith('/recheck'))return route.fulfill({json:{checkedAt:new Date().toISOString(),items:sources.map(s=>({pmid:s.pmid,title:s.title,url:s.url,date:s.date,notices:['Synthetic correction notice'],previousHash:s.hash,currentHash:'c'.repeat(64),changed:true}))}});
+    if(path.endsWith('/review-history')) return route.continue();
+    if(path.endsWith('/check-appraisals')){
+      const body = route.request().postDataJSON();
+      expect(Object.keys(body).sort()).toEqual(['appraisals','confirmed']);
+      expect(body.appraisals).toHaveLength(1);
+      expect(body.confirmed).toBe(true);
+      const target=body.appraisals[0];
+      expect(Object.keys(target).sort()).toEqual(['libraryHash','libraryId']);
+      return route.fulfill({json:{today:today(),checkedAt:new Date().toISOString(),appraisals:[{
+        ...target,consistent:true,clear:false,canRenew:false,
+        items:sources.map((s,i)=>({
+          pmid:s.pmid,title:s.title,date:s.date,hasAbstract:true,
+          previousHash:s.hash,currentHash:i===0?'c'.repeat(64):s.hash,changed:i===0,
+          notices:i===0?['EIN: Correction PMID: 7654']:[],
+          excerpts:i===0?[{quote:'The synthetic sample contained twenty adults.',status:'missing'}]:[]
+        }))
+      }]}});
+    }
     throw Error('Unexpected paid/model research request');
   });
   await hub(page);await page.getByLabel('Population or condition').fill('Adults');await page.getByLabel('Intervention or exposure').fill('Exercise');await page.getByText('Saved research questions',{exact:true}).click();
@@ -59,6 +77,22 @@ test('standalone questions, compared evidence, due review and learning persist p
   await card.getByRole('table').screenshot({path:'test-results/research-comparison-desktop.png'});
   await page.setViewportSize({width:390,height:844});expect(await inbox.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);await card.getByRole('table').screenshot({path:'test-results/research-comparison-mobile.png'});await page.setViewportSize({width:1280,height:720});
   await card.getByRole('button',{name:'Recheck saved PubMed sources'}).click();await expect(card.getByText('Source changed — review the original publication.').first()).toBeVisible();await expect(card.getByText('Not available for clinical preparation',{exact:true})).toBeVisible();
+  await card.getByRole('button',{name:'Private review history'}).click();
+  await expect(card.getByRole('listitem').filter({hasText:'Version 1 · Review by'})).toHaveCount(1);
+  const selection=inbox.getByRole('region',{name:'Check saved appraisals'});
+  await selection.getByRole('checkbox',{name:new RegExp(appraisal)}).check();
+  await expect(selection).toContainText('12345, 23456');
+  await selection.getByRole('button',{name:/Check selected sources/}).click();
+  const findings=inbox.getByRole('region',{name:'Appraisal checks'});
+  await findings.locator('summary').filter({hasText:appraisal}).click();
+  await expect(findings.getByText('Excerpt missing',{exact:true})).toBeVisible();
+  await expect(findings.getByRole('link',{name:/Open linked publication/})).toHaveAttribute('href','https://pubmed.ncbi.nlm.nih.gov/7654/');
+  await expect(findings.getByRole('button',{name:'Review for renewal'})).toHaveCount(0);
+  await page.setViewportSize({width:390,height:844});
+  expect(await inbox.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+  await page.setViewportSize({width:1280,height:720});
+  await selection.getByRole('button',{name:'Clear selection'}).click();
+  await expect(findings).toHaveCount(0);
   await card.getByRole('button',{name:'Record learning from this appraisal'}).click();const journal=page.getByRole('region',{name:'Personal learning journal',exact:true});
   for(const [label,value] of [['Entry name',learning],['Learning question','What is missing from the abstracts?'],['Reflection','Need full text before interpreting the findings.'],['Self-reported minutes','12'],['Learning date',today()]])await journal.getByLabel(label,{exact:true}).fill(value);
   await journal.getByRole('checkbox',{name:'I confirmed this reflection and actual time contain no patient information. No credits are claimed.'}).check();await journal.getByRole('button',{name:'Save private learning entry'}).click();await expect(journal.getByText('Learning entry saved. No accredited credits awarded.',{exact:true})).toBeVisible();

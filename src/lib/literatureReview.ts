@@ -1,3 +1,4 @@
+import { hasPublicationNotice as flagged } from '../../server/src/clinical/connected/research-notices';
 import type { ReadingEntry } from './api/database.types';
 
 export type EvidenceTier = 'guideline' | 'systematic_review' | 'randomized_trial' | 'observational_or_other';
@@ -20,11 +21,7 @@ export interface LiteratureSource {
 export type SavedCitation = Pick<LiteratureSource, 'pmid' | 'title' | 'hash'>;
 export const citationUrl = (pmid: string) =>
   'https://pubmed.ncbi.nlm.nih.gov/' + encodeURIComponent(pmid) + '/';
-export const flagged = (source: LiteratureSource) =>
-  source.notices.length > 0 ||
-  source.publicationTypes.some((t) =>
-    /erratum|retract|expression of concern|corrected and republished/i.test(t),
-  );
+export { flagged };
 export const usable = (source: LiteratureSource) => Boolean(source.abstract?.trim()) && !flagged(source);
 
 export function addCitations(entries: ReadingEntry[], incoming: LiteratureSource[]) {

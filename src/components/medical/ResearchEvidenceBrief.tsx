@@ -1,3 +1,4 @@
+import {hasPublicationNotice, publicationNotices} from '../../../server/src/clinical/connected/research-notices';
 import {useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
@@ -33,10 +34,10 @@ export function ResearchEvidenceBrief({scope,query,approved,onSaved,canadian=tru
       {!current&&<p role="alert">{ui('The query changed. Retrieve again before using this brief.')}</p>}
       <details><summary>{ui('Search interpretation')}</summary><pre className="whitespace-pre-wrap" translate="no">{data.queryTranslation}</pre></details>
       {data.sources.map(s=><article key={s.pmid} className="rounded border p-3 space-y-2"><a className="underline" href={s.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" translate="no">{s.title}</a><p translate="no">{ui('PMID')} {s.pmid} · {s.journal} · {s.date}</p><p translate="no">{s.publicationTypes.join(' · ')}</p>
-        {s.notices.length>0&&<div role="alert"><p>{ui('Publication notices require review before relying on this source.')}</p>{s.notices.map((n,i)=><p key={i} translate="no">{n}</p>)}</div>}
+        {hasPublicationNotice(s)&&<div role="alert"><p>{ui('Publication notices require review before relying on this source.')}</p>{publicationNotices(s).map((n,i)=><p key={i} translate="no">{n}</p>)}</div>}
         <details><summary>{ui('Retrieved abstract')}</summary><p className="whitespace-pre-wrap" translate="no">{s.abstract||ui('No abstract available.')}</p></details>
         <EvidenceStrength source={s}/>
-        <label><input type="checkbox" disabled={!current||!s.abstract||client.busy} checked={selected.includes(s.pmid)} onChange={e=>{setSelected(e.target.checked?[...selected,s.pmid]:selected.filter(id=>id!==s.pmid));setBrief(null);setReviewed([]);setAiConfirmed(false);changed();}}/> {ui('Include this source')}</label>
+        <label><input type="checkbox" disabled={!current||!s.abstract?.trim()||hasPublicationNotice(s)||client.busy} checked={selected.includes(s.pmid)} onChange={e=>{setSelected(e.target.checked?[...selected,s.pmid]:selected.filter(id=>id!==s.pmid));setBrief(null);setReviewed([]);setAiConfirmed(false);changed();}}/> {ui('Include this source')}</label>
       </article>)}
       <p>{ui('Absence of a publication notice does not confirm that a source has no corrections, retractions or other limitations.')}</p>
       {current&&approved&&selectedSources.length>0&&<ResearchFollowup key={JSON.stringify([scope,searched,selectedSources.map(s=>[s.pmid,s.hash])])} sources={selectedSources} model={!!capabilities?.followupsEnabled} host={capabilities?.gatewayHost??''}/>}

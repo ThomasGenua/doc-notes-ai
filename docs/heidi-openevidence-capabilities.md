@@ -20,6 +20,10 @@ In **Consultations**, choose a bookmark type and use **Mark this moment** while 
 
 The active visit workspace saves up to 50 bookmarks. It stores character offsets, capture identifiers, timestamps, categories and review state. If a passage disappears or an edit makes its location ambiguous, review it again. **Play from here** starts five seconds before the mark when the original audio is still loaded. A saved timestamp alone cannot restore audio. Attaching or discarding the draft closes its bookmarks. They never become chart text, orders or tasks.
 
+## Reviewing saved appraisals
+
+In **Research → Evidence review inbox**, [check up to five saved appraisals together](./research-hub.md#check-saved-appraisals-together). Open a shared paper to see which selected appraisals cite it. Check each quotation in context and investigate publication notices. For an unchanged private appraisal, confirm a new review date and record a patient-free note. The server checks the sources again before creating a private, unapproved version. The original remains available in the library.
+
 ## Reading lists and saved discussions
 
 1. In **Research**, search PubMed with a patient-free question. Select the relevant articles, open **Private reading lists**, enter a title and confirm that it contains no patient information. Each clinician can keep 50 lists of up to 100 citations. The list stores the PMID, title, source hash, read status and star. Adding an updated record preserves the star and marks it unread.

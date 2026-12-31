@@ -1,3 +1,4 @@
+import { hasPublicationNotice } from './research-notices.js';
 import {literatureRounds} from './research-rounds.js';
 import { collectionAction } from './research-collections.js';
 import { refuseLegacyEgress } from '../../ai/legacy-egress.js';
@@ -133,7 +134,7 @@ export async function loadBriefSources(selected: { pmid: string; hash: string; o
     if (!requested || source.hash !== requested.hash || !source.abstract) {
       throw new WorkflowError(409, 'A selected source changed or lacks an abstract. Retrieve the current sources again.');
     }
-    if (source.notices.length || source.publicationTypes.some(t => /erratum|retract|expression of concern|corrected and republished/i.test(t))) {
+    if (hasPublicationNotice(source)) {
       throw new WorkflowError(409, 'A selected source carries a publication notice. Review or deselect it before synthesizing.');
     }
     const pmcid = pmcIds[source.pmid] ?? null;

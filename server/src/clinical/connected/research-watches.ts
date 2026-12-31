@@ -69,7 +69,7 @@ export function watchTerm(w:Pick<Scan,'query'|'stream'|'start_day'|'scan_day'>){
   return `(${w.query}) AND ${range}[${w.stream==='new'?'crdt':'lr'}]${w.stream==='notice'?' AND '+noticeFilter:''}`;
 }
 export function watchEvent(s:ResearchSource,stream:Stream){
-  const notices=[...s.notices.filter(n=>/^(RIN|ROF|EIN|EFR|ECI|ECR|UIN|UOF):/.test(n)),
+  const notices=[...s.notices.filter(n=>/^(RIN|ROF|EIN|EFR|ECI|ECR|ECF|CRI|CRF|UIN|UOF):/.test(n)),
     ...s.publicationTypes.filter(t=>/erratum|retract|expression of concern|corrected and republished/i.test(t))].sort();
   const kind=notices.length||stream==='notice'?'notice':'new';
   return {pmid:s.pmid,title:s.title,kind,notices,fingerprint:kind==='new'?'first':digest(notices)};
