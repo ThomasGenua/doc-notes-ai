@@ -178,7 +178,7 @@ export function AppointmentRemindersView() {
 
   return (
     <div className="flex flex-col h-full animate-fade-in">
-      <div className="flex items-center justify-between p-6 border-b border-border">
+      <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
             <Bell className="w-5 h-5 text-primary" />
@@ -188,7 +188,7 @@ export function AppointmentRemindersView() {
             <p className="text-sm text-muted-foreground">{ui('{count} reminders total', { count: reminders.length })}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select value={filterStatus} onValueChange={setFilterStatus}>
             <SelectTrigger className="w-[130px]">
               <SelectValue />
@@ -211,7 +211,7 @@ export function AppointmentRemindersView() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6">
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -225,16 +225,16 @@ export function AppointmentRemindersView() {
           <div className="space-y-3">
             {filtered.map((reminder) => (
               <Card key={reminder.id}>
-                <CardContent className="p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-4">
+                <CardContent className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3 min-w-0 sm:items-center sm:gap-4">
                     {statusIcon(reminder.status)}
                     <div>
                       <p className="font-medium text-foreground">{reminder.patient_name}</p>
-                      <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                         <span>{ui('Scheduled: {time}', { time: format(new Date(reminder.scheduled_for), "MMM d, yyyy h:mm a") })}</span>
                         {reminder.channel === "email" && <Mail className="w-3 h-3" />}
                         {reminder.channel === "sms" && <Phone className="w-3 h-3" />}
-                        <span>{reminder.patient_email || reminder.patient_phone || ui("No contact")}</span>
+                        <span className="break-all">{reminder.patient_email || reminder.patient_phone || ui("No contact")}</span>
                       </div>
                       {reminder.error_message && (
                         <p className="text-xs text-destructive mt-1">{reminder.error_message === 'mail_acceptance_unknown'
@@ -243,7 +243,7 @@ export function AppointmentRemindersView() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 shrink-0">
                     {reminder.error_message === 'mail_acceptance_unknown'
                       ? <Badge variant="destructive">{ui('No confirmation')}</Badge>
                       : statusBadge(reminder.status)}

@@ -140,14 +140,16 @@ export function AuditLogView() {
 
   const getActionColor = (action: string) => {
     switch (action) {
-      case 'create': return 'bg-success text-success dark:bg-success/10';
-      case 'update': return 'bg-info text-info dark:bg-info/10';
-      case 'delete': return 'bg-destructive text-destructive dark:bg-destructive/10';
+      // Solid bg-<token> with text-<token> is one colour in light mode, so the
+      // icon tile was a blank square. Tint the background in both themes.
+      case 'create': return 'bg-success/10 text-success';
+      case 'update': return 'bg-info/10 text-info';
+      case 'delete': return 'bg-destructive/10 text-destructive';
       case 'view': return 'bg-muted text-muted-foreground';
-      case 'export': return 'bg-info text-info dark:bg-info/20';
+      case 'export': return 'bg-info/20 text-info';
       // Disclosure to an external processor is the highest-scrutiny event in
       // the log, so it reads as a warning rather than blending into the rest.
-      case 'disclose': return 'bg-warning text-warning dark:bg-warning/20';
+      case 'disclose': return 'bg-warning/20 text-warning';
       default: return 'bg-muted text-muted-foreground';
     }
   };
