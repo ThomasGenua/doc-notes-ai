@@ -121,6 +121,14 @@ Named in the dialog under *What was looked at*, and here:
   earlier version: **prior dose unknown**. These dates do not establish when
   a patient started, stopped or took a medication; discontinuations without
   a documented clinical date remain undated.
+- **Recorded refills begin with migration `0156`.** **Prescriptions, Record
+  refill** (the prescription list) records that a refill was given from an
+  issued prescription. It decrements the effective remaining count, stamps the
+  last refill date and appends a private history row; the issued prescription
+  (medication, dose, frequency, refills written, status), pharmacy, claims and
+  external EMR are unchanged. Refills cannot be recorded at zero remaining:
+  write a renewal instead. This is a record of what the clinician reports, not
+  a dispense or a bill.
 - **Problems** carry `updated_at`, so an edit is noticed by the freshness
   check. A status change is *reported* only when `resolution_date` is set and
   falls in the window: it is the only evidence the record holds that a

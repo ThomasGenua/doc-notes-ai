@@ -18,6 +18,7 @@ import { toast as sonnerToast } from 'sonner';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
 import { RegimenChangeDialog } from './RegimenChangeDialog';
+import { RecordRefillDialog } from './RecordRefillDialog';
 
 interface PrescriptionsListViewProps {
   onNewPrescription: () => void;
@@ -29,6 +30,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
   const [searchQuery, setSearchQuery] = useState('');
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
   const [regimen, setRegimen] = useState<{ rx: Prescription; owner: string } | null>(null);
+  const [refill, setRefill] = useState<{ rx: Prescription; owner: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -112,8 +114,9 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
   // stored nothing: the database has no physician UPDATE policy on
   // prescriptions (left out on purpose in 20260916120000, because adding one
   // widens access), so every refill matched no row and the count never moved.
-  // Recording a refill needs that decision made first, not a button that
-  // claims it has been.
+  // A recorded refill now goes through RecordRefillDialog and the narrow
+  // private.record_refill writer (migration 0156); it decrements the count
+  // and appends history, and never edits the issued order from the screen.
 
   const toggleSelection = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -179,6 +182,9 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
     <div className="flex flex-col h-full animate-fade-in">
       {regimen?.rx.patientId && regimen.owner === user?.id && <RegimenChangeDialog key={regimen.rx.id}
         prescriptionId={regimen.rx.id} patientId={regimen.rx.patientId} patientName={regimen.rx.patientName} onClose={()=>setRegimen(null)}/>}
+      {refill?.rx.patientId && refill.owner === user?.id && <RecordRefillDialog key={refill.rx.id}
+        prescriptionId={refill.rx.id} patientId={refill.rx.patientId} patientName={refill.rx.patientName}
+        onClose={()=>setRefill(null)} onRecorded={()=>void fetchPrescriptions()}/>}
       {/* Header */}
       <div className="p-6 border-b border-border">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -340,6 +346,8 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                     <div className="flex gap-2 ml-auto">
                       {rx.patientId && rx.status === 'active' && user && <Button variant="outline" size="sm"
                         onClick={()=>setRegimen({rx,owner:user.id})}>Record chart change</Button>}
+                      {rx.patientId && rx.status === 'active' && user && (rx.refillsRemaining ?? rx.refills) > 0 && <Button variant="outline" size="sm"
+                        onClick={()=>setRefill({rx,owner:user.id})}>Record refill</Button>}
                       <Button 
                         variant="ghost" 
                         size="icon" 

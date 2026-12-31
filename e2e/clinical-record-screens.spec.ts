@@ -40,7 +40,7 @@ const unique = () => Math.random().toString(36).slice(2, 8);
 const patient = PATIENTS.alice[1]; // Desmond Fairweather: no allergies, so no prescribing gate.
 
 test.describe('clinical record screens on a phone @full-surface', () => {
-  test('a new prescription keeps the refills it was written with, and offers no refill it cannot record', async ({ alicePage: page }) => {
+  test('a new prescription keeps the refills it was written with and records a refill once', async ({ alicePage: page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize(PHONE);
     await openApp(page);
@@ -64,13 +64,22 @@ test.describe('clinical record screens on a phone @full-surface', () => {
     const row = () => page.locator('div.rounded-xl').filter({ hasText: medication });
     await expect(row()).toContainText('2 refills authorized', { timeout: 15_000 });
     await expect(row()).toContainText('Active');
-    // The database refuses physician updates to a prescription, so a Refill
-    // button could only ever report a refill it had not stored.
-    await expect(row().getByRole('button', { name: /^Refill/ })).toHaveCount(0);
+    // A recorded refill goes through the narrow database writer: it decrements
+    // the remaining count and stamps the refill date; the issued order stays.
+    await row().getByRole('button', { name: 'Record refill' }).click();
+    const dialog = page.getByRole('dialog').last();
+    await expect(dialog.getByRole('heading', { name: 'Record refill' })).toBeVisible();
+    await expect(dialog).toContainText('Refills remaining: 2');
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button', { name: 'Save refill record' }).click();
+    await expect(dialog).toContainText('Refill recorded. The issued prescription is unchanged.', { timeout: 15_000 });
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(row()).toContainText('1 refill authorized', { timeout: 15_000 });
+    await expect(row()).toContainText('Last refill');
     await noSidewaysScroll(page);
 
     await reloadTo(page, 'Prescriptions');
-    await expect(row()).toContainText('2 refills authorized', { timeout: 15_000 });
+    await expect(row()).toContainText('1 refill authorized', { timeout: 15_000 });
   });
   test('a lab value outside its reference range is flagged abnormal before it is saved', async ({ alicePage: page }) => {
     test.setTimeout(90_000);
