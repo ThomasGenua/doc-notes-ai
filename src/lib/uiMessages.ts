@@ -27,6 +27,7 @@ import { PATIENT_RECORD_MESSAGES } from './patientRecordMessages';
 import { ACCOUNT_SECURITY_MESSAGES } from './accountSecurityMessages';
 import { AI_ASSIST_MESSAGES } from './aiAssistMessages';
 import { REGIMEN_MESSAGES } from './regimenMessages';
+import { REFILL_MESSAGES } from './refillMessages';
 import { SCRIBE_PRODUCTIVITY_MESSAGES } from './scribeProductivityMessages';
 import { SCRIBE_SHELL_MESSAGES } from './scribeShellMessages';
 import { DAY_FIXES_MESSAGES } from './dayFixesMessages';
@@ -247,6 +248,7 @@ export const UI_MESSAGES = {
   ...ACCOUNT_SECURITY_MESSAGES,
   ...AI_ASSIST_MESSAGES,
   ...REGIMEN_MESSAGES,
+  ...REFILL_MESSAGES,
   ...SCRIBE_PRODUCTIVITY_MESSAGES,
   ...SCRIBE_SHELL_MESSAGES,
   ...DAY_FIXES_MESSAGES,

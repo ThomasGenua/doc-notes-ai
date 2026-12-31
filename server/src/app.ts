@@ -51,6 +51,7 @@ import { documentTextRoutes } from './documents/routes.js';
 import { taskHandoffRoutes } from './clinical/task-handoffs.js';
 import { medicationReconciliationRoutes } from './clinical/medication-reconciliation.js';
 import { regimenHistoryRoutes } from './clinical/regimen-history.js';
+import { prescriptionRefillRoutes } from './clinical/prescription-refill.js';
 import { workspaceRegionRoutes } from './account/workspace-region.js';
 import { oscarRoutes } from './oscar/routes.js';
 import { healthCanadaDrugRoutes } from './clinical/health-canada-drugs.js';
@@ -249,6 +250,7 @@ export function buildApp(options: { testOnlyRoutes?: (app: Express) => void } = 
   taskHandoffRoutes(app);
   medicationReconciliationRoutes(app);
   regimenHistoryRoutes(app);
+  prescriptionRefillRoutes(app);
   healthCanadaDrugRoutes(app);
   guidanceRegisterRoutes(app);
   workspaceRegionRoutes(app);
