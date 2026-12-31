@@ -1,10 +1,16 @@
 # Protect main — required before any further merges
 
-`main` is protected by GitHub classic branch protection (verified 2026-12-12).
-The active rule requires pull requests, all seven current CI/analysis checks,
-an up-to-date branch, and one approval; stale approvals are dismissed and
-administrators are subject to the rule. Force-push and branch deletion are
-disabled. No GitHub ruleset is configured.
+`main` is only partly protected (verified 2026-12-31). GitHub classic branch
+protection disables force-push and branch deletion and applies to
+administrators, but it no longer requires pull requests, status checks or
+reviews. No GitHub ruleset is configured. Commits have since landed on `main`
+directly, including `[skip ci]` commits that never ran hosted CI.
+
+The rule verified on 2026-12-12 required pull requests, all seven CI/analysis
+checks, an up-to-date branch and one non-author approval. That approval cannot
+be met while the repository has a single maintainer, and the rule was later
+relaxed. Restoring the baseline below is an owner decision; until then this
+release gate stays open.
 
 Verify the live settings before changing or migrating the rule:
 
@@ -12,9 +18,8 @@ Verify the live settings before changing or migrating the rule:
 gh api repos/ThomasGenua/doc-notes-ai/branches/main/protection
 ```
 
-The GitHub classic rule now applies these controls. The following settings are
-the required baseline; a ruleset migration or protection on a separate
-canonical host must preserve them.
+The following settings are the required baseline. A restored classic rule, a
+ruleset migration or protection on a separate canonical host must apply them.
 
 ## Required protections on `main`
 
@@ -56,26 +61,16 @@ constraints. Keep the bypass list empty, including for administrators and bots.
 If the canonical remote is Origin (`origin.cursor.com`), apply equivalent
 protection there and keep the GitHub mirror in lockstep.
 
-## CodeQL results in the Security tab (tracker #20)
+## CodeQL results in the Security tab (tracker #20, closed)
 
-The CodeQL workflow runs on GitHub and `Analyze` is a required `main` check.
-Code scanning is not enabled, so CodeQL emits a warning and stores SARIF as the
-`codeql-sarif` Actions artifact instead of uploading findings to the Security
-tab. The code-scanning API currently returns HTTP 403 for this repository.
+The repository was made public on 2026-12-27, which made code scanning
+available. `codeql.yml` detects code scanning and uploads its analysis without
+a workflow or repository-variable change, and the alerts appear under the
+Security tab. `GPTDOC_CODEQL_UPLOAD` is no longer read.
 
-Code scanning on this repository needs GitHub Code Security (Advanced Security), because the repository is private and owned by a personal account. Enabling it through the API currently fails with `Advanced security has not been purchased`. Choose one of these:
-
-- make the repository public, where code scanning is free, or
-- move it to an organization with GitHub Code Security, then turn it on under Settings → Code security.
-
-After an eligible GitHub Code Security plan is available:
-
-1. Settings → Code security → Code scanning → choose **Advanced** setup. This repository has its own workflow, and *Default* setup would conflict with it.
-2. Re-run CodeQL and confirm that the `Detect code scanning` step no longer warns and that alerts appear under the Security tab.
-3. Keep the actual CodeQL analysis check context required on `main`, and verify
-   that a new run uploads results to the Security tab before attesting this gate.
-
-No repository variable is needed. `GPTDOC_CODEQL_UPLOAD` is no longer read.
+Triage new alerts there. A dismissal records its reason and comment; when a
+later edit moves a dismissed false positive to another line, CodeQL can raise
+it again, and it needs the same review rather than a blanket dismissal.
 
 The [pilot evidence report](./pilot-release-report.md) can record the owner's
 confirmation. The report does not apply settings or independently verify the

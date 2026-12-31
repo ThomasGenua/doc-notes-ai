@@ -1,5 +1,5 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { z } from 'zod';
 
 const text = z.string().trim().min(1).max(4000);
@@ -69,14 +69,28 @@ export function readReference(
   if (hits.length !== 1) return null;
   return { ...hits[0]!, effective, expires, publisher, edition };
 }
+const referenceLimit = 16_000_000;
+// The size check and the read use one open handle, so a file replaced between
+// them cannot bypass the limit.
+async function readBounded(path: string) {
+  const handle = await open(path, 'r');
+  try {
+    if ((await handle.stat()).size > referenceLimit) return null;
+    const raw = await handle.readFile();
+    return raw.length > referenceLimit ? null : raw;
+  } finally {
+    await handle.close();
+  }
+}
 export async function licensedReference(practice: string, requested: string, today: string) {
   const file = process.env.CLINIC_DRUG_RULES_FILE,
     key = process.env.CLINIC_DRUG_RULES_PUBLIC_KEY_FILE;
   if (!file || !key) return null;
   try {
-    if ((await stat(file)).size > 16000000) return null;
+    const raw = await readBounded(file);
+    if (!raw) return null;
     return readReference(
-      await readFile(file),
+      raw,
       await readFile(file + '.sig'),
       await readFile(key, 'utf8'),
       practice,
