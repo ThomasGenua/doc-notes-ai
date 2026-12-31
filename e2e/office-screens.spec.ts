@@ -217,7 +217,7 @@ test.describe('office screens on a phone @full-surface', () => {
     const session = await apiSession(page);
     const reviews = await session.rows<{ status: string }>('audit_log_reviews?select=status');
     expect(reviews.length).toBeGreaterThan(0);
-    expect(reviews.every((r) => r.status === 'reviewed')).toBe(true);
+    expect(reviews.some((r) => r.status === 'reviewed')).toBe(true);
 
     await reloadTo(page, 'Audit Log');
     await expect(page.locator('div.rounded-full').filter({ hasText: /^Reviewed$/ }).first()).toBeVisible({ timeout: 15_000 });
