@@ -80,6 +80,18 @@ test('Ontario clinician saves a draft, reviews a test file and records a payment
       await expect(visit).toBeVisible();
     }
     await review();
+    const book = board
+      .locator('details')
+      .filter({ has: page.locator('summary', { hasText: 'My OHIP fee book' }) })
+      .last();
+    await book.locator('summary').first().click();
+    await book.getByText('Test fee suggestions', { exact: true }).click();
+    await book.getByRole('textbox', { name: 'Fee code', exact: true }).fill('K030A');
+    await button('Run examples').click();
+    await expect(book.getByRole('row', { name: /Documented service/ })).toContainText('K030A');
+    await expect(book.getByRole('row', { name: /Without the base fee/ })).toContainText('No match');
+    await expect(book.getByRole('row', { name: /Negated service/ })).toContainText('No match');
+    await book.locator('summary').first().click();
     await button('Review fee opportunities').click();
     await button('Check the evidence').click();
     await expect(board.locator('blockquote')).toContainText('Synthetic assessment completed');

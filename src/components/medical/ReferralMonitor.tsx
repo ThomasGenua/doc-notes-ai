@@ -1,3 +1,4 @@
+import { ReferralReports } from './ReferralReports';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -6,15 +7,21 @@ import { formatClinicTime } from '@/lib/clinicTime';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 
 type Referral = ReferralQueue['items'][number];
-type Filter = 'all' | 'due' | 'urgent' | 'review' | 'exception';
+type Filter = 'all' | 'due' | 'urgent' | 'review' | 'exception' | 'documents';
 
-export function ReferralMonitor({ onOpenPatient }: { onOpenPatient?: (id: string) => void }) {
+export function ReferralMonitor({
+  onOpenPatient,
+  onReportChange,
+}: {
+  onOpenPatient?: (id: string) => void;
+  onReportChange?: () => void;
+}) {
   const ui = useUiTranslation();
   const { run, busy, error } = useWorkflowClient('referral-queue');
   const [page, setPage] = useState<ReferralQueue | null>(null);
   const [query, setQuery] = useState<{ filter: Filter; offset: number }>({ filter: 'all', offset: 0 });
   const [selected, select] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState('');
   const request = useRef(run);
   useEffect(() => {
     request.current = run;
@@ -34,6 +41,7 @@ export function ReferralMonitor({ onOpenPatient }: { onOpenPatient?: (id: string
     all: ui('All'),
     due: ui('Due today or overdue'),
     urgent: ui('Urgent and STAT'),
+    documents: ui('Charts with new documents'),
     review: ui('Report ready for review'),
     exception: ui('Open exceptions'),
   };
@@ -47,7 +55,7 @@ export function ReferralMonitor({ onOpenPatient }: { onOpenPatient?: (id: string
     review: ui('Report ready for review'),
   };
   function load(filter: Filter, offset = 0) {
-    setSaved(false);
+    setSaved('');
     setQuery({ filter, offset });
   }
   async function record(r: Referral, outcome: ReferralOutcome, next: string) {
@@ -61,7 +69,7 @@ export function ReferralMonitor({ onOpenPatient }: { onOpenPatient?: (id: string
     });
     select('');
     if (result?.saved) {
-      setSaved(true);
+      setSaved(ui('Check recorded'));
       setQuery({ ...query });
     } else setPage(null);
   }
@@ -91,14 +99,18 @@ export function ReferralMonitor({ onOpenPatient }: { onOpenPatient?: (id: string
           {ui('Refresh referral follow-up')}
         </Button>
       </div>
-      {saved && <p role="status">{ui('Check recorded')}</p>}
+      {saved && <p role="status">{saved}</p>}
       {busy && <p role="status">{ui('Checking referral follow-up…')}</p>}
       {error && <p role="alert">{error}</p>}
       {page && (
         <>
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-            <span>{ui('Matching referrals')} · {page.total}</span>
-            <span>{ui('Overdue across all referrals')} · {page.overdue}</span>
+            <span>
+              {ui('Matching referrals')} · {page.total}
+            </span>
+            <span>
+              {ui('Overdue across all referrals')} · {page.overdue}
+            </span>
           </p>
           <ul className="divide-y">
             {page.items.map((r) => (
@@ -130,7 +142,25 @@ export function ReferralMonitor({ onOpenPatient }: { onOpenPatient?: (id: string
                     </Button>
                   )}
                 </div>
-                {selected === r.id && <CheckDetails row={r} page={page} busy={busy} record={record} />}
+                {selected === r.id && (
+                  <div className="space-y-3">
+                    <CheckDetails row={r} page={page} busy={busy} record={record} />
+                    <ReferralReports
+                      key={r.snapshot}
+                      row={r}
+                      today={page.today}
+                      onSaved={(closed) => {
+                        onReportChange?.();
+                        setSaved(
+                          closed
+                            ? ui('Referral closed. Result follow-up is unchanged.')
+                            : ui('Report linked and awaiting clinical review.'),
+                        );
+                        setQuery({ filter: 'review', offset: 0 });
+                      }}
+                    />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

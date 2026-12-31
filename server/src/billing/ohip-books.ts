@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { digest, parse, WorkflowError } from '../clinical/connected/shared.js';
-import { bookSummary, readBook, readImport, type FeeWindow } from './ohip-schedule.js';
+import { simulateFees } from './fee-probe.js';
+import { digest, id, parse, WorkflowError } from '../clinical/connected/shared.js';
+import { bookSummary, readBook, readImport, scheduleFor, type FeeWindow } from './ohip-schedule.js';
 import { audit, conflict, type Scope } from './ohip-visit.js';
 
 const approval = z
@@ -154,4 +155,44 @@ export async function feeBooks(s: Scope, action: string, raw: unknown) {
   ]);
   await audit(s, prior ? 'restore-book' : 'book', clinic);
   return { saved: true };
+}
+
+const code = z.string().regex(/^[A-Z]\d{3}[A-Z]$/);
+const version = z
+  .string()
+  .regex(/^[1-9]\d{0,18}$/)
+  .refine((v) => v.length < 19 || v <= '9223372036854775807');
+const checksum = z.string().regex(/^[0-9a-f]{64}$/);
+const probe = z
+  .object({
+    practiceId: id,
+    day: z.iso.date(),
+    version: version.nullable(),
+    proposal: z
+      .union([
+        z.object({ schedule: z.array(z.unknown()), checksum }).strict(),
+        z.object({ restore: version, checksum }).strict(),
+      ])
+      .optional(),
+    code: code.optional(),
+    phrase: z.int().min(0).max(19).default(0), // Up to ten phrases per book.
+    base: code.optional(),
+  })
+  .strict();
+
+export async function feeProbe(s: Scope, raw: unknown) {
+  const b = parse(probe, raw);
+  if (b.practiceId !== s.clinic || b.version !== s.book.version) conflict();
+  const current = scheduleFor(s.book, b.day);
+  let proposed: FeeWindow | undefined;
+  if (b.proposal) {
+    const source =
+      'restore' in b.proposal
+        ? (await readBook(s.tx, s.actor.userId, s.clinic, b.proposal.restore)).windows
+        : b.proposal.schedule;
+    const { windows } = readImport(source, s.book.version, s.clinic);
+    if (digest(windows) !== b.proposal.checksum) conflict();
+    proposed = scheduleFor({ windows, version: null }, b.day);
+  }
+  return simulateFees(current, proposed, b, !!b.proposal);
 }

@@ -65,6 +65,7 @@ import {CLINICAL_ACTION_PACKAGE_MESSAGES} from './clinicalActionPackageMessages'
 import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import { CLINICAL_EXCHANGE_MESSAGES } from './clinicalExchangeMessages';
 import { CLINIC_PROGRAM_MESSAGES } from './clinicProgramMessages';
+import { CLINICAL_REVIEW_MESSAGES } from './clinicalReviewMessages';
 import { FOLLOW_UP_INTELLIGENCE_MESSAGES } from './followUpIntelligenceMessages';
 import { CLINIC_FOLLOWUP_MESSAGES } from './clinicFollowupReviewMessages';
 import { WORKSPACE_REGION_MESSAGES } from './workspaceRegionMessages';
@@ -130,6 +131,7 @@ export const UI_MESSAGES = {
   ...FOLLOW_THROUGH_MESSAGES,
   ...CLINIC_DELIVERY_MESSAGES,
   ...FOLLOW_UP_INTELLIGENCE_MESSAGES,
+  ...CLINICAL_REVIEW_MESSAGES,
   ...CLINIC_FOLLOWUP_MESSAGES,
   ...CLINICAL_INTELLIGENCE_MESSAGES,
   ...CLINIC_REVIEW_MESSAGES,

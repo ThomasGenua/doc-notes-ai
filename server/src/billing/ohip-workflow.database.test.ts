@@ -1208,8 +1208,41 @@ describe('Ontario signed-visit fee-for-service workflow', { skip: !configured },
         ],
       },
     ];
-    const { hash } = await run<{ hash: string }>('book', { schedule: book });
+    const { hash, checksum, version } = await run<{ hash: string; checksum: string; version: string | null }>(
+      'book',
+      { schedule: book },
+    );
+    const probe = {
+      practiceId: practice,
+      day,
+      code: otherCode,
+      version,
+      proposal: { schedule: book, checksum },
+    };
+    type Preview = {
+      rule: { cases: { current: string[]; proposed: string[] }[] };
+      proposed: { shared: number };
+    };
+    const preview = await run<Preview>('fee-probe', probe);
+    assert.equal(preview.proposed.shared, 1);
+    assert.deepEqual(preview.rule.cases[0]!.proposed, [otherCode]);
+    assert.deepEqual(preview.rule.cases[0]!.current, []);
+    await assert.rejects(run('fee-probe', { ...probe, practiceId: randomUUID() }), /Refresh/);
+    await assert.rejects(run('fee-probe', { ...probe, patientId: patient }), { status: 400 });
+    await assert.rejects(
+      run('fee-probe', { ...probe, proposal: { schedule: book, checksum: '0'.repeat(64) } }),
+      /Refresh/,
+    );
     await run('book', { schedule: book, approve: hash });
+    await assert.rejects(run('fee-probe', probe), /Refresh/);
+    const activeVersion = (await board(actor, { from: day, through: day })).billing!.feeBook.version;
+    const sample = await run<Preview>('fee-probe', {
+      practiceId: practice,
+      day,
+      version: activeVersion,
+      code: otherCode,
+    });
+    assert.deepEqual(sample.rule.cases[0]!.current, [otherCode]);
     const candidate = randomUUID(),
       duplicate = randomUUID(),
       never = randomUUID();

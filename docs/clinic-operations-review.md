@@ -8,7 +8,14 @@ Open **End of Day → Referral follow-up → Track all referrals**. This list lo
 
 - The queue uses clinic calendar days. An unsent referral is due 2 days after creation for STAT, 7 for urgent or 14 for routine. After sending, the intervals are 2, 7 and 30 days. An earlier appointment or exception date takes priority. A received report appears for review immediately and has a three-day deadline, subject to earlier open exceptions. Check that these defaults fit your local follow-up policy.
 - Use **Review follow-up** to inspect the dates and latest five checks. After a contact attempt, choose its outcome and the next check from today through 30 days ahead. Confirm the entry and choose **Save check**. A check can advance the due date. An overdue referral stays overdue until the underlying work changes. Updating the referral recalculates its timing.
-- Recording a check sends no message and leaves the referral status alone. Open the chart to review a received report. Acknowledgment or cancellation removes the referral from this queue. Archived and restricted charts are excluded. The safety inbox also includes due referrals and all reports awaiting review.
+- Recording a check sends no message and leaves the referral status alone. Acknowledgment or cancellation removes the referral from this queue. Archived and restricted charts are excluded. The safety inbox also includes due referrals and all reports awaiting review.
+
+### Match and review a specialist report
+
+1. Select **Charts with new documents → Review follow-up → Find documents**. The queue offers approved, unlinked documents uploaded to this chart on or after the referral date in clinic time. It lists 20 per page, newest first. A document in this list can be unrelated to the referral. Withdrawn documents, records with filing corrections and documents already linked to a referral are excluded.
+2. Open a candidate and compare the patient identifiers, specialist, referral and approved text with the original report. Enter the actual receipt date and confirm **Link report and record receipt**. If the clinic already recorded a receipt, use **Link report and keep receipt date**. The existing timestamp and receipt history stay intact. Resolve any discrepancy in the chart before continuing.
+3. Under **Report ready for review**, choose **Review follow-up → Open linked report → Results follow-up**. Verify the source before adding a new result to the worklist. An existing tracked result opens directly. After clinical review, confirm **Record clinician review**. If the source has changed, verify the new source and restart its review.
+4. Close the result panel. The queue checks the linked report again. Resolve open exceptions, then confirm **Acknowledge and close referral**. This action requires a recorded review of the current report. Changes to the patient, referral, file or review can require a refresh and another check. Communication and follow-up remain separate in the results worklist. These steps send no message and place no order.
 
 ## Labs around a chart event
 
@@ -17,6 +24,7 @@ From a patient's **Clinical workflows**, expand **Chart trends, research alerts 
 - Dates use the note signature or prescription entry in the clinic time zone. These timestamps cannot establish when a patient took a medicine or what caused a change.
 - **Test and unit** keeps each exact test name and unit together. The dashed line marks the event. The change is the latest later value minus the last earlier value. Same-day readings are shown separately. Missing units, duplicate readings on either comparison date, a missing side or more than 400 results prevent a calculated change. No units are converted.
 - **View source** opens the original lab entry. Flags and reference ranges come from the lab record. **Other chart events** includes up to 50 nearby signed visits, prescriptions and outstanding expected results.
+- Use **Results follow-up** next to a reading to check that exact lab and explicitly add it to the result worklist. **Resume follow-up** opens the existing record, including any previous review and communication. Closing the panel refreshes the comparison and keeps the selected test and unit if still available. Opening a reading alone records no clinical review.
 
 ## Ontario billing
 
@@ -28,6 +36,14 @@ Open **End of Day** and load the billing board for an Ontario practice.
 2. Open **Review fee opportunities** for signed, unbilled visits and editable local claims, ordered by filing time left. The scan filters uncertain language, required or excluded fee combinations and already billed services, including the same fee on another visit that day. A match still needs a clinician to verify the documentation, eligibility, fee rules and amount.
 3. Select **Check the evidence** to see the matching passage, source schedule and requirements. **Open visit** opens the normal billing workflow. Opening the review never adds a fee, diagnosis or claim.
 4. To clear a suggestion, select a reason and confirm **Dismiss suggestion**. Under **Reviewed**, confirm **Restore for review** to reverse that decision. A change to the underlying documentation, claim or fee book requires a fresh review. The decision history stores the reason and a fingerprint without copying the passage.
+
+### Test fee suggestions
+
+Open **Visit billing and reconciliation → Review visits → My OHIP fee book → Test fee suggestions**. With an active book, run the examples for a service date and optional fee code. To compare a change before approval, preview a new import or a restoration first. The two columns use identical synthetic inputs. Choose a phrase or required base fee from either book to check how a removed or changed rule behaves.
+
+- Review the documented, negated, planned, already selected and already billed examples. A rule with a required base fee adds an example without it. Check the other codes that match the same example. Each column shows at most 20 matches. A dash means the book does not cover that date.
+- **Shared phrases** counts distinct phrases configured for multiple codes, ignoring case. **Rules without a price** counts configured rules without a fixed amount. These counts apply to the selected period.
+- Examples use the fee suggestion matcher and configured phrases. They do not read patient charts, change claims, approve a fee book or establish eligibility for payment. Reopen the preview if the active book changes. Verify the service and current ministry rules separately.
 
 ### Deposits and fee changes
 

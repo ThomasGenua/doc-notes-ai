@@ -176,7 +176,11 @@ describe(
       partial: boolean;
       moreEvents: boolean;
       day: string;
-      series: { unit: string | null; delta: string | null; points: { offset: number }[] }[];
+      series: {
+        unit: string | null;
+        delta: string | null;
+        points: { id: string; offset: number; tracked: boolean }[];
+      }[];
       events: { id: string }[];
     };
     const read = (body: object = {}) =>
@@ -185,6 +189,23 @@ describe(
       const result = await read(),
         mg = result.series.find((s) => s.unit === 'mg')!;
       assert.equal(Number(mg.delta), 0.3);
+      assert.ok(mg.points.every((p) => p.tracked === false));
+      const { resultAction } = await import('./results.js');
+      const selected = { patientId, sourceId: mg.points[0]!.id, kind: 'lab', fromReview: true };
+      const source = (await resultAction(owner, 'source', selected)) as { hash: string };
+      await resultAction(owner, 'start', {
+        ...selected,
+        id: uuid(),
+        mutationId: uuid(),
+        confirmed: true,
+        version: 0,
+        sourceHash: source.hash,
+      });
+      const tracked = (await read()).series.flatMap((s) => s.points).filter((p) => p.tracked);
+      assert.deepEqual(
+        tracked.map((p) => p.id),
+        [selected.sourceId],
+      );
       assert.deepEqual(
         mg.points.map((r) => r.offset),
         [-10, -1, 0, 5, 8],

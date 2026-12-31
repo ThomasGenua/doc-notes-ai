@@ -1,3 +1,4 @@
+import { ResultReviewButton, ResultReviewHost } from './ResultReviewDialog';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useReviewDisclosure } from '@/hooks/useReviewDisclosure';
@@ -6,32 +7,46 @@ import type { ContinuityTimeline, MeasurementWindow } from '@/lib/api/database.t
 import { formatClinicTime } from '@/lib/clinicTime';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 
-type Props = Pick<ContinuityTimeline, 'history'> & { patientId: string; onOpenNote?: (id: string) => void };
+type Props = Pick<ContinuityTimeline, 'history'> & {
+  patientId: string;
+  patient?: ContinuityTimeline['patient'];
+  onOpenNote?: (id: string) => void;
+};
 type Series = MeasurementWindow['series'][number];
 
-export function MeasurementReview({ history, patientId, onOpenNote }: Props) {
+export function MeasurementReview({ history, patientId, onOpenNote, patient }: Props) {
   const ui = useUiTranslation();
   const [open, setOpen] = useReviewDisclosure();
   const anchors = history.filter((h) => h.day && (h.kind === 'note' || h.kind === 'prescription'));
   if (!anchors.length) return null;
   return (
-    <section className="rounded-lg border p-3 space-y-3 min-w-0">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-auto whitespace-normal"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {ui('Compare labs around a visit or prescription')}
-      </Button>
-      {open && <Compare key={patientId} history={anchors} patientId={patientId} onOpenNote={onOpenNote} />}
-    </section>
+    <ResultReviewHost key={patientId}>
+      <section className="rounded-lg border p-3 space-y-3 min-w-0">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-auto whitespace-normal"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {ui('Compare labs around a visit or prescription')}
+        </Button>
+        {open && (
+          <Compare
+            key={patientId}
+            history={anchors}
+            patientId={patientId}
+            patient={patient}
+            onOpenNote={onOpenNote}
+          />
+        )}
+      </section>
+    </ResultReviewHost>
   );
 }
 
-function Compare({ history, patientId, onOpenNote }: Props) {
+function Compare({ history, patientId, onOpenNote, patient }: Props) {
   const ui = useUiTranslation();
   const client = useWorkflowClient('measurements-' + patientId);
   const [index, setIndex] = useState(0);
@@ -46,14 +61,21 @@ function Compare({ history, patientId, onOpenNote }: Props) {
   }
   async function load() {
     clear();
-    setData(
-      await client.run<MeasurementWindow>('continuity/measurement-window', {
-        patientId,
-        sourceId: anchor.id,
-        kind: anchor.kind,
-        days,
-      }),
-    );
+    const old = data?.series[series];
+    const result = await client.run<MeasurementWindow>('continuity/measurement-window', {
+      patientId,
+      sourceId: anchor.id,
+      kind: anchor.kind,
+      days,
+    });
+    if (result && old)
+      setSeries(
+        Math.max(
+          0,
+          result.series.findIndex((s) => s.name === old.name && s.unit === old.unit),
+        ),
+      );
+    setData(result);
   }
   const kinds = {
     prescription: ui('Prescription'),
@@ -143,6 +165,10 @@ function Compare({ history, patientId, onOpenNote }: Props) {
               <Readings
                 key={series}
                 eventDay={data.day}
+                patient={[patient?.first_name, patient?.last_name, patient?.date_of_birth]
+                  .filter(Boolean)
+                  .join(' ')}
+                refresh={load}
                 patientId={patientId}
                 series={data.series[series]}
                 partial={data.partial}
@@ -180,11 +206,15 @@ function Readings({
   patientId,
   partial,
   eventDay,
+  patient,
+  refresh,
 }: {
   series: Series;
   patientId: string;
   partial: boolean;
   eventDay: string;
+  patient: string;
+  refresh: () => void;
 }) {
   const ui = useUiTranslation();
   const { run, error, busy } = useWorkflowClient('measurement-source-' + patientId);
@@ -255,6 +285,7 @@ function Readings({
               </th>
               <th>{ui('Reference range')}</th>
               <th>{ui('Source')}</th>
+              <th>{ui('Follow-up')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -270,6 +301,15 @@ function Readings({
                   <Button type="button" variant="link" size="sm" disabled={busy} onClick={() => show(p)}>
                     {ui('View source')}
                   </Button>
+                </td>
+                <td>
+                  <ResultReviewButton
+                    patientId={patientId}
+                    patient={patient}
+                    source={{ id: p.id, kind: 'lab', day: p.day, label: series.name }}
+                    tracked={p.tracked}
+                    onReturn={refresh}
+                  />
                 </td>
               </tr>
             ))}

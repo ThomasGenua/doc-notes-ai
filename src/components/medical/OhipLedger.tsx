@@ -1,3 +1,4 @@
+import { FeeRulePreview } from './FeeRulePreview';
 import { useState } from 'react';
 import { OhipWorksheet } from './OhipWorksheet';
 import { OhipPayments } from './OhipPayments';
@@ -222,6 +223,14 @@ function FeeBook({ board, done }: Props) {
         )}
         {(error || client.error) && (
           <p role="alert">{client.error || ui('Check the file format and size.')}</p>
+        )}
+        {board.practiceId && (preview || board.feeBook.version) && (
+          <FeeRulePreview
+            key={board.practiceId + (preview?.hash ?? board.feeBook.version)}
+            practiceId={board.practiceId}
+            book={board.feeBook}
+            preview={preview}
+          />
         )}
         {preview && (
           <div className="space-y-2 rounded-lg border p-2">

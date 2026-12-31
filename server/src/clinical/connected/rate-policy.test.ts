@@ -45,8 +45,10 @@ test('chart safety reads keep financial and correction mutations on their write 
 });
 
 test('referral checks and service decisions use the write allowance',()=>{
-  for(const a of ['referral-queue','measurement-window'])assert.equal(connectedRateBucket('continuity',a),'read');
-  assert.equal(connectedRateBucket('continuity','referral-check'),'workflow');
+  for(const a of ['referral-queue','referral-documents','referral-report','measurement-window'])assert.equal(connectedRateBucket('continuity',a),'read');
+  for (const action of ['referral-check', 'referral-receive', 'referral-acknowledge'])
+    assert.equal(connectedRateBucket('continuity', action), 'workflow');
+  assert.equal(connectedRateBucket('ohip', 'fee-probe'), 'read');
   assert.equal(connectedRateBucket('ohip','service-evidence'),'read');
   assert.equal(connectedRateBucket('ohip','review-service'),'workflow');
 });

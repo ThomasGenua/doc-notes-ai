@@ -1,3 +1,4 @@
+import { ResultReviewHost } from './ResultReviewDialog';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -114,7 +115,7 @@ export function ReferralAttention({ onOpenPatient }: { onOpenPatient?: (patientI
   const current = result?.owner === owner ? result : null;
   if (!owner) return null;
 
-  return <Card>
+  return <ResultReviewHost key={owner}><Card>
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
       <CardTitle className="text-base">{ui('Referral follow-up')}</CardTitle>
       <Button type="button" size="sm" variant="outline" aria-expanded={tracking} onClick={() => setTracking(!tracking)}>
@@ -126,7 +127,7 @@ export function ReferralAttention({ onOpenPatient }: { onOpenPatient?: (patientI
     </CardHeader>
     <CardContent className="space-y-2">
       <p className="text-xs text-muted-foreground">{ui('This list is not part of the documentation check above.')}</p>
-      {tracking ? <ReferralMonitor key={owner} onOpenPatient={onOpenPatient} /> : loading ? <p role="status">{ui('Checking referral follow-up…')}</p>
+      {tracking ? <ReferralMonitor key={owner} onOpenPatient={onOpenPatient} onReportChange={() => setEpoch(value => value + 1)} /> : loading ? <p role="status">{ui('Checking referral follow-up…')}</p>
         : current?.error || !current ? <p role="alert">{ui('Referral follow-up could not be checked. Do not treat this as an empty list. Refresh to retry.')}</p>
           : <>
             {!current.rows.length && <p>{ui(current.more ? 'No outstanding follow-up in the loaded referrals; more referrals remain.' : 'No outstanding referral follow-up.')}</p>}
@@ -140,7 +141,7 @@ export function ReferralAttention({ onOpenPatient }: { onOpenPatient?: (patientI
             </div>}
           </>}
     </CardContent>
-  </Card>;
+  </Card></ResultReviewHost>;
 }
 
 function loopLabel(loop: Pick<ReferralAttentionRow, 'stage' | 'daysWaiting' | 'overdue'>, ui: ReturnType<typeof useUiTranslation>): string {

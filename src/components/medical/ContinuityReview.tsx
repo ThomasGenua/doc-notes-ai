@@ -238,7 +238,7 @@ export function ContinuityTimelinePanel({ patientId, onOpenNote }: TimelineProps
           {data.brief && data.patient && (
             <ChartBrief key={patientId} patientId={patientId} onOpenNote={onOpenNote} brief={data.brief} />
           )}
-          <MeasurementReview key={patientId} patientId={patientId} history={data.history} onOpenNote={onOpenNote} />
+          <MeasurementReview key={patientId} patientId={patientId} history={data.history} patient={data.patient} onOpenNote={onOpenNote} />
           <ChartReviewPanel
             key={[patientId, ...data.watches.filter((w) => w.linked).map((w) => w.generation)].join('/')}
             patientId={patientId}

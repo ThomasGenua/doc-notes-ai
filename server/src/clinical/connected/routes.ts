@@ -92,7 +92,7 @@ export function connectedWorkflowRoutes(app: Express) {
       const ohipRelease =
         group === 'ohip' && ['download', 'submitted', 'worksheet', 'audit-package', 'service-evidence', 'review-service'].includes(action);
       const access =
-        ohipRelease || (group==='postvisit'&&['approve','delivery-review'].includes(action)) || (group==='continuity'&&['packet-sources','packet-export','referral-check'].includes(action)) ||
+        ohipRelease || (group==='postvisit'&&['approve','delivery-review'].includes(action)) || (group==='continuity'&&['packet-sources','packet-export','referral-check','referral-documents','referral-report','referral-receive','referral-acknowledge'].includes(action)) ||
         (group==='visit-accounts'&&['audit','receipt-batch'].includes(action)) || group === 'emr-context' ||
         (group === 'fhir-filing' && action !== 'status') ||
         ['receipt-status', 'send', 'export', 'suggest', 'check-cards'].includes(action)

@@ -5,7 +5,7 @@ import { visitSuggestions } from './ohip-suggestions.js';
 import { recovery, remittanceLines, reviewLine } from './ohip-recovery.js';
 import { paymentPlan } from './ohip-payment-plan.js';
 import { payment, paymentContext, payments, report } from './ohip-payments.js';
-import { feeBooks } from './ohip-books.js';
+import { feeBooks, feeProbe } from './ohip-books.js';
 import { externalCheck, recordEligibility } from './ohip-eligibility.js';
 import { deposits } from './ohip-deposits.js';
 import { worksheet } from './ohip-worksheet.js';
@@ -283,6 +283,7 @@ export async function ohipAction(actor: Actor, action: string, raw: unknown): Pr
       }
       return response;
     }
+    if (action === 'fee-probe') return feeProbe(s, raw);
     if (action === 'book' || action === 'books') return feeBooks(s, action, raw);
     if (action === 'export') {
       const body = parse(batchRequest, raw);

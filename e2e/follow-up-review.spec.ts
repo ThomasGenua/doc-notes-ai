@@ -94,11 +94,32 @@ test('a clinician logs a referral check and reviews labs around the signed visit
       .last();
     await region.getByRole('button', { name: 'View source', exact: true }).first().click();
     await expect(region.locator('div.whitespace-pre-wrap')).toContainText(marker);
+    await region.getByRole('button', { name: 'Results follow-up', exact: true }).first().click();
+    const follow = page.getByRole('dialog', { name: 'Results follow-up', exact: true });
+    await expect(follow.locator('pre')).toContainText(marker);
+    const add = follow.getByRole('button', { name: 'Add result to worklist' });
+    await expect(add).toBeDisabled();
+    await follow.getByLabel(/This source belongs to this patient/).check();
+    await add.click();
+    await expect(follow.getByRole('button', { name: 'Record clinician review' })).toBeDisabled();
+    await follow.getByRole('button', { name: 'Close result follow-up' }).click();
+    const resume = region.getByRole('button', { name: 'Resume follow-up' });
+    await expect(resume).toHaveCount(1);
+    await resume.click();
+    await expect(follow.getByRole('button', { name: 'Record clinician review' })).toBeVisible();
+    await expect(add).toHaveCount(0);
+    await follow.getByRole('button', { name: 'Close result follow-up' }).click();
+    await expect(resume).toBeVisible();
   } finally {
     try {
       // Limit signed-note cleanup to this run's synthetic IDs on the local test database.
       await db.query('BEGIN');
       await db.query("SET LOCAL app.allow_destructive_purge='on'");
+      await db.query(
+        `DELETE FROM public.result_followthrough WHERE physician_id=$1 AND source_kind='lab'
+          AND source_id IN (SELECT id FROM public.lab_results WHERE test_name=$2 AND physician_id=$1)`,
+        [user, marker],
+      );
       await db.query('DELETE FROM public.lab_results WHERE test_name=$1 AND physician_id=$2', [marker, user]);
       await db.query('DELETE FROM public.patient_notes WHERE id=$1 AND physician_id=$2', [visit, user]);
       await db.query('DELETE FROM public.referrals WHERE id=$1 AND physician_id=$2', [referral, user]);

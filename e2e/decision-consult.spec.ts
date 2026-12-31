@@ -24,7 +24,8 @@ test('decision memory retains reasoning and is available on the next chart visit
   const recalled=page.getByRole('article',{name:'Clinical decision memory',exact:true});await expect(recalled.getByRole('textbox',{name:'Why this decision was made',exact:true})).toHaveValue('Synthetic patient preference discussed during this visit.');
   await recalled.locator('section').filter({has:page.getByRole('heading',{name:'Clinical decision memory',exact:true,level:4})}).screenshot({path:'test-results/decision-memory-rationale.png'});
 });
-test('specialist review binds questions to report passages without closing the referral',{tag:'@own-storage'},async({alicePage:page})=>{
+test('specialist answers leave referrals open until receipt, clinician review and acknowledgement',{tag:'@own-storage'},async({alicePage:page})=>{
+  test.setTimeout(120000);
   const http=page.context().request,auth=await http.post(`${API_URL}/auth/refresh`),session=await auth.json() as {accessToken:string;user:{id:string}},headers={Authorization:`Bearer ${session.accessToken}`};
   const patient=(await (await http.get(`${API_URL}/data/patients?select=id&last_name=eq.${PATIENTS.alice[0].last}`,{headers})).json() as {id:string}[])[0]!.id;
   const referral=randomUUID(),document=randomUUID(),key=`${session.user.id}/${document}.pdf`,refName=`Synthetic referral ${referral}`,reportName=`Synthetic report ${document}`;
@@ -42,4 +43,57 @@ test('specialist review binds questions to report passages without closing the r
   await editor.getByRole('checkbox',{name:/I verified the patient, source links/}).check();await editor.getByRole('button',{name:'Save reviewed workspace',exact:true}).click();await expect(editor.getByText('Workspace saved. No prescription, order, referral or message was sent.',{exact:true})).toBeVisible();await expect(editor.getByRole('combobox',{name:'Answer coverage',exact:true})).toHaveValue('answered');await expect(editor.getByRole('combobox',{name:'Original referral',exact:true})).toBeDisabled();
   const row=(await (await http.get(`${API_URL}/data/referrals?select=status&id=eq.${referral}`,{headers})).json() as {status:string}[])[0]!;expect(row.status).toBe('pending');
   await editor.locator('section').filter({has:page.getByRole('heading',{name:'Specialist-answer review',exact:true,level:4})}).screenshot({path:'test-results/specialist-answer-evidence.png'});
+
+  // Identifying the report is a separate decision even after quoting its passages.
+  const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+  await button('End of Day').click();
+  await button('Track all referrals').click();
+  await button('Charts with new documents').click();
+  const referralRow = page
+    .getByRole('listitem')
+    .filter({ hasText: refName })
+    .filter({ has: page.getByRole('button', { name: 'Review follow-up', exact: true }) })
+    .last();
+  const review = referralRow.getByRole('button', { name: 'Review follow-up', exact: true });
+  await review.click();
+  await referralRow.getByRole('button', { name: 'Find documents' }).click();
+  await referralRow.getByRole('button', { name: new RegExp(reportName) }).click();
+  await expect(referralRow.locator('pre')).toContainText(answer);
+  const received = referralRow.getByLabel('Received on', { exact: true });
+  await received.fill((await received.getAttribute('max'))!);
+  await referralRow.getByLabel(/I verified this patient, referral/).check();
+  await referralRow.getByRole('button', { name: 'Link report and record receipt' }).click();
+  await expect(page.getByText('Report linked and awaiting clinical review.')).toBeVisible();
+  await review.click();
+  await referralRow.getByRole('button', { name: 'Open linked report' }).click();
+  const close = referralRow.getByRole('button', { name: 'Acknowledge and close referral' });
+  await expect(referralRow.locator('pre')).toContainText(answer);
+  await expect(close).toHaveCount(0);
+  await referralRow.getByRole('button', { name: 'Results follow-up' }).click();
+  const follow = page.getByRole('dialog', { name: 'Results follow-up', exact: true });
+  await expect(follow.locator('pre')).toContainText(answer);
+  await follow.getByLabel(/This source belongs to this patient/).check();
+  await follow.getByRole('button', { name: 'Add result to worklist' }).click();
+  await follow.getByLabel(/I confirm the selected next step/).check();
+  await follow.getByRole('button', { name: 'Record clinician review' }).click();
+  await expect(follow.getByRole('button', { name: 'Record communication outcome' })).toBeVisible();
+  await follow.getByRole('button', { name: 'Close result follow-up' }).click();
+  await expect(close).toBeDisabled();
+  await referralRow.getByLabel(/I reviewed this report/).check();
+  await close.click();
+  await expect(page.getByText('Referral closed. Result follow-up is unchanged.')).toBeVisible();
+  const verify = new Client({ connectionString: process.env.DATABASE_ADMIN_URL });
+  await verify.connect();
+  try {
+    const saved = await verify.query(
+      `SELECT r.acknowledged_at IS NOT NULL AS closed, t.state
+       FROM public.referrals r JOIN public.result_followthrough t ON t.source_kind='document'
+         AND t.source_id=r.report_document_id AND t.patient_id=r.patient_id AND t.physician_id=r.physician_id
+       WHERE r.id=$1 AND r.physician_id=$2 AND r.report_document_id=$3`,
+      [referral, session.user.id, document],
+    );
+    expect(saved.rows).toEqual([{ closed: true, state: 'reviewed' }]);
+  } finally {
+    await verify.end();
+  }
 });

@@ -30,6 +30,16 @@ export async function readResult(tx: Tx, actor: Actor, patientId: string, kind: 
   if (!row) throw new WorkflowError(404, 'Result not found.');
   return { title: String(row.test_name), hash: digest(row), content: JSON.stringify(row, null, 2) };
 }
+// The chart timeline and referral monitor omit charts with active restrictions.
+// Recheck on every transition opened from those views, even with a previously
+// loaded source. The original results register retains its own access rules.
+async function checkReviewAccess(tx:Tx, actor:Actor, patientId:string) {
+  const restricted=await tx.query(`SELECT FROM public.consent_directives
+    WHERE patient_id=$1 AND physician_id=$2 AND effective_on<=public.clinic_today()
+      AND (withdrawn_on IS NULL OR withdrawn_on>public.clinic_today()) LIMIT 1`,[patientId,actor.userId]);
+  if (restricted.rowCount) throw new WorkflowError(403,'Review the consent directive.');
+}
+
 export async function resultAction(actor: Actor, action: string, raw: unknown) {
   if(action==='sources')return reportCatalog(actor,raw);
   if(action==='save-response'){
@@ -51,9 +61,10 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
     });
   }
   if (action === 'read') {
-    const body = parse(z.object({ patientId: id, id }).strict(), raw);
+    const body = parse(z.object({ patientId: id, id, fromReview: z.literal(true).optional() }).strict(), raw);
     return withActor(actor, async tx => {
       await chart(tx, actor, body.patientId);
+      if (body.fromReview) await checkReviewAccess(tx, actor, body.patientId);
       const row = (await tx.query<ResultRow>('SELECT * FROM public.result_followthrough WHERE id=$1 AND patient_id=$2 AND physician_id=$3', [body.id, body.patientId, actor.userId])).rows[0];
       if (!row) throw new WorkflowError(404, 'Tracked result not found.');
       const source = await readResult(tx, actor, body.patientId, row.source_kind, row.source_id);
@@ -83,8 +94,9 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
       return { items: rows.slice(0, 50), limited: rows.length > 50 }; });
   }
   if (action === 'source') {
-    const body = parse(z.object({ patientId: id, kind: z.enum(['lab','document']), sourceId: id }).strict(), raw);
+    const body = parse(z.object({ patientId: id, kind: z.enum(['lab','document']), sourceId: id, fromReview: z.literal(true).optional() }).strict(), raw);
     return withActor(actor, async tx => {
+      if (body.fromReview) await checkReviewAccess(tx, actor, body.patientId);
       const source = await readResult(tx, actor, body.patientId, body.kind, body.sourceId);
       const existing = (await tx.query<{ id: string }>('SELECT id FROM public.result_followthrough WHERE physician_id=$1 AND patient_id=$2 AND source_kind=$3 AND source_id=$4', [actor.userId, body.patientId, body.kind, body.sourceId])).rows[0];
       return { ...source, existingId: existing?.id ?? null };
@@ -92,11 +104,12 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
   }
   const body = parse(z.object({ patientId: id, id, version: z.number().int().nonnegative(), mutationId: id,
     kind: z.enum(['lab','document']).optional(), sourceId: id.optional(), state: z.enum(resultStates).optional(),
-    expectedId:id.optional(),expectedVersion:z.number().int().positive().optional(),
+    fromReview:z.literal(true).optional(),expectedId:id.optional(),expectedVersion:z.number().int().positive().optional(),
     sourceHash: z.string().length(64), plan: z.string().max(3000).default(''), communication: z.string().max(2000).default(''), dueDate: day.nullable().default(null), confirmed: z.literal(true) }).strict(), raw);
   if (!['start','advance','reopen'].includes(action)) throw new WorkflowError(400, 'Unknown result action.');
   return withActor(actor, async tx => {
     await chart(tx, actor, body.patientId); await writing(tx);
+    if (body.fromReview) await checkReviewAccess(tx, actor, body.patientId);
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`results:${actor.userId}:${body.patientId}`]);
     let row = (await tx.query<ResultRow>('SELECT * FROM public.result_followthrough WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR UPDATE', [body.id, body.patientId, actor.userId])).rows[0];
     const hash = digest({ action, body });

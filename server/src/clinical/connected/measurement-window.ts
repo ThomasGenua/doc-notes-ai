@@ -19,6 +19,7 @@ type Reading = {
   unit: string | null;
   value: string;
   flagged: boolean | null;
+  tracked: boolean;
   range: string | null;
   delta: string | null;
 };
@@ -53,7 +54,9 @@ export async function measurementWindow(tx: Tx, actor: Actor, raw: unknown) {
    SELECT day,label, day-$5::int AS start,least(day+$5::int,public.clinic_today()) AS finish FROM anchor
  ), readings AS MATERIALIZED (
    SELECT l.id,l.test_date AS day,l.test_date-p.day AS offset_days,l.test_name AS name,l.unit,
-     l.value,l.is_abnormal AS flagged,l.reference_range AS range
+     l.value,l.is_abnormal AS flagged,l.reference_range AS range,
+     EXISTS(SELECT FROM public.result_followthrough f WHERE f.physician_id=$1 AND f.patient_id=$2
+       AND f.source_kind='lab' AND f.source_id=l.id) AS tracked
    FROM public.lab_results l CROSS JOIN period p
    WHERE l.patient_id=$2 AND l.physician_id=$1 AND l.test_date BETWEEN p.start AND p.finish AND l.value IS NOT NULL
    ORDER BY l.test_date DESC,l.id LIMIT 401
@@ -79,7 +82,7 @@ export async function measurementWindow(tx: Tx, actor: Actor, raw: unknown) {
  )
  SELECT p.day::text,p.start::text,p.finish::text AS through,p.label,
    coalesce((SELECT jsonb_agg(jsonb_build_object('id',r.id,'name',r.name,'unit',r.unit,'value',r.value::text,
-     'day',r.day,'offset',r.offset_days,'flagged',r.flagged,'range',r.range,'delta',c.delta) ORDER BY r.day,r.id)
+     'day',r.day,'offset',r.offset_days,'flagged',r.flagged,'tracked',r.tracked,'range',r.range,'delta',c.delta) ORDER BY r.day,r.id)
      FROM readings r LEFT JOIN changes c USING(name,unit)),'[]') AS results,
    coalesce((SELECT jsonb_agg(e ORDER BY e.day,e.id) FROM (
       SELECT * FROM events WHERE day BETWEEN p.start AND p.finish AND (id<>$3 OR kind<>$4)

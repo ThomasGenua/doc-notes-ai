@@ -1,3 +1,4 @@
+import { referralReport } from './referral-reports.js';
 import { measurementWindow } from './measurement-window.js';
 import { referralQueue, recordReferralCheck } from './referral-checks.js';
 import {checkList} from './postvisit.js';
@@ -305,6 +306,8 @@ async function visitCourse(tx: Executor, actor: Actor, patientId: string) {
 export async function continuity(actor: Actor, action: string, raw: unknown) {
   if (action === 'suggest') return classify(actor, raw);
   return practiceTransaction(actor, async (tx) => {
+    if (['referral-documents','referral-report','referral-receive','referral-acknowledge'].includes(action))
+      return referralReport(tx,actor,action,raw);
     if (action === 'referral-queue') return referralQueue(tx, actor, raw);
     if (action === 'referral-check') return recordReferralCheck(tx, actor, raw);
     if (action === 'measurement-window') {

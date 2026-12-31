@@ -34,7 +34,14 @@ test('clinician compares rates and restores a reviewed copy of a prior fee book'
         from: '2025-01-01',
         through: '2029-12-31',
         source: sources[version],
-        codes: [{ code: 'A007A', description: 'Synthetic fee', unitCents: price }],
+        codes: [
+          {
+            code: 'A007A',
+            description: 'Synthetic fee',
+            unitCents: price,
+            review: { phrases: [version ? 'Second synthetic assessment' : 'First synthetic assessment'] },
+          },
+        ],
       },
     ];
     await input.setInputFiles({
@@ -43,6 +50,14 @@ test('clinician compares rates and restores a reviewed copy of a prior fee book'
       buffer: Buffer.from(JSON.stringify(json)),
     });
     await expect(section.getByText(/SHA-256/)).toBeVisible();
+  };
+  const compareRules = async () => {
+    await section.getByText('Test fee suggestions', { exact: true }).click();
+    await button('Run examples').click();
+    const cells = section.getByRole('row', { name: /Documented service/ }).getByRole('cell');
+    await expect(cells).toHaveText(['No match', 'A007A']);
+    await section.getByRole('combobox', { name: /Review phrase/ }).selectOption('1');
+    await expect(cells).toHaveText(['A007A', 'No match']);
   };
   const approve = async () => {
     await button('Approve and replace fee book').click();
@@ -61,10 +76,12 @@ test('clinician compares rates and restores a reviewed copy of a prior fee book'
     await upload(1, 1325);
     await section.getByLabel('Find a fee change').fill('a007');
     await expect(section.getByText('$12.00 → $13.25', { exact: true })).toBeVisible();
+    await compareRules();
     await approve();
     await button('Fee book history').click();
     await button('Preview restoration').first().click();
     await expect(section.getByText('$13.25 → $12.00', { exact: true })).toBeVisible();
+    await compareRules();
     await approve();
     await expect(section.getByText(sources[0], { exact: true })).toBeVisible();
     const saved = await db.query(

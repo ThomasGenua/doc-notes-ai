@@ -7,7 +7,7 @@ import { chart, digest, id, parse, WorkflowError, type Tx } from './shared.js';
 // a check forward, but can never postpone the original safety deadline.
 export const referralWork = `referral_base AS (
  SELECT r.id,r.patient_id,concat_ws(' ',p.first_name,p.last_name) AS name,r.specialist_name AS specialist,
- r.specialty,r.urgency,r.updated_at::text AS source,r.scheduled_date AS booked,r.chart_letter_id AS letter,
+ r.specialty,r.urgency,r.updated_at::text AS source,r.scheduled_date AS booked,r.chart_letter_id AS letter,r.report_document_id AS document,
  (r.created_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date AS created,
  (least(r.sent_at,r.provider_confirmed_at,r.recipient_confirmed_at) AT TIME ZONE current_setting('app.clinic_time_zone'))::date AS sent,
  (r.recipient_confirmed_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date AS receipt,
@@ -42,9 +42,21 @@ export const referralWork = `referral_base AS (
  SELECT s.*,least(deadline,next) AS due FROM referral_stage s
 )`;
 
+// Metadata only. A recent approved file on the same chart still needs a
+// clinician to identify it. Never infer a report from its file name.
+export const reportCandidates = `
+  FROM public.patient_documents d
+  JOIN public.document_text_reviews t ON t.document_id=d.id AND t.patient_id=d.patient_id
+    AND t.physician_id=d.physician_id AND t.source_path=d.file_path AND t.state='approved'
+  WHERE d.physician_id=$1 AND d.patient_id=r.patient_id AND d.withdrawn_at IS NULL
+    AND (d.uploaded_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date>=r.created
+    AND d.uploaded_at<=now()
+    AND NOT EXISTS(SELECT FROM public.referrals used WHERE used.physician_id=$1 AND used.report_document_id=d.id)
+    AND NOT EXISTS(SELECT FROM public.document_filing_corrections c WHERE c.document_id=d.id)`;
+
 const list = z
   .object({
-    filter: z.enum(['all', 'due', 'urgent', 'review', 'exception']).default('all'),
+    filter: z.enum(['all', 'due', 'urgent', 'review', 'exception', 'documents']).default('all'),
     offset: z.int().min(0).max(1000000).default(0),
   })
   .strict();
@@ -59,7 +71,19 @@ const record = z
   })
   .strict();
 
-type Row = { id: string; patient_id: string; revision: number; source: string; stage: string };
+type Row = {
+  id: string;
+  patient_id: string;
+  revision: number;
+  source: string;
+  stage: string;
+  created: string;
+  received: string | null;
+  document: string | null;
+  exception: string | null;
+  name: string;
+  specialist: string;
+};
 const stamp = (actor: Actor, row: Row) => digest([actor.userId, row]);
 
 export async function referralQueue(tx: Tx, actor: Actor, raw: unknown) {
@@ -73,9 +97,10 @@ export async function referralQueue(tx: Tx, actor: Actor, raw: unknown) {
       items: { row: Row; history: unknown[] }[];
     }>(
       `WITH ${referralWork}, filtered AS MATERIALIZED (
- SELECT * FROM referral_work WHERE CASE $2
+ SELECT * FROM referral_work r WHERE CASE $2
     WHEN 'due' THEN due<=public.clinic_today()
     WHEN 'urgent' THEN urgency IN ('urgent','stat')
+    WHEN 'documents' THEN document IS NULL AND EXISTS (SELECT 1 ${reportCandidates})
     WHEN 'review' THEN stage='review'
     WHEN 'exception' THEN exception IS NOT NULL
     ELSE true END
@@ -112,25 +137,38 @@ export async function referralQueue(tx: Tx, actor: Actor, raw: unknown) {
   };
 }
 
+export async function currentReferral(
+  tx: Tx,
+  actor: Actor,
+  b: { patientId: string; referralId: string; snapshot: string },
+  lock: boolean,
+) {
+  await chart(tx, actor, b.patientId);
+  const args = [actor.userId, b.patientId, b.referralId];
+  if (lock)
+    await tx.query(
+      'SELECT id FROM public.referrals WHERE physician_id=$1 AND patient_id=$2 AND id=$3 FOR UPDATE',
+      args,
+    );
+  const current = (
+    await tx.query<{ row: Row }>(
+      `WITH ${referralWork}
+    SELECT to_jsonb(r) AS row FROM referral_work r WHERE r.patient_id=$2 AND r.id=$3`,
+      args,
+    )
+  ).rows[0]?.row;
+  if (!current || stamp(actor, current) !== b.snapshot)
+    throw new WorkflowError(409, 'Refresh the referral and review the current follow-up date.');
+  return current;
+}
+
 export async function recordReferralCheck(tx: Tx, actor: Actor, raw: unknown) {
   const b = parse(record, raw);
   const conflict = () =>
     new WorkflowError(409, 'Refresh the referral and review the current follow-up date.');
-  await chart(tx, actor, b.patientId);
   const args = [actor.userId, b.patientId, b.referralId];
-  const locked = await tx.query(
-    'SELECT id FROM public.referrals WHERE physician_id=$1 AND patient_id=$2 AND id=$3 FOR UPDATE',
-    args,
-  );
-  if (!locked.rowCount) throw conflict();
-  const current = (
-    await tx.query<{ row: Row }>(
-      `WITH ${referralWork}
-   SELECT to_jsonb(r) AS row FROM referral_work r WHERE r.patient_id=$2 AND r.id=$3`,
-      args,
-    )
-  ).rows[0]?.row;
-  if (!current || current.stage === 'review' || stamp(actor, current) !== b.snapshot) throw conflict();
+  const current = await currentReferral(tx, actor, b, true);
+  if (current.stage === 'review') throw conflict();
   const saved = await tx.query(
     `INSERT INTO private.referral_checks(physician_id,patient_id,referral_id,revision,source_at,outcome,next_on)
  SELECT $1,$2,$3,$4,$5,$6,$7::date WHERE $7::date BETWEEN public.clinic_today() AND public.clinic_today()+30

@@ -351,6 +351,7 @@ export interface ReferralQueue {
     receipt: string | null;
     booked: string | null;
     received: string | null;
+    document: string | null;
     deadline: string;
     due: string;
     next: string | null;
@@ -360,6 +361,21 @@ export interface ReferralQueue {
     history: Array<{ revision: number; outcome: ReferralOutcome; next: string; at: string }>;
     snapshot: string;
   }>;
+}
+
+export interface ReferralDocuments {
+  offset: number;
+  more: boolean;
+  items: Array<{ id: string; label: string; day: string }>;
+}
+export interface ReferralReport {
+  patient: { first_name: string; last_name: string; date_of_birth: string | null };
+  title: string;
+  content: string;
+  uploaded: string;
+  linked: boolean;
+  canAcknowledge: boolean;
+  proof: string;
 }
 
 export interface MeasurementWindow {
@@ -380,6 +396,7 @@ export interface MeasurementWindow {
       offset: number;
       value: string;
       flagged: boolean | null;
+      tracked?: boolean;
       range: string | null;
     }>;
   }>;
@@ -7536,6 +7553,32 @@ export interface OntarioPayment {
     report: string | null;
   }>;
 }
+export interface OntarioFeeCoverage {
+  source: string;
+  fees: number;
+  configured: number;
+  shared: number;
+  missingRate: number;
+}
+export interface OntarioFeeProbe {
+  current: OntarioFeeCoverage | null;
+  proposed: OntarioFeeCoverage | null;
+  comparing: boolean;
+  rule: null | {
+    code: string;
+    description: string;
+    phrases: string[];
+    phrase: number;
+    bases: string[];
+    base: string | null;
+    cases: Array<{
+      kind: 'performed' | 'negative' | 'planned' | 'alreadySelected' | 'elsewhere' | 'withoutBase';
+      current: string[];
+      proposed: string[];
+    }>;
+  };
+}
+
 export interface OntarioBook {
   version: string | null;
   periods: Array<{ source: string; from: string; through: string; fees: number; diagnoses: number }>;
