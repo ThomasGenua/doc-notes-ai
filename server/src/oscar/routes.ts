@@ -824,18 +824,23 @@ export function oscarRoutes(app: Express): void {
     }
     const idempotencyKey = digest(`${record.id}:${noteId}:${record.content_hash}`);
     const syncId = randomUUID();
-    const { rows: syncRows } = await adminPool.query<{
-      id: string; consultation_link_id: string; status: string; last_attempt_at: Date | null; idempotency_key: string;
-    }>(
+    type SyncClaim = { id: string; consultation_link_id: string; status: string; idempotency_key: string };
+    const { rows: syncRows } = await adminPool.query<SyncClaim>(
       `INSERT INTO public.oscar_note_syncs
          (id,consultation_link_id,note_id,integration_id,physician_id,idempotency_key)
        VALUES ($1,$2,$3,$4,$5,$6)
-       ON CONFLICT (note_id) DO UPDATE SET updated_at=public.oscar_note_syncs.updated_at
-       RETURNING id,consultation_link_id,status,last_attempt_at,idempotency_key`,
+       ON CONFLICT DO NOTHING
+       RETURNING id,consultation_link_id,status,idempotency_key`,
       [syncId, record.link_id, noteId, record.id, req.actor.userId, idempotencyKey],
     );
-    const sync = syncRows[0]!;
-    if (sync.consultation_link_id !== record.link_id) { res.status(409).json({error:'A different consultation already claimed this note.'}); return; }
+    // Concurrent inserts can conflict on the link or idempotency key as well as the note.
+    // Read the winner in a fresh statement so a just-committed row is visible.
+    const sync = syncRows[0] ?? (await adminPool.query<SyncClaim>(
+      `SELECT id,consultation_link_id,status,idempotency_key FROM public.oscar_note_syncs
+        WHERE note_id=$1 AND integration_id=$2 AND physician_id=$3`,
+      [noteId, record.id, req.actor.userId],
+    )).rows[0];
+    if (!sync || sync.consultation_link_id !== record.link_id) { res.status(409).json({error:'A different consultation already claimed this note.'}); return; }
     if (sync.idempotency_key !== idempotencyKey) {
       res.status(409).json({
         error: 'The finalized note changed after OSCAR synchronization was prepared. Review the record before trying again.',

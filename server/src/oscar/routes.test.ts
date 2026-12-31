@@ -515,16 +515,20 @@ describe('OSCAR organization integration routes', { skip: !HAS_OSCAR_DB }, () =>
     const send = () => call(doctor.token, `/oscar/notes/${noteId}/send`, {
       method: 'POST', body: JSON.stringify({ consultationId }),
     });
-    const concurrent = await Promise.all([send(), send()]);
+    const concurrent = await Promise.all(Array.from({ length: 8 }, send));
     const concurrentBodies = await Promise.all(concurrent.map((response) => response.json() as Promise<{
       status?: string; duplicatePrevented?: boolean; code?: string;
     }>));
     assert.equal(concurrent.filter((response) => response.status === 200).length >= 1, true);
     assert.equal(concurrentBodies.filter((body) => body.duplicatePrevented === false).length, 1);
-    assert.equal(
-      concurrentBodies.every((body) => body.status === 'SENT' || body.code === 'sync_in_progress'),
-      true,
-    );
+    concurrentBodies.forEach((body, index) => {
+      const status = concurrent[index]!.status;
+      if (status === 200) assert.equal(body.status, 'SENT');
+      else {
+        assert.equal(status, 409);
+        assert.equal(body.code, 'sync_in_progress');
+      }
+    });
 
     const retry = await call(doctor.token, `/oscar/notes/${noteId}/send`, {
       method: 'POST',
