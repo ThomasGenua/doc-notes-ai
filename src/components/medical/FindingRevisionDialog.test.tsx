@@ -123,9 +123,25 @@ describe('FindingRevisionDialog — correcting a claim', () => {
     fireEvent.click(screen.getByRole('button', { name: /propose a revision/i }));
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     await screen.findByText(/changes in: plan/i);
+    expect(screen.getByText('Missing from draft')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /accept revision/i })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByLabelText(/I checked these changes/));
     fireEvent.click(screen.getByRole('button', { name: /accept revision/i }));
 
     expect(onApply).toHaveBeenCalledWith(revised, NOTE);
+  });
+
+  it('invalidates a proposal when only the visit sources change', async () => {
+    invoke.mockResolvedValue({ data: { content: NOTE.replace('three times daily', 'weekly') }, error: null });
+    const props = { open: true, onOpenChange: vi.fn(), onApply: vi.fn(), aiConsented: true,
+      finding: unsupported, headings: HEADINGS, note: NOTE, sources: TRANSCRIPT };
+    const view = render(<FindingRevisionDialog {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /propose a revision/i }));
+    fireEvent.click(await screen.findByLabelText(/I checked these changes/));
+    expect(screen.getByRole('button', { name: /accept revision/i })).toHaveProperty('disabled', false);
+    view.rerender(<FindingRevisionDialog {...props} sources="Updated transcript" />);
+    expect(screen.getByRole('button', { name: /accept revision/i })).toHaveProperty('disabled', true);
+    expect(props.onApply).not.toHaveBeenCalled();
   });
 
   it('refuses to apply a revision computed against a note that has since changed', async () => {

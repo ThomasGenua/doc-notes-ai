@@ -66,6 +66,7 @@ import {RESEARCH_LIBRARY_MESSAGES} from './researchLibraryMessages';
 import { CLINICAL_EXCHANGE_MESSAGES } from './clinicalExchangeMessages';
 import { CLINIC_PROGRAM_MESSAGES } from './clinicProgramMessages';
 import { APPRAISAL_REVIEW_MESSAGES } from './appraisalReviewMessages';
+import { MEDICATION_DIRECTION_MESSAGES } from './medicationDirectionMessages';
 import { RESULT_CHECK_MESSAGES } from './resultCheckMessages';
 import { CLINICAL_REVIEW_MESSAGES } from './clinicalReviewMessages';
 import { FOLLOW_UP_INTELLIGENCE_MESSAGES } from './followUpIntelligenceMessages';
@@ -136,6 +137,7 @@ export const UI_MESSAGES = {
   ...CLINICAL_REVIEW_MESSAGES,
   ...RESULT_CHECK_MESSAGES,
   ...APPRAISAL_REVIEW_MESSAGES,
+  ...MEDICATION_DIRECTION_MESSAGES,
   ...CLINIC_FOLLOWUP_MESSAGES,
   ...CLINICAL_INTELLIGENCE_MESSAGES,
   ...CLINIC_REVIEW_MESSAGES,

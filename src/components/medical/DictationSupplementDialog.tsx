@@ -1,5 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Mic, MicOff, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { useRevisionReview } from '@/hooks/useRevisionReview';
+import { RevisionConfirmation } from './RevisionReview';
 import { diffLines, diffStat } from "@/lib/diff";
 import { extractSoapNote } from "@/lib/scribe";
 import { changedSections } from "@/lib/noteRefineScope";
@@ -87,7 +89,14 @@ type Stage = "capture" | "review";
 /** The note as a whole. A sentinel, because Radix rejects an empty item value. */
 const WHOLE_NOTE = "__whole_note__";
 
-export function DictationSupplementDialog({
+export function DictationSupplementDialog(props: DictationSupplementDialogProps) {
+  const {user} = useAuth();
+  if (!props.open) return null;
+  return <DictationBody key={JSON.stringify([user?.id, props.patientId, props.noteId])} {...props} owner={user?.id} />;
+}
+
+function DictationBody({
+  owner,
   open,
   onOpenChange,
   noteId,
@@ -98,9 +107,8 @@ export function DictationSupplementDialog({
   noteLanguage = null,
   aiConsented = false,
   onApply,
-}: DictationSupplementDialogProps) {
+}: DictationSupplementDialogProps & {owner?: string}) {
   const ui = useUiTranslation();
-  const { user } = useAuth();
   const [stage, setStage] = useState<Stage>("capture");
   const [body, setBody] = useState("");
   /** Null until the clinician has been shown a guess and left it or changed it. */
@@ -115,7 +123,11 @@ export function DictationSupplementDialog({
   /** The section the request was aimed at, as sent. */
   const [sectionWhenRequested, setSectionWhenRequested] = useState<string | null>(null);
   /** The row written at record time; stamped applied_at on accept. */
-  const [supplementId, setSupplementId] = useState<string | null>(null);
+  const [recorded, setRecorded] = useState<{id:string; identity:string} | null>(null);
+  const [sentAgainst, setSentAgainst] = useState('');
+  const [accepting, setAccepting] = useState(false);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
 
   const {
     isListening, transcript: dictated, interimTranscript, isSupported,
@@ -148,35 +160,45 @@ export function DictationSupplementDialog({
     setContradictions([]);
     setError(null);
     setBusy(false);
-    setSupplementId(null);
+    generation.current++;
+    setRecorded(null);
+    setSentAgainst('');
     setNoteWhenRequested("");
     setSectionWhenRequested(null);
     if (isListening) toggleListening();
   };
 
   const close = (next: boolean) => {
+    if (accepting && !next) return;
     if (!next) reset();
     onOpenChange(next);
   };
 
   const targetSection = section === WHOLE_NOTE ? null : section;
 
+  // A corrected dictation, reclassification or new section is a separate
+  // record. A retry of the same request reuses the saved, unaccepted row.
+  const identity = JSON.stringify([owner, patientId, noteId, body.trim(), kind, targetSection]);
+  const context = JSON.stringify([identity, note, transcript, noteLanguage, headings, aiConsented]);
+  const current = useRef(context);
+  current.current = context;
   const generate = async () => {
-    if (!body.trim() || !noteId || !user || !aiConsented) return;
+    if (busy || isListening || isTranscribing || !body.trim() || !noteId || !owner || !aiConsented) return;
+    const request = ++generation.current;
     setBusy(true);
     setError(null);
     try {
       // Recorded first. If the generation fails, or the clinician walks away,
       // what they dictated is still on the record — which is the point of
       // keeping it in its own table rather than in the note's transcript.
-      let rowId = supplementId;
+      let rowId = recorded?.identity === identity ? recorded.id : null;
       if (!rowId) {
         const { data, error: writeError } = await supabase
           .from("note_supplements")
           .insert({
             note_id: noteId,
             patient_id: patientId,
-            physician_id: user.id,
+            physician_id: owner,
             body: body.trim(),
             kind,
             target_section: targetSection,
@@ -185,9 +207,12 @@ export function DictationSupplementDialog({
           .maybeSingle();
         if (writeError) throw new Error(writeError.message || "The dictation could not be recorded.");
         rowId = (data as { id: string } | null)?.id ?? null;
-        setSupplementId(rowId);
+        if (request !== generation.current) return;
+        if (!rowId) throw new Error(ui("The dictation could not be recorded."));
+        setRecorded({id:rowId,identity});
       }
 
+      if (current.current !== context) throw new Error(ui('The note or source changed. Request a new revision.'));
       const snapshot = note;
       const { data, error: invokeError } = await supabase.functions.invoke("apply-supplement", {
         body: {
@@ -200,6 +225,7 @@ export function DictationSupplementDialog({
           aiConsent: true,
         },
       });
+      if (request !== generation.current) return;
       if (invokeError) throw invokeError;
 
       const text = extractSoapNote(data);
@@ -210,13 +236,14 @@ export function DictationSupplementDialog({
       const split = splitContradictions(text);
       setProposed(split.note);
       setContradictions(split.contradictions);
+      setSentAgainst(context);
       setNoteWhenRequested(snapshot);
       setSectionWhenRequested(targetSection);
       setStage("review");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not add the dictation.");
+      if (request === generation.current) setError(e instanceof Error ? e.message : "Could not add the dictation.");
     } finally {
-      setBusy(false);
+      if (request === generation.current) setBusy(false);
     }
   };
 
@@ -229,7 +256,10 @@ export function DictationSupplementDialog({
   // The note moved while the request was in flight. Applying now would discard
   // whatever was typed in between, and it would not show in the diff that was
   // approved — because that diff was computed against a note that is gone.
-  const stale = proposed !== null && proposalIsStale(noteWhenRequested, note);
+  const stale = proposed !== null && (proposalIsStale(noteWhenRequested, note) || sentAgainst !== context);
+  const review = useRevisionReview(noteWhenRequested, stale ? null : proposed, transcript, kind === 'finding' ? body.trim() : null);
+  const canApply = !!proposed?.trim() && !!recorded && recorded.identity === identity && !accepting &&
+    !unchanged && !stale && aiConsented && review.confirmed;
   // Which sections the addition actually touched. The request asks the model to
   // leave every other section as it was; that is an instruction, not a guarantee,
   // and a dictated examination finding that also rewords the plan should not
@@ -244,28 +274,33 @@ export function DictationSupplementDialog({
     : [];
 
   const accept = async () => {
-    if (proposed === null || stale) return;
-    if (supplementId) {
-      const { error: stampError } = await supabase
+    if (!canApply || !proposed || !recorded || !noteId || !owner) return;
+    const request = ++generation.current;
+    setAccepting(true);
+    setError(null);
+    try {
+      const {data, error: stampError} = await supabase
         .from("note_supplements")
         .update({ applied_at: new Date().toISOString() })
-        .eq("id", supplementId);
-      if (stampError) {
-        // Not applied. A supplement composed into the sources later must be one
-        // the record agrees was accepted, so a failed stamp stops the apply
-        // rather than leaving the two to disagree.
-        //
-        // The consequence leads and the database's own words follow it. On its
-        // own, "permission denied for table note_supplements" tells a clinician
-        // nothing about whether their note now contains the addition — which is
-        // the only thing they need to know at this moment.
-        setError(
-          "The dictation could not be marked as accepted, so nothing was applied to the note." +
-            (stampError.message ? ` (${stampError.message})` : ""),
-        );
-        return;
+        .eq("id", recorded.id)
+        .eq("note_id", noteId)
+        .eq("physician_id", owner)
+        .select("id")
+        .maybeSingle();
+      if (request !== generation.current) return;
+      if (stampError || data?.id !== recorded.id) {
+        throw new Error(stampError?.message || ui('Could not confirm the saved dictation.'));
       }
+    } catch (e) {
+      if (request === generation.current) setError(
+        "The dictation could not be marked as accepted, so nothing was applied to the note." +
+          (e instanceof Error ? ` (${e.message})` : ""),
+      );
+      return;
+    } finally {
+      if (request === generation.current) setAccepting(false);
     }
+    if (request !== generation.current || current.current !== context) return;
     onApply(proposed);
     close(false);
   };
@@ -296,7 +331,7 @@ export function DictationSupplementDialog({
                     variant={isListening ? "destructive" : "outline"}
                     size="sm"
                     onClick={toggleListening}
-                    disabled={!isListening && (!aiConsented || isTranscribing)}
+                    disabled={busy || (!isListening && (!aiConsented || isTranscribing))}
                     className="gap-1"
                   >
                     {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
@@ -306,6 +341,7 @@ export function DictationSupplementDialog({
               </div>
               <Textarea
                 id="supplement-body"
+                disabled={busy}
                 autoFocus
                 rows={4}
                 placeholder={ui("Describe only findings or instructions you want documented.")}
@@ -327,6 +363,7 @@ export function DictationSupplementDialog({
             <div className="space-y-2">
               <Label>{ui("Is this a finding or an instruction?")}</Label>
               <RadioGroup
+                disabled={busy}
                 value={kind}
                 onValueChange={(next) => {
                   setKindTouched(true);
@@ -351,7 +388,7 @@ export function DictationSupplementDialog({
             {headings.length > 0 && (
               <div className="space-y-2">
                 <Label htmlFor="supplement-section">{ui("Where should it go?")}</Label>
-                <Select value={section} onValueChange={setSection}>
+                <Select disabled={busy} value={section} onValueChange={setSection}>
                   <SelectTrigger id="supplement-section">
                     <SelectValue />
                   </SelectTrigger>
@@ -411,6 +448,7 @@ export function DictationSupplementDialog({
               </p>
             ) : null}
 
+            <RevisionConfirmation state={review} />
             {unchanged ? (
               <p className="text-sm text-muted-foreground">{ui("The note came back unchanged. Nothing to apply.")}</p>
             ) : (
@@ -441,15 +479,15 @@ export function DictationSupplementDialog({
               <Button
                 variant="medical"
                 onClick={() => void generate()}
-                disabled={busy || !body.trim() || !noteId || !aiConsented}
+                disabled={busy || isListening || isTranscribing || !body.trim() || !noteId || !owner || !aiConsented}
               >
                 {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}{ui("Add to the note")}</Button>
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={() => { setStage("capture"); setProposed(null); setContradictions([]); }}>{ui("Back")}</Button>
-              <Button variant="outline" onClick={() => close(false)}>{ui("Discard")}</Button>
-              <Button variant="medical" disabled={unchanged || stale} onClick={() => void accept()}>{ui("Apply")}</Button>
+              <Button variant="outline" disabled={accepting} onClick={() => { setError(null); setStage("capture"); setProposed(null); setContradictions([]); }}>{ui("Back")}</Button>
+              <Button variant="outline" disabled={accepting} onClick={() => close(false)}>{ui("Discard")}</Button>
+              <Button variant="medical" disabled={!canApply} onClick={() => void accept()}>{ui("Apply")}</Button>
             </>
           )}
         </DialogFooter>

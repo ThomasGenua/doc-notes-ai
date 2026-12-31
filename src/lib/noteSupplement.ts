@@ -78,6 +78,12 @@ export function guessKind(text: string): SupplementKind {
   return EDIT_VERBS.test(text) ? 'instruction' : 'finding';
 }
 
+export function acceptedFindings(supplements: readonly NoteSupplement[]): NoteSupplement[] {
+  return supplements
+    .filter((s) => s.kind === 'finding' && s.appliedAt !== null)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+}
+
 /**
  * The sources a note may be checked and refined against.
  *
@@ -95,9 +101,7 @@ export function composeSources(
   transcript: string,
   supplements: readonly NoteSupplement[],
 ): string {
-  const accepted = supplements
-    .filter((s) => s.kind === 'finding' && s.appliedAt !== null)
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const accepted = acceptedFindings(supplements);
 
   if (accepted.length === 0) return transcript;
 

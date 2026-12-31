@@ -99,6 +99,37 @@ This matcher leaves them alone, and applies a shorter quote floor to scripts
 without word spacing: five characters rather than two words and eight, because a
 character in those scripts is closer to a morpheme than to a letter.
 
+## Reviewing medication directions
+
+Open **Review medication directions** under the draft in the scribe or note
+editor. The panel appears when the local comparison finds a difference or
+multiple directions for one name. Compare the original excerpts with the
+current draft. **Find in note** selects the matching draft passage, even when
+the same medicine occurs more than once. When used from **Sign and lock**,
+it returns to editing and clears the attestation. Reopen signing after the
+correction and check the note again.
+
+The comparison checks a name next to an explicit dose. It can flag changes to
+dose, units, route, action, frequency, timing, duration and as-needed use. For
+example, a change from weekly to daily can leave every number unchanged.
+Added, missing and repeated mentions can also appear. The comparisons use the
+earlier draft, visit text and accepted dictated findings when available.
+During review of a new dictated finding, its text appears separately so the
+clinician can check the proposed addition before applying it.
+
+For a flagged revision, read the excerpts and the full diff, then check
+**I checked these changes against the source.** Changing the selected edits
+requires a new acknowledgement. If the draft or sources changed during a
+request, generate a new proposal. The final signing screen uses the existing
+clinician attestation.
+
+`src/lib/medicationDirections.ts` compares text in the browser. The check makes
+no network request, saves no excerpts and issues no prescriptions. It covers
+common English and selected French expressions and abbreviations. It can miss
+brand substitutions, complex tapers, separated or implied doses, or wording
+in other languages. It can flag deliberate changes and unrelated quantities.
+Read the full history and verify the intended regimen even when no panel appears.
+
 ## Correcting from a finding
 
 ![The diff, with the section named](screenshots/note-review/5-diff.png)

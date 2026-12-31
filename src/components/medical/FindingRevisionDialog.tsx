@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,8 @@ import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { supabase } from "@/integrations/supabase/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
 import { extractSoapNote } from "@/lib/scribe";
-import { proposalIsStale } from "@/lib/noteSupplement";
+import { useRevisionReview } from '@/hooks/useRevisionReview';
+import { RevisionConfirmation } from './RevisionReview';
 import { insertIntoSection, type ReviewFinding } from "@/lib/reviewFindings";
 // One implementation of "which sections moved", shared with the whole-note
 // refinement flow. This module briefly carried its own copy so that neither
@@ -90,9 +91,9 @@ export function FindingRevisionDialog({
 }: FindingRevisionDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {finding && (
+      {open && finding && (
         <RevisionBody
-          key={finding.id}
+          key={JSON.stringify([rest.patientId, rest.intakeNoteId, rest.appointmentId, finding.id])}
           finding={finding}
           onOpenChange={onOpenChange}
           {...rest}
@@ -131,18 +132,10 @@ function RevisionBody({
   const [error, setError] = useState<string | null>(null);
   const [proposed, setProposed] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [stale, setStale] = useState(false);
-
-  /**
-   * The note as it read when the request left.
-   *
-   * refine-note is slow enough to keep typing through, and the proposal that
-   * comes back describes the note it was sent. Applying it would silently
-   * discard everything written in between — an edit the clinician never saw in
-   * the diff they approved, because the diff was computed against a note that
-   * no longer exists.
-   */
-  const sentAgainst = useRef<string>("");
+  // Scope, source text and consent can change even if the draft has not.
+  const context = JSON.stringify([note, sources, headings, patientId, appointmentId, intakeNoteId, intakeSelection, noteLanguage, aiConsented, scope, instruction]);
+  const [sentAgainst, setSentAgainst] = useState('');
+  const stale = !isOmission && proposed !== null && sentAgainst !== context;
 
   const preview = useMemo(() => {
     if (!isOmission || !scope) return null;
@@ -156,12 +149,16 @@ function RevisionBody({
   const touched = nextNote ? changedSections(note, nextNote, headings) : [];
   const strayed = nextNote ? straySections(note, nextNote, headings, scope) : [];
 
+  const review = useRevisionReview(note, stale ? null : nextNote, sources);
+  const canApply = !!nextNote?.trim() && !busy && !stale && !unchanged && (isOmission || aiConsented) && review.confirmed;
+
   const requestRevision = async () => {
-    if (!instruction.trim() || !aiConsented) return;
+    if (busy || !instruction.trim() || !aiConsented) return;
     setBusy(true);
     setError(null);
-    setStale(false);
-    sentAgainst.current = note;
+    setProposed(null);
+    setRefusal(null);
+    setSentAgainst(context);
 
     try {
       const { data, error: invokeError } = await supabase.functions.invoke("refine-note", {
@@ -195,13 +192,7 @@ function RevisionBody({
   };
 
   const apply = () => {
-    if (!nextNote) return;
-    // Checked at the moment of applying rather than at the moment of arriving:
-    // the clinician may have typed while reading the diff.
-    if (!isOmission && proposalIsStale(sentAgainst.current, note)) {
-      setStale(true);
-      return;
-    }
+    if (!nextNote || !canApply) return;
     onApply(nextNote, note);
     onOpenChange(false);
   };
@@ -241,6 +232,7 @@ function RevisionBody({
             </Label>
             <select
               id="revision-scope"
+              disabled={busy}
               className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
               value={scope}
               onChange={(e) => {
@@ -265,6 +257,7 @@ function RevisionBody({
           </Label>
           <Textarea
             id="revision-instruction"
+            disabled={busy}
             rows={3}
             value={instruction}
             onChange={(e) => {
@@ -301,6 +294,8 @@ function RevisionBody({
             </p>
           </div>
         )}
+
+        <RevisionConfirmation state={review} />
 
         {reviewing && strayed.length > 0 && (
           <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -359,7 +354,7 @@ function RevisionBody({
             {proposed === null ? ui("Propose a revision") : ui("Propose again")}
           </Button>
         )}
-        <Button variant="medical" disabled={!reviewing || unchanged} onClick={apply}>
+        <Button variant="medical" disabled={!canApply} onClick={apply}>
           {isOmission ? ui("Insert") : ui("Accept revision")}
         </Button>
       </DialogFooter>

@@ -11,7 +11,7 @@ import { NoteIntakeContext } from './NoteIntakeContext';
 import { NoteIntakeInsert } from './NoteIntakeInsert';
 import { insertIntoSubjective } from '@/lib/intakeNote';
 import { ReportProblemButton } from "./ReportProblemButton";
-import { type NoteSupplement } from "@/lib/noteSupplement";
+import { acceptedFindings, type NoteSupplement } from "@/lib/noteSupplement";
 import type { NoteAddendum } from "@/lib/addenda";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { extractSoapNote, formatDuration, gatewayErrorMessage, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
@@ -92,6 +92,8 @@ import { CriticalFactsTray } from "./CriticalFactsTray";
 import { TranscriptTrace } from './TranscriptTrace';
 import { SpecialtyReview } from './SpecialtyReview';
 import { RevisionReview } from './RevisionReview';
+import { MedicationDirectionReview, EditorDirectionReview } from './MedicationDirectionReview';
+import { reviewDirections, type Passage } from '@/lib/medicationDirections';
 import { checkChanges } from '@/lib/noteRefineNumbers';
 import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
 import { EmrHandoffCard } from "./EmrHandoffCard";
@@ -354,7 +356,10 @@ export function NoteDetailView({
   const [showRefineDialog, setShowRefineDialog] = useState(false);
   const [showDictationDialog, setShowDictationDialog] = useState(false);
   /** Accepted findings, composed into the sources the grounding check reads. */
-  const [supplements, setSupplements] = useState<NoteSupplement[]>([]);
+  const [loadedSupplements, setLoadedSupplements] = useState<{noteId:string; rows:NoteSupplement[]} | null>(null);
+  const supplementRequest = useRef(0);
+  const supplements = useMemo(() => loadedSupplements && loadedSupplements.noteId === note?.id ? loadedSupplements.rows : [], [loadedSupplements, note?.id]);
+  const dictatedFindings = useMemo(() => acceptedFindings(supplements).map(s => s.body).join('\n'), [supplements]);
   const [turns, setTurns] = useState<TranscriptTurn[]>(note?.transcriptTurns ?? []);
   const [diarizing, setDiarizing] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
@@ -386,7 +391,18 @@ export function NoteDetailView({
   const [recordBusy, setRecordBusy] = useState(false);
   const [handoffRefreshKey, setHandoffRefreshKey] = useState(0);
   const [showSignDialog, setShowSignDialog] = useState(false);
-  const [attested, setAttested] = useState(false);
+  const signPassage = useRef<Passage | null>(null);
+  // A new draft, source, chart or clinician needs its own attestation.
+  const signSnapshot = useMemo(() => ({
+    clinician: user?.id, chartPatientId, noteId:note?.id, visitId:linkedVisitId,
+    draft:formData.notes, complaint:formData.chiefComplaint, baseline:note?.aiDraft,
+    source:sourceTranscript, finding:dictatedFindings,
+  }), [user?.id,chartPatientId,note?.id,linkedVisitId,formData.notes,formData.chiefComplaint,note?.aiDraft,sourceTranscript,dictatedFindings]);
+  const [attestation, setAttestation] = useState<typeof signSnapshot | null>(null);
+  const attested = attestation === signSnapshot;
+  const currentAttestation = useRef<typeof signSnapshot | null>(null);
+  currentAttestation.current = showSignDialog && attested ? signSnapshot : null;
+  const signDirections = useMemo(() => showSignDialog ? reviewDirections(signSnapshot) : [], [showSignDialog,signSnapshot]);
   const [showPhrases, setShowPhrases] = useState(false);
   const [signing, setSigning] = useState(false);
   // Fetched fresh each time the sign dialog opens, not kept live: this is
@@ -777,19 +793,20 @@ export function NoteDetailView({
   /**
    * The dictation this note carries.
    *
-   * Read whole rather than filtered to accepted ones: composeSources decides
-   * what counts as a source, and doing that in one place means the grounding
-   * panel and any later reader cannot disagree about it.
+   * The grounding and direction panels share the same accepted findings.
+   * Keep other additions available for reviewing dictation history.
    */
   const loadSupplements = useCallback(async () => {
     const id = note?.id;
     if (!id) return;
+    const request = ++supplementRequest.current;
     const { data } = await supabase
       .from("note_supplements")
       .select("id, body, kind, target_section, created_at, applied_at")
       .eq("note_id", id)
       .order("created_at", { ascending: true });
-    setSupplements(
+    if (request !== supplementRequest.current) return;
+    setLoadedSupplements({noteId: id, rows:
       ((data as Array<{
         id: string; body: string; kind: string; target_section: string | null;
         created_at: string; applied_at: string | null;
@@ -801,15 +818,13 @@ export function NoteDetailView({
         createdAt: new Date(row.created_at),
         appliedAt: row.applied_at ? new Date(row.applied_at) : null,
       })),
-    );
+    });
   }, [note?.id]);
 
   useEffect(() => {
-    if (isNew) {
-      setSupplements([]);
-      return;
-    }
-    void loadSupplements();
+    if (isNew) setLoadedSupplements(null);
+    else void loadSupplements();
+    return () => { supplementRequest.current++; };
   }, [isNew, loadSupplements]);
 
   const loadRecordHistory = useCallback(async (noteId: string) => {
@@ -1174,7 +1189,8 @@ export function NoteDetailView({
     // locked "Not specified" and an empty note into the record for good.
     if (!isLocked && !readyForRecord({ signing: true })) return;
     setAdvanceAfterSign(false);
-    setAttested(false);
+    setAttestation(null);
+    signPassage.current = null;
     setShowSignDialog(true);
     setReviewSummary(null);
     if (note?.id) {
@@ -1273,11 +1289,12 @@ export function NoteDetailView({
   const handleApprove = async () => {
     // A smart phrase left a "***" for the doctor to fill. Signing it would lock
     // a placeholder into the legal record, so the dialog refuses until it's gone.
-    if (unfilledBlanks(formData.notes) > 0) return;
+    if (signing || !attested || !showSignDialog || isLocked || unfilledBlanks(formData.notes) > 0) return;
     if (!readyForRecord({ signing: true })) { setShowSignDialog(false); return; }
     // Closed before the save, not after: 'approved' is the true reason this
     // visit ended, and the row this closes is itself one of the sessions the
     // merge just below reads back.
+    setSigning(true);
     await reviewClock.closeForApproval();
     // Cross-visit, cross-device total — every note_review_sessions row this
     // note has, deduplicated by wall-clock overlap (mergeReviewSessions).
@@ -1290,7 +1307,10 @@ export function NoteDetailView({
     const merged = fetched && fetched.sessionCount > 0 ? fetched : null;
     const activeReviewMs = merged?.totalActiveMs ?? reviewClock.read();
     const activeReviewSessions = merged?.sessionCount ?? null;
-    setSigning(true);
+    if (currentAttestation.current !== signSnapshot) {
+      setSigning(false);
+      return;
+    }
     const signedNote = buildSaveNote({ status: "approved", rejectionReason: undefined });
     const ok = await onSave(signedNote);
     setSigning(false);
@@ -1869,8 +1889,17 @@ export function NoteDetailView({
           catches a misclick and nothing else; showing WHO is being signed for
           is what catches the wrong chart, which is the error that actually
           reaches a patient. */}
-      <Dialog open={showSignDialog} onOpenChange={(open) => !open && setShowSignDialog(false)}>
-        <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
+      <Dialog open={showSignDialog} onOpenChange={(open) => !open && !signing && setShowSignDialog(false)}>
+        <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={event => {
+          const passage = signPassage.current;
+          signPassage.current = null;
+          if (!passage) return;
+          const field = notesRef.current;
+          if (!field || field.value !== signSnapshot.draft || field.value.slice(passage.start, passage.end) !== passage.text) return;
+          event.preventDefault();
+          field.scrollIntoView?.({block:'center'});
+          revealInNote(passage);
+        }}>
           <DialogHeader>
             <DialogTitle>{ui("Sign and lock this note")}</DialogTitle>
             <DialogDescription>{ui("Check that this is the right patient and encounter before signing.")}</DialogDescription>
@@ -1944,6 +1973,11 @@ export function NoteDetailView({
           {showSignDialog && note?.aiDraft && sourceTranscript.trim() && (
             <TranscriptTrace key={note.id} current={formData.notes} original={note.aiDraft} transcript={sourceTranscript} listen={renderAudioLink} />
           )}
+          <MedicationDirectionReview rows={signDirections} onLocate={signing ? undefined : passage => {
+            signPassage.current = passage;
+            setAttestation(null);
+            setShowSignDialog(false);
+          }}/>
           {showSignDialog && <RevisionReview check={checkChanges(note?.aiDraft || formData.notes, formData.notes, sourceTranscript)} />}
           {signBlanks > 0 && (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm space-y-2">
@@ -1959,7 +1993,8 @@ export function NoteDetailView({
             <Checkbox
               id="sign-attestation"
               checked={attested}
-              onCheckedChange={(checked) => setAttested(checked === true)}
+              disabled={signing}
+              onCheckedChange={(checked) => setAttestation(checked === true ? signSnapshot : null)}
               className="mt-0.5"
             />
             <span>{ui("I have reviewed this note and confirm it is an accurate record of this encounter with this patient.")}</span>
@@ -1970,7 +2005,7 @@ export function NoteDetailView({
                 to click past. */}
             <Button type="button" onClick={handleApprove} disabled={!attested || signing || signBlanks > 0}>
               {signing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}{ui("Sign and lock")}</Button>
-            <Button type="button" variant="ghost" onClick={() => setShowSignDialog(false)}>{ui("Keep editing")}</Button>
+            <Button type="button" variant="ghost" disabled={signing} onClick={() => setShowSignDialog(false)}>{ui("Keep editing")}</Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -2604,6 +2639,10 @@ export function NoteDetailView({
                 className="min-h-[300px] resize-y"
                 readOnly={isLocked}
               />
+              {!isLocked && formData.notes.trim() && (
+                <EditorDirectionReview editor={notesRef} draft={formData.notes} source={sourceTranscript}
+                  baseline={note?.aiDraft} finding={dictatedFindings} />
+              )}
               <SelectionEvidence key={note?.id??notePatientId??'draft'} editor={notesRef}/>
             </div>
           </div>

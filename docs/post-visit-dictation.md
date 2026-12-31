@@ -45,14 +45,20 @@ appended directly to the note body — is untouched and remains available.)
 **The row is written when the dictation is recorded, not when it is accepted.**
 A supplement that was dictated and then discarded stays on the record with
 `applied_at` null, so *"I dictated that and it did not take"* has an answer. A
-generation that fails leaves the dictation recorded; retrying does not record it
-twice.
+generation failure leaves a record. Retrying in the same dialog reuses it
+only for the same clinician, patient, note, text, classification and target
+section. Editing the addition after **Back** creates a separate entry when
+the clinician generates another proposal.
 
-**Accepting stamps `applied_at`, and a stamp that fails applies nothing.** A note
-carrying an addition the record does not agree was accepted would be composed
-into sources by nothing and cited by nothing, so the two are never allowed to
-disagree. When the stamp fails, the message leads with the consequence — nothing
-was applied to the note — and gives the database's reason after it.
+**Check flagged changes against the source before applying.** For a
+[medication direction difference](review-with-sources.md#reviewing-medication-directions),
+review the original wording and the proposed note side by side. A dictated
+finding can be evidence. An instruction to edit cannot.
+
+**Accepting stamps `applied_at`.** The update must return the recorded entry
+for this clinician and note. A failed or unmatched update leaves the draft
+untouched. If the note or source changes during the request, the editor
+refuses the stale proposal.
 
 **Nothing reaches the note until a diff is read and accepted**, and applying only
 puts the text in the editor. The clinician still saves, which keeps a dictated
@@ -147,7 +153,9 @@ and dictates two additions from the note screen against the stub gateway
 (`supplementedNote` in `e2e/stub-gateway.mjs`, which puts the dictated words
 verbatim into the named section). One also changes Plan and must be named
 above the diff, then discarded without touching the note; the other is
-applied, saved, and read back after a reload.
+applied, saved, and read back after a reload. Another case introduces different
+directions for the same dose. It exercises the required check, opens signing
+and selects the exact draft passage for correction without signing.
 
 ## Known limitations
 

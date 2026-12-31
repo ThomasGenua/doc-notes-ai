@@ -213,3 +213,22 @@ describe('who the sign dialog says is signing', () => {
     expect(within(dialog).getByText('Clinician').nextElementSibling!.textContent).toBe('alice@clinic.ca');
   });
 });
+
+it('returns from signing to the exact medication passage and clears the attestation', async () => {
+  const line = 'Continue ramipril 5 mg weekly';
+  const notes = `${draft.notes}\n${line}.`;
+  const onSave = vi.fn();
+  render(<NoteDetailView note={{ ...draft, notes, aiDraft: notes.replace('weekly', 'daily') }} onBack={vi.fn()} onSave={onSave} />);
+  const start = () => fireEvent.click(screen.getAllByRole('button', { name: 'Sign and lock' })[0]!);
+  start();
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('Dosing frequency')).toBeTruthy();
+  fireEvent.click(dialog.getByRole('checkbox'));
+  fireEvent.click(dialog.getByRole('button', { name: 'Find in note' }));
+  const field = document.querySelector<HTMLTextAreaElement>('#notes')!;
+  await waitFor(() => expect(document.activeElement === field).toBe(true));
+  expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(line);
+  expect(onSave).not.toHaveBeenCalled();
+  start();
+  expect(within(await screen.findByRole('dialog')).getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+});

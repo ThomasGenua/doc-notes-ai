@@ -99,3 +99,48 @@ test('a dictated finding reaches the saved note only through the accepted diff',
   await openNote(page, id);
   await expect(page.locator('textarea').filter({ hasText: finding }).first()).toBeVisible({ timeout: 15_000 });
 });
+
+test('medication changes require review and signing returns to the selected direction', async ({ alicePage: page }) => {
+  test.setTimeout(150_000);
+  const id = caseMarker();
+  await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
+  await openApp(page);
+  await draftAndAttach(page, { first: 'Direction', last: `Review-${id}` }, id);
+  await openNote(page, id);
+  const editor = page.locator('textarea#notes');
+  const previous = 'Continue ramipril 5 mg daily';
+  const addition = 'Hold ramipril 5 mg weekly';
+  const before = `${await editor.inputValue()}\n${previous}.`;
+  await editor.fill(before);
+  const dialog = await dictate(page, `${addition}.`, 'Plan');
+  const review = dialog.getByRole('region', { name: 'Review medication directions' });
+  await expect(review.getByText('Multiple directions')).toBeVisible();
+  await expect(review.getByText('Dosing frequency')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await expect(editor).toHaveValue(before);
+  if (process.env.E2E_SCREENSHOT_DIR) {
+    await review.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/medication-review.png` });
+  }
+  await dialog.getByRole('checkbox', { name: 'I checked these changes against the source.' }).check();
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(editor).toHaveValue(new RegExp(addition));
+  const reviewed = await editor.inputValue();
+
+  await page.getByRole('button', { name: 'Sign and lock', exact: true }).first().click();
+  const signing = page.getByRole('dialog', { name: 'Sign and lock this note' });
+  const active = signing.getByRole('region', { name: 'Review medication directions' });
+  // The dictated finding is also shown in the reference column. Only draft excerpts have a button.
+  const matches = active.getByRole('button', { name: 'Find in note' });
+  await expect(matches).toHaveCount(2);
+  const index = reviewed.indexOf(addition) < reviewed.indexOf(previous) ? 0 : 1;
+  await matches.nth(index).click();
+  await expect(signing).toBeHidden();
+  await expect(editor).toBeFocused();
+  await expect.poll(() => editor.evaluate(el => {
+    const box = el as HTMLTextAreaElement;
+    return box.value.slice(box.selectionStart, box.selectionEnd);
+  })).toBe(addition);
+  await expect(editor).toHaveValue(reviewed);
+  await expect(page.getByRole('button', { name: 'Sign and lock', exact: true }).first()).toBeEnabled();
+});

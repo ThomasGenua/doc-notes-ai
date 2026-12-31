@@ -1,4 +1,6 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import type { useRevisionReview } from '@/hooks/useRevisionReview';
+import { MedicationDirectionReview } from './MedicationDirectionReview';
 import type { checkChanges } from '@/lib/noteRefineNumbers';
 
 export function RevisionReview({ check }: { check: ReturnType<typeof checkChanges> }) {
@@ -54,5 +56,20 @@ export function RevisionReview({ check }: { check: ReturnType<typeof checkChange
       </div>
       <p className="text-xs">{ui('Text matches can miss errors. Check context and timing.')}</p>
     </section>
+  );
+}
+
+export function RevisionConfirmation({ state }: { state: ReturnType<typeof useRevisionReview> }) {
+  const ui = useUiTranslation();
+  if (!state.review) return null;
+  return (
+    <div className="space-y-2">
+      <MedicationDirectionReview rows={state.review.medications} />
+      <RevisionReview check={state.review.check} />
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={state.confirmed} onChange={(e) => state.confirm(e.target.checked)} />
+        {ui('I checked these changes against the source.')}
+      </label>
+    </div>
   );
 }

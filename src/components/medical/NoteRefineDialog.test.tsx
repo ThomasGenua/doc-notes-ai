@@ -111,3 +111,24 @@ it('requires acknowledgement of the selected unit change before application', as
   fireEvent.click(action);
   expect(apply).toHaveBeenCalledWith(revised);
 });
+
+it('ties the schedule acknowledgement to the exact set of edits', async () => {
+  const original = note.replace('Old plan.', 'Continue ramipril 5 mg daily.');
+  const proposed = original.replace('daily', 'weekly').replace('Reviewed history.', 'History reviewed.');
+  invoke.mockResolvedValue({ data: { content: proposed }, error: null });
+  const apply = vi.fn();
+  render(<NoteRefineDialog aiConsented open onOpenChange={vi.fn()} note={original} sections={sections} onApply={apply} />);
+  fireEvent.change(screen.getByPlaceholderText('Describe the revision you want.'), { target: { value: 'Tighten wording' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Revise' }));
+  const confirm = await screen.findByLabelText(/I checked these changes/);
+  const accept = screen.getByRole('button', { name: 'Apply revision' });
+  expect(screen.getByText('Dosing frequency')).toBeTruthy();
+  expect(accept).toHaveProperty('disabled', true);
+  fireEvent.click(confirm);
+  expect(accept).toHaveProperty('disabled', false);
+  fireEvent.click(screen.getAllByRole('checkbox').find(box => box !== confirm)!);
+  expect(accept).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByLabelText(/I checked these changes/));
+  fireEvent.click(accept);
+  expect(apply).toHaveBeenCalledWith(original.replace('daily', 'weekly'));
+});

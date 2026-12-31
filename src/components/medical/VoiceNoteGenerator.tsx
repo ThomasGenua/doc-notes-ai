@@ -1,3 +1,4 @@
+import { EditorDirectionReview } from './MedicationDirectionReview';
 import { LiveVisit } from './LiveVisit';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Undo2, Users, AudioLines, Pause, Play } from "lucide-react";
@@ -2333,6 +2334,10 @@ export function VoiceNoteGenerator({
               <Textarea ref={noteEditorRef} aria-label={ui('Edit generated note')} value={generatedNote} disabled={busy || encounterActive || isDraft || !!attachedId}
                 onSelect={e => { noteCursorRef.current = e.currentTarget.selectionStart; }}
                 onChange={e => applyRevisedNote(e.target.value)} className="min-h-64 font-mono text-sm" />
+              {!attachedId && !isDraft && !busy && !encounterActive && <EditorDirectionReview
+                editor={noteEditorRef} draft={generatedNote} baseline={originalAiDraft}
+                source={previousSpeakerDrafts.length && turns.length ? turnsToPrompt(turns) : transcript}
+              />}
               <SelectionEvidence key={JSON.stringify([encounterPatientId,workspace.captureId])} editor={noteEditorRef}/>
               <ScribePhrases key={encounterPatientId??'no-chart'} patientId={encounterPatientId} deviceId={microphoneId} onCommandBusy={setShortcutRecording}
                 anchor={()=>({text:noteEditorRef.current?.value??generatedNote,cursor:noteCursorRef.current})} disabled={fieldBusy || busy || encounterActive || isDraft || !!attachedId} onInsert={(shortcut, expansion) => {

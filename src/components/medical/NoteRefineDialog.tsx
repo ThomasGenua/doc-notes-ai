@@ -10,8 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
-import { RevisionReview } from './RevisionReview';
-import { checkChanges } from '@/lib/noteRefineNumbers';
+import { RevisionConfirmation } from './RevisionReview';
+import { useRevisionReview } from '@/hooks/useRevisionReview';
 import { straySections } from "@/lib/noteRefineScope";
 import { extractSoapNote, gatewayErrorMessage } from "@/lib/scribe";
 import type { NoteFormat, NoteLength } from "@/lib/noteStyle";
@@ -105,16 +105,24 @@ export function NoteRefineDialog({
   const [error, setError] = useState<string | null>(null);
   const [proposed, setProposed] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [reviewed, setReviewed] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<Set<number>>(new Set());
   const [commandBusy, setCommandBusy] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const identity = JSON.stringify([note, transcript, patientId, sections, lockedSections, intakeSelection, appointmentId, intakeNoteId]);
+  const identity = JSON.stringify([note, transcript, patientId, sections, lockedSections, intakeSelection, appointmentId, intakeNoteId, aiConsented, noteLanguage, noteLength, noteFormat]);
   const currentIdentity = useRef(identity);
   currentIdentity.current = identity;
   const generation = useRef(0);
   const [proposalIdentity, setProposalIdentity] = useState<string | null>(null);
-  useEffect(() => { if (!open) { generation.current++; setVoiceEnabled(false); } }, [open]);
+  useEffect(() => {
+    if (!open || !aiConsented) {
+      generation.current++;
+      setVoiceEnabled(false);
+      setBusy(false);
+      setProposed(null);
+      setRefusal(null);
+      setProposalIdentity(null);
+    }
+  }, [open, aiConsented]);
   useEffect(() => () => { generation.current++; }, []);
 
   const headings = useMemo(() => (sections ?? []).map((s) => s.heading), [sections]);
@@ -132,7 +140,6 @@ export function NoteRefineDialog({
     setError(null);
     setBusy(false);
     setVoiceEnabled(false);
-    setReviewed(null);
     setAccepted(new Set());
     setProposalIdentity(null);
     generation.current++;
@@ -181,7 +188,6 @@ export function NoteRefineDialog({
       // Scope is enforced as well as requested: preserve exact original bytes.
       const locks = [...new Set([...lockedSections, ...(section ? headings.filter(h => h !== section) : [])])];
       const protectedNote = preserveLockedSections(note, split.note, headings, locks);
-      setReviewed(null);
       setProposed(protectedNote);
       setProposalIdentity(requestIdentity);
       setAccepted(new Set(revisionChunks(note, protectedNote).flatMap((chunk, i) => chunk.changed ? [i] : [])));
@@ -202,11 +208,10 @@ export function NoteRefineDialog({
   const strayed = proposed !== null ? straySections(note, proposed, headings, section) : [];
   const chunks = proposed === null ? [] : revisionChunks(note, proposed);
   const selectedRevision = selectRevision(chunks, accepted);
-  const check = useMemo(
-    () => (proposed !== null ? checkChanges(note, selectedRevision, transcript) : null),
-    [note, proposed, selectedRevision, transcript],
-  );
   const stale = proposalIdentity !== null && proposalIdentity !== identity;
+  const review = useRevisionReview(note, proposed && !stale ? selectedRevision : null, transcript);
+  const canApply = !!proposed && !!selectedRevision.trim() && !unchanged && !busy && !stale &&
+    aiConsented && selectedRevision !== note && review.confirmed;
 
   return (
     <Dialog open={open} onOpenChange={close}>
@@ -285,7 +290,7 @@ export function NoteRefineDialog({
           <div className="space-y-3 overflow-y-auto">
             {stale && <p role="alert" className="text-destructive">{ui('The note or source changed. Request a new revision.')}</p>}
             <div className="space-y-2">{chunks.map((chunk, i) => chunk.changed && <label key={i} className="flex gap-2 rounded border p-2 text-xs">
-              <input type="checkbox" checked={accepted.has(i)} onChange={e => { const enabled = e.target.checked; setReviewed(null); setAccepted(previous => { const next = new Set(previous); if (enabled) next.add(i); else next.delete(i); return next; }); }} />
+              <input type="checkbox" checked={accepted.has(i)} onChange={e => { const enabled = e.target.checked; setAccepted(previous => { const next = new Set(previous); if (enabled) next.add(i); else next.delete(i); return next; }); }} />
               <span><span className="block line-through whitespace-pre-wrap">{chunk.before.join('\n')}</span><span className="block whitespace-pre-wrap">{chunk.after.join('\n') || ui('(Remove this text)')}</span></span>
             </label>)}</div>
             {refusal && (
@@ -308,14 +313,7 @@ export function NoteRefineDialog({
                 </p>
               </div>
             )}
-            <RevisionReview check={check} />
-            {check && !stale && selectedRevision !== note && (
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" checked={reviewed === selectedRevision}
-                  onChange={e => setReviewed(e.target.checked ? selectedRevision : null)} />
-                {ui('I checked these changes against the source.')}
-              </label>
-            )}
+            <RevisionConfirmation state={review} />
             {unchanged ? (
               <p className="text-sm text-muted-foreground">{ui("The revision came back identical to the current note. Nothing to apply.")}</p>
             ) : (
@@ -352,9 +350,9 @@ export function NoteRefineDialog({
               <Button variant="outline" onClick={() => close(false)}>{ui("Discard")}</Button>
               <Button
                 variant="medical"
-                disabled={unchanged || stale || selectedRevision === note || (!!check && reviewed !== selectedRevision)}
+                disabled={!canApply}
                 onClick={() => {
-                  if (stale) return;
+                  if (!canApply) return;
                   try { onApply(preserveLockedSections(note, selectedRevision, headings, [...new Set([...lockedSections, ...(section ? headings.filter(h => h !== section) : [])])])); close(false); }
                   catch (e) { setError(gatewayErrorMessage(e, 'Cannot apply this revision')); }
                 }}

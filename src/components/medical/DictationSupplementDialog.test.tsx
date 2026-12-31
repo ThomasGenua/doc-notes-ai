@@ -29,16 +29,28 @@ vi.mock('@/integrations/supabase/client', () => ({
         return {
           select: () => ({
             maybeSingle: async () =>
-              insertError ? { data: null, error: insertError } : { data: { id: 'sup-1' }, error: null },
+              insertError ? { data: null, error: insertError } : { data: { id: `sup-${inserted.length}` }, error: null },
           }),
         };
       },
-      update: (patch: unknown) => ({
-        eq: async (_col: string, id: string) => {
-          if (!updateError) updated.push({ patch, id });
-          return { error: updateError };
-        },
-      }),
+      update: (patch: unknown) => {
+        const filters: Record<string, string> = {};
+        const builder = {
+          eq: (col: string, value: string) => {
+            filters[col] = value;
+            return builder;
+          },
+          select: () => ({
+            maybeSingle: async () => {
+              const { id } = filters;
+              const matches = filters.note_id === 'note-1' && filters.physician_id === 'phys-1';
+              if (!updateError && matches) updated.push({ patch, id });
+              return { data: updateError || !matches ? null : { id }, error: updateError };
+            },
+          }),
+        };
+        return builder;
+      },
     }),
   },
 }));
@@ -225,6 +237,54 @@ describe('DictationSupplementDialog', () => {
     expect(inserted).toHaveLength(1);
   });
 
+  it('records an edited addition separately and stamps only the reviewed version', async () => {
+    const { onApply } = renderDialog();
+    type('Ankle was swollen');
+    await generate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    type('Ankle was tender');
+    invoke.mockResolvedValueOnce({ data: { content: `${NOTE}\nAnkle was tender.` }, error: null });
+    await generate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(`${NOTE}\nAnkle was tender.`));
+    expect(inserted).toMatchObject([{ body: 'Ankle was swollen' }, { body: 'Ankle was tender' }]);
+    expect(updated).toEqual([{ patch: { applied_at: expect.any(String) }, id: 'sup-2' }]);
+  });
+
+  it('requires confirmation for a changed schedule with the same dose', async () => {
+    const revised = NOTE.replace('three times daily', 'weekly');
+    invoke.mockResolvedValue({ data: { content: revised }, error: null });
+    const { onApply } = renderDialog();
+    type('Ibuprofen 400 mg weekly');
+    fireEvent.click(screen.getByLabelText(/Clinical findings/));
+    await generate();
+    const apply = await screen.findByRole('button', { name: 'Apply' });
+    expect(screen.getByText('Dosing frequency')).toBeTruthy();
+    expect(screen.getByText('Dictated findings')).toBeTruthy();
+    expect(apply).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByLabelText(/I checked these changes/));
+    fireEvent.click(apply);
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(revised));
+  });
+
+  it('does not treat an editing instruction as a source of medication directions', async () => {
+    renderDialog();
+    type('Remove the line about ramipril 5 mg daily');
+    fireEvent.click(screen.getByLabelText(/An instruction to edit/));
+    await generate();
+    await screen.findByRole('button', { name: 'Apply' });
+    expect(screen.queryByText('Review medication directions')).toBeNull();
+  });
+
+  it('does not apply when the stamp matched no owned note row', async () => {
+    const { onApply } = renderDialog({ noteId: 'note-2' });
+    type('Ankle was tender');
+    await generate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    await screen.findByText(/Could not confirm the saved dictation/);
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
   it('sends the section the clinician aimed at', async () => {
     renderDialog();
     type('Swelling over the lateral malleolus');
@@ -346,10 +406,11 @@ describe('DictationSupplementDialog — sections the addition touched', () => {
     await aimAt('Objective');
     await generate();
 
-    const warning = await screen.findByRole('alert');
+    const warning = await screen.findByText(/Requested section: Objective/);
     expect(warning.textContent).toContain('Requested section: Objective');
     expect(warning.textContent).toContain('Other changed sections: Plan');
-    // A warning, not a block: the clinician may want the change, and the diff is theirs to approve.
+    expect(screen.getByRole('button', { name: 'Apply' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByLabelText(/I checked these changes/));
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(onApply).toHaveBeenCalled());
   });
