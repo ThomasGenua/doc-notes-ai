@@ -25,10 +25,10 @@ This documentation does not close or edit issues.
   not evidence that archiving runs or that a drill has passed: check
   `npm run backup:check` and the drill marker. See
   [backup-and-restore.md](./backup-and-restore.md#continuous-wal-archiving-point-in-time-recovery).
-- [#20](https://github.com/ThomasGenua/doc-notes-ai/issues/20) concerns
-  **code-scanning results in the Security tab**. The owner must confirm
-  entitlement/configuration, successful analysis and result upload. An unstarted
-  budget-blocked run is not a successful analysis.
+- [#20](https://github.com/ThomasGenua/doc-notes-ai/issues/20) concerned
+  **code-scanning results in the Security tab**. It closed on 2026-12-27 after
+  the repository was made public and a CodeQL run on `main` uploaded its
+  analysis. Open alerts are triaged in the Security tab.
 - [#36](https://github.com/ThomasGenua/doc-notes-ai/issues/36) concerns
   **shared-IP authentication rate limits**, not encounter continuity. Current
   `server/src/auth/routes.ts` separates request budgets from the account/source
