@@ -357,7 +357,7 @@ export function NoteDetailView({
   const [showDictationDialog, setShowDictationDialog] = useState(false);
   /** Accepted findings, composed into the sources the grounding check reads. */
   const [loadedSupplements, setLoadedSupplements] = useState<{noteId:string; rows:NoteSupplement[]} | null>(null);
-  const supplementRequest = useRef(0);
+  const [supplementEpoch, setSupplementEpoch] = useState(0);
   const supplements = useMemo(() => loadedSupplements && loadedSupplements.noteId === note?.id ? loadedSupplements.rows : [], [loadedSupplements, note?.id]);
   const dictatedFindings = useMemo(() => acceptedFindings(supplements).map(s => s.body).join('\n'), [supplements]);
   const [turns, setTurns] = useState<TranscriptTurn[]>(note?.transcriptTurns ?? []);
@@ -796,36 +796,39 @@ export function NoteDetailView({
    * The grounding and direction panels share the same accepted findings.
    * Keep other additions available for reviewing dictation history.
    */
-  const loadSupplements = useCallback(async () => {
-    const id = note?.id;
-    if (!id) return;
-    const request = ++supplementRequest.current;
-    const { data } = await supabase
-      .from("note_supplements")
-      .select("id, body, kind, target_section, created_at, applied_at")
-      .eq("note_id", id)
-      .order("created_at", { ascending: true });
-    if (request !== supplementRequest.current) return;
-    setLoadedSupplements({noteId: id, rows:
-      ((data as Array<{
-        id: string; body: string; kind: string; target_section: string | null;
-        created_at: string; applied_at: string | null;
-      }>) ?? []).map((row) => ({
-        id: row.id,
-        body: row.body,
-        kind: row.kind === "instruction" ? "instruction" : "finding",
-        targetSection: row.target_section,
-        createdAt: new Date(row.created_at),
-        appliedAt: row.applied_at ? new Date(row.applied_at) : null,
-      })),
-    });
-  }, [note?.id]);
-
   useEffect(() => {
-    if (isNew) setLoadedSupplements(null);
-    else void loadSupplements();
-    return () => { supplementRequest.current++; };
-  }, [isNew, loadSupplements]);
+    const id = note?.id;
+    if (!id || isNew) {
+      setLoadedSupplements(null);
+      return;
+    }
+
+    let current = true;
+    async function loadSupplements(noteId: string) {
+      const { data } = await supabase
+        .from("note_supplements")
+        .select("id, body, kind, target_section, created_at, applied_at")
+        .eq("note_id", noteId)
+        .order("created_at", { ascending: true });
+      if (!current) return;
+      setLoadedSupplements({
+        noteId,
+        rows: ((data as Array<{
+          id: string; body: string; kind: string; target_section: string | null;
+          created_at: string; applied_at: string | null;
+        }>) ?? []).map((row) => ({
+          id: row.id,
+          body: row.body,
+          kind: row.kind === "instruction" ? "instruction" : "finding",
+          targetSection: row.target_section,
+          createdAt: new Date(row.created_at),
+          appliedAt: row.applied_at ? new Date(row.applied_at) : null,
+        })),
+      });
+    }
+    void loadSupplements(id);
+    return () => { current = false; };
+  }, [note?.id, isNew, supplementEpoch]);
 
   const loadRecordHistory = useCallback(async (noteId: string) => {
     const [addendaRes, revisionsRes, cosignRes] = await Promise.all([
@@ -2512,7 +2515,7 @@ export function NoteDetailView({
               // clinician still saves.
               setPreviousSoap(formData.notes);
               setFormData((prev) => ({ ...prev, notes: revised }));
-              void loadSupplements();
+              setSupplementEpoch(epoch => epoch + 1);
             }}
           />
 
