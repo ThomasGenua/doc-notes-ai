@@ -76,7 +76,20 @@ test.describe('office screens on a phone @full-surface', () => {
     test.setTimeout(120_000);
     await page.setViewportSize(PHONE);
     await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
+    await openApp(page);
     const { http, headers, userId } = await api(page);
+    // The list's "today" chip is the browser's calendar date, which is not
+    // always the clinic's (a UTC runner after 19:00 Toronto is already on the
+    // next day), so book on the browser's date.
+    const today = await page.evaluate(() => {
+      const d = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const offset = -d.getTimezoneOffset();
+      return {
+        date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+        offset: `${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`,
+      };
+    });
     const stamp = Date.now();
     const first = 'Review';
     const last = `LIST-${stamp}`;
@@ -88,14 +101,13 @@ test.describe('office screens on a phone @full-surface', () => {
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
     const chart = await chartIdFor(page, headers, first, last);
-    const today = new Date();
     const booked = await http.post(`${API_URL}/data/appointments`, {
       headers,
       data: {
         physician_id: userId,
         patient_id: chart,
         patient_name: patientName,
-        scheduled_at: `${clinicDate(today)}T16:00:00.000${clinicOffset(today)}`,
+        scheduled_at: `${today.date}T16:00:00.000${today.offset}`,
         status: 'scheduled',
         appointment_type: 'follow-up',
         duration_minutes: 15,
@@ -104,7 +116,6 @@ test.describe('office screens on a phone @full-surface', () => {
     });
     expect(booked.ok(), await booked.text()).toBeTruthy();
 
-    await openApp(page);
     await fromMenu(page, 'Appointments');
     await expect(page.getByRole('heading', { name: 'Appointments', exact: true })).toBeVisible();
     // The header pushed New Appointment past the right edge at 393px.
