@@ -66,12 +66,14 @@ export function CarePlanBuilderView() {
 
   const handleCreate = async () => {
     if (!user || !form.patient_name || !form.title) { toast.error("Fill required fields"); return; }
-    await supabase.from("care_plans").insert({
+    const { error } = await supabase.from("care_plans").insert({
       physician_id: user.id, patient_name: form.patient_name, title: form.title,
       diagnosis: form.diagnosis || null, icd_code: form.icd_code || null,
       target_date: form.target_date || null, notes: form.notes || null,
       goals: form.goals, interventions: form.interventions,
     });
+    // An insert that failed used to close the dialog with "Care plan created".
+    if (error) { toast.error("Could not create care plan"); return; }
     toast.success("Care plan created");
     setDialogOpen(false);
     setForm({ patient_name: "", title: "", diagnosis: "", icd_code: "", target_date: "", notes: "", goals: [], interventions: [] });
@@ -93,14 +95,14 @@ export function CarePlanBuilderView() {
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Heart className="w-6 h-6 text-primary" /> Care Plan Builder
           </h1>
           <p className="text-muted-foreground">SMART goals, interventions, and progress tracking</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -115,11 +117,11 @@ export function CarePlanBuilderView() {
             <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
               <DialogHeader><DialogTitle>Create Care Plan</DialogTitle></DialogHeader>
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div><Label>Patient Name *</Label><Input value={form.patient_name} onChange={e => setForm({...form, patient_name: e.target.value})} /></div>
                   <div><Label>Plan Title *</Label><Input value={form.title} onChange={e => setForm({...form, title: e.target.value})} placeholder="e.g. Diabetes Management" /></div>
                 </div>
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div><Label>Diagnosis</Label><Input value={form.diagnosis} onChange={e => setForm({...form, diagnosis: e.target.value})} /></div>
                   <div><Label>ICD Code</Label><Input value={form.icd_code} onChange={e => setForm({...form, icd_code: e.target.value})} /></div>
                   <div><Label>Target Date</Label><Input type="date" value={form.target_date} onChange={e => setForm({...form, target_date: e.target.value})} /></div>
@@ -134,9 +136,9 @@ export function CarePlanBuilderView() {
                         <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setForm({...form, goals: form.goals.filter((_, j) => j !== i)})}><Trash2 className="w-3 h-3" /></Button>
                       </div>
                     ))}
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <Input placeholder="Goal description" value={newGoal.text} onChange={e => setNewGoal({...newGoal, text: e.target.value})} className="flex-1" />
-                      <Input type="date" value={newGoal.target_date} onChange={e => setNewGoal({...newGoal, target_date: e.target.value})} className="w-40" />
+                      <Input type="date" value={newGoal.target_date} onChange={e => setNewGoal({...newGoal, target_date: e.target.value})} className="w-full sm:w-40" />
                       <Button variant="outline" size="sm" onClick={addGoal}>Add</Button>
                     </div>
                   </CardContent>

@@ -4,6 +4,14 @@ import { useAuth } from "@/hooks/useAuth";
 
 export type AuditReviewStatus = "reviewed" | "flagged" | "needs_follow_up";
 
+/**
+ * Ids per review lookup. The audit screen loads up to 1000 events, and 1000
+ * UUIDs in one `in.(...)` filter is ~39 kB of query string, which the API
+ * rejects — with the log that full every review badge disappeared on reload
+ * (e2e/office-screens.spec.ts runs at that scale).
+ */
+const REVIEW_BATCH = 100;
+
 export interface AuditReview {
   id: string;
   auditLogId: string;
@@ -40,18 +48,27 @@ export function useAuditReviews(auditLogIds: string[] = []) {
     }
 
     setLoading(true);
-    const { data, error } = await api
-      .from("audit_log_reviews")
-      .select("*")
-      .in("audit_log_id", stableIds)
-      .eq("reviewer_id", user.id)
-      .order("reviewed_at", { ascending: false });
+    const batches: string[][] = [];
+    for (let i = 0; i < stableIds.length; i += REVIEW_BATCH) {
+      batches.push(stableIds.slice(i, i + REVIEW_BATCH));
+    }
+    const responses = await Promise.all(
+      batches.map((ids) =>
+        api
+          .from("audit_log_reviews")
+          .select("*")
+          .in("audit_log_id", ids)
+          .eq("reviewer_id", user.id)
+          .order("reviewed_at", { ascending: false }),
+      ),
+    );
+    const failed = responses.find((response) => response.error);
 
-    if (error) {
-      console.error("Error fetching audit reviews:", error);
+    if (failed?.error) {
+      console.error("Error fetching audit reviews:", failed.error);
       setReviews([]);
     } else {
-      setReviews((data || []).map(mapReview));
+      setReviews(responses.flatMap((response) => response.data || []).map(mapReview));
     }
     setLoading(false);
   }, [stableIds, user]);

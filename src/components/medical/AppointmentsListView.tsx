@@ -228,11 +228,13 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
 
   const getStatusBadge = (status: Appointment['status']) => {
     const variants: Record<string, { color: string; icon: typeof CheckCircle }> = {
-      scheduled: { color: 'bg-info text-info dark:bg-info/10 dark:text-info', icon: Clock },
-      confirmed: { color: 'bg-success text-success dark:bg-success/10 dark:text-success', icon: CheckCircle },
+      // text-<token> on bg-<token>/10, not on solid bg-<token>: the solid pair is
+      // one colour in light mode and the status word disappeared inside the pill.
+      scheduled: { color: 'bg-info/10 text-info', icon: Clock },
+      confirmed: { color: 'bg-success/10 text-success', icon: CheckCircle },
       completed: { color: 'bg-muted text-muted-foreground', icon: CheckCircle },
-      cancelled: { color: 'bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive', icon: XCircle },
-      'no-show': { color: 'bg-warning text-warning dark:bg-warning/10 dark:text-warning', icon: AlertCircle },
+      cancelled: { color: 'bg-destructive/10 text-destructive', icon: XCircle },
+      'no-show': { color: 'bg-warning/10 text-warning', icon: AlertCircle },
     };
     const { color, icon: Icon } = variants[status] || variants.scheduled;
     const label = status === 'scheduled' ? ui('Scheduled')
@@ -256,13 +258,13 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
   return (
     <div className="flex-1 overflow-hidden flex flex-col">
       {/* Header */}
-      <div className="p-6 border-b border-border">
-        <div className="flex items-center justify-between">
+      <div className="p-4 md:p-6 border-b border-border">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold text-foreground">{ui("Appointments")}</h1>
             <p className="text-muted-foreground">{ui("Manage your schedule")}</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {selectedIds.size > 0 && (
               <>
                 <Button variant="outline" onClick={() => handleBatchAction('confirm')}>
@@ -287,7 +289,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4 md:p-6">
         {/* Week Navigation */}
         <Card className="mb-6">
           <CardContent className="p-4">
@@ -381,7 +383,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                   onClick={() => onSelectAppointment(appointment)}
                 >
                   <CardContent className="p-4">
-                      <div className="flex items-center gap-4">
+                      <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                         <Checkbox
                           checked={selectedIds.has(appointment.id)}
                           onCheckedChange={() => {}}
@@ -391,7 +393,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                           <TypeIcon className="w-6 h-6 text-primary" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
                             <h3 className="font-medium text-foreground">{appointment.patientName}</h3>
                             {getStatusBadge(appointment.status)}
                             {appointment.isRecurring && (
@@ -401,7 +403,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                           <span className="flex items-center gap-1">
                             <Clock className="w-4 h-4" />
                             {format(appointment.scheduledAt, 'h:mm a')}
@@ -410,7 +412,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
                           <span className="capitalize">{appointment.appointmentType.replace('-', ' ')}</span>
                         </div>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2 w-full sm:w-auto">
                         <Button
                           size="sm"
                           variant="ghost"
