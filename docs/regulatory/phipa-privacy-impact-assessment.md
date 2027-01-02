@@ -85,8 +85,13 @@ patient.
 > privacy policy says it stores data in the People's Republic of China, may use
 > inputs to improve its models, and asks users not to submit health data. This
 > assessment does not cover that transfer, nor recordings sent to DeepSeek with
-> `AI_TRANSCRIBE_PROVIDER=deepseek`. Do not set
-> `AI_DATA_BOUNDARY_ACKNOWLEDGED=true` for DeepSeek until it does.
+> `AI_TRANSCRIBE_PROVIDER=deepseek`. Production now refuses both, whatever
+> `AI_DATA_BOUNDARY_ACKNOWLEDGED` says.
+
+> **Available, not yet assessed: AWS in Canada.** `AI_CANADA_ROUTE=aws`
+> ([setup and limits](../canadian-ai-route.md)) sends note text and recordings
+> to AWS in Canada instead. The assessment still has to cover the AWS agreement,
+> the opt-out and retention settings, and access by a US-owned company.
 
 The AI gateway defaults to a third-party service outside Canada:
 
@@ -113,10 +118,9 @@ that Canadian customer data stays in `ca-central-1` — a commitment repeated in
 object storage may well be in `ca-central-1`; the AI path is not, and the AI
 path carries the consultation itself.
 
-**Runtime acknowledgment gate removed** (`server/src/ai/boundary.ts`): production
-no longer answers 503 for a missing `AI_DATA_BOUNDARY_ACKNOWLEDGED` flag.
-Operators should still complete the questions below for the configured gateway
-as part of clinic onboarding; the env var is optional and unused for enforcement.
+**Runtime acknowledgment gate** (`server/src/ai/boundary.ts`): production answers
+503 until `AI_DATA_BOUNDARY_ACKNOWLEDGED=true`. Set it only after completing the
+questions below for the configured gateway.
 The clinical-function boundary remains enforced: functions that diagnose or
 recommend treatment answer 403 unless `AI_CLINICAL_FUNCTIONS_ENABLED=true`
 (`server/src/ai/clinical-boundary.test.ts`).

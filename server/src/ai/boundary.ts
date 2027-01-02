@@ -1,11 +1,12 @@
 import { config } from '../config.js';
-import { gatewayUrl, usesDeepSeek } from './providers.js';
+import { gatewayUrl, providerHost, usesDeepSeek } from './providers.js';
+import { canadaModelRefusal, canadaRoute } from './canada.js';
+import { transcribeProvider } from './audio-provider.js';
 import {
   AI_CONSENT_NOTICE_VERSION,
   consentNotice,
   type ConsentKind,
 } from './consent-copy.js';
-import { deepseekApiKey, deepseekApiUrl, deepseekAsrUrl } from './providers.js';
 
 export { gatewayUrl };
 
@@ -20,16 +21,29 @@ export function gatewayHost(): string {
 /**
  * Whether this deployment's inference is in Canada.
  *
- * The operator must explicitly state that the configured inference endpoint
- * processes data in Canada.
+ * On the Canadian route the models and region are checked in code and the
+ * operator confirms the AWS data terms. For any other gateway the operator must
+ * explicitly state that the configured inference endpoints, text and audio,
+ * process data in Canada, and a service known to be elsewhere overrides that.
  */
 export function gatewayResidesInCanada(): boolean {
+  if (canadaRoute()) return !canadaModelRefusal() && config.AI_CANADA_DATA_TERMS_CONFIRMED;
   if (!config.AI_GATEWAY_RESIDES_IN_CANADA) return false;
   const host = gatewayHost();
   if (!host || defaultGateway()) return false;
   // DeepSeek is not a Canadian processor; the operator flag cannot make it one.
   if (isDeepSeekHost() || usesDeepSeek()) return false;
-  return true;
+  return !audioLeavesCanada();
+}
+
+const FOREIGN_AUDIO = ['lovable.dev', 'deepgram.com', 'deepseek.com', 'openai.com'];
+
+/** The notice covers the recording too, so text in Canada is not enough to say "in Canada". */
+function audioLeavesCanada(): boolean {
+  const provider = transcribeProvider();
+  if (provider === 'deepgram' || provider === 'deepseek') return true;
+  const host = providerHost(process.env.AI_TRANSCRIBE_URL?.trim() ?? '').replace(/:\d+$/, '').toLowerCase();
+  return FOREIGN_AUDIO.some((name) => host === name || host.endsWith(`.${name}`));
 }
 
 function isDeepSeekHost(): boolean {
@@ -48,20 +62,32 @@ function defaultGateway(): boolean {
   catch { return false; }
 }
 
+const DEEPSEEK_REFUSAL =
+  'DeepSeek is not approved for patient information. Configure the Canadian AI route or another assessed provider.';
+
 /**
  * Fail closed in production before patient content reaches an inference
  * provider. An operator acknowledgement is not certification or residency
  * verification; consent and clinical-function gates remain separate.
  */
 export function dataBoundaryRefusal(): string | null {
+  // A wrong model id could route outside Canada, so this one is not relaxed
+  // for development.
+  const model = canadaRoute() ? canadaModelRefusal() : null;
+  if (model) return model;
   if (config.NODE_ENV !== 'production') return null;
   if (!config.AI_DATA_BOUNDARY_ACKNOWLEDGED) return 'AI data-boundary assessment has not been acknowledged for this deployment.';
+  if (canadaRoute()) {
+    return config.AI_CANADA_DATA_TERMS_CONFIRMED
+      ? null
+      : 'The Canadian AI route requires the AWS data-use opt-out and retention settings to be confirmed for this deployment.';
+  }
+  // The acknowledgement cannot cover DeepSeek: it stores data in China and asks
+  // not to be sent health data. It stays available for synthetic data outside
+  // production.
+  if (usesDeepSeek() || isDeepSeekHost()) return DEEPSEEK_REFUSAL;
   try {
-    // An explicit gateway URL is validated as before; with none, the DeepSeek
-    // direct path (when its key is configured) is the effective chat endpoint.
-    const explicit = process.env.AI_GATEWAY_URL?.trim();
-    const target = explicit || (deepseekApiKey() ? deepseekApiUrl() : '');
-    const url = new URL(target);
+    const url = new URL(process.env.AI_GATEWAY_URL?.trim() ?? '');
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
   } catch { return 'AI data-boundary approval requires an explicitly configured HTTPS inference endpoint.'; }
   return null;
@@ -95,27 +121,9 @@ export function deepgramBoundaryRefusal(): string | null {
   return null;
 }
 
-/**
- * Production gate for DeepSeek transcription.
- *
- * DeepSeek speech-to-text receives the audio itself, so it has its own
- * boundary: in production the operator must acknowledge the assessment, and
- * DEEPSEEK_ASR_URL (when set) must be credential-free HTTPS. The default
- * endpoint is HTTPS, so acknowledgement is enough for it. Refusal strings say
- * what is wrong and never echo the configured URL.
- */
+/** DeepSeek transcription receives the recording itself, so production refuses it too. */
 export function deepseekBoundaryRefusal(): string | null {
-  if (config.NODE_ENV !== 'production') return null;
-  if (!config.AI_DATA_BOUNDARY_ACKNOWLEDGED) {
-    return 'AI data-boundary assessment has not been acknowledged for DeepSeek transcription.';
-  }
-  try {
-    const url = new URL(deepseekAsrUrl());
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw Error('unsafe');
-  } catch {
-    return 'DeepSeek transcription requires a credential-free HTTPS DEEPSEEK_ASR_URL without query parameters or fragments.';
-  }
-  return null;
+  return config.NODE_ENV === 'production' ? DEEPSEEK_REFUSAL : null;
 }
 
 /** What the scribe UI needs to name the transfer honestly. */

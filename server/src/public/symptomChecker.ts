@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { limiter } from '../middleware.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../ai/providers.js';
+import { chatFetch } from '../ai/canada-chat.js';
 import { describeUpstreamFailure } from '../ai/upstreamFailure.js';
 import { flashModel } from '../ai/models.js';
 
@@ -88,7 +89,7 @@ export function publicSymptomCheckerRoutes(app: Express): void {
 
       let upstream: Response;
       try {
-        upstream = await fetch(GATEWAY, {
+        upstream = await chatFetch(GATEWAY, {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({

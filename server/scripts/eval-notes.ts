@@ -1,5 +1,7 @@
 /** Synthetic note fidelity harness. Default mode makes NO network requests. */
-import { gatewayApiKey } from '../src/ai/providers.js';
+import { gatewayApiKey, gatewayUrl as activeGatewayUrl } from '../src/ai/providers.js';
+import { canadaRoute } from '../src/ai/canada.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { execFileSync } from 'node:child_process';
 import { open, readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -42,13 +44,14 @@ async function main() {
     return report.automatedChecksPassed ? 0 : 1;
   }
   if (!values.output) throw new Error('Explicit capture requires --output NEW_FILE (never overwritten).');
-  const url = gatewayUrl(process.env.AI_GATEWAY_URL), apiKey = gatewayApiKey();
+  const url = gatewayUrl(canadaRoute() ? activeGatewayUrl() : process.env.AI_GATEWAY_URL), apiKey = gatewayApiKey();
   if (!apiKey) throw new Error('Set DEEPSEEK_API_KEY (or AI_GATEWAY_API_KEY for another gateway) in the operator environment, not in an argument or committed file.');
   // Reserve before any paid call. Interruption leaves an empty, invalid capture,
   // never a partial file that can pass. No default PHI or provider output in logs.
   const file = await open(values.output, 'wx', 0o600);
   try {
-    const capture = await captureNotes(manifest, EVAL_CASES, spec, { url, apiKey });
+    const capture = await captureNotes(manifest, EVAL_CASES, spec, { url, apiKey,
+      fetcher: (target, init) => chatFetch(String(target), init as RequestInit & { body: string }) });
     await file.writeFile(JSON.stringify(capture, null, 2));
     const report = qualityReport(capture, manifest, EVAL_CASES);
     console.log(JSON.stringify(report, null, 2));

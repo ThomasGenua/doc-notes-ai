@@ -8,7 +8,7 @@ type Message = { role: 'system' | 'user' | 'assistant'; content: unknown };
 type Tool = {type: 'function'; function: {name: string; description?: string; parameters: object}};
 export type ChatBody = { model: string; messages: Message[]; stream?: boolean; tools?: Tool[]; tool_choice?: {type: 'function'; function: {name: string}}; response_format?: object };
 
-async function converse(region: string, input: ConverseCommandInput, signal: AbortSignal) {
+export async function converse(region: string, input: ConverseCommandInput, signal: AbortSignal) {
   const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
   const client = new BedrockRuntimeClient({region, endpoint: `https://bedrock-runtime.${region}.amazonaws.com`, maxAttempts: 1});
   try { return await client.send(new ConverseCommand(input), { abortSignal: signal }); }
@@ -83,15 +83,27 @@ export async function transcriptText(result: Pick<StartStreamTranscriptionComman
 
 export class UnsupportedAudioLanguage extends Error {}
 
-export async function usTranscribe(region: string, file: Blob, language: string | null, signal: AbortSignal, send = transcribe) {
+const AWS_LANGUAGES = {en:'en-US',fr:'fr-CA',es:'es-US'} as const;
+function awsLanguage(language: string | null) {
+  const code = AWS_LANGUAGES[language?.slice(0,2) as keyof typeof AWS_LANGUAGES];
+  if (language && !code) throw new UnsupportedAudioLanguage();
+  return code;
+}
+
+/** Throws what usTranscribe would for a recording it cannot send, without sending it. */
+export async function assertAwsTranscribable(file: Blob, language: string | null) {
+  awsLanguage(language);
+  wavLayout(Buffer.from(await file.slice(0,44).arrayBuffer()), file.size);
+}
+
+/** `mixed`: more than one language is spoken, so each is identified rather than only the main one. */
+export async function usTranscribe(region: string, file: Blob, language: string | null, signal: AbortSignal, send = transcribe, mixed = false) {
+  const code = awsLanguage(language);
   const bytes = Buffer.from(await file.arrayBuffer());
   wavLayout(bytes.subarray(0,44), bytes.length);
   async function* audio() {
     for (let pos = 44; pos < bytes.length; pos += 3200) yield {AudioEvent:{AudioChunk:bytes.subarray(pos,pos+3200)}};
   }
-  const languages = {en:'en-US',fr:'fr-CA',es:'es-US'} as const;
-  const code = languages[language?.slice(0,2) as keyof typeof languages];
-  if (language && !code) throw new UnsupportedAudioLanguage();
   return send(region, {MediaEncoding:'pcm',MediaSampleRateHertz:SAMPLE_RATE,AudioStream:audio(),
-    ...(code ? {LanguageCode:code} : {IdentifyLanguage:true, LanguageOptions:'en-US,fr-CA,es-US'})}, signal);
+    ...(code ? {LanguageCode:code} : {...(mixed ? {IdentifyMultipleLanguages:true} : {IdentifyLanguage:true}), LanguageOptions:'en-US,fr-CA,es-US'})}, signal);
 }

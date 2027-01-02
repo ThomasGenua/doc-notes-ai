@@ -3,10 +3,14 @@
  * a key by itself must never cause clinical data to start leaving for a new
  * processor that the deployment operator has not assessed.
  *
- * Every text AI call resolves its URL, key and model here:
+ * AI_CANADA_ROUTE=aws (canada.ts) comes first: text and audio both go to AWS in
+ * Canada and none of the settings below are read. Calls go through chatFetch()
+ * (canada-chat.ts), which translates them.
+ *
+ * Otherwise every text AI call resolves its URL, key and model here:
  *   DeepSeek (deepseek-flash, DEEPSEEK_API_KEY) when AI_GATEWAY_URL is empty
- *   or names api.deepseek.com. Production requires an explicit inference
- *   endpoint (dataBoundaryRefusal). Any other AI_GATEWAY_URL is a gateway
+ *   or names api.deepseek.com. Production refuses DeepSeek
+ *   (dataBoundaryRefusal); it is for development and synthetic data. Any other AI_GATEWAY_URL is a gateway
  *   deployment and uses AI_GATEWAY_API_KEY with AI_MODEL_FLASH / AI_MODEL_PRO.
  *   A key is never sent to the other provider. US practices use us-routing.ts
  *   instead.
@@ -17,12 +21,14 @@
  *   chatCompletionWithFailover() below. Never exposed to the browser.
  *
  * Audio is configured separately, because deepseek-flash does not transcribe.
- * transcribeProvider() in transcribe.ts picks the service: an OpenAI-compatible
+ * transcribeProvider() in audio-provider.ts picks the service: an OpenAI-compatible
  * endpoint (transcribeUrl() below, e.g. a self-hosted Whisper), Deepgram, or
  * DeepSeek speech-to-text. That last one is its own endpoint (POST
  * /v1/tools/asr at DEEPSEEK_ASR_URL) and is used only when
  * AI_TRANSCRIBE_PROVIDER=deepseek says so.
  */
+import { CANADA_CHAT_URL, canadaRoute } from './canada.js';
+
 const DEEPSEEK_CHAT_COMPLETIONS_URL = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_ASR_DEFAULT_URL = 'https://api.deepseek.com/v1/tools/asr';
 /** DeepSeek's OpenAI-compatible chat model id (AGENTS.md 'Model providers'). */
@@ -41,6 +47,7 @@ function deepseekKey(): string {
 
 /** True when text AI goes to DeepSeek: by default, or because the URL says so. */
 export function usesDeepSeek(): boolean {
+  if (canadaRoute()) return false;
   const explicit = process.env.AI_GATEWAY_URL?.trim();
   return !explicit || providerHost(explicit) === 'api.deepseek.com';
 }
@@ -62,11 +69,17 @@ export function deepseekAsrUrl(): string {
 
 /** The chat-completions URL for every text AI call. */
 export function gatewayUrl(): string {
+  if (canadaRoute()) return CANADA_CHAT_URL;
   return process.env.AI_GATEWAY_URL?.trim() || deepseekApiUrl();
 }
 
-/** The key belonging to gatewayUrl(), or '' when it is not configured. */
+/**
+ * The key belonging to gatewayUrl(), or '' when it is not configured. The
+ * Canadian route has none: the AWS SDK signs with its own credentials, and this
+ * placeholder only tells callers that a provider is configured.
+ */
 export function gatewayApiKey(): string {
+  if (canadaRoute()) return 'aws-credential-chain';
   return usesDeepSeek() ? deepseekKey() : process.env.AI_GATEWAY_API_KEY?.trim() || '';
 }
 
@@ -87,6 +100,7 @@ export function chatModel(model: string): { model: string; thinking?: { type: 'd
  * configured (or not acceptable) here.
  */
 export function transcribeUrl(production: boolean): string | null {
+  if (canadaRoute()) return null;
   const explicit = process.env.AI_TRANSCRIBE_URL?.trim();
   if (!explicit && usesDeepSeek()) return production ? null : 'https://ai.gateway.lovable.dev/v1/audio/transcriptions';
   let url: URL;

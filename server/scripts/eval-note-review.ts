@@ -34,6 +34,7 @@
  * proof the output got worse.
  */
 import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { REVIEW_EVAL_CASES } from '../src/ai/evals/review-cases.js';
 import {
@@ -81,7 +82,7 @@ function requestBody(testCase: (typeof REVIEW_EVAL_CASES)[number]): Record<strin
 }
 
 async function audit(testCase: (typeof REVIEW_EVAL_CASES)[number]): Promise<unknown> {
-  const response = await fetch(GATEWAY, {
+  const response = await chatFetch(GATEWAY, {
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

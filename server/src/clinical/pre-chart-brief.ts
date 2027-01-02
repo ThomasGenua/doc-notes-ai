@@ -4,6 +4,7 @@ import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../ai/providers.js';
+import { chatFetch } from '../ai/canada-chat.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { cacheIsForPatient, compareFingerprints, describeStaleness, type SourceFingerprintEntry } from './brief-freshness.js';
 import { buildVisitBrief, isPatientsOwnVisit } from './visit-brief.js';
@@ -299,7 +300,7 @@ export function preChartBriefRoutes(app: Express): void {
       : JSON.stringify(built.changes.map(c=>({summary:c.summary,conflict:c.conflict,
         sources:c.sources.map(({recorder: _chartOnly, ...source})=>source)})));
 
-    const aiResp = await fetch(GATEWAY, {
+    const aiResp = await chatFetch(GATEWAY, {
       method: 'POST',
       signal: AbortSignal.timeout(60_000),
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

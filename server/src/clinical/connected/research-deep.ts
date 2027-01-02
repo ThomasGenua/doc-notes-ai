@@ -7,6 +7,7 @@ import { withActor, type Actor } from '../../db.js';
 import { config } from '../../config.js';
 import { dataBoundaryRefusal, gatewayHost, gatewayUrl } from '../../ai/boundary.js';
 import { AiProviderNotConfiguredError, chatCompletionWithFailover, chatModel, gatewayApiKey, usesDeepSeek } from '../../ai/providers.js';
+import { chatFetch } from '../../ai/canada-chat.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { accountRegion } from '../../account/workspace-region.js';
 import { loadOntarioIndex, ontarioListing } from '../ontario-formulary.js';
@@ -426,7 +427,7 @@ Rules:
         // already refused a production start without a usable URL.
         const key = gatewayApiKey();
         if (!key) throw new WorkflowError(503, 'The research model is not configured.');
-        const response = await fetch(gatewayUrl(), {
+        const response = await chatFetch(gatewayUrl(), {
           method: 'POST',
           redirect: 'error',
           signal: AbortSignal.timeout(75_000),

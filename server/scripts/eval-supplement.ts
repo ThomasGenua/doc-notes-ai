@@ -23,6 +23,7 @@
  * proof the output got worse.
  */
 import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { SUPPLEMENT_EVAL_CASES } from '../src/ai/evals/supplement-cases.js';
 import {
@@ -55,7 +56,7 @@ async function apply(testCase: (typeof SUPPLEMENT_EVAL_CASES)[number]): Promise<
     section: testCase.section,
   };
 
-  const response = await fetch(GATEWAY, {
+  const response = await chatFetch(GATEWAY, {
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

@@ -33,6 +33,7 @@
  * Exit code 1 when any case fails, so a prompt change can be gated on it.
  */
 import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { flashModel } from '../src/ai/models.js';
 import { DEEP_BRIEF_EVAL_CASES } from '../src/ai/evals/deep-brief-cases.js';
 import { scoreDeepBrief } from '../src/ai/evals/deep-brief-score.js';
@@ -100,7 +101,7 @@ for (const testCase of DEEP_BRIEF_EVAL_CASES) {
   });
 
   try {
-    const response = await fetch(GATEWAY, {
+    const response = await chatFetch(GATEWAY, {
       method: 'POST',
       headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
