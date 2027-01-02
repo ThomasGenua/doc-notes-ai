@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Calendar, Clock, Plus, Save, User, Trash2 } from "lucide-react";
+import { Clock, Plus, Save, Trash2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -31,7 +31,6 @@ export function StaffScheduleView() {
   const [loading, setLoading] = useState(true);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editingBlock, setEditingBlock] = useState<Partial<ScheduleBlock> | null>(null);
-  const [timeOffDialogOpen, setTimeOffDialogOpen] = useState(false);
 
   useEffect(() => {
     if (user) fetchSchedule();
@@ -144,18 +143,10 @@ export function StaffScheduleView() {
   };
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-y-auto">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Staff Schedule</h1>
-          <p className="text-muted-foreground">Manage your availability and working hours</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setTimeOffDialogOpen(true)}>
-            <Calendar className="w-4 h-4 mr-2" />
-            Request Time Off
-          </Button>
-        </div>
+    <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-foreground">Staff Schedule</h1>
+        <p className="text-muted-foreground">Manage your availability and working hours</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -301,53 +292,6 @@ export function StaffScheduleView() {
         </DialogContent>
       </Dialog>
 
-      {/* Time Off Request Dialog */}
-      <Dialog open={timeOffDialogOpen} onOpenChange={setTimeOffDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Request Time Off</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Start Date</Label>
-                <Input type="date" />
-              </div>
-              <div className="space-y-2">
-                <Label>End Date</Label>
-                <Input type="date" />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Type</Label>
-              <Select defaultValue="vacation">
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="vacation">Vacation</SelectItem>
-                  <SelectItem value="sick">Sick Leave</SelectItem>
-                  <SelectItem value="personal">Personal</SelectItem>
-                  <SelectItem value="conference">Conference/CME</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Notes</Label>
-              <Textarea placeholder="Optional notes..." />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTimeOffDialogOpen(false)}>Cancel</Button>
-            <Button variant="medical" onClick={() => {
-              toast.success('Time off request submitted');
-              setTimeOffDialogOpen(false);
-            }}>
-              Submit Request
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
