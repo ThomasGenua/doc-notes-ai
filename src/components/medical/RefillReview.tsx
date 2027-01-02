@@ -9,8 +9,8 @@ const Booking=lazy(()=>import('./BookAppointmentDialog').then(m=>({default:m.Boo
 type Decision=typeof renewalDecisions[number][0];
 type Form={medication:string;dose:string;pharmacy:string;reason:string;decision:Decision;dueOn:string|null};
 type Props={patientId:string;sourceId:string;kind:'document'|'portal'|'prescription'};
-type Snapshot={patient:{id:string;first_name:string;last_name:string;date_of_birth:string|null};stamp:string;version:number;closed:boolean;
-  request:{label:string;content:string;date:string|null};medications:{id:string;medication_name:string;dosage:string;frequency:string;status:string|null;refills_remaining:number|null;expiration_date:string|null}[];
+type Snapshot={reviewed?:boolean;recorded?:boolean;patient:{id:string;first_name:string;last_name:string;date_of_birth:string|null};stamp:string;version:number;closed:boolean;
+  request:{label:string;content:string;date:string|null};medications:{current?:boolean;id:string;medication_name:string;dosage:string;frequency:string;status:string|null;refills_remaining:number|null;expiration_date:string|null}[];
   original:RefillOriginal|null;chart:{current_medications:string[]|null;allergies:string[]|null};visits:{id:string;chief_complaint:string|null;date:string}[];
   labs:{id:string;test_name:string;value:string|null;unit:string|null;date:string}[];limited:boolean;form:Form|null};
 const empty:Form={medication:'',dose:'',pharmacy:'',reason:'',decision:'pending',dueOn:null};
@@ -32,7 +32,7 @@ function Review({patientId,sourceId,kind}:Props){
     if(!data||!confirmed||lock.current)return;
     lock.current=true;retry.current||=crypto.randomUUID();
     try{const r=await client.run<{version:number}>('refill-review/save',{patientId,sourceId,kind,form,confirmed:true,stamp:data.stamp,version:data.version,mutationId:retry.current});
-      if(r){dirty.current=false;retry.current='';confirm(false);setData({...data,version:r.version,form});setNotice(ui('Review saved. No prescription was issued or sent.'));}}
+      if(r){dirty.current=false;retry.current='';confirm(false);setData({...data,version:r.version,form,reviewed:true});setNotice(ui('Review saved. No prescription was issued or sent.'));}}
     finally{lock.current=false;}
   }
   return <section className="rounded border p-3 space-y-3" aria-label={ui('Refill review')}>
@@ -53,9 +53,37 @@ function Review({patientId,sourceId,kind}:Props){
         <label>{ui('Follow-up due')}<input type="date" value={form.dueOn??''} onChange={e=>edit({dueOn:e.target.value||null})}/></label>
         <label><input type="checkbox" checked={confirmed} onChange={e=>confirm(e.target.checked)}/> {ui('I checked the patient, the original source and differences from the chart.')}</label>
         <Button type="button" disabled={!confirmed||form.reason.trim().length<5||(form.decision==='prepared'&&!form.medication.trim())} onClick={()=>void save()}>{ui('Save refill review')}</Button>
-      </fieldset>{data.closed&&<p>{ui('Closed')}</p>}
+      </fieldset>{data.closed&&<p>{data.recorded?ui('Refill recorded and review closed.'):ui('Closed')}</p>}
+      {kind!=='prescription'&&!data.closed&&!dirty.current&&data.form?.decision==='prepared'&&(data.reviewed?
+        <RecordRefill key={data.version} data={data} busy={client.busy} onRecord={async (fields)=>{
+          if(lock.current)return;
+          lock.current=true;setNotice('');
+          try {
+            const r=await client.run<{version:number;recorded:true}>('refill-review/record',{kind,patientId,sourceId,version:data.version,stamp:data.stamp,...fields});
+            if(r?.recorded)setData({...data,closed:true,recorded:true,version:r.version,medications:data.medications.map(m=>m.id===fields.prescriptionId?{...m,refills_remaining:(m.refills_remaining??1)-1}:m)});
+          }finally{lock.current=false;}
+        }}/>:<p>{ui('Check changes and save the review again.')}</p>)}
       {!dirty.current&&data.form?.decision==='appointment'&&<Button type="button" onClick={()=>setBook(true)}>{ui('Book appointment')}</Button>}
       {book&&<Suspense fallback={null}><Booking open onOpenChange={setBook} patients={[{id:patientId,firstName:data.patient.first_name,lastName:data.patient.last_name}]} presetPatientId={patientId} selectedDate={new Date()} onBooked={()=>{setBook(false);setNotice(ui('Appointment booked.'));}}/></Suspense>}
     </>}{notice&&<p role="status">{notice}</p>}
   </section>;
+}
+
+function RecordRefill({data,busy,onRecord}:{data:Snapshot;busy:boolean;onRecord:(fields:{prescriptionId:string;outcome:string;mutationId:string;confirmed:true})=>Promise<void>}){
+ const ui=useUiTranslation(),[prescriptionId,choose]=useState(''),[outcome,setOutcome]=useState(''),[confirmed,confirm]=useState(false),retry=useRef('');
+ const eligible=data.medications.filter(m=>m.current&&m.status==='active'&&(m.refills_remaining??0)>0&&m.medication_name.trim().toLowerCase()===data.form?.medication.trim().toLowerCase());
+ function reset(){confirm(false);retry.current='';}
+ if(!eligible.length)return <p>{ui('No matching active prescription with refills remaining in this review.')}</p>;
+ return <fieldset disabled={busy} className="space-y-3 rounded-lg border p-3">
+   <legend className="font-semibold">{ui('Record a refill already given')}</legend>
+   <label className="block">{ui('Chart prescription')}
+    <select className="block w-full rounded border bg-background p-2" value={prescriptionId} onChange={e=>{choose(e.target.value);reset();}}>
+     <option value="">{ui('Select')}</option>
+     {eligible.map(m=><option key={m.id} value={m.id}>{m.medication_name} · {m.dosage} · {m.frequency} · {ui('Chart refills remaining')} {m.refills_remaining} · {ui('Recorded expiry date')} {m.expiration_date??'—'}</option>)}
+    </select>
+   </label>
+   <label className="block">{ui('Outcome')}<textarea className="block w-full rounded border bg-background p-2" value={outcome} maxLength={1200} onChange={e=>{setOutcome(e.target.value);reset();}}/></label>
+   <label className="block"><input type="checkbox" checked={confirmed} disabled={!prescriptionId||outcome.trim().length<5} onChange={e=>confirm(e.target.checked)}/> {ui('I verified the prescription and directions. This refill was already given. Deduct one refill and close the review.')}</label>
+   <Button type="button" disabled={!confirmed||!prescriptionId||outcome.trim().length<5} onClick={()=>{retry.current||=crypto.randomUUID();void onRecord({prescriptionId,outcome,mutationId:retry.current,confirmed:true});}}>{ui('Record refill and close review')}</Button>
+ </fieldset>;
 }

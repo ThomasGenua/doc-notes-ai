@@ -20,7 +20,7 @@ export function TeamHandoffPanel({initialTaskId,initialHandoffId,coverage}:{init
   const load = async (cursor?: string | null) => {
     if (!user) return;
     const mine = ++epoch.current; setBusy(true); setFailed(false); setResult(null);
-    const [page, options] = await Promise.all([initialHandoffId?readHandoff(initialHandoffId):readHandoffs(cursor), handoffOptions()]);
+    const [page, options] = await Promise.all([initialHandoffId?readHandoff(initialHandoffId):readHandoffs(cursor), handoffOptions(initialTaskId)]);
     if (mine !== epoch.current) return;
     setBusy(false);
     if (page.error || options.error || !page.data || !options.data) { setFailed(true); return; }
@@ -77,7 +77,7 @@ export function TeamHandoffPanel({initialTaskId,initialHandoffId,coverage}:{init
           <option value="">{ui('Choose an existing colleague')}</option>{current.options.members.map(item => <option key={`${item.practice_id}:${item.user_id}`} value={`${item.practice_id}:${item.user_id}`}>{item.practice_name} — {item.display_name}</option>)}</select></label>
         <label className="block">{ui('Shared handoff title')}<input className="block border rounded p-1 w-full" maxLength={180} value={title} onChange={event => { setTitle(event.target.value); setConfirmed(false); }} /></label>
         <label className="block">{ui('Instructions shared with this colleague')}<textarea className="block border rounded p-1 w-full" maxLength={3000} value={instructions} onChange={event => { setInstructions(event.target.value); setConfirmed(false); }} /></label>
-        <label className="block">{ui('Handoff due date')}<input type="date" className="ml-2 border rounded p-1" value={due} onChange={event => setDue(event.target.value)} /></label>
+        <label className="block">{ui('Handoff due date')}<input type="date" className="ml-2 border rounded p-1" value={due} onChange={event => {setDue(event.target.value);setConfirmed(false);}} /></label>
         <label className="block"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> {ui('I checked what will be shared with this colleague.')}</label>
         <Button size="sm" disabled={!confirmed || !task || (!member&&!coverage) || !title.trim()} onClick={() => void mutate('assign', {
           taskId: task, practiceId: coverage?.practiceId??member.split(':')[0], assigneeId: coverage?.assigneeId??member.split(':')[1], title, instructions, dueDate: due || null,

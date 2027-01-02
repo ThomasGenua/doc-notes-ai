@@ -11,7 +11,7 @@ export interface HandoffOptions {
 }
 export const readHandoffs = (cursor?: string | null) => apiPost<HandoffPage>('/clinical/task-handoffs/list', cursor ? { cursor } : {});
 export const readHandoff = (id:string) => apiPost<HandoffPage>('/clinical/task-handoffs/read',{id});
-export const handoffOptions = () => apiPost<HandoffOptions>('/clinical/task-handoffs/options', {});
+export const handoffOptions = (taskId?:string) => apiPost<HandoffOptions>('/clinical/task-handoffs/options', taskId ? {taskId} : {});
 export function changeHandoff(action: string, body: Record<string, unknown>) {
   return apiPost<{ item: TaskHandoff }>(`/clinical/task-handoffs/${action}`, body);
 }

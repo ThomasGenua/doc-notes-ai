@@ -1,5 +1,7 @@
 # HYPE Systems pilot proposal
 
+To run a rehearsal inside an Ontario clinic, see [HYPE onboarding](clinic-reviews.md#hype-onboarding).
+
 This is a proposed GPTDoc interface for discussion. HYPE Systems has yet to confirm its protocol, supported operations or sandbox access. The repository includes a local simulation. No practice is enrolled by default.
 
 For a technical meeting, see the [four synthetic cases and offline verifier](hype-sandbox.md). Confirm HYPE's supported interface before exchanging files.

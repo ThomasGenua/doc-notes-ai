@@ -35,11 +35,12 @@ async function bind(tx: Executor, actor: Actor) {
 }
 export async function taskHandoffAction(actor: Actor, action: string, body: Record<string, unknown>) {
   if (action === 'options') return withActor(actor, async tx => {
+    if (body.taskId !== undefined && !uuid(body.taskId)) throw new TaskHandoffError(400, 'Invalid task');
     await bind(tx, actor);
     const members = (await tx.query('SELECT * FROM public.task_handoff_members()')).rows;
     const tasks = (await tx.query(`SELECT t.id,t.title,t.patient_name FROM public.tasks t LEFT JOIN public.patients p ON p.id=t.patient_id
       WHERE t.physician_id=$1 AND t.status NOT IN ('completed','cancelled')
-        AND (t.patient_id IS NULL OR (p.physician_id=$1 AND p.archived_at IS NULL)) ORDER BY t.created_at DESC,t.id DESC LIMIT 101`, [actor.userId])).rows;
+        AND (t.patient_id IS NULL OR (p.physician_id=$1 AND p.archived_at IS NULL)) ORDER BY (t.id=$2::uuid) DESC,t.created_at DESC,t.id DESC LIMIT 101`, [actor.userId,body.taskId??null])).rows;
     return { members: members.slice(0, 200), tasks: tasks.slice(0, 100), limited: members.length > 200 || tasks.length > 100 };
   });
   if (action === 'list' || action === 'read') return withActor(actor, async tx => {

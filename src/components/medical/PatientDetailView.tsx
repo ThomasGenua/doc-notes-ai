@@ -35,6 +35,7 @@ import { ChartLetterHistory } from './ChartLetterHistory';
 import { ConnectedClinicalWorkflows } from './ConnectedClinicalWorkflows';
 import { ContinuityTimelinePanel } from './ContinuityReview';
 import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
+import { ClinicalCourse } from './ClinicalCourse';
 import { DecisionMemoryRecall } from './DecisionMemoryRecall';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
 import { AIInsightsPanel } from './AIInsightsPanel';
@@ -599,6 +600,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
 
             <TabsContent value="details" className="space-y-6">
               {!isNew && patient && <PatientScreeningResults key={`${patient.id}:screenings`} patientId={patient.id} />}
+              {!isNew && user?.id && patient && !patient.archivedAt && <ClinicalCourse key={user.id+patient.id} patientId={patient.id} onOpenNote={onOpenNote}/>}
               {!isNew && patient && !patient.archivedAt && <DecisionMemoryRecall key={`${user?.id}:${patient.id}`} patientId={patient.id}/>}
               {!isNew && patient && (
                 <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">

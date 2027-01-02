@@ -11,7 +11,7 @@ export function useWorkflowClient(scope: string) {
   const [retryAt, setRetryAt] = useState(0);
   const invalidate = useCallback(() => { epoch.current++; }, []);
   useEffect(() => { invalidate(); setBusy(false); setError(''); setRetryAt(0); return invalidate; }, [scope, invalidate]);
-  async function run<T>(path: string, body: unknown): Promise<T | null> {
+  const run = useCallback(async function run<T>(path: string, body: unknown): Promise<T | null> {
     const current = ++epoch.current; setBusy(true); setError('');
     try {
       const result = await apiPost<T>(`/clinical/connected/${path}`, body);
@@ -26,7 +26,7 @@ export function useWorkflowClient(scope: string) {
       return result.data;
     } catch { if (current === epoch.current) setError('The operation could not be confirmed. Your input has been kept for retry.'); return null; }
     finally { if (current === epoch.current) setBusy(false); }
-  }
+  }, []);
   return { run, busy, error, setError, invalidate, retryAt };
 }
 export function saveWorkflowPdf(data: { pdfBase64: string; fileName: string }) {

@@ -1,3 +1,4 @@
+import {clinicOperations,operations} from './clinic-operations.js';
 import {locationCapacity} from './location-capacity.js';
 import { huddle } from './huddle.js';
 import { clinicFinance } from './clinic-finance.js';
@@ -187,6 +188,7 @@ async function personalWeeks(tx: Executor, actor: Actor, practice: string) {
 }
 
 export async function clinicOutcomes(actor: Actor, action: string, raw: unknown) {
+  const operation=action.startsWith('centre-') ? action.slice(7) : '';
   const ack =
     action === 'acknowledge'
       ? parse(z.object({ fingerprint: z.string().length(64), owner: id }).strict(), raw)
@@ -195,7 +197,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
     action === 'sharing' || action === 'huddle-sharing'
       ? parse(z.object({ practiceId: id, enabled: z.boolean() }).strict(), raw)
       : null;
-  if (!ack && !share && action !== 'finance') {
+  if (!ack && !share && action !== 'finance' && !operations.includes(operation)) {
     if (!['list', 'alerts','locations'].includes(action)) throw new WorkflowError(400, 'Unknown clinic operation.');
     parse(z.object({}).strict(), raw);
   }
@@ -214,6 +216,7 @@ export async function clinicOutcomes(actor: Actor, action: string, raw: unknown)
     ).rows[0];
     if (!member || (share && share.practiceId !== clinic.id))
       throw new WorkflowError(403, 'Current clinical membership required.');
+    if (operations.includes(operation)) return {clinic,...await clinicOperations(tx,actor,clinic,member.joined_at,operation,raw)};
     if(action==='locations')return {clinic,...await locationCapacity(tx,actor,clinic.id)};
     if (action === 'finance') return clinicFinance(tx, actor, clinic, member.joined_at, raw);
     if (share && action === 'sharing') {

@@ -20,7 +20,7 @@ describe('everyday workflows on restricted local Postgres',{skip:!process.env.DA
       await tx.query("INSERT INTO public.practices(id,name) VALUES($1,'Synthetic practice')",[practice]);
       await tx.query("INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,'provider',true)",[practice,owner.userId]);
       await tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content) VALUES($1,$2,$3,'patient','Refill Request: Fixture medication','Please check my refill.')",[msg,patientId,owner.userId]);
-      await tx.query("INSERT INTO public.prescriptions(id,patient_id,physician_id,patient_name,medication_name,dosage,frequency,status) VALUES($1,$2,$3,'Synthetic','Fixture medication','5 units','daily','active')",[rx,patientId,owner.userId]);
+      await tx.query("INSERT INTO public.prescriptions(id,patient_id,physician_id,patient_name,medication_name,dosage,frequency,status,refills) VALUES($1,$2,$3,'Synthetic','Fixture medication','5 units','daily','active',2)",[rx,patientId,owner.userId]);
       await tx.query("INSERT INTO public.lab_results(id,patient_id,physician_id,patient_name,test_name,value,test_date) VALUES($1,$2,$3,'Synthetic','Fixture result','10','2026-01-01')",[lab,patientId,owner.userId]);
       await tx.query("INSERT INTO public.patient_documents(id,physician_id,patient_id,patient_name,file_name,file_path,file_type,file_size) VALUES($1,$2,$3,'Synthetic','Pharmacy fax.pdf',$4,'application/pdf',1)",[doc,owner.userId,patientId,key]);
       await tx.query("SET LOCAL app.document_text_write='on'");
@@ -48,6 +48,23 @@ describe('everyday workflows on restricted local Postgres',{skip:!process.env.DA
     const checked=await prep({...s,kind:'prescription',sourceId:rx});assert.equal(checked.form,null);
     await assert.rejects(rr.refillReviewAction(owner,'save',{...make(checked.stamp),kind:'prescription',sourceId:rx,form:{...form,decision:'prepared'}}),{status:400});
     assert.equal((await db.withActor(owner,tx=>tx.query('SELECT count(*)::int AS n FROM public.prescriptions WHERE patient_id=$1',[patientId]))).rows[0].n,1);
+  });
+  it('links one recorded refill to a confirmed current request and resolves it atomically',async()=>{
+    const s={patientId,kind:'portal',sourceId:randomUUID()};
+    await db.withoutActor(tx=>tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content) VALUES($1,$2,$3,'patient','Refill Request: Fixture medication','Given yesterday')",[s.sourceId,patientId,owner.userId]));
+    const prepare=()=>rr.refillReviewAction(owner,'prepare',s) as Promise<{stamp:string;version:number;closed:boolean;recorded:boolean}>;
+    const p=await prepare();
+    const body={...s,stamp:p.stamp,version:1,prescriptionId:rx,outcome:'Verified refill was given',confirmed:true,mutationId:randomUUID()};
+    await assert.rejects(rr.refillReviewAction(owner,'record',body),{status:409});
+    await rr.refillReviewAction(owner,'save',{...s,stamp:p.stamp,version:0,mutationId:randomUUID(),confirmed:true,
+      form:{medication:'Fixture medication',dose:'as charted',decision:'prepared',pharmacy:'',reason:'Reviewed the original request',dueOn:null}});
+    await assert.rejects(rr.refillReviewAction(owner,'record',{...body,prescriptionId:randomUUID()}),{status:409});
+    await assert.rejects(rr.refillReviewAction(owner,'record',{...body,stamp:'0'.repeat(64)}),{status:409});
+    const results=await Promise.all([rr.refillReviewAction(owner,'record',body),rr.refillReviewAction(owner,'record',body)]);
+    assert.deepEqual(results[0],results[1]);
+    await assert.rejects(rr.refillReviewAction(owner,'record',{...body,mutationId:randomUUID()}),{status:409});
+    const done=await prepare(); assert.ok(done.closed&&done.recorded);
+    assert.equal((await db.withActor(owner,tx=>tx.query('SELECT refills_remaining FROM public.prescriptions WHERE id=$1',[rx]))).rows[0].refills_remaining,1);
   });
   it('logs a miss only, atomically drafts a reached call and task once, and does not mark the result communicated',async()=>{
     const b={id:result,patientId,sourceHash:hash,patientIdentityHash:identity,version:0,mutationId:randomUUID(),confirmed:true,occurredAt:now,followUpOn:null,disposition:'attempted',outcome:'No answer; patient not reached.'};

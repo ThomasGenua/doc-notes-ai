@@ -1,5 +1,7 @@
 # Heidi & OpenEvidence-Inspired Clinical Capabilities
 
+See [clinic reviews](clinic-reviews.md) for patient course, evidence alerts, clinical documentation ratings, refill recording and workload sharing.
+
 Added across the standalone API (`server/migrations/0112_heidi_openevidence.sql`) and React workbench while preserving GPTDoc's clinical safety, PHIPA disclosure-before-transfer, RLS isolation, and zero-fabrication invariants.
 
 ## What a patient export contains

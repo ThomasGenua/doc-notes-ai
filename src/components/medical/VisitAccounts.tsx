@@ -1,3 +1,4 @@
+import { WeeklyRecovery } from './WeeklyRecovery';
 import { VisitChecks } from './VisitChecks';
 import { FirstReportReview, ReportFilterLabel, type ReportFilter } from './FirstReportReview';
 import { DenialReview } from './DenialReview';
@@ -624,14 +625,14 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
   const results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   if (region.clinicalRegion !== 'CA' || region.province !== 'ON') return null;
-  async function refresh(offset?: number) {
+  async function refresh(offset?: number, selected = range) {
     setActive('');
     const reconcile = offset == null ? undefined : { practiceId: data?.practiceId, offset };
     setError(false);
     setData(null);
     const result = await client.run<{ billing: ClinicBilling | null }>(
       'visit-accounts/board',
-      reconcile ? { ...range, reconcile } : range,
+      reconcile ? { ...selected, reconcile } : selected,
     );
     if (result) {
       setData(result.billing);
@@ -718,6 +719,13 @@ export function VisitAccounts({ onOpenPatient, onOpenNote }: Opening) {
         <Banknote className="mr-2 inline size-5 text-primary" />
         {ui('Visit billing and reconciliation')}
       </summary>
+      <WeeklyRecovery onWeek={(from, through) => {
+        const next = { from, through };
+        setRange(next);
+        setList('action');
+        setQuery('');
+        void refresh(undefined, next);
+      }}/>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         {(['from', 'through'] as const).map((k) => (
           <label key={k}>

@@ -11,7 +11,7 @@ type Source = {
   pending: boolean;
   noteId: string | null;
 };
-export async function changeBrief(tx: Executor, actor: Actor, patientId: string, requested?: string, visit?:{at:Date;id:string}) {
+export async function changeBrief(tx: Executor, actor: Actor, patientId: string, requested?: string, visit?:{at:Date;id:string},includeDetail=false) {
   const args = [actor.userId, patientId];
   const anchor =
     (
@@ -71,7 +71,7 @@ export async function changeBrief(tx: Executor, actor: Actor, patientId: string,
       due: r.due,
       pending: r.pending,
       noteId: r.noteId,
-      ...(visit?{detail:r.detail}:{}),
+      ...(visit||includeDetail?{detail:r.detail}:{}),
       stamp: stamp(r),
     })),
   };

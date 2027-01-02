@@ -1,3 +1,4 @@
+import { CLINIC_CENTRE_MESSAGES } from './clinicCentreMessages';
 import { OHIP_MESSAGES } from './ohipMessages';
 import { US_PRACTICE_MESSAGES } from './usPracticeMessages';
 import type { Language } from './uiLanguage';
@@ -139,6 +140,7 @@ export const UI_MESSAGES = {
   ...RESULT_CHECK_MESSAGES,
   ...APPRAISAL_REVIEW_MESSAGES,
   ...MEDICATION_DIRECTION_MESSAGES,
+  ...CLINIC_CENTRE_MESSAGES,
   ...CLINIC_FOLLOWUP_MESSAGES,
   ...CLINICAL_INTELLIGENCE_MESSAGES,
   ...CLINIC_REVIEW_MESSAGES,

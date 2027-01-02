@@ -1,3 +1,6 @@
+import {evidenceImpact} from './evidence-impact.js';
+import {documentationQuality} from './documentation-quality.js';
+import {chartCourse} from './chart-course.js';
 import {postvisitAction} from './postvisit.js';
 import {contactHistory, reviewDelivery} from './delivery-reviews.js';
 import { RoutingRefusal } from '../../ai/us-routing.js';
@@ -88,7 +91,7 @@ export function connectedWorkflowRoutes(app: Express) {
     const action=String(req.params.action),group=String(req.params.group);
     const bucket=connectedRateBucket(group,action);
     const applyLimit = bucket==='autosave'?autosaveLimit:bucket==='read'?readLimit:workflowLimit;
-    if (['postvisit','ohip','visit-accounts','continuity','emr-context','clinic-outcomes','programs','fhir-filing'].includes(group)) {
+    if (['postvisit','ohip','visit-accounts','continuity','emr-context','clinic-outcomes','documentation','evidence-impact','chart-course','programs','fhir-filing'].includes(group)) {
       const ohipRelease =
         group === 'ohip' && ['download', 'submitted', 'worksheet', 'audit-package', 'service-evidence', 'review-service', 'fee-impact', 'impact-evidence'].includes(action);
       const access =
@@ -112,6 +115,9 @@ export function connectedWorkflowRoutes(app: Express) {
       }
       if(group==='ohip')return res.json(await ohipAction(req.actor,action,body));
       if(group==='programs')return res.json(await programAction(req.actor,action,body));
+      if(group==='evidence-impact'&&action==='read')return res.json(await evidenceImpact(req.actor,body));
+      if(group==='documentation')return res.json(await documentationQuality(req.actor,action,body));
+      if(group==='chart-course'&&action==='read')return res.json(await chartCourse(req.actor,body));
       if(group==='clinic-outcomes')return res.json(await clinicOutcomes(req.actor,action,body));
       if(group==='visit-accounts'&&action==='audit')return res.json(await auditRecovery(req.actor,body));
       if(group==='visit-accounts'&&action==='track')return res.json(await recoveryAction(req.actor,body));

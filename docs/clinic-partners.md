@@ -1,5 +1,7 @@
 # Clinic operations and partner setup
 
+See [clinic reviews and weekly recovery](clinic-reviews.md) for scope sharing, the Ontario weekly report, HYPE rehearsal and deployment checks.
+
 See [Ontario visit billing](ohip-workflow.md) for local fee-for-service preparation, test batches, payment worksheets and corrections.
 
 Run the API migrations through `0151_clinic_delivery.sql` before updating the API. See [clinic delivery and verification](clinic-delivery.md) for rollout, clinical review and financial reporting. End of Day includes the clinical inbox. The patient chart includes recent clinical events, lab comparisons, renewal review, links to existing followed research questions and optional schedule import. A research link stays in the local database. Use de-identified research questions. Linking a chart does not send its contents to a literature service.

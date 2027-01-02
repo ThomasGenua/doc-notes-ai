@@ -3,34 +3,21 @@ import { Pill } from 'lucide-react';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import {
   reviewDirections,
-  type DirectionChange,
+  directionLabels,
   type DirectionInput,
   type DirectionReview,
   type Passage,
 } from '@/lib/medicationDirections';
 import { Button } from '@/components/ui/button';
 
-const labels: Record<DirectionChange, string> = {
-  dose: 'Dose or strength',
-  action: 'Medication action',
-  route: 'Route of administration',
-  frequency: 'Dosing frequency',
-  timing: 'Timing',
-  duration: 'Duration',
-  prn: 'As-needed use',
-  count: 'Number of mentions',
-  multiple: 'Multiple directions',
-  added: 'Added to draft',
-  missing: 'Missing from draft',
-};
-
 type ReviewProps = {
   rows: DirectionReview[];
   onLocate?: (passage: Passage) => void;
   collapsible?: boolean;
+  signedComparison?: boolean;
 };
 
-export function MedicationDirectionReview({ rows, onLocate, collapsible }: ReviewProps) {
+export function MedicationDirectionReview({ rows, onLocate, collapsible, signedComparison }: ReviewProps) {
   const ui = useUiTranslation();
   if (!rows.length) return null;
   const title = ui('Review medication directions');
@@ -55,7 +42,7 @@ export function MedicationDirectionReview({ rows, onLocate, collapsible }: Revie
               <strong translate="no">{name}</strong>
               {changes.map((key) => (
                 <span key={key} className="text-xs rounded-md bg-warning/15 px-2 py-1 font-medium">
-                  {ui(labels[key])}
+                  {ui(directionLabels[key])}
                 </span>
               ))}
             </header>
@@ -66,7 +53,7 @@ export function MedicationDirectionReview({ rows, onLocate, collapsible }: Revie
                     [
                       ['source', ui('Visit sources')],
                       ['finding', ui('Dictated findings')],
-                      ['baseline', ui('Earlier note')],
+                      ['baseline', signedComparison ? ui('Signed note') : ui('Earlier note')],
                     ] as const
                   ).map(
                     ([origin, label]) =>
@@ -83,7 +70,7 @@ export function MedicationDirectionReview({ rows, onLocate, collapsible }: Revie
                   )}
                 </div>
                 <div className="rounded-md bg-muted/60 border-l-2 border-primary p-2 space-y-1">
-                  <p className="text-xs text-muted-foreground">{ui('Current draft')}</p>
+                  <p className="text-xs text-muted-foreground">{signedComparison ? ui('AI draft') : ui('Current draft')}</p>
                   {passages.draft.length === 0 && (
                     <p className="italic">{ui('No matching dose found in the draft.')}</p>
                   )}

@@ -8030,3 +8030,55 @@ export interface DrugReference {
 
 export type LocationReport={id:string;name:string;staff:number|null;clinicians:number;visits:number;cancellations:number;missed:number;late:number;paid:string|null;cancellations_by_hour:{weekday:number;hour:number;visits:number;cancelled:number}[];patterns:{weekday:number;hour:number;gaps:number;minutes:number}[]};
 export type PartnerMonth={month:string;claims:number;rejected:number;corrected:number;paid:string;gain:string;due:number};
+
+// Connected clinical reports expose projections only. Sharing grants, the
+// partner rehearsal and note ratings stay in the API's private schema.
+export type CentrePractice = {id:string; name:string; country:string; subdivision:string|null; role:string};
+export type ReportScope = 'weekly'|'capacity';
+export type CentreOverview = {clinic:CentrePractice;ontario:boolean;manager:boolean;shared:ReportScope[]};
+export type RecoveryWeek = {
+ start:string;finish:string;visits:number;unsigned:number;missing:number;conflicts:number;rejected:number;
+ outstanding:number;recovered:number;submissions:number;clinicians:number;
+};
+export type ClinicCapacity = {
+ counts:{mine:boolean;name:string;open:number;late:number;waiting:number;flagged:number;aging:number;followups:number;incoming:number}[];
+ tasks:{id:string;title:string;due:string|null;handoffId:string|null;state:string|null;age:number}[];
+ limited:boolean;
+};
+export type ReadinessChecks = {
+ backupConfigured:boolean;backup:boolean;backupAt:string|null;restore:boolean;restoreAt:string|null;
+ scheduler:boolean;storageRegion:boolean;routing:boolean|null;timeZone:string;jurisdiction:boolean;ontario:boolean;oscar:number;live:number;
+};
+export type HypeRehearsal = {
+ version:number; mapping:Record<'requestId'|'day'|'code'|'diagnosis'|'units'|'amount',string>;
+ checklist:Record<'transport'|'privacy'|'receipt'|'corrections',boolean>;
+ example:Record<string,string|number>[];configured:boolean;probe:boolean;checkedAt:string|null;
+ result:null|{cases:{exercise:string;decisions:number;firstPaidCents:number;currentPaidCents:number}[];connection:'unconfigured'|'reachable'|'failed'};
+ stages:{stage:string;count:number;billed:number;paid:number}[];protocol:boolean;receipts:boolean;liveFilingEnabled:false;
+};
+export type ImpactNotice = {pmid:string;protocol:string;detected:string};
+export type HandoutImpact = ImpactNotice & {instructionId:string;patientId:string;patient:string;title:string;released:boolean;notice:string};
+export type EvidenceImpact = {
+ protocols:(ImpactNotice & {id:string;version:number})[];
+ templates:(ImpactNotice & {id:string;name:string;notice:string})[];
+ handouts:HandoutImpact[];limited:boolean;
+};
+export type DocumentationSample = {id:string;signed:string;original:string;final:string;version:number;stamp:string;omission:boolean|null;directions:boolean|null};
+export type DocumentationReport = {
+ limited:boolean; groups:{
+   template:string;edited:number;median:number|null;timed:number;sectionSamples:number;sections:number[];
+   fields:Record<string,number>; reviewed:number;omissions:number;directions:number;flagged:number;
+   samples:{id:string;signed:string;reviewed:boolean;omission:boolean;directions:boolean;flagged:boolean}[];
+ }[];
+};
+export type ChartCourse = {
+ patientId:string;at:string;partial:boolean;
+ visits:{id:string;at:string;label:string|null;diagnosis:string|null;plan:string|null;due:string|null}[];
+ problems:{id:string;label:string;status:string|null;onset:string|null}[];
+ treatments:{id:string;state:string;due:string|null;course:null|{
+   change:string;start:string|null;conclusion:string;missing:string;
+   observations:{id:string;on:string;label:string;value:string;unit:string;reporter:string;interpretation:string}[];
+ }}[];
+ handouts:HandoutImpact[];
+ items:{id:string;kind:string;label:string;detail:string;pending:boolean;due:string|null;at:string;noteId:string|null}[];
+};
