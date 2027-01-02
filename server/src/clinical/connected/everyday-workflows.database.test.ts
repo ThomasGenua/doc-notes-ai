@@ -71,7 +71,7 @@ describe('everyday workflows on restricted local Postgres',{skip:!process.env.DA
     const act=(body:object)=>com.resultCommunication(owner,'callback',body) as Promise<{noteId:string|null;taskId:string|null}>;
     await assert.rejects(act({...b,patientId:other}),{status:404});await assert.rejects(act({...b,sourceHash:'0'.repeat(64)}),{status:409});
     assert.equal((await act(b)).noteId,null);
-    const good={...b,mutationId:randomUUID(),version:1,disposition:'reached',outcome:'Confirmed patient and discussed the result.',taskTitle:'Check back with patient',followUpOn:'2027-01-01'};
+    const good={...b,mutationId:randomUUID(),version:1,disposition:'reached',outcome:'Confirmed patient and discussed the result.',taskTitle:'Check back with patient',followUpOn:new Date(Date.now()+7*86_400_000).toISOString().slice(0,10)};
     await assert.rejects(act({...good,followUpOn:null}),{status:400});const saved=await act(good);assert.ok(saved.noteId&&saved.taskId);assert.deepEqual(await act(good),saved);
     const queried=await db.withActor(owner,tx=>tx.query('SELECT n.notes,n.status,n.signed_at,t.physician_id,r.state FROM public.patient_notes n,public.tasks t,public.result_followthrough r WHERE n.id=$1 AND t.id=$2 AND r.id=$3',[saved.noteId,saved.taskId,result]));
     assert.match(queried.rows[0].notes,/discussed the result/);assert.equal(queried.rows[0].status,'draft');assert.equal(queried.rows[0].signed_at,null);assert.equal(queried.rows[0].physician_id,owner.userId);assert.equal(queried.rows[0].state,'reviewed');
