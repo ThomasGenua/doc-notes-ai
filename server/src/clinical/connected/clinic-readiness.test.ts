@@ -2,6 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Agreement } from '../../billing/visit-review.js';
 
+// clinic-operations.js reads the server config at import time. These two tests
+// only exercise pure helpers (recentJob, checkSandbox), so give the config
+// schema the two keys it requires; the API server job sets no env.
+process.env.DATABASE_URL ??= 'postgres://test:test@127.0.0.1:5432/test';
+process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
+
 test('only successful, current backup and restore attempts pass', async () => {
   const { recentJob } = await import('./clinic-operations.js');
   const day = 86400000,

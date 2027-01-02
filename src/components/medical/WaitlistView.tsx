@@ -160,21 +160,23 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
 
   const getStatusBadge = (status: WaitlistEntry['status']) => {
     const colors: Record<string, string> = {
-      waiting: "bg-warning text-warning dark:bg-warning/10 dark:text-warning",
-      notified: "bg-info text-info dark:bg-info/10 dark:text-info",
-      scheduled: "bg-success text-success dark:bg-success/10 dark:text-success",
+      waiting: "bg-warning/10 text-warning",
+      notified: "bg-info/10 text-info",
+      scheduled: "bg-success/10 text-success",
       cancelled: "bg-muted text-muted-foreground",
     };
     return <span className={cn("px-2 py-1 rounded-full text-xs font-medium", colors[status])}>{status}</span>;
   };
 
+  const waitingCount = entries.filter(e => e.status === 'waiting').length;
+
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+    <div className="flex-1 flex flex-col p-4 md:p-6 overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Appointment Waitlist</h1>
-          <p className="text-muted-foreground">{entries.filter(e => e.status === 'waiting').length} patients waiting</p>
+          <p className="text-muted-foreground">{waitingCount} {waitingCount === 1 ? 'patient' : 'patients'} waiting</p>
         </div>
         <Button variant="medical" onClick={() => setModalOpen(true)}>
           <Plus className="w-4 h-4 mr-2" />
@@ -216,13 +218,13 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
           filteredEntries.map((entry) => (
             <Card key={entry.id}>
               <CardContent className="p-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="w-12 h-12 shrink-0 rounded-xl bg-primary/10 flex items-center justify-center">
                     <User className="w-6 h-6 text-primary" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-medium text-foreground">{entry.patientName}</h3>
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <h3 className="font-medium text-foreground break-words">{entry.patientName}</h3>
                       {getStatusBadge(entry.status)}
                     </div>
                     <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
@@ -240,7 +242,7 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
                       <p className="text-sm text-muted-foreground mt-1 truncate">{entry.notes}</p>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex w-full gap-2 sm:w-auto">
                     {entry.status === 'waiting' && (
                       <>
                         <Button

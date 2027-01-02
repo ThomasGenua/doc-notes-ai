@@ -124,13 +124,13 @@ export function PatientFeedbackView() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <BarChart3 className="h-6 w-6 text-primary" />
+          <BarChart3 className="h-6 w-6 shrink-0 text-primary" />
           <h2 className="text-2xl font-bold">Patient Feedback</h2>
         </div>
-        <Badge variant="outline">{feedback.length} responses</Badge>
+        <Badge variant="outline">{feedback.length} {feedback.length === 1 ? 'response' : 'responses'}</Badge>
       </div>
 
       {/* Metrics Cards */}
@@ -198,7 +198,7 @@ export function PatientFeedbackView() {
             <div className="space-y-4">
               {feedback.map((item) => (
                 <Card key={item.id} className="p-4">
-                  <div className="flex items-start justify-between gap-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                     <div className="flex-1 space-y-2">
                       <div className="flex items-center gap-4">
                         {renderStars(item.overall_rating)}
@@ -224,7 +224,7 @@ export function PatientFeedbackView() {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-4 gap-2 text-sm">
+                      <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                         <div>
                           <span className="text-muted-foreground">Wait: </span>
                           {item.wait_time_rating || '-'}
@@ -259,7 +259,7 @@ export function PatientFeedbackView() {
                       )}
                     </div>
 
-                    <div className="flex flex-col items-end gap-2">
+                    <div className="flex flex-row items-center gap-2 sm:flex-col sm:items-end">
                       <span className="text-xs text-muted-foreground">
                         {format(new Date(item.created_at), 'MMM d, yyyy')}
                       </span>

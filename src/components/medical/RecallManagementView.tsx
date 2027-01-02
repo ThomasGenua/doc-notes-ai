@@ -40,12 +40,13 @@ export function RecallManagementView() {
 
   const handleCreate = async () => {
     if (!user || !form.patient_name || !form.due_date) { toast.error("Fill required fields"); return; }
-    await api.from("recall_list").insert({
+    const { error } = await api.from("recall_list").insert({
       physician_id: user.id, patient_name: form.patient_name,
       recall_type: form.recall_type, due_date: form.due_date,
       last_visit_date: form.last_visit_date || null,
       contact_method: form.contact_method, notes: form.notes || null,
     });
+    if (error) { toast.error(`Could not add this recall: ${error.message}`); return; }
     toast.success("Recall entry created");
     setDialogOpen(false);
     setForm({ patient_name: "", recall_type: "annual_visit", last_visit_date: "", due_date: "", contact_method: "phone", notes: "" });
@@ -133,7 +134,7 @@ export function RecallManagementView() {
         </Dialog>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-3">
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{pendingCount}</p><p className="text-sm text-muted-foreground">Pending</p></CardContent></Card>
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-destructive">{overdueCount}</p><p className="text-sm text-muted-foreground">Overdue</p></CardContent></Card>
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{recalls.filter(r => r.status === "scheduled").length}</p><p className="text-sm text-muted-foreground">Scheduled</p></CardContent></Card>
@@ -162,15 +163,15 @@ export function RecallManagementView() {
           return (
             <Card key={r.id} className={isOverdue ? "border-destructive dark:border-destructive" : ""}>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex-1 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-foreground">{r.patient_name}</span>
                       <Badge variant="outline" className="text-xs capitalize">{r.recall_type.replace(/_/g, " ")}</Badge>
                       <Badge variant={r.status === "scheduled" ? "default" : "secondary"} className="text-xs">{r.status}</Badge>
-                      {isOverdue && <Badge className="bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive text-xs">{daysOverdue}d overdue</Badge>}
+                      {isOverdue && <Badge className="bg-destructive/10 text-destructive text-xs">{daysOverdue}d overdue</Badge>}
                     </div>
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />Due: {format(new Date(r.due_date), "MMM d, yyyy")}</span>
                       {r.last_visit_date && <span>Last visit: {format(new Date(r.last_visit_date), "MMM d, yyyy")}</span>}
                       <span>Attempts: {r.attempts || 0}</span>
@@ -178,7 +179,7 @@ export function RecallManagementView() {
                     </div>
                   </div>
                   {r.status === "pending" || r.status === "contacted" ? (
-                    <div className="flex gap-1">
+                    <div className="flex w-full gap-1 sm:w-auto">
                       <Button size="sm" variant="outline" onClick={() => markContacted(r.id)}><Phone className="w-3 h-3 mr-1" />Contact</Button>
                       <Button size="sm" variant="outline" onClick={() => markScheduled(r.id)}><CheckCircle className="w-3 h-3 mr-1" />Scheduled</Button>
                     </div>

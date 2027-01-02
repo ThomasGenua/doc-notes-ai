@@ -335,7 +335,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
   });
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+    <div className="flex-1 flex flex-col p-4 md:p-6 overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
@@ -394,18 +394,18 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         ) : (
           filteredDocuments.map((doc) => (
             <Card key={doc.id} className="p-4">
-              <div className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="w-10 h-10 shrink-0 rounded-lg bg-muted flex items-center justify-center">
                   {getFileIcon(doc.fileType)}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
                     <h3 className="font-medium text-foreground truncate">{doc.fileName}</h3>
                     <Badge variant="outline" className="text-xs">
                       {getCategoryLabel(doc.category)}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1">
                       <User className="w-3 h-3" />
                       {doc.patientName}
@@ -414,7 +414,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
                     <span>{format(doc.uploadedAt, 'MMM d, yyyy')}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex w-full items-center gap-2 sm:w-auto">
                   {doc.patientId && <Button variant="outline" size="sm" onClick={() => setReviewDocument(doc)}>{ui('Review document text')}</Button>}
                   <Button variant="ghost" size="icon" onClick={() => handleView(doc)}>
                     <ExternalLink className="w-4 h-4" />
