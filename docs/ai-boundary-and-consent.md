@@ -74,10 +74,17 @@ does not grant consent.
 When `DEEPSEEK_API_KEY` is set and `AI_GATEWAY_URL` is unset, the chat host is
 `api.deepseek.com` (or the `DEEPSEEK_API_URL` override), so `gatewayHost()`
 and the consent screen name it. `AI_GATEWAY_RESIDES_IN_CANADA` is never
-honoured for a deepseek.com host - the consent stays cross-border - and
-production still requires `AI_DATA_BOUNDARY_ACKNOWLEDGED`. DeepSeek
-transcription (`AI_TRANSCRIBE_PROVIDER=deepseek`) has its own gate,
-`deepseekBoundaryRefusal()`, which checks `DEEPSEEK_ASR_URL` the same way.
+honoured for a deepseek.com host - the consent stays cross-border. Production refuses DeepSeek for text
+(`dataBoundaryRefusal()`) and for recordings (`deepseekBoundaryRefusal()`),
+whatever `AI_DATA_BOUNDARY_ACKNOWLEDGED` says.
+
+## In Canada means the recording too
+
+The `in-canada` notice covers audio as well as text. A deployment whose text
+gateway is in Canada but whose recordings go to Deepgram, DeepSeek, OpenAI or
+Lovable is reported as `cross-border`. The [Canadian AI route](canadian-ai-route.md)
+moves both together. Changing the notice kind means each patient's AI consent
+has to be recorded again.
 
 ## What this does not establish
 

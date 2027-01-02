@@ -46,6 +46,7 @@
  * in the system prompt would measure a request the application never sends.
  */
 import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { EVAL_CASES } from '../src/ai/evals/cases.js';
 import { scoreCase, summarizeRun, type CaseResult } from '../src/ai/evals/score.js';
@@ -128,7 +129,7 @@ async function generate(
   const ruleBlock = documentationRulesToPrompt(rules);
   if (ruleBlock) userMessage += ruleBlock;
 
-  const response = await fetch(GATEWAY, {
+  const response = await chatFetch(GATEWAY, {
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

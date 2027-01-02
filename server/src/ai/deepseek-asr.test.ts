@@ -199,41 +199,21 @@ describe('DeepSeek ASR adapter', () => {
 });
 
 describe('DeepSeek ASR boundary', () => {
-  it('gates production on acknowledgement and a credential-free HTTPS endpoint', async () => {
+  it('is refused in production whatever is acknowledged, and available outside it', async () => {
     const { config } = await import('../config.js');
     const { deepseekBoundaryRefusal } = await import('./boundary.js');
-    const prior = {
-      env: config.NODE_ENV,
-      acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED,
-      url: process.env.DEEPSEEK_ASR_URL,
-    };
+    const prior = { env: config.NODE_ENV, acknowledged: config.AI_DATA_BOUNDARY_ACKNOWLEDGED };
     try {
-      delete process.env.DEEPSEEK_ASR_URL;
       config.NODE_ENV = 'production';
-      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
-      assert.match(deepseekBoundaryRefusal() ?? '', /not been acknowledged/);
-      config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
-      assert.equal(deepseekBoundaryRefusal(), null, 'the default https endpoint passes once acknowledged');
-      for (const url of [
-        'http://127.0.0.1:8080/v1/tools/asr',
-        'https://user:pw@asr.example.ca/v1/tools/asr',
-        'https://asr.example.ca/v1/tools/asr?t=1',
-        'https://asr.example.ca/v1/tools/asr#frag',
-      ]) {
-        process.env.DEEPSEEK_ASR_URL = url;
-        const refusal = deepseekBoundaryRefusal();
-        assert.notEqual(refusal, null, url);
-        assert.ok(!(refusal ?? '').includes('user:pw'), 'refusal must not echo a credential');
-        assert.ok(!(refusal ?? '').includes('t=1'), 'refusal must not echo a query string');
-        assert.match(refusal ?? '', /DEEPSEEK_ASR_URL/);
+      for (const acknowledged of [false, true]) {
+        config.AI_DATA_BOUNDARY_ACKNOWLEDGED = acknowledged;
+        assert.match(deepseekBoundaryRefusal() ?? '', /not approved for patient information/);
       }
       config.NODE_ENV = 'test';
-      process.env.DEEPSEEK_ASR_URL = 'http://127.0.0.1:8080/v1/tools/asr';
-      assert.equal(deepseekBoundaryRefusal(), null, 'outside production nothing changes');
+      assert.equal(deepseekBoundaryRefusal(), null);
     } finally {
       config.NODE_ENV = prior.env;
       config.AI_DATA_BOUNDARY_ACKNOWLEDGED = prior.acknowledged;
-      if (prior.url === undefined) delete process.env.DEEPSEEK_ASR_URL; else process.env.DEEPSEEK_ASR_URL = prior.url;
     }
   });
 

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { withActor, adminPool, type Actor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../ai/providers.js';
+import { chatFetch } from '../ai/canada-chat.js';
 import { patientConsentRefusal, consentKindForCurrentGateway } from '../ai/consent.js';
 import { instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM, validateInstructionTranslation } from '../ai/instructionTranslation.js';
 import { InstructionError, uuid, requireInstructionChart, lockDraftScope } from './shared.js';
@@ -195,7 +196,7 @@ export async function processNextInstruction(): Promise<boolean> {
     if (unpaid) { code = unpaid.body.code; throw new Error(code); }
     const prompt = instructionTranslationPrompt({ sourceText: row.source_text, targetLanguage: row.language });
     await withActor(actor, tx => tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)', [actor.userId, row.patient_id, 'ai:translate-patient-instructions', JSON.stringify({ provider: flashModel() + ' via ' + new URL(gatewayUrl()).host, prompt_chars: prompt.length, job_id: job.id })]));
-    const response = await fetch(gatewayUrl(), { method: 'POST', signal: AbortSignal.timeout(60_000),
+    const response = await chatFetch(gatewayUrl(), { method: 'POST', signal: AbortSignal.timeout(60_000),
       headers: { Authorization: 'Bearer ' + gatewayApiKey(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...chatModel(flashModel()), messages: [{ role: 'system', content: INSTRUCTION_TRANSLATION_SYSTEM }, { role: 'user', content: prompt }] }) });
     if (!response.ok) throw new Error('gateway_failed');

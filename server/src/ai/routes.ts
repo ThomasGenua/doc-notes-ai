@@ -7,6 +7,7 @@ import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { dataBoundaryRefusal, gatewayUrl } from './boundary.js';
 import { chatModel, gatewayApiKey } from './providers.js';
+import { chatFetch } from './canada-chat.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -272,7 +273,7 @@ export function aiRoutes(app: Express): void {
           return void response.status(422).json({error:'The selected US provider cannot process this input format.'});
         }
       } else {
-        upstream = await fetch(GATEWAY, {
+        upstream = await chatFetch(GATEWAY, {
           method: 'POST', signal, headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...chatBody, ...chatModel(spec.model) }),
         });

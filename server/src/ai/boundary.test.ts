@@ -34,7 +34,7 @@ describe('gateway residency', () => {
       assert.equal(boundaryPublicState().acknowledged, false);
       assert.equal(boundaryPublicState().gatewayHost, 'api.deepseek.com');
       config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
-      assert.match(dataBoundaryRefusal() ?? '', /explicitly configured HTTPS/);
+      assert.match(dataBoundaryRefusal() ?? '', /DeepSeek is not approved/);
       for (const url of ['http://localhost:8080', 'https://user:password@example.ca', 'https://example.ca?token=secret']) {
         process.env.AI_GATEWAY_URL = url; assert.notEqual(dataBoundaryRefusal(), null);
       }
@@ -82,6 +82,22 @@ describe('gateway residency', () => {
     config.AI_GATEWAY_RESIDES_IN_CANADA = true;
     try {
       assert.equal(gatewayResidesInCanada(), true);
+      // The notice covers the recording, so audio sent elsewhere takes it back.
+      const audio = { provider: config.AI_TRANSCRIBE_PROVIDER, url: process.env.AI_TRANSCRIBE_URL };
+      try {
+        for (const provider of ['deepgram', 'deepseek'] as const) {
+          config.AI_TRANSCRIBE_PROVIDER = provider;
+          assert.equal(gatewayResidesInCanada(), false, provider);
+        }
+        config.AI_TRANSCRIBE_PROVIDER = 'gateway';
+        process.env.AI_TRANSCRIBE_URL = 'https://api.openai.com/v1/audio/transcriptions';
+        assert.equal(gatewayResidesInCanada(), false);
+        process.env.AI_TRANSCRIBE_URL = 'https://whisper.example.ca/v1/audio/transcriptions';
+        assert.equal(gatewayResidesInCanada(), true);
+      } finally {
+        config.AI_TRANSCRIBE_PROVIDER = audio.provider;
+        if (audio.url === undefined) delete process.env.AI_TRANSCRIBE_URL; else process.env.AI_TRANSCRIBE_URL = audio.url;
+      }
       config.AI_GATEWAY_RESIDES_IN_CANADA = false;
       assert.equal(gatewayResidesInCanada(), false);
     } finally {
@@ -158,35 +174,28 @@ describe('DeepSeek direct path boundary', () => {
       // the default (non-Canadian) gateway even when its key is set directly.
       assert.equal(boundary.boundaryPublicState().defaultGateway, true);
       config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
-      assert.equal(boundary.dataBoundaryRefusal(), null);
+      assert.match(boundary.dataBoundaryRefusal() ?? '', /DeepSeek is not approved/);
       config.AI_GATEWAY_RESIDES_IN_CANADA = true;
       assert.equal(boundary.gatewayResidesInCanada(), false, 'DeepSeek is never in Canada');
       assert.equal(boundary.boundaryPublicState().consentKind, 'cross-border');
     });
   });
 
-  it('validates an explicit DEEPSEEK_API_URL override in production', async () => {
-    await withEnv(
-      { DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_API_URL: 'https://proxy.example.ca/v1/chat/completions' },
-      ({ config, boundary }) => {
-        config.NODE_ENV = 'production';
-        config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
-        assert.equal(boundary.gatewayHost(), 'proxy.example.ca');
-        assert.equal(boundary.dataBoundaryRefusal(), null);
-      },
-    );
-    for (const url of [
-      'http://proxy.example.ca/v1/chat/completions',
-      'https://user:pw@proxy.example.ca/v1/chat/completions',
-      'https://proxy.example.ca/v1/chat/completions?token=secret',
+  it('refuses DeepSeek in production by default, by name and through a proxy', async () => {
+    for (const env of [
+      { DEEPSEEK_API_KEY: 'test-deepseek-key' },
+      { AI_GATEWAY_URL: 'https://api.deepseek.com/chat/completions' },
+      { AI_GATEWAY_URL: 'https://eu.deepseek.com/chat/completions' },
+      { DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_API_URL: 'https://user:pw@proxy.example.ca/v1?token=secret' },
     ]) {
-      await withEnv({ DEEPSEEK_API_KEY: 'test-deepseek-key', DEEPSEEK_API_URL: url }, ({ config, boundary }) => {
+      await withEnv(env, ({ config, boundary }) => {
         config.NODE_ENV = 'production';
         config.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
-        const refusal = boundary.dataBoundaryRefusal();
-        assert.notEqual(refusal, null, url);
-        assert.ok(!(refusal ?? '').includes('pw'), 'no credential echo');
-        assert.ok(!(refusal ?? '').includes('secret'), 'no query echo');
+        const refusal = boundary.dataBoundaryRefusal() ?? '';
+        assert.match(refusal, /DeepSeek is not approved/);
+        assert.doesNotMatch(refusal, /pw|secret/);
+        config.NODE_ENV = 'development';
+        assert.equal(boundary.dataBoundaryRefusal(), null, 'still available for synthetic data');
       });
     }
   });

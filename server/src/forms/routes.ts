@@ -4,6 +4,7 @@ import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../ai/providers.js';
+import { chatFetch } from '../ai/canada-chat.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
@@ -215,7 +216,7 @@ export function formDraftingRoutes(app: Express): void {
 
     let response: Response;
     try {
-      response = await fetch(GATEWAY, {
+      response = await chatFetch(GATEWAY, {
         method: 'POST',
         signal: AbortSignal.timeout(60_000),
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

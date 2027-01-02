@@ -12,6 +12,7 @@ import type { Actor, Executor } from '../../db.js';
 import { config } from '../../config.js';
 import { gatewayUrl } from '../../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../../ai/providers.js';
+import { chatFetch } from '../../ai/canada-chat.js';
 import { flashModel } from '../../ai/models.js';
 import { assertAiAccess } from '../../billing/access.js';
 import { careSource } from './care-cases.js';
@@ -203,7 +204,7 @@ async function classify(actor: Actor, raw: unknown) {
   });
   let answer: unknown;
   try {
-    const result = await fetch(gatewayUrl(), {
+    const result = await chatFetch(gatewayUrl(), {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(30000),

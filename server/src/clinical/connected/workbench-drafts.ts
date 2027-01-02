@@ -4,6 +4,7 @@ import {config} from '../../config.js';
 import type {Actor} from '../../db.js';
 import {gatewayUrl} from '../../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../../ai/providers.js';
+import { chatFetch } from '../../ai/canada-chat.js';
 import {careSource,type CareSource} from './care-cases.js';
 import {practiceTransaction} from './practice-work.js';
 import {requireConsent} from './sources.js';
@@ -34,7 +35,7 @@ export async function workbenchDraftAction(actor:Actor,action:string,raw:unknown
     await tx.query('SELECT public.log_phi_disclosure($1,$2,$3,$4)',[actor.userId,body.patientId,'ai:workbench-draft',JSON.stringify({provider:`${flashModel()} via ${new URL(gatewayUrl()).host}`,source_ids:selected.map(s=>s.id)})]);return selected;});
   let output:unknown;
   try {
-    const response=await fetch(gatewayUrl(),{method:'POST',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({...chatModel(flashModel()),max_tokens:7000,messages:[{role:'system',content:WORKBENCH_DRAFT_PROMPT},{role:'user',content:JSON.stringify({sources:sources.map(s=>({id:s.id,kind:s.kind,content:s.content}))})}]})});
+    const response=await chatFetch(gatewayUrl(),{method:'POST',signal:AbortSignal.timeout(60000),headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({...chatModel(flashModel()),max_tokens:7000,messages:[{role:'system',content:WORKBENCH_DRAFT_PROMPT},{role:'user',content:JSON.stringify({sources:sources.map(s=>({id:s.id,kind:s.kind,content:s.content}))})}]})});
     if(!response.ok)throw new Error('provider');
     const wire=await response.text();if(wire.length>120000)throw new Error('size');
     const data=JSON.parse(wire) as {choices?:Array<{message?:{content?:string}}>};output=JSON.parse((data.choices?.[0]?.message?.content??'').replace(/^```(?:json)?\s*|\s*```$/g,''));

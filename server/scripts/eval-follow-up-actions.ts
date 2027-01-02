@@ -38,6 +38,7 @@
  * proposals they are shown, not the record.
  */
 import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { AI_FUNCTIONS } from '../src/ai/registry.js';
 import { FOLLOW_UP_EVAL_CASES } from '../src/ai/evals/follow-up-cases.js';
 import {
@@ -62,7 +63,7 @@ if (!API_KEY) {
 const spec = AI_FUNCTIONS['extract-follow-up-actions']!;
 
 async function extract(testCase: (typeof FOLLOW_UP_EVAL_CASES)[number]): Promise<unknown> {
-  const response = await fetch(GATEWAY, {
+  const response = await chatFetch(GATEWAY, {
     method: 'POST',
     headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

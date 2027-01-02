@@ -31,6 +31,7 @@
  * that is the product's own requirement, not a scorer limitation.
  */
 import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { resolveSpec } from '../src/ai/registry.js';
 import { COPILOT_EVAL_CASES } from '../src/ai/evals/copilot-cases.js';
 import { scoreCopilotAsk, scoreCopilotCodes } from '../src/ai/evals/copilot-score.js';
@@ -74,7 +75,7 @@ for (const testCase of COPILOT_EVAL_CASES) {
 
   try {
     const spec = resolveSpec('visit-copilot', body, 'CA');
-    const response = await fetch(GATEWAY, {
+    const response = await chatFetch(GATEWAY, {
       method: 'POST',
       headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({

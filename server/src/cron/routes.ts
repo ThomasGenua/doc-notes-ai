@@ -9,6 +9,7 @@ import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { schedulerStatus } from './scheduler.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../ai/providers.js';
+import { chatFetch } from '../ai/canada-chat.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { reviewedAssessmentAndPlan } from '../clinical/note-body.js';
 import { accountAccess, aiAllowanceRemains, aiEntryRefusal, aiSpendRefusal, type AccountAccess } from '../billing/access.js';
@@ -180,7 +181,7 @@ export function cronRoutes(app: Express): void {
             continue;
           }
 
-          const aiResp = await fetch(GATEWAY, {
+          const aiResp = await chatFetch(GATEWAY, {
             method: 'POST',
             // This loop holds an admin pool connection; a hung gateway must
             // not hold it for the whole run.
@@ -280,7 +281,7 @@ export function cronRoutes(app: Express): void {
           continue;
         }
 
-        const resp = await fetch(GATEWAY, {
+        const resp = await chatFetch(GATEWAY, {
           method: 'POST',
           signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },

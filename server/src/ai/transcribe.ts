@@ -1,6 +1,8 @@
 import { practiceCodingJurisdiction } from './practiceJurisdiction.js';
 import { routeForTransfer, unavailableProvider } from './legacy-egress.js';
-import { usTranscribe, UnsupportedAudioLanguage } from './us-adapters.js';
+import { assertAwsTranscribable, usTranscribe, UnsupportedAudioLanguage } from './us-adapters.js';
+import { CANADA_AUDIO_HOST, CANADA_AUDIO_MODEL, CANADA_REGION } from './canada.js';
+import { transcribeProvider, type TranscribeProvider } from './audio-provider.js';
 import { WavReviewError } from './wav-review.js';
 import express, { Router, type Express } from 'express';
 import { dataBoundaryRefusal, deepgramBoundaryRefusal, deepseekBoundaryRefusal } from './boundary.js';
@@ -12,7 +14,7 @@ import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { config } from '../config.js';
 import { aiAccessRefusal } from '../billing/access.js';
-import { deepgramApiKey, deepgramApiUrl, deepseekApiKey, deepseekAsrUrl, providerHost, transcribeUrl, usesDeepSeek } from './providers.js';
+import { deepgramApiKey, deepgramApiUrl, deepseekApiKey, deepseekAsrUrl, providerHost, transcribeUrl } from './providers.js';
 import { DEEPSEEK_ASR_MODEL, DeepSeekAsrFormatError, deepseekAsrTranscribe, wavAsrChunks } from './deepseek-asr.js';
 import {
   parseDeepgramResponse,
@@ -52,27 +54,8 @@ export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.
  *      makes, since a voice identifies a person on its own.
  */
 
-export type TranscribeProvider = 'gateway' | 'deepgram' | 'deepseek';
-
-/** The rule without AI_TRANSCRIBE_PROVIDER: Deepgram, when no gateway serves audio. */
-function legacyDeepgram(): boolean {
-  return Boolean(deepgramApiKey()) && usesDeepSeek() && !process.env.AI_TRANSCRIBE_URL?.trim();
-}
-
-/**
- * Which transcription service this deployment calls; read at call time.
- *
- * With AI_TRANSCRIBE_PROVIDER set it decides, independent of the chat
- * gateway. Unset keeps the legacy rule: Deepgram when DEEPGRAM_API_KEY is set,
- * text AI is on DeepSeek and AI_TRANSCRIBE_URL is not configured, else the
- * gateway. (transcribeUpstream keeps the earlier behaviour that a review-model
- * override forces the gateway path when the provider was not set explicitly.)
- */
-export function transcribeProvider(): TranscribeProvider {
-  const explicit = config.AI_TRANSCRIBE_PROVIDER;
-  if (explicit) return explicit;
-  return legacyDeepgram() ? 'deepgram' : 'gateway';
-}
+export { transcribeProvider } from './audio-provider.js';
+export type { TranscribeProvider } from './audio-provider.js';
 
 /**
  * Where the gateway transcription provider sends audio, and the key for it.
@@ -95,6 +78,7 @@ export function transcribeModel(): string {
   // DeepSeek speech-to-text has no model id; the index and the label record
   // this deployment's provider instead of claiming a gateway model.
   if (transcribeProvider() === 'deepseek') return DEEPSEEK_ASR_MODEL;
+  if (transcribeProvider() === 'aws-canada') return CANADA_AUDIO_MODEL;
   return config.AI_TRANSCRIBE_MODEL;
 }
 
@@ -130,6 +114,12 @@ export interface UpstreamRefusal {
   code?: string;
 }
 
+function unsupportedRecording(error: unknown): UpstreamRefusal | null {
+  if (error instanceof WavReviewError) return { status: 415, error: 'AWS Transcribe requires a mono 16 kHz PCM16 WAV recording.' };
+  if (error instanceof UnsupportedAudioLanguage) return { status: 422, error: 'The transcription service supports English, French and Spanish.' };
+  return null;
+}
+
 /**
  * The transfer itself: the disclosure, then the audio, then the answer.
  *
@@ -155,15 +145,18 @@ export async function transcribeUpstream(options: {
   /** Actual measured length bounds any timestamps returned by the provider. */
   durationSeconds?: number;
   signal?: AbortSignal;
+  /** Tests only: replaces the AWS call on the Canadian route. */
+  awsTranscribe?: typeof usTranscribe;
   log: { error: (obj: unknown, msg?: string) => void };
 }): Promise<UpstreamTranscription | UpstreamRefusal> {
   const { actor, file, filename, patientId, language, mixed, bias, purpose, signal, log } = options;
   const route = await routeForTransfer(actor, await practiceCodingJurisdiction(actor), 'transcription');
   const MODEL = options.model ?? transcribeModel();
   const fields = transcriptionFields(MODEL, bias, language);
-  const configuredProvider = config.AI_TRANSCRIBE_PROVIDER;
-  const provider: TranscribeProvider = configuredProvider
-    ?? (legacyDeepgram() && !options.model ? 'deepgram' : 'gateway');
+  const configured = transcribeProvider();
+  const provider: TranscribeProvider =
+    configured === 'deepgram' && !config.AI_TRANSCRIBE_PROVIDER && options.model ? 'gateway' : configured;
+  const useCanada = !route && provider === 'aws-canada';
   const endpoint = transcribeEndpoint();
   const dgKey = deepgramApiKey();
   const useDeepgram = !route && provider === 'deepgram';
@@ -198,9 +191,26 @@ export async function transcribeUpstream(options: {
       return { status: 503, error: 'Transcription is not configured' };
     }
   }
-  if (!route && !useDeepgram && !useDeepSeek && !(endpoint.url && endpoint.key)) {
+  if (!route && !useDeepgram && !useDeepSeek && !useCanada && !(endpoint.url && endpoint.key)) {
     log.error('No transcription endpoint and key are configured');
     return { status: 503, error: 'Transcription is not configured' };
+  }
+
+  if (useCanada) {
+    // Callers ask this too; asked again here because this is the last point
+    // before a recording leaves.
+    const refusal = dataBoundaryRefusal();
+    if (refusal) {
+      log.error('Canadian transcription refused by the AI data boundary');
+      return { status: 503, error: refusal };
+    }
+    // Before the disclosure is written: a recording AWS cannot take is not sent.
+    try { await assertAwsTranscribable(file, mixed ? null : language); }
+    catch (error) {
+      const refused = unsupportedRecording(error);
+      if (refused) return refused;
+      throw error;
+    }
   }
 
   // DeepSeek takes whole files of at most 120 s / 8 MiB, so the upload is cut
@@ -229,7 +239,9 @@ export async function transcribeUpstream(options: {
     ? `nova-2 via ${new URL(deepgramBase).host}`
     : useDeepSeek
       ? `${DEEPSEEK_ASR_MODEL} via ${providerHost(deepseekAsrUrl())}`
-      : `${MODEL} via ${endpoint.host}`;
+      : useCanada
+        ? `${CANADA_AUDIO_MODEL} via ${CANADA_AUDIO_HOST}`
+        : `${MODEL} via ${endpoint.host}`;
 
   try {
     await withActor(actor, async (tx) => {
@@ -247,7 +259,7 @@ export async function transcribeUpstream(options: {
           // with, but it is a separate one and the record says so.
           // DeepSeek takes no prompt and no language field: the hint is not
           // sent, the language is auto-detected, and the record says so.
-          vocabulary_chars: route || useDeepgram || useDeepSeek ? 0 : (fields.prompt?.length ?? 0),
+          vocabulary_chars: route || useDeepgram || useDeepSeek || useCanada ? 0 : (fields.prompt?.length ?? 0),
           language_mode: useDeepSeek ? 'auto' : mixed ? 'mixed' : language ? 'single' : 'auto',
           acoustic_diarization: useDeepgram,
           ...(useDeepSeek ? { chunks: asrChunks.length } : {}),
@@ -265,9 +277,24 @@ export async function transcribeUpstream(options: {
       const text = await usTranscribe(route.region, file, mixed ? null : language, signal ? AbortSignal.any([signal, timeout]) : timeout);
       return { text, timing: 'none', segments: null };
     } catch (error) {
-      if (error instanceof WavReviewError) return { status: 415, error: 'AWS Transcribe requires a mono 16 kHz PCM16 WAV recording.' };
-      if (error instanceof UnsupportedAudioLanguage) return { status: 422, error: 'The US Transcribe adapter supports English, French and Spanish.' };
+      const refused = unsupportedRecording(error);
+      if (refused) return refused;
       return unavailableProvider(actor, 'transcription', route.id);
+    }
+  }
+  if (useCanada) {
+    const abort = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    try {
+      const text = await (options.awsTranscribe ?? usTranscribe)(CANADA_REGION, file, mixed ? null : language, abort, undefined, mixed);
+      return { text, timing: 'none', segments: null };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // The class only: an AWS message can quote the request.
+      const type = error instanceof Error ? error.name : 'UnknownError';
+      log.error({ provider: CANADA_AUDIO_MODEL, type }, 'Canadian transcription error');
+      return type === 'LimitExceededException'
+        ? { status: 429, error: 'Rate limited. Please try again shortly.' }
+        : { status: 502, error: 'Transcription failed' };
     }
   }
   if (useDeepgram) {

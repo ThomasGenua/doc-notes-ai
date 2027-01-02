@@ -26,6 +26,7 @@
  * accuracy on real paperwork.
  */
 import { chatModel, gatewayApiKey, gatewayUrl } from '../src/ai/providers.js';
+import { chatFetch } from '../src/ai/canada-chat.js';
 import { flashModel } from '../src/ai/models.js';
 import { FORM_EVAL_CASES } from '../src/forms/evals/cases.js';
 import { formatFormEvalReport, scoreFormCase, type FormCaseResult } from '../src/forms/evals/score.js';
@@ -59,7 +60,7 @@ for (const testCase of FORM_EVAL_CASES) {
   }));
 
   try {
-    const response = await fetch(GATEWAY, {
+    const response = await chatFetch(GATEWAY, {
       method: 'POST',
       headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({

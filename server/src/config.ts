@@ -144,11 +144,28 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  // Operator statement that the configured AI_GATEWAY_URL processes in Canada.
+  // Operator statement that the configured AI_GATEWAY_URL, and the transcription
+  // service, process in Canada.
   // Insufficient on its own: DeepSeek (the default) and the Lovable gateway are
-  // not in Canada, and gatewayResidesInCanada() ignores this flag for both. A
+  // not in Canada, and gatewayResidesInCanada() ignores this flag for both, and
+  // for audio sent to a service known to be elsewhere. A
   // Canadian-resident or self-hosted URL plus this flag is the honest path.
   AI_GATEWAY_RESIDES_IN_CANADA: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // The Canadian AI route (ai/canada.ts): 'aws' sends text and audio to AWS in
+  // Canada and ignores every other AI provider setting. Empty means off; any
+  // other value stops the server rather than quietly choosing another provider.
+  AI_CANADA_ROUTE: z.preprocess((v) => (typeof v === 'string' ? v.trim() || undefined : v), z.literal('aws').optional()),
+  // Canada inference profiles; defaults are in ai/canada.ts.
+  AI_CANADA_MODEL_FLASH: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  AI_CANADA_MODEL_PRO: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  // Operator statement that the AWS account has opted out of AI service data use
+  // (Transcribe keeps and may move recordings otherwise) and that Bedrock data
+  // retention is off. Nothing here can check either, so production refuses
+  // without it. Steps: docs/canadian-ai-route.md.
+  AI_CANADA_DATA_TERMS_CONFIRMED: z
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),

@@ -29,7 +29,7 @@ space-independent; it is not a semantic or grammatical validator.
 1. Review the synthetic fixtures, choose a clean candidate commit, and run
    `cd server` then `npm run eval -- --preflight`. This makes zero provider calls.
 2. Separately approve the gateway/data destination, provider retention and model
-   version, and cost. Set `AI_GATEWAY_URL` and its key (`DEEPSEEK_API_KEY`, or
+   version, and cost. Set `AI_CANADA_ROUTE=aws` ([setup](canadian-ai-route.md)), or `AI_GATEWAY_URL` and its key (`DEEPSEEK_API_KEY`, or
    `AI_GATEWAY_API_KEY` for another gateway) through your private operator environment. This command no longer auto-loads `.env`.
    Use an explicit HTTPS endpoint without embedded credentials/query/fragment.
    Nothing here enables production clinical functions or changes routing.

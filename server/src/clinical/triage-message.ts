@@ -4,6 +4,7 @@ import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { chatModel, gatewayApiKey } from '../ai/providers.js';
+import { chatFetch } from '../ai/canada-chat.js';
 import { patientConsentRefusal } from '../ai/consent.js';
 import { accountAccess, aiEntryRefusal, aiSpendRefusal } from '../billing/access.js';
 import { flashModel } from '../ai/models.js';
@@ -134,7 +135,7 @@ export function triageMessageRoutes(app: Express): void {
           return false;
         }
 
-        const resp = await fetch(GATEWAY, {
+        const resp = await chatFetch(GATEWAY, {
           method: 'POST',
           signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
